@@ -376,7 +376,7 @@ class World {
     const ids = (): string[] => [machine.project, ...machine.local, ...(agreement.record() === null ? [] : [idOn(other.id, other.project)])]
     const projects = (): { id: string; name: string; path: string | null; localOnly?: true }[] =>
       ids().map((id) => ({ id, name: id.includes(SHOP) ? 'shop' : id.includes(DOCS) ? 'docs' : 'demo', path: null, ...(machine.local.includes(id) ? { localOnly: true } : {}) }))
-    const messages = new AttentionCore({ now, store: attentionFileStore(attentionPaths((id) => at('projects', id), machine.dir)), projects: () => [] })
+    const messages = new AttentionCore({ now, store: attentionFileStore(attentionPaths((id) => at('projects', id), machine.dir)), projects: () => machine.local })
     const duties = new Duties({ now, store: memoryFileStore(assistantMemoryPath(machine.dir)), projects: ids })
     const proposals = new ProposalBook({ now, store: memoryProposalStore(assistantMemoryPath(machine.dir)) })
     const jira = new JiraSites(jiraSitesFile(jiraSitesPath(machine.dir)), now)
@@ -873,8 +873,10 @@ describe('a move', () => {
 
     it('a second reason takes the place of the first on both', async () => {
       await pair()
-      const mend = refuse(world.pc, 'memory.json')
+      // The last write of the step, which the agreement makes: in words for the person all the same.
+      const mend = refuse(world.pc, 'home.json')
       await world.click(world.mac, { op: 'move' })
+      expect([world.working(), shown()]).toEqual([[], [['there', DISK], ['here', DISK]]])
       mend()
       later((set) => ({ ...set, moods: ['good'] }))
       await world.pass(FIRST_RETRY_MS)
@@ -908,6 +910,11 @@ describe('a move', () => {
       expect(tries()).toBe(8)
       await world.pass(1)
       expect(tries()).toBe(9)
+      // Each failure is told of once, though the pair is looked at more often.
+      world.allow(world.pc, 'read')
+      world.allow(world.pc, 'all')
+      await world.quiet()
+      expect(world.calls.filter((call) => call.endsWith('assistantHome.stuck'))).toHaveLength(tries())
       world.cut()
       mend()
       world.connect()
@@ -1014,6 +1021,9 @@ describe('a move', () => {
     await world.click(world.mac, { op: 'move' })
     const before = [world.record(world.mac), world.record(world.pc)]
     for (const [index, machine] of [world.mac, world.pc].entries()) for (const op of ['move', 'separate'] as const) expect(await world.click(machine, { op, seen: pairs[index]! })).toBe(STALE)
+    // A record of the same version, but with another Machine.
+    const now = pairSeenOf(world.mac.process!.move.view().pair!)
+    expect(await world.click(world.mac, { op: 'separate', seen: { ...now, machineId: 'another' } })).toBe(STALE)
     expect([world.record(world.mac), world.record(world.pc)]).toEqual(before)
     // Also once it is back where it was: that is another record.
     await world.click(world.mac, { op: 'move' })
@@ -1067,6 +1077,7 @@ describe('what is of a Project no Linked machine sees', () => {
   it('stays there, and is whole again once the Assistant is back; a duty chosen for it alone is off meanwhile, not for All Projects', async () => {
     const { mac, pc } = world
     await has(mac)
+    mac.process!.messages.ingest({ ...message('of Demo'), projectId: DEMO })
     await pair()
     await world.click(mac, { op: 'move' })
     expect(world.working()).toEqual(['PC'])
@@ -1129,8 +1140,8 @@ it('a token in any text goes to the other Machine without its letters; a word of
       ...memory,
       rules: [{ ...memory.rules[0]!, text: words('The rule') }],
       proposals: [
-        // As long as each may be: what stands for the token must not make it longer than the other Machine takes.
-        { ...memory.proposals![0]!, title: words('The title'), why: words('The why').padEnd(2_000, '.'), prepare: { projectId: SHOP, text: words('The text') } },
+        // As long as it may be: what stands for this short password must not make it longer than the other Machine takes.
+        { ...memory.proposals![0]!, title: 'The title https://ada:p1x@example.com/ '.padEnd(200, '.'), why: words('The why').padEnd(2_000, '.'), prepare: { projectId: SHOP, text: words('The text') } },
         { id: 'card-2', title: 'A Schedule', why: 'Each day', item: null, prepare: null, createdAt: T0, updatedAt: T0, closed: { at: T0, by: 'assistant', why: words('Done') }, schedule: { kind: 'change', scheduleId: 'aaaaaaaa-1111-4111-8111-111111111111', action: 'edit', fields: { prompt: words('The prompt') } } },
       ],
       commitments: [{ ...memory.commitments![0]!, text: words('The promise') }],
@@ -1139,7 +1150,9 @@ it('a token in any text goes to the other Machine without its letters; a word of
     'assistant',
     'memory.json',
   )
-  world.put(mac, { ...window, conversation: [{ ...window.conversation[0]!, text: words('The word') }], summary: { ...window.summary!, text: words('The summary') } }, 'assistant', 'window.json')
+  // A Session of this very text runs: the card must not offer to start it once more.
+  const started = { ...window.starts![0]!, id: memory.proposals![0]!.id }
+  world.put(mac, { ...window, starts: [{ ...started, version: digestOf(words('The text')) }], conversation: [{ ...window.conversation[0]!, text: words('The word') }], summary: { ...window.summary!, text: words('The summary') } }, 'assistant', 'window.json')
   await world.restart(mac)
   mac.process!.messages.ingest(message('9', { text: words('The message'), whole: words('The whole message') }))
   world.connect()
@@ -1150,7 +1163,10 @@ it('a token in any text goes to the other Machine without its letters; a word of
   expect(world.sets[0]).not.toContain(token)
   const there = JSON.stringify([memoryOf(pc), windowOf(pc), world.read(pc, 'assistant', 'items.json')])
   expect(there).not.toContain(token)
-  for (const what of ['The rule', 'The title', 'The why', 'The text', 'Done', 'The prompt', 'The promise', 'The answer', 'The word', 'The summary', 'The message', 'The whole message']) expect(there).toContain(words(what).replace(token, '[redacted]'))
+  const [card] = memoryOf(pc).proposals!
+  expect(card!.title).toMatch(/^The title https:\/\/ada:\[redacted\]@example\.com\/ \.+$/)
+  expect(windowOf(pc).starts!.map((start) => start.version)).toEqual([digestOf(card!.prepare!.text)])
+  for (const what of ['The rule', 'The why', 'The text', 'Done', 'The prompt', 'The promise', 'The answer', 'The word', 'The summary', 'The message', 'The whole message']) expect(there).toContain(words(what).replace(token, '[redacted]'))
   // What stays on the Mac is as it was.
   expect(memoryOf(mac).rules[0]!.text).toContain(token)
 })

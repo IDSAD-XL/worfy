@@ -120,8 +120,8 @@ export class HomeMove {
     try {
       if (record === null) this.deps.dropForeign()
       else if (record.moving === true) this.deps.clearChat()
-      // The other Machine has the messages; those that are just coming here stay.
-      else if (!isHomeHere(record) && coming === null) this.deps.dropMessages()
+      // The other Machine has the messages. Some of a set that was not taken whole may be here: the next try brings them all.
+      else if (!isHomeHere(record)) this.deps.dropMessages()
     } catch (error) {
       this.log(`what the other Machine of the pair left here was not cleaned up, it is tried at the next start: ${messageOf(error)}`)
     }
@@ -154,10 +154,8 @@ export class HomeMove {
     return coming === null ? null : { to: 'here', problem: coming.problem === null ? null : this.wordsOf(coming.problem) }
   }
 
-  /** The other Machine of the pair, `caller`, could not take what moves by the record of `version`. */
-  stuckThere(caller: string, version: number, reason: string): void {
-    const own = this.inPair()
-    if (own.partner !== caller || own.version !== version || own.moving !== true) return
+  /** The other Machine of the pair could not take what moves by the record of `version`: moving() says so while that one is in force. */
+  stuckThere(version: number, reason: string): void {
     this.stuck = { version, reason }
     this.deps.changed()
   }

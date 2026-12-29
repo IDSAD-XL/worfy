@@ -461,7 +461,7 @@ export class HomeAgreement {
     }
     this.retryLongest = longest
     this.cancelRetry = (this.deps.later ?? laterByTimeout)(() => void this.retry(), Math.min(this.retryMs, longest))
-    this.retryMs = Math.min(this.retryMs * 2, LONGEST_MOVE_RETRY_MS)
+    this.retryMs *= 2
   }
 
   private dropRetry(): void {

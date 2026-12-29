@@ -100,7 +100,7 @@ export function setOf(parts: SetParts): MovedSet {
 
 /** Whether `known`, what the parse of `raw` gave, has every field and every entry of it, at any depth. */
 function whole(raw: unknown, known: unknown): boolean {
-  // A text may come out trimmed; a value of no meaning here reads as none (`.catch(undefined)`).
+  // A text may come out trimmed, and is known; a value this worfy knows no meaning of comes out undefined (`.catch`).
   if (typeof raw !== 'object' || raw === null) return known !== undefined && (typeof known !== 'object' || known === null)
   if (typeof known !== 'object' || known === null || Array.isArray(raw) !== Array.isArray(known)) return false
   if (Array.isArray(raw)) return raw.length === (known as unknown[]).length && raw.every((each, index) => whole(each, (known as unknown[])[index]))

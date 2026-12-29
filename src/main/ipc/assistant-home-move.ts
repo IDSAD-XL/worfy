@@ -53,7 +53,8 @@ export function assistantHomeMoveHandlers(deps: AssistantHomeMoveDeps): HandlerM
     }),
     defineHandler(assistantHomeSet, ({ version }, { event }) => ({ version, set: deps.move().setFor(partner(event), version) })),
     defineHandler(assistantHomeStuck, ({ version, reason }, { event }) => {
-      deps.move().stuckThere(partner(event), version, reason)
+      partner(event)
+      deps.move().stuckThere(version, reason)
       return {}
     }),
     defineHandler(assistantHomeSettings, (_input, { event }) => {

@@ -25,6 +25,17 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+/* A button that names a Machine takes more lines rather than leave the window. */
+.w-button.w-asst-pair__named {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--button-height);
+  padding-block: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .w-asst-pair__lines {
   display: grid;
   gap: var(--space-2);

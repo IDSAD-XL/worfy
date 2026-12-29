@@ -117,7 +117,7 @@ function PairDialog({ question, onClose }: { question: Question; onClose: () => 
           Cancel
         </Button>
         {/* Not before the notes are there: one of them may be why the person says no. */}
-        <Button variant="primary" disabled={busy || notes === null} onClick={() => void go()}>
+        <Button variant="primary" className="w-asst-pair__named" disabled={busy || notes === null} onClick={() => void go()}>
           {question.yes}
         </Button>
       </div>
@@ -153,7 +153,7 @@ export function AssistantHomeRow({ view }: { view: PairView | null }): ReactElem
           >
             {pair.moving !== null ? null : (
               <span className="w-asst-pair__buttons">
-                <Button disabled={pair.move !== null} onClick={() => setQuestion(moveQuestion(self, pair))}>
+                <Button className="w-asst-pair__named" disabled={pair.move !== null} onClick={() => setQuestion(moveQuestion(self, pair))}>
                   {pair.here ? `Move to ${pair.machine.name}` : 'Run here'}
                 </Button>
                 <Button disabled={pair.separate !== null} onClick={() => setQuestion(separateQuestion(self, pair))}>
