@@ -4099,6 +4099,19 @@ describe('the marks of Unknown side effects and what is left on another Epic, ov
         expect(marksRead()).toEqual([])
       })
 
+  it('a cut-off run that goes on and waits for the Orchestrator: the mark of the Ticket closed meanwhile is gone at once (worfy-polish ticket 585)', async () => {
+    const { s, statusLines, marksRead } = world([[...markedRun(false).slice(0, -1), { kind: 'run-suspended', cause: 'quit', wave: 0, tickets: [], wait: null }]], { heldTickets: () => Promise.resolve([]), paused: () => true })
+    Object.assign(s.deps.orchestrators, { busy: () => ({ turn: true, queued: 0, tasks: [] }) })
+    done(s, 1)
+    await s.autopilot.continueCutOff(PROJECT)
+    await s.autopilot.resumeCutOff(PROJECT)
+    await settle()
+    expect(s.autopilot.state(PROJECT).status).not.toBe('stopped')
+    expect(marksShown(s)).toEqual([])
+    expect(statusLines()).toEqual(['demo/01 done'])
+    expect(marksRead()).toEqual([])
+  })
+
   for (const states of [['work', 'done'], ['done', 'work']] as const)
     it(`two files have the number of the Ticket, ${states.join(' and ')}: the mark goes, by the line of the closed one (worfy-polish ticket 585)`, async () => {
       const { s, statusLines, marksRead } = world([markedRun()])
