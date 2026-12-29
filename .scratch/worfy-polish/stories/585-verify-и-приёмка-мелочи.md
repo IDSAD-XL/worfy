@@ -104,7 +104,7 @@ function continuedStatuses(run: Run, events: readonly JournalEvent[], tickets: W
 Code: `harness/hooks/guard.mjs:928-937` · key lines: 933
 
 ```js
-        let line = null
+        let line
         let piped = false
         try {
             piped = pipeLoss(cmd, 0, false) !== null
@@ -130,7 +130,7 @@ Login по имени server-а в `src/main/schedules/run.ts` уже храни
 
 ## 8. Как проверено
 
-Shell test-ы Harness, которые называют изменённые файлы, и test-ы vitest, которые их называют; проверка типов и eslint. Восемь mutant-ов, по одному на правило, делают test-ы красными. Test-ы на Windows, e2e и `gate fast` не запускались.
+55 файлов shell test-ов Harness и 301 файл vitest, которые называют изменённые файлы или сканируют весь репозиторий; проверка типов и eslint — exit code 0. Три файла vitest (`masking-input-field`, `node-kind-header`, `poll-in-transcript`) упали по времени на занятом компьютере и прошли отдельным run-ом. Восемь mutant-ов, по одному на правило, делают test-ы красными. Test-ы на Windows, e2e и `gate fast` не запускались.
 
 - Требование: [Готово, когда](../issues/585-verify-и-приёмка-мелочи.md#готово-когда)
 

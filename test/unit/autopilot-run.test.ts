@@ -4084,7 +4084,7 @@ describe('the marks of Unknown side effects and what is left on another Epic, ov
     for (const epic of [EPIC, OTHER])
       it(`the Ticket is done while worfy was off, and a cut-off run of ${epic} goes on${claim ? '' : ', whose journal has no status of it'}: the mark goes, by one line (worfy-polish ticket 585)`, async () => {
         const left = markedRun(claim).slice(0, -1).map((line) => ({ ...line, epic: EPIC }))
-        const going = { kind: 'run-suspended', cause: 'quit', wave: 0, tickets: [], wait: null, epic } as const
+        const going: JournalEventFields & { epic: string } = { kind: 'run-suspended', cause: 'quit', wave: 0, tickets: [], wait: null, epic }
         const { s, statusLines, marksRead } = world(epic === EPIC ? [[...left, going]] : [[...left, { kind: 'run-stopped', reason: 'no-ready-wave', epic: EPIC }], [{ kind: 'run-started', epic }, going]], { heldTickets: () => Promise.resolve([]), paused: () => true })
         const before = statusLines().length
         done(s, 1)

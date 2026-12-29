@@ -925,7 +925,7 @@ if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) 
         heavy = null
     }
     if (heavy) {
-        let line = null
+        let line
         let piped = false
         try {
             piped = pipeLoss(cmd, 0, false) !== null
