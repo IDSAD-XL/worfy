@@ -4,7 +4,8 @@
 // makes the system contact that host over SMB with the user's credentials (remote-links.ts).
 // chokidar calls realpath and stat on every link it meets in a folder it watches, before any
 // `ignored` filter and with `followSymlinks` off too. So on Windows the Tickets root and the Cards
-// folder are watched by this module instead. Elsewhere chokidar stays as it was.
+// folder are watched by this module instead. On a Mac the Tickets root is too, for another reason
+// (workflow/folder-watch.ts). Elsewhere chokidar stays as it was.
 //
 // How. One recursive fs.watch on the folder: Windows reports a change anywhere below it from one
 // handle, and does not go through a link to do so — measured on the owner's PC with a link to an
@@ -126,6 +127,8 @@ export interface LinkSafeWatchOptions {
   onError: (error: unknown) => void
   /** The quiet time before the links are looked for again after a change (default 100 ms). */
   scanDelayMs?: number
+  /** On macOS a link comes or goes by a 'rename' alone, so a 'change' looks for none (workflow/folder-watch.ts). */
+  linksComeByRename?: boolean
   /** The time until a root that could not be watched is looked at again (default 2 s). */
   retryDelayMs?: number
   /** The same time once RETRY_SLOW_AFTER looks in a row have failed (default 30 s). */
@@ -486,6 +489,7 @@ export class LinkSafeWatch {
     const { root } = this.options
     const interesting = path === root || this.options.wanted(path, event)
     if (interesting) this.options.onChange(path)
+    if (event === 'change' && this.options.linksComeByRename === true) return
     // A link may have come or gone where links are looked for.
     if (interesting || this.entered(this.paths.dirname(path))) this.scheduleScan()
   }

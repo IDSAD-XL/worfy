@@ -20,8 +20,8 @@ import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
-// The real chokidar; how many watches of git refs (a list of paths) it was asked for. `still`: those report nothing and hold
-// nothing, as when the folder went as a whole, and Windows renames the folder then.
+// The real watches; how many of git refs were asked for: of chokidar (a list of paths), or on a Mac of folder-watch.ts.
+// `still`: those report nothing and hold nothing, as when the folder went as a whole, and Windows renames the folder then.
 const refWatches = vi.hoisted(() => ({ count: 0, still: false }))
 vi.mock('chokidar', async (original) => {
   const real = await original<typeof import('chokidar')>()
@@ -33,6 +33,19 @@ vi.mock('chokidar', async (original) => {
         if (refWatches.still) return stillWatch()
       }
       return real.watch(...args)
+    },
+  }
+})
+vi.mock('../../src/main/workflow/folder-watch', async (original) => {
+  const real = await original<typeof import('../../src/main/workflow/folder-watch')>()
+  return {
+    ...real,
+    refsFolderWatch: (...args: Parameters<typeof real.refsFolderWatch>) => {
+      refWatches.count += 1
+      if (!refWatches.still) return real.refsFolderWatch(...args)
+      const still = new real.FolderWatch(() => undefined)
+      still.begin(Promise.resolve())
+      return still
     },
   }
 })

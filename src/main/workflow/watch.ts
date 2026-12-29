@@ -1,6 +1,6 @@
 // Keeps the workflow model of a Project current and reports only what changed.
 //
-// Two kinds of change are watched (chokidar), both read-only:
+// Two kinds of change are watched (chokidar; on a Mac folder-watch.ts), both read-only:
 // - the Tickets root (src/main/workflow/folder.ts: `.scratch/**` of the checkout in Full mode, the
 //   Workflow folder's in Silent mode): Tickets, specs. After a 300 ms quiet period one full
 //   `epic-status --json` runs; the result is compared with the previous snapshot. A steady stream
@@ -63,7 +63,11 @@
 // repository would make the system contact that host when the Project is opened. There
 // link-safe-watch.ts watches it, and reads each link before anything follows it.
 //
-// The git refs are watched by chokidar on every system. On Windows a folder it watches that is
+// On a Mac neither the Tickets root nor the git refs are watched by chokidar (worfy-polish ticket 590): it holds one
+// fs.watch per file, and the disk of such a file pulled out ends the whole process. folder-watch.ts watches folders
+// there, and what this file says of chokidar's watch of the Tickets root — a root gone, or another one — holds for it.
+//
+// The git refs are watched by chokidar on every other system. On Windows a folder it watches that is
 // removed — `.git\worktrees` after `git worktree remove` of the last worktree, or the whole
 // repository — keeps its handle and sends events without end that name the folder by its full path
 // (worfy-windows ticket 37; the rule is watch-gone.ts's). The first such name closes the watch of
@@ -81,6 +85,7 @@ import { closeForGood } from '../chokidar-close'
 import { namesTheFolder } from '../watch-gone'
 import type { LinkFs, PathRules } from '../remote-links'
 import { failedLayout, readProjectLayout, type ProjectLayout } from './folder'
+import { FolderWatch, refsFolderWatch, ticketsFolderWatch } from './folder-watch'
 import { FetchSchedule, NoRemoteBranch, type FetchRunner } from './fetch'
 import { FETCH_STALE_AFTER_MS, forgetPlace, mainRefMoved, resolveSource, sourceKey, sourceView, type WorkflowSource } from './main-ref'
 import {
@@ -96,6 +101,9 @@ import {
   type EpicStatusRunner,
   type GitRunner,
 } from './reader'
+
+/** Whether a Project is watched by its folders alone (folder-watch.ts). */
+const MAC = process.platform === 'darwin'
 
 /** The time between two looks for a Tickets root that is not a folder. */
 export const TICKETS_ROOT_RETRY_MS = 2000
@@ -157,10 +165,12 @@ export interface WatchOptions {
   /** How long a branch whose read failed waits before it is read again, one wait per failure in a row (BRANCH_RETRY_MS by default). */
   branchRetryMs?: readonly number[]
   /**
-   * How the Tickets root is watched: 'links-read-first' (link-safe-watch.ts) on Windows, 'chokidar'
-   * elsewhere. Tests name one to run it on any system.
+   * How the Tickets root is watched: 'links-read-first' (link-safe-watch.ts) on Windows, 'folders' (folder-watch.ts) on a
+   * Mac, 'chokidar' elsewhere. Tests name one to run it on any system.
    */
-  ticketsWatch?: 'links-read-first' | 'chokidar'
+  ticketsWatch?: 'links-read-first' | 'folders' | 'chokidar'
+  /** How the git refs are watched: 'folders' (folder-watch.ts) on a Mac, 'chokidar' elsewhere. */
+  refsWatch?: 'folders' | 'chokidar'
   /**
    * Whether a name in an event of the branches watch is a full path, which says the watched folder
    * is gone; this system's rule by default. Tests give path.win32's to run the Windows case anywhere.
@@ -253,6 +263,11 @@ export function ticketsIgnored(
     return (name !== 'issues' && name !== 'stories') || !inIssues.endsWith('.md') || deeper.length > 0
   }
 }
+
+/** A watch of a part of the Project: chokidar's, or on a Mac that of its folders. */
+type PartWatch = FSWatcher | FolderWatch
+
+const endWatch = (watcher: PartWatch): Promise<void> => (watcher instanceof FolderWatch ? watcher.end() : closeForGood(watcher))
 
 export interface TicketsWatchOptions {
   ticketsRoot: string
@@ -400,19 +415,19 @@ export class WorkflowWatcher {
   private model: WorkflowModel | null = null
   private checkout: CheckoutModel | null = null
   private branches: BranchCache = new Map()
-  private readonly watchers: FSWatcher[] = []
-  /** The watch of the Tickets root when it is not chokidar's. */
+  private readonly watchers: PartWatch[] = []
+  /** The watch of the Tickets root on Windows. */
   private tickets: LinkSafeWatch | null = null
-  /** The chokidar watch of the Tickets root, also held in `watchers`. */
-  private ticketsWatcher: FSWatcher | null = null
+  /** The watch of the Tickets root elsewhere, also held in `watchers`. */
+  private ticketsWatcher: PartWatch | null = null
   /** The timer of the next look for a Tickets root that is not a folder. */
   private rootLook: NodeJS.Timeout | null = null
   /** Set while the looks for the Tickets root go on: a timer or a look running. */
   private awaitingRoot = false
   /** The watch of the Tickets root being made anew (`rewatchTickets`); one at a time. */
   private rewatching: Promise<void> | null = null
-  /** Whether the Tickets root is watched by chokidar here (not by link-safe-watch.ts). */
-  private chokidarTickets = false
+  /** Whether this watcher looks after a Tickets root that goes or is replaced (link-safe-watch.ts on Windows does it itself). */
+  private looksAfterRoot = false
   /**
    * Resolves the wait of `watch` for the first watch of the Tickets root. A watch made anew before
    * it was ready takes it over: chokidar's close removes the 'ready' listener, and the start would
@@ -422,14 +437,14 @@ export class WorkflowWatcher {
   /** Watches made anew in a row because chokidar did not hold a root that is a folder. */
   private unheldRemakes = 0
   /**
-   * Which folder the chokidar watch of the Tickets root holds (`folderIdentity`), taken as the
+   * Which folder the watch of the Tickets root holds (`folderIdentity`), taken as the
    * watch is made; null while it is not known (no watch, the root not a folder then).
    */
   private ticketsRootId: string | null = null
   /** The git folder whose refs are watched, and which folder it was as its watch was made; null when none is watched. */
   private refs: { common: string; id: string | null } | null = null
-  /** The chokidar watch of the refs, also held in `watchers`. */
-  private refsWatcher: FSWatcher | null = null
+  /** The watch of the refs, also held in `watchers`. */
+  private refsWatcher: PartWatch | null = null
   /** The watch of the refs being made anew (`rewatchRefs`); one at a time. */
   private rewatchingRefs: Promise<void> | null = null
   /** The timer of the next look for a Project folder that is gone, and whether those looks go on. */
@@ -626,7 +641,7 @@ export class WorkflowWatcher {
     this.tickets = null
     this.ticketsWatcher = null
     // The look of the Tickets root that was running ends first: after the close it asks nothing more.
-    await Promise.all([tickets?.close(), ...this.watchers.splice(0).map(closeForGood)])
+    await Promise.all([tickets?.close(), ...this.watchers.splice(0).map(endWatch)])
   }
 
   /**
@@ -712,29 +727,30 @@ export class WorkflowWatcher {
   }
 
   /**
-   * Looks at the Project folder every `folderLookMs`, the first time at once, to know which folder it is. When it went, came
-   * back or is another one, the Project is read, and that read finds what is to be watched anew (`checkFolder`,
+   * Looks at the Project folder, and in Silent mode at its Workflow folder, every `folderLookMs`, the first time at once, to
+   * know which folder it is. When one went, came back or is another one, the Project is read, and that read finds what is to be watched anew (`checkFolder`,
    * `awaitTicketsRoot`, `checkRootReplaced`); a layout that failed is asked again once the folder came. One look at a time:
    * on a network disk it may take long.
    */
   private followFolder(): void {
     const { root, folderLookMs } = this.options
     if (folderLookMs === undefined) return
-    const look = async (before?: string | null): Promise<void> => {
-      const now = await folderIdentity(root)
+    const look = async (before: ReadonlyMap<string, string | null>): Promise<void> => {
+      const places = [...new Set([root, this.layout?.workflowFolder ?? root])]
+      const now = new Map(await Promise.all(places.map(async (path) => [path, await folderIdentity(path)] as const)))
       if (this.closed) return
       // Without a layout yet, the first read is still to come.
-      if (before !== undefined && now !== before && this.layout !== null) {
+      if (this.layout !== null && places.some((path) => before.has(path) && before.get(path) !== now.get(path))) {
         if (!this.layout.failed) {
           // The branches too: what is read from a commit is not read again for a change of the folder alone.
           this.schedule('checkout')
           this.schedule('branches')
-        } else if (now !== null) this.retryFailedLayout()
+        } else if (now.get(root) !== null) this.retryFailedLayout()
       }
       this.folderTimer = setTimeout(() => void look(now), folderLookMs)
       this.folderTimer.unref?.()
     }
-    void look()
+    void look(new Map())
   }
 
   /** Asks the failed layout again after the next wait of `layoutRetryMs`, with a read; one timer at a time. */
@@ -771,7 +787,8 @@ export class WorkflowWatcher {
     this.followProfile()
     // `ready` is awaited through a promise made right away: it may fire while git answers below.
     const ready: Promise<void>[] = []
-    if ((this.options.ticketsWatch ?? (sep === '\\' ? 'links-read-first' : 'chokidar')) === 'links-read-first') {
+    const how = this.options.ticketsWatch ?? (sep === '\\' ? 'links-read-first' : MAC ? 'folders' : 'chokidar')
+    if (how === 'links-read-first') {
       // The Project root is the user's own folder, also when it is a link to a share of theirs.
       const real = await realpath(root).catch(() => null)
       const tickets = ticketsWatch({
@@ -787,7 +804,7 @@ export class WorkflowWatcher {
         }),
       )
     } else {
-      this.chokidarTickets = true
+      this.looksAfterRoot = true
       ready.push(
         new Promise<void>((done) => {
           this.ticketsFirstReady = done
@@ -849,6 +866,12 @@ export class WorkflowWatcher {
     // refs/remotes: the main branch the workflow is read from (ADR-0107) moves there on a fetch, worfy's or a terminal's.
     const paths = [join(common, 'refs', 'heads'), join(common, 'refs', 'remotes'), join(common, 'packed-refs'), worktrees]
     this.refs = { common, id }
+    if ((this.options.refsWatch ?? (MAC ? 'folders' : 'chokidar')) === 'folders') {
+      const watcher = refsFolderWatch(common, this.options.root)
+      this.refsWatcher = watcher
+      watcher.once('ready', () => ready())
+      return this.follow(watcher, 'branches')
+    }
     // A watch made anew before it was ready passes `ready` on to the new one: see watchBranches.
     this.follow(this.watchBranches(paths, ignored, ready), 'branches')
   }
@@ -958,7 +981,7 @@ export class WorkflowWatcher {
     if (previous) {
       const at = this.watchers.indexOf(previous)
       if (at !== -1) this.watchers.splice(at, 1)
-      await closeForGood(previous).catch((error: unknown) => console.error('[workflow] closing the branches watch failed', error))
+      await endWatch(previous).catch((error: unknown) => console.error('[workflow] closing the branches watch failed', error))
     }
     if (!this.closed) await this.refsReady().catch((error: unknown) => console.error('[workflow] the branches watch was not made anew', error))
     if (read === 'found' && this.refs === null) return
@@ -970,14 +993,15 @@ export class WorkflowWatcher {
   }
 
   /**
-   * Makes the chokidar watch of the Tickets root; once it is ready, looks at the root
+   * Makes the watch of the Tickets root, chokidar's or on a Mac that of its folder; once it is ready, looks at the root
    * (`checkTicketsRoot`) and then calls `ready`. The removal of the root itself makes the watch anew
    * (`rewatchTickets`): chokidar does not wait for a root that is gone, and a root made again
    * before the read that the removal asks for would otherwise stay unwatched. The removal of an
    * Epic folder or any other path does not.
    */
-  private watchTickets(ticketsRoot: string, ready: () => void): FSWatcher {
-    const make = this.options.watchTicketsRoot ?? ((path, ignored) => watch(path, { ignoreInitial: true, ignored }))
+  private watchTickets(ticketsRoot: string, ready: () => void): void {
+    const folders = (this.options.ticketsWatch ?? (MAC ? 'folders' : 'chokidar')) === 'folders'
+    const make = this.options.watchTicketsRoot ?? ((path, ignored): PartWatch => (folders ? ticketsFolderWatch(path, ignored) : watch(path, { ignoreInitial: true, ignored })))
     // The folder is asked before chokidar looks at it: a root replaced in between is then seen as
     // another folder by the next read, which makes the watch anew once more, rather than missed.
     const identity = folderIdentity(ticketsRoot)
@@ -994,7 +1018,6 @@ export class WorkflowWatcher {
     watcher.once('ready', () => void this.checkTicketsRoot(ticketsRoot, watcher).finally(ready))
     this.follow(watcher, 'checkout')
     this.ticketsWatcher = watcher
-    return watcher
   }
 
   /**
@@ -1003,12 +1026,12 @@ export class WorkflowWatcher {
    * chokidar's look and `ready` — gets its watch made anew, once in a row (a second miss is logged
    * and left: making it anew again could repeat for good).
    */
-  private async checkTicketsRoot(ticketsRoot: string, watcher: FSWatcher): Promise<void> {
+  private async checkTicketsRoot(ticketsRoot: string, watcher: PartWatch): Promise<void> {
     const there = await this.ticketsRootThere(ticketsRoot)
     if (this.closed || this.ticketsWatcher !== watcher) return
     if (!there) return this.awaitTicketsRoot(ticketsRoot)
-    // A replaced watch (tests) has no getWatched: it is taken to hold the root.
-    const held = typeof watcher.getWatched !== 'function' || Object.keys(watcher.getWatched()).some((path) => resolve(path) === resolve(ticketsRoot))
+    // The watch of a folder waits for the root itself, and it and a replaced watch (tests) have no getWatched: taken to hold it.
+    const held = !('getWatched' in watcher) || Object.keys(watcher.getWatched()).some((path) => resolve(path) === resolve(ticketsRoot))
     if (held) {
       this.unheldRemakes = 0
       return
@@ -1097,7 +1120,7 @@ export class WorkflowWatcher {
       this.ticketsWatcher = null
       const at = this.watchers.indexOf(previous)
       if (at !== -1) this.watchers.splice(at, 1)
-      await closeForGood(previous).catch((error: unknown) => console.error('[workflow] closing the Tickets watch failed', error))
+      await endWatch(previous).catch((error: unknown) => console.error('[workflow] closing the Tickets watch failed', error))
     }
     const layout = this.layout
     if (this.closed || !layout || layout.failed) return
@@ -1120,10 +1143,10 @@ export class WorkflowWatcher {
     this.schedule('checkout')
   }
 
-  /** Reads again on every event of a chokidar watch, and holds it for `close`. */
-  private follow(watcher: FSWatcher, what: 'checkout' | 'branches'): void {
+  /** Reads again on every event of a watch, and holds it for `close`. */
+  private follow(watcher: PartWatch, what: 'checkout' | 'branches'): void {
     watcher.on('all', () => this.schedule(what))
-    // Without a listener chokidar's 'error' event throws, and every failed watch became an
+    // Without a listener the 'error' event throws, and every failed watch became an
     // unhandled rejection.
     watcher.on('error', (error) => console.error(`[workflow] ${what} watch error`, error))
     this.watchers.push(watcher)
@@ -1261,8 +1284,8 @@ export class WorkflowWatcher {
           checkout = this.checkout = await readCheckout(root, run, layout.ticketsRoot, layout.headings, source)
           // A root removed without an event about the root itself (it was lost; only events about
           // what was in it came) is looked for from here.
-          if (this.chokidarTickets && !(await this.ticketsRootThere(layout.ticketsRoot)) && !this.closed) this.awaitTicketsRoot(layout.ticketsRoot)
-          else if (this.chokidarTickets) await this.checkRootReplaced(layout.ticketsRoot)
+          if (this.looksAfterRoot && !(await this.ticketsRootThere(layout.ticketsRoot)) && !this.closed) this.awaitTicketsRoot(layout.ticketsRoot)
+          else if (this.looksAfterRoot) await this.checkRootReplaced(layout.ticketsRoot)
         }
         if (moved && this.source !== null && source.kind === 'ref') mainRefMoved(root)
         this.source = source
