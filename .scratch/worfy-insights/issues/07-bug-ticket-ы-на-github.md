@@ -86,22 +86,31 @@ Token никому не присылать, в чат тоже.
 
 - [ ] Contract test: одна установка, один день — issue нет; второй день — есть; вторая установка — есть; `main-uncaught` — сразу; карантин — никогда.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
 - [ ] Contract test: шестой issue за сутки ждёт до завтра.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
 - [ ] Contract test: сто Report-ов об одной ошибке — один issue; ответ GitHub потерян — всё равно один.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
 - [ ] Contract test: шаблон с `@name`, `#1`, ссылкой, тройными обратными кавычками и `<!--` не создаёт упоминания, ссылки и не выходит из блока кода.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
 - [ ] Contract test: человек изменил `Fixed in`, `Tell users` и свой текст — обновление чисел ничего из этого не тронуло.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
 - [ ] Contract test: `Fixed in` доходит до установки, которая прислала ошибку 60 дней назад, и не доходит до чужой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
 - [ ] Contract test: ошибка из сборки новее `Fixed in` открывает issue снова; из старой — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
 - [ ] Contract test: GitHub отвечает 401 — Report принят, работа в очереди, после нового token-а issue создан.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
 - [ ] Token не найден в ответах, базе и `console`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
 - [ ] (вручную) Сделай: четыре шага владельца, затем инструкцию «тестовая ошибка» из README → Должно быть: в приватном репозитории один issue с FACTS и EXAMPLE.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
