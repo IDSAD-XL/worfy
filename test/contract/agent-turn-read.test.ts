@@ -297,7 +297,7 @@ describe('an old turn read in the worker thread of the transcript index', () => 
   })
 })
 
-/** The scheduler's clock: the test moves it, and each due timer runs. */
+/** The scheduler's clock: the test moves it, and each due timer runs. It stands still while a read goes on. */
 class Clock {
   private at = 0
   private next = 1
@@ -323,9 +323,25 @@ class Clock {
   }
 }
 
-/** Lets what a timer set going end: the reads of the files are real. */
+/** The reads of the scheduler under way. */
+const reads = new Set<Promise<void>>()
+/** A scheduler on `clock` whose reads are known, so that the clock waits for them (as in push-channels.test.ts). */
+function schedulerOn(clock: Clock): PushScheduler {
+  const push = new PushScheduler(clock)
+  const own = push as unknown as { read: (...args: unknown[]) => Promise<void> }
+  const read = own.read.bind(push)
+  own.read = (...args) => {
+    const under = read(...args)
+    reads.add(under)
+    void under.then(() => reads.delete(under))
+    return under
+  }
+  return push
+}
+/** Waits until the reads a timer set going have ended, however long the files take, and what they sent is out. */
 async function settled(): Promise<void> {
-  for (let n = 0; n < 5; n++) await new Promise((done) => setTimeout(done, 2))
+  while (reads.size > 0) await Promise.all(reads)
+  await new Promise((done) => setImmediate(done))
 }
 
 class Client extends EventEmitter {
@@ -380,8 +396,15 @@ describe('`claudeHome.agentTurn` and its subscription', () => {
   it('pushes the turn again as its files grow, never twice within a second', async () => {
     const { home, transcript, subagents } = claudeHome()
     const clock = new Clock()
-    const push = new PushScheduler(clock)
-    const handlers = handlersOf(home, push, localTurnIndex)
+    const push = schedulerOn(clock)
+    // A read of a loaded machine takes its time; what it read is pushed all the same.
+    const slow: AgentTurnPort = {
+      agentTurn: async (...asked) => {
+        await new Promise((done) => setTimeout(done, 50))
+        return localTurnIndex.agentTurn(...asked)
+      },
+    }
+    const handlers = handlersOf(home, push, slow)
     const client = new Client(1, clock)
     const input = { projectRoot: ROOT, sessionId: SESSION, turn: { at: TURN_2 } }
     const first = await call<{ version: number; result: { ok: boolean; value: AgentTurnAnswer } }>(handlers, 'claudeHome.watchAgentTurn', client, input)
