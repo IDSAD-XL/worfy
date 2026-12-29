@@ -32,6 +32,7 @@ Source: остатки review batch-ей 62 и 63, 2026-12-28 (номера ст
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления; Harness — и shell test.
+  - evidence: test-run pass · verify, owner-check, ticket-evidence, wave-gate .test.sh; gate-verify-agreement, harness-heavy-queue, git-under-project-account, attachments, autopilot-run .test.ts: exit 0; 8 mutants red · mac - · 607aa6134ad98e03daf31f5d1db2f06bdee4022a
 - [ ] CI PR-а зелёный.
 
 ## Итог
