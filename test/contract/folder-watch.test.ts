@@ -223,7 +223,7 @@ describe.skipIf(!MAC)('the watch of a Project on a Mac', () => {
     symlinkSync(spec, join(scratch, 'demo', 'spec.md'))
     const { EpicWatches } = await import('../../src/main/ipc/epic')
     const layout = fullLayout(project)
-    const model = { root: project, epics: [{ epic: 'demo', title: 'Demo', hasSpec: true, headers: {} }], tickets: [], error: null, branchErrors: [] } as unknown as WorkflowModel
+    const model = { root: project, epics: [{ epic: 'demo', title: 'Demo', hasSpec: true, hasMap: false }], tickets: [], error: null, branchErrors: [] } as unknown as WorkflowModel
     const watches = new EpicWatches({ layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(dir, 'home') }, 20)
     closers.push(() => watches.closeAll())
     let told = 0
@@ -347,6 +347,7 @@ describe('a change the system did not tell of, on every system', () => {
   it('a branch and a worktree: the next look reads them, and a folder that came is watched; other work of git is no change', async () => {
     git(project, 'init', '-q')
     git(project, 'commit', '-q', '--allow-empty', '-m', 'one')
+    git(project, 'branch', 'old')
     vi.spyOn(FolderWatch.prototype, 'stamps')
     const { open } = deafWatches()
     const { watcher, lists } = await start(PACE)
@@ -358,6 +359,7 @@ describe('a change the system did not tell of, on every system', () => {
       ['the first worktree', true, () => git(project, 'worktree', 'add', '-q', '-b', 'side', side)],
       ['another branch in it', true, () => git(side, 'switch', '-q', 'demo/01')],
       ['the refs packed', true, () => git(project, 'pack-refs', '--all')],
+      ['a packed branch removed', true, () => git(project, 'branch', '-D', 'old')],
       ['a tag', false, () => git(project, 'tag', 'v1')],
       ['a lock that stays', false, () => write(join(project, '.git', 'refs', 'heads', 'main.lock'), 'x')],
       ['the index of the worktree', false, () => (write(join(side, 'a.txt'), 'x'), git(side, 'add', 'a.txt'))],

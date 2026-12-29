@@ -238,13 +238,17 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   send no event. Within a minute the Epics section and Acceptance say `Project folder not found:` and the path; Needs you keeps the
   questions of the Tickets as last read well. The folder is then looked for every 2 s, and once it is back the Project is read and its watches are made anew, without a
   restart of worfy. The same look finds a disk that was not there at the start, and another folder put in the place of the
-  first. In Silent mode the Workflow folder is looked at too: it may lie on a disk of its own, and its Tickets are read again
-  once it is back. While nothing changes the look costs one `stat` per open Project, two in Silent mode.
+  first. In Silent mode the Workflow folder is looked at too: it may lie on a disk of its own. While that disk is away the
+  Epics section shows no Epics and gives no reason; once it is back the Tickets are read again. While nothing changes the look
+  costs one `stat` per open Project, two in Silent mode; on a Mac also one of each Ticket file and git ref it watches, about
+  15 ms for 700 Tickets.
 - **An external disk pulled out does not end worfy.** The other Sessions go on, and the Projects on that disk are found missing
   by the look above. On a Mac a watch of a single file ends the whole process when the disk of that file goes, so worfy
   watches only folders of a Project there: the Tickets root and the folder it is in, the folders its links lead to, and in
-  Full mode the Project folder, the git folder, its `refs` and its `worktrees`. What a change asks to be read is the same as
-  on the other systems.
+  Full mode the Project folder, the git folder, its `refs` and its `worktrees`. The open overview of an Epic is watched the
+  same way. What a change asks to be read is the same as on the other systems. macOS may lose a change made at the very moment
+  worfy starts or stops watching some other folder, when another Project is opened for one: a Ticket or a branch changed then
+  is seen by the look above, within a minute.
 - **An Epic lists its Code stories.** The Epic's `story.md` and the stories of its Tickets' PRs, `stories/NN-<slug>.md`, are
   read from the same place as its spec and Tickets: the main branch, or the folder in Silent mode. The model carries
   where each is and a hash of its text; the story itself is read when it is opened, and a file that does not fit the
