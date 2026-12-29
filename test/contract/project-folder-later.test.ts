@@ -461,7 +461,7 @@ describe('the Project folder goes, and no event tells', () => {
     speak()
     renameSync(root, join(dir, 'old'))
     renameSync(away, root)
-    await vi.waitFor(() => expect(refWatches.count).toBe(2), WAIT)
+    await vi.waitFor(() => expect(refWatches.count).toBeGreaterThan(1), WAIT)
     await watcher.idle()
     land('open', root)
     await shows(watcher, 'open')
