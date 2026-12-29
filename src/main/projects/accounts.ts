@@ -38,12 +38,13 @@ export interface LiveProjectSession extends RunningSession {
 }
 
 /**
- * The live Sessions of the app (SessionRegistry): `close` settles once their processes have exited. With `take` it answers
- * what waited in the queues of those on a Node; when `take` throws, no Session closes and every queue is as it was.
+ * The live Sessions of the app (SessionRegistry): `close` closes them and answers at once; `ended` settles once their
+ * processes have exited. With `take` it answers what waited in the queues of those on a Node; when `take` throws, no
+ * Session closes and every queue is as it was.
  */
 export interface ProjectSessions {
   list(): readonly LiveProjectSession[]
-  close(sessionIds: readonly string[], take?: TakeQueue): Promise<ReturnedSession[]>
+  close(sessionIds: readonly string[], take?: TakeQueue): { returned: ReturnedSession[]; ended: Promise<unknown> }
 }
 
 export interface ProjectAccountsDeps {
@@ -106,6 +107,9 @@ export function accountChoices(accounts: readonly VendorAccount[]): ProjectAccou
 }
 
 export class ProjectAccounts {
+  /** The Sessions a change stopped that still end, by Project: no account is written before they have. */
+  private readonly ending = new Map<string, Promise<unknown>>()
+
   constructor(private readonly deps: ProjectAccountsDeps) {}
 
   choices(): ProjectAccountChoices {
@@ -148,7 +152,9 @@ export class ProjectAccounts {
    * the Project goes on; `confirm` with the Project's running Sessions of that Vendor (and those whose Vendor is not
    * known) while `stop` does not name each of them; else those Sessions are stopped and the account written. `take`: what
    * the caller gets of a person's messages in their queues, to put them back into the fields of the Nodes, as Close of a
-   * Session Node does. Messages nobody would put back refuse the change, and nothing stops (worfy-polish ticket 581).
+   * Session Node does. It gets them before the Sessions have ended (`stopped`), so that no message is in this call alone
+   * for seconds, and calls again for the account. Messages nobody would put back refuse the change, and nothing stops
+   * (worfy-polish ticket 581).
    */
   async change(projectId: string, vendor: VendorId, accountId: string, stop: readonly string[], take?: TakeQueue): Promise<AccountChange> {
     const project = this.deps.projects.list().find((each) => each.id === projectId)
@@ -160,6 +166,7 @@ export class ProjectAccounts {
       writeProjectVendorAccounts(dir, { [vendor]: accountId })
       return changed(readProjectSettings(dir))
     }
+    await this.ending.get(project.id)
     if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot' }
     const sessions = await this.deps.sessions()
     const running = this.running(sessions, project, vendor)
@@ -170,24 +177,31 @@ export class ProjectAccounts {
       const refusal = take === undefined || node === undefined ? queueRefusal({ personsWaiting: waiting }) : null
       if (refusal !== null) throw new Error(`${name}: ${refusal}`)
     }
-    const returned = await sessions.close(
-      running.map((session) => session.sessionId),
-      take,
-    )
-    const back = take === undefined ? {} : { returned }
-    try {
-      // Something may have started while they stopped: a run is offered to stop first again, and a Session is named in a
-      // new confirmation; the account never changes under it unasked.
-      if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot', ...back }
-      const started = this.running(sessions, project, vendor)
-      if (started.length > 0) return { status: 'confirm', sessions: started.map(named), ...back }
-      writeProjectVendorAccounts(dir, { [vendor]: accountId })
-      return { ...changed(readProjectSettings(dir)), ...back }
-    } catch (error) {
-      // An error would lose what the queues had.
-      if (returned.every(({ messages }) => messages.length === 0)) throw error
-      return { status: 'failed', reason: error instanceof Error ? error.message : String(error), ...back }
+    if (running.length > 0) {
+      const { returned, ended } = sessions.close(
+        running.map((session) => session.sessionId),
+        take,
+      )
+      const ending = this.waitFor(project.id, ended)
+      if (take !== undefined) return { status: 'stopped', returned }
+      await ending
     }
+    // Something may have started while they stopped: a run is offered to stop first again, and a Session is named in a
+    // new confirmation; the account never changes under it unasked.
+    if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot' }
+    const started = this.running(sessions, project, vendor)
+    if (started.length > 0) return { status: 'confirm', sessions: started.map(named) }
+    writeProjectVendorAccounts(dir, { [vendor]: accountId })
+    return changed(readProjectSettings(dir))
+  }
+
+  /** Keeps `ended` for every change of the Project's account until it settles, with what still ends there already. */
+  private waitFor(projectId: string, ended: Promise<unknown>): Promise<unknown> {
+    const ending = Promise.allSettled([this.ending.get(projectId), ended]).then(() => {
+      if (this.ending.get(projectId) === ending) this.ending.delete(projectId)
+    })
+    this.ending.set(projectId, ending)
+    return ending
   }
 
   /** The live Sessions in Project `project` — of nested Projects, the deepest holds a Session — on `vendor` or an unknown one. */

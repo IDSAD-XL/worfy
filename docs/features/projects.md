@@ -648,7 +648,8 @@ holds worfy up. Removing the Project from the list does not end its pause.
   ("Orchestrator", "Claude Code Session 1f2e3d4c", "Session 0a0b0c0d" for one whose Vendor worfy does not know) and asks;
   "Stop Sessions and change" stops exactly those, then writes the account. Your messages in their queues go back to the
   fields of their Nodes, in their order and with their files, as Close of a Session Node does ([Sessions](sessions.md)); the list says so, for example
-  "Orchestrator: 2 queued messages go back to its field". A change that would lose them is refused and stops nothing: from an
+  "Orchestrator: 2 queued messages go back to its field". They are in the fields at once; the account changes when the Sessions
+  have ended, which can take several seconds. A change that would lose them is refused and stops nothing: from an
   older window, from Assistant, or with messages in a Session on no Node. A stopped Orchestrator does not start again by
   itself: a message in its Session view starts it, and its next start uses the new account. The Limits a Claude Code Session reports count for the account
   it was started under, whatever the Project names by then. A Session that started meanwhile is named in a
@@ -896,7 +897,8 @@ it is refused.
   `bindProjectsToFirstAccount` with `addMachineVendorAccount`, the binding to the first account, which `vendors.addAccount`
   (`src/main/ipc/vendors.ts`) runs after each add; `projectsUsingAccount`, the Projects Remove of an account names.
   `src/main/ipc/project-accounts.ts`: its channels, the names of the running Sessions and their queues, which
-  `src/main/agent/returned-queue.ts` takes out for the window.
+  `src/main/agent/returned-queue.ts` takes out for the window. `projects.accounts.set` answers `stopped` with the messages
+  before the Sessions have ended; the window calls it again, and that call waits for them and writes the account.
   `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
   `src/main/projects/missing-folder.ts`: the Profile of a folder that is not there, by its path in the gate registry;

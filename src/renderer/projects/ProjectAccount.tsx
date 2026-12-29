@@ -175,10 +175,9 @@ export function ProjectAccountField({ project, machine, accounts, onAccounts, re
   const pick = (vendor: VendorId, id: string): void => onAccounts((before) => ({ ...before, picked: { ...before.picked, [vendor]: id } }))
   const nameOf = (choice: AccountChoice, id: string): string => accountName(choice.accounts.find((account) => account.id === id) ?? { label: id })
 
-  const answered = (vendor: VendorId, accountId: string, answer: AccountChange): void => {
+  const answered = (vendor: VendorId, accountId: string, answer: Exclude<AccountChange, { status: 'stopped' }>): void => {
     if (answer.status === 'confirm') return setStep({ kind: 'confirm', vendor, accountId, sessions: answer.sessions })
     if (answer.status === 'autopilot') return setStep({ kind: 'autopilot', vendor })
-    if (answer.status === 'failed') return setStep({ kind: 'failed', vendor, reason: answer.reason })
     // What is picked for another Vendor stays: it is a change of its own.
     onAccounts(({ picked }) => ({ used: answer.settings.vendorAccounts ?? {}, picked: { ...picked, [vendor]: accountId } }))
     setStep({ kind: 'changed', vendor, accountId })
@@ -192,17 +191,23 @@ export function ProjectAccountField({ project, machine, accounts, onAccounts, re
     // What waits in their queues now, for an answer the link loses.
     const closing = await Promise.all(
       (stop ?? []).flatMap(({ sessionId, node }) =>
-        node === undefined ? [] : [call('agent.controls', { sessionId }).then((controls): ClosingSession & Pick<ReturnedSession, 'node'> => ({ sessionId, node, queue: controls.ok ? controls.value.queue : null }))],
+        node === undefined ? [] : [call('agent.controls', { sessionId }).then((controls): ClosingSession & Pick<ReturnedSession, 'node'> => ({ node, queue: controls.ok ? controls.value.queue : null }))],
       ),
     )
     const result = await call('projects.accounts.set', { id: project.id, vendor, accountId, ...(stop === undefined ? {} : { stop: stop.map((session) => session.sessionId), takeQueue: true }) })
+    if (result.ok) {
+      const answer = result.value
+      if (answer.status === 'stopped') {
+        for (const { node, messages } of answer.returned) queueClosed(fieldOf(node), { queue: null }, messages, false)
+        // The messages are in their fields: now main may wait for the Sessions to end, and change the account.
+        return change(vendor, accountId)
+      }
+      setBusy(false)
+      return answered(vendor, accountId, answer)
+    }
     setBusy(false)
-    const lost = !result.ok && LINK_LOST_ANSWER.test(result.error)
-    if (result.ok && result.value.returned !== undefined) {
-      for (const { sessionId, node, messages } of result.value.returned) queueClosed(fieldOf(node), { sessionId, queue: null }, messages, false)
-    } else if (lost) for (const session of closing) queueClosed(fieldOf(session.node), session, undefined, true)
-    if (result.ok) answered(vendor, accountId, result.value)
-    else setStep({ kind: 'failed', vendor, reason: result.error })
+    if (LINK_LOST_ANSWER.test(result.error)) for (const session of closing) queueClosed(fieldOf(session.node), session, undefined, true)
+    setStep({ kind: 'failed', vendor, reason: result.error })
   }
 
   const stopRun = async (vendor: VendorId): Promise<void> => {

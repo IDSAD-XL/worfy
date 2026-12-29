@@ -343,7 +343,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
     confirm: ({ sessions }) =>
       asks(`These Sessions run under the account of now: ${names(list(sessions))}. Accept once more to stop them and change the account.`, { stop: list(sessions).map((each) => fields(each).sessionId) }),
     autopilot: no('An Autopilot run of the Project goes on: stop it first.'),
-    failed: said('The account was not changed.'),
+    stopped: said('The Sessions are stopping; the account is not changed yet.'),
   }),
   'projects.add': by('status', { added: noted('notice'), rejected: said('worfy does not take this folder.') }),
   'projects.connect.draft': by('status', {

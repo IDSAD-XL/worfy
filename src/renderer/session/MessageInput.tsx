@@ -321,7 +321,7 @@ export function MessageInput({ nodeId, sessionId, conversation = null, busy, his
   const [error, setError] = useFieldProblem(key, text)
   // The text in the field may have been sent already: the link lost the answer to its send.
   const doubted = useMayBeSent(key)
-  const queueLost = useQueueLost(key) !== undefined
+  const queueLost = useQueueLost(key)
   const [sending, setSending] = useState(false)
   // The key of the field a message Masking could not check came back into: «Send as is» stands there beside the refusal.
   const [unmasked, setUnmasked] = useState<string | null>(null)

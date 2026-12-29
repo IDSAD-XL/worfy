@@ -250,7 +250,8 @@ have been sent (the link to the Linked machine lost the answer) does not join an
 line speaks of the previous message. Its files come back beside that text, and the field says "May have been sent: check
 the transcript before sending again", also after another view or a restart, until they are sent or removed.
 On a Session Node the reason stands above the field and gets its room first: on a small Node the field shrinks to one line,
-and a longer reason scrolls and is whole in its tooltip. File chips show there once the Node is larger.
+and a longer reason scrolls and is whole in its tooltip. Where the files have no room either, "1 file" or "2 files" stands
+beside Send, with their names in its tooltip; the chips show once the Node is larger.
 
 A command goes alone. When a text that starts with "/" was typed meanwhile, or the refused message starts with it, the
 message does not join the field: it waits under it, or on the Session Node, in a box with its text and the names of its
@@ -317,7 +318,8 @@ background task (see [Schedules](schedules.md)). When worfy cannot send the queu
   into the field once there is room. A value Masking hides stays a placeholder there, also one
   that would have gone as is. When the link to the Linked machine lost the answer, the field says "May have been sent"; when the window
   did not know the queue yet, it says "Messages that waited in the queue may be lost: check the transcript" until the next
-  send. A second Close then puts in only what is not in the field yet, in the order of the queue, also after a restart: the
+  send. The line stays also when the Session answers again or another Close brings its messages: the window cannot tell
+  whether that Session was closed and resumed since. The Orchestrator's field says it the same way. A second Close then puts in only what is not in the field yet, in the order of the queue, also after a restart: the
   order of what came back is kept with the draft. A file that comes with it replaces its "Attached files" line in the text.
 - **A change of the Project's Vendor account** stops its Sessions and gives the messages back the same way: those of the
   Orchestrator to the field of its Session view, those of a Session Node to its field ([Projects](projects.md)).

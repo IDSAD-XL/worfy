@@ -30,7 +30,7 @@ import { advisorLine } from '../../session/advisor-status'
 import { statusTracker } from '../../session/agent-status'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
 import { ApartMessages } from '../../session/ApartMessage'
-import { clearDraft, draftHolder, draftKey, giveBack, queueClosed, queueFound, readMayBeSent, useApart, useAttachments, useDraft, useFieldProblem, useMayBeSent, useQueueLost, whereBack, type FieldAttachments } from '../../session/drafts'
+import { clearDraft, draftHolder, draftKey, giveBack, queueClosed, readMayBeSent, useApart, useAttachments, useDraft, useFieldProblem, useMayBeSent, useQueueLost, whereBack, type FieldAttachments } from '../../session/drafts'
 import { STATE_CHIPS } from '../../session/format'
 import { AttachmentChips } from '../../session/MessageInput'
 import { interruptTurn } from '../../session/interrupt'
@@ -206,6 +206,8 @@ const styles = {
   chipsCut: { flex: '0 1 auto', minHeight: 32, marginTop: -8 },
   // Under a reason they give way before it, wholly when a message waits beside the field too.
   chipsLeast: { flex: '0 20 auto', minHeight: 0 },
+  // The files in a word, beside Send, where not one row of them shows.
+  filesCount: { flex: 'none', alignSelf: 'center', fontSize: 'var(--text-11)', color: 'var(--text-secondary)', whiteSpace: 'nowrap' },
   // The text gives way too, down to one line.
   form: { flex: '0 1 auto', minHeight: 24, display: 'flex', gap: 'var(--space-1)', padding: '0 var(--space-3) var(--space-2)' },
   // Under a reason the text gives way first.
@@ -266,6 +268,9 @@ const refuseFiles = {
 /** The last answer of the Session itself (not a Subagent's, not text Claude Code wrote), or null. */
 /** The line of a Session that waits for an answer to a request this window has no event of (worfy-agent-activity 03). */
 const UNSEEN_WAIT = 'Waiting for your permission'
+
+/** The least height of the row of files that shows what they are: the 8 px over a chip and two thirds of the chip. */
+const LEAST_FILES_HEIGHT = 24
 
 function lastAnswer(events: readonly AgentEvent[]): string | null {
   for (let at = events.length - 1; at >= 0; at -= 1) {
@@ -753,9 +758,18 @@ function LiveSessionNode({
 
   const gone = chips.flatMap((each) => (each.problem === undefined ? [] : [each.problem]))
   // The line of the previous message speaks of its files too.
-  const problems = [doubted && problem !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, queueLost === undefined ? null : QUEUE_MAY_BE_LOST, ...gone, problem === GONE_NOT_SENT && gone.length === 0 ? null : problem].filter((each) => each !== null)
+  const problems = [doubted && problem !== PREVIOUS_MAY_HAVE_BEEN_SENT ? MAY_HAVE_BEEN_SENT : null, queueLost ? QUEUE_MAY_BE_LOST : null, ...gone, problem === GONE_NOT_SENT && gone.length === 0 ? null : problem].filter((each) => each !== null)
 
   const told = problems.length > 0
+
+  // On a low Node the reason and a message beside the field leave the files no room: then Send stands beside their count.
+  const [filesCut, setFilesCut] = useState(false)
+  const filesRow = useCallback((element: HTMLDivElement | null) => {
+    if (element === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setFilesCut(element.clientHeight < LEAST_FILES_HEIGHT))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
 
   const act = (run: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
     setProblem(null)
@@ -776,15 +790,10 @@ function LiveSessionNode({
   // Asked of main here: with no background task nothing else on the Node does, and a window loaded again knows no queue.
   const { queue } = useSessionControls(running ? view.sessionId : null)
   const waits = useApart(draftId).length > 0
-  // The Session of the note runs on, and main says what waits there: the close did not reach it, so nothing is lost.
-  const queueIsBack = running && queueLost === view.sessionId && queue !== null
-  useEffect(() => {
-    if (queueIsBack) queueFound(draftId, queueLost)
-  }, [queueIsBack, draftId, queueLost])
   // The messages that wait in the queue come back into this field (worfy-polish ticket 568).
   const close = (endTasks?: number) => {
     if (!running) return
-    const closed = { sessionId: view.sessionId, queue }
+    const closed = { queue }
     setProblem(null)
     setClosing(true)
     void invoke('sessions.close', { nodeId: id, ...(endTasks === undefined ? {} : { endTasks }), takeQueue: true }).then((result) => {
@@ -934,7 +943,7 @@ function LiveSessionNode({
         </div>
       ) : null}
       {chips.length > 0 ? (
-        <div className="nodrag nowheel" style={{ ...styles.chips, ...(waits ? styles.chipsCut : {}), ...(told ? styles.chipsLeast : {}) }}>
+        <div ref={filesRow} className="nodrag nowheel" style={{ ...styles.chips, ...(waits ? styles.chipsCut : {}), ...(told ? styles.chipsLeast : {}) }}>
           <AttachmentChips chips={chips} onRemove={files.remove} onGone={files.gone} />
         </div>
       ) : null}
@@ -958,6 +967,11 @@ function LiveSessionNode({
             event.currentTarget.form?.requestSubmit()
           }}
         />
+        {filesCut && chips.length > 0 ? (
+          <span style={styles.filesCount} title={chips.map(({ attachment }) => attachment.name).join('\n')} data-testid="session-node-files">
+            {chips.length === 1 ? '1 file' : `${chips.length} files`}
+          </span>
+        ) : null}
         <button
           type="submit"
           style={styles.tool}

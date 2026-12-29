@@ -35,6 +35,8 @@ let autopilot: Set<string>
 let whileClosing: (() => void) | undefined
 /** The messages of a person in the queues of the Sessions, by the Session's id. */
 let queues: Record<string, string[]>
+/** When the processes of the closed Sessions have exited. */
+let exits: Promise<void>
 let peers: LinkPeer[]
 
 const dataDir = (id: string): string => join(scratch, 'data', 'projects', id)
@@ -74,13 +76,13 @@ function accounts(): ProjectAccounts {
     accounts: () => store.list(),
     sessions: async () => ({
       list: () => live.filter((session) => !closed.includes(session.sessionId)).map((session) => ({ ...session, ...(queues[session.sessionId] === undefined ? {} : { waiting: queues[session.sessionId]!.length }) })),
-      close: async (sessionIds, take) => {
+      close: (sessionIds, take) => {
         const taken = take === undefined ? [] : takeQueues(sessionIds.map(sessionOf), take)
         for (const sessionId of sessionIds) {
           closed.push(sessionId)
           whileClosing?.()
         }
-        return taken.map((messages, index) => ({ sessionId: sessionIds[index]!, node: live.find((session) => session.sessionId === sessionIds[index])!.node!, messages }))
+        return { returned: taken.map((messages, index) => ({ sessionId: sessionIds[index]!, node: live.find((session) => session.sessionId === sessionIds[index])!.node!, messages })), ended: exits }
       },
     }),
     autopilotRuns: async (projectId) => autopilot.has(projectId),
@@ -107,6 +109,7 @@ beforeEach(() => {
   autopilot = new Set()
   whileClosing = undefined
   queues = {}
+  exits = Promise.resolve()
   peers = []
 })
 
@@ -299,12 +302,14 @@ const plainQueue: ReturnedQueue = { forLinked: (_session, messages) => messages.
 
 describe('the messages that wait in the queues of the Sessions the change stops', () => {
   let work: string
+  /** The one of the app: it knows which Sessions still end. */
+  let one: ProjectAccounts
   const STOP = ['orchestrator-a', 'node-a']
   const ORCHESTRATOR = { id: 'node-o', kind: 'orchestrator' } as const
   const NODE = { id: 'node-1', kind: 'session' } as const
   /** The change as a window that puts them back asks for it. */
   const change = async (stop: readonly string[] = STOP, takeQueue = true) => {
-    const handler = projectAccountsHandlers({ accounts, queue: plainQueue }).find((each) => each.channel.name === 'projects.accounts.set')!
+    const handler = projectAccountsHandlers({ accounts: () => one, queue: plainQueue }).find((each) => each.channel.name === 'projects.accounts.set')!
     return (handler.handle as (input: unknown, context: unknown) => Promise<unknown>)({ id: ALPHA, vendor: 'claude', accountId: work, stop, takeQueue }, { event: { sender: {} } })
   }
   const returned = [
@@ -314,6 +319,7 @@ describe('the messages that wait in the queues of the Sessions the change stops'
 
   beforeEach(() => {
     work = addWork()
+    one = accounts()
     live = [
       { sessionId: 'orchestrator-a', cwd: projectPath(ALPHA), name: 'Orchestrator', vendor: 'claude', node: ORCHESTRATOR },
       { sessionId: 'node-a', cwd: projectPath(ALPHA), name: 'Claude Code Session 1f2e3d4c', vendor: 'claude', node: NODE },
@@ -328,11 +334,11 @@ describe('the messages that wait in the queues of the Sessions the change stops'
         { sessionId: 'orchestrator-a', name: 'Orchestrator', node: ORCHESTRATOR, waiting: 2 },
         { sessionId: 'node-a', name: 'Claude Code Session 1f2e3d4c', node: NODE, waiting: 1 },
       ],
-      returned: undefined,
     })
     expect(closed).toEqual([])
-    expect(await change()).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: work } }, returned })
+    expect(await change()).toEqual({ status: 'stopped', returned })
     expect(closed).toEqual(STOP)
+    expect(await change([])).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: work } } })
   })
 
   it('refuse the change of a caller that does not put them back: nothing stops, and the queue and the account stay', async () => {
@@ -349,26 +355,41 @@ describe('the messages that wait in the queues of the Sessions the change stops'
     expect(queues).toEqual({ 'orchestrator-a': ['then the docs', 'then the tests'], 'node-a': ['and the changelog'] })
   })
 
-  it('come back also when a run or a Session started meanwhile and the account stays', async () => {
-    whileClosing = () => autopilot.add(ALPHA)
-    expect(await change()).toEqual({ status: 'autopilot', returned })
-    autopilot.clear()
-    closed = []
-    queues = { 'node-a': ['and the changelog'] }
-    whileClosing = () => {
-      if (live.length === 2) live.push({ sessionId: 'late-a', cwd: projectPath(ALPHA), name: 'Session 0a0b0c0d', vendor: 'claude' })
-    }
-    expect(await change()).toMatchObject({ status: 'confirm', sessions: [{ sessionId: 'late-a' }], returned: [{ messages: [] }, { messages: [{ text: 'and the changelog' }] }] })
-    expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
+  it('come back before the Sessions have ended, also when one never does; the account waits for the end of them all', async () => {
+    let end: () => void = () => undefined
+    exits = new Promise((resolve) => (end = resolve))
+    expect(await change()).toEqual({ status: 'stopped', returned })
+    let settled = false
+    const next = change([]).finally(() => (settled = true))
+    // Whoever asks: another window too.
+    const other = one.change(ALPHA, 'claude', work, []).finally(() => (settled = true))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect([settled, saved(ALPHA).vendorAccounts]).toEqual([false, { claude: firstVendorAccountId('claude') }])
+    end()
+    expect([await next, await other]).toMatchObject([{ status: 'changed' }, { status: 'changed' }])
+    expect(saved(ALPHA).vendorAccounts).toEqual({ claude: work })
   })
 
-  it('come back with the reason when the account could not be written after the Sessions stopped', async () => {
-    whileClosing = () => void vi.spyOn(autopilot, 'has').mockImplementation(() => { throw new Error('The Journal cannot be read') })
-    expect(await change()).toEqual({ status: 'failed', reason: 'The Journal cannot be read', returned })
-    // With nothing to bring back it is an error, as before.
-    closed = []
-    autopilot = new Set()
-    await expect(change()).rejects.toThrow('The Journal cannot be read')
+  it('a caller that takes no messages is answered once the stopped Sessions have ended', async () => {
+    queues = {}
+    let end: () => void = () => undefined
+    exits = new Promise((resolve) => (end = resolve))
+    let settled = false
+    const answer = one.change(ALPHA, 'claude', work, STOP).finally(() => (settled = true))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect([closed, settled, saved(ALPHA).vendorAccounts]).toEqual([STOP, false, { claude: firstVendorAccountId('claude') }])
+    end()
+    expect(await answer).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: work } } })
+  })
+
+  it('a run or a Session that started while they ended is asked about as before, and the account stays', async () => {
+    await change()
+    autopilot.add(ALPHA)
+    expect(await change([])).toEqual({ status: 'autopilot' })
+    autopilot.clear()
+    live.push({ sessionId: 'late-a', cwd: projectPath(ALPHA), name: 'Session 0a0b0c0d', vendor: 'claude' })
+    expect(await change([])).toEqual({ status: 'confirm', sessions: [{ sessionId: 'late-a', name: 'Session 0a0b0c0d' }] })
+    expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
   })
 
   it('a Linked machine gets them as it may see them, and the ones it may not refuse the change', async () => {
@@ -381,7 +402,7 @@ describe('the messages that wait in the queues of the Sessions the change stops'
     expect(closed).toEqual([])
     expect(queues).toEqual({ 'orchestrator-a': ['then the docs', 'then the tests'], 'node-a': ['and the changelog'] })
     shown.mockRestore()
-    expect(await call('projects.accounts.set', input)).toMatchObject({ ok: true, value: { status: 'changed', returned: [{ messages: [{ text: 'masked then the docs' }, { text: 'masked then the tests' }] }, { messages: [{ text: 'masked and the changelog' }] }] } })
+    expect(await call('projects.accounts.set', input)).toMatchObject({ ok: true, value: { status: 'stopped', returned: [{ messages: [{ text: 'masked then the docs' }, { text: 'masked then the tests' }] }, { messages: [{ text: 'masked and the changelog' }] }] } })
   })
 })
 

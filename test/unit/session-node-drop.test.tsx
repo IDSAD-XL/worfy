@@ -1257,21 +1257,20 @@ describe('Close of a Session with messages in its queue (worfy-polish ticket 568
       expect(said()).toBe('')
     })
 
-    it('the Session runs on and main answers its queue, or the next Close brings it: nothing is lost, and the line goes', async () => {
+    it('the line stays when the Session answers its queue again or the next Close brings one: it may have been closed and resumed under its id since', async () => {
       queued = null
       closeAnswer = () => Promise.resolve(LOST)
       await mountRunning()
       await click(screen.getByTestId('session-node-close'))
-      queued = [{ id: 'q1', text: 'then the docs' }]
+      queued = [{ id: 'q1', text: 'asked after Resume' }]
+      const asked = called('agent.controls').length
       await loadedAgain()
-      await vi.waitFor(() => expect(said()).toBe(''), { timeout: ms(10_000) })
-      queued = null
-      await loadedAgain()
+      await vi.waitFor(() => expect(called('agent.controls').length).toBeGreaterThan(asked), { timeout: ms(10_000) })
+      await act(async () => undefined)
+      expect(said()).toBe(MAY_BE_LOST)
+      closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: 'asked after Resume', attachments: [] }] } })
       await click(screen.getByTestId('session-node-close'))
-      expect(said()).toContain(MAY_BE_LOST)
-      closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: 'then the docs', attachments: [] }] } })
-      await click(screen.getByTestId('session-node-close'))
-      expect([input().value, said()]).toEqual(['then the docs', ''])
+      expect([input().value, said()]).toEqual(['asked after Resume', MAY_BE_LOST])
     })
 
     it('main refused the close: the queue is as it was, and the Node says only why', async () => {
@@ -1301,6 +1300,35 @@ describe('Close of a Session with messages in its queue (worfy-polish ticket 568
     expect(shrink(input().form!)).toBeGreaterThan(shrink(row))
     expect(shrink(row)).toBeGreaterThan(shrink(reason))
     expect([reason, row, input().form!].map((each) => each.style.minHeight)).toEqual(['16px', '0px', '24px'])
+  })
+
+  it('files that do not fit in a low Node are counted beside Send, with their names; with room for them the count goes', async () => {
+    let tell: () => void = () => undefined
+    let height = 0
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(told: () => void) {
+        tell = told
+      }
+      observe() {}
+      disconnect() {}
+    })
+    const clientHeight = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(() => height)
+    try {
+      await mountRunning()
+      await drop(screen.getByTestId('session-node'), [text('a.txt')])
+      await vi.waitFor(() => expect(chips()).toHaveLength(1), { timeout: ms(10_000) })
+      act(() => tell())
+      expect([screen.getByTestId('session-node-files').textContent, screen.getByTestId('session-node-files').title]).toEqual(['1 file', 'a.txt'])
+      await drop(screen.getByTestId('session-node'), [text('b.txt')])
+      await vi.waitFor(() => expect(chips()).toHaveLength(2), { timeout: ms(10_000) })
+      expect(screen.getByTestId('session-node-files').textContent).toBe('2 files')
+      height = 24
+      act(() => tell())
+      expect(screen.queryByTestId('session-node-files')).toBeNull()
+    } finally {
+      clientHeight.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 
   // jsdom lays nothing out: the sizes were looked at in pictures of 300x120 and 240x140, and this keeps what they rest on.

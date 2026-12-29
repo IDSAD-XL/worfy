@@ -740,7 +740,7 @@ describe('the Session view field keeps its draft', () => {
 
     it('an empty field says that the messages of a closed Session may be lost, until the next send (worfy-polish 581)', async () => {
       const { drafts, key, type, clickSend } = await mount()
-      act(() => drafts.queueClosed(key, { sessionId: 'live-1', queue: null }, undefined, true))
+      act(() => drafts.queueClosed(key, { queue: null }, undefined, true))
       expect(line()).toBe('Messages that waited in the queue may be lost: check the transcript')
       await type('deploy it')
       expect(line()).toBe('Messages that waited in the queue may be lost: check the transcript')
@@ -895,6 +895,42 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
     expect(shown(key).text).toBe(text.replace('typed', 'then the docs\n\nand the tests\n\ntyped'))
   })
 
+  it.each([
+    ['a name with a comma', 'look at it', 'Invoice, March.pdf'],
+    ['a text that ends with a line break', 'look at it\n', 'a.txt'],
+    ['a text that ends with such a line of its own', 'look at it\n\nAttached files: /own/b.txt', 'a.txt'],
+  ])('a message whose lines do not read back is known by its text and its file, and comes no second time: %s', async (_name, text, name) => {
+    const { messageText } = await import('../../src/shared/agent/attachments')
+    const path = `/data/${name}`
+    const { drafts, key, file, shown } = await reloaded([messageText(text, [{ kind: 'file', name, path, size: 1, copied: true }]), 'then the docs'])
+    drafts.returnQueue(key, [{ text, chips: [file(name)] }, { text: 'then the docs', chips: [] }])
+    expect(shown(key)).toEqual({ text: `${text}\n\nthen the docs`, files: [name] })
+  })
+
+  it.each([
+    ['in the same window', false],
+    ['after the window loaded again', true],
+  ])('of a message and a longer one that ends with it, the person deleted the first: the next close brings that one alone, in its place (%s)', async (_name, again) => {
+    const [short, long] = ['and the tests', 'then the docs\n\nand the tests']
+    const queue = [short, long].map((text) => ({ text, chips: [] }))
+    const before = await load()
+    before.drafts.returnQueue(before.key, queue, true)
+    before.drafts.keepDraft(before.key, long)
+    before.drafts.flushDrafts()
+    if (again) vi.resetModules()
+    const { drafts, key, shown } = await load()
+    drafts.returnQueue(key, queue)
+    expect(shown(key).text).toBe(`${short}\n\n${long}`)
+  })
+
+  it('one sent later comes after those that still stand, also once the first of them was deleted', async () => {
+    const { drafts, key, shown } = await load()
+    drafts.returnQueue(key, ['one', 'two'].map((text) => ({ text, chips: [] })))
+    drafts.keepDraft(key, 'two')
+    drafts.returnQueue(key, [{ text: 'three', chips: [] }])
+    expect(shown(key).text).toBe('two\n\nthree')
+  })
+
   it('of two messages with one text, the line goes from the one whose file came', async () => {
     const { drafts, key, file, shown } = await load()
     drafts.returnQueue(key, ['again', 'again\n\nAttached files: /data/a.txt'].map((text) => ({ text, chips: [] })), true)
@@ -913,24 +949,24 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
     }
   })
 
-  it('a queue that may be lost is noted under an empty field too, over a reload, until the next send, the Session that answers, or its Node goes', async () => {
+  it('a queue that may be lost is noted under an empty field too, over a reload, until the next send, or until its Node goes', async () => {
     const ends: ((drafts: Awaited<ReturnType<typeof load>>['drafts'], key: string) => void)[] = [
       (drafts, key) => drafts.clearDraft(key),
-      (drafts, key) => drafts.queueFound(key, 'live-1'),
       (drafts) => drafts.dropGoneDrafts('p1', layout(node('n1')), layout()),
     ]
     for (const end of ends) {
       const before = await load()
-      before.drafts.queueClosed(before.key, { sessionId: 'live-1', queue: null }, undefined, true)
+      before.drafts.queueClosed(before.key, { queue: null }, undefined, true)
       vi.resetModules()
       const { drafts, key } = await load()
       const { renderHook } = await import('@testing-library/react')
       const { result, unmount } = renderHook(() => drafts.useQueueLost(key))
-      expect(result.current).toBe('live-1')
-      act(() => drafts.queueFound(key, 'another'))
-      expect(result.current).toBe('live-1')
+      expect(result.current).toBe(true)
+      // A close that brings a queue says nothing of the one before it: the Session may have been resumed under its id since.
+      act(() => drafts.queueClosed(key, { queue: null }, [], false))
+      expect(result.current).toBe(true)
       act(() => end(drafts, key))
-      expect(result.current).toBeUndefined()
+      expect(result.current).toBe(false)
       drafts.flushDrafts()
       expect(localStorage.length).toBe(0)
       unmount()

@@ -193,9 +193,9 @@ describe('the Vendor account in Project settings', () => {
     const queued = (...texts: string[]): Answer => ({ ok: true, value: { queue: { items: texts.map((text, index) => ({ id: `q${index}`, text, attachments: 0, own: false, options: {} })), paused: false } } })
 
     /** Changes the account; `answerTo`: the answer to the confirmed change. Answers what the fields of both Nodes hold. */
-    async function changed(answerTo: (orchestrator: string, node: string) => Answer) {
+    async function changed(answerTo: (orchestrator: string, node: string) => Answer, ...then: Answer[]) {
       const [orchestrator, node] = [`node-o${++fields}`, `node-n${fields}`]
-      main.answers['projects.accounts.set'] = [CONFIRM(orchestrator, node), answerTo(orchestrator, node)]
+      main.answers['projects.accounts.set'] = [CONFIRM(orchestrator, node), answerTo(orchestrator, node), ...then]
       const [chatKey, nodeKey] = [draftKey('chat', PROJECT.id, orchestrator), draftKey('node', PROJECT.id, node)]
       const { result } = renderHook(() => ({ chat: useDraft(chatKey)[0], node: useDraft(nodeKey)[0], lost: [useQueueLost(chatKey), useQueueLost(nodeKey)] }))
       await field({ machine: 'studio' })
@@ -207,20 +207,30 @@ describe('the Vendor account in Project settings', () => {
         'Session 5a6b7c8d',
       ])
       await click('Stop Sessions and change')
-      expect(calls('projects.accounts.set').at(-1)).toMatchObject({ stop: ['live-o', 'live-n', 'live-x'], takeQueue: true })
+      expect(calls('projects.accounts.set').slice(1, 2)).toMatchObject([{ stop: ['live-o', 'live-n', 'live-x'], takeQueue: true }])
       return result.current
     }
 
-    const IN_FIELDS = { chat: 'then the docs\n\nthen the tests', node: 'and the changelog', lost: [undefined, undefined] }
+    const IN_FIELDS = { chat: 'then the docs\n\nthen the tests', node: 'and the changelog', lost: [false, false] }
 
-    it('go into the field of the Orchestrator and of the Session Node, also when the account was not changed', async () => {
-      const settings = { actionTemplates: TEMPLATES, vendorAccounts: { claude: WORK } }
-      expect(await changed((orchestrator, node) => ({ ok: true, value: { status: 'changed', settings, returned: back(orchestrator, node) } }))).toEqual(IN_FIELDS)
+    const stopped = (orchestrator: string, node: string): Answer => ({ ok: true, value: { status: 'stopped', returned: back(orchestrator, node) } })
+
+    it('go into the field of the Orchestrator and of the Session Node, and the account changes after them', async () => {
+      expect(await changed(stopped, { ok: true, value: { status: 'changed', settings: { actionTemplates: TEMPLATES, vendorAccounts: { claude: WORK } } } })).toEqual(IN_FIELDS)
+      expect(calls('projects.accounts.set')).toHaveLength(3)
+      expect(calls('projects.accounts.set')[2]).toEqual({ id: PROJECT.id, vendor: 'claude', accountId: WORK })
+      expect(screen.getByTestId('project-account-notice').textContent).toContain('Work')
+    })
+
+    it('are there while the Sessions still end, and stay when the account does not change', async () => {
+      expect(await changed(stopped, new Promise<never>(() => undefined) as unknown as Answer)).toEqual(IN_FIELDS)
       cleanup()
-      expect(await changed((orchestrator, node) => ({ ok: true, value: { status: 'failed', reason: 'The disk is full', returned: back(orchestrator, node) } }))).toEqual(IN_FIELDS)
+      main.calls.length = 0
+      expect(await changed(stopped, { ok: false, error: 'The disk is full' })).toEqual(IN_FIELDS)
       expect(screen.getByRole('alert').textContent).toContain('The disk is full')
       cleanup()
-      expect(await changed((orchestrator, node) => ({ ok: true, value: { status: 'autopilot', returned: back(orchestrator, node) } }))).toEqual(IN_FIELDS)
+      main.calls.length = 0
+      expect(await changed(stopped, { ok: true, value: { status: 'autopilot' } })).toEqual(IN_FIELDS)
       expect(screen.getByTestId('project-account-autopilot')).toBeTruthy()
     })
 
@@ -230,13 +240,13 @@ describe('the Vendor account in Project settings', () => {
       expect(await changed(() => lost)).toEqual(IN_FIELDS)
       cleanup()
       main.answers['agent.controls'] = { ok: false, error: 'no answer' }
-      expect(await changed(() => lost)).toEqual({ chat: '', node: '', lost: ['live-o', 'live-n'] })
+      expect(await changed(() => lost)).toEqual({ chat: '', node: '', lost: [true, true] })
       expect(main.calls.filter((call) => call.channel === 'agent.controls').map((call) => call.machine)).toEqual(['studio', 'studio', 'studio', 'studio'])
     })
 
     it('stay in the queue when the change is refused: the fields do not get them', async () => {
       main.answers['agent.controls'] = [queued('then the docs', 'then the tests'), queued('and the changelog')]
-      expect(await changed(() => ({ ok: false, error: 'This message is hidden from a Linked machine' }))).toEqual({ chat: '', node: '', lost: [undefined, undefined] })
+      expect(await changed(() => ({ ok: false, error: 'This message is hidden from a Linked machine' }))).toEqual({ chat: '', node: '', lost: [false, false] })
     })
   })
 

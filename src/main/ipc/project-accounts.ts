@@ -53,7 +53,7 @@ async function appSessions(): Promise<ProjectSessions> {
   }
   return {
     list,
-    close: async (sessionIds, take) => {
+    close: (sessionIds, take) => {
       const nodes = new Map(list().map(({ sessionId, node }) => [sessionId, node]))
       // One closed meanwhile is not there.
       const live = sessionIds.map((id) => registry.find(id)).filter((session): session is Session => session !== undefined)
@@ -66,8 +66,10 @@ async function appSessions(): Promise<ProjectSessions> {
         registry.noteInput(session.id, 'closed the Session (the Project moved to another Vendor account)')
         session.close()
       }
-      await Promise.all(live.map((session) => session.exited()))
-      return onNode.flatMap(({ session, node }, index) => (queues[index] === undefined ? [] : [{ sessionId: session.id, node, messages: queues[index] }]))
+      return {
+        returned: onNode.flatMap(({ session, node }, index) => (queues[index] === undefined ? [] : [{ sessionId: session.id, node, messages: queues[index] }])),
+        ended: Promise.all(live.map((session) => session.exited())),
+      }
     },
   }
 }
@@ -104,7 +106,7 @@ export function projectAccountsHandlers(options: ProjectAccountsHandlersOptions 
       if (takeQueue !== true) return accounts().change(id, vendor, accountId, stop ?? [])
       const queue = options.queue ?? (await import('./sessions')).appReturnedQueue
       const answer = await accounts().change(id, vendor, accountId, stop ?? [], takeFor(queue, isRemoteCall(event)))
-      if (answer.returned === undefined) return answer
+      if (answer.status !== 'stopped') return answer
       return { ...answer, returned: await Promise.all(answer.returned.map(async (each) => ({ ...each, messages: await withRefs(each.messages, queue.imagesDir()) }))) }
     }),
   ]

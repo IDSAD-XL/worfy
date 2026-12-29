@@ -240,7 +240,6 @@ export type RunningSession = z.output<typeof runningSessionSchema>
 /** What waited in the queue of a Session the change of the account stopped, for the field of its Node (worfy-polish ticket 581). */
 export const returnedSessionSchema = z.object({ sessionId: z.string().min(1), node: runningSessionSchema.shape.node.unwrap(), messages: z.array(returnedMessageSchema) })
 export type ReturnedSession = z.output<typeof returnedSessionSchema>
-const returned = z.array(returnedSessionSchema).optional()
 
 /**
  * Moves Project `id` to Vendor account `accountId` of `vendor` (worfy-accounts ticket 05; owner's decision 7, advisor's
@@ -251,18 +250,18 @@ const returned = z.array(returnedSessionSchema).optional()
  * refused. A Linked machine changes it with Full access only (ADR-0066); adding an account and signing in to one stay
  * on the Machine (`vendors.*`, `local`).
  * `takeQueue`: the caller puts the messages of a person that wait in the queues of the stopped Sessions back into the
- * fields of their Nodes, and gets them in `returned`, which stands in every answer once Sessions were stopped; without it
- * such messages refuse the change (worfy-polish ticket 581). `failed`: the Sessions were stopped and the account was not
- * changed; only a caller with something returned gets it, any other the error.
+ * fields of their Nodes; without it such messages refuse the change (worfy-polish ticket 581). It gets them in `stopped`,
+ * at once: the Sessions are told to end, which may take each of them seconds, and the account is not changed yet. The
+ * caller then calls again without `stop`: that call waits for them to end and answers as any other.
  */
 export const projectsAccountsSet = invokeChannel(
   'projects.accounts.set',
   z.object({ id: z.string().min(1), vendor: vendorIdSchema, accountId: z.string().min(1), stop: z.array(z.string().min(1)).optional(), takeQueue: z.boolean().optional() }),
   z.discriminatedUnion('status', [
-    z.object({ status: z.literal('changed'), settings: projectSettingsAnswerSchema, returned }),
-    z.object({ status: z.literal('confirm'), sessions: z.array(runningSessionSchema).min(1), returned }),
-    z.object({ status: z.literal('autopilot'), returned }),
-    z.object({ status: z.literal('failed'), reason: z.string(), returned }),
+    z.object({ status: z.literal('changed'), settings: projectSettingsAnswerSchema }),
+    z.object({ status: z.literal('confirm'), sessions: z.array(runningSessionSchema).min(1) }),
+    z.object({ status: z.literal('autopilot') }),
+    z.object({ status: z.literal('stopped'), returned: z.array(returnedSessionSchema) }),
   ]),
   'project',
   'write',

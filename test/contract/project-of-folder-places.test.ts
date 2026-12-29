@@ -199,14 +199,21 @@ describe('the account and the Limits', () => {
     await expect(change((session) => { throw new Error(`hidden: ${session === node ? 'node' : 'orchestrator'}`) })).rejects.toThrow('hidden: orchestrator')
     expect(waiting()).toEqual([['then the docs', 'then the tests'], ['and the changelog']])
     expect(registry.list()).toHaveLength(2)
-    expect(await change((_session, items) => items.map(({ text }) => ({ text, attachments: [] })))).toMatchObject({
-      status: 'changed',
+    // One whose process does not end: the messages do not wait for it.
+    let end: () => void = () => undefined
+    vi.spyOn(node, 'exited').mockReturnValue(new Promise((resolve) => (end = resolve)))
+    expect(await change((_session, items) => items.map(({ text }) => ({ text, attachments: [] })))).toEqual({
+      status: 'stopped',
       returned: [
-        { sessionId: orchestrator.id, node: { id: 'node-o', kind: 'orchestrator' }, messages: [{ text: 'then the docs' }, { text: 'then the tests' }] },
-        { sessionId: node.id, node: { id: 'node-1', kind: 'session' }, messages: [{ text: 'and the changelog' }] },
+        { sessionId: orchestrator.id, node: { id: 'node-o', kind: 'orchestrator' }, messages: [{ text: 'then the docs', attachments: [] }, { text: 'then the tests', attachments: [] }] },
+        { sessionId: node.id, node: { id: 'node-1', kind: 'session' }, messages: [{ text: 'and the changelog', attachments: [] }] },
       ],
     })
     expect(registry.list()).toEqual([])
+    const next = change()
+    expect(await Promise.race([next, new Promise((resolve) => setTimeout(resolve, 20, 'waits'))])).toBe('waits')
+    end()
+    expect(await next).toMatchObject({ status: 'changed' })
   })
 })
 
