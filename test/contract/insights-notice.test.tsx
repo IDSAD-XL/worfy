@@ -2,7 +2,7 @@
 // handlers and the real Insights of main (insights-notice-main.ts). One window of several shows it, it counts as told after
 // three seconds in front or by its button, a new group of fields brings it back, and First run has the same text.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { InsightsState } from '../../src/shared/ipc/insights'
 import { NOTICE_GROUPS, NOTICE_PHRASES, NOTICE_TEXT, NOTICE_TITLE, REPORT_GROUPS, type GroupsOf, type NoticeGroup } from '../../src/shared/insights/notice'
@@ -44,10 +44,12 @@ async function startMain(options?: { available: boolean }): Promise<void> {
   main = await insightsNoticeMain(options)
 }
 
+// The first import of the whole window takes seconds on a busy computer: not at the cost of a test.
+beforeAll(() => Promise.all(['./insights-notice-main', '../../src/renderer/insights/InsightsNotice', '../../src/renderer/toast/ToastRegion', '../../src/renderer/shell/FirstRun'].map((path) => import(path))), ms(120_000))
 beforeEach(() => {
   front = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-}, ms(60_000))
+})
 afterEach(() => {
   cleanup()
   main.stop()
