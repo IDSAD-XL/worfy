@@ -577,6 +577,8 @@ works there and still has Full access.
   only while both are those of the record, also after a restart of worfy without the home.
 - `assistantHome.act` takes an action of the closed list and an item, and no text. The answer is the journal row, without
   the item's text. When the answer is lost, the Assistant is told that the action may have been done.
+  A Project whose items cannot be read there stops neither call for the others. An item that is not found while there is such a
+  Project is refused with "The items of a Project there cannot be read now: try again in a minute", not as gone.
 - The other Machine runs one closed list at a time. When the Assistant moves there, its own takes the place of the one for the
   pair, and the Sessions that waited for the Limits then are not continued, as after a restart of worfy.
 - The other Machine has no model of its own then: its closed list writes a row "escalated" into its journal, which the

@@ -234,6 +234,12 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
   stop or a `session-error`; with nothing to send, the run stops with `send-failed` ("No ready wave"). On macOS a Tickets root that is not a
   folder is looked for every 2 s. Only the files `epic-status` reads are watched: Epic folders, `spec.md`, `map.md` and `issues/*.md`;
   and the Code stories worfy reads itself, an Epic's `story.md` and `stories/*.md`.
+- **The Project folder itself is looked at once a minute.** A folder moved as a whole, or on a disk that was unplugged, sends no
+  event. Within a minute the Epics section and Acceptance say `Project folder not found:` and the path; Needs you keeps the
+  questions of the Tickets as last read well. The folder is then looked for every 2 s, and once it is back the Project is read and its watches are made anew, without a
+  restart of worfy. The same look finds a disk that was not there at the start, and another folder put in the place of the
+  first. While nothing changes it costs one `stat` per open Project. A disk unplugged and plugged in again between two looks, whose folder
+  looks the same to the system, is not noticed.
 - **An Epic lists its Code stories.** The Epic's `story.md` and the stories of its Tickets' PRs, `stories/NN-<slug>.md`, are
   read from the same place as its spec and Tickets: the main branch, or the folder in Silent mode. The model carries
   where each is and a hash of its text; the story itself is read when it is opened, and a file that does not fit the
