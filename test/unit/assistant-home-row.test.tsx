@@ -1,0 +1,298 @@
+// Where the Assistant works, in Settings → Assistant (src/renderer/settings/AssistantHomeRow.tsx, AssistantSection.tsx;
+// worfy-assistant-home ticket 05; ADR-0129): what each state of the pair shows, what a click asks before main does it, and
+// the section of the Machine where the Assistant does not work — the settings of the other one, inactive, but for the two
+// that are this Machine's own. The real renderer IPC client over a fake preload; why main holds a button is checked in
+// test/unit/assistant-home.test.ts and test/contract/assistant-home-move.test.ts.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import AssistantSection from '../../src/renderer/settings/AssistantSection'
+import { PAIR_ROW } from '../../src/renderer/settings/AssistantHomeRow'
+import { SettingsShownContext, SHOWN_WHOLE } from '../../src/renderer/settings/search'
+import { acceptAppSettings } from '../../src/renderer/settings/useAppSettings'
+import type { PairView } from '../../src/shared/assistant/pair'
+import type { AssistantSettingsView, HomeChoice } from '../../src/shared/assistant/settings-view'
+import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { defaultAppSettings, type AppSettings } from '../../src/shared/settings/app-settings'
+
+const usage = { tokens: 0, calls: 0 }
+const period = { from: 0, total: usage, sources: [], wakes: { count: 0, total: usage, byWake: [] }, conversation: usage, summary: usage }
+const counters = { shown: 0, accepted: 0, declined: 0, ignored: 0, liked: 0, disliked: 0 }
+
+const settingsView = (over: Partial<AssistantSettingsView> = {}): AssistantSettingsView => ({
+  running: true,
+  duties: [{ id: 'waits-for-user', title: 'Waits for you', projectId: null, projectName: null, sources: ['Session'], projects: 'all', enabled: true, thresholdMinutes: 15, actions: [{ action: 'pr-follow', mode: 'ask', allowed: ['ask', 'hand-over'] }], counters, paused: { at: 0, by: 'ignored' } }],
+  projects: [{ id: 'p-shop', name: 'shop' }],
+  pauseAfter: 5,
+  rules: [{ id: 'rule-1', text: 'Do not show Slack mention items in shop', duty: 'source:slack', createdAt: 0 }],
+  checks: [{ kind: 'slack', failures: 2, reason: null, nextAt: null, running: false, waitsForLimits: false }],
+  jira: { sites: [{ id: 'cloud-a', name: 'acme.example.com', on: true, reason: null }], waiting: [] },
+  wakesToday: 3,
+  usage: { day: period, week: period, shares: [], estimate: true },
+  ...over,
+})
+
+/** What the PC goes by; every value is another one than this Mac's own, which is the default. */
+const THERE: HomeChoice = {
+  assistant: { on: true, dailyWakeLimit: 50, chat: 'own-data' },
+  assistantSchedule: { workHours: { days: ['sat'], windows: [{ from: 600, to: 1200 }] }, checks: { slack: { enabled: true, intervalMinutes: 60, sleepOutsideWorkHours: false } } },
+}
+
+const PC = { id: 'pc', name: 'PC' }
+const paired = (over: Partial<NonNullable<PairView['pair']>> = {}): PairView => ({ self: 'Mac', pair: { machine: PC, here: true, moving: null, move: null, separate: null, ...over }, machines: [] })
+const alone = (...machines: PairView['machines']): PairView => ({ self: 'Mac', pair: null, machines })
+
+type Answer = { ok: true; value: unknown } | { ok: false; error: string }
+
+let answers: Record<string, () => Answer | Promise<Answer>>
+let calls: { channel: string; input: unknown }[]
+let revision = 1
+
+const sent = (channel: string): unknown[] => calls.filter((call) => call.channel === channel).map((call) => call.input)
+
+beforeEach(() => {
+  calls = []
+  answers = {}
+  const bridge: WorfyBridge = {
+    invoke: (channel, input) => {
+      calls.push({ channel, input })
+      return Promise.resolve(answers[channel]?.() ?? { ok: false, error: 'not here' }) as never
+    },
+    on: () => 1,
+    off: () => undefined,
+  }
+  ;(globalThis as { worfy?: WorfyBridge }).worfy = bridge
+})
+
+afterEach(() => {
+  cleanup()
+  delete (globalThis as { worfy?: WorfyBridge }).worfy
+})
+
+interface Shown {
+  pair: PairView
+  view?: AssistantSettingsView | Promise<Answer>
+  own?: Partial<AppSettings>
+  /** The label of the one row a search has found. */
+  search?: string
+}
+
+async function mount({ pair, view = settingsView(), own = {}, search }: Shown): Promise<void> {
+  const state: AppSettings = { ...defaultAppSettings(), ...own, revision: (revision += 1) }
+  answers['appSettings.get'] = () => ({ ok: true, value: state })
+  answers['appSettings.set'] = () => ({ ok: true, value: state })
+  answers['assistant.settings'] = () => (view instanceof Promise ? view : { ok: true, value: view })
+  answers['assistant.pair'] = () => ({ ok: true, value: pair })
+  answers['assistant.pairNotes'] = () => ({ ok: true, value: { notes: [] } })
+  answers['assistant.pairChange'] = () => ({ ok: true, value: undefined })
+  acceptAppSettings(state)
+  render(
+    <SettingsShownContext value={search === undefined ? SHOWN_WHOLE : { whole: false, shows: (...rows) => rows.some((row) => row.label === search) }}>
+      <AssistantSection />
+    </SettingsShownContext>,
+  )
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
+}
+
+const home = () => screen.getByTestId('settings-assistant-pair-home')
+const label = (row: HTMLElement) => row.querySelector('.w-setting-row__label')?.textContent
+const reason = (row: HTMLElement) => row.querySelector('.w-setting-row__description')?.textContent
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
+const dialog = () => screen.getByTestId('assistant-pair-dialog')
+const lines = () => within(dialog()).getAllByRole('listitem').map((line) => line.textContent)
+
+describe('the states of the pair', () => {
+  it('no Linked machine: the section is as it was', async () => {
+    await mount({ pair: alone() })
+    expect(screen.queryByTestId('settings-assistant-pair')).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Assistant on this Mac' }).matches(':disabled')).toBe(false)
+  })
+
+  it('no pair: a row for each Linked machine, and the reason beside a button that does not work', async () => {
+    await mount({ pair: alone({ ...PC, join: null }, { id: 'mini', name: 'Mini', join: 'Mini is offline' }) })
+    const rows = screen.getAllByTestId('settings-assistant-pair-machine')
+    expect(rows.map(label)).toEqual(['PC has its own Assistant', 'Mini has its own Assistant'])
+    expect(rows.map(reason)).toEqual([undefined, 'Mini is offline'])
+    expect(rows.map((row) => within(row).getByRole<HTMLButtonElement>('button', { name: 'Use one for both…' }).disabled)).toEqual([false, true])
+  })
+
+  it('a pair, the Assistant here', async () => {
+    await mount({ pair: paired() })
+    expect(label(home())).toBe('Assistant runs on this Mac, for this Mac and PC')
+    expect([button('Move to PC').disabled, button('Separate…').disabled]).toEqual([false, false])
+    expect(screen.queryByRole('button', { name: 'Run here' })).toBeNull()
+  })
+
+  it('a pair, the Assistant there', async () => {
+    await mount({ pair: paired({ here: false }), view: settingsView({ home: { machine: 'PC', choice: THERE } }) })
+    expect(label(home())).toBe('Assistant runs on PC, for this Mac and PC')
+    expect([button('Run here').disabled, button('Separate…').disabled]).toEqual([false, false])
+  })
+
+  it.each([
+    ['there', false, 'Moving to PC. It continues when PC is connected'],
+    ['here', true, 'Moving to this Mac. It continues when PC is connected'],
+  ] as const)('on its way %s: no button', async (moving, here, text) => {
+    await mount({ pair: paired({ moving, here }) })
+    expect(label(home())).toBe(text)
+    expect(within(home()).queryAllByRole('button')).toEqual([])
+  })
+
+  it.each(['PC is offline', 'Update worfy on PC', 'PC gives this Mac read-only access: Settings → Machines there'])('held: «%s» stands beside inactive buttons, once', async (why) => {
+    await mount({ pair: paired({ move: why, separate: why }) })
+    expect(reason(home())).toBe(why)
+    expect([button('Move to PC').disabled, button('Separate…').disabled]).toEqual([true, true])
+  })
+
+  it('a move that works beside an end that does not: only that button is inactive', async () => {
+    await mount({ pair: paired({ separate: 'PC gives this Mac read-only access: Settings → Machines there' }) })
+    expect(reason(home())).toBe('PC gives this Mac read-only access: Settings → Machines there')
+    expect([button('Move to PC').disabled, button('Separate…').disabled]).toEqual([false, true])
+  })
+
+  it('a third Machine: why, and no button', async () => {
+    await mount({ pair: { ...paired(), machines: [{ id: 'mini', name: 'Mini', join: 'This Mac already shares its Assistant with PC' }] } })
+    const row = screen.getByTestId('settings-assistant-pair-machine')
+    expect([label(row), reason(row)]).toEqual(['Mini has its own Assistant', 'This Mac already shares its Assistant with PC'])
+    expect(within(row).queryByRole('button')).toBeNull()
+  })
+
+  it('a search for another setting hides the row, and one for the row leaves no tab', async () => {
+    await mount({ pair: alone({ ...PC, join: null }), search: 'Work days' })
+    expect(screen.getByTestId('settings-assistant-pair').hidden).toBe(true)
+    cleanup()
+    await mount({ pair: alone({ ...PC, join: null }), search: PAIR_ROW.label })
+    expect(screen.getByTestId('settings-assistant-pair').hidden).toBe(false)
+    expect(screen.queryAllByRole('tab')).toEqual([])
+  })
+})
+
+describe('what a click asks', () => {
+  it('«Use one for both…»: whose Assistant takes over and what it uses; main joins that Machine after «yes»', async () => {
+    await mount({ pair: alone({ ...PC, join: null }) })
+    fireEvent.click(button('Use one for both…'))
+    expect(lines()).toEqual(["This Mac's Assistant takes over. PC's own turns off, and its rules are put aside", 'Uses the Claude login and connectors of this Mac'])
+    expect(sent('assistant.pairChange')).toEqual([])
+    fireEvent.click(button('Use one for both'))
+    await waitFor(() => expect(screen.queryByTestId('assistant-pair-dialog')).toBeNull())
+    expect(sent('assistant.pairChange')).toEqual([{ op: 'join', machineId: 'pc' }])
+  })
+
+  it('a move: the login there, what stays on screen, and what the two Machines keep apart', async () => {
+    await mount({ pair: paired() })
+    answers['assistant.pairNotes'] = () => ({ ok: true, value: { notes: ['On PC the chat may do everything: files, commands, the web'] } })
+    fireEvent.click(button('Move to PC'))
+    const yes = within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Move to PC' })
+    // Not before main has said what differs.
+    expect(yes.disabled).toBe(true)
+    await waitFor(() => expect(yes.disabled).toBe(false))
+    expect(lines()).toEqual(['Uses the Claude login and connectors of PC', 'The chat stays on screen; the Assistant remembers its notes, not every word', 'On PC the chat may do everything: files, commands, the web'])
+    fireEvent.click(yes)
+    await waitFor(() => expect(screen.queryByTestId('assistant-pair-dialog')).toBeNull())
+    expect(sent('assistant.pairChange')).toEqual([{ op: 'move' }])
+  })
+
+  it('«Run here» names this Mac', async () => {
+    await mount({ pair: paired({ here: false }), view: settingsView({ home: { machine: 'PC', choice: THERE } }) })
+    fireEvent.click(button('Run here'))
+    expect(lines()[0]).toBe('Uses the Claude login and connectors of this Mac')
+    const yes = within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Run here' })
+    await waitFor(() => expect(yes.disabled).toBe(false))
+    fireEvent.click(yes)
+    await waitFor(() => expect(sent('assistant.pairChange')).toEqual([{ op: 'move' }]))
+  })
+
+  it.each([
+    [false, "It stays on PC. This Mac's own Assistant is off until you turn it on"],
+    [true, "It stays on this Mac. PC's own Assistant is off until you turn it on"],
+  ])('«Separate…», the Assistant here: %s', async (here, text) => {
+    await mount({ pair: paired({ here }), view: settingsView(here ? {} : { home: { machine: 'PC', choice: THERE } }) })
+    fireEvent.click(button('Separate…'))
+    expect(lines()).toEqual([text])
+    fireEvent.click(button('Separate'))
+    await waitFor(() => expect(sent('assistant.pairChange')).toEqual([{ op: 'separate' }]))
+  })
+
+  it('Cancel asks main nothing; a refusal of main stays in the window', async () => {
+    await mount({ pair: paired() })
+    fireEvent.click(button('Separate…'))
+    fireEvent.click(button('Cancel'))
+    expect(screen.queryByTestId('assistant-pair-dialog')).toBeNull()
+    expect(sent('assistant.pairChange')).toEqual([])
+    answers['assistant.pairChange'] = () => ({ ok: false, error: 'PC is offline' })
+    fireEvent.click(button('Separate…'))
+    fireEvent.click(button('Separate'))
+    expect((await within(dialog()).findByRole('alert')).textContent).toBe('PC is offline')
+  })
+})
+
+describe('the section where the Assistant does not work', () => {
+  const there = { pair: paired({ here: false }), view: settingsView({ home: { machine: 'PC', choice: THERE } }) }
+  /** What the section itself, not the rows of the pair, lets the person press. */
+  const active = () =>
+    [...screen.getByRole('tabpanel').querySelectorAll<HTMLElement>('button, [role="combobox"], [role="switch"], input')].filter((each) => !each.matches(':disabled')).map((each) => each.getAttribute('aria-label') ?? each.textContent)
+
+  it('shows what PC goes by, not this Mac, and says where to change it', async () => {
+    await mount({ ...there, own: { assistant: { on: false, chat: 'everything', dailyWakeLimit: 5 } } })
+    expect(screen.getByTestId('settings-assistant-home-note').textContent).toBe('Change these on PC')
+    expect(screen.getByRole('switch', { name: 'Assistant on PC' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('switch', { name: 'Assistant on this Mac' })).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'What the chat may do' }).textContent).toContain('Only worfy’s own data')
+    expect(screen.getByRole('button', { name: 'Sat' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Mon' }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('combobox', { name: 'Work hours from' }).textContent).toContain('10:00')
+    expect(screen.getByRole('combobox', { name: 'Time zone' }).textContent).toContain('The zone of PC')
+    expect(screen.getByRole('switch', { name: 'Slack check' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('combobox', { name: 'Slack interval' }).textContent).toMatch(/hour|60/)
+    expect(screen.getByRole('switch', { name: 'Slack sleeps outside work hours' }).getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(screen.getByRole('tab', { name: 'Usage and limits' }))
+    expect(screen.getByRole('combobox', { name: 'Daily limit of automatic wakes' }).textContent).toContain('50 a day')
+    expect(screen.getByTestId('settings-assistant-wake-limit').textContent).toContain('Today: 3 of 50')
+  })
+
+  it('only «In the window» and «System notifications» are this Mac’s own and active', async () => {
+    await mount({ ...there, own: { assistant: { inWindow: 'none', systemNotices: false } } })
+    expect(active()).toEqual(['In the window', 'System notifications'])
+    expect(screen.getByRole('combobox', { name: 'In the window' }).textContent).toContain('None: the list only')
+    fireEvent.click(screen.getByRole('switch', { name: 'System notifications' }))
+    await waitFor(() => expect(sent('appSettings.set')).toEqual([{ assistant: { systemNotices: true } }]))
+    // The period of the usage changes only what is shown.
+    fireEvent.click(screen.getByRole('tab', { name: 'Usage and limits' }))
+    expect(active()).toEqual(['Today', 'This week'])
+    fireEvent.click(screen.getByRole('tab', { name: 'Duties' }))
+    expect(screen.getByRole('button', { name: 'Resume' }).matches(':disabled')).toBe(true)
+    expect(active()).toEqual([])
+    fireEvent.click(screen.getByRole('tab', { name: 'Memory' }))
+    expect(screen.getByRole('button', { name: 'Delete' }).matches(':disabled')).toBe(true)
+    expect(active()).toEqual([])
+  })
+
+  it('the settings of PC could not be read: why, and none of this Mac’s own in their place', async () => {
+    await mount({ pair: paired({ here: false, move: 'PC is offline', separate: 'PC is offline' }), view: settingsView({ home: { machine: 'PC', reason: 'PC is offline' } }), own: { assistant: { on: true } } })
+    expect(screen.getByTestId('settings-assistant-home-note').textContent).toBe('The settings of PC cannot be shown now: PC is offline')
+    expect(screen.getAllByRole('switch').map((each) => each.getAttribute('aria-label'))).toEqual(['System notifications'])
+    expect(screen.getAllByRole('combobox').map((each) => each.getAttribute('aria-label'))).toEqual(['In the window'])
+    expect(screen.queryAllByRole('tab')).toEqual([])
+  })
+
+  it('until the settings of PC are here, this Mac’s own switch is not offered', async () => {
+    let answer: (value: Answer) => void = () => undefined
+    const pending = new Promise<Answer>((resolve) => {
+      answer = resolve
+    })
+    await mount({ ...there, view: pending })
+    expect(screen.getByTestId('settings-assistant-home-note').textContent).toBe('Reading the settings of PC…')
+    expect(screen.queryByTestId('settings-assistant-switch')).toBeNull()
+    await act(async () => {
+      answer({ ok: true, value: there.view })
+      await pending
+    })
+    expect(screen.getByRole('switch', { name: 'Assistant on PC' }).matches(':disabled')).toBe(true)
+  })
+})
+
+it('the classes of the row have their rules in the sheet', () => {
+  const sheet = readFileSync(join(import.meta.dirname, '../../src/renderer/settings/assistant-settings.css'), 'utf8')
+  for (const name of ['w-asst-pair', 'w-asst-pair__buttons', 'w-asst-pair__lines', 'w-asst-pair__error', 'w-asst-set__held']) expect(sheet).toContain(`.${name} {`)
+})

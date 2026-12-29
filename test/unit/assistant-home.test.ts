@@ -1106,6 +1106,53 @@ describe('the agreement of one Machine', () => {
       await moved
       expect(timers).toEqual([])
     })
+
+    it('nor is it, or its late coming, once the same two are a new pair: the move was of the old one', async () => {
+      for (const came of [false, true]) {
+        const ends: ((came: boolean) => void)[] = []
+        const { agreement, link, disk, log, timers } = machine(there, false, { takeSet: () => new Promise((resolve, reject) => ends.push((well) => (well ? resolve() : reject(new Error('unreachable'))))) })
+        link()
+        const moved = agreement.receive('pc', move)
+        await agreement.receive('pc', null)
+        const begun = { partner: 'pc', home: 'pc', on: true, version: 1 }
+        agreement.pairUp(begun)
+        ends[0]!(came)
+        await moved
+        expect([disk, timers, log.filter((line) => line === 'the set')]).toEqual([{ record: begun, on: false }, [], ['the set']])
+      }
+    })
+  })
+
+  describe('a new pair', () => {
+    const begun: HomeRecord = { partner: 'pc', home: 'mac', on: true, version: 1 }
+
+    it('counts for both at once, though a late word of the other Machine, that it has none, came just before the record here', async () => {
+      const { agreement, link, disk, log } = machine(null, true)
+      link()
+      const heard: boolean[] = []
+      agreement.onChange(() => heard.push(agreement.agreed()))
+      await agreement.receive('pc', { ...begun, partner: 'mac' })
+      await agreement.receive('pc', null)
+      agreement.pairUp(begun)
+      expect([disk, agreement.agreed(), heard]).toEqual([{ record: begun, on: true }, true, [true]])
+      expect(log).toEqual(['record mac true v1', 'to pc: mac true v1'])
+    })
+
+    it('turns the Assistant off where it does not work before the other Machine hears of the record', () => {
+      const { agreement, link, disk, log } = machine(null, true)
+      link()
+      agreement.pairUp(there)
+      expect(disk).toEqual({ record: there, on: false })
+      expect(log).toEqual(['record pc true v5', 'works false', 'to pc: pc true v5'])
+    })
+
+    it('ends by the click of the person: the Assistant stays where it works, and the other Machine hears of it', () => {
+      const { agreement, link, disk, log } = machine(here, true)
+      link()
+      agreement.separate()
+      agreement.separate()
+      expect([disk, log]).toEqual([{ record: null, on: true }, ['record gone', 'to pc: null']])
+    })
   })
 
   it('at the start: a switch on where the Assistant does not work goes off; one turned at the home is a new record', () => {

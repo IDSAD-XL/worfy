@@ -4,10 +4,13 @@
 // changes go to main through the functions at the end; a refusal says why in a toast.
 import { useEffect, useState } from 'react'
 import type { DutyAction, DutyActionMode } from '../../shared/assistant/duties'
+import type { PairView } from '../../shared/assistant/pair'
 import type { CheckKind } from '../../shared/assistant/schedule/settings'
 import type { AssistantSettingsView } from '../../shared/assistant/settings-view'
 import { followAssistant, useAssistant } from '../assistant/useAssistant'
 import { invoke, readableReason } from '../ipc'
+import { useMachines } from '../machines/useMachines'
+import { useLinked } from '../projects/useProjects'
 import { showToast } from '../toast/toasts'
 import { checkNowRefusalText } from './assistant-settings-format'
 import { useAppSettings } from './useAppSettings'
@@ -30,6 +33,25 @@ export function useAssistantSettings(): AssistantSettingsView | null {
     }
   }, [heard, revision])
   return view
+}
+
+/** The pair of Machines that shares one Assistant (AssistantHomeRow.tsx); null until main has answered once. Asked again after each `assistant.changed` and each change of the Linked machines. */
+export function useAssistantPair(): PairView | null {
+  const [pair, setPair] = useState<PairView | null>(null)
+  const heard = useAssistant((state) => state.view)
+  const [machines, linked] = [useMachines(), useLinked()]
+  useEffect(() => {
+    let live = true
+    void invoke('assistant.pair').then((result) => {
+      if (!live) return
+      if (result.ok) setPair(result.value)
+      else console.error('assistant.pair failed:', result.error)
+    })
+    return () => {
+      live = false
+    }
+  }, [heard, machines, linked])
+  return pair
 }
 
 function refused(what: string, error: string): void {
