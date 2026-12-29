@@ -78,6 +78,12 @@ describe('the Codex folders of the Machine', () => {
     expect(codexHomesOf({ agent: { CODEX_HOME: '/Users/owner/.codex/' }, env: {}, home: HOME, platform: 'darwin' })).toEqual(['/Users/owner/.codex'])
   })
 
+  it('counts no relative CODEX_HOME, and reads `~` at its start as the home folder', () => {
+    for (const value of ['codex-work', './codex', '~user/codex', 'C:codex']) expect(codexHomesOf({ agent: { CODEX_HOME: value }, env: {}, home: HOME, platform: 'darwin' })).toEqual(['/Users/owner/.codex'])
+    expect(codexHomesOf({ agent: { CODEX_HOME: '~/codex-work' }, env: {}, home: HOME, platform: 'darwin' })).toEqual(['/Users/owner/.codex', '/Users/owner/codex-work'])
+    expect(codexHomesOf({ agent: { CODEX_HOME: '~\\codex-work' }, env: {}, home: 'C:\\Users\\owner', platform: 'win32' })).toEqual(['C:\\Users\\owner\\.codex', 'C:\\Users\\owner\\codex-work'])
+  })
+
   it("reads the agent environment, not worfy's own, outside a test run", () => {
     expect(codexHomesOf({ agent: {}, env: { CODEX_HOME: '/Users/owner/codex-work' }, home: HOME, platform: 'darwin' })).toEqual(['/Users/owner/.codex'])
   })

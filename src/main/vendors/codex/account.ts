@@ -60,14 +60,14 @@ export function codexAskStarter(options: CodexAskOptions): StartCodex {
 
 /**
  * The app's StartCodex: the pinned Codex (or the fake under WORFY_CODEX=fake) in
- * <WORFY_DATA_DIR>/terminal-ai, with the environment of the app.
+ * <WORFY_DATA_DIR>/terminal-ai, in the folder of the first account (codexEnv).
  */
 export const appCodexStarter: StartCodex = async (onEvent) => {
-  const [{ app }, { dataRoot }, { assistDir }] = await Promise.all([import('electron'), import('../../storage/paths'), import('../../terminal-ai/options')])
+  const [{ app }, { dataRoot }, { codexEnv }, { assistDir }] = await Promise.all([import('electron'), import('../../storage/paths'), import('../../storage/vendor-homes'), import('../../terminal-ai/options')])
   const cwd = assistDir(dataRoot())
   mkdirSync(cwd, { recursive: true })
   const runtime = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch }
-  return codexAskStarter({ runtime, appPath: app.getAppPath(), clientVersion: app.getVersion(), cwd })(onEvent)
+  return codexAskStarter({ runtime, appPath: app.getAppPath(), clientVersion: app.getVersion(), cwd, env: await codexEnv() })(onEvent)
 }
 
 /** Whether the app can start a Codex: the pinned binary of this build, or the fake under WORFY_CODEX=fake. */
@@ -76,8 +76,8 @@ export const appCodexInBuild = async (): Promise<boolean> => {
   return codexInBuild({ runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch }, appPath: app.getAppPath() })
 }
 
-/** The folder Codex keeps its sign-in in: CODEX_HOME, else ~/.codex (as Codex itself picks it). */
-export const codexHomeOf = (env: Readonly<Record<string, string | undefined>> = process.env): string => env.CODEX_HOME || join(homedir(), '.codex')
+/** The folder Codex keeps its sign-in in when it runs with `env`: CODEX_HOME, else ~/.codex (as Codex itself picks it). The app's is that of codexEnv (src/main/storage/vendor-homes.ts). */
+export const codexHomeOf = (env: Readonly<Record<string, string | undefined>>): string => env.CODEX_HOME || join(homedir(), '.codex')
 
 /**
  * Starts an app-server with `start`, runs `use` on it and closes it (useCodex). Nothing starts when

@@ -1218,7 +1218,7 @@ describe('the history of a Session read from the agent’s own transcript (worfy
   }
 
   /** `withCodex: false` — a Project without Codex, as most are: the answer of `claudeHome.sessions` has no Codex part. */
-  async function history({ withCodex = true }: { withCodex?: boolean } = {}) {
+  async function history({ withCodex = true, elsewhere = null }: { withCodex?: boolean; elsewhere?: string | null } = {}) {
     const home = join(root, 'claude-home')
     const folder = join(home, 'projects', projectDirName(repo))
     mkdirSync(join(folder, SESSION.id, 'subagents'), { recursive: true })
@@ -1241,7 +1241,7 @@ describe('the history of a Session read from the agent’s own transcript (worfy
     await registerIpc(ipc, {
       modules: {
         './claude-home.ts': async () =>
-          claudeHomeHandlers(registry, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, withCodex ? codex : NO_CODEX_SESSIONS, codexSubagents, push, masking),
+          claudeHomeHandlers(registry, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, withCodex ? { ...codex, elsewhere: async () => elsewhere } : NO_CODEX_SESSIONS, codexSubagents, push, masking),
         './bindings.ts': async () => bindingsHandlers(() => ({}) as BindingStore, () => registry, undefined, () => [{ path: repo }], () => [codexBinding], push, masking),
       },
       isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }),
@@ -1353,6 +1353,21 @@ describe('the history of a Session read from the agent’s own transcript (worfy
       expect(give(masker, `rotate ${TOKEN}`)).toBe(`rotate ${placeholder}\n\n${MODEL_LINE}`)
       expect(give(masker, `again ${TOKEN}`)).toBe(`again ${placeholder}`)
       expect(give(resumed(), `again ${TOKEN}`)).toBe(`again ${placeholder}`)
+    } finally {
+      await h.close()
+    }
+  })
+
+  it('gives a Linked machine where Codex looked with the value in the folder masked, saves it in no table, and gives a window the folder', async () => {
+    const said = (key: string): string => `Codex looked in /work/${key}; older conversations are in ~/.codex`
+    const h = await history({ elsewhere: said(TOKEN) })
+    try {
+      const { codexElsewhere } = (await h.linked('claudeHome.sessions', { projectRoot: repo })) as { codexElsewhere?: string }
+      expect(realIn([codexElsewhere])).toEqual([])
+      expect(codexElsewhere).toMatch(/^Codex looked in /)
+      expect(codexElsewhere).toMatch(/older conversations are in ~\/\.codex$/)
+      expect(Object.keys(h.store.table({ vendor: 'codex', id: '' }).snapshot().values)).toEqual([])
+      expect(await h.window('claudeHome.sessions', { projectRoot: repo })).toMatchObject({ codexElsewhere: said(TOKEN) })
     } finally {
       await h.close()
     }

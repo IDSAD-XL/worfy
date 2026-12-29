@@ -311,9 +311,11 @@ describe('the folders of the Machine while the login shell environment could not
   })
 
   it('the list is said to be incomplete', async () => {
-    const { claudeHomes, homesKnown } = await import('../../src/main/storage/vendor-homes')
+    const { claudeFolderUnsure, claudeHomes, homesKnown } = await import('../../src/main/storage/vendor-homes')
     expect(await claudeHomes()).toEqual([join(scratch, 'home', '.claude')])
     expect(await homesKnown()).toBe(false)
+    expect(await claudeFolderUnsure()).toContain('Start worfy again')
+    expect(await claudeFolderUnsure({ WORFY_CLAUDE_HOME: '/test' })).toBeNull()
   })
 
   it('the Masking prunes no table, and says so without a path', async () => {

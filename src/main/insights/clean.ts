@@ -13,6 +13,7 @@
 //
 //   quoted texts      from the first quote to the last one of its kind; nothing else is looked for in them
 //   secrets, ids      what Masking finds with every category, and what it leaves on purpose: a key or an email cut short
+//   connectors        of claude.ai, which the person names there: the kind of the service stays (worfy-polish ticket 586)
 //   names             of names.ts: Projects, branches, Epics, the person, the machines, and the own words of Masking
 //   paths             absolute, relative, `<owner>/<repo>`; also words in another script than Latin
 //   hosts, documents, handles, keys of issues, long ids
@@ -20,7 +21,10 @@
 // The frames of a stack are read apart: one in worfy's own code stays without the folder worfy lies in, for its functions
 // and places are worfy's; one in Node stays; of any other only that it was there.
 import { CATEGORIES, VALUE_TYPES } from '../../shared/masking/categories'
+import { TEXT_MAX, type OutboxReport } from '../../shared/insights/schema'
 import { findAllValues } from '../../shared/masking/pairs'
+import { isJiraConnector } from '../assistant/sources/jira'
+import { slackRecipe } from '../assistant/sources/slack'
 import { WORFY_WORDS } from './worfy-words'
 
 /** What a name is of: the tag that stands for it. */
@@ -34,6 +38,8 @@ export interface PrivateNames {
   names: Readonly<Record<NameKind, readonly string[]>>
   /** The own words of Masking of every Project. */
   ownWords: readonly string[]
+  /** The claude.ai connectors worfy heard of, as Claude Code names them: `claude.ai Acme Jira`. */
+  connectors?: readonly string[]
 }
 
 export interface Cleaned {
@@ -149,6 +155,79 @@ function replaced(text: string, spans: readonly Span[], by: (span: Span) => stri
     from = span.end
   }
   return written + text.slice(from)
+}
+
+// ---- connectors of claude.ai ----
+
+/** Before a name, `claude.ai Acme Jira`; not before one that is hidden already, nor what worfy says of claude.ai itself. */
+const CONNECTOR = /claude\.ai (?!<(?:jira|slack|other)>|\u2192 Settings|connector for it:|connectors failed \()/g
+/**
+ * What worfy writes behind a name, the reasons of a failed check behind a colon among it. A name may have a colon, a line
+ * break or any word, so nothing else ends one.
+ */
+const BEHIND_CONNECTOR =
+  String.raw` is (?:connected|failed|needs-auth|pending|disabled|unknown)(?![\w-])| has no (?:address Claude Code|read tool the recipe)| take (?:\d|<n>)|\) next to ` +
+  '|: (?:check the network|the call (?:did not|was refused|gave no|failed)|the check stopped|the answer is|the search for your|its (?:connector (?:is|has|gives|claude)|time was)|every entry of|no connector gives' +
+  '|Claude Code (?:did|gave|started|ended|failed|listed)|starting Claude Code|reading the context|recording the items|listing the claude)'
+const AFTER_CONNECTOR = new RegExp(BEHIND_CONNECTOR)
+/** The name as Claude Code writes it in the name of a tool, `mcp__claude_ai_Acme_Jira__search`: without two `_` in a row. */
+const CONNECTOR_OF_TOOL = /claude_ai_(?!<)((?:(?!__)[\w-])+)/dg
+
+/** The kind of the connector `name`, by the functions the Assistant finds its sites with. */
+const connectorTag = (name: string): string => (isJiraConnector(name) ? '<jira>' : slackRecipe.isConnector(name) ? '<slack>' : '<other>')
+
+/**
+ * Finds the connectors worfy knows by their names, `claude.ai Acme Jira`; null without one. The longest first, and only
+ * whole: behind it stands what worfy writes, the next name or the end. So `claude.ai Jira` is not found in a name it begins.
+ */
+function connectorsByName(names: readonly string[]): RegExp | null {
+  const known = names.map(plain).filter((name) => /^claude\.ai \S/.test(name))
+  return known.length === 0 ? null : new RegExp(String.raw`(?:${anyOf([...new Set(known)])})(?=$|[\n)]|[;,] claude\.ai |${BEHIND_CONNECTOR})`, 'g')
+}
+
+/** The connectors in `text` that `known` finds. */
+const byKnownConnector = (text: string, known: RegExp | null): Span[] =>
+  known === null ? [] : [...text.matchAll(known)].map(({ 0: name, index }) => ({ start: index + 'claude.ai '.length, end: index + name.length, tag: connectorTag(name) }))
+
+/** The other connectors in `text`, from which the `known` ones are taken out (without). */
+function byConnector(text: string, known: readonly Span[]): Span[] {
+  const spans: Span[] = []
+  const found = new Set(known.map(({ start }) => start))
+  for (const { 0: before, index } of text.matchAll(CONNECTOR)) {
+    const start = index + before.length
+    if (found.has(start)) continue
+    // Up to the next one at most: each character is looked at once, however many there are.
+    const next = text.indexOf('claude.ai ', start)
+    const value = next === -1 ? text.slice(start) : text.slice(start, next)
+    let end = AFTER_CONNECTOR.exec(value)?.index ?? value.length
+    if (end === value.length) while (end > 0 && ' ;,'.includes(value[end - 1]!)) end -= 1
+    spans.push({ start, end: start + end, tag: connectorTag(before + value.slice(0, end)) })
+  }
+  for (const match of text.matchAll(CONNECTOR_OF_TOOL)) {
+    const [start, end] = match.indices![1]!
+    spans.push({ start, end, tag: connectorTag(`claude.ai ${match[1]!.replaceAll('_', ' ')}`) })
+  }
+  return united(spans)
+}
+
+/**
+ * `report`, which waits to be sent, with no name of a connector in its texts: one an earlier worfy wrote may have it.
+ * `connectors`: those worfy knows (PrivateNames). Its fingerprints stay. The sending asks this before each Report
+ * (worfy-insights ticket 05).
+ */
+export function withoutConnectorNames(report: OutboxReport, connectors: readonly string[]): OutboxReport {
+  const names = connectorsByName(connectors)
+  const hidden = (text: string): string => {
+    const known = byKnownConnector(text, names)
+    return replaced(text, united([...known, ...byConnector(without(text, known), known)]), ({ tag }) => tag).slice(0, TEXT_MAX)
+  }
+  const errors = report.errors.map((group) => ({
+    ...group,
+    template: hidden(group.template),
+    examples: group.examples.map(hidden),
+    ...(group.context === undefined ? {} : { context: group.context.map(hidden) }),
+  }))
+  return { ...report, errors }
 }
 
 // ---- what a pattern knows ----
@@ -345,15 +424,20 @@ const ESCAPE_CODES = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\
 const FRAME = /^\s{0,16}at \S.*(?::\d{1,9}:\d{1,9}\)?|\((?:native|<anonymous>|index \d{1,9})\))$/
 const FRAME_OF_NODE = /^\s{0,16}at (?:[\w$.#<>[\] ]{1,200} \()?(?:node:[\w/.-]{1,200}:\d{1,9}:\d{1,9}|native|<anonymous>|index \d{1,9})\)?$/
 
+/** `text` as the rules look at it: one form of Unicode, no escape codes, nothing invisible. */
+const plain = (text: string): string => text.normalize('NFC').replace(ESCAPE_CODES, '').replace(INVISIBLE, '')
+
 /** Cleans texts by one set of names. */
 export class Cleaner {
   private readonly names: readonly Name[]
+  private readonly connectors: RegExp | null
   private readonly folder: RegExp | null
   private readonly ownFrame: RegExp
 
   /** `appFolder`: where the code of this worfy lies, app.getAppPath(). */
   constructor(known: PrivateNames, appFolder: string) {
     this.names = namesToHide(known)
+    this.connectors = connectorsByName(known.connectors ?? [])
     const folders = known.folders.flatMap(spellings)
     this.folder = folders.length === 0 ? null : new RegExp(`(?:${anyOf(folders)})${AFTER_FOLDER}`, 'iuy')
     this.ownFrame = new RegExp(String.raw`^(\s{0,16}at (?:[\w$.#<>[\] ]{1,200} \()?)(?:${anyOf(spellings(appFolder))})[\\/]{1,2}((?:out|src)[\\/](?!.*\.\.)[\w@.\\/-]{1,300}:\d{1,9}:\d{1,9}\)?)$`, 'iu')
@@ -368,7 +452,7 @@ export class Cleaner {
       if (said.length > 0) parts.push({ text: this.hidden(whole, 'text'), key: this.hidden(whole, 'key') })
       said = []
     }
-    for (const line of text.normalize('NFC').replace(ESCAPE_CODES, '').replace(INVISIBLE, '').split('\n')) {
+    for (const line of plain(text).split('\n')) {
       if (!FRAME.test(line)) {
         said.push(line)
         continue
@@ -384,11 +468,17 @@ export class Cleaner {
 
   /** A text without frames, as `job` needs it. */
   private hidden(text: string, job: Job): string {
-    const quotes = quoted(text, job)
-    const rest = without(text, quotes)
+    // The known ones before the quotes: a name may have one of its own.
+    const known = byKnownConnector(text, this.connectors)
+    const unnamed = without(text, known)
+    const quotes = quoted(unnamed, job)
+    const unquoted = without(unnamed, quotes)
+    const others = byConnector(unquoted, known)
+    const connectors = [...known, ...others]
+    const rest = without(unquoted, others)
     const names = byName(rest, this.names, job)
     const hiding = job === 'text' ? names : names.filter(({ start, end }) => !WORFY_WORDS.has(rest.slice(start, end).toLowerCase()))
-    const values = [...quotes, ...hiding, ...byMasking(rest), ...byPattern(rest), ...byPath(rest, this.folder, names), ...byHash(rest, names)]
+    const values = [...connectors, ...quotes, ...hiding, ...byMasking(rest), ...byPattern(rest), ...byPath(rest, this.folder, names), ...byHash(rest, names)]
     return replaced(text, united(values), ({ tag }) => tag)
   }
 }

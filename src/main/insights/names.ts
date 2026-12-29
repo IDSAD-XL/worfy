@@ -23,6 +23,8 @@ export interface NameSources {
   epics: () => readonly string[]
   /** The Linked machines, with where they answer. */
   machines: () => readonly { name: string; address: string }[]
+  /** The claude.ai connectors worfy heard of; throws when those it keeps cannot be read. */
+  connectors?: () => readonly string[]
   home: string
   user: string
   host: string
@@ -129,6 +131,7 @@ function* gather(sources: NameSources, inTime: () => void = () => undefined): Ge
     folders: [...folders],
     names: { project: said(names.project), branch: said(names.branch), user: said(names.user), machine: said(names.machine) },
     ownWords: [...new Set(projects.flatMap(({ id }) => sources.ownWords(id)))],
+    connectors: sources.connectors?.() ?? [],
   }
 }
 
@@ -149,6 +152,7 @@ export class KnownNames {
   private readonly folders = new Set<string>()
   private readonly names: Record<NameKind, Set<string>> = { project: new Set(), branch: new Set(), user: new Set(), machine: new Set() }
   private readonly ownWords = new Set<string>()
+  private readonly connectors = new Set<string>()
 
   /** A Project as it came into the list, before git was asked of it. */
   addProject({ id, name, path }: NamedProject): void {
@@ -157,12 +161,13 @@ export class KnownNames {
   }
 
   /** Adds what was read now; answers all that is known. */
-  add({ folders, names, ownWords }: PrivateNames): PrivateNames {
+  add({ folders, names, ownWords, connectors = [] }: PrivateNames): PrivateNames {
     for (const folder of folders) this.folders.add(folder)
     for (const kind of NAME_KINDS) for (const name of names[kind]) this.names[kind].add(name)
     for (const word of ownWords) this.ownWords.add(word)
+    for (const connector of connectors) this.connectors.add(connector)
     const { project, branch, user, machine } = this.names
-    return { folders: [...this.folders], names: { project: [...project], branch: [...branch], user: [...user], machine: [...machine] }, ownWords: [...this.ownWords] }
+    return { folders: [...this.folders], names: { project: [...project], branch: [...branch], user: [...user], machine: [...machine] }, ownWords: [...this.ownWords], connectors: [...this.connectors] }
   }
 }
 

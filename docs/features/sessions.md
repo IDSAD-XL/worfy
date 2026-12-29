@@ -377,7 +377,10 @@ worfy's own message ("continue", the Wave command of an Autopilot run, its conti
 taken does not go back to the queue: a notice line says that it was not sent again. What a run still has in the queue leaves it as the run stops ([Stopping](autopilot-faults.md#stopping)).
 An Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue, but not one of a run. An
 Orchestrator whose saved conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
-order, held: they were written for the old conversation, so the person decides whether to send them.
+order, held: they were written for the old conversation, so the person decides whether to send them. When Codex runs in another
+folder than `~/.codex`, a notice in the new Session names the old conversation and where older ones are. When the login shell did
+not answer, the agent may have looked in the wrong folder: then the Orchestrator keeps the conversation, and the message fails
+with that reason until worfy is started again.
 
 **Closing.** The user cannot close a Session whose turn works: "The Session is in a turn: Interrupt it before closing". That
 is a Session in `busy`, and one in `needs_permission` whose turn works on beside the question of a background Subagent; a
@@ -409,7 +412,7 @@ the history makes a new Node. The refusals have these labels:
 | worfy runs it now | Already open in worfy |
 | A live process in a terminal | Still running in terminal |
 | A live process in Claude desktop | Still running in Claude desktop |
-| No transcript found | No transcript of this Session |
+| No transcript found | No transcript of this Session; for Codex, also where it looked and where older conversations are, when it runs in another folder than `~/.codex`, or that the login shell did not answer ([Vendors](vendors.md)) |
 | Started under another Vendor account than the Project's | Started under another account |
 | Its folder is gone | Folder no longer exists |
 

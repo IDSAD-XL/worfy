@@ -298,8 +298,10 @@ export interface ClaudeMemoryRepo {
   exists: boolean
   /** The code of the error when the folder is there and cannot be read (EACCES): index and entries are then not known. */
   unreadable?: string
-  /** The index's size; null when MEMORY.md is missing, or a link out of the folder. */
+  /** The index's size; null when MEMORY.md is missing, a link out of the folder, or cannot be read. */
   index: ClaudeMemoryIndex | null
+  /** The code of the error when MEMORY.md is there and cannot be read (EACCES): what it lists is then not known. */
+  indexUnreadable?: string
   /** The entries, by file name: every `*.md` of the folder but MEMORY.md that can be read. */
   entries: ClaudeMemoryEntry[]
 }
@@ -327,14 +329,20 @@ export function insideFolder(realDir: string, real: string, path: typeof posix =
  * file gone, unreadable, not a regular file, or a link that leads out of the folder. A FIFO, a socket or a device is
  * refused by its stat before it is opened: opening a FIFO waits for a writer and would hold the read, and a thread of
  * the pool, forever. A cut never splits a character: the decoder holds back the bytes of an unfinished one.
+ * `failed` hears the code of an error other than that the file is gone.
  */
-async function readCapped(realDir: string, file: string): Promise<CappedText | null> {
+async function readCapped(realDir: string, file: string, failed: (code: string) => void = () => undefined): Promise<CappedText | null> {
+  const failure = (error: unknown): null => {
+    const code = (error as NodeJS.ErrnoException).code ?? 'unknown error'
+    if (code !== 'ENOENT') failed(code)
+    return null
+  }
   let real: string
   try {
     real = await realpath(join(realDir, file))
     if (!insideFolder(realDir, real) || !(await stat(real)).isFile()) return null
-  } catch {
-    return null
+  } catch (error) {
+    return failure(error)
   }
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
@@ -348,8 +356,8 @@ async function readCapped(realDir: string, file: string): Promise<CappedText | n
     const truncated = info.size > MEMORY_READ_CAP
     const text = new TextDecoder('utf-8').decode(buffer.subarray(0, bytesRead), { stream: truncated })
     return { text, truncated, mtimeMs: info.mtimeMs, size: info.size }
-  } catch {
-    return null
+  } catch (error) {
+    return failure(error)
   } finally {
     await handle?.close().catch(() => undefined)
   }
@@ -396,7 +404,8 @@ async function readRepo(root: string, options: ReadMemoryOptions): Promise<Claud
     const code = (error as NodeJS.ErrnoException).code ?? 'unknown error'
     return code === 'ENOENT' ? { ...nothing, exists: false } : { ...nothing, exists: true, unreadable: code }
   }
-  const index = names.includes(MEMORY_INDEX) ? await readCapped(realDir, MEMORY_INDEX) : null
+  let indexUnreadable: string | undefined
+  const index = names.includes(MEMORY_INDEX) ? await readCapped(realDir, MEMORY_INDEX, (code) => (indexUnreadable = code)) : null
   const targets = indexTargets(index?.text ?? '')
   const files = names.filter((name) => name.toLowerCase().endsWith('.md') && name !== MEMORY_INDEX).sort()
   const entries: ClaudeMemoryEntry[] = []
@@ -406,7 +415,7 @@ async function readRepo(root: string, options: ReadMemoryOptions): Promise<Claud
     const locked = links.has(file) ? 'link' : entryNameAllowed(file) ? null : 'name'
     entries.push({ file, locked, ...parseMemoryEntry(read.text), mtimeMs: read.mtimeMs, size: read.size, inIndex: targets.has(file), text: read.text, truncated: read.truncated })
   }
-  return { root, dir, source, readOnly, exists: true, index: index === null ? null : { ...indexSize(index.text), truncated: index.truncated }, entries }
+  return { root, dir, source, readOnly, exists: true, index: index === null ? null : { ...indexSize(index.text), truncated: index.truncated }, ...(indexUnreadable === undefined ? {} : { indexUnreadable }), entries }
 }
 
 /**

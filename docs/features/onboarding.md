@@ -85,7 +85,7 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 | qmd | qmd collections | The collections of each connected Project that has a Profile, and the folders of all collections that have a command to update them | Warning with "Set up…", or with what to install first. Warning for a collection whose folder is gone, which qmd does not update, a removed Project's too: the row names it with the command that clones the copy again or removes the collection |
 
 Codex is an optional [Vendor](vendors.md). The row "Codex sign-in" is there when this build has Codex and Codex was used here: OK with
-the account, Warning with "Sign in to Codex…" when it is not signed in, Unknown when its app-server did not start. It never opens
+the account, Warning with "Sign in to Codex…" when it is not signed in, Warning with the path when `CODEX_HOME` names a folder that is not there, Unknown when its app-server did not start. It never opens
 First run by itself.
 
 The size of the models is 2.4 GiB, or 2.2 GiB when a Profile has its documents in Russian. The qmd rows report what they find

@@ -364,6 +364,7 @@ The choice is kept with the Project. It stands in Project settings → Integrati
 epics first. After a change the lists and the epic of the site before leave the window, a read that was going on ends, and
 the words in the field and the search for them are cleared: they were for the other site. The same when another Integration
 or another sign-in takes the place of the one before, though no site was chosen yet, and when worfy asks whose Jira it is. A
+new token of the Integration is another sign-in as soon as it is saved, before its check is answered. A
 search goes only to the Jira its words were typed for.
 
 The address of an issue names its site, so with one Integration that reaches several sites an issue also opens by its

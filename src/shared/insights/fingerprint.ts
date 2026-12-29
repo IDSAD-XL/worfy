@@ -13,7 +13,10 @@
 import type { AutopilotStopReason } from '../autopilot/cycle'
 import { FUNCTION_MAX, FUNCTIONS_MAX, TEXT_MAX, type ErrorGroup, type ErrorKind } from './schema'
 
-/** The number of this set of rules: a change of any of them that changes a fingerprint raises it. */
+/**
+ * The number of this set of rules: a change of any of them that changes a fingerprint raises it. Not raised when the names
+ * of connectors became their kinds (worfy-polish ticket 586): no Report had been sent yet, so no server knew a fingerprint.
+ */
 export const FINGERPRINT_RULES = 1
 
 /** SHA-256 of a text, in hex. */

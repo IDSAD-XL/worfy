@@ -1261,13 +1261,14 @@ export function codexSessions(options: () => Promise<CodexServerOptions>): Sessi
  * servers come from appCodexMcp.
  */
 export async function appServerOptions(): Promise<CodexServerOptions> {
-  const [{ app }, { appLimits }, { appLiveUsage }] = await Promise.all([import('electron'), import('../../agent/limits'), import('../../usage/live')])
+  const [{ app }, { appLimits }, { codexEnv }, { appLiveUsage }] = await Promise.all([import('electron'), import('../../agent/limits'), import('../../storage/vendor-homes'), import('../../usage/live')])
   return {
     runtime: { packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch },
     appPath: app.getAppPath(),
     clientVersion: app.getVersion(),
+    env: await codexEnv(),
     // The first Codex account's, also for a Session recorded under another one: until worfy-accounts ticket 08 the driver
-    // gives its app-server no CODEX_HOME, so each Session runs in the first account's folder, and these are its windows.
+    // gives its app-server the first account's CODEX_HOME alone (codexEnv), so each Session runs there, and these are its windows.
     limits: (windows) => appLimits().setWindows(CODEX_VENDOR, windows),
     knownLimits: () => appLimits().windowsOf(CODEX_VENDOR),
     usage: (record, cwd) => appLiveUsage.note(record, cwd),

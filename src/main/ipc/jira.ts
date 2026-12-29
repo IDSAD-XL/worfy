@@ -157,6 +157,7 @@ const appLinks: JiraLinks = new JiraLinks({
   project,
   dataDir: (projectId) => (project(projectId) === undefined ? undefined : projectStore().dataDir(projectId)),
   integrations: () => integrationStore().list(),
+  token: (id) => integrationStore().secret(id, 'access'),
   entries: (dataDir) => readProjectIntegrations(dataDir),
   request: (...call) => integrationProxy().request(...call),
   tools: (id) => integrationProxy().serviceToolsOf(id),

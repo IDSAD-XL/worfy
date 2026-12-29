@@ -209,6 +209,17 @@ export interface OrchestratorDeps {
    */
   transcript(projectRoot: string, sdkSessionId: string, vendor: VendorId): Promise<TranscriptFacts | null>
   /**
+   * Where a session of `vendor` that it does not have may be, in the words a person sees (olderCodexThreads); null, and
+   * absent: nothing to say.
+   */
+  elsewhere?(vendor: VendorId): Promise<string | null>
+  /**
+   * Why a session of `vendor` that it does not find may still be there, in the words a person sees: the login shell did
+   * not answer, so its folder is a guess (codexFolderUnsure). The Orchestrator then keeps the session. Null, and absent:
+   * a session it does not find is gone.
+   */
+  unsure?(vendor: VendorId): Promise<string | null>
+  /**
    * What `vendor` can do (its driver's capabilities): Autopilot takes the Orchestrator only on a
    * Vendor whose `harness` holds (unattendedRefusal). Absent: no Vendor is refused.
    */
@@ -1044,7 +1055,8 @@ export class Orchestrators {
         if (inTurn(event.state) && (run.session?.backgroundTasks().length ?? 0) === 0) run.turnSinceTasks = true
         if (event.state === 'error') {
           if (run.resume !== undefined && !run.initSeen && NO_CONVERSATION.test(event.error ?? '')) {
-            this.startOver(entry, run)
+            if (this.deps.unsure === undefined) this.startOver(entry, run)
+            else void this.lost(entry, run, sessionId)
             return
           }
         }
@@ -1103,11 +1115,32 @@ export class Orchestrators {
   }
 
   /**
+   * The agent did not find the saved session. It is gone only when the agent looked in the right folder (deps.unsure):
+   * then the Orchestrator starts over. Otherwise it keeps the session, and the message fails with the reason, as at any
+   * other error of a start: the next one tries again.
+   */
+  private async lost(entry: Entry, run: Run, sessionId: string): Promise<void> {
+    const reason = await this.deps.unsure!(entry.savedVendor).catch((error: unknown) => {
+      console.warn(`[orchestrator] could not tell whether the conversation of ${entry.projectId} is gone`, error)
+      return null
+    })
+    if (!run.current || entry.run !== run) return
+    if (reason === null) return this.startOver(entry, run)
+    console.warn(`[orchestrator] ${run.resume ?? ''} was not found; ${entry.projectId} keeps it: the login shell did not answer`)
+    const error = `The saved conversation (${run.resume ?? ''}) was not found, and worfy keeps it. ${reason}`
+    run.session?.notice(error)
+    this.setView(entry, { ...this.current(entry), sessionId, state: 'error', error })
+    if (entry.wanted !== null) this.relaunchLater(entry, run)
+  }
+
+  /**
    * Claude Code refused to resume the saved session: its transcript is gone. The Orchestrator
    * starts a new session in a new Session, rather than failing every message the same way. The messages
-   * that waited go over to it, held: they were written for the conversation that is gone.
+   * that waited go over to it, held: they were written for the conversation that is gone. When it may be in another
+   * folder of the Vendor, the chat says so.
    */
   private startOver(entry: Entry, failed: Run): void {
+    const vendor = entry.savedVendor
     console.warn(`[orchestrator] ${failed.resume ?? ''} cannot be resumed; ${entry.projectId} starts a new session`)
     failed.current = false
     // Before the close: a closed Session gives nothing.
@@ -1120,6 +1153,13 @@ export class Orchestrators {
     } catch (error) {
       console.warn(`[orchestrator] could not carry the queue of ${entry.projectId} over`, error)
     }
+    const run = entry.run
+    void this.deps.elsewhere?.(vendor).then(
+      (elsewhere) => {
+        if (elsewhere !== null && entry.run === run) run?.session?.notice(`The earlier conversation (${failed.resume ?? ''}) was not found, so a new one begins. ${elsewhere}`)
+      },
+      (error: unknown) => console.warn(`[orchestrator] could not tell where the conversation of ${entry.projectId} may be`, error),
+    )
   }
 
   /**

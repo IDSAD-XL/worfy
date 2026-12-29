@@ -34,6 +34,8 @@ vi.mock('node:fs', async (original) => {
   return { ...fs, mkdirSync: (path: string, options: unknown) => void started.made.push(`${path} ${JSON.stringify(options)}`) }
 })
 vi.mock('../../src/main/storage/paths', () => ({ dataRoot: () => '/data/root' }))
+// The folder of the first account comes from the login shell, which no unit test asks (test/contract/codex-home-login-shell.test.ts).
+vi.mock('../../src/main/storage/vendor-homes', async (original) => ({ ...(await original<object>()), codexEnv: () => Promise.resolve({ CODEX_HOME: '/codex/of/the/shell' }) }))
 vi.mock('../../src/main/vendors/codex/app-server', () => ({
   CodexAppServer: {
     start: (options: Record<string, unknown>) => {
@@ -439,7 +441,7 @@ describe('the app\'s app-server for an ask', () => {
     const cwd = join('/data/root', 'terminal-ai')
     expect(started.made).toEqual([`${cwd} {"recursive":true}`])
     expect(started.options).toEqual([
-      { runtime: { packaged: false, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch }, appPath: '/app/path', clientVersion: '1.2.3', cwd, onEvent },
+      { runtime: { packaged: false, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch }, appPath: '/app/path', clientVersion: '1.2.3', cwd, env: { CODEX_HOME: '/codex/of/the/shell' }, onEvent },
     ])
     await expect(ask.request('account/read', {})).resolves.toBe('answered')
     await expect(ask.close()).resolves.toBeUndefined()

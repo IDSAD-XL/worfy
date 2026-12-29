@@ -37,6 +37,7 @@ import { agentEnv } from '../agent/env'
 import { bindProjectsToFirstAccount, projectsUsingAccount, type AccountProjects } from '../projects/accounts'
 import { projectStore } from '../projects/store'
 import { claudeConfigDir } from '../storage/paths'
+import { codexEnv } from '../storage/vendor-homes'
 import type { AccountConnection, AccountPart, LoginAttempt } from '../vendors/account'
 import { CODEX_MCP_OAUTH_FILE_STORE, copyAccountSettings, createAccountFolder, newAccountFolder, useCodexMcpFileStore } from '../vendors/account-folders'
 import { vendorAccountStore, type VendorAccountStore } from '../vendors/accounts-store'
@@ -69,11 +70,11 @@ export function signInTerminalEnv(account: Pick<VendorAccount, 'vendor' | 'folde
   return account.folder === null ? {} : { [ACCOUNT_FOLDER_VARIABLES[account.vendor]]: account.folder }
 }
 
-/** The app's folders: the home folder, and CLAUDE_CONFIG_DIR of the agent's environment or ~/.claude, CODEX_HOME or ~/.codex. */
+/** The app's folders: the home folder, and CLAUDE_CONFIG_DIR of the agent's environment or ~/.claude, CODEX_HOME of it or ~/.codex (codexEnv). */
 const appAccountFolders: AccountFolders = {
   home: () => homedir(),
   first: async (vendor) => {
-    if (vendor === 'codex') return codexHomeOf()
+    if (vendor === 'codex') return codexHomeOf(await codexEnv())
     return claudeConfigDir((await agentEnv()).env)
   },
 }

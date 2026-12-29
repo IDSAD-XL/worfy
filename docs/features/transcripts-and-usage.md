@@ -154,7 +154,7 @@ its Vendor. Picking a hit opens the Session. The details are in [App shell](app-
 
 **Read-only view.** A Session started elsewhere opens in the same view, marked "Read-only: started in terminal" or "Read-only:
 started in Claude desktop". A Subagent's opens as "Read-only: Subagent transcript". Without a file it says "No transcript of this
-Session yet". A Session worfy started, a Product Session and an earlier conversation of the Orchestrator too, opens here
+Session yet"; for a Codex thread Codex does not find in a folder other than `~/.codex`, where it looked and where older ones are, or that the login shell did not answer ([Vendors](vendors.md)). A Session worfy started, a Product Session and an earlier conversation of the Orchestrator too, opens here
 while it does not run, for example after a restart of worfy or from "In transcripts". Its source reads "worfy" and its
 line "Not running — Resume to continue", with Resume beside it. Resume continues the Session on its Node with the Node's
 Vendor and kind, as the Node's own Resume does, or on a new Node when none names it, and the view becomes the live one. A
@@ -250,8 +250,10 @@ Flight Recorder and the Limits ledger alike. An open view goes over to the other
 becomes the newest. A folder that cannot be read does not keep a conversation from opening from another. With one folder
 in the list nothing more is looked for: of a Session with files in two project folders of it, the conversation and the
 search read the first by name. When the login shell did not answer and the Sessions got the minimal environment, the list
-may miss a folder: then the Masking deletes no table and the Orchestrator keeps its saved Session rather than
-take a missing transcript for gone. A test or e2e run sets `WORFY_CLAUDE_HOME`: then that folder alone is read, and the
+may miss a folder: then the Masking deletes no table, and the Orchestrator keeps its saved Session, on Claude Code and on
+Codex, rather than take a missing transcript for gone. A message to it fails, and the chat and the Node say that the shell did
+not answer and that worfy is to be started again. For Codex this holds until that start, also when a later read of the shell
+succeeds: its folder is the first one ([Vendors](vendors.md)). A test or e2e run sets `WORFY_CLAUDE_HOME`: then that folder alone is read, and the
 shell's folder never reaches a test.
 
 The folder of each [Vendor account](vendors.md) of the Machine (Settings → Vendors) follows them in the list, spelled as the
@@ -262,7 +264,9 @@ login shell that answered late — is read from the next question on, with no re
 live or past Session found in an account's folder carries the id of that account, by which the interface can show the
 account's label; a Session of `~/.claude` or of the shell's folder — the first account — carries none. The Canvas and the
 rule of Resume read the list with the ids. The Codex threads of an account's folder are not on the Canvas yet: worfy asks
-Codex for its history through one app-server, which reads the folder of worfy's own environment.
+Codex for its history through one app-server, which reads the folder the first account runs in: `CODEX_HOME` of the login
+shell, else that of worfy's own environment, else `~/.codex`, and the same one until worfy starts again. Threads begun in
+another folder are not in the list ([Vendors](vendors.md)).
 
 **A live Session** is an entry in Claude Code's registry of Sessions whose process runs and whose start time matches, so a reused
 process id does not count. Its status is idle, busy or unknown. A Session started outside worfy gets a read-only Node when it starts, placed

@@ -336,6 +336,36 @@ describe('the claudeHome channels with the Codex Sessions', () => {
     expect((answer as { value: Record<string, unknown> }).value.codexLoading).toBeUndefined()
   })
 
+  it('claudeHome.sessions says where a thread the list lacks may be, once Codex gave the list', async () => {
+    const elsewhere = 'Codex looked in ~/codex-work; older conversations are in ~/.codex'
+    let answer: HistorySession[] | Error = [THREAD]
+    let now = 0
+    let release = (): void => undefined
+    const starts = new Promise<void>((resolve) => (release = resolve))
+    const { history } = counted(() => answer)
+    const codex = new CodexSessionsOnCanvas({ history: { ...history, list: (cwd) => starts.then(() => history.list(cwd)) }, roots: async (root) => [root], elsewhere: () => Promise.resolve(elsewhere), now: () => now, log: () => undefined })
+    const call = await ipcOver(codex)
+    const said = async () => ((await call('claudeHome.sessions', { projectRoot: PROJECT })) as { value: Record<string, unknown> }).value.codexElsewhere
+    expect(await said()).toBeUndefined()
+    release()
+    await codex.settled(PROJECT)
+    expect(await said()).toBe(elsewhere)
+    // A Codex that fails now says nothing of where it looked.
+    answer = new Error('no Codex for this platform')
+    now += CODEX_SESSIONS_POLL_MS
+    await codex.settled(PROJECT)
+    expect(await codex.elsewhere(PROJECT)).toBeNull()
+  })
+
+  it('claudeHome.sessions says it too when no folder of Codex is here: the folder may be one the shell did not name', async () => {
+    const guess = 'The login shell did not answer. Start worfy again'
+    const codex = new CodexSessionsOnCanvas({ history: counted(() => [THREAD]).history, roots: async (root) => [root], present: () => Promise.resolve(false), elsewhere: () => Promise.resolve(guess) })
+    const call = await ipcOver(codex)
+    expect(await codex.settled(PROJECT)).toEqual([])
+    expect(await codex.elsewhere(PROJECT)).toBe(guess)
+    expect(await call('claudeHome.sessions', { projectRoot: PROJECT })).toEqual({ ok: true, value: { live: [], history: [], codexElsewhere: guess } })
+  })
+
   it('a Codex that never answers holds back nothing: the Claude part comes at once, the threads with a later answer', async () => {
     let release = (): void => undefined
     const history: Pick<HistoryPart, 'list' | 'read'> = {

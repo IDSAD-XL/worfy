@@ -84,7 +84,8 @@ function vendorSessions(claude: ClaudeHomeRegistry): Record<VendorId, VendorSess
     claude: (projectRoot) => claude.sessions(projectRoot),
     codex: async (projectRoot) => {
       const threads = await codex.settled(rootPath(projectRoot))
-      return { live: [], history: threads.map((thread) => ({ sessionId: thread.id, ...(thread.cwd === null ? {} : { cwd: thread.cwd }) })) }
+      const elsewhere = await codex.elsewhere(rootPath(projectRoot))
+      return { live: [], history: threads.map((thread) => ({ sessionId: thread.id, ...(thread.cwd === null ? {} : { cwd: thread.cwd }) })), ...(elsewhere === null ? {} : { elsewhere }) }
     },
   }
 }

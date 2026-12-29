@@ -205,6 +205,8 @@ export interface KnownSessions {
    * Vendor (absent: Claude Code) where the home tells them.
    */
   history: readonly { sessionId: string; cwd?: string | undefined; account?: string | undefined; vendor?: string | undefined }[]
+  /** Where a Session the history lacks may be, for the refusal of Resume (resumeVerdict); absent: nothing to say. */
+  elsewhere?: string | undefined
 }
 
 /** One Session started for a Node. */
@@ -806,6 +808,7 @@ export class NodeSessions {
       live,
       running: this.runningIds(),
       recorded,
+      elsewhere: known.elsewhere,
       isDirectory: this.deps.isDirectory,
       account: check?.input,
     })
