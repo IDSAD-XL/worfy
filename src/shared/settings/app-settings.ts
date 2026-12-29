@@ -29,6 +29,9 @@
 // - `memoryIndicator` — whether the toolbar shows how much memory worfy's own processes use
 //   (worfy-ui ticket 20); on by default. Main samples the memory only while it is on
 //   (src/main/diagnostics/memory.ts);
+// - `insights` — "Send daily reports" of Settings → Diagnostics (worfy-insights ticket 05): whether worfy counts its own
+//   errors and sends them to its developer once a day; on by default, and without effect while worfy has no address to send
+//   them to (src/main/insights/address.ts);
 // - `sessionArchive` — the automatic archive of finished Sessions (worfy-canvas ticket 08,
 //   ADR-0076, point 7): `after` — how long a finished Session stays on the Canvas, «Never» turning
 //   the timer off; `ticketDone` — also archive a finished Session of a done Ticket. The field holds
@@ -402,6 +405,8 @@ export const appSettingsSchema = z.object({
   autoCompactWindowChosen: z.object({ orchestrator: z.boolean(), other: z.boolean() }).optional(),
   /** Whether the toolbar shows worfy's own memory. */
   memoryIndicator: z.boolean(),
+  /** "Send daily reports"; absent reads as on (see insightsOf). */
+  insights: z.boolean().optional(),
   /**
    * "Update automatically": a new Available update is built in the background (worfy-update ticket
    * 03). The store always writes it, on by default; absent (a state made by hand) reads as on, see
@@ -481,6 +486,7 @@ export const appSettingsPatchSchema = z.object({
     })
     .optional(),
   memoryIndicator: z.boolean().optional(),
+  insights: z.boolean().optional(),
   autoUpdate: z.boolean().optional(),
   installAtWaveBoundary: z.boolean().optional(),
   /** Each field given is chosen, the default value too; the others stay as they are. */
@@ -556,6 +562,11 @@ export function defaultAppSettings(): AppSettings {
 /** Whether "Update automatically" is on: on unless set off. */
 export function autoUpdateOf(settings: Pick<AppSettings, 'autoUpdate'>): boolean {
   return settings.autoUpdate ?? true
+}
+
+/** Whether "Send daily reports" is on: on unless set off (worfy-insights ticket 05). */
+export function insightsOf(settings: Pick<AppSettings, 'insights'>): boolean {
+  return settings.insights ?? true
 }
 
 /** Whether "Keep worfy running in the background while schedules are active" is on: off unless set on (worfy-schedules ticket 11). */

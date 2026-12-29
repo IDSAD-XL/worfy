@@ -459,7 +459,7 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   draw, and a failed one is not repeated by itself: until an answer comes, the merge rule below holds. An old terminal may draw
   for days, so the pause grows with each such request: 1, 2, 5, 10, then 30 minutes. Only a reset worfy has not seen before, in a
   line or in an answer, starts it anew. So where two known windows take turns, as with a Session of the old account beside a
-  terminal of the new one, the share of the other one may stand for up to 30 minutes. An answer that names another window counts over a status line that came while it was on
+  terminal of the new one, the share of the other one may stand for up to 30 minutes, and longer while a Session of the old account works at the moment of each request. An answer that names another window counts over a status line that came while it was on
   its way. Once the answer, or an SDK event, has replaced a window by one that resets earlier, an old terminal does not bring the
   replaced one back: worfy remembers the last five such windows until their resets, and asks about their lines every 30
   minutes only. So a return to the plan of before may show up to 30 minutes late, unless a Session reports it. When that request

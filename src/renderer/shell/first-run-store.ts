@@ -21,9 +21,11 @@ export interface FirstRunState {
   checking: boolean
   /** Why the last check could not run. */
   failure: string | null
+  /** Until main has said whether the screen opens by itself. */
+  starting: boolean
 }
 
-export const useFirstRun = create<FirstRunState>(() => ({ open: false, page: 'checks', report: null, checking: false, failure: null }))
+export const useFirstRun = create<FirstRunState>(() => ({ open: false, page: 'checks', report: null, checking: false, failure: null, starting: true }))
 
 /** Grows with every close: checks that finish after the screen closed are dropped, so the next opening checks afresh. */
 let opening = 0
@@ -81,11 +83,14 @@ let startupAsked = false
 export function askAtStartup(): void {
   if (startupAsked) return
   startupAsked = true
-  void invoke('firstRun.startup').then((result) => {
-    if (!result.ok || !result.value.show) return
-    if (result.value.report !== null) useFirstRun.setState({ report: result.value.report })
-    openOn(result.value.firstTime ? 'concepts' : 'checks')
-  })
+  void invoke('firstRun.startup')
+    .then((result) => {
+      if (!result.ok || !result.value.show) return
+      if (result.value.report !== null) useFirstRun.setState({ report: result.value.report })
+      openOn(result.value.firstTime ? 'concepts' : 'checks')
+    })
+    // After the opening: what waits for First run never sees it closed in between.
+    .finally(() => useFirstRun.setState({ starting: false }))
 }
 
 /**

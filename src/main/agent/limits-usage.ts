@@ -293,8 +293,9 @@ export class LimitsRefresher {
     this.askedAt = askedAt
     const { doubts } = this
     this.doubts = []
-    // The lines of replaced windows have their own pause: with those alone, the one of the others does not grow.
-    if (doubts.some((doubt) => !doubt.replaced)) this.quiet += 1
+    // The lines of replaced windows have their own pause: with those alone, the one of the others does not grow. A line the
+    // last answer replaced though it came after the ask had the pause of the others, so it counts with them.
+    if (doubts.some((doubt) => !doubt.replaced || this.unsure.some((each) => sameDoubt(each, doubt)))) this.quiet += 1
     try {
       const answer = await this.options.read!(this.quit.signal)
       if (this.stopped) return

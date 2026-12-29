@@ -1198,6 +1198,15 @@ describe('what a card must say', () => {
     expect(aliasOf()).toEqual([[null, 'opus']])
   })
 
+  it('turns the daily reports off, never on: that is the switch of the user, so there is no Undo either', async () => {
+    await now('appSettings.set', { insights: true })
+    await ask('appSettings.set', { insights: false })
+    await accept()
+    expect(card().changes[0]).toMatchObject({ rows: [{ label: 'Send daily reports', before: 'On', after: 'Off' }], state: 'done', undo: 'none' })
+    expect(textOf(await tool('worfy_call', { channel: 'appSettings.set', input: { insights: true } }))).toContain('the user does that with the switch in Settings -> Diagnostics')
+    expect(await now('appSettings.get')).toMatchObject({ insights: false })
+  })
+
   it('no Undo of a setting that had no value before', async () => {
     await now('appSettings.set', { sessionArchive: { ticketDone: false } })
     await ask('appSettings.set', { sessionArchive: { after: '3d' } })

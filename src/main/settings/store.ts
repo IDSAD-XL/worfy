@@ -180,6 +180,8 @@ const appSettingsFileSchema = z.object({
     .default(() => ({ ...AUTO_COMPACT_WINDOW_DEFAULTS })),
   autoCompactWindowChosen: z.object({ orchestrator: z.boolean().default(false), other: z.boolean().default(false) }).optional(),
   memoryIndicator: z.boolean().default(true),
+  // A value that cannot be read is off: nothing is sent on a guess.
+  insights: z.boolean().optional().catch(false),
   autoUpdate: z.boolean().default(true),
   installAtWaveBoundary: z.boolean().optional().catch(undefined),
   sessionArchive: z.object({ after: sessionArchiveAfterSchema.optional().catch(undefined), ticketDone: z.boolean().optional() }).optional(),
@@ -263,6 +265,11 @@ function sameViewButtonsField(a: ViewButtons | undefined, b: ViewButtons | undef
 /** "Install updates at a Wave boundary" (worfy-dev-speed ticket 07): kept once chosen, absent (off) before. */
 function waveBoundaryChoice(on: boolean | undefined): Pick<AppSettings, 'installAtWaveBoundary'> {
   return on === undefined ? {} : { installAtWaveBoundary: on }
+}
+
+/** "Send daily reports" (worfy-insights ticket 05): kept once chosen, absent (on) before. */
+function insightsChoice(on: boolean | undefined): Pick<AppSettings, 'insights'> {
+  return on === undefined ? {} : { insights: on }
 }
 
 /** The PR inbox switches after `patch`: each one chosen, the others absent (on). */
@@ -419,6 +426,7 @@ function copy(settings: AppSettings): AppSettings {
     sidebar: sidebarOf(settings.sidebar.collapsed, settings.sidebar.visible, settings.sidebar.width),
     ...windows(roleWindow(settings, 'orchestrator'), roleWindow(settings, 'other')),
     memoryIndicator: settings.memoryIndicator,
+    ...insightsChoice(settings.insights),
     autoUpdate: autoUpdateOf(settings),
     ...waveBoundaryChoice(settings.installAtWaveBoundary),
     ...archiveChoice(settings.sessionArchive),
@@ -459,6 +467,7 @@ function merge(current: AppSettings, patch: AppSettingsPatch, now: number): AppS
     sidebar: sidebarOf({ ...current.sidebar.collapsed, ...patch.sidebar?.collapsed }, { ...current.sidebar.visible, ...patch.sidebar?.visible }, sidebarWidthAfter(current.sidebar.width, patch.sidebar?.width)),
     ...windows(windowAfter(current, 'orchestrator', patch.autoCompactWindow?.orchestrator), windowAfter(current, 'other', patch.autoCompactWindow?.other)),
     memoryIndicator: patch.memoryIndicator ?? current.memoryIndicator,
+    ...insightsChoice(patch.insights ?? current.insights),
     autoUpdate: patch.autoUpdate ?? autoUpdateOf(current),
     ...waveBoundaryChoice(patch.installAtWaveBoundary ?? current.installAtWaveBoundary),
     ...archiveChoice(current.sessionArchive, patch.sessionArchive),
@@ -513,6 +522,7 @@ function same(a: AppSettings, b: AppSettings): boolean {
     a.sidebar.visible.focus === b.sidebar.visible.focus &&
     a.sidebar.width === b.sidebar.width &&
     a.memoryIndicator === b.memoryIndicator &&
+    a.insights === b.insights &&
     a.autoUpdate === b.autoUpdate &&
     a.installAtWaveBoundary === b.installAtWaveBoundary &&
     a.sessionArchive?.after === b.sessionArchive?.after &&

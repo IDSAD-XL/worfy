@@ -1,0 +1,270 @@
+// Whether worfy counts and sends its own errors (worfy-insights ticket 05; ADR-0130, points 6 and 7), once it has the address of
+// a server. Four things decide it, and all four have to hold:
+//
+// - the switch «Send daily reports» of Settings → Diagnostics (`insights` of the app settings, on by default). That it was
+//   turned off is kept in `insights/notice.json` too, and holds whatever the settings say later: their file may be lost, and
+//   its default is on. Only the switch pressed by the person takes the refusal away;
+// - the person was told: the notice stood in a window (src/renderer/insights/) and names every group of fields there is now
+//   (src/shared/insights/notice.ts). `insights/notice.json` holds the names of the groups that were told, so a group of a
+//   later worfy brings the notice back, and nothing is counted or sent until then;
+// - the server did not ask this build to stop (`stop` of its last answer);
+// - worfy runs: at the quit a request that is under way is cut off, and the file waits for the next start.
+//
+// Turning the switch off, and the first time the person is told, delete what was counted: `day.json`, `merged.json` and
+// `outbox/`, with what a write left half done and what was set aside as unreadable. The id of the installation stays, and so
+// does the last Report that was sent, for the person to look at.
+import { readdirSync, readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { z } from 'zod'
+import type { InsightsState } from '../../shared/ipc/insights'
+import { NOTICE_GROUPS } from '../../shared/insights/notice'
+import { readJsonFile } from '../storage/json-file'
+import { removeFile } from '../storage/remove'
+import { reasonOf } from './collect'
+import { writePrivate } from './outbox'
+import { LAST_FILE, readAnswers, readInstall, Sender, SENT_FOLDER, type Answers, type SenderOptions } from './send'
+
+/** The first look for a Report to send, after the start, and the looks after it. */
+export const FIRST_SEND_MS = 60_000
+export const SEND_EVERY_MS = 60 * 60_000
+
+export const NOTICE_FILE = 'notice.json'
+const noticeSchema = z.object({
+  v: z.literal(1),
+  groups: z.array(z.string()),
+  /** The person turned the reports off. A value that cannot be read is a refusal. */
+  refused: z.boolean().optional().catch(true),
+})
+type Notice = z.infer<typeof noticeSchema>
+
+/** Ends the count; `drop`: its files are to go, and it writes none any more. */
+export type EndCount = (drop: boolean) => void
+
+export interface InsightsOptions extends Omit<SenderOptions, 'now' | 'warn'> {
+  /** What the settings say of the switch. */
+  isOn: () => boolean
+  /** Writes it into the settings; throws when it was not saved. */
+  setOn: (on: boolean) => void
+  /** Starts the count of the errors. */
+  count: () => EndCount
+  /** Told when state() may be another one. */
+  changed: () => void
+  now?: () => number
+  warn?: (message: string) => void
+}
+
+/** What a window is told while there is no address: no notice, and the switch is off. */
+export const NO_INSIGHTS: InsightsState = { available: false, on: false, stopped: false, toTell: false, lastSent: null, withoutTexts: false, refused: null, install: null }
+
+/** What the count of errors and of merged lines leaves in the insights folder, and the Reports in `outbox/`: the file, one half written, one set aside. */
+const COUNTED = /^(?:\.?(?:day|merged)\.json)(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
+const REPORTS = /^\.?\d{4}-\d\d-\d\d-[0-9a-f-]{36}\.json(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
+
+/** The files of `folder` with such a name; none when it is not there. */
+function filesOf(folder: string, name: RegExp): string[] {
+  try {
+    return readdirSync(folder).filter((each) => name.test(each)).map((each) => join(folder, each))
+  } catch {
+    return []
+  }
+}
+
+/** Deletes `file`; why it is still there, null when it is not. */
+function reasonNotDeleted(file: string): string | null {
+  try {
+    removeFile(file)
+    return null
+  } catch (error) {
+    return reasonOf(error)
+  }
+}
+
+export class Insights {
+  private readonly warn: (message: string) => void
+  private readonly sender: Sender
+  private notice: Notice
+  /** Whether notice.json says the same. */
+  private written = true
+  /** What was to go and could not be deleted: it is tried again, and never sent. */
+  private undeleted: readonly string[] = []
+  private answers: Answers | undefined
+  private endCount: EndCount | null = null
+  private sending: { done: Promise<void>; abort: AbortController } | null = null
+  private timer: NodeJS.Timeout | undefined
+  private ended = false
+
+  constructor(private readonly options: InsightsOptions) {
+    this.warn = options.warn ?? ((message) => console.warn(`[insights] ${message}`))
+    this.sender = new Sender({ ...options, now: options.now ?? Date.now, warn: this.warn })
+    try {
+      this.notice = readJsonFile(join(options.folder, NOTICE_FILE), noticeSchema) ?? { v: 1, groups: [] }
+    } catch (error) {
+      // It may hold a refusal. The file stays as it is, for the next start to read.
+      this.notice = { v: 1, groups: [], refused: true }
+      this.written = false
+      this.warn(`the reports are off in this run, for ${NOTICE_FILE} could not be read: ${reasonOf(error)}`)
+    }
+    this.answers = readAnswers(options.folder)
+  }
+
+  start(): void {
+    this.update()
+    const next = (ms: number): void => {
+      this.timer = setTimeout(() => {
+        void this.send()
+        next(SEND_EVERY_MS)
+      }, ms)
+      this.timer.unref()
+    }
+    next(FIRST_SEND_MS)
+  }
+
+  /** The quit. */
+  stop(): void {
+    this.ended = true
+    clearTimeout(this.timer)
+    this.update()
+  }
+
+  state(): InsightsState {
+    const on = this.isOn()
+    return { available: true, on, stopped: this.stopped(), toTell: on && !this.told(), lastSent: this.answers?.at ?? null, withoutTexts: this.sender.withoutTexts(), refused: this.sender.refused(), install: readInstall(this.options.folder)?.id ?? null }
+  }
+
+  /** The person pressed the switch. Throws when it could not be saved: turned on, it is then off as before. */
+  turn(on: boolean): void {
+    if (!on) {
+      this.refuse()
+      this.update()
+      try {
+        this.options.setOn(false)
+      } catch (error) {
+        // The refusal alone is enough.
+        if (!this.written) throw error
+        this.warn(`that the reports are off is not in the settings, only beside the reports: ${reasonOf(error)}`)
+      }
+      return
+    }
+    this.options.setOn(true)
+    const { groups, refused } = this.notice
+    if (refused === true) this.write({ v: 1, groups })
+    this.update()
+  }
+
+  /** The body of the last Report the server took; null when it took none. */
+  lastSent(): string | null {
+    try {
+      return readFileSync(join(this.options.folder, SENT_FOLDER, LAST_FILE), 'utf8')
+    } catch {
+      return null
+    }
+  }
+
+  /** The fingerprints the server wants lines of the log for. */
+  wantContext(): readonly string[] {
+    const answer = this.answers?.answer
+    return answer?.diagnosis === 'server' ? answer.groups.flatMap(({ fingerprint, diagnose }) => (diagnose === true ? [fingerprint] : [])) : []
+  }
+
+  /** The person has seen the notice, or answered it. Throws when that could not be written: the person is not told then. */
+  tell(): void {
+    if (this.told() || !this.isOn()) return
+    // First: what was counted before the notice never goes, however worfy ends here.
+    this.forget()
+    this.write({ v: 1, groups: [...NOTICE_GROUPS] })
+    this.update()
+  }
+
+  /** Tells the windows once more what state() says: one that waits for the notice asks again. */
+  announce(): void {
+    this.options.changed()
+  }
+
+  /** Brings the count and the sending in line with what decides them; called when any of it changed. */
+  update(): void {
+    // However the settings came to say so: the refusal outlives them.
+    if (!this.options.isOn() && this.notice.refused !== true) this.refuse()
+    const on = this.isOn()
+    if (this.runs()) {
+      // A count that was to go and is still there would be gone on with: the new one waits until it is deleted.
+      if (this.endCount === null && !this.stillUndeleted().some((file) => COUNTED.test(basename(file)))) this.endCount = this.options.count()
+    } else {
+      this.sending?.abort.abort()
+      this.endCount?.(!on)
+      this.endCount = null
+      if (this.ended) return
+      if (!on) this.forget()
+    }
+    this.announce()
+  }
+
+  /** Sends what waits, if it may; one attempt at a time. Never rejects. */
+  send(): Promise<void> {
+    if (this.sending !== null) return this.sending.done
+    if (!this.runs()) return Promise.resolve()
+    const abort = new AbortController()
+    const done = this.sender
+      .attempt(abort.signal, this.stillUndeleted())
+      .catch((error: unknown) => this.warn(`the sending of the reports stopped short: ${reasonOf(error)}`))
+      .then(() => {
+        this.sending = null
+        if (abort.signal.aborted) return
+        this.answers = readAnswers(this.options.folder)
+        this.update()
+      })
+    this.sending = { done, abort }
+    return done
+  }
+
+  private runs(): boolean {
+    return !this.ended && this.told() && this.isOn() && !this.stopped()
+  }
+
+  private isOn(): boolean {
+    return this.notice.refused !== true && this.options.isOn()
+  }
+
+  private told(): boolean {
+    return NOTICE_GROUPS.every((group) => this.notice.groups.includes(group))
+  }
+
+  /** Deletes what could not be deleted before; what still cannot be. */
+  private stillUndeleted(): readonly string[] {
+    this.undeleted = this.undeleted.filter((file) => reasonNotDeleted(file) !== null)
+    return this.undeleted
+  }
+
+  /** Keeps the refusal of the person; for this run too when the disk refuses it. */
+  private refuse(): void {
+    if (this.notice.refused === true && this.written) return
+    const refusal: Notice = { v: 1, groups: this.notice.groups, refused: true }
+    try {
+      this.write(refusal)
+    } catch (error) {
+      this.notice = refusal
+      this.written = false
+      this.warn(`that the reports are off could not be written beside them: ${reasonOf(error)}`)
+    }
+  }
+
+  private write(notice: Notice): void {
+    writePrivate(this.options.folder, NOTICE_FILE, noticeSchema, notice)
+    this.notice = notice
+    this.written = true
+  }
+
+  private stopped(): boolean {
+    return this.answers?.answer.stop === true && this.answers.build === this.options.build
+  }
+
+  /** Deletes what was counted and not sent, each file by itself. */
+  private forget(): void {
+    const { folder } = this.options
+    const left = [...filesOf(folder, COUNTED), ...filesOf(join(folder, 'outbox'), REPORTS)].flatMap((file) => {
+      const reason = reasonNotDeleted(file)
+      return reason === null ? [] : [{ file, reason }]
+    })
+    this.undeleted = left.map(({ file }) => file)
+    if (left[0] !== undefined) this.warn(`what was counted could not be deleted: ${left[0].reason}`)
+  }
+}

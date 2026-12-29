@@ -329,10 +329,12 @@ const PRESENTERS: { [K in InvokeName]?: Presenter<K> } = {
   'appSettings.set': async (patch, deps) => {
     const now = await read(deps, 'appSettings.get', undefined)
     if (now === null) throw new CallRefused('The settings could not be read.')
+    // Off is kept beside the reports, and only the switch takes it away (src/main/insights/service.ts).
+    if (patch.insights === true) throw new CallRefused('appSettings.set does not turn the daily reports on: the user does that with the switch in Settings -> Diagnostics.')
     const keys = Object.keys(patch).filter((key) => patch[key as keyof typeof patch] !== undefined)
     const rows = settingRows(patch, now)
-    // A setting nobody had chosen cannot be put back to «not chosen»: no Undo then.
-    const back = changedLeaves(patch, now).every(({ before }) => before !== undefined) && (await deps.valid('appSettings.set', pick(now, keys)))
+    // A setting nobody had chosen cannot be put back to «not chosen»: no Undo then. Nor can the daily reports be turned on again.
+    const back = patch.insights === undefined && changedLeaves(patch, now).every(({ before }) => before !== undefined) && (await deps.valid('appSettings.set', pick(now, keys)))
     return {
       title: 'Settings',
       rows,

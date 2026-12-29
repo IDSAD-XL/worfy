@@ -1,7 +1,7 @@
 // A CPU profile of main and of one window's renderer (worfy-polish ticket 226), for a short freeze the logs of blocks
 // and long frames name but do not explain. Settings → Diagnostics asks for it over `diagnostics.cpuProfile`
 // (src/main/ipc/diagnostics.ts); it records for CPU_PROFILE_MS and writes two Chrome DevTools `.cpuprofile` files into
-// <data folder>/diagnostics, next to the logs. Nothing is sent anywhere.
+// <data folder>/diagnostics, next to the logs. worfy sends them nowhere.
 //
 // Both sides speak the Profiler domain of the DevTools protocol: main through a node:inspector Session connected to its
 // own isolate, the renderer through webContents.debugger. Whatever happens — the recording ends, a command fails, the

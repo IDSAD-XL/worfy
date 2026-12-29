@@ -134,6 +134,10 @@ of worfy and after "Check again" alike. The rows checked over the network follow
 **"Start Getting started"** stands beside "Close" for a new user until step 6 of Getting started is marked. It closes First run
 like "Close" and shows the Getting started panel, expanded and with the focus on its heading.
 
+**What worfy sends.** While worfy has an address to send its [daily Report](storage-and-diagnostics.md#the-daily-report) to and the
+switch "Send daily reports" is on, "worfy now reports its own errors" stands between the checks and the buttons, always in sight. It is
+the text of the notice other users get after the start; "Close", or 3 seconds in front, counts as having been told.
+
 #### Windows
 
 The list is the same, with these differences. The first line of the dialog says "PC" in place of "Mac". Tools are looked for

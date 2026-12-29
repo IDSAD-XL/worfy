@@ -468,7 +468,7 @@ The screen of the Machine the Assistant does not run on drops the words as soon 
 
 A Session on a Machine that is in the pair no more, or of a Project that Machine has no more, counts as gone: the item is an
 ordinary one again, with the text worfy itself prepares for it. A text of the Assistant for such a Project has no Prepare any
-more; its why stays on the item.
+more; on the home its why stays on the item.
 
 The duties, their Action modes and the checks are those of the home, on both Machines. They go to the other Machine only
 while it gives the home Full access, when the two connect and after each change. The other Machine keeps its own proposals

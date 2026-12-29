@@ -1,7 +1,7 @@
 // Which merged pull requests are counted, on which day, and once (src/main/insights/usage/merged.ts and sessions.ts), and
 // what a file holds (kinds.ts), worfy-insights ticket 03. Git is a stand-in here; the real one is in
 // test/contract/insights-merged-git.test.ts.
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -76,6 +76,33 @@ describe('a merged pull request', () => {
     const counted = merged(() => [pull(1, DAYS[0]!), pull(2, DAYS[1]!)])
     await counted.count(DAYS.slice(1, 2))
     expect(pullsOf(counted)).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0])
+  })
+
+  it('from before the person was told, on the same day, does not count', async () => {
+    const counted = merged(() => [pull(1, DAYS[0]!), pull(2, DAYS[0]!, { mergedAt: `${DAYS[0]}T18:00:00Z` })])
+    await counted.count(DAYS.slice(0, 1), Date.parse(`${DAYS[0]}T15:00:00Z`))
+    expect(pullsOf(counted)).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 0])
+  })
+
+  it('that comes after a clock was put back counts, though the last one was looked for in the future', async () => {
+    const at = (day: string, hour: string) => ({ now: () => Date.parse(`${day}T${hour}:00:00Z`) })
+    await merged(() => [], at(DAYS[4]!, '13')).count(DAYS.slice(4, 5), Date.parse(`${DAYS[4]}T12:00:00Z`))
+    const early = merged(() => [], at(DAYS[1]!, '09'))
+    await early.count(DAYS.slice(0, 1))
+    const counted = merged(() => [pull(1, DAYS[1]!)], at(DAYS[2]!, '00'))
+    await counted.count(DAYS.slice(1, 2))
+    expect(pullsOf(counted)).toEqual([0, 1, 0, 0, 0, 0, 0, 0, 0])
+  })
+
+  it('writes nothing once the reports were turned off, though the count still runs', async () => {
+    let answer = (): void => undefined
+    const counted = merged(() => [pull(1, DAYS[0]!)], { branches: () => new Promise((resolve) => (answer = () => resolve(new Map([['sale/1', true]])))) })
+    const count = counted.count(DAYS.slice(0, 1))
+    await new Promise((resolve) => setImmediate(resolve))
+    counted.drop()
+    answer()
+    await count
+    expect(existsSync(join(folder, 'merged.json'))).toBe(false)
   })
 
   it('of a branch no Session of worfy worked on does not count, and one without a Ticket is no Ticket', async () => {

@@ -33,6 +33,8 @@ export const READING: ReadonlySet<string> = new Set([
   'harnessMigration.plan',
   'images.differsOnDisk',
   'images.status',
+  'insights.lastReport',
+  'insights.state',
   'integrations.claudeAi',
   'integrations.ghOffer',
   'integrations.machine',
