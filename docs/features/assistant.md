@@ -179,13 +179,15 @@ or reloaded. The
 Schedule itself, its view and its runs are on [Schedules](schedules.md).
 
 **Summary** counts the last 16 hours over the Projects of this Machine, by worfy itself, without the model: how many
-items came, how many things were done on their own, how many Runs stopped, how many items wait. Below: **What goes on
+items came, how many things were done on their own, how many Runs stopped, how many items wait. An item that asks nothing of the user (below) counts as come, not as waiting, and is not among the first; Waits still lists it. Below: **What goes on
 now**, a short text a small model writes; "By Project", one line per Project; and "What to take first", the first three
 items, each with Prepare or Open. The numbers and the two lists are worfy's own.
 
-**What goes on now** tells in plain words first what waits for the user's answer and in which Project, then what the user
-gets: each big feature in work under its own heading, said by what it gives, with what of it can be used now and what is
-being made; the small fixes come last, under one heading. Each line begins with a coloured label, **Ready**, **In work** or
+**What goes on now** tells in plain words, Project by Project, what waits for the user and what the user gets. The name of
+a Project stands once, larger than the headings under it, and a thin line parts it from the next one. Under it come first
+the lines that wait for the user, then each big feature in work under its own heading, said by what it gives, with what of
+it can be used now and what is being made, and last the small fixes of the Project, under one heading. The Projects where something
+waits come first; what is of no Project comes last, under a short heading of its own. When nothing waits, one sentence at the top says so. When worfy has one Project, its name is left out. Each line begins with a coloured label, **Ready**, **In work** or
 **Waits for you**, and its main words are bold. Tests, CI, merges, branches, pull requests, reviews, ticket numbers and
 counts are left out, unless the user has to do something about them. The text is in the
 language of the user's reports (else the language of the Guide). A question the user already answered is told as
@@ -204,9 +206,13 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
   next change does.
 - It tells of every Project of this Machine: the Projects chosen for a Duty limit what waits, not this text. The texts of
   Sessions on Codex go to Haiku too, as those on Claude Code do.
-- When nothing goes on and nothing waits, or all the text told of is over 16 hours old, there is no text and no request: "Nothing goes on, and nothing waits for you."
-- Headings, the three labels and bold are all the form it has. A link, a picture, HTML, code or a command in it is only
-  words, and so is a label worfy does not know. A text kept from before this form shows as paragraphs.
+- When nothing goes on and nothing waits, or all the text told of is over 16 hours old, there is no text and no request: "Nothing goes on, and nothing waits for you." So it is when only items that ask nothing of the user are left.
+- **Waits for you** is for what the user has to answer, decide or do. A blocked Ticket has it only when its `Waits:` names the
+  owner or a Machine; one that was declined, or that waits for a date or an agent, is told to the model as a Ticket that asks nothing of
+  the user, and so is a Run of Autopilot that did all its Tickets or that the user stopped, cancelled or discarded.
+- worfy joins two parts the model wrote for one Project, and takes the Project's name away from the beginning of a heading or a line under it.
+- The names of Projects, headings, the three labels and bold are all the form it has. A link, a picture, HTML, code or a command in it is only
+  words, and so is a label worfy does not know; a line of a list under a heading without any label is shown without one. A text kept from before this form shows as paragraphs, and one from before the names of Projects shows its headings as they were.
 
 After a restart worfy shows the last text it kept. It knows of the Sessions what it heard since it started, so the text
 tells of an earlier turn only once its Session goes on.
@@ -1059,7 +1065,7 @@ hooks](skills-agents-and-hooks.md)). The Assistant runs on Claude Code only, not
 
 **The text of Summary** is written without the Assistant's Session: one request to Haiku with no tools, no settings, no
 Session and no transcript, by the way the narrator of a Product Session goes. main puts together what the request reads,
-one JSON record per line: the items that wait, the questions already answered with their answers, each Session with its
+one JSON record per line: the items that wait, the blocked Tickets and finished Runs that ask nothing of the user, after what waits and what is in work, the questions already answered with their answers, each Session with its
 state, the last message given to its agent, what the agent said before and after it and what the user answered since, the
 Tickets in work or done in
 the last 16 hours with their Epics, Autopilot, and the Schedules. A Ticket says what it is for: the paragraphs and list
@@ -1067,7 +1073,7 @@ items of the first section of its file, or its `**What to build:**` paragraph wh
 without tables and code. main reads these files only when a request goes, a few at a time, only for the Tickets that go
 into it, for 5 seconds at most, from where the status of the Ticket came: its worktree branch, the main branch, the
 Project folder or the Workflow folder. A Ticket whose file is not read goes by its title, and a change of that text alone
-asks for no new Summary. These texts take room only from other Tickets, never from what waits or any other record. An Epic says what it is about and whether it goes on or is all done, with no counts. The request holds at most 16 000 characters: each text is cut at
+asks for no new Summary. These texts take room only from other Tickets and from the records that ask nothing of the user, which have only the room the rest leave, never from what waits or any other record. An Epic says what it is about and whether it goes on or is all done, with no counts. The request holds at most 16 000 characters: each text is cut at
 400, what a Ticket is for at 700, each kind of record has an equal share before the rest of the room goes to what waits, an urgent item goes before
 the others that wait, however old it is, and a last record says how many did not fit. A turn the agent begins by itself, when its background work ended, is told as such: the Session works. A Session whose turn ended while a request of its Subagent still waits is told as one that waits for the user, with the request. Text of other people — a Slack or Jira
 message, the title of a PR — stands in a field of its own as data, and the instructions are only worfy's own words.
@@ -1102,7 +1108,7 @@ Claude Code restored only part of its total.
 | The week's share by the Limits ledger: its last calibration | `src/main/usage/last-calibration.ts`, `src/main/ipc/ledger.ts` |
 | The cost of the other turns, noted once each | `src/main/agent/turn-cost.ts` |
 | The text of Summary: when it is written, what the request reads, its Masking, its instructions | `src/main/assistant/summary/`, `src/main/vendors/claude/assistant-summary.ts`, `src/renderer/assistant/SummaryText.tsx` |
-| The form of the text of Summary: its headings, labels and bold | `src/shared/assistant/summary-marks.ts` |
+| The form of the text of Summary: its Projects, headings, labels and bold | `src/shared/assistant/summary-marks.ts` |
 | The Session of the Assistant | `src/main/vendors/claude/assistant-session.ts`, `src/main/assistant/session/` |
 | The chat: its Session and compaction, what it keeps, the messages main writes | `src/main/assistant/session/chat.ts`, `src/main/assistant/session/chat-store.ts`, `src/main/assistant/session/prompt.ts` |
 | The chat that may do everything: its options, what it may do now, the facts it is told | `src/main/vendors/claude/assistant-chat-options.ts`, `src/main/assistant/session/freedom.ts`, `src/main/assistant/session/facts.ts`, `src/main/assistant/session/facts-app.ts` |
@@ -1126,7 +1132,7 @@ Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wak
 `test/contract/assistant-answer.test.ts`, `harness/hooks/tests/gh-account-shims.test.sh`; of Summary
 `test/unit/assistant-summary.test.ts`, `test/unit/assistant-summary-digest.test.ts`, `test/unit/assistant-summary-tickets.test.ts`,
 `test/unit/assistant-summary-sessions.test.ts`, `test/unit/assistant-summary-request.test.ts`,
-`test/unit/assistant-summary-text.test.tsx`, `test/unit/assistant-summary-app.test.ts`,
+`test/unit/assistant-summary-text.test.tsx`, `test/unit/assistant-summary-marks.test.ts`, `test/unit/assistant-summary-app.test.ts`,
 `test/contract/assistant-summary.test.ts`.
 
 ## Notifications

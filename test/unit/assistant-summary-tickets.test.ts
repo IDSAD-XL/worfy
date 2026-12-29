@@ -11,7 +11,7 @@ import { SUMMARY_LOOK_MS, TICKET_READ_MS } from '../../src/main/assistant/summar
 import { summaryInstructions } from '../../src/main/assistant/summary/instructions'
 import { SUMMARY_EVERY_MS, SUMMARY_PAUSE_MS, SUMMARY_TEXT_MAX, textOf } from '../../src/main/assistant/summary/teller'
 import { ticketPurpose } from '../../src/main/assistant/summary/ticket-text'
-import { summaryBlocks } from '../../src/shared/assistant/summary-marks'
+import { summaryParts } from '../../src/shared/assistant/summary-marks'
 import { leaks, TOKEN } from '../masked-sessions'
 import { removeTestTree } from '../remove'
 import { prompt, says, SHOP, summaryWorld, TICKET_READ_SECRET, waits, type SummaryWorld } from '../summary-world'
@@ -183,6 +183,16 @@ describe('many Tickets with long texts', () => {
     expect([full.length, tickets(records).length]).toEqual([3, 6])
   })
 
+  it('give nothing of their room to blocked Tickets that ask nothing of the person (ticket 589)', async () => {
+    w.workflow(SHOP.path, { epics, tickets: Array.from({ length: 12 }, (_, n) => ticket(n + 1)) })
+    for (let n = 1; n <= 12; n++) w.ticketTexts.set(`cart/${n}`, LONG)
+    for (let n = 0; n < 40; n++) w.items.push(waits({ id: `b${n}`, source: 'workflow', kind: 'blocked', text: `${n} ${'Long words of a reason. '.repeat(30)}` }))
+    const { digest, records } = await asked()
+    expect(tickets(records).filter((each) => String(each.what_it_is_for).length === DIGEST_PURPOSE_MAX)).toHaveLength(12)
+    expect(records.some((each) => each.kind === 'blocked ticket that asks nothing of the person')).toBe(true)
+    expect(digest.length).toBeLessThanOrEqual(DIGEST_MAX)
+  })
+
   it('never take the place of a record that waits for the person, or of any other', async () => {
     w.workflow(SHOP.path, { epics, tickets: Array.from({ length: 12 }, (_, n) => ticket(n + 1)) })
     for (let n = 0; n < 40; n++) w.items.push(waits({ id: `m${n}`, text: `${n} ${'Long words of a question. '.repeat(30)}`, source: 'workflow', kind: 'unread' }))
@@ -298,7 +308,7 @@ describe('the instructions', () => {
   const told = summaryInstructions('Russian')
 
   it('ask for what waits first, then the features, and leave out how the work is done', () => {
-    const order = ['`- [waits] `', '`### `', '`- [ready] `', '`- [work] `', 'Always last'].map((mark) => told.indexOf(mark))
+    const order = ['`## `', '`- [waits] `', '`### `', '`- [ready] `', '`- [work] `', 'Always last'].map((mark) => told.indexOf(mark))
     expect(order.every((at) => at !== -1)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     for (const word of ['tests', 'checks', 'CI', 'builds', 'merges', 'branches', 'pull requests', 'commits', 'reviews', 'counts of tickets', 'the numbers of tickets']) expect(told).toContain(word)
@@ -307,6 +317,27 @@ describe('the instructions', () => {
     expect(told).toContain('never write it')
     expect(told).toMatch(/`- \[ready\] ` is for a ticket in the state \u00abdone\u00bb/u)
     expect(told).toContain('what an agent will do next by itself')
+  })
+
+  it('ask for the name of a Project once, for the Projects with something that waits first, and for no Project last (ticket 589)', () => {
+    expect(told).toContain('Then each project once: a line `## ` with its name as in `project`')
+    expect(told).toContain('Those where something waits come first')
+    expect(told).toContain('Records without a `project` come last of all')
+    expect(told).toContain('The name of a project stands in its `## ` line alone, in no other line')
+    expect(told).toContain('When nothing waits in any project')
+    // The form of before: the name in front of each feature.
+    expect(told).not.toContain('### Shop')
+    expect(told).toContain('At most 150 words in all.')
+  })
+
+  it('ask for a label on each line of the small fixes too (ticket 589)', () => {
+    expect(told).toContain('each a line that begins with `- [ready] ` or `- [work] ` like the others, never `- ` alone and never a paragraph.')
+  })
+
+  it('keep `[waits]` for what the person has to answer, decide or do (ticket 589)', () => {
+    expect(told).toContain('`- [waits] ` and what to answer, decide or do.')
+    expect(told).toMatch(/\u00abasks nothing of the person\u00bb/u)
+    expect(told).toContain('a task declined, dropped, put off or closed undone, never gets this mark')
   })
 
   it('keep the rules about answered questions, hidden values and texts of other people', () => {
@@ -322,7 +353,7 @@ describe('the instructions', () => {
   it('name only marks the window knows', () => {
     const labels = [...told.matchAll(/`(- \[\w+\] )`/gu)].map(([, mark]) => mark)
     expect(new Set(labels)).toEqual(new Set(['- [waits] ', '- [ready] ', '- [work] ']))
-    for (const label of labels) expect(summaryBlocks(`${label}words`)).toMatchObject([{ kind: 'list' }])
+    for (const label of labels) expect(summaryParts(`${label}words`)).toMatchObject([{ name: null, blocks: [{ kind: 'list' }] }])
   })
 })
 
