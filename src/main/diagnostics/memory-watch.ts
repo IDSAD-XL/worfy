@@ -156,7 +156,9 @@ function pathWords(words: readonly string[]): number {
 /** The script at the start of `words`, by its package or its file. */
 function scriptAt(words: readonly string[]): string | null {
   const word = words[0] ?? ''
-  if (SCRIPT.test(word) || IN_BIN.test(word)) return packageIn(word) ?? nameAt(word)
+  if (SCRIPT.test(word)) return packageIn(word) ?? nameAt(word)
+  // An agent's script has no extension. With a word after it that is no option it may be a folder cut at a space.
+  if (IN_BIN.test(word) && AGENT.test(word) && /^(?:-|$)/u.test(words[1] ?? '')) return nameAt(word)
   // The rest of a path cut at a space, up to the arguments that can be told from it.
   return packageIn(words.slice(0, pathWords(words)).join(' '))
 }
@@ -193,9 +195,12 @@ export function programOf(command: string): string {
   return titled ?? scriptOf(words.slice(taken)) ?? name
 }
 
-/** How the line of an agent worfy started begins, its folders with a space too: all before the first option. Null for another line. */
+/**
+ * How the line of an agent worfy started begins, its folders with a space too: all before the first option, or before the
+ * subcommand worfy starts Codex with (src/main/vendors/codex/launch.ts). Null for another line.
+ */
 function agentStart(command: string): string | null {
-  const start = command.split(/\s-/u, 1)[0] ?? ''
+  const start = command.split(/\s(?:-|app-server(?:\s|$))/u, 1)[0] ?? ''
   return AGENT.test(start) ? start : null
 }
 

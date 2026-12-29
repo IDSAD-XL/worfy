@@ -203,7 +203,7 @@ export class ShellTracker {
   private startupJobs: ReadonlySet<number> = new Set()
   /** A prompt was shown, or a command ran: the startup files are read. */
   private prompted = false
-  /** How many times Enter was sent since the shell last made its prompt. */
+  /** How many times Enter was sent since the shell last made its prompt; one the shell did not wait for counts twice. */
   private enters = 0
   /** See `running`. */
   private execTypedAt: number | null = null
@@ -245,7 +245,8 @@ export class ShellTracker {
   /** Hears what is sent to the shell as the person's keys. */
   typed(data: string): void {
     if (this.execTypedAt === Infinity && [...data].some((char) => char < ' ')) this.execTypedAt = Date.now()
-    this.enters += data.match(/[\r\n]/g)?.length ?? 0
+    // Sent while the prompt is still drawn, it may follow a line sent before: two, so it is not taken for the only one.
+    this.enters += (data.match(/[\r\n]/g)?.length ?? 0) * (this.awaitingInput ? 1 : 2)
   }
 
   /** Reads one chunk of output; answers the events it brought, in order. */

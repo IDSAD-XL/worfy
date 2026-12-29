@@ -844,6 +844,24 @@ describe('what runs in the shell, for the question before a Terminal closes (wor
       await vi.waitFor(async () => expect(await registry.whatRuns(KEY)).toMatchObject({ state: 'background' }), WAIT)
     })
 
+    it('`exec zsh` typed ahead of a slow prompt and a job typed while it was drawn: worfy asks', async () => {
+      const file = (name: string) => join(home, name)
+      await userFiles({ '.zshrc': `sleep ${mark}1 &\nsetopt prompt_subst\nslow() { [[ -e $HOME/slow ]] || return; print drawing >/dev/tty; until [[ -e $HOME/go ]]; do sleep 0.05; done }\nPS1='$(slow)%# '` })
+      const { open, registry } = await start()
+      const t = await open()
+      await t.prompt()
+      t.type('until [[ -e $HOME/next ]]; do sleep 0.05; done\r')
+      await vi.waitFor(() => expect(t.state()?.commandRunning).toBe(true), WAIT)
+      t.type('exec zsh\r')
+      await writeFile(file('slow'), '')
+      await writeFile(file('next'), '')
+      await t.output(/drawing/)
+      t.type(`sleep ${mark}2 &\r`)
+      await writeFile(file('go'), '')
+      await vi.waitFor(async () => expect([(await sleeping(1)).length, (await sleeping(2)).length]).toEqual([2, 1]), WAIT)
+      await vi.waitFor(async () => expect(await registry.whatRuns(KEY)).toMatchObject({ state: 'background' }), WAIT)
+    })
+
     it('a line typed before .zshrc was read: the helper started after it is no command, a job of the person is', async () => {
       await userFiles({ '.zshrc': `print reading; until [[ -e $HOME/go ]]; do sleep 0.05; done; sleep ${mark}1 &` })
       const { open, registry } = await start()

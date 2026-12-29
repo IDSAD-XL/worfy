@@ -298,6 +298,12 @@ describe('the numbers of each system', () => {
     expect(usageUnder(rows, [10]).programs).toEqual([{ name: 'claude', count: 2 }, { name: 'another program', count: 1 }])
   })
 
+  it('the Codex of a Session in a folder with a space is named: its line goes on with a subcommand', () => {
+    const agent = '/Users/user/Library/Application Support/demo/codex'
+    expect(usageUnder([row(10, 1, 3, `${agent} app-server`)], [10]).programs).toEqual([{ name: 'codex', count: 1 }])
+    expect(usageUnder([row(10, 1, 3, `${agent}.exe app-server`)], [10]).programs).toEqual([{ name: 'codex', count: 1 }])
+  })
+
   it('a pid given out again closes no endless circle', () => {
     expect(usageUnder([row(10, 11, 1, 'a'), row(11, 10, 1, 'b')], [10]).usedKb).toBe(2 * GB)
     expect(usageUnder([row(10, 1, 1, 'a')], [99])).toEqual({ usedKb: 0, programs: [] })
@@ -329,6 +335,11 @@ describe('the name of a program', () => {
     ['claude -p x', 'claude'],
     ['"C:\\Users\\Demo User\\bin\\claude.exe" --resume 1', 'claude'],
     ['node /opt/tools/bin/claude --resume 1', 'claude'],
+    ['node /opt/tools/bin/claude', 'claude'],
+    // A script in `bin` without an extension may be a folder cut at its space.
+    ['node /Users/user/bin/Demo Person/run.js', 'node'],
+    ['node /Users/user/bin/Demo Person.js', 'node'],
+    ['node /Users/user/bin/claude demo/run.js', 'node'],
     ['git clone https://example.com/demo/claude', 'git'],
     ['/usr/bin/git clone /srv/demo/claude', 'git'],
     ['/bin/bash /opt/tools/fetch codex/claude', 'bash'],

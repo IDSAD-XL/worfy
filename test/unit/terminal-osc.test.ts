@@ -130,6 +130,16 @@ describe('ShellTracker: the sequences of its own shell', () => {
       early.feed(`${prompt}${E('exec zsh')}${C}`)
       expect(early.running?.execTypedAt).toBeNull()
     })
+
+    it('nor when it was sent ahead of a slow prompt and another line while that prompt was drawn', () => {
+      const tracker = new ShellTracker(NONCE)
+      tracker.feed(`${prompt}${E('make')}${C}`)
+      tracker.typed('exec zsh\r')
+      tracker.feed(`${D(0)}${P('/work')}`)
+      tracker.typed('make &\r')
+      tracker.feed(`${A}$ ${B}${E('exec zsh')}${C}`)
+      expect(tracker.running?.execTypedAt).toBeNull()
+    })
   })
 
   it('without the nonce, with another nonce, and OSC 133: nothing changes', () => {
