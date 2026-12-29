@@ -10,7 +10,7 @@
 //   scripts/statusline-bridge.mjs copies into <WORFY_DATA_DIR>/statusline-limits.json;
 // - the answer of the SDK's usage request (src/main/agent/limits-usage.ts), which main asks at most
 //   every 30 minutes when the two passive sources above have nothing fresh, and once a minute while the
-//   status line names another window than the known one (leavesDoubt):
+//   status line names another window than the known one (doubtsOf):
 //   `rate_limits.{five_hour, seven_day}.{utilization 0..100, resets_at ISO 8601}`.
 //
 // All are read leniently into per-window updates; a newer update replaces the older one of the
