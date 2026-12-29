@@ -230,15 +230,17 @@ copy; `not-verified` — the rest, with the reason: `no evidence`, `review only`
 - `ticket evidence <epic> <NN>` prints the matrix: `<n>. <state> <reason?> — <text>` per item, its lines
   under it, and last `evidence: N of M verified` (M counts the items without lines). Exit 0.
 - `ticket evidence <epic> <NN> <item> <kind> <pass|fail> --ref "<text>" [--platform P] [--copy C] [--sha S]
-  [--repo R] [--scrub YYYY-MM-DD] [--hash H] [-n]` writes one line after the last line of item `<item>`. The platform defaults to
+  [--repo R] [--scrub YYYY-MM-DD] [--hash H [--items N]] [-n]` writes one line after the last line of item `<item>`. The platform defaults to
   this system's (`ci` under GitHub Actions), the sha to `git rev-parse HEAD`, the copy to `-`. With `--repo R` (a
   `Repo:` line of the ticket) the ref starts with `[R] ` and the sha defaults to the HEAD of R's checkout. A line the
   grammar refuses, or an item outside the section, is exit 2 and nothing is written; `-n` prints the line only.
   `--hash H` is for a program that read the ticket earlier: the first 16 hex digits of the SHA-256 of the item's text. The
-  line then goes to the item with that text, also when its number has changed since.
+  line then goes to the item with that text, also when its number has changed since. `--items N` with it says how many items
+  the section had then: of several items with one text the number tells which, but only while there are still N.
   More refusals, all with nothing written:
-  - exit 2 — `--hash` that is not 16 hex digits, or no item with that text;
-  - exit 2 — `--ref`, `--platform`, `--copy`, `--scrub` or `--hash` with no value, or with a flag as its value (`-n`
+  - exit 2 — `--hash` that is not 16 hex digits, no item with that text, or several of which the number does not tell one;
+  - exit 2 — `--items` that is not a number, or without `--hash`;
+  - exit 2 — `--ref`, `--platform`, `--copy`, `--scrub`, `--hash` or `--items` with no value, or with a flag as its value (`-n`
     or anything that starts with `--`; a plain `-` is a value);
   - exit 2 — a `screenshot` whose `--ref` has a path in backticks and no `--scrub <date>`: "a screenshot
     needs --scrub <date>: check the pixels by eye first";

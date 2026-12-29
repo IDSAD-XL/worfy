@@ -27,16 +27,21 @@ const ticketFile = (e, n) => {
     return found.length === 1 ? fs.realpathSync(path.join(dir, found[0])) : null
 }
 // The item: it must be a manual item of this ticket, read by the parser `ticket evidence` reads it with. `want`: the hash
-// of its text once that is known, and then the text finds it, not the number, which another item may have by now.
-const itemOf = (e, n, k, want) => {
+// of its text once that is known, and then the text finds it, not the number, which another item may have by now; `count`:
+// how many items there were at the read `k` is of, when that is known (itemByHash).
+const LOST = {
+    none: "no item has its text now",
+    several: "several items have its text and the list of items has changed, so nothing tells which of them it is",
+}
+const itemOf = (e, n, k, want, count) => {
     const file = ticketFile(e, n)
     if (!file) return { why: `no single ticket ${n} in epic ${e}` }
     const items = parseDoneSection(fs.readFileSync(file, "utf8"), opts)
-    const it = want === undefined ? items.find((x) => x.index === k) : itemByHash(items, want, k)
-    if (!it && want !== undefined) return { why: `item ${k} of ${e} ${n} has changed since the decision was read: no item has its text now` }
+    const { item: it, why } = want === undefined ? { item: items.find((x) => x.index === k) } : itemByHash(items, want, k, count)
+    if (why) return { why: `item ${k} of ${e} ${n} is not found again: ${LOST[why]}` }
     if (!it) return { why: `${e} ${n} has no item ${k}: its "done" section has ${items.length} checkbox item(s)` }
     if (!it.manual) return { why: `item ${k} of ${e} ${n} is not a manual item: an owner check proves only a manual item` }
-    return { file, it }
+    return { file, it, count: items.length }
 }
 const first = itemOf(epic, nn, Number(itemArg))
 if (first.why) stop(first.why)
@@ -100,19 +105,22 @@ const closeWhole = (e, n) => {
     console.log(`closed: ${e} ${n}: every item is ticked and no PR closes it`)
 }
 const done = new Set()
-// One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing.
-const record = (e, n, k, lineRef, want) => {
+// One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing. `read`: the item
+// as itemOf answered it.
+const record = (e, n, read, lineRef) => {
+    const k = read.it.index
+    const want = itemTextHash(read.it.text)
     const key = `${e}/${Number(n)}/${k}`
     if (done.has(key)) return
     done.add(key)
-    const { file, it, why } = itemOf(e, n, k, want)
+    const { file, it, why } = itemOf(e, n, k, want, read.count)
     if (why && lineRef === ref) stop(why)
     if (why) return console.log(`note: not recorded: ${why}`)
     if (it.evidence.some((x) => x.kind === "owner-check" && x.verdict === verdict && x.ref === lineRef && x.platform === platform && x.copy === copy))
         console.log(`already recorded: ${e} ${n} item ${k}, owner-check ${verdict}, nothing added`)
     else {
         const args = ["evidence", e, n, String(k), "owner-check", verdict, "--ref", lineRef, "--platform", platform, "--copy", copy]
-        args.push("--hash", want)
+        args.push("--hash", want, "--items", String(read.count))
         if (sha !== "-") args.push("--sha", sha)
         try { process.stdout.write(script("ticket", args)) } catch (err) {
             process.stdout.write(String(err.stdout || "")); process.stderr.write(String(err.stderr || "")); process.exit(err.status || 1)
@@ -123,10 +131,10 @@ const record = (e, n, k, lineRef, want) => {
     const lock = takeTicketLock(file)
     if (!lock) stop(`another writer has held ${e} ${n} for more than 30 s: item ${k} is not ticked; run the block again`)
     const text = fs.readFileSync(file, "utf8")
-    const now = itemByHash(parseDoneSection(text, opts), want, k)
-    if (!now) {
+    const { item: now, why: lost } = itemByHash(parseDoneSection(text, opts), want, k, read.count)
+    if (lost) {
         lock.release()
-        stop(`item ${k} of ${e} ${n} has changed since its line was written: it is not ticked`)
+        stop(`the line of item ${k} of ${e} ${n} is written, but the item is not ticked: ${LOST[lost]}`)
     }
     if (!now.checked) {
         const lines = text.split("\n")
@@ -141,17 +149,19 @@ const record = (e, n, k, lineRef, want) => {
     const end = lines.findIndex((l) => /^## /.test(l))
     const src = lines.slice(0, end < 0 ? lines.length : end).map((l) => /^Source: owner-check fail \S+ of (\S+) (\d+), item (\d+)/.exec(l)).find(Boolean)
     if (!src) return
-    const from = itemOf(src[1], src[2], Number(src[3]))
+    // The number there is of the day of the Fail, and the item has the same text as this one.
+    const from = itemOf(src[1], src[2], Number(src[3]), want)
     if (from.why) return console.log(`note: the reworked item is not recorded: ${from.why}`)
-    if (from.it.text !== it.text) return console.log(`note: the reworked item ${src[3]} of ${src[1]} ${src[2]} is not recorded: its text differs from item ${k} of ${e} ${n}`)
-    record(src[1], src[2], Number(src[3]), `${ref} (rework ${e} ${n})`, itemTextHash(from.it.text))
+    record(src[1], src[2], from, `${ref} (rework ${e} ${n})`)
 }
-record(epic, nn, Number(itemArg), ref, itemTextHash(first.it.text))
+record(epic, nn, first, ref)
 if (verdict === "fail") {
-    // The rework ticket: same epic, next free number, no blockers, the same manual item with its needs line.
+    // The rework ticket: same epic, next free number, no blockers, the same manual item with its needs line. It names the item by
+    // the number it has now, as its line went to it there. Lost since that line, it keeps the number of the decision.
+    const found = itemOf(epic, nn, first.it.index, itemTextHash(first.it.text), first.count).it ?? first.it
     const dir = issues(epic)
     const nnPad = String(Number(nn)).padStart(2, "0")
-    const source = `Source: owner-check fail ${date} of ${epic} ${nnPad}, item ${itemArg}`
+    const source = `Source: owner-check fail ${date} of ${epic} ${nnPad}, item ${found.index}`
     const names = fs.readdirSync(dir).filter((f) => f.endsWith(".md"))
     const there = names.find((f) => fs.readFileSync(path.join(dir, f), "utf8").split(/\r?\n/).some((l) => l === source || l.startsWith(`${source} `)))
     if (there) { console.log(`rework ticket already there: ${there}`); process.exit(0) }
@@ -159,16 +169,16 @@ if (verdict === "fail") {
     const heading = (prof?.tickets?.done_section || "## Done when").replace(/^(?!#)/, "## ")
     const it = first.it
     const body = [
-        `# ${next}: Rework of ${epic} ${nnPad}, item ${itemArg}`, "",
+        `# ${next}: Rework of ${epic} ${nnPad}, item ${found.index}`, "",
         "Type: task", "Status: open", "Blocked by: None — can start immediately",
         `${source} — ${path.basename(first.file)}`, "",
-        `**What to build:** the owner checked item ${itemArg} of ${epic} ${nnPad} on ${platform} ${copy} and it failed. In the words of the owner:`, "",
+        `**What to build:** the owner checked item ${found.index} of ${epic} ${nnPad} on ${platform} ${copy} and it failed. In the words of the owner:`, "",
         `> ${words || "(no words)"}`, "",
         heading, "",
         `- [ ] ${it.text}`,
         ...(it.needs ? [`${it.indent}- needs: ${it.needs.platform}${it.needs.copy ? ` ${it.needs.copy}` : ""}`] : []), "",
     ]
-    const name = `${next}-rework-${nnPad}-item-${itemArg}.md`
+    const name = `${next}-rework-${nnPad}-item-${found.index}.md`
     fs.writeFileSync(path.join(dir, name), body.join("\n"))
     // Printed with "/" on every system: path.join would give "\" on Windows, and the owner reads the same form everywhere.
     console.log(`rework ticket: ${epic}/issues/${name}`)

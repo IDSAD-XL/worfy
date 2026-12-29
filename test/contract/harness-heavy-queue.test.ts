@@ -373,7 +373,7 @@ describe('around the queue', () => {
   const readyLine = (command: string): string | null => {
     const reason = reasonOf(command)
     const ready = /with a timeout of 600000:\n {2}([\s\S]*)\nIt waits for a place/u.exec(reason)?.[1] ?? null
-    if (ready === null) expect(reason, command).toContain('leave the rest of the line as it is')
+    if (ready === null) expect(reason, command).toMatch(/leave the rest of the line as it is|<check> > <file> 2>&1; echo "EXIT=\$\?"/u)
     return ready
   }
 
@@ -446,13 +446,20 @@ describe('around the queue', () => {
     expect(readyLine('set -o pipefail; pnpm lint | tail -1')).toBe(`set -o pipefail; ${heavy}pnpm lint | tail -1`)
   })
 
-  it('where the guard gives no line for a check before a pipe, it says how to keep the exit code', () => {
-    const piped = 'bash -c "pnpm lint | tail -1"'
-    expect(readyLine(piped)).toBeNull()
-    expect(reasonOf(piped)).toContain('set -o pipefail; ')
-    expect(reasonOf('bash -c "pnpm lint"')).not.toContain('pipefail')
-    // Turned off by the line itself: no pipefail before it helps.
-    expect(readyLine('set +o pipefail; pnpm lint | tail -1')).toBeNull()
+  it('where the guard gives no line for a check before a pipe, it proposes the check with its output in a file', () => {
+    const file = `${heavy}<check> > <file> 2>&1; echo "EXIT=$?"`
+    // The last one turns pipefail off itself: none before it helps.
+    for (const piped of ['bash -c "pnpm lint | tail -1"', 'bash -c "if pnpm lint | grep -q error; then echo red; fi"', 'pnpm lint | grep -q error || echo clean', 'set +o pipefail; pnpm lint | tail -1']) {
+      expect(readyLine(piped), piped).toBeNull()
+      expect(reasonOf(piped), piped).toContain(file)
+      expect(reasonOf(piped), piped).not.toContain('pipefail')
+    }
+    expect(reasonOf('bash -c "pnpm lint"')).not.toContain(file)
+  })
+
+  it('the options of vitest hold for vitest alone', () => {
+    for (const command of ['pnpm -r --bail lint', 'pnpm -F vitest --bail lint', 'npx -p vitest vitest run --pool forks', 'pnpm exec vitest run --retry 2', 'yarn workspace web vitest --bail 1']) expect(reasonOf(command), command).toContain('takes its turn')
+    for (const command of ['pnpm exec vitest run --retry 2 test/a.test.ts', 'npx vitest --bail 1 test/a.test.ts']) expect(bash(command, '48:3'), command).toBe('')
   })
 
   it.each([
@@ -504,11 +511,41 @@ describe('around the queue', () => {
       expect(run(ready!), line).toEqual(refused)
       expect(bash(ready!, '48:3'), line).not.toContain('takes its turn')
     }
-    // Before a pipe the code of the check is kept, which the refused line lost.
-    const piped = 'cd web && pnpm lint 2>&1 | tail -1'
-    const refused = run(piped)
-    expect(refused.status).toBe(0)
-    expect(run(readyLine(piped)!)).toEqual({ ...refused, status: 1 })
+    // Before a pipe the code of the check is kept, which the refused line lost; all it prints stays as it was.
+    for (const [piped, status] of [
+      ['cd web && pnpm lint 2>&1 | tail -1', 1],
+      ['cd web && pnpm lint 2>&1 | tail -1; echo after', 0],
+      ['for part in web docs; do (cd "$part" && pnpm lint | tail -1); done', 0],
+      ['x=$(printf "a\\nb\\n" | tail -1); cd web; pnpm lint | grep "said|&& if"; echo "$x"', 0],
+    ] as const) {
+      const refused = run(piped)
+      const ready = readyLine(piped)
+      expect(ready, piped).toContain('set -o pipefail; ')
+      expect(run(ready!), piped).toEqual({ ...refused, status })
+    }
+    // Here the code of a pipe decides what is run or printed next, so pipefail would turn a red check into "clean" and the
+    // like: with it the same line prints something else, and the guard gives no such line.
+    for (const piped of [
+      'if pnpm lint 2>&1 | grep -q said; then echo "lint has errors"; else echo "lint is clean"; fi',
+      'pnpm lint 2>&1 | grep -q said || echo "no errors"',
+      'pnpm lint 2>&1 | grep -q said && echo "errors found"',
+      '(pnpm lint | grep -q said) && echo "errors found"',
+      '! pnpm lint | grep -q said || echo "errors found"',
+      'while pnpm lint | grep -q said; do echo "errors found"; break; done',
+      'until pnpm lint | grep -q said; do echo "no errors"; break; done',
+      'pnpm lint | grep -q said; case $? in 0) echo "errors found";; esac',
+      'set -e; pnpm lint | grep said; echo after',
+      'set -eu; pnpm lint | grep said; echo after',
+      'set -o errexit; pnpm lint | grep said; echo after',
+      "trap 'echo trapped' ERR; pnpm lint | grep said",
+      'x=$(yes | head -1) && pnpm lint | tail -1',
+      'x="$(yes | head -1)" && pnpm lint | tail -1',
+      'x=`yes | head -1` && pnpm lint | tail -1',
+    ]) {
+      const line = `cd web; ${piped}`
+      expect(run(`set -o pipefail; ${line}`).stdout, line).not.toBe(run(line).stdout)
+      expect(readyLine(line), line).toBeNull()
+    }
   })
 
   it('a line about memory goes with the prompt and the start of an agent while it is short, and never refuses', () => {

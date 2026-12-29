@@ -843,7 +843,8 @@ if (
 // bin/heavy before each heavy check in it (heavyLine): `tsc`, `vue-tsc`, `eslint`, `vitest` without the name of a file, `vite build` and `next build`, also through npx or `pnpm exec`,
 // and the scripts lint, typecheck, build, check, verify and test of a package manager, `test` only without the name of a
 // file. The memory is read only for a command that names one of them. A line whose pipe would lose the code of the check
-// (section 2) gets `set -o pipefail; ` before it, so that its next try is not refused by that section.
+// (section 2) gets `set -o pipefail; ` before it, so that its next try is not refused by that section; where the code of a
+// pipe decides what comes next (pipeDecides), it gets no line, and the check with its output in a file is proposed.
 // Not refused: a check in a script of the project, `--help` and `--version`, `command -v`, the gate (it takes its places
 // itself).
 // A failure inside lets the call through.
@@ -864,7 +865,10 @@ function isHeavy(w) {
     if (w.some((a) => /^(-h|-v|--help|--version)$/.test(a))) return false
     const prog = programName(w[0] ?? "").replace(/\.cmd$/, "")
     if (prog === "corepack") return w.length > 1 && isHeavy([unversioned(w[1]), ...w.slice(2)])
-    let words = operands(w.slice(1), [...MANAGER_VALUES, ...VITEST_VALUES, ...(prog === "npm" ? ["-w"] : [])])
+    const values = prog === "npm" ? [...MANAGER_VALUES, "-w"] : MANAGER_VALUES
+    // From the word that starts vitest on, the options are its own; as the value of an option (`-F vitest`) it starts nothing.
+    const at = w.findIndex((a, k) => programName(unversioned(a)) === "vitest" && (k === 0 || operands(w.slice(1, k + 1), values).at(-1) === a))
+    let words = at < 0 ? operands(w.slice(1), values) : [...operands(w.slice(1, at + 1), values), ...operands(w.slice(at + 1), [...values, ...VITEST_VALUES])]
     if (prog === "yarn" && words[0] === "workspace") words = words.slice(2)
     if (prog === "yarn" && words[0] === "workspaces") words = words.slice(words[1] === "foreach" ? 2 : 1)
     if (/^(npx|pnpx|bunx)$/.test(prog)) return heavyProgram(words[0], words.slice(1))
@@ -914,6 +918,17 @@ function heavyLine(src) {
     line += src.slice(done)
     return line !== src && lex(line).map(shape).join("\n") === expected.join("\n") ? line : null
 }
+// Whether the exit code of a pipe in the line may decide what is run or printed next: there `set -o pipefail` before the
+// line changes what it does (`if pnpm lint | grep -q error; then …; else echo clean; fi` would say "clean" of a red lint).
+// It reads words, not the shell's grammar, and errs on the side of yes: a condition, a loop with one, `!`, `set -e` or an
+// ERR trap anywhere, and `&&` or `||` after the first pipe, one of a substitution too. Quoted text is data, but a
+// double-quoted string with a substitution is read as the line is.
+function pipeDecides(src) {
+    const text = maskQuotes(src, true).replace(/"(?:[^"\\]|\\.)*"/g, (quoted) => (/\$\(|`/.test(quoted) ? quoted : " "))
+    if (/(^|[\s;&|(){}])(!|if|elif|while|until|case|trap)(?=\s|$)|\berr_?exit\b|(^|[\s;&|(){}])set\s[^;&|\n]*-[A-Za-z]*e/i.test(text)) return true
+    const pipe = text.search(/(?<![|>])\|(?!\|)/)
+    return pipe >= 0 && /&&|\|\|/.test(text.slice(pipe))
+}
 if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) {
     let heavy
     let memory = null
@@ -930,18 +945,22 @@ if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) 
         try {
             piped = pipeLoss(cmd, 0, false) !== null
             line = heavyLine(cmd)
-            if (line !== null && pipeLoss(line, 0, false)) line = `set -o pipefail; ${line}`
+            if (line !== null && pipeLoss(line, 0, false)) line = pipeDecides(cmd) ? null : `set -o pipefail; ${line}`
             if (line !== null && pipeLoss(line, 0, false)) line = null
         } catch {
             line = null
         }
         deny(
             `This computer is short of memory (${sayMemory(memory)}), so a heavy check takes its turn in the queue of heavy checks. ` +
-                (line === null
-                    ? `Put \`node "${path.join(BIN, "heavy")}"\` right before the program of each heavy check in this line, after a \`cd\`, variables and ` +
-                      "wrappers such as `timeout`, leave the rest of the line as it is, and run it with a timeout of 600000." +
-                      (piped ? " A pipe after a check loses its exit code: put `set -o pipefail; ` at the start of the script that holds the pipe.\n" : "\n")
-                    : `Run the same line through it, with a timeout of 600000:\n  ${line}\n`) +
+                (line !== null
+                    ? `Run the same line through it, with a timeout of 600000:\n  ${line}\n`
+                    : piped
+                      ? "A pipe in this line hides the exit code of the check, and what the line does next may hang on that pipe. Run each heavy check by itself, " +
+                        "in the same folder and with the same variables, with a timeout of 600000 and its output in a file:\n" +
+                        `  node "${path.join(BIN, "heavy")}" <check> > <file> 2>&1; echo "EXIT=$?"\n` +
+                        "Then read its exit code and the file, and decide by the code.\n"
+                      : `Put \`node "${path.join(BIN, "heavy")}"\` right before the program of each heavy check in this line, after a \`cd\`, variables and ` +
+                        "wrappers such as `timeout`, leave the rest of the line as it is, and run it with a timeout of 600000.\n") +
                 "It waits for a place, says what it waits for and exits with the check's own code; code 75: the check did not run.",
             "heavy-queue"
         )

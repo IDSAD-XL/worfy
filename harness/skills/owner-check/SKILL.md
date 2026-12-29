@@ -104,7 +104,7 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/owner-check/record.cjs" "${CLAUDE_PLUGIN_ROOT
 
 What its output means:
 
-- `refused: <why>` and `EXIT=1` — nothing was written: the item is not a manual item of this ticket,
+- `refused: <why>` and `EXIT=1` — nothing was written, except when the reason says `not ticked` (below): the item is not a manual item of this ticket,
   there is no such ticket or item, a word is out of its values, or the words keep personal data the
   stand-ins could not cover. Tell the owner the reason; do not write the line some other way.
   `… is not the item the owner decided on …` — the ticket was edited after the decision: ask the owner
@@ -114,6 +114,13 @@ What its output means:
   accepted the epic, while the named items still wait: tell the owner which, and record this line
   only after they are decided. Another such line, as in the rework ticket after a Fail of it, does not
   count.
+  `item <k> of <epic> <NN> is not found again: …` — another agent changed the list while the block ran:
+  nothing was written; ask the owner to look at the item again and decide again.
+- `refused: … not ticked …` and `EXIT=1` — the Evidence line of the Pass is in the ticket, only the tick is
+  missing: tell the owner so, never that nothing was written, and do not tick the item yourself.
+  `another writer has held …` — run the same block again: it adds no second line and ticks the item.
+  `the line of item <k> … is written, but …` — the item changed right after its line: ask the owner to look at
+  the item as it is now and decide again.
 - `already recorded: …` — the same decision is in the ticket already (a repeated "Send again"): no
   second line. A Pass still ticks the item when it was not ticked, and closes the ticket as above.
 - `+ - evidence: owner-check …` under the path of the ticket file — the line, written by `ticket evidence`.

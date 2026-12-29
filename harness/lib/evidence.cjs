@@ -238,12 +238,16 @@ function itemTextHash(text) {
 }
 
 /**
- * The item of `items` with the text of `hash` (itemTextHash): the one numbered `index` when several have it, else the first
- * of them; undefined without one. A writer finds an item so once it holds the ticket's lock: the number is of an earlier read.
+ * The item of `items` with the text of `hash` (itemTextHash), as { item } or { why }: "none" has the text, or "several" have
+ * it and nothing tells which is meant. A writer finds an item so once it holds the ticket's lock: the number `index` is of an
+ * earlier read, when there were `count` items. Of several the number tells which, but only while the list is as it was:
+ * with another count (null: the caller does not know it) that number may be of the other one.
  */
-function itemByHash(items, hash, index) {
+function itemByHash(items, hash, index, count = null) {
     const same = items.filter((it) => itemTextHash(it.text) === hash)
-    return same.find((it) => it.index === index) ?? same[0]
+    if (same.length < 2) return same.length ? { item: same[0] } : { why: "none" }
+    const item = count === null || count === items.length ? same.find((it) => it.index === index) : undefined
+    return item ? { item } : { why: "several" }
 }
 
 /**
