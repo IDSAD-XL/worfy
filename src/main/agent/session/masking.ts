@@ -984,6 +984,11 @@ export class HistoryMasker {
     return Object.values(this.table.snapshot().values)
   }
 
+  /** The Session's table as it is now, the values this masker found included. */
+  snapshot(): PlaceholderTableSnapshot {
+    return this.table.snapshot()
+  }
+
   /** The real value behind `placeholder` in the Session's table, the values this masker found included; undefined for another's. */
   valueOf(placeholder: string): string | undefined {
     return this.table.valueOf(placeholder)

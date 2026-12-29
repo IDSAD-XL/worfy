@@ -253,6 +253,35 @@ export class PlaceholderTable {
   }
 
   /**
+   * Adds the values of `snapshot`, the table of another Session, for an answer that quotes both: a value both have keeps
+   * the placeholder it has here, any other gets the next number here. Answers how a placeholder that stands in a text of
+   * that Session is called here; one that stands for no value there gets a number of its own.
+   */
+  join(snapshot: PlaceholderTableSnapshot): (placeholder: string) => string {
+    const [had, rests] = [new Set(this.values.keys()), new Map(this.rests)]
+    const names = new Map<string, string>()
+    const nameOf = (placeholder: string): string => {
+      const type = parsePlaceholder(placeholder)?.type
+      if (type === undefined) return placeholder
+      const name = names.get(placeholder) ?? this.next(type)
+      names.set(placeholder, name)
+      return name
+    }
+    for (const [placeholder, value] of Object.entries(snapshot.values)) {
+      const type = parsePlaceholder(placeholder)?.type
+      if (type !== undefined) names.set(placeholder, this.spelled(type, value))
+    }
+    // A rest that is a value by itself in the other table is one here.
+    for (const [placeholder, after] of Object.entries(snapshot.rests ?? {})) {
+      const name = nameOf(placeholder)
+      if (!had.has(name) || rests.has(name)) this.rests.set(name, new Set([...(rests.get(name) ?? []), ...after.map(nameOf)]))
+    }
+    for (const placeholder of snapshot.sought ?? []) this.seek(nameOf(placeholder))
+    for (const placeholder of hiddenByHand(snapshot)) this.noteByHand(nameOf(placeholder))
+    return (placeholder) => this.first(nameOf(placeholder))
+  }
+
+  /**
    * Adds what the table of `snapshot` keeps: its placeholders stand for the same values here, and a new value takes a
    * number above both tables'. What this table has stays: a placeholder of both keeps its value here, and a value of
    * both the placeholder it has here; one that a person hid is kept in any case. A rest is one here only while both tables

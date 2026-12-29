@@ -17,6 +17,7 @@ import { assistantHomeActsHandlers, OTHER_VERSION } from '../../src/main/ipc/ass
 import { RemoteCalls } from '../../src/main/link/remote-calls'
 import { AppSettingsStore } from '../../src/main/settings/store'
 import { assistantOn } from '../../src/shared/assistant/settings'
+import { NO_MASKING } from '../no-masking'
 import { ms } from '../time-scale'
 import { LinkBench, type BenchMachine } from './link-bench'
 
@@ -60,6 +61,10 @@ async function pair() {
     setSchedule: () => undefined,
     taken: (served) => serving.taken(served),
     closedList: () => null,
+    moving: () => false,
+    mayRead: () => true,
+    reads: () => Promise.reject(new Error('nothing is read')),
+    sessions: () => NO_MASKING,
   }
   const [a, b] = [await bench.machine('mac'), await bench.machine('pc')]
   await bench.link(a, b)

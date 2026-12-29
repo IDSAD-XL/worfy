@@ -571,8 +571,13 @@ that Machine does nothing until it has taken the duties anew.
 
 Lowered to Read only or Off, that Machine stops acting at once; Full access again, and it goes on. It never acts for a
 third Linked machine. Start Autopilot and Schedules are confirmed on the Machine of the Project, so the Assistant proposes
-neither there and names the Machine to start them on. It does not read the workflow, the PRs, the Autopilot Runs and the
-Schedules of the other Machine yet.
+neither there and names the Machine to start them on.
+
+Asked why a Session of the other Machine stands, the Assistant reads its last messages, on Claude Code and on Codex. It
+reads the workflow, the PR threads and the Autopilot Runs of the Projects there too. Read only access is enough. What
+Masking hides on that Machine comes as placeholders, and when Masking cannot tell there what to hide, "Not shown here:
+worfy could not mask this text" comes in place of each text. When the Machine is offline, or its access is Off, the
+Assistant says so and does not guess. Projects local to that Machine, Sessions outside its Projects and its Schedules stay there.
 
 ### How it works
 
@@ -686,6 +691,29 @@ works there and still has Full access.
   home reads with the items. The home keeps which rows it dealt with, so each wakes the Assistant once; rows from before the
   pair wake nobody. A row of a Project the other Machine could not read waits while the home does not know its item.
 
+**What is read on the other Machine of a pair.** `assistantHome.read` takes one of four tools of `worfy-app`
+(`workflow_read`, `pr_threads_read`, `session_tail_read`, `autopilot_runs_read`) with its arguments, and goes with Read only
+too. Both Machines answer with the same code, so the answer is the one that Machine would give its own Assistant, but for
+what is hidden and the name of the Machine.
+
+- Main there checks that the caller is the Machine of the pair, that its access is not Off, that the Assistant is on, works
+  there and is not on its way, and that Linked machines see the Project. The Project of a Session is the one its folder is in. A
+  local-only Project, one that is not there and a Session of neither get one answer, which does not say which it is. All this
+  is checked again once the read is over: a Session closed meanwhile is not sent, and nothing is once the access is Off.
+- Reads go there one at a time, in the order they came, for a transcript may be large. Four may wait; the next one is told to
+  try again in a moment. One that does not end holds the others for 30 seconds, as long as the home waits for an answer.
+- Texts are masked there, before they leave: those of a Session by its own table, the others by the rules of the Project. A
+  Session is known by every id it has or had: the temporary one before its agent said its own, and the one before `/clear`. The
+  texts of Runs go by the tables of all the Sessions their journals name, joined into one for the answer: two values have
+  two names in it, and one value one. The names of the first Session are those of its chat; another Session's may differ.
+  A temporary id no live Session has goes by the rules of the Project. Logins and links are masked as well. Then tokens are cut out, at Masking Off too. The names of Epics
+  and repositories, numbers, ids and times go as they are, for the next question needs them.
+- At the home each text stands in a data block whose source names the Machine ("session on PC"). What that Machine gives as the
+  reason of a refusal is data too.
+- `session_tail_read` has only the id of a Session: this Machine looks among its own first, then asks the other one. A
+  Session that is closed is not read.
+- A worfy there too old for the channel gets "Update worfy on" with the name of the Machine.
+
 **The pair, the move and its end.** Six channels between the two mains: `join`, `yield` and `separate` of `assistantHome` need Full access,
 `set`, `stuck` and `settings` go with Read only too. All but `join` answer the Machine of the pair alone. The window asks its own
 main over `assistant.pair`, `assistant.pairNotes` and `assistant.pairChange`; the chat cannot call the last one. Main
@@ -733,6 +761,7 @@ Machine, where the Assistant works, the version of the record): one about anothe
 | Start in a Project of the other Machine | `src/main/assistant/home/start-there.ts` |
 | What the Assistant may do on the other Machine of a pair | `src/main/assistant/home/access.ts` |
 | The duties and the actions on the other Machine of a pair | `src/main/assistant/home/serve.ts`, `src/main/assistant/home/serve-app.ts`, `src/main/ipc/assistant-home-acts.ts`, `src/shared/ipc/assistant-home-acts.ts` |
+| What the Assistant reads on the other Machine of a pair, and the same reads on its own | `src/main/mcp/app-reads.ts`, `src/shared/assistant/app-reads.ts`, `src/main/assistant/home/read-there.ts`, `src/main/ipc/assistant-home-acts.ts`, `src/shared/ipc/assistant-home-acts.ts` |
 | The pair, the move of the Assistant and its end: the clicks and their reasons, what moves, the settings of the home | `src/main/assistant/home/move.ts`, `src/main/assistant/home/move-app.ts`, `src/main/assistant/home/set.ts`, `src/main/assistant/home/portion.ts`, `src/main/assistant/home/redacted.ts`, `src/main/assistant/home/settings-there.ts`, `src/main/ipc/assistant-home-move.ts`, `src/shared/ipc/assistant-home-move.ts`, `src/shared/assistant/pair.ts`, `src/renderer/settings/AssistantHomeRow.tsx` |
 | Channels | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | The section in the window | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
@@ -746,7 +775,7 @@ Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-a
 `test/contract/assistant-home-view.test.ts`, `test/unit/assistant-home-screen.test.ts`,
 `test/unit/assistant-home-routes.test.ts`, `test/unit/assistant-pair.test.tsx`,
 `test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
-`test/unit/assistant-home-serve.test.ts`,
+`test/unit/assistant-home-serve.test.ts`, `test/contract/assistant-home-read.test.ts`,
 `test/contract/assistant-home-move.test.ts`, `test/contract/assistant-home-move-app.test.ts`, `test/unit/assistant-home-row.test.tsx`,
 `test/e2e/linked-assistant.spec.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
@@ -1103,8 +1132,8 @@ proposals (among them the cards of Schedules: `schedule_propose` and `schedule_c
 rule in words and the dates main counts, on the rule's wall clock with its time zone, and the names of the Project's own
 skills a run gets), `action_run` for the closed list and Start Autopilot, and notes in its memory.
 No tool writes a Schedule. A read of a Project that this Machine does not have — its workflow, PR threads, Autopilot Runs
-or Schedules — is refused and names the Linked machine the Project is on, if there is one; the other Machine of a pair
-with one Assistant is no exception yet. When the PR inbox holds no
+or Schedules — is refused and names the Linked machine the Project is on, if there is one. For the other Machine of a pair
+with one Assistant only the Schedules are refused; the rest is read there ([One Assistant for two machines](#one-assistant-for-two-machines)). When the PR inbox holds no
 such PR, the read of its threads says why: the inbox is off, was not read yet since it was turned on, its last read
 failed (with the error, as data), the PR's details did not come, or its search gave a full page, so more PRs may be
 open. Only when the last read went well and its whole search did not find the PR does it answer that the PR is not an

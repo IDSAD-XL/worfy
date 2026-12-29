@@ -589,8 +589,13 @@ Machine ничего не делает, пока не получит Duty зан
 
 Если доступ понизить до Read only или Off, та Machine сразу перестаёт действовать; с возвратом Full access продолжает.
 Для третьей Linked machine она не действует никогда. Start Autopilot и Schedule-ы подтверждают на Machine их Project-а,
-поэтому Assistant не предлагает там ни того ни другого и называет Machine, на которой их запустить. Workflow, PR, Run-ы
-Autopilot-а и Schedule-ы другой Machine он пока не читает.
+поэтому Assistant не предлагает там ни того ни другого и называет Machine, на которой их запустить.
+
+На вопрос, почему стоит Session другой Machine, Assistant читает её последние сообщения, на Claude Code и на Codex.
+Workflow, нити PR и Run-ы Autopilot-а в Project-ах той Machine он тоже читает. Для этого хватает Read only. То, что скрывает
+Masking на той Machine, приходит placeholder-ами, а когда Masking там не может узнать, что скрывать, вместо каждого текста
+приходит «Not shown here: worfy could not mask this text». Когда Machine не на связи или её доступ Off, Assistant так и говорит и не
+догадывается. Project-ы только для той машины, Session-ы вне её Project-ов и её Schedule-ы остаются там.
 
 ### How it works
 
@@ -708,6 +713,29 @@ home. Третьей Linked machine отказано и при Full access.
   старше пары, никого не будят. Строка Project-а, который другая Machine не прочитала, ждёт,
   пока home не знает её пункта.
 
+**Что читается на другой Machine пары.** `assistantHome.read` принимает один из четырёх tools `worfy-app`
+(`workflow_read`, `pr_threads_read`, `session_tail_read`, `autopilot_runs_read`) с его аргументами и идёт и с Read only.
+Обе Machine отвечают одним и тем же кодом, поэтому ответ такой, какой та Machine дала бы своему Assistant-у, кроме
+скрытого и имени Machine.
+
+- Main там проверяет, что вызывает Machine пары, что её доступ не Off, что Assistant включён, работает там и не переезжает
+  и что Project виден Linked machine. Project у Session тот, в чьей папке она идёт. На Project только для этой машины, на
+  Project, которого там нет, и на Session вне открытых Project-ов ответ один, и он не говорит, что именно из этого. Всё это
+  проверяется ещё раз после чтения: Session, которую за это время закрыли, не уходит, а при доступе Off не уходит ничего.
+- Чтения идут там по одному, в порядке прихода: transcript бывает большим. Ждать могут четыре; следующему отвечают, что
+  надо повторить чуть позже. Чтение, которое не кончается, держит остальные 30 секунд — столько home ждёт ответа.
+- Тексты закрываются там, до отправки: тексты Session — по её таблице, остальные — по правилам Project-а. Session известна
+  под каждым id, который у неё есть или был: и под временным, пока её агент не назвал свой, и под тем, что был до `/clear`.
+  Тексты Run-ов закрываются по таблицам всех Session, которые называют их журналы; на один ответ таблицы складываются в
+  одну, поэтому у двух значений в нём два имени, а у одного — одно. Имена первой Session те же, что в её чате, у другой
+  могут отличаться. Временный id, которого нет ни у одной живой Session, идёт по правилам Project-а. Закрываются и логины, и ссылки. Затем вырезаются token-ы, и при Masking Off тоже. Имена
+  Epic-ов и репозиториев, номера, id и время уходят как есть: они нужны для следующего вопроса.
+- На home каждый текст стоит в блоке данных, чей источник называет Machine («session on PC»). Причина отказа, которую
+  назвала та Machine, — тоже данные.
+- У `session_tail_read` есть только id Session: эта Machine сначала ищет среди своих, затем спрашивает другую. Закрытая
+  Session не читается.
+- Если worfy там слишком старый для канала, ответ — «Update worfy on» с именем Machine.
+
 **Пара, переезд и её конец.** Шесть каналов между двумя main: `join`, `yield` и `separate` из `assistantHome` требуют
 Full access, `set`, `stuck` и `settings` идут и с Read only. Все, кроме `join`, отвечают только Machine пары. Окно спрашивает свой
 main через `assistant.pair`, `assistant.pairNotes` и `assistant.pairChange`; последний чату закрыт. Main проверяет
@@ -756,6 +784,7 @@ main через `assistant.pair`, `assistant.pairNotes` и `assistant.pairChange
 | Start в Project-е другой Machine | `src/main/assistant/home/start-there.ts` |
 | Что Assistant может делать на другой Machine пары | `src/main/assistant/home/access.ts` |
 | Duty и действия на другой Machine пары | `src/main/assistant/home/serve.ts`, `src/main/assistant/home/serve-app.ts`, `src/main/ipc/assistant-home-acts.ts`, `src/shared/ipc/assistant-home-acts.ts` |
+| Что Assistant читает на другой Machine пары, и те же чтения на своей | `src/main/mcp/app-reads.ts`, `src/shared/assistant/app-reads.ts`, `src/main/assistant/home/read-there.ts`, `src/main/ipc/assistant-home-acts.ts`, `src/shared/ipc/assistant-home-acts.ts` |
 | Пара, переезд Assistant-а и её конец: щелчки и причины отказа, что переезжает, настройки home | `src/main/assistant/home/move.ts`, `src/main/assistant/home/move-app.ts`, `src/main/assistant/home/set.ts`, `src/main/assistant/home/portion.ts`, `src/main/assistant/home/redacted.ts`, `src/main/assistant/home/settings-there.ts`, `src/main/ipc/assistant-home-move.ts`, `src/shared/ipc/assistant-home-move.ts`, `src/shared/assistant/pair.ts`, `src/renderer/settings/AssistantHomeRow.tsx` |
 | Каналы | `src/shared/ipc/assistant.ts`, `src/main/ipc/assistant.ts` |
 | Раздел в окне | `src/renderer/shell/sidebar/AssistantSection.tsx`, `src/renderer/assistant/` |
@@ -769,7 +798,7 @@ main через `assistant.pair`, `assistant.pairNotes` и `assistant.pairChange
 `test/contract/assistant-home-view.test.ts`, `test/unit/assistant-home-screen.test.ts`,
 `test/unit/assistant-home-routes.test.ts`, `test/unit/assistant-pair.test.tsx`,
 `test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
-`test/unit/assistant-home-serve.test.ts`,
+`test/unit/assistant-home-serve.test.ts`, `test/contract/assistant-home-read.test.ts`,
 `test/contract/assistant-home-move.test.ts`, `test/contract/assistant-home-move-app.test.ts`, `test/unit/assistant-home-row.test.tsx`,
 `test/e2e/linked-assistant.spec.ts`,
 `test/contract/feature-pages-in-build.test.ts`, `test/unit/assistant-schedule-tools.test.ts`,
@@ -1146,7 +1175,8 @@ Schedule-ов: `schedule_propose` и `schedule_change_propose`, в ответа�
 по местному времени пояса правила, с названием пояса, и имена собственных skills Project-а, которые получит run), `action_run` для
 закрытого списка и Start Autopilot, и заметки в памяти. Ни один tool не пишет Schedule. Чтение Project-а, которого на этой
 Machine нет (его workflow, нитей PR, Run-ов Autopilot-а или Schedule-ов), отказывается и называет Linked machine, на которой
-этот Project есть, если такая есть; другая Machine пары с одним Assistant-ом пока не исключение.
+этот Project есть, если такая есть. Для другой Machine пары с одним Assistant-ом отказ получают только Schedule-ы, остальное
+читается там ([One Assistant for two machines](#one-assistant-for-two-machines)).
 Когда в PR inbox нет такого PR, чтение его нитей говорит почему: inbox выключен, ещё не
 читался после включения, его последнее чтение не удалось (с ошибкой, как данные), details этого PR не пришли или поиск дал
 полную страницу, поэтому открытых PR может быть больше. Только когда последнее чтение прошло и весь его поиск не нашёл

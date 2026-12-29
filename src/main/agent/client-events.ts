@@ -230,6 +230,49 @@ export function linkedAnswer<T>(sessions: MaskedSessions, make: (textsOf: (owner
   return answer
 }
 
+/** The live Session `id` names: by the id it has, or by one it had before, as `pending-...` and the one before `/clear`. */
+export function sessionUnder(sessions: Pick<SessionRegistry, 'get' | 'find'>, id: string): Session | undefined {
+  const session = sessions.find(id)
+  if (session !== undefined) return session
+  try {
+    return sessions.get(id)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * As a LinkedText of linkedAnswer, for texts each of which may hold a value of any of the Sessions `ids` of the Project at
+ * `cwd`. Every table names its values from 1 on, so they are joined into one for the answer: two values have two names in
+ * it, and one value one. The first Session's names stay as they are. `of`: the Session whose text it is, when that is
+ * known; a placeholder that stands in the text already is one of that Session. What the detectors find is not saved.
+ */
+export function textsOfSeveral(sessions: MaskedSessions, ids: readonly string[], cwd: string): (words: Words, of: string | null) => string {
+  if (!masks(sessions)) return (words) => words((text) => text)
+  const failed = (error: unknown): string => {
+    console.warn('[masking] a text was not sent to a Linked machine', error)
+    return NOT_SHOWN
+  }
+  try {
+    const own = ids.map((id) => maskerOf(sessions, { id, cwd }))
+    if (own.some((masker) => masker.showsNothing)) return () => NOT_SHOWN
+    const table = PlaceholderTable.restore(own[0]?.snapshot() ?? { values: {}, foreign: [] })
+    const names = new Map(ids.slice(1).map((id, at) => [id, table.join(own[at + 1]!.snapshot())]))
+    const masker = historyMaskers({ settings: (at) => sessions.masking.settings(at), store: { table: () => table, saveTable: () => undefined } }, cwd)({ vendor: UNNAMED_VENDOR, id: '' })
+    return (words, of) => {
+      const nameOf = of === null ? undefined : names.get(of)
+      try {
+        return words((text, name) => masker.text(nameOf === undefined ? text : text.replaceAll(PLACEHOLDER, (placeholder) => nameOf(placeholder)), name))
+      } catch (error) {
+        return failed(error)
+      }
+    }
+  } catch (error) {
+    const said = failed(error)
+    return () => said
+  }
+}
+
 /**
  * `text` masked, when it was put together before it came here: words of worfy's may stand before what it quotes
  * (`session-error: password,id` and a row under it), and a table is known by its first line. So what follows each `: ` of

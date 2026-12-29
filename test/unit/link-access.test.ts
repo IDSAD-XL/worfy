@@ -223,6 +223,8 @@ describe('the initial marks', () => {
       'assistantHome.do': ['invoke', 'project', 'write'],
       'assistantHome.serve': ['invoke', 'project', 'write'],
       'assistantHome.act': ['invoke', 'project', 'write'],
+      // Ticket 06: the workflow, the PRs, the runs and the tail of a Session, masked; read-only access is enough.
+      'assistantHome.read': ['invoke', 'project', 'read'],
       // Ticket 05: Full access is the consent to share, to move and to part; what moves and the settings are only read.
       'assistantHome.join': ['invoke', 'project', 'write'],
       'assistantHome.yield': ['invoke', 'project', 'write'],
@@ -321,6 +323,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'assistantHome.items',
     // The Assistant's screen for the other Machine of its pair (worfy-assistant-home ticket 03), which alone is answered.
     'assistantHome.open',
+    // What worfy-app of the pair's Assistant reads in a Project (worfy-assistant-home ticket 06), masked, for that Machine alone.
+    'assistantHome.read',
     // What moves with the pair's Assistant, for its new home, and its settings (worfy-assistant-home ticket 05).
     'assistantHome.set',
     'assistantHome.settings',
