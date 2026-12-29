@@ -33,8 +33,9 @@ let hub: ChildProcess | null = null
 
 const hdiutil = (...args: string[]): void => void execFileSync(HDIUTIL, args, { stdio: ['ignore', 'ignore', 'pipe'], timeout: ms(20_000) })
 const plugIn = (): void => {
-  hdiutil('attach', '-nobrowse', '-mountpoint', disk, join(dir, 'disk.dmg'))
+  // Before the call: one that ran out of time may have mounted it.
   mounted = true
+  hdiutil('attach', '-nobrowse', '-mountpoint', disk, join(dir, 'disk.dmg'))
 }
 const unplug = (): void => {
   hdiutil('detach', '-force', disk)
@@ -60,7 +61,12 @@ beforeEach(() => {
 afterEach(() => {
   hub?.kill('SIGKILL')
   hub = null
-  if (mounted) unplug()
+  try {
+    if (mounted) unplug()
+  } catch {
+    // Nothing was mounted, or it does not go: the test has said what was wrong, if anything was.
+  }
+  mounted = false
   removeTestTree(dir)
 })
 

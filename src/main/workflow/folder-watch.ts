@@ -16,7 +16,7 @@
 //
 // What it costs: libuv makes that one stream of the process again whenever any watch of a folder starts or stops, and an
 // event of that moment is lost (registry.ts, WatchOptions.pollMs), a file replaced by a rename included; a watch per file has
-// no such gap. So a FolderWatch also answers the time and size of all it watches (`stamps`), and the look once a minute
+// no such gap. So a FolderWatch also answers the times and size of all it watches (`stamps`), and the look once a minute
 // compares them with those of the last read (WorkflowWatcher.lookForMissed).
 //
 // A folder removed together with the one above it often says nothing: macOS tells only the watch of the topmost folder
@@ -26,14 +26,21 @@
 // (WorkflowWatcher.followFolder).
 import { EventEmitter } from 'node:events'
 import { realpathSync, statSync } from 'node:fs'
+import { lstat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import type { FSWatcherEventMap } from 'chokidar'
-import { LinkSafeWatch, nodeWatchFs, RETRY_DELAY_MS, type EntryKind, type LinkSafeWatchOptions } from '../link-safe-watch'
+import { LinkSafeWatch, nodeWatchFs, RETRY_DELAY_MS, type EntryKind, type LinkSafeWatchOptions, type WatchFs } from '../link-safe-watch'
 import { notThere, watchWithNode, type NodeWatch, type WatchEvent } from '../watch-gone'
 
 /** The wait for the event stream of a new watch. */
 export const SETTLE_MS = 100
+
+/**
+ * How many files one `stamps` asks the disk about at a time. A call to a slow network disk holds one of the four file
+ * threads libuv has for the whole process until it answers.
+ */
+const FILES_AT_ONCE = 2
 
 export class FolderWatch extends EventEmitter<FSWatcherEventMap> {
   private live = false
@@ -48,7 +55,7 @@ export class FolderWatch extends EventEmitter<FSWatcherEventMap> {
   }
 
   /**
-   * The time and size of every file a change of which this watch tells, as one text. What it finds there that came unheard
+   * The times and size of every file a change of which this watch tells, as one text. What it finds there that came unheard
    * and is not watched yet is watched from then on. Never rejects.
    */
   stamps(): Promise<string> {
@@ -103,8 +110,8 @@ export const watchFolder: NodeWatch = (path, recursive, onEvent, onError) => {
 }
 
 /** A LinkSafeWatch for a Mac: it watches folders only, also for a link to a file. */
-export function foldersOnly(options: Omit<LinkSafeWatchOptions, 'fs' | 'linksComeByRename'>, watchPath: NodeWatch = watchFolder): LinkSafeWatch {
-  return new LinkSafeWatch({ ...options, fs: { ...nodeWatchFs, watch: watchPath }, linksComeByRename: true })
+export function foldersOnly(options: Omit<LinkSafeWatchOptions, 'fs'>, watchPath: NodeWatch = watchFolder): LinkSafeWatch {
+  return new LinkSafeWatch({ ...options, fs: { ...nodeWatchFs, watch: watchPath } })
 }
 
 /** The name a watch of the folder at `path` gives the folder itself in its events: that of its real path. */
@@ -123,27 +130,57 @@ function watchPlace(path: string, inside: string, onEvent: () => void, onError: 
   )
 }
 
+/** What tells one content of the file at `path` from the next, a link by itself: also of a file replaced by one as long and as old. */
+const stampOf = (path: string): Promise<string | null> =>
+  lstat(path, { bigint: true }).then(
+    (stats) => `${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`,
+    () => null,
+  )
+
+/** The calls of one `stamps`, FILES_AT_ONCE of them at a time. None rejects: what cannot be listed is empty. */
+function slowly(): Pick<WatchFs, 'list' | 'isFolder' | 'stamp'> {
+  let free = FILES_AT_ONCE
+  const waiting: (() => void)[] = []
+  const turn = async <T>(call: () => Promise<T>): Promise<T> => {
+    if (free > 0) free -= 1
+    else await new Promise<void>((go) => waiting.push(go))
+    try {
+      return await call()
+    } finally {
+      const next = waiting.shift()
+      // Its place goes to the next one.
+      if (next === undefined) free += 1
+      else next()
+    }
+  }
+  return {
+    list: (path) => turn(() => nodeWatchFs.list(path)).catch(() => []),
+    isFolder: (path) => turn(() => nodeWatchFs.isFolder(path)),
+    stamp: (path) => turn(() => stampOf(path)),
+  }
+}
+
 /**
  * The stamps of a Tickets root (FolderWatch.stamps): of the paths `cares` takes, through the links in `links` alone, which
  * names what each watched one leads to. `unwatched` is called when there is another link.
  */
 async function ticketStamps(root: string, cares: (path: string) => boolean, links: Readonly<Record<string, string>>, unwatched: () => void): Promise<string> {
   const lines: string[] = []
+  const disk = slowly()
   const visit = async (shown: string, real: string): Promise<void> => {
-    const entries = await nodeWatchFs.list(real).catch(() => [])
     await Promise.all(
-      entries.map(async ({ name, kind }) => {
+      (await disk.list(real)).map(async ({ name, kind }) => {
         const path = join(shown, name)
         // A file right under the root is no Epic.
         if (!cares(path) || (shown === root && kind === 'file')) return
         // Of a folder its name alone: its time changes with every file in it.
-        lines.push(`${path} ${kind} ${kind === 'folder' ? '' : await nodeWatchFs.stamp(join(real, name))}`)
+        lines.push(`${path} ${kind} ${kind === 'folder' ? '' : await disk.stamp(join(real, name))}`)
         if (kind === 'folder') return visit(path, join(real, name))
         if (kind === 'file') return
         const target = links[path]
         if (target === undefined) return unwatched()
-        if (await nodeWatchFs.isFolder(target)) return visit(path, target)
-        lines.push(`${path} -> ${await nodeWatchFs.stamp(target)}`)
+        if (await disk.isFolder(target)) return visit(path, target)
+        lines.push(`${path} -> ${await disk.stamp(target)}`)
       }),
     )
   }
@@ -177,6 +214,7 @@ export function ticketsFolderWatch(ticketsRoot: string, ignored: (path: string) 
       paths: nativePath,
       enter: cares,
       wanted: cares,
+      linksComeByRename: true,
       onChange: (path) => {
         if (underRoot(path)) void entryChanged(path)
         else watch.changed(path)
@@ -224,17 +262,17 @@ function isRef(path: string, event?: WatchEvent): boolean {
 /** The stamps of the refs (FolderWatch.stamps): of the files `isRef` takes, and the HEAD of each worktree. */
 async function refStamps(common: string): Promise<string> {
   const lines: string[] = []
-  const add = async (path: string): Promise<void> => void lines.push(`${path} ${await nodeWatchFs.stamp(join(common, path))}`)
-  const list = (path: string): ReturnType<typeof nodeWatchFs.list> => nodeWatchFs.list(join(common, path)).catch(() => [])
+  const disk = slowly()
+  const add = async (path: string): Promise<void> => void lines.push(`${path} ${await disk.stamp(join(common, path))}`)
   const visit = async (folder: string): Promise<void> => {
     await Promise.all(
-      (await list(folder)).map(({ name, kind }) => {
+      (await disk.list(join(common, folder))).map(({ name, kind }) => {
         const path = join(folder, name)
         return kind === 'folder' ? visit(path) : isRef(path) ? add(path) : undefined
       }),
     )
   }
-  const worktrees = async (): Promise<unknown> => Promise.all((await list('worktrees')).map(({ name }) => add(join('worktrees', name, 'HEAD'))))
+  const worktrees = async (): Promise<unknown> => Promise.all((await disk.list(join(common, 'worktrees'))).map(({ name }) => add(join('worktrees', name, 'HEAD'))))
   await Promise.all([add('packed-refs'), visit(join('refs', 'heads')), visit(join('refs', 'remotes')), worktrees()])
   return lines.sort().join('\n')
 }
