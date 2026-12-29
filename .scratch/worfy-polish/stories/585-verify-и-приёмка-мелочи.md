@@ -32,34 +32,36 @@ Code: `harness/bin/verify:118-126` · key lines: 121
 
 ## 3. Пункт находится по тексту
 
-Code: `harness/lib/evidence.cjs:244-247` · key lines: 245
+Code: `harness/lib/evidence.cjs:246-251` · key lines: 249
 
 ```js
-function itemByHash(items, hash, index) {
+function itemByHash(items, hash, index, count = null) {
     const same = items.filter((it) => itemTextHash(it.text) === hash)
-    return same.find((it) => it.index === index) ?? same[0]
+    if (same.length < 2) return same.length ? { item: same[0] } : { why: "none" }
+    const item = count === null || count === items.length ? same.find((it) => it.index === index) : undefined
+    return item ? { item } : { why: "several" }
 }
 ```
 
-- Что делает: из пунктов с нужным текстом берёт тот, чей номер назван, иначе первый; нет такого текста — ничего.
+- Что делает: берёт пункт с нужным текстом. Если таких несколько, выбирает по номеру, но только пока число пунктов прежнее; иначе отвечает, что выбрать нельзя.
 - Почему здесь: ticket требует искать под lock-ом по тексту. Функция общая для `ticket evidence --hash` и для галочки в `record.cjs`.
 - Без него: пункт, добавленный выше, сдвинул бы номера, и строка с галочкой легли бы на соседа.
 - Требование: [Что делаем](../issues/585-verify-и-приёмка-мелочи.md#что-делаем)
-- Риски и пробелы test-ов: если исправить в тексте пункта хоть одно слово, решение владельца не запишется и его надо дать снова.
+- Риски и пробелы test-ов: если исправить в тексте пункта хоть одно слово, решение владельца не запишется и его надо дать снова. Если из двух одинаковых пунктов один удалён, берётся оставшийся; если их поменяли местами, число пунктов этого не покажет.
 
 ## 4. Галочка ставится только на свой пункт
 
-Code: `harness/skills/owner-check/record.cjs:122-137` · key lines: 126
+Code: `harness/skills/owner-check/record.cjs:130-145` · key lines: 134
 
 ```js
     // Under the lock `ticket` writes under, given back before closeWhole runs `ticket done`.
     const lock = takeTicketLock(file)
     if (!lock) stop(`another writer has held ${e} ${n} for more than 30 s: item ${k} is not ticked; run the block again`)
     const text = fs.readFileSync(file, "utf8")
-    const now = itemByHash(parseDoneSection(text, opts), want, k)
-    if (!now) {
+    const { item: now, why: lost } = itemByHash(parseDoneSection(text, opts), want, k, read.count)
+    if (lost) {
         lock.release()
-        stop(`item ${k} of ${e} ${n} has changed since its line was written: it is not ticked`)
+        stop(`the line of item ${k} of ${e} ${n} is written, but the item is not ticked: ${LOST[lost]}`)
     }
     if (!now.checked) {
         const lines = text.split("\n")
@@ -74,7 +76,7 @@ Code: `harness/skills/owner-check/record.cjs:122-137` · key lines: 126
 - Почему здесь: ticket называет `record.cjs`. Строку Evidence перед этим пишет `ticket`, и ему передан тот же hash.
 - Без него: галочка ставилась бы по номеру, прочитанному до lock-а.
 - Требование: [Что делаем](../issues/585-verify-и-приёмка-мелочи.md#что-делаем)
-- Риски и пробелы test-ов: если пункт изменился между строкой Evidence и галочкой, строка уже записана, а галочки нет; команда говорит об этом.
+- Риски и пробелы test-ов: если пункт изменился между строкой Evidence и галочкой, строка уже записана, а галочки нет; команда говорит об этом, и skill описывает, что тогда делать. При Fail rework ticket называет нынешний номер пункта, а Pass на rework находит исходный пункт тоже по тексту.
 
 ## 5. Продолженный run не теряет строку `done`
 
@@ -101,7 +103,7 @@ function continuedStatuses(run: Run, events: readonly JournalEvent[], tickets: W
 
 ## 6. Готовая строка проходит остальные правила guard-а
 
-Code: `harness/hooks/guard.mjs:928-937` · key lines: 933
+Code: `harness/hooks/guard.mjs:943-952` · key lines: 948
 
 ```js
         let line
@@ -109,18 +111,18 @@ Code: `harness/hooks/guard.mjs:928-937` · key lines: 933
         try {
             piped = pipeLoss(cmd, 0, false) !== null
             line = heavyLine(cmd)
-            if (line !== null && pipeLoss(line, 0, false)) line = `set -o pipefail; ${line}`
+            if (line !== null && pipeLoss(line, 0, false)) line = pipeDecides(cmd) ? null : `set -o pipefail; ${line}`
             if (line !== null && pipeLoss(line, 0, false)) line = null
         } catch {
             line = null
         }
 ```
 
-- Что делает: проверяет свою строку правилом о pipe, при нужде ставит `set -o pipefail; ` и проверяет ещё раз. Если строка всё равно не проходит, не даёт её, а подсказывает, что поставить.
+- Что делает: проверяет свою строку правилом о pipe, при нужде ставит `set -o pipefail; ` и проверяет ещё раз. Если от exit code pipe-а зависит, что строка сделает дальше (`pipeDecides`), или она всё равно не проходит, готовой строки нет: предложена сама проверка с выводом в файл и `echo "EXIT=$?"`.
 - Почему здесь: ticket требует, чтобы готовая строка проходила и другие правила guard-а.
-- Без него: агент получал бы отказ на команду, которую ему только что дали.
+- Без него: агент получал бы отказ на команду, которую ему только что дали. А с `pipefail` перед любой строкой `if pnpm lint | grep -q error; then …; else echo clean; fi` печатала бы «clean» при red lint.
 - Требование: [Что делаем](../issues/585-verify-и-приёмка-мелочи.md#что-делаем)
-- Риски и пробелы test-ов: нехватку памяти в test-е изображает переменная; настоящей не было.
+- Риски и пробелы test-ов: `pipeDecides` читает слова, а не грамматику shell-а, и при сомнении готовой строки не даёт, даже если `if` к проверке не относится. Нехватку памяти в test-е изображает переменная; настоящей не было.
 
 ## 7. Что сознательно не меняли
 
@@ -130,7 +132,7 @@ Login по имени server-а в `src/main/schedules/run.ts` уже храни
 
 ## 8. Как проверено
 
-55 файлов shell test-ов Harness и 301 файл vitest, которые называют изменённые файлы или сканируют весь репозиторий; проверка типов и eslint — exit code 0. Три файла vitest (`masking-input-field`, `node-kind-header`, `poll-in-transcript`) упали по времени на занятом компьютере и прошли отдельным run-ом. Восемь mutant-ов, по одному на правило, делают test-ы красными. Test-ы на Windows, e2e и `gate fast` не запускались.
+55 файлов shell test-ов Harness и 301 файл vitest, которые называют изменённые файлы или сканируют весь репозиторий; проверка типов и eslint — exit code 0. Три файла vitest (`masking-input-field`, `node-kind-header`, `poll-in-transcript`) упали по времени на занятом компьютере и прошли отдельным run-ом. После правок по review ещё раз: 31 файл shell test-ов и 166 файлов vitest, которые называют изменённые в них файлы; `pr-inbox-view` и `pipeline-board` упали так же и прошли отдельно. Двенадцать mutant-ов делают test-ы красными. Test-ы на Windows, e2e и `gate fast` не запускались.
 
 - Требование: [Готово, когда](../issues/585-verify-и-приёмка-мелочи.md#готово-когда)
 
@@ -142,7 +144,7 @@ Login по имени server-а в `src/main/schedules/run.ts` уже храни
 
 ### 2. Пока владелец принимал пункт 2, кто-то вставил новый пункт первым. Куда ляжет галочка?
 Ответ: На тот же пункт, теперь третий: его находят по тексту, уже под lock-ом. Если изменился сам текст, галочки не будет, будет отказ.
-Строки: `harness/skills/owner-check/record.cjs:125-130`
+Строки: `harness/skills/owner-check/record.cjs:133-138`
 
 ### 3. Почему `continuedStatuses` возвращает пометки на место после первого чтения?
 Ответ: Это чтение только запоминает статусы, его строки в журнал не идут. Убери оно пометку, строки `done` о ней не было бы нигде.
