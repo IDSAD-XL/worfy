@@ -499,7 +499,8 @@ describe('a real shell', () => {
   const zshFiles = (zshrc: string): string => {
     const dir = mkdtempSync(join(home, 'zsh-'))
     writeFileSync(join(dir, '.zshenv'), 'skip_global_compinit=1\n')
-    writeFileSync(join(dir, '.zshrc'), zshrc)
+    // zsh gives what it runs in the background a lower priority: on a loaded machine it did not get to its first line in 20 s.
+    writeFileSync(join(dir, '.zshrc'), `unsetopt bg_nice\n${zshrc}`)
     return dir
   }
   const real = (shell = '/bin/sh', zshrc = '') => {
@@ -532,13 +533,21 @@ describe('a real shell', () => {
   }
 
   const SHELLS = ['/bin/bash', ...(WITH_ZSH ? [ZSH] : [])]
+  /**
+   * `script` in a `sh` left in the background, and the wait until it has said its pid: a shell that ends sooner takes it
+   * along unheard. It says so by a file.
+   */
+  const leaves = (script: string): string => {
+    const said = join(mkdtempSync(join(home, 'said-')), 'pid')
+    return `sh -c '${script}; : > "$0"; sleep 30' '${said}' & until [ -e '${said}' ]; do sleep 0.02; done`
+  }
   // `sleep` goes with the first signal; the other takes the kill.
-  const LEFT = `sleep 30 & echo one=$!; sh -c 'trap "" HUP INT TERM; echo two=$$; sleep 30' & sleep 0.5`
+  const left = (): string => `sleep 30 & echo one=$!; ${leaves('trap "" HUP INT TERM; echo two=$$')}`
 
   it.skipIf(WINDOWS).each(SHELLS)('%s: what the command left in the background ends with it', async (shell) => {
     const registry = real(shell)
     const b = await bench(registry, () => Promise.resolve(root))
-    await b.run(LEFT)
+    await b.run(left())
     const pids = [await pidOf(b, 'one'), await pidOf(b, 'two')]
     expect((await ended(b)).exit).toEqual({ exitCode: 0, signal: null })
     for (const pid of pids) await gone(pid)
@@ -547,7 +556,7 @@ describe('a real shell', () => {
   it.skipIf(!WITH_ZSH)('zsh whose .zshrc turns job control on leaves nothing either', async () => {
     const registry = real(ZSH, 'setopt monitor; typeset -g zshrc_read=1\n')
     const b = await bench(registry, () => Promise.resolve(root))
-    await b.run(`echo "read=$zshrc_read$skip_global_compinit"; ${LEFT}`)
+    await b.run(`echo "read=$zshrc_read$skip_global_compinit"; ${left()}`)
     const pids = [await pidOf(b, 'one'), await pidOf(b, 'two')]
     // Both files of ZDOTDIR are read, so the run of a user with a ZDOTDIR reads theirs.
     expect((await ended(b)).text).toContain('read=11\n')
@@ -563,7 +572,7 @@ describe('a real shell', () => {
     const others = await pidOf(o, 'one')
     const b = await bench(registry, () => Promise.resolve(root))
     // Said by the program itself: a Ctrl+C while the shell still starts one reaches no program (bash waits for it then).
-    await b.run(`${LEFT}; ${how === 'Stop twice' ? 'trap "" INT; ' : ''}sh -c 'echo rea""dy; exec sleep 30'; sleep 30`)
+    await b.run(`${left()}; ${how === 'Stop twice' ? 'trap "" INT; ' : ''}sh -c 'echo rea""dy; exec sleep 30'; sleep 30`)
     const pids = [await pidOf(b, 'one'), await pidOf(b, 'two')]
     await vi.waitFor(() => expect(printed(b)).toContain('ready'), { timeout: ms(4_000), interval: 20 })
     if (how === 'Close') await b.ok('close', REF)
@@ -583,12 +592,13 @@ describe('a real shell', () => {
   it.skipIf(WINDOWS)('Run again starts when what the last run left is gone: its port is free', async () => {
     const registry = real('/bin/bash')
     const b = await bench(registry, () => Promise.resolve(root))
-    const command = `sh -c 'trap "" HUP; echo one=$$; sleep 30' & sleep 0.5`
+    const command = leaves('trap "" HUP; echo one=$$')
     await b.run(command)
     const first = await pidOf(b, 'one')
     await ended(b)
     await b.run(command)
-    expect(alive(first)).toBe(false)
+    // Killed by now; its parent of last resort, init, may not have taken note yet.
+    await gone(first, ms(200))
   })
 
   it.skipIf(WINDOWS).each(['/bin/sh', ...SHELLS])('%s runs several lines, a here-document, quotes and a backslash as they are shown, in the folder, and exits with the code', async (shell) => {
