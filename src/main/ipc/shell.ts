@@ -7,12 +7,13 @@ import { FILE_MISSING, shellOpenExternal, shellOpenInEditor, type RevealPlatform
 import { projectStore } from '../projects/store'
 import { isInside, UNCHECKED, walkLinks, type LinkFs, type PathRules } from '../remote-links'
 import { projectLayouts, type ProjectLayout } from '../workflow/folder'
+import { gitEnv } from '../workflow/main-ref'
 import { defineHandler, type HandlerModule } from './index'
 
 /** The folders of the Project's git worktrees (the main one included); empty when git cannot say. */
 function worktreeFolders(root: string): Promise<string[]> {
   return new Promise((done) => {
-    execFile('git', ['worktree', 'list', '--porcelain'], { cwd: root, encoding: 'utf8', timeout: 10_000 }, (error, stdout) => {
+    execFile('git', ['worktree', 'list', '--porcelain'], { cwd: root, encoding: 'utf8', timeout: 10_000, env: gitEnv(process.env) }, (error, stdout) => {
       if (error) return done([])
       done(
         stdout

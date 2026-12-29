@@ -35,6 +35,7 @@ import { parseTranscriptRecord } from '../../shared/transcript/parse'
 import { powershellScriptCommand, runFile, type RunFile } from '../agent/env'
 import { closeForGood } from '../chokidar-close'
 import { ownSessionFolders } from '../storage/own-sessions'
+import { gitEnv } from '../workflow/main-ref'
 import { newestFirst } from './newest-copy'
 import { isInsidePath, projectDirName } from './project-dir'
 import { pollFolder } from './registry-poll'
@@ -91,9 +92,6 @@ const belongs = (cwd: string | undefined, roots: readonly string[], strict: bool
 // ---------------------------------------------------------------------------------------------
 // Dependencies that touch the system, replaceable in tests
 
-/** Variables that would point git at another repository than the one `-C` names. */
-const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']
-
 /**
  * Whether a failed `git worktree list` means the Project can have no worktrees: git is not
  * installed (ENOENT), or the folder is not a git repository (exit 128, "not a git repository").
@@ -111,7 +109,7 @@ function noWorktreesPossible(error: unknown): boolean {
  */
 export async function listGitWorktrees(root: string): Promise<string[]> {
   // LC_ALL=C: git's messages in English, so a folder outside git is told by its text.
-  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !GIT_LOCATION_VARS.includes(name))), LC_ALL: 'C' }
+  const env = { ...gitEnv(process.env), LC_ALL: 'C' }
   let stdout: string
   try {
     // `worktree list` only reads the repository; it prunes nothing.

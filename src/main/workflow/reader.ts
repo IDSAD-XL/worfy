@@ -37,7 +37,7 @@ import { runLabelled } from '../perf/watchdog'
 import type { HarnessScriptEnv, HarnessScriptEnvSource } from '../harness/script-env'
 import { cachedLinks, leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
 import { layoutFailure, readProjectLayout, type ProjectLayout } from './folder'
-import { refTree, resolveSource, sourceView, type RepoTree, type WorkflowSource } from './main-ref'
+import { gitEnv, refTree, resolveSource, sourceView, type RepoTree, type WorkflowSource } from './main-ref'
 import { harnessScriptCommand, HarnessScriptStartError, NODE_NOT_FOUND, PROJECT_FOLDER_NOT_FOUND, type HarnessScriptCommand } from './profile'
 import {
   epicStatusSchema,
@@ -696,7 +696,7 @@ export function repoUrlOf(root: string, now: number = Date.now(), sshHost?: SshH
 
 function git(cwd: string, args: string[]): Promise<string> {
   return new Promise((resolvePromise, reject) => {
-    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: TIMEOUT_MS }, (error, stdout) =>
+    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: TIMEOUT_MS, env: gitEnv(process.env) }, (error, stdout) =>
       error ? reject(error) : resolvePromise(stdout),
     )
   })
