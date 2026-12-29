@@ -11,20 +11,20 @@ Kind: pr · Epic: worfy-polish · Ticket: 589 · PR: - · Language: ru
 
 ## 2. Запись говорит, что от человека ничего не нужно
 
-Code: `src/main/assistant/summary/digest.ts:101-104` · key lines: 102, 103
+Code: `src/shared/assistant/attention.ts:203-206` · key lines: 204, 205
 
 ```ts
-const ASKS_NOTHING: Readonly<Record<string, string>> = {
-  'workflow:blocked': 'blocked ticket that asks nothing of the person',
-  'autopilot:run-finished': 'finished autopilot run that asks nothing of the person',
+export function asksNothing(item: Pick<AttentionItem, 'source' | 'kind' | 'stopReason'>): boolean {
+  if (item.source === 'workflow') return item.kind === 'blocked'
+  return item.source === 'autopilot' && (item.kind === 'run-finished' || USER_STOP_REASONS.has(item.stopReason ?? ''))
 }
 ```
 
-- Что делает: пункты этих двух видов уходят в запрос со своим названием вместо «waits for the person» и стоят после того, что ждёт и что в работе.
-- Почему здесь: ticket требует исправить запись, если она сама называет законченное дело ждущим; `itemEntry` называл ждущим каждый пункт.
+- Что делает: отличает пункт, который ничего не просит: заблокированный Ticket, который не ждёт человека, и Run, который закончен или остановлен самим человеком. В запросе у него своё название вместо «waits for the person» и только то место, что оставили остальные.
+- Почему здесь: ticket требует исправить запись, если она сама называет законченное дело ждущим; `itemEntry` называл ждущим каждый пункт. Правило общее с плитками Summary, чтобы число и текст совпадали.
 - Без него: модель читает «ждёт человека» об отклонённом Ticket-е и по инструкции ставит ему метку.
 - Требование: [Что делаем, пункт 5](../issues/589-summary-project-один-раз.md#что-делаем)
-- Риски и пробелы test-ов: Ticket без строки `Waits:`, который на деле ждёт владельца, в тексте Summary ждущим больше не назван; во вкладке Waits он остаётся.
+- Риски и пробелы test-ов: пункты о Limits по-прежнему названы ждущими. Ticket без строки `Waits:`, который на деле ждёт владельца, в тексте Summary ждущим больше не назван; во вкладке Waits он остаётся.
 
 ## 3. Инструкция: Project, под ним всё о нём
 
@@ -40,11 +40,11 @@ Code: `src/main/assistant/summary/instructions.ts:16-18` · key lines: 17, 18
 - Почему здесь: форму ответа модель знает только из этой инструкции; ticket называет этот файл.
 - Без него: разбор и вид готовы, а модель пишет прежнюю форму.
 - Требование: [Что делаем, пункты 1 и 2](../issues/589-summary-project-один-раз.md#что-делаем)
-- Риски и пробелы test-ов: test проверяет слова инструкции, а не ответы. Ответы настоящей Haiku сравнивает Orchestrator.
+- Риски и пробелы test-ов: test проверяет слова инструкции, а не ответы.
 
 ## 4. Две части одного Project-а становятся одной
 
-Code: `src/shared/assistant/summary-marks.ts:71-84` · key lines: 76, 77, 82
+Code: `src/shared/assistant/summary-marks.ts:76-89` · key lines: 81, 82, 87
 
 ```ts
     if (project !== null) {
@@ -69,14 +69,15 @@ Code: `src/shared/assistant/summary-marks.ts:71-84` · key lines: 76, 77, 82
 - Требование: [Что делаем, пункт 3](../issues/589-summary-project-один-раз.md#что-делаем)
 - Риски и пробелы test-ов: имена сравниваются без регистра; Project-ы `Shop` и `shop` сложились бы в один.
 
-## 5. Имена и черта только когда Project-ов несколько
+## 5. Имя скрыто, только когда Project в worfy один
 
-Code: `src/renderer/assistant/SummaryText.tsx:44-56` · key lines: 46, 52, 53
+Code: `src/renderer/assistant/SummaryText.tsx:49-62` · key lines: 52, 58, 59
 
 ```tsx
-function Parts({ text }: { text: string }): ReactElement[] {
+function Parts({ text, only }: { text: string; only: boolean }): ReactElement[] {
   const parts = summaryParts(text)
-  const named = parts.filter((part) => part.name !== null).length > 1
+  // What is of no Project has a name of its own beside the only one.
+  const named = !only || parts.filter((part) => part.name !== null).length > 1
   return parts.map(({ name, blocks }, index) => {
     const under = named && name !== null
     return (
@@ -89,9 +90,9 @@ function Parts({ text }: { text: string }): ReactElement[] {
         ))}
 ```
 
-- Что делает: рисует имена, если их больше одного, и черту между двумя Project-ами; заголовок фичи под именем на уровень ниже.
-- Почему здесь: модель всегда пишет имя, а решает, нужно ли оно, окно.
-- Без него: у единственного Project-а стояло бы лишнее имя, а черта появилась бы и после фразы «ничего не ждёт».
+- Что делает: рисует имена, если Project-ов в worfy несколько, и черту между двумя Project-ами; заголовок фичи под именем на уровень ниже.
+- Почему здесь: модель всегда пишет имя, а сколько Project-ов у человека, знает окно (`view.projects`).
+- Без него: текст об одном Project-е из нескольких не говорил бы, о каком он, а черта появилась бы и после фразы «ничего не ждёт».
 - Требование: [Что делаем, пункт 4](../issues/589-summary-project-один-раз.md#что-делаем)
 - Риски и пробелы test-ов: размер имени и цвет черты проверены снимками, а не test-ом.
 
@@ -99,24 +100,26 @@ function Parts({ text }: { text: string }): ReactElement[] {
 
 - Порядок Project-ов код не исправляет: его держит инструкция.
 - Пункты о Limits по-прежнему названы ждущими: ticket о них не говорит.
-- Предел слов, размер сводки и длина инструкции прежние.
+- Вкладка Waits и число на ней держат все пункты, как прежде.
+- Предел слов и размер сводки прежние; инструкция длиннее на 77 знаков.
 
 ## 7. Как проверено
 
-- Четыре файла test-ов Summary с `--repeats 9`: exit code 0. На прежнем коде 25 из 93 красные.
-- 82 файла test-ов рядом (стили, раздел Assistant, сканеры репозитория): exit code 0.
-- Семь поломок по одной: каждая даёт красный test.
+- Пять изменённых файлов test-ов с `--repeats 9`: exit code 0. До правки новые test-ы красные.
+- 125 файлов test-ов рядом: под нагрузкой семь падали по timeout 15 с, поодиночке все дали exit code 0.
+- 15 поломок по одной: каждая даёт красный test.
 - Снимки в обеих темах при 224 и 330 px.
-- Не запускались: gate fast, e2e, настоящая Haiku.
+- Настоящую Haiku спросил Orchestrator: с нынешней инструкцией форма верна в 10 ответах из 10.
+- Не запускались: gate fast, e2e, Windows.
 
 ## Проверить себя
 
 1. Почему одной инструкции было мало, чтобы убрать лишнюю метку `Waits for you`?
 
 Ответ: сама запись называла отклонённый Ticket ждущим человека, и модель верила ей. Поэтому изменено название записи.
-Строки: `src/main/assistant/summary/digest.ts:101-104`
+Строки: `src/shared/assistant/attention.ts:203-206`
 
 2. Что стало бы со строкой `[waits]` из второй части `## Shop`, если бы части просто дописывались друг за другом?
 
 Ответ: она встала бы под последней фичей первой части и читалась бы как её строка. Поэтому строки до первой фичи копятся отдельно.
-Строки: `src/shared/assistant/summary-marks.ts:71-84`
+Строки: `src/shared/assistant/summary-marks.ts:76-89`
