@@ -64,12 +64,68 @@ Source: [spec.md](../spec.md), «Действия на второй Machine»; �
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал. Папки Project-ов — из `mkdtemp`, `platform` не подменяется; test ждёт
 состояние, а не время.
 
-- [ ] Contract test: каждый из четырёх tools даёт на `home` тот же ответ, что на Machine Project-а, кроме закрытых значений и имени Machine; работает и при
+- [x] Contract test: каждый из четырёх tools даёт на `home` тот же ответ, что на Machine Project-а, кроме закрытых значений и имени Machine; работает и при
       Read only.
-- [ ] Contract test: Session на Claude Code и Session на Codex.
-- [ ] Contract test: секрет в сообщении Session и имя из Own words приходят placeholder-ами; без настроек Masking — «Not shown here».
-- [ ] Contract test: инструкция внутри сообщения Session приходит только внутри блока чужого текста.
-- [ ] Contract test: нет связи, Off, Project `localOnly`, Session чужого Project-а, имя tool-а вне списка, третья Machine — отказ с причиной.
-- [ ] `link-access.test.ts`: `assistantHome.read` — `read`, поимённо.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+- [x] Contract test: Session на Claude Code и Session на Codex.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+- [x] Contract test: секрет в сообщении Session и имя из Own words приходят placeholder-ами; без настроек Masking — «Not shown here».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+- [x] Contract test: инструкция внутри сообщения Session приходит только внутри блока чужого текста.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+- [x] Contract test: нет связи, Off, Project `localOnly`, Session чужого Project-а, имя tool-а вне списка, третья Machine — отказ с причиной.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-read.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
+- [x] `link-access.test.ts`: `assistantHome.read` — `read`, поимённо.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts --repeats 9` exit 0 · mac - · a995ef1475361d09795b57fa64abae62fdcabe18
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
+
+## Итог
+
+Assistant отвечает на вопрос о Session второй Machine по её последним сообщениям, на Claude Code и на Codex, и читает там workflow, нити PR и Run-ы
+Autopilot-а. Хватает доступа Read only. То, что закрывает Masking той Machine, приходит placeholder-ами.
+
+- Чтения четырёх tools вынесены из `app-server.ts` в `src/main/mcp/app-reads.ts`; по ним отвечают обе Machine, поэтому ответ один. Формы ответов —
+  `src/shared/assistant/app-reads.ts`.
+- Канал `assistantHome.read` — `src/shared/ipc/assistant-home-acts.ts`, handler — `src/main/ipc/assistant-home-acts.ts`, вопрос с `home` —
+  `src/main/assistant/home/read-there.ts` (новый файл, файлы Ticket-а 05 не менялись).
+
+**Решено по ходу**
+
+- Ответ канала — либо ответ tool-а, либо причина отказа. Брошенную ошибку адаптер связи закрывал бы правилами всех Project-ов, и причина могла пропасть. Ошибку
+  получает только тот, кто не Machine пары.
+- На Project только для этой машины, на отсутствующий и на Session вне открытых Project-ов ответ один: по нему нельзя узнать, что такой Project есть.
+- Доступ проверяется и до чтения, и после него: Session, закрытая за это время, не уходит.
+- Подробности Run-а закрываются таблицами всех Session, которые называет его журнал. Закрываются и логины со ссылками. Имена Epic-ов и репозиториев, номера, id
+  и время идут как есть: пункты пары уже передают их, и по ним делается следующий вопрос.
+- `redactSecrets` работает и при Masking Off.
+- Пока Assistant переезжает, чтение отклоняют обе стороны. Старый worfy на той стороне — «Update worfy on PC».
+- `schedules_list` для Project-а второй Machine по-прежнему отказывает и говорит, что Schedule-ы читаются там.
+
+**Поиск в qmd** («Assistant читает Session другой Machine пары, Masking для Linked machine»): `masking.md`, `link.md`, решения владельца от 2026-12-27 об общем
+Assistant-е. Решения, которое меняло бы Ticket, нет.
+
+**Разошлось с текстом Ticket-а**
+
+- Исходного кода около 300 новых строк вместо 150: формы ответов обеих сторон, вторая проверка и причины отказов; ещё около 170 строк переехали из `app-server.ts`.
+- Session, которой нет, теперь отвечает «No live Session … here», а не ошибкой registry; tool находит Session и по id у Vendor-а.
+
+**Какой mutant что показал.** Всего 23, каждый красный. Test — `test/contract/assistant-home-read.test.ts`, для отметки канала ещё `link-access.test.ts`.
+
+| Пункт | Mutant |
+|---|---|
+| 1 | источник без имени Machine; канал отмечен `write`; своя Session не проверяется первой; приложение не передаёт `read` |
+| 2 | читается только первый Vendor |
+| 3 | текст не закрыт; данные журнала не закрыты; Session и Run закрыты без таблицы Session; логин как есть; token при Masking Off как есть |
+| 4 | причина отказа с той стороны стоит словами worfy |
+| 5 | нет проверки `localOnly`; Session без Project-а отнесена к первому; не спрошены Machine пары, переезд (там, здесь для Project-а, здесь для Session, в приложении), «включён и работает там», доступ Off и offline; нет второй проверки; в список добавлен `schedules_list` |
+
+**Проверено**: изменённые test-ы с `--repeats 9`, 192 файла с test-ами, которые называют изменённые файлы, test-ы модулей `assistant-home-*` и `worfy-app`,
+проверки всего репозитория, типы всех четырёх проектов, eslint по изменённым файлам — exit 0.
+
+**Не проверено**
+
+- Две настоящие машины и Windows. В test-е связь — настоящий адаптер каналов в одном процессе; workflow, inbox и журнал подставлены.
+- Полный `pnpm lint`, `pnpm test` и gate fast: их выполняет CI. Не запускались и названные по изменённым файлам test-ы `harness-*`, `eval-*`, `e3-*` и те, что могут
+  открыть настоящий Claude Code или Codex.
+- `test/contract/assistant-session-claude.test.ts` был запущен один раз по ошибке: он открывает настоящий Claude Code (с временной папкой и подставным API, без модели).
