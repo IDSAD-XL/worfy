@@ -941,7 +941,10 @@ function pipefailIsSafe(src) {
         if (pipesOn(join)) {
             const first = k === 0 || !pipesOn(joinAfter(src, cmds, k - 1))
             if (first && !heavyCheck(w, false, cmds[k]) && !isCheck(cmds[k])) return false
-            if (/[({]/.test(join) || !PIPE_SHOWS.test(cmds[k + 1]?.[0] ?? "")) return false
+            const next = cmds[k + 1]
+            if (/[({]/.test(join) || !PIPE_SHOWS.test(next?.[0] ?? "")) return false
+            // With a file to read it leaves the pipe unread, and a green check may end by SIGPIPE.
+            if (src.slice(next.at, next.end).includes("<") || (next[0] !== "tee" && next.slice(1).some((word) => !/^[-+]|^\d+$/.test(word)))) return false
             piped = true
         } else if (piped && /&&|\|\|/.test(join)) return false
     }

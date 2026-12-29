@@ -517,7 +517,7 @@ describe('around the queue', () => {
       expect(run(ready!), line).toEqual(refused)
       expect(bash(ready!, '48:3'), line).not.toContain('takes its turn')
     }
-  }, 60_000)
+  })
 
   // The lines are in the folder of a red check (web) and of a green one (docs).
   it.skipIf(process.platform === 'win32')('before a pipe the ready line keeps the code of the check, and prints what the refused one printed', () => {
@@ -541,7 +541,7 @@ describe('around the queue', () => {
           expect(run(ready!, shell), `${shell}: ${line}`).toEqual({ ...refused, stdout: refused.stdout.replace('EXIT=0', `EXIT=${code}`), status: code && red })
         }
       }
-  }, 60_000)
+  })
 
   // With pipefail before them these lines print something else, some of them "clean" for a red check: the code of a pipe
   // decides what is run or printed next, or it is no word on the check.
@@ -555,6 +555,9 @@ describe('around the queue', () => {
     // After a green check.
     for (const piped of [
       'pnpm lint | grep nothing | tail -1; echo "EXIT=$?"',
+      // These read a file, not the pipe: the check may end by SIGPIPE.
+      'pnpm lint | tail -1 ../lib.sh; echo "EXIT=$?"',
+      'pnpm lint | cat ../lib.sh; echo "EXIT=$?"',
       'pnpm lint | grep -v said | cat; echo "EXIT=$?"',
       'FLAG=long pnpm lint | head -1; echo "EXIT=$?"',
       "eval 'grep b /dev/null | cat && echo shown'; pnpm lint | tail -1",
@@ -596,9 +599,11 @@ describe('around the queue', () => {
       'x=`yes | head -1` && pnpm lint | tail -1',
     ])
       without(`cd web; ${piped}`)
+    // zsh reads both the pipe and the file, bash the file alone.
+    expect(readyLine('pnpm lint | tail -1 < lib.sh; echo "EXIT=$?"')).toBeNull()
     // The caller reads the code of these, and that of grep is no word on the check.
     for (const line of ['pnpm lint | grep -q error', 'pnpm lint | grep error']) expect(readyLine(line), line).toBeNull()
-  }, 60_000)
+  })
 
   it('a line about memory goes with the prompt and the start of an agent while it is short, and never refuses', () => {
     for (const event of ['UserPromptSubmit', 'PreToolUse']) {

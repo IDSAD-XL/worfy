@@ -103,7 +103,7 @@ function continuedStatuses(run: Run, events: readonly JournalEvent[], tickets: W
 
 ## 6. Готовая строка проходит остальные правила guard-а
 
-Code: `harness/hooks/guard.mjs:961-970` · key lines: 966
+Code: `harness/hooks/guard.mjs:964-973` · key lines: 969
 
 ```js
         let line
