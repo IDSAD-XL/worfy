@@ -38,6 +38,7 @@ import { assistantHomeMoveHandlers } from '../../src/main/ipc/assistant-home-mov
 import { createLinkIpc, LinkPeer, type LinkIpcAdapter } from '../../src/main/link/ipc-adapter'
 import { AppSettingsStore } from '../../src/main/settings/store'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 const disk = vi.hoisted((): { before: (file: string) => void } => ({ before: () => undefined }))
 vi.mock('../../src/main/storage/json-file', async (original) => {
@@ -978,7 +979,7 @@ describe('worfy ends after any write of any step', () => {
     }
     // The Machine that is asked, or asks, writes something in each step.
     expect(writes).toBeGreaterThan(0)
-  }, 60_000)
+  }, ms(60_000))
 })
 
 describe('Settings → Assistant on the second Machine', () => {
