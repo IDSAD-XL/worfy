@@ -199,6 +199,7 @@ describe('without the address of a server', () => {
 
   it('and the connectors are hidden by the names Claude Code listed, and by those the Assistant keeps', async () => {
     vi.stubEnv('WORFY_INSIGHTS_URL', 'https://insights.example.com')
+    told()
     const listed = 'claude.ai Voigt is failed Payroll'
     const kept = 'claude.ai Jira is failed Tamsin'
     heard.jira = [kept]
