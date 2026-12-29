@@ -3,9 +3,10 @@
 // real hub runs here in a process of its own (unplugged-disk-hub.ts) over two Projects on a disk image, one read from its
 // folder and one from its main branch, and the image is detached by force, as an unplugged disk is.
 //
-// The image is this test's own, in its temporary folder, and is detached by the path it was mounted at.
+// The image is this test's own, in its temporary folder, and is detached by the path it was mounted at. A Mac that makes
+// no disk image fails the test: nothing else holds worfy to this.
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -76,13 +77,8 @@ const file = (root: string, num: number): string => join(root, '.scratch', 'demo
 describe('a disk with Projects is unplugged while worfy runs', () => {
   it('worfy goes on, names the folders that are gone, and follows both Projects again once the disk is back', async (context) => {
     context.skip(process.platform !== 'darwin', 'the abort is of the file watches of a Mac')
-    context.skip(!existsSync(HDIUTIL), `no ${HDIUTIL} here to make a disk image with`)
-    try {
-      hdiutil('create', '-size', '60m', '-fs', 'ExFAT', '-volname', 'WORFY590', join(dir, 'disk.dmg'))
-      plugIn()
-    } catch (error) {
-      context.skip(`hdiutil refuses a disk image here: ${String((error as { stderr?: unknown }).stderr ?? error)}`)
-    }
+    hdiutil('create', '-size', '60m', '-fs', 'ExFAT', '-volname', 'WORFY590', join(dir, 'disk.dmg'))
+    plugIn()
 
     const plain = join(disk, 'plain')
     const repo = join(disk, 'repo')

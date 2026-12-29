@@ -475,6 +475,8 @@ describe('the Project folder goes, and no event tells', () => {
     const unplugged = join(dir, 'unplugged')
     renameSync(workflowFolder, unplugged)
     await vi.waitFor(() => expect(stateOf(watcher.current)).toBeUndefined(), WAIT)
+    // docs/features/workflow.md says so: no Epics, and no reason given.
+    expect(watcher.current).toMatchObject({ epics: [], tickets: [], error: null })
     write(unplugged, TICKET, ticket('done 2026-12-02'))
     speak()
     renameSync(unplugged, workflowFolder)
@@ -482,6 +484,24 @@ describe('the Project folder goes, and no event tells', () => {
     await watcher.idle()
     write(workflowFolder, TICKET, ticket('claimed 2026-12-02'))
     await shows(watcher, 'work')
+  })
+
+  it('Silent mode: a Workflow folder that goes before the second look is noticed by it', async () => {
+    harness('silent')
+    silentWorkflow()
+    silentRepository()
+    renameSync(away, root)
+    // A pace no other timer has, and too long to come by itself: the test makes the look.
+    const pace = ms(600_000) + 1
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const looks = () => timers.mock.calls.filter(([, wait]) => wait === pace)
+    const watcher = await start({ ...silent().options, folderLookMs: pace })
+    await shows(watcher, 'work')
+    await vi.waitFor(() => expect(looks()).toHaveLength(1), WAIT)
+    await watcher.idle()
+    renameSync(workflowFolder, join(dir, 'unplugged'))
+    ;(looks()[0]![0] as () => void)()
+    await vi.waitFor(() => expect(stateOf(watcher.current)).toBeUndefined(), WAIT)
   })
 
   it('another folder at the same path between two looks: the refs of the new one are watched', async () => {

@@ -66,6 +66,8 @@
 // On a Mac neither the Tickets root nor the git refs are watched by chokidar (worfy-polish ticket 590): it holds one
 // fs.watch per file, and the disk of such a file pulled out ends the whole process. folder-watch.ts watches folders
 // there, and what this file says of chokidar's watch of the Tickets root — a root gone, or another one — holds for it.
+// The system may lose an event of such a watch, so the look once a minute also looks for a change that none told of
+// (`lookForMissed`).
 //
 // The git refs are watched by chokidar on every other system. On Windows a folder it watches that is
 // removed — `.git\worktrees` after `git worktree remove` of the last worktree, or the whole
@@ -452,6 +454,8 @@ export class WorkflowWatcher {
   private awaitingFolder = false
   /** The timer of the next look at the Project folder itself (`followFolder`). */
   private folderTimer: NodeJS.Timeout | null = null
+  /** The stamps of a watch of folders at the last read of what it watches; none while they are being taken (`noteStamps`). */
+  private readonly stampsRead = new WeakMap<FolderWatch, string>()
   /** What the next read that has the folders says of them (`projectFolderFound`); null once it is said. */
   private folderFound: FolderFound | null
   /** Whether the refs of the Project were watched before: it is a repository, also while git says there is none. */
@@ -729,18 +733,21 @@ export class WorkflowWatcher {
   /**
    * Looks at the Project folder, and in Silent mode at its Workflow folder, every `folderLookMs`, the first time at once, to
    * know which folder it is. When one went, came back or is another one, the Project is read, and that read finds what is to be watched anew (`checkFolder`,
-   * `awaitTicketsRoot`, `checkRootReplaced`); a layout that failed is asked again once the folder came. One look at a time:
-   * on a network disk it may take long.
+   * `awaitTicketsRoot`, `checkRootReplaced`); a layout that failed is asked again once the folder came. The same look finds
+   * a change no event told of (`lookForMissed`). One look at a time: on a network disk it may take long.
    */
   private followFolder(): void {
     const { root, folderLookMs } = this.options
     if (folderLookMs === undefined) return
     const look = async (before: ReadonlyMap<string, string | null>): Promise<void> => {
       const places = [...new Set([root, this.layout?.workflowFolder ?? root])]
-      const now = new Map(await Promise.all(places.map(async (path) => [path, await folderIdentity(path)] as const)))
+      const [found] = await Promise.all([Promise.all(places.map(async (path) => [path, await folderIdentity(path)] as const)), this.lookForMissed()])
+      const now = new Map(found)
       if (this.closed) return
+      // The Workflow folder is known only since the layout is: one that is gone at its first look went since the read.
+      const changed = (path: string): boolean => (before.has(path) ? before.get(path) !== now.get(path) : before.size > 0 && now.get(path) === null)
       // Without a layout yet, the first read is still to come.
-      if (this.layout !== null && places.some((path) => before.has(path) && before.get(path) !== now.get(path))) {
+      if (this.layout !== null && places.some(changed)) {
         if (!this.layout.failed) {
           // The branches too: what is read from a commit is not read again for a change of the folder alone.
           this.schedule('checkout')
@@ -751,6 +758,29 @@ export class WorkflowWatcher {
       this.folderTimer.unref?.()
     }
     void look(new Map())
+  }
+
+  /**
+   * Before a read of what `watcher` watches: takes its stamps, for `lookForMissed` to compare with. Only a watch of folders
+   * has them, and only a watcher that looks needs them.
+   */
+  private async noteStamps(watcher: PartWatch | null): Promise<void> {
+    if (!(watcher instanceof FolderWatch) || this.options.folderLookMs === undefined) return
+    this.stampsRead.delete(watcher)
+    this.stampsRead.set(watcher, await watcher.stamps())
+  }
+
+  /** Reads what changed since its last read with no event: libuv loses those of a moment (folder-watch.ts). */
+  private async lookForMissed(): Promise<void> {
+    for (const what of ['checkout', 'branches'] as const) {
+      const watcher = what === 'checkout' ? this.ticketsWatcher : this.refsWatcher
+      const read = watcher instanceof FolderWatch ? this.stampsRead.get(watcher) : undefined
+      if (!(watcher instanceof FolderWatch) || read === undefined) continue
+      const now = await watcher.stamps()
+      // A read that began meanwhile, or is asked for already, has it or will.
+      const asked = what === 'checkout' ? this.dirtyCheckout : this.dirtyBranches
+      if (now !== read && !asked && this.stampsRead.get(watcher) === read) this.schedule(what)
+    }
   }
 
   /** Asks the failed layout again after the next wait of `layoutRetryMs`, with a read; one timer at a time. */
@@ -1265,6 +1295,9 @@ export class WorkflowWatcher {
     const branchesChanged = this.dirtyBranches
     this.dirtyCheckout = false
     this.dirtyBranches = false
+    // Taken before the read: what changes while it runs is another change.
+    if (checkoutChanged) await this.noteStamps(this.ticketsWatcher)
+    if (branchesChanged) await this.noteStamps(this.refsWatcher)
 
     try {
       let checkout = this.checkout

@@ -39,6 +39,7 @@ import { blobId } from '../product/save-signal'
 import { projectStore } from '../projects/store'
 import type { PathRules } from '../remote-links'
 import { layoutFailure, projectLayouts, type ProjectLayout } from '../workflow/folder'
+import { foldersOnly } from '../workflow/folder-watch'
 import { catFile, onMainRefMoved, parseCatFile, refTree, resolveSource, runGit, type CatFileRunner, type MainRef, type RefGitRunner } from '../workflow/main-ref'
 import { defineHandler, emit, type HandlerModule } from './index'
 import { resolveProjectFile, workflowPlaces } from './shell'
@@ -633,7 +634,8 @@ export interface FolderWatch {
 /** Makes the watch of one folder; LinkSafeWatch by default. */
 export type FolderWatchMaker = (options: LinkSafeWatchOptions) => FolderWatch
 
-const linkSafeWatch: FolderWatchMaker = (options) => new LinkSafeWatch(options)
+/** On a Mac by folders alone: the disk of a file watched by itself, pulled out, ends worfy (workflow/folder-watch.ts). */
+const linkSafeWatch: FolderWatchMaker = (options) => (process.platform === 'darwin' ? foldersOnly(options) : new LinkSafeWatch(options))
 
 interface OpenWatch {
   stops: (() => void | Promise<void>)[]

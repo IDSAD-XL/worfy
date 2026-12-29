@@ -5,7 +5,7 @@
 // chokidar calls realpath and stat on every link it meets in a folder it watches, before any
 // `ignored` filter and with `followSymlinks` off too. So on Windows the Tickets root and the Cards
 // folder are watched by this module instead. On a Mac the Tickets root is too, for another reason
-// (workflow/folder-watch.ts). Elsewhere chokidar stays as it was.
+// (workflow/folder-watch.ts), and everywhere the open overview of an Epic (ipc/epic.ts). Elsewhere chokidar stays as it was.
 //
 // How. One recursive fs.watch on the folder: Windows reports a change anywhere below it from one
 // handle, and does not go through a link to do so — measured on the owner's PC with a link to an
@@ -507,6 +507,11 @@ export class LinkSafeWatch {
 
   private entered(path: string): boolean {
     return path === this.options.root || this.options.enter(path)
+  }
+
+  /** Looks for the links again though no event asked for it: one was found that is not watched (workflow/folder-watch.ts). */
+  rescan(): void {
+    this.scheduleScan()
   }
 
   private scheduleScan(): void {

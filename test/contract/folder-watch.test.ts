@@ -2,18 +2,24 @@
 // as many reads as chokidar's watch, one per file, asked for. Real folders, links and git; `epic-status` is a stand-in that
 // lists the Tickets. What an unplugged disk does is in unplugged-disk.test.ts.
 import { execFileSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import fs, { appendFileSync, mkdirSync, mkdtempSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fullLayout } from '../../src/main/workflow/folder'
-import { refsFolderWatch } from '../../src/main/workflow/folder-watch'
+import { FolderWatch, refsFolderWatch, SETTLE_MS, ticketsFolderWatch } from '../../src/main/workflow/folder-watch'
 import { RETRY_DELAY_MS } from '../../src/main/link-safe-watch'
-import { WorkflowWatcher, type WatchOptions } from '../../src/main/workflow/watch'
+import { ticketsIgnored, WorkflowWatcher, type WatchOptions } from '../../src/main/workflow/watch'
 import type { NodeWatch } from '../../src/main/watch-gone'
+import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 import { countFsCalls } from './counted-fs'
+
+// The Epic view's module opens a PDF on a session of Electron; nothing here does.
+vi.mock('electron', () => ({}))
 
 const MAC = process.platform === 'darwin'
 const WAIT = { timeout: ms(10_000), interval: 10 }
@@ -123,6 +129,7 @@ describe.skipIf(!MAC)('the watch of a Project on a Mac', () => {
     write(ticket('demo', 1), 'x')
     write(join(scratch, 'demo', 'spec.md'), 'x')
     write(join(scratch, 'run.log'), 'x')
+    write(ticket('plain', 1), 'x')
     const linked = write(join(dir, 'elsewhere', 'linked.md'), 'x')
     symlinkSync(linked, ticket('demo', 2))
     const epic = join(dir, 'elsewhere', 'epic')
@@ -152,6 +159,8 @@ describe.skipIf(!MAC)('the watch of a Project on a Mac', () => {
       ['the file it links to', 1, () => appendFileSync(later, 'y')],
       ['an Epic with a link in it, moved in whole', 1, () => renameSync(moved, join(scratch, 'moved'))],
       ['the file that one links to', 1, () => appendFileSync(last, 'y')],
+      ['an Epic moved away whole, and a file of its name made at once', 1, () => (renameSync(join(scratch, 'plain'), join(dir, 'plain')), write(join(scratch, 'plain'), 'x'))],
+      ['that file edited', 0, () => appendFileSync(join(scratch, 'plain'), 'y')],
       ['a log right under the Tickets root', 0, () => appendFileSync(join(scratch, 'run.log'), 'y')],
       ['a file made there', 0, () => write(join(scratch, 'new.log'), 'x')],
       ['and removed', 0, () => unlinkSync(join(scratch, 'new.log'))],
@@ -206,6 +215,38 @@ describe.skipIf(!MAC)('the watch of a Project on a Mac', () => {
     expect(seen).toEqual(steps.map(([what, wanted]) => [what, wanted ? 1 : 0]))
   }, ms(60_000))
 
+  it('an open Epic whose spec and material are links to files is watched by folders alone, and a change of those files is told', async () => {
+    const [spec, note] = [write(join(project, 'docs', 'design.md'), '# Demo\n\n[note](../../docs/linked/note.md)\n'), write(join(project, 'docs', 'kept', 'note.md'), 'x')]
+    mkdirSync(join(project, 'docs', 'linked'))
+    symlinkSync(note, join(project, 'docs', 'linked', 'note.md'))
+    write(ticket('demo', 1), 'x')
+    symlinkSync(spec, join(scratch, 'demo', 'spec.md'))
+    const { EpicWatches } = await import('../../src/main/ipc/epic')
+    const layout = fullLayout(project)
+    const model = { root: project, epics: [{ epic: 'demo', title: 'Demo', hasSpec: true, headers: {} }], tickets: [], error: null, branchErrors: [] } as unknown as WorkflowModel
+    const watches = new EpicWatches({ layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(dir, 'home') }, 20)
+    closers.push(() => watches.closeAll())
+    let told = 0
+    const counted = countFsCalls()
+    try {
+      expect(await watches.watch(project, 'p1', 'demo', { id: 1, send: () => (told += 1) })).toBe(true)
+    } finally {
+      counted.restore()
+    }
+    const held = counted.calls.filter((call) => /^watch(File)? /u.test(call)).map((call) => call.replace(/^watch /u, ''))
+    expect(held).toContain(dirname(spec))
+    expect(held).toContain(dirname(note))
+    for (const path of held) expect(statSync(path).isDirectory(), path).toBe(true)
+    for (const path of [note, spec]) {
+      const before = told
+      // Written until it is told: the stream of a new watch starts a moment later.
+      await vi.waitFor(() => {
+        appendFileSync(path, 'y')
+        expect(told, path).toBeGreaterThan(before)
+      }, { ...WAIT, interval: 200 })
+    }
+  }, ms(30_000))
+
   it('the Tickets root, the folder it is in and the Project folder: each removed is read at once', async () => {
     write(ticket('demo', 1), 'x')
     const { watcher, reads } = await start()
@@ -222,6 +263,109 @@ describe.skipIf(!MAC)('the watch of a Project on a Mac', () => {
   })
 })
 
+/** fs.watch for all of worfy that tells nothing by itself: what happens is lost, unless the test says it of a watched folder. */
+function deafWatches(): { open: () => string[]; say: (folder: string, name: string) => void } {
+  const real = fs.watch
+  const open = new Map<object, { path: string; listener: (event: string, name: string) => void }>()
+  const deaf = (path: string, _options: unknown, listener: (event: string, name: string) => void) => {
+    const handle = Object.assign(new EventEmitter(), { close: () => void open.delete(handle) })
+    open.set(handle, { path, listener })
+    return handle
+  }
+  fs.watch = deaf as unknown as typeof fs.watch
+  syncBuiltinESMExports()
+  closers.push(() => {
+    fs.watch = real
+    syncBuiltinESMExports()
+  })
+  return {
+    open: () => [...open.values()].map(({ path }) => path).sort(),
+    say: (folder, name) => {
+      for (const { path, listener } of [...open.values()]) if (path === folder) listener('change', name)
+    },
+  }
+}
+
+// libuv makes the one event stream of the process anew whenever a watch of a folder starts or stops, and what falls
+// between the two streams is told to nobody. So the look once a minute compares; its pace is a test's here.
+describe('a change the system did not tell of, on every system', () => {
+  const PACE = { ticketsWatch: 'folders', refsWatch: 'folders', folderLookMs: 20, debounceMs: 20 } as const
+
+  /** Runs `steps`: a change that is `wanted` is read, once; another one is not. Both hold for some more looks. */
+  async function run(steps: readonly [string, boolean, () => unknown][], watcher: WorkflowWatcher, count: () => number): Promise<void> {
+    const looks = vi.mocked(FolderWatch.prototype.stamps)
+    const moreLooks = async (): Promise<void> => {
+      const from = looks.mock.calls.length
+      await vi.waitFor(() => expect(looks.mock.calls.length).toBeGreaterThan(from + 6), WAIT)
+      await watcher.idle()
+    }
+    for (const [what, wanted, act] of steps) {
+      await moreLooks()
+      const before = count()
+      act()
+      if (wanted) {
+        await vi.waitFor(() => expect(count(), what).toBeGreaterThan(before), WAIT)
+        await moreLooks()
+      }
+      const after = count()
+      await moreLooks()
+      expect(count(), `${what}: read for nothing`).toBe(wanted ? after : before)
+    }
+  }
+
+  it('a Ticket: the next look reads it, also behind a link; what epic-status does not read is no change', async () => {
+    write(ticket('demo', 1), 'x')
+    write(join(scratch, 'demo', 'spec.md'), 'x')
+    const linked = write(join(dir, 'elsewhere', 'linked.md'), 'x')
+    symlinkSync(linked, ticket('demo', 2))
+    const epic = join(dir, 'elsewhere', 'epic')
+    write(join(epic, 'issues', '01-t.md'), 'x')
+    symlinkSync(epic, join(scratch, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
+    const later = write(join(dir, 'elsewhere', 'later.md'), 'x')
+    vi.spyOn(FolderWatch.prototype, 'stamps')
+    const { say } = deafWatches()
+    const { watcher, reads } = await start(PACE)
+    await run([
+      ['a Ticket edited', true, () => appendFileSync(ticket('demo', 1), 'y')],
+      ['a Ticket saved by a rename, as long as before', true, () => (writeFileSync(join(dir, 'tmp'), 'zz'), renameSync(join(dir, 'tmp'), ticket('demo', 1)))],
+      ['a new Ticket', true, () => write(ticket('demo', 3), 'x')],
+      ['a Ticket removed', true, () => unlinkSync(ticket('demo', 3))],
+      ['a new Epic', true, () => write(ticket('next', 1), 'x')],
+      ['the file a Ticket links to', true, () => appendFileSync(linked, 'y')],
+      ['a Ticket in the folder an Epic links to', true, () => appendFileSync(join(epic, 'issues', '01-t.md'), 'y')],
+      ['a link to a file, made later', true, () => symlinkSync(later, ticket('demo', 4))],
+      ['the file it links to', true, () => appendFileSync(later, 'y')],
+      ['a log right under the Tickets root', false, () => write(join(scratch, 'run.log'), 'x')],
+      ['the evidence of an Epic', false, () => write(join(scratch, 'demo', 'evidence', '01.txt'), 'x')],
+      ['a file beside the Tickets', false, () => write(join(scratch, 'demo', 'issues', 'notes.txt'), 'x')],
+      ['the evidence of the Epic behind the link', false, () => write(join(epic, 'evidence', '01.txt'), 'x')],
+      // One that was told is read for the event, and not once more by the look.
+      ['a Ticket edited, and told', true, () => (appendFileSync(ticket('demo', 1), 'y'), say(scratch, join('demo', 'issues', '01-t.md')))],
+    ], watcher, reads)
+  }, ms(60_000))
+
+  it('a branch and a worktree: the next look reads them, and a folder that came is watched; other work of git is no change', async () => {
+    git(project, 'init', '-q')
+    git(project, 'commit', '-q', '--allow-empty', '-m', 'one')
+    vi.spyOn(FolderWatch.prototype, 'stamps')
+    const { open } = deafWatches()
+    const { watcher, lists } = await start(PACE)
+    const side = join(dir, 'side')
+    await run([
+      ['a commit', true, () => git(project, 'commit', '-q', '--allow-empty', '-m', 'two')],
+      ['a branch in a folder of its own', true, () => git(project, 'branch', 'demo/01')],
+      ['a remote branch', true, () => git(project, 'update-ref', 'refs/remotes/origin/main', 'HEAD')],
+      ['the first worktree', true, () => git(project, 'worktree', 'add', '-q', '-b', 'side', side)],
+      ['another branch in it', true, () => git(side, 'switch', '-q', 'demo/01')],
+      ['the refs packed', true, () => git(project, 'pack-refs', '--all')],
+      ['a tag', false, () => git(project, 'tag', 'v1')],
+      ['a lock that stays', false, () => write(join(project, '.git', 'refs', 'heads', 'main.lock'), 'x')],
+      ['the index of the worktree', false, () => (write(join(side, 'a.txt'), 'x'), git(side, 'add', 'a.txt'))],
+    ], watcher, lists)
+    expect(open()).toContain(join(project, '.git', 'worktrees'))
+  }, ms(60_000))
+})
+
 /** Watches the test speaks for: `say` is an event of the watch of a folder, `fail` its error. */
 function stand(refuse: (path: string) => Error | null = () => null) {
   const open = new Map<string, { onEvent: Parameters<NodeWatch>[2]; onError: Parameters<NodeWatch>[3] }>()
@@ -234,6 +378,23 @@ function stand(refuse: (path: string) => Error | null = () => null) {
   }
   return { open, watchPath }
 }
+
+describe('the watch of the Tickets root, on every system', () => {
+  it('nothing is watched after the end, whenever it comes: not the folder the root is in either', async () => {
+    const { open, watchPath } = stand()
+    const ignored = ticketsIgnored(scratch)
+    const early = ticketsFolderWatch(scratch, ignored, watchPath)
+    await early.end()
+    // The start that was under way goes on to its end.
+    await pause(20)
+    expect([...open.keys()]).toEqual([])
+    const watch = ticketsFolderWatch(scratch, ignored, watchPath)
+    await new Promise<void>((done) => watch.once('ready', () => done()))
+    expect([...open.keys()].sort()).toEqual([project, scratch])
+    await watch.end()
+    expect([...open.keys()]).toEqual([])
+  })
+})
 
 describe('the watch of the refs, on every system', () => {
   const common = (): string => join(project, '.git')
@@ -270,6 +431,39 @@ describe('the watch of the refs, on every system', () => {
       // It has held since: the next failure is a new one.
       open.get(common())!.onError(new Error('again'))
       expect(errors.map(String)).toEqual(['Error: gone wrong', 'Error: again'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('what the system tells before the watch is ready is of the time before it, and is dropped', async () => {
+    const { open, watchPath } = stand()
+    mkdirSync(join(common(), 'refs'), { recursive: true })
+    const watch = refsFolderWatch(common(), project, watchPath)
+    closers.push(() => watch.end())
+    const said: string[] = []
+    watch.on('all', (_event, path) => said.push(path))
+    await pause(0)
+    const refs = open.get(join(common(), 'refs'))!
+    refs.onEvent(join('heads', 'main'), 'rename')
+    await new Promise<void>((done) => watch.once('ready', () => done()))
+    expect(said).toEqual([])
+    refs.onEvent(join('heads', 'main'), 'rename')
+    expect(said).toEqual([join(common(), 'refs', 'heads', 'main')])
+  })
+
+  it('a folder of refs that comes is told at once, and once more when its own watch hears', async () => {
+    const { open, watchPath } = stand()
+    const { said } = await ready(watchPath)
+    const worktrees = join(common(), 'worktrees')
+    mkdirSync(worktrees)
+    vi.useFakeTimers()
+    try {
+      open.get(common())!.onEvent('worktrees', 'rename')
+      expect([...open.keys()]).toContain(worktrees)
+      expect(said).toEqual([worktrees])
+      vi.advanceTimersByTime(SETTLE_MS)
+      expect(said).toEqual([worktrees, worktrees])
     } finally {
       vi.useRealTimers()
     }
