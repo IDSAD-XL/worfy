@@ -547,7 +547,8 @@ list of processes, at most once in 30 seconds (`ps`; on Windows PowerShell), and
 below 20 %. From a command line only the name of the program is kept, never an argument: the package or the script that
 `node` or `python` runs, and `node` itself when the line does not say for sure; the code after `node -e` is not read. A path
 to `claude` among the arguments of another program, as in `git clone …/claude`, is not the agent. A program whose path cannot
-be told from its arguments is "another program". The programs of a Terminal are not counted. How the heavy checks of agents take turns, so that it does not come to this, is on
+be told from its arguments is "another program". The programs of a Terminal are not counted. How the heavy checks of
+agents take turns, so that it does not come to this, is on
 [Skills, agents and hooks](skills-agents-and-hooks.md#the-queue-of-heavy-checks).
 
 #### Blocks of the main thread
