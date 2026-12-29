@@ -255,6 +255,13 @@ describe('an answered question', () => {
     expect(focused()).toBe(own(1))
     goTo(yes(4))
     expect(folded()).toEqual([])
+    // The same after «Change», where no link opened the field.
+    type(2, 'half')
+    goTo(own(1))
+    expect(question(2).queryByTestId('poll-left-out')).toBeNull()
+    change(2)
+    type(2, '')
+    expect([question(2).queryByTestId('poll-own'), folded()]).toEqual([focused(), []])
   })
 
   it('left by a press of the mouse folds after the press, not under it', async () => {
