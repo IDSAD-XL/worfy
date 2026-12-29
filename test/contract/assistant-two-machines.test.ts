@@ -151,7 +151,7 @@ const json = <T = Record<string, unknown>>(result: McpToolResult): T => {
 }
 
 /** A pair of this Machine with another one than «PC», at Full access. */
-const LAPTOP_PAIR: AppPartner = { name: 'Laptop', access: 'full', projects: [{ id: 'laptop/site-1a2b3c4d', name: 'site' }], act: () => Promise.reject(new Error('not asked')), close: () => Promise.reject(new Error('not asked')) }
+const LAPTOP_PAIR: AppPartner = { name: 'Laptop', access: 'full', projects: [{ id: 'laptop/site-1a2b3c4d', name: 'site' }], act: () => Promise.reject(new Error('not asked')), close: () => Promise.reject(new Error('not asked')), read: () => Promise.reject(new Error('not asked')) }
 
 /** This Machine's Assistant: worfy-app over its own Project, which has no item, and over what «PC» answers. */
 function thisAssistant(level: AccessLevel, partner: AppPartner | null = null) {
@@ -288,6 +288,7 @@ function sharedAssistant(access: PartnerAccess) {
   const there = {
     act: vi.fn<AppPartner['act']>(() => Promise.resolve<ActionResult>({ ok: true, line: { ...line, outcome: 'done', text: 'the text of its main' } })),
     close: vi.fn<AppPartner['close']>(() => Promise.resolve()),
+    read: vi.fn(() => Promise.reject(new Error('not asked'))),
   }
   const refuse = (): never => {
     throw new Error('a function of this Machine was asked about the other one')
@@ -394,12 +395,11 @@ describe('worfy-app and the other Machine of a pair with one Assistant', () => {
     expect(proposals.list()).toEqual([])
   })
 
-  it('does not read its workflow, PRs, runs and Schedules as those of this Machine', async () => {
-    const { refusal, here } = sharedAssistant('full')
-    for (const [name, args] of [['workflow_read', {}], ['autopilot_runs_read', {}], ['pr_threads_read', { repo: 'acme/docs', number: 3 }], ['schedules_list', {}]] as const) {
-      expect(await refusal(name, { projectId: FAR, ...args }), name).toMatch(/is a Project of PC: read what waits there with items_list/u)
-    }
-    expect(here.workflow).not.toHaveBeenCalled()
+  // Its workflow, PRs, runs and Sessions are read there: test/contract/assistant-home-read.test.ts.
+  it('does not read its Schedules as those of this Machine', async () => {
+    const { refusal, there } = sharedAssistant('full')
+    expect(await refusal('schedules_list', { projectId: FAR })).toBe(`${FAR} is a Project of PC: its Schedules are read on that machine.`)
+    expect(there.read).not.toHaveBeenCalled()
   })
 })
 
