@@ -11,7 +11,7 @@ Project лежит на внешнем диске, диск выдернули �
 
 ## 2. За файлом следим через его папку
 
-Code: `src/main/workflow/folder-watch.ts:92-103` · key lines: 93, 96, 99
+Code: `src/main/workflow/folder-watch.ts:99-110` · key lines: 100, 103, 106
 
 ```ts
 export const watchFolder: NodeWatch = (path, recursive, onEvent, onError) => {
@@ -36,11 +36,11 @@ export const watchFolder: NodeWatch = (path, recursive, onEvent, onError) => {
 
 ## 3. Один способ для Ticket-ов и для обзора Epic-а
 
-Code: `src/main/workflow/folder-watch.ts:106-108` · key lines: 106, 107
+Code: `src/main/workflow/folder-watch.ts:113-115` · key lines: 113, 114
 
 ```ts
-export function foldersOnly(options: Omit<LinkSafeWatchOptions, 'fs' | 'linksComeByRename'>, watchPath: NodeWatch = watchFolder): LinkSafeWatch {
-  return new LinkSafeWatch({ ...options, fs: { ...nodeWatchFs, watch: watchPath }, linksComeByRename: true })
+export function foldersOnly(options: Omit<LinkSafeWatchOptions, 'fs'>, watchPath: NodeWatch = watchFolder): LinkSafeWatch {
+  return new LinkSafeWatch({ ...options, fs: { ...nodeWatchFs, watch: watchPath } })
 }
 ```
 
@@ -52,7 +52,7 @@ export function foldersOnly(options: Omit<LinkSafeWatchOptions, 'fs' | 'linksCom
 
 ## 4. Файл прямо в корне Ticket-ов — не Epic
 
-Code: `src/main/workflow/folder-watch.ts:165-172` · key lines: 167, 171
+Code: `src/main/workflow/folder-watch.ts:202-209` · key lines: 204, 208
 
 ```ts
   const entryChanged = async (path: string): Promise<void> => {
@@ -73,7 +73,7 @@ Code: `src/main/workflow/folder-watch.ts:165-172` · key lines: 167, 171
 
 ## 5. В папке git-а важны только ветки
 
-Code: `src/main/workflow/folder-watch.ts:215-222` · key lines: 217, 219, 221
+Code: `src/main/workflow/folder-watch.ts:253-260` · key lines: 255, 257, 259
 
 ```ts
 function isRef(path: string, event?: WatchEvent): boolean {
@@ -94,7 +94,7 @@ function isRef(path: string, event?: WatchEvent): boolean {
 
 ## 6. Папку удалили целиком — слышит только верхняя
 
-Code: `src/main/workflow/folder-watch.ts:114-124` · key lines: 120, 120
+Code: `src/main/workflow/folder-watch.ts:121-131` · key lines: 127, 127
 
 ```ts
 function watchPlace(path: string, inside: string, onEvent: () => void, onError: (error: unknown) => void, watchPath: NodeWatch = watchFolder): { close: () => void } {
@@ -170,7 +170,7 @@ Code: `src/main/workflow/watch.ts:774-784` · key lines: 777, 779, 782
   }
 ```
 
-- Что делает: сравнивает время и размер всех Ticket-ов и веток с теми, что были перед последним чтением. Разница без события просит чтение.
+- Что делает: сравнивает inode, размер и времена всех Ticket-ов и веток с теми, что были перед последним чтением. Разница без события просит чтение.
 - Почему здесь: у macOS один поток событий на процесс, и он пересоздаётся при включении любого watch папки. Событие этого мига не приходит никогда. Замеры «чтений столько же» держатся тем, что отметка снимается перед каждым чтением.
 - Без него: Ticket, закрытый в миг открытия другого Project-а, оставался бы на экране открытым до следующей правки.
 - Требование: [Что делаем](../issues/590-вынутый-диск-роняет-worfy.md#что-делаем)
@@ -186,18 +186,18 @@ worfy или папку Claude перенесли на внешний диск, 
 - `node scripts/vitest-electron.mjs --repeats 9 test/contract/unplugged-disk.test.ts`: exit 0. До правки процесс завершался с SIGABRT.
 - `node scripts/vitest-electron.mjs --repeats 9 test/contract/folder-watch.test.ts`: exit 0. Одна таблица изменений даёт одинаковое число чтений у папок и у chokidar.
 - Замер на настоящем `WorkflowWatcher` с 40 watch-ами, которые включаются рядом: из 160 записей после взгляда не прочитанных ноль.
-- Намеренные поломки: в первом круге 12, во втором 18, каждую находит test. Две сначала прошли: одна показала лишнее условие, оно убрано; для второй дописан шаг test-а.
+- Намеренные поломки: 12, 18 и 6 в трёх кругах, каждую находит test. Две сначала прошли: одна показала лишнее условие, оно убрано; для второй дописан шаг test-а.
 - `types.sh`, eslint по изменённым файлам, `node scripts/check-feature-docs.mjs`: exit 0.
 
 ## Проверить себя
 
 ### 1. Почему нельзя просто поймать ошибку watch-а файла, когда диск исчез?
 Ответ: Ошибки нет: libuv обрывает весь процесс. Поэтому файл не отдают системе вовсе, а следят за его папкой.
-Строки: `src/main/workflow/folder-watch.ts:92-103`
+Строки: `src/main/workflow/folder-watch.ts:99-110`
 
 ### 2. Зачем следить за папкой Project-а, если уже есть рекурсивный watch на `.scratch`?
 Ответ: Когда удаляют всю папку, macOS сообщает только о самой верхней, и watch внутри неё молчит.
-Строки: `src/main/workflow/folder-watch.ts:114-124`
+Строки: `src/main/workflow/folder-watch.ts:121-131`
 
 ### 3. Что было бы с Silent Project-ом, если бы минутный взгляд смотрел только на папку Project-а?
 Ответ: Workflow folder на вынутом диске пропала бы незаметно, и после возврата её Ticket-ы никто бы не перечитал.

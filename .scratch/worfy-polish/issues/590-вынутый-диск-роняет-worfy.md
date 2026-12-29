@@ -32,11 +32,13 @@ Project лежит на внешнем диске, диск выдернули. 
 - [ ] Test на disk image (только Mac, иначе пропуск с причиной): настоящий hub в отдельном процессе, `hdiutil detach -force` → процесс жив, причина названа, после `attach` правка Ticket-а видна. До правки test красный (exit 134).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/unplugged-disk.test.ts` exit 0 · mac - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/unplugged-disk.test.ts` exit 0 · mac - · 15cd9cde07ebbfd73ff5f6cd97a9a73609c5e7dd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/unplugged-disk.test.ts` exit 0 · mac - · a5d3a011a08290bf52130cb5407a220782883ba2
 - [ ] Список мест из пункта 1 с ответами — в «Итог».
   - evidence: commit pass · worfy-polish/590: the feature pages, the result, and the macOS paths of CI · - - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
 - [ ] Test-ы слежения (Ticket-ы, refs, документы, Cards) зелёные; для здорового Project-а число чтений то же.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/folder-watch.test.ts` exit 0 · mac - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/folder-watch.test.ts` exit 0 · mac - · 15cd9cde07ebbfd73ff5f6cd97a9a73609c5e7dd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/folder-watch.test.ts` exit 0 · mac - · a5d3a011a08290bf52130cb5407a220782883ba2
 - [ ] Страницы Feature на обоих языках верны.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 15cd9cde07ebbfd73ff5f6cd97a9a73609c5e7dd
@@ -80,8 +82,8 @@ chokidar, поэтому правила `WorkflowWatcher` для пропавш�
 
 Чтений столько же: одна таблица изменений прогнана на обоих способах, 21 для Ticket-ов и 12 для git, ответы совпали.
 
-Раз в минуту и перед каждым чтением на Mac снимаются время и размер всего, за чем следим: на том же Project-е 10–17 мс,
-31–55 мс CPU, в фоне. Числа выше, кроме чтений, сняты до этой добавки: `lstat` на старте теперь есть и на Mac, по одному на файл.
+Раз в минуту и перед каждым чтением на Mac снимаются inode, размер, mtime и ctime всего, за чем следим: на том же Project-е
+13–19 мс, 26–48 мс CPU, в фоне. Числа выше, кроме чтений, сняты до этой добавки: `lstat` на старте теперь есть и на Mac, по одному на файл.
 
 ### Решения
 
@@ -91,10 +93,13 @@ chokidar, поэтому правила `WorkflowWatcher` для пропавш�
   верхней. Побочная польза: перенос Project-а на Mac обычно виден сразу, а не через минуту.
 - **Потерянное событие находит минутный взгляд** (review, замечание 1). У FSEvents один поток на процесс, libuv пересоздаёт его,
   когда включается или выключается любой watch папки, и событие этого мига теряется — также у файла, который заменили через
-  rename. Взгляд сравнивает время и размер Ticket-ов и refs с теми, что были перед последним чтением, и при разнице просит
-  чтение. Чаще минуты не смотрим. Замер на настоящем `WorkflowWatcher`, запись в миг, когда включаются 40 других watch-ей:
+  rename. Взгляд сравнивает inode, размер, mtime и ctime Ticket-ов и refs с теми, что были перед последним чтением, и при
+  разнице просит чтение. К диску он обращается не больше чем за двумя файлами сразу: у libuv четыре файловых потока на весь
+  процесс, и медленный сетевой диск не должен занять все. Чаще минуты не смотрим. Замер на настоящем `WorkflowWatcher`, запись в миг, когда включаются 40 других watch-ей:
   событие не пришло за 300 мс у 60 Ticket-ов из 80 и у 48 веток из 80; после взгляда не прочитанных — 0 и 0.
-- **Один способ на Mac для workflow и для обзора Epic-а** — `foldersOnly` в `folder-watch.ts` (замечание 2).
+- **Один способ на Mac для workflow и для обзора Epic-а** — `foldersOnly` в `folder-watch.ts` (замечание 2). Ссылки в обзоре ищутся
+  заново после любой правки в папке Epic-а, как раньше: файл по ссылке, который пропадал или появился позже неё, снова под
+  наблюдением. Для Ticket-ов ссылки ищутся, только когда пришла или ушла ссылка либо папка.
 - **Пока нет диска с Workflow folder, причина не называется**, раздел Epics просто пуст: так сказано на странице (замечание 4).
 - Windows и Linux не тронуты: там прежние chokidar и `link-safe-watch.ts`.
 
