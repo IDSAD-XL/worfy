@@ -926,6 +926,18 @@ describe('the summary and the usage', () => {
     expect(summary.text).toEqual({ shown: null, writing: false, problem: null, rating: null })
   })
 
+  it('counts what asks nothing of the person as come, not as waiting, and never names it to take first (worfy-polish 589)', () => {
+    const w = world()
+    w.core.ingest(question())
+    w.core.ingest(event({ source: 'workflow', id: 'pay/05', subject: { kind: 'ticket', id: 'pay/05', label: 'pay 05' }, kind: 'blocked', text: 'Declined by the owner' }))
+    w.core.ingest({ ...runStopped(), stopReason: 'user-stop' })
+    const { summary, items } = w.window.view()
+    // Waits lists them still.
+    expect(items).toHaveLength(3)
+    expect(summary).toMatchObject({ came: 3, waiting: 1, first: [items.find((item) => item.kind === 'question')!.id] })
+    expect(summary.projects.reduce((sum, each) => sum + each.waiting, 0)).toBe(1)
+  })
+
   it("shows the Assistant's tokens and its share of the Limits as an estimate", () => {
     const usage = world().window.view().usage
     expect(usage).toEqual({ today: 25_800, week: 244_600, fiveHour: 1.1, sevenDay: 0.2, sevenDayMethod: null, estimate: true })

@@ -17,7 +17,7 @@ export function summaryInstructions(language: string): string {
     '2. Then each project once: a line `## ` with its name as in `project`. Those where something waits come first. Records without a `project` come last of all, under a short `## ` line of their own. Under each `## ` line, in this order:',
     '- Each thing that waits: `- [waits] ` and what to answer, decide or do. A record that \u00abasks nothing of the person\u00bb, or a task declined, dropped, put off or closed undone, never gets this mark: leave it out.',
     '- Each big feature that goes on: a line `### ` with its name in two to five words, said by what it gives. Under it one to four lines of one sentence, each beginning with `- [ready] ` or `- [work] `. Put several tickets of one thing into one line.',
-    '- Always last: its small fixes, also from epics of unrelated tickets, under one `### ` line. The one to three a person would notice most, each such a line, never a paragraph.',
+    '- Always last: its small fixes, also from epics of unrelated tickets, under one `### ` line. The one to three a person would notice most, each a line that begins with `- [ready] ` or `- [work] ` like the others, never `- ` alone and never a paragraph.',
     'Rules:',
     '- The name of a project stands in its `## ` line alone, in no other line.',
     '- A feature is named by the meaning of the epic, in your own words. The short name of an epic (the word before the number in `number`, or `epic` of an autopilot run) is a code: never write it.',

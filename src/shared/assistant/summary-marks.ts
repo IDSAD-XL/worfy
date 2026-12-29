@@ -14,12 +14,15 @@ export interface SummaryWords {
 
 export type SummaryBlock =
   | { kind: 'heading'; words: SummaryWords[] }
-  | { kind: 'list'; lines: { label: SummaryLabel; words: SummaryWords[] }[] }
+  /** `label` null: a point under a feature the model gave none. */
+  | { kind: 'list'; lines: { label: SummaryLabel | null; words: SummaryWords[] }[] }
   | { kind: 'paragraph'; words: SummaryWords[] }
 
 const PROJECT = /^\s*##\s+(\S.*)$/u
 const HEADING = /^\s*###\s+(\S.*)$/u
 const LINE = /^\s*-\s+\[(waits|ready|work)\]\s+(\S.*)$/u
+/** A point without a label; `[words]` before it that are no link are a label worfy does not know. */
+const POINT = /^\s*-\s+(?!\[[^\]]*\](?!\())(\S.*)$/u
 
 function wordsOf(text: string): SummaryWords[] {
   // The odd parts are what stood between two `**`.
@@ -63,7 +66,9 @@ export function summaryParts(text: string): SummaryPart[] {
     const project = PROJECT.exec(line)
     const heading = HEADING.exec(line)
     const labelled = LINE.exec(line)
-    if (project === null && heading === null && labelled === null && line.trim() !== '') {
+    // Only under a feature: `into` holds at least its heading there.
+    const point = labelled === null && into === part.features ? POINT.exec(line) : null
+    if (project === null && heading === null && labelled === null && point === null && line.trim() !== '') {
       open.push(line)
       continue
     }
@@ -82,9 +87,9 @@ export function summaryParts(text: string): SummaryPart[] {
       into = part.features
       into.push({ kind: 'heading', words: withoutName(wordsOf(heading[1]!), part.name) })
     }
-    if (labelled !== null) {
+    if (labelled !== null || point !== null) {
       const last = into.at(-1)
-      const item = { label: labelled[1] as SummaryLabel, words: withoutName(wordsOf(labelled[2]!), part.name) }
+      const item = { label: (labelled?.[1] ?? null) as SummaryLabel | null, words: withoutName(wordsOf(labelled?.[2] ?? point![1]!), part.name) }
       if (last?.kind === 'list') last.lines.push(item)
       else into.push({ kind: 'list', lines: [item] })
     }

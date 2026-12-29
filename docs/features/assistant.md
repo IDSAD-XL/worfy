@@ -179,7 +179,7 @@ or reloaded. The
 Schedule itself, its view and its runs are on [Schedules](schedules.md).
 
 **Summary** counts the last 16 hours over the Projects of this Machine, by worfy itself, without the model: how many
-items came, how many things were done on their own, how many Runs stopped, how many items wait. Below: **What goes on
+items came, how many things were done on their own, how many Runs stopped, how many items wait. An item that asks nothing of the user (below) counts as come, not as waiting, and is not among the first; Waits still lists it. Below: **What goes on
 now**, a short text a small model writes; "By Project", one line per Project; and "What to take first", the first three
 items, each with Prepare or Open. The numbers and the two lists are worfy's own.
 
@@ -187,7 +187,7 @@ items, each with Prepare or Open. The numbers and the two lists are worfy's own.
 a Project stands once, larger than the headings under it, and a thin line parts it from the next one. Under it come first
 the lines that wait for the user, then each big feature in work under its own heading, said by what it gives, with what of
 it can be used now and what is being made, and last the small fixes of the Project, under one heading. The Projects where something
-waits come first; what is of no Project comes last, under a short heading of its own. When nothing waits, one sentence at the top says so. A text that tells of one Project has neither its name nor a line. Each line begins with a coloured label, **Ready**, **In work** or
+waits come first; what is of no Project comes last, under a short heading of its own. When nothing waits, one sentence at the top says so. When worfy has one Project, its name is left out. Each line begins with a coloured label, **Ready**, **In work** or
 **Waits for you**, and its main words are bold. Tests, CI, merges, branches, pull requests, reviews, ticket numbers and
 counts are left out, unless the user has to do something about them. The text is in the
 language of the user's reports (else the language of the Guide). A question the user already answered is told as
@@ -206,13 +206,13 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
   next change does.
 - It tells of every Project of this Machine: the Projects chosen for a Duty limit what waits, not this text. The texts of
   Sessions on Codex go to Haiku too, as those on Claude Code do.
-- When nothing goes on and nothing waits, or all the text told of is over 16 hours old, there is no text and no request: "Nothing goes on, and nothing waits for you."
+- When nothing goes on and nothing waits, or all the text told of is over 16 hours old, there is no text and no request: "Nothing goes on, and nothing waits for you." So it is when only items that ask nothing of the user are left.
 - **Waits for you** is for what the user has to answer, decide or do. A blocked Ticket has it only when its `Waits:` names the
   owner or a Machine; one that was declined, or that waits for a date or an agent, is told to the model as a Ticket that asks nothing of
-  the user, and so is a Run of Autopilot that did all its Tickets.
+  the user, and so is a Run of Autopilot that did all its Tickets or that the user stopped, cancelled or discarded.
 - worfy joins two parts the model wrote for one Project, and takes the Project's name away from the beginning of a heading or a line under it.
 - The names of Projects, headings, the three labels and bold are all the form it has. A link, a picture, HTML, code or a command in it is only
-  words, and so is a label worfy does not know. A text kept from before this form shows as paragraphs, and one from before the names of Projects shows its headings as they were.
+  words, and so is a label worfy does not know; a line of a list under a heading without any label is shown without one. A text kept from before this form shows as paragraphs, and one from before the names of Projects shows its headings as they were.
 
 After a restart worfy shows the last text it kept. It knows of the Sessions what it heard since it started, so the text
 tells of an earlier turn only once its Session goes on.
@@ -1071,7 +1071,7 @@ items of the first section of its file, or its `**What to build:**` paragraph wh
 without tables and code. main reads these files only when a request goes, a few at a time, only for the Tickets that go
 into it, for 5 seconds at most, from where the status of the Ticket came: its worktree branch, the main branch, the
 Project folder or the Workflow folder. A Ticket whose file is not read goes by its title, and a change of that text alone
-asks for no new Summary. These texts take room only from other Tickets, never from what waits or any other record. An Epic says what it is about and whether it goes on or is all done, with no counts. The request holds at most 16 000 characters: each text is cut at
+asks for no new Summary. These texts take room only from other Tickets and from the records that ask nothing of the user, which have only the room the rest leave, never from what waits or any other record. An Epic says what it is about and whether it goes on or is all done, with no counts. The request holds at most 16 000 characters: each text is cut at
 400, what a Ticket is for at 700, each kind of record has an equal share before the rest of the room goes to what waits, an urgent item goes before
 the others that wait, however old it is, and a last record says how many did not fit. A turn the agent begins by itself, when its background work ended, is told as such: the Session works. A Session whose turn ended while a request of its Subagent still waits is told as one that waits for the user, with the request. Text of other people — a Slack or Jira
 message, the title of a PR — stands in a field of its own as data, and the instructions are only worfy's own words.

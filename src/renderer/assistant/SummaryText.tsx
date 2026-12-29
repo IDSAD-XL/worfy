@@ -33,17 +33,23 @@ function Block({ block, under }: { block: SummaryBlock; under: boolean }): React
     <ul>
       {block.lines.map((line, index) => (
         <li key={index}>
-          <Chip variant={LABELS[line.label].variant} label={LABELS[line.label].word} icon={null} /> {words(line.words)}
+          {line.label === null ? null : (
+            <>
+              <Chip variant={LABELS[line.label].variant} label={LABELS[line.label].word} icon={null} />{' '}
+            </>
+          )}
+          {words(line.words)}
         </li>
       ))}
     </ul>
   )
 }
 
-/** Two Projects or more have their names and a line between them; one alone needs neither. */
-function Parts({ text }: { text: string }): ReactElement[] {
+/** Each Project has its name, and a line parts two; `only`: worfy has one Project, whose name says nothing. */
+function Parts({ text, only }: { text: string; only: boolean }): ReactElement[] {
   const parts = summaryParts(text)
-  const named = parts.filter((part) => part.name !== null).length > 1
+  // What is of no Project has a name of its own beside the only one.
+  const named = !only || parts.filter((part) => part.name !== null).length > 1
   return parts.map(({ name, blocks }, index) => {
     const under = named && name !== null
     return (
@@ -92,7 +98,8 @@ function useShown(): void {
   }, [inFront])
 }
 
-export function SummaryText({ text }: { text: AssistantView['summary']['text'] }): ReactElement {
+/** `projects`: how many Projects worfy has. */
+export function SummaryText({ text, projects }: { text: AssistantView['summary']['text']; projects: number }): ReactElement {
   useShown()
   const card = useRef<HTMLDivElement>(null)
   const update = useActs('summary')(() => void updateSummary())
@@ -145,7 +152,7 @@ export function SummaryText({ text }: { text: AssistantView['summary']['text'] }
       ) : (
         <>
           <div className="w-asst-now__text">
-            <Parts text={shown.text} />
+            <Parts text={shown.text} only={projects === 1} />
           </div>
           <div className="w-asst-now__foot">
             <span className="w-asst-now__moment">As of {momentText(shown.at)}</span>

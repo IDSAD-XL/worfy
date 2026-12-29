@@ -183,6 +183,16 @@ describe('many Tickets with long texts', () => {
     expect([full.length, tickets(records).length]).toEqual([3, 6])
   })
 
+  it('give nothing of their room to blocked Tickets that ask nothing of the person (ticket 589)', async () => {
+    w.workflow(SHOP.path, { epics, tickets: Array.from({ length: 12 }, (_, n) => ticket(n + 1)) })
+    for (let n = 1; n <= 12; n++) w.ticketTexts.set(`cart/${n}`, LONG)
+    for (let n = 0; n < 40; n++) w.items.push(waits({ id: `b${n}`, source: 'workflow', kind: 'blocked', text: `${n} ${'Long words of a reason. '.repeat(30)}` }))
+    const { digest, records } = await asked()
+    expect(tickets(records).filter((each) => String(each.what_it_is_for).length === DIGEST_PURPOSE_MAX)).toHaveLength(12)
+    expect(records.some((each) => each.kind === 'blocked ticket that asks nothing of the person')).toBe(true)
+    expect(digest.length).toBeLessThanOrEqual(DIGEST_MAX)
+  })
+
   it('never take the place of a record that waits for the person, or of any other', async () => {
     w.workflow(SHOP.path, { epics, tickets: Array.from({ length: 12 }, (_, n) => ticket(n + 1)) })
     for (let n = 0; n < 40; n++) w.items.push(waits({ id: `m${n}`, text: `${n} ${'Long words of a question. '.repeat(30)}`, source: 'workflow', kind: 'unread' }))
@@ -318,6 +328,10 @@ describe('the instructions', () => {
     // The form of before: the name in front of each feature.
     expect(told).not.toContain('### Shop')
     expect(told).toContain('At most 150 words in all.')
+  })
+
+  it('ask for a label on each line of the small fixes too (ticket 589)', () => {
+    expect(told).toContain('each a line that begins with `- [ready] ` or `- [work] ` like the others, never `- ` alone and never a paragraph.')
   })
 
   it('keep `[waits]` for what the person has to answer, decide or do (ticket 589)', () => {

@@ -214,7 +214,16 @@ describe('the text of Summary on the screen', () => {
       expect(within(card()).queryAllByRole('separator')).toEqual([])
     })
 
-    it('one Project has neither its name nor a line, and its features are one level below the card', () => {
+    it('one Project of several has its name, and no line', () => {
+      const shown = { id: 'text-1', at: AT, text: 'Nothing waits for you.\n\n## Shop\n### Search\n- [ready] The list.\n- The gear.' }
+      render(<AssistantPanel view={view(text({ shown }), { projects: 2 })} />)
+      const body = card().querySelector('.w-asst-now__text')!
+      expect([...body.children].map((each) => [each.tagName, each.textContent])).toEqual([['P', 'Nothing waits for you.'], ['H5', 'Shop'], ['H6', 'Search'], ['UL', 'Ready The list.The gear.']])
+      // The line without a label has no chip.
+      expect([...body.querySelectorAll('li')].map((each) => each.querySelectorAll('.w-chip').length)).toEqual([1, 0])
+    })
+
+    it('the only Project of worfy has neither its name nor a line, and its features are one level below the card', () => {
       expect(drawn('Nothing waits for you.\n\n## Shop\n### Shop: faster search\n- [ready] The list.')).toEqual([['P', 'Nothing waits for you.'], ['H5', 'faster search'], ['UL', 'Ready The list.']])
     })
   })

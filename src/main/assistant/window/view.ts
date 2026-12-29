@@ -36,7 +36,7 @@ import { randomUUID } from 'node:crypto'
 import type { ActionJournalLine, ActionRefusal } from '../../../shared/assistant/actions'
 import type { LimitsShareMethod } from '../../../shared/assistant/budget'
 import { LINKED_ITEMS_MAX, linkedItemOf, type LinkedItem, type LinkedMachineWaits, type LinkedWaits } from '../../../shared/assistant/linked'
-import { ITEM_LINE_MAX, OPEN_STATES, type AttentionItem, type AttentionState } from '../../../shared/assistant/attention'
+import { asksNothing, ITEM_LINE_MAX, OPEN_STATES, type AttentionItem, type AttentionState } from '../../../shared/assistant/attention'
 import type { DutyLook, MemoryRule, ShownItem } from '../../../shared/assistant/duties'
 import { foreignOf } from '../../../shared/assistant/foreign'
 import { NO_OFFER, type OfferView } from '../../../shared/assistant/intro'
@@ -651,6 +651,8 @@ export class AssistantWindow {
 
     const shownItems = look.shown.map((shown) => windowItem(shown.item, shown)).sort(byUrgency)
     const shownIds = new Set(shownItems.map((item) => item.id))
+    // Waits lists them; Summary does not count them as waiting, as its text does not (summary/digest.ts).
+    const idle = new Set(items.filter(asksNothing).map((item) => item.id))
     const snoozed = items
       .filter((item) => item.state === 'snoozed' && item.duty !== null)
       .map((item) => windowItem(item))
@@ -716,7 +718,7 @@ export class AssistantWindow {
       proposals: free,
       journal,
       conversation,
-      summary: this.summary(now, items, shownItems, lines, names, shared),
+      summary: this.summary(now, items, shownItems.filter((item) => !idle.has(item.id)), lines, names, shared),
       // The week's share by the Limits ledger once it has an estimate (worfy-limits-ledger ticket 10, Q8 (a)).
       usage: { today: usage.today, week: usage.week, fiveHour: share('five_hour'), sevenDay: share('seven_day'), sevenDayMethod: usage.shares.find((each) => each.window === 'seven_day')?.method ?? null, estimate: true },
       workHours: inWorkHours(now, this.deps.workHours()),

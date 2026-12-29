@@ -21,6 +21,13 @@ describe('the parts of the text of Summary', () => {
     ])
   })
 
+  it('a line without a label under a `### ` line is a point of its list; a label nobody knows stays words, as does a line above every feature', () => {
+    expect(parts('- Alone.\n### Small fixes\n- [ready] The list.\n- The **gear**.\n- [the page](x) opens.\n- [done] The cart.\n- [ready]\n## Shop\n- Alone.\n### Search\n- Shop: the list.')).toEqual([
+      [null, ['- Alone.', '# Small fixes', 'ready: The list. | null: The gear. | null: [the page](x) opens.', '- [done] The cart.\n- [ready]']],
+      ['Shop', ['- Alone.', '# Search', 'null: the list.']],
+    ])
+  })
+
   it('two blocks of one name are one Project: what waits stays above its features', () => {
     expect(parts('## Shop\n- [waits] Which store?\n### Search\n- [ready] The list.\n## Mobile\n### Login\n- [work] The code.\n## shop\n- [waits] Which bank?\n### Small fixes\n- [ready] The gear.')).toEqual([
       ['Shop', ['waits: Which store? | waits: Which bank?', '# Search', 'ready: The list.', '# Small fixes', 'ready: The gear.']],

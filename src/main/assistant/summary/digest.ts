@@ -14,10 +14,10 @@
 //   the others out.
 // - Every text goes through the mask of its owner (masks.ts). A record of an owner without one is left out.
 // - A Ticket says what the person gets by it: the first section of its file (ticket-text.ts, ticket 516), which install.ts
-//   reads only for the Tickets that go into a digest. It takes room from other Tickets alone, never from what waits or any
-//   other record. The workflow model and the window never have it.
+//   reads only for the Tickets that go into a digest. It takes room from other Tickets and the idle records alone, never
+//   from what waits or any other record. The workflow model and the window never have it.
 import { createHash } from 'node:crypto'
-import type { AttentionItem } from '../../../shared/assistant/attention'
+import { asksNothing, type AttentionItem } from '../../../shared/assistant/attention'
 import { isUrgentItem, sourceLabelOf, SUMMARY_HOURS } from '../../../shared/assistant/window'
 import type { AutopilotState } from '../../../shared/ipc/autopilot'
 import { PR_INBOX_GROUP_TITLES, type PrInboxGroup } from '../../../shared/ipc/pr-inbox'
@@ -51,6 +51,8 @@ export interface SummaryEntry {
   rank: number
   /** Goes before the others of its rank, however old it is. */
   urgent?: boolean
+  /** Asks nothing of the person: it takes only the room the others leave, and makes no text by itself. */
+  idle?: boolean
   at: number
   /** When it leaves by its age, ms; null while it holds. */
   until: number | null
@@ -94,14 +96,9 @@ const WAITS = 'waits for the person'
 const ANSWERED = 'question the person has already answered'
 const DECLINED = 'the person declined to answer'
 
-/**
- * The items that ask nothing of the person, by source and kind (worfy-polish 589). A blocked Ticket whose `Waits:` names
- * the owner or a Machine is an item of `ticket-waits`; the rest of the blocked, one declined among them, are of `workflow`.
- */
-const ASKS_NOTHING: Readonly<Record<string, string>> = {
-  'workflow:blocked': 'blocked ticket that asks nothing of the person',
-  'autopilot:run-finished': 'finished autopilot run that asks nothing of the person',
-}
+/** What an item that asks nothing of the person is (asksNothing): said in the record, so no line of the text says it waits. */
+const idleKind = ({ source, kind }: AttentionItem): string =>
+  source === 'workflow' ? 'blocked ticket that asks nothing of the person' : kind === 'run-finished' ? 'finished autopilot run that asks nothing of the person' : 'autopilot run the person stopped, that asks nothing of the person'
 
 /** The item kinds of a Session its own record tells already. */
 const TOLD_BY_SESSION: ReadonlySet<string> = new Set(['question', 'permission', 'waiting', 'turn-end', 'error'])
@@ -171,7 +168,7 @@ function itemEntry(item: AttentionItem, project: string | undefined, answeredAt:
   const urgent = isUrgentItem(item)
   const at = item.lastAt ?? item.startedAt
   const pr = item.source === 'pr-inbox'
-  const over = ASKS_NOTHING[`${item.source}:${item.kind}`]
+  const idle = asksNothing(item)
   const said = (say: Say): Record<string, unknown> => {
     if (message !== undefined) return { from_other_people: { author: say(message.author, DIGEST_LINE_MAX), text: say(text) } }
     if (pr) return { what: PR_INBOX_GROUP_TITLES[item.kind as PrInboxGroup] ?? 'Needs you', from_other_people: { title: say(subject.label, DIGEST_LINE_MAX) } }
@@ -180,13 +177,14 @@ function itemEntry(item: AttentionItem, project: string | undefined, answeredAt:
   return {
     id: `item-${item.source}:${item.id}`,
     owner,
-    rank: over !== undefined ? RANK.over : answeredAt === null ? RANK.waits : RANK.answered,
+    rank: idle ? RANK.over : answeredAt === null ? RANK.waits : RANK.answered,
     urgent,
+    idle,
     at: answeredAt ?? at,
     until: null,
-    mark: [item.kind, text, urgent, answeredAt !== null],
+    mark: idle ? null : [item.kind, text, urgent, answeredAt !== null],
     record: (say) => ({
-      kind: over ?? (answeredAt === null ? WAITS : ANSWERED),
+      kind: idle ? idleKind(item) : answeredAt === null ? WAITS : ANSWERED,
       project,
       // The name of a company, as any other text of the source.
       source: sourceLabelOf(item.source, say(site, DIGEST_LINE_MAX) ?? null),
@@ -377,21 +375,24 @@ interface MadeRecord {
   plain: string
 }
 
-/** The records that go into `room`: `first`, then its share for each kind, then the room that is left, by weight. */
+/** The records that go into `room`: `first`, then its share for each kind, then the room that is left, by weight; the idle last. */
 function fitting(made: readonly MadeRecord[], lineOf: (each: MadeRecord) => string, room: number, first: ReadonlySet<MadeRecord> = new Set()): Set<MadeRecord> {
   const chosen = new Set<MadeRecord>()
-  const kinds = new Map(made.map((each) => [each.kind, 0]))
+  const idle = made.filter((each) => each.entry.idle === true)
+  const others = made.filter((each) => each.entry.idle !== true)
+  const kinds = new Map(others.map((each) => [each.kind, 0]))
   let size = 0
   const take = (each: MadeRecord, bound: number): void => {
     const length = lineOf(each).length + 1
-    const own = kinds.get(each.kind)! + length
+    const own = (kinds.get(each.kind) ?? 0) + length
     if (chosen.has(each) || own > bound || size + length > room) return
     chosen.add(each)
     kinds.set(each.kind, own)
     size += length
   }
   for (const each of first) take(each, room)
-  for (const bound of [room / Math.max(1, kinds.size), room]) for (const each of made) take(each, bound)
+  for (const bound of [room / Math.max(1, kinds.size), room]) for (const each of others) take(each, bound)
+  for (const each of idle) take(each, room)
   return chosen
 }
 
@@ -417,9 +418,9 @@ export function digestOf(entries: readonly SummaryEntry[], now: number, maskOf: 
     const purpose = purposes.get(entry.id)
     made.push({ entry, kind: entry.id.slice(0, entry.id.indexOf(':')), plain, line: purpose == null ? plain : lineOf(purpose) })
   }
-  // The texts of Tickets take only the room the Tickets have without them: no other record gives its place to one.
+  // The texts of Tickets take only the room the Tickets have without them: no other record gives its place to one, but the idle.
   const plain = fitting(made, (each) => each.plain, room)
-  const chosen = fitting(made, (each) => each.line, room, new Set([...plain].filter((each) => each.entry.ticket === undefined)))
+  const chosen = fitting(made, (each) => each.line, room, new Set([...plain].filter((each) => each.entry.ticket === undefined && each.entry.idle !== true)))
   const told = made.filter((each) => chosen.has(each))
   lines.push(...told.map((each) => each.line))
   if (told.length < made.length) lines.push(rest(made.length - told.length))
