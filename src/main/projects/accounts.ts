@@ -15,9 +15,11 @@
 // open question to the owner (ADR-0118, item 3: its fingerprint holds the text, the Project, the Vendor and the model,
 // no account). Until the answer this module writes only the Project's settings.json.
 import { projectVendorAccount, type ProjectSettings } from '../../shared/projects/action-templates'
-import type { AccountChange, ProjectAccountChoices, RunningSession } from '../../shared/ipc/projects'
+import type { AccountChange, ProjectAccountChoices, ReturnedSession, RunningSession } from '../../shared/ipc/projects'
 import type { NewVendorAccount, VendorAccount } from '../../shared/vendors/account'
 import { VENDOR_IDS, type VendorId } from '../../shared/vendors/vendor'
+import { queueRefusal } from '../agent/resume'
+import type { TakeQueue } from '../agent/returned-queue'
 import type { VendorAccountStore } from '../vendors/accounts-store'
 import { projectOfFolder } from './project-of-folder'
 import { readProjectSettings, readProjectVendorAccounts, writeProjectVendorAccounts } from './settings'
@@ -29,18 +31,19 @@ export interface AccountProjects {
   dataDir(projectId: string): string
 }
 
-/** A live Session of the app: where it runs, what the confirmation calls it, and its Vendor (null: not known). */
-export interface LiveProjectSession {
-  sessionId: string
+/** A live Session of the app: where it runs, what the confirmation says of it, and its Vendor (null: not known). */
+export interface LiveProjectSession extends RunningSession {
   cwd: string
-  name: string
   vendor: VendorId | null
 }
 
-/** The live Sessions of the app (SessionRegistry): `close` settles once the Session's processes have exited. */
+/**
+ * The live Sessions of the app (SessionRegistry): `close` settles once their processes have exited. With `take` it answers
+ * what waited in the queues of those on a Node; when `take` throws, no Session closes and every queue is as it was.
+ */
 export interface ProjectSessions {
   list(): readonly LiveProjectSession[]
-  close(sessionId: string): Promise<void>
+  close(sessionIds: readonly string[], take?: TakeQueue): Promise<ReturnedSession[]>
 }
 
 export interface ProjectAccountsDeps {
@@ -143,9 +146,11 @@ export class ProjectAccounts {
   /**
    * Moves Project `projectId` to account `accountId` of `vendor` (projects.accounts.set): `autopilot` while a run of
    * the Project goes on; `confirm` with the Project's running Sessions of that Vendor (and those whose Vendor is not
-   * known) while `stop` does not name each of them; else those Sessions are stopped and the account written.
+   * known) while `stop` does not name each of them; else those Sessions are stopped and the account written. `take`: what
+   * the caller gets of a person's messages in their queues, to put them back into the fields of the Nodes, as Close of a
+   * Session Node does. Messages nobody would put back refuse the change, and nothing stops (worfy-polish ticket 581).
    */
-  async change(projectId: string, vendor: VendorId, accountId: string, stop: readonly string[]): Promise<AccountChange> {
+  async change(projectId: string, vendor: VendorId, accountId: string, stop: readonly string[], take?: TakeQueue): Promise<AccountChange> {
     const project = this.deps.projects.list().find((each) => each.id === projectId)
     if (project === undefined) throw new Error(`no Project ${projectId} on this Machine`)
     this.account(vendor, accountId)
@@ -159,16 +164,30 @@ export class ProjectAccounts {
     const sessions = await this.deps.sessions()
     const running = this.running(sessions, project, vendor)
     if (running.some((session) => !stop.includes(session.sessionId))) {
-      return { status: 'confirm', sessions: running.map(({ sessionId, name }): RunningSession => ({ sessionId, name })) }
+      return { status: 'confirm', sessions: running.map(named) }
     }
-    await Promise.all(running.map((session) => sessions.close(session.sessionId)))
-    // Something may have started while they stopped: a run is offered to stop first again, and a Session is named in a
-    // new confirmation; the account never changes under it unasked.
-    if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot' }
-    const started = this.running(sessions, project, vendor)
-    if (started.length > 0) return { status: 'confirm', sessions: started.map(({ sessionId, name }): RunningSession => ({ sessionId, name })) }
-    writeProjectVendorAccounts(dir, { [vendor]: accountId })
-    return changed(readProjectSettings(dir))
+    for (const { name, node, waiting = 0 } of running) {
+      const refusal = take === undefined || node === undefined ? queueRefusal({ personsWaiting: waiting }) : null
+      if (refusal !== null) throw new Error(`${name}: ${refusal}`)
+    }
+    const returned = await sessions.close(
+      running.map((session) => session.sessionId),
+      take,
+    )
+    const back = take === undefined ? {} : { returned }
+    try {
+      // Something may have started while they stopped: a run is offered to stop first again, and a Session is named in a
+      // new confirmation; the account never changes under it unasked.
+      if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot', ...back }
+      const started = this.running(sessions, project, vendor)
+      if (started.length > 0) return { status: 'confirm', sessions: started.map(named), ...back }
+      writeProjectVendorAccounts(dir, { [vendor]: accountId })
+      return { ...changed(readProjectSettings(dir)), ...back }
+    } catch (error) {
+      // An error would lose what the queues had.
+      if (returned.every(({ messages }) => messages.length === 0)) throw error
+      return { status: 'failed', reason: error instanceof Error ? error.message : String(error), ...back }
+    }
   }
 
   /** The live Sessions in Project `project` — of nested Projects, the deepest holds a Session — on `vendor` or an unknown one. */
@@ -185,4 +204,6 @@ export class ProjectAccounts {
   }
 }
 
-const changed = (settings: ProjectSettings): AccountChange => ({ status: 'changed', settings })
+const named = ({ sessionId, name, node, waiting }: LiveProjectSession): RunningSession => ({ sessionId, name, ...(node === undefined ? {} : { node }), ...(waiting === undefined ? {} : { waiting }) })
+
+const changed = (settings: ProjectSettings) => ({ status: 'changed' as const, settings })

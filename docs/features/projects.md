@@ -646,7 +646,10 @@ holds worfy up. Removing the Project from the list does not end its pause.
   with Save. While an Autopilot run of the Project goes on, the field says so and offers "Stop run"; the account changes
   only once the run has stopped. While Sessions of the Project run on that Vendor, the field lists them by name
   ("Orchestrator", "Claude Code Session 1f2e3d4c", "Session 0a0b0c0d" for one whose Vendor worfy does not know) and asks;
-  "Stop Sessions and change" stops exactly those, then writes the account; a stopped Orchestrator does not start again by
+  "Stop Sessions and change" stops exactly those, then writes the account. Your messages in their queues go back to the
+  fields of their Nodes, in their order and with their files, as Close of a Session Node does ([Sessions](sessions.md)); the list says so, for example
+  "Orchestrator: 2 queued messages go back to its field". A change that would lose them is refused and stops nothing: from an
+  older window, from Assistant, or with messages in a Session on no Node. A stopped Orchestrator does not start again by
   itself: a message in its Session view starts it, and its next start uses the new account. The Limits a Claude Code Session reports count for the account
   it was started under, whatever the Project names by then. A Session that started meanwhile is named in a
   new confirmation. Save of the dialog never sends the field, and a client that does not know it keeps it. An account
@@ -892,7 +895,8 @@ it is refused.
 - `src/main/projects/accounts.ts`: `ProjectAccounts`, the change of a Project's Vendor account, and
   `bindProjectsToFirstAccount` with `addMachineVendorAccount`, the binding to the first account, which `vendors.addAccount`
   (`src/main/ipc/vendors.ts`) runs after each add; `projectsUsingAccount`, the Projects Remove of an account names.
-  `src/main/ipc/project-accounts.ts`: its channels and the names of the running Sessions.
+  `src/main/ipc/project-accounts.ts`: its channels, the names of the running Sessions and their queues, which
+  `src/main/agent/returned-queue.ts` takes out for the window.
   `src/renderer/projects/ProjectAccount.tsx`: the account step of "Add project" and the field of Project settings.
 - `src/main/projects/remove.ts`: "Remove project…", its preview, the checks before it and the order of its steps;
   `src/main/projects/missing-folder.ts`: the Profile of a folder that is not there, by its path in the gate registry;

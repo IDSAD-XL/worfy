@@ -39,6 +39,8 @@ export interface SendOptions extends MessageMasking {
    * over a restart, so the conversation its turn begins in gets the Binding (src/main/actions/sent-waves.ts, worfy-polish 568).
    */
   wave?: string
+  /** It is the text a person sent with "Process gate queue": the mark stays with the message as `wave` does, so a second one is refused after a restart too (worfy-polish ticket 581). */
+  gateQueue?: true
   /** Hears the text as the queue and the `prompt` event have it, masked: what a sender finds its message by (worfy-polish ticket 359). */
   onText?: (text: string) => void
 }

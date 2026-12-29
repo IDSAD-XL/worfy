@@ -788,7 +788,7 @@ process уже есть. Автоматический Archive и Limits ledger �
 - `test/contract/node-sessions.test.ts`, `test/contract/app-node-sessions-binding.test.ts`,
   `test/contract/sessions-vendor.test.ts`: с чем связан Session Node после `/clear`, перезапуска и другого thread Codex.
 - `test/contract/app-orchestrators-binding.test.ts`: то же для Node-а Orchestrator-а и для Session, начатой заново.
-- `test/contract/run-wave-again.test.ts`: Wave, которая ждёт в очереди, её Binding и второй клик, в том числе после перезапуска.
+- `test/contract/run-wave-again.test.ts`: Wave или «Process gate queue» в очереди, её Binding и второй клик, в том числе после перезапуска.
 - `test/unit/binding-drop-menu.test.tsx`: меню с «Remove binding», в том числе когда `/clear` кончается, пока оно открыто.
 - `test/contract/codex-binding.test.ts`: Session Codex на fake app-server, связанная по её ветке, чтения только новых
   событий, `bindings.signals` и автоматический Archive.

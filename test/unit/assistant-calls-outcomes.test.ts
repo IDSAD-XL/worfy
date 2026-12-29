@@ -129,6 +129,7 @@ describe('an answer', () => {
   it('that asks once more brings what the yes is, by the fields the model may not set', () => {
     const asked = of('projects.accounts.set', { status: 'confirm', sessions: [{ sessionId: 'one', name: 'Fix the login' }] })
     expect(asked).toEqual({ kind: 'asks', text: expect.stringContaining('Fix the login') as unknown, yes: { stop: ['one'] } })
+    expect(of('projects.accounts.set', { status: 'failed', reason: 'The disk is full' })).toMatchObject({ kind: 'refused' })
     expect(of('vendors.removeAccount', { removed: false, projects: [{ name: 'shop' }] })).toMatchObject({ kind: 'asks', yes: { confirmed: true } })
     expect(of('integrations.remove', { status: 'confirm', projects: ['shop'] })).toMatchObject({ kind: 'asks', yes: { confirmed: true } })
     expect(of('autopilot.start', { status: 'stopped', runningElsewhere: { message: 'It runs on mini.' } })).toMatchObject({ kind: 'asks', text: expect.stringContaining('It runs on mini.') as unknown, yes: { override: true } })

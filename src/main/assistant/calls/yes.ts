@@ -25,7 +25,7 @@ export const YES_FIELDS: Readonly<Record<string, Readonly<Record<string, unknown
   'integrations.remove': { confirmed: undefined },
   'vendors.removeAccount': { confirmed: false },
   // The Sessions that stop with the change of the account.
-  'projects.accounts.set': { stop: undefined },
+  'projects.accounts.set': { stop: undefined, takeQueue: undefined },
   // What is not saved of its Canvas.
   'projects.remove': { loseCanvas: undefined },
   'projects.removeProject': { loseCanvas: undefined },

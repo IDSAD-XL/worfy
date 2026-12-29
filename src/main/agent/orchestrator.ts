@@ -802,6 +802,11 @@ export class Orchestrators {
     return this.entries.get(projectId)?.run?.session ?? null
   }
 
+  /** The Node of the Project's Orchestrator when it is open; null otherwise. */
+  nodeId(projectId: string): string | null {
+    return this.entries.get(projectId)?.nodeId ?? null
+  }
+
   /** Stops the Orchestrators of Projects that are no longer in the list, and forgets what Start now kept aside in them. */
   retain(projectIds: ReadonlySet<string>): void {
     // Also without an entry: that went with the Session of the run, and the Project may come back under the same id.

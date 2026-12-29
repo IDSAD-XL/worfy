@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { QueryHandle, QueryRequest } from '../../src/main/agent/session'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 const electron = vi.hoisted(() => ({ quit: [] as (() => void)[] }))
 vi.mock('electron', () => ({
@@ -153,8 +154,8 @@ describe('the account and the Limits', () => {
           id !== project.id
             ? []
             : [
-                { sessionId: claude!.id, kind: 'product', vendor: 'claude', sdkSessionId: null },
-                { sessionId: codex!.id, kind: 'session', vendor: 'codex', sdkSessionId: null },
+                { sessionId: claude!.id, nodeId: 'node-p', kind: 'product', vendor: 'claude', sdkSessionId: null },
+                { sessionId: codex!.id, nodeId: 'node-c', kind: 'session', vendor: 'codex', sdkSessionId: null },
               ],
       }),
     }))
@@ -164,10 +165,48 @@ describe('the account and the Limits', () => {
     const accounts = appProjectAccounts()
     expect(accounts).toBeInstanceOf(ProjectAccounts)
     const personal = firstVendorAccountId('claude')
-    expect(await accounts.change(project.id, 'claude', personal, [])).toEqual({ status: 'confirm', sessions: [{ sessionId: claude!.id, name: 'Product Session' }] })
+    expect(await accounts.change(project.id, 'claude', personal, [])).toEqual({ status: 'confirm', sessions: [{ sessionId: claude!.id, name: 'Product Session', node: { id: 'node-p', kind: 'session' } }] })
     expect(await accounts.change(project.id, 'claude', personal, [claude!.id])).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: personal } } })
     expect(registry.list().map((session) => session.sessionId).sort()).toEqual([codex!.id, stranger!.id].sort())
     expect(work).not.toBe(personal)
+  })
+
+  it("the messages in the queues of the Orchestrator and of a Session Node come back with the change, and nothing stops when they cannot (worfy-polish 581)", async () => {
+    await onWork()
+    // Turns that go on: what is sent after them waits.
+    vi.stubEnv('WORFY_AGENT_SCRIPT', 'interrupt')
+    const { sharedRegistry } = await import('../../src/main/agent/app-registry')
+    const registry = sharedRegistry()
+    const [orchestrator, node] = [registry.start(repo, undefined, () => undefined), registry.start(repo, undefined, () => undefined)]
+    for (const [session, ...texts] of [[orchestrator, 'then the docs', 'then the tests'], [node, 'and the changelog']] as const) {
+      session.send('count')
+      await vi.waitFor(() => expect(session.state).toBe('busy'), { timeout: ms(10_000) })
+      for (const text of texts) expect(session.send(text)).toBe('queued')
+    }
+    vi.doMock('../../src/main/agent/app-orchestrators', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/main/agent/app-orchestrators')>()),
+      sharedOrchestrators: () => ({ liveSession: (id: string) => (id === project.id ? orchestrator : null), nodeId: () => 'node-o', runsOn: () => 'claude' }),
+    }))
+    vi.doMock('../../src/main/agent/app-node-sessions', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('../../src/main/agent/app-node-sessions')>()),
+      sharedNodeSessions: () => ({ list: (id: string) => (id === project.id ? [{ sessionId: node.id, nodeId: 'node-1', kind: 'session', vendor: 'claude', sdkSessionId: null }] : []) }),
+    }))
+    const { firstVendorAccountId } = await import('../../src/shared/vendors/account')
+    const { appProjectAccounts } = await import('../../src/main/ipc/project-accounts')
+    const change = (...rest: [take?: import('../../src/main/agent/returned-queue').TakeQueue]) => appProjectAccounts().change(project.id, 'claude', firstVendorAccountId('claude'), [orchestrator.id, node.id], ...rest)
+    const waiting = () => [orchestrator, node].map((session) => session.queued().items.map((item) => item.text))
+    await expect(change()).rejects.toThrow('Orchestrator: 2 messages wait in the queue')
+    await expect(change((session) => { throw new Error(`hidden: ${session === node ? 'node' : 'orchestrator'}`) })).rejects.toThrow('hidden: orchestrator')
+    expect(waiting()).toEqual([['then the docs', 'then the tests'], ['and the changelog']])
+    expect(registry.list()).toHaveLength(2)
+    expect(await change((_session, items) => items.map(({ text }) => ({ text, attachments: [] })))).toMatchObject({
+      status: 'changed',
+      returned: [
+        { sessionId: orchestrator.id, node: { id: 'node-o', kind: 'orchestrator' }, messages: [{ text: 'then the docs' }, { text: 'then the tests' }] },
+        { sessionId: node.id, node: { id: 'node-1', kind: 'session' }, messages: [{ text: 'and the changelog' }] },
+      ],
+    })
+    expect(registry.list()).toEqual([])
   })
 })
 

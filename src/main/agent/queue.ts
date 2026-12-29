@@ -35,10 +35,12 @@ export interface MessageMarks {
   update?: string | undefined
   /** The Epic whose Wave it is, of "Run wave" (SendOptions.wave). */
   wave?: string | undefined
+  /** It is the text of "Process gate queue" (SendOptions.gateQueue). */
+  gateQueue?: true | undefined
 }
 
-/** What the queue, the `prompt` event and the record of live Sessions say of a Wave a person sent. */
-export const waveMark = ({ wave }: Pick<MessageMarks, 'wave'>): { wave?: string } => (wave === undefined ? {} : { wave })
+/** What the queue, the `prompt` event and the record of live Sessions say of a Wave, or a "Process gate queue", a person sent. */
+export const waveMark = ({ wave, gateQueue }: Pick<MessageMarks, 'wave' | 'gateQueue'>): { wave?: string; gateQueue?: true } => ({ ...(wave === undefined ? {} : { wave }), ...(gateQueue === undefined ? {} : { gateQueue }) })
 
 /** Those of `messages` a person sent, or let worfy keep for them: its own, and a run's, are about the conversation they went to. */
 export const personsOf = <T extends MessageMarks>(messages: readonly T[]): T[] => messages.filter(({ own, run }) => own !== true && run === undefined)

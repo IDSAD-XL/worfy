@@ -780,7 +780,7 @@ the lines between them.
 - `test/contract/node-sessions.test.ts`, `test/contract/app-node-sessions-binding.test.ts`,
   `test/contract/sessions-vendor.test.ts`: what a Session Node is bound to after `/clear`, a restart and another Codex thread.
 - `test/contract/app-orchestrators-binding.test.ts`: the same for the Orchestrator's Node, and a Session started anew.
-- `test/contract/run-wave-again.test.ts`: a Wave that waits in the queue, its Binding and a second click, also after a restart.
+- `test/contract/run-wave-again.test.ts`: a Wave or "Process gate queue" that waits in the queue, its Binding and a second click, also after a restart.
 - `test/unit/binding-drop-menu.test.tsx`: the menu with "Remove binding", also when `/clear` ends while it is open.
 - `test/contract/codex-binding.test.ts`: a Codex Session on the fake app-server bound by its branch, the reads of only new
   events, `bindings.signals` and the automatic Archive.

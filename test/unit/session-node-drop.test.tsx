@@ -47,8 +47,8 @@ let sendAnswer: () => Promise<unknown>
 let startAnswer: () => Promise<unknown>
 /** What `sessions.close` answers; a test may hold it back. */
 let closeAnswer: () => Promise<unknown>
-/** The queue of the Session, as `agent.controls` answers it. */
-let queued: QueuedMessage[]
+/** The queue of the Session, as `agent.controls` answers it; null: it does not answer. */
+let queued: QueuedMessage[] | null
 
 /** What of the attachments of a draft is not on the disk any more, by name. */
 const gone = new Set<string>()
@@ -83,7 +83,7 @@ beforeEach(() => {
       if (channel === 'agent.send') return sendAnswer()
       if (channel === 'sessions.start') return startAnswer()
       if (channel === 'sessions.close') return closeAnswer()
-      if (channel === 'agent.controls') return Promise.resolve({ ok: true, value: { queue: { items: queued, paused: false }, settings: { model: null, effort: null, permissionMode: 'default' } } })
+      if (channel === 'agent.controls' && queued !== null) return Promise.resolve({ ok: true, value: { queue: { items: queued, paused: false }, settings: { model: null, effort: null, permissionMode: 'default' } } })
       const value: unknown =
         channel === 'projects.list'
           ? { projects: [PROJECT], activeId: PROJECT.id, revision: 1 }
@@ -1210,8 +1210,97 @@ describe('Close of a Session with messages in its queue (worfy-polish ticket 568
     const file = { kind: 'file', name: 'b.txt', path: '/data/attachments/b.txt', size: 5, copied: true }
     closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: 'then the docs', attachments: [{ attachment: file }] }, { text: 'and the tests', attachments: [] }] } })
     await click(screen.getByTestId('session-node-close'))
-    expect(input().value.split('\n\n').sort()).toEqual(['and the tests', 'then the docs'])
+    expect(input().value).toBe('then the docs\n\nand the tests')
     expect(chips()).toHaveLength(1)
+  })
+
+  // As a window loaded again after the link came back: the drafts are read from its storage.
+  const loadedAgain = async () => {
+    ;(await import('../../src/renderer/session/drafts')).flushDrafts()
+    cleanup()
+    vi.resetModules()
+    await mountRunning()
+  }
+
+  it('the window loaded again between the lost answer and the next Close: the messages stand in the order they were sent, and the line of the files goes as they come (worfy-polish ticket 581)', async () => {
+    const file = { kind: 'file', name: 'b.txt', path: '/data/attachments/b.txt', size: 5, copied: true }
+    queued = [{ id: 'q1', text: 'one\n\nAttached files: /data/attachments/b.txt' }, { id: 'q2', text: 'two' }]
+    closeAnswer = () => Promise.resolve({ ok: false, error: 'sessions.close: Mini is unreachable' })
+    await mountRunning()
+    await click(screen.getByTestId('session-node-close'))
+    await loadedAgain()
+    expect(input().value).toBe('one\n\nAttached files: /data/attachments/b.txt\n\ntwo')
+    closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: 'one', attachments: [{ attachment: file }] }, { text: 'two', attachments: [] }, { text: 'three', attachments: [] }] } })
+    await click(screen.getByTestId('session-node-close'))
+    expect(input().value).toBe('one\n\ntwo\n\nthree')
+    expect(chips()).toHaveLength(1)
+  })
+
+  describe('Close before main said what waits in the queue (worfy-polish ticket 581)', () => {
+    const LOST = { ok: false, error: 'sessions.close: Mini did not answer in time' }
+    const MAY_BE_LOST = 'Messages that waited in the queue may be lost: check the transcript'
+    const said = () => screen.queryByTestId('session-node-error')?.textContent ?? ''
+
+    it.each([['the link lost the answer', LOST], ['an older worfy there does not give them back', { ok: true, value: undefined }]])('%s: the Node says they may be lost, also in a window loaded again, until the next message goes', async (_case, answer) => {
+      queued = null
+      closeAnswer = () => Promise.resolve(answer)
+      await mountRunning()
+      await click(screen.getByTestId('session-node-close'))
+      expect(said()).toContain(MAY_BE_LOST)
+      expect(input().value).toBe('')
+      await loadedAgain()
+      expect(said()).toBe(MAY_BE_LOST)
+      fireEvent.change(input(), { target: { value: 'go on' } })
+      expect(said()).toBe(MAY_BE_LOST)
+      await submit()
+      await vi.waitFor(() => expect(sentTexts()).toEqual(['go on']), { timeout: ms(10_000) })
+      expect(said()).toBe('')
+    })
+
+    it('the Session runs on and main answers its queue, or the next Close brings it: nothing is lost, and the line goes', async () => {
+      queued = null
+      closeAnswer = () => Promise.resolve(LOST)
+      await mountRunning()
+      await click(screen.getByTestId('session-node-close'))
+      queued = [{ id: 'q1', text: 'then the docs' }]
+      await loadedAgain()
+      await vi.waitFor(() => expect(said()).toBe(''), { timeout: ms(10_000) })
+      queued = null
+      await loadedAgain()
+      await click(screen.getByTestId('session-node-close'))
+      expect(said()).toContain(MAY_BE_LOST)
+      closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: 'then the docs', attachments: [] }] } })
+      await click(screen.getByTestId('session-node-close'))
+      expect([input().value, said()]).toEqual(['then the docs', ''])
+    })
+
+    it('main refused the close: the queue is as it was, and the Node says only why', async () => {
+      queued = null
+      closeAnswer = () => Promise.resolve({ ok: false, error: 'The Session is in a turn: Interrupt it before closing' })
+      await mountRunning()
+      await click(screen.getByTestId('session-node-close'))
+      expect(said()).toBe('The Session is in a turn: Interrupt it before closing')
+    })
+  })
+
+  // jsdom lays nothing out: looked at in pictures of 300x120 and 240x140, and this keeps what they rest on.
+  it('on a low Node the reason has its place before the files and the field, which give way to it (worfy-polish ticket 581)', async () => {
+    sendAnswer = () => Promise.resolve({ ok: false, error: 'agent.send: Mini did not answer in time' })
+    await mountRunning()
+    await drop(screen.getByTestId('session-node'), [text('b.txt')])
+    await vi.waitFor(() => expect(chips()).toHaveLength(1), { timeout: ms(10_000) })
+    fireEvent.change(input(), { target: { value: 'one\ntwo\nthree' } })
+    await submit()
+    const reason = await vi.waitFor(() => screen.getByTestId('session-node-error'), { timeout: ms(10_000) })
+    expect(reason.textContent).toBe('May have been sent: check the transcript before sending again')
+    const row = chips()[0]!.closest<HTMLElement>('.nowheel')!
+    const node = screen.getByTestId('session-node')
+    // Each is a row of the Node itself, so none lies over another.
+    expect([reason, row, input().form!].map((each) => [...node.children].indexOf(each))).toEqual([2, 3, 4])
+    const shrink = (each: HTMLElement) => Number(each.style.flexShrink)
+    expect(shrink(input().form!)).toBeGreaterThan(shrink(row))
+    expect(shrink(row)).toBeGreaterThan(shrink(reason))
+    expect([reason, row, input().form!].map((each) => each.style.minHeight)).toEqual(['16px', '0px', '24px'])
   })
 
   // jsdom lays nothing out: the sizes were looked at in pictures of 300x120 and 240x140, and this keeps what they rest on.

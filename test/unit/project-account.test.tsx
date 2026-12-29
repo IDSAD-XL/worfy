@@ -1,14 +1,17 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountsToChoose, type ProjectAccounts } from '../../src/renderer/projects/add-project'
 import { AddProjectAccounts, ProjectAccountField } from '../../src/renderer/projects/ProjectAccount'
+import { draftKey, useDraft, useQueueLost } from '../../src/renderer/session/drafts'
+import { noAnswer } from '../../src/shared/ipc/linked'
 import { isTicked } from './own-fields'
 
 // The Vendor account of a Project in the interface (worfy-accounts ticket 05): the choice of "Add project" with two
 // accounts of a Vendor or more, nothing chosen beforehand; the field of Project settings, whose change names the
 // Project's running Sessions before it stops them, and offers to stop an Autopilot run first. With one account of a
-// Vendor nothing new is shown (owner's decision 5). main is replaced: each test sets its answers and reads its calls.
+// Vendor nothing new is shown (owner's decision 5). The messages in the queues of the stopped Sessions go back into the
+// fields of their Nodes (worfy-polish ticket 581). main is replaced: each test sets its answers and reads its calls.
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string }
 const main = vi.hoisted(() => ({
@@ -163,11 +166,78 @@ describe('the Vendor account in Project settings', () => {
     await click('Stop Sessions and change')
     expect(calls('projects.accounts.set')).toEqual([
       { id: PROJECT.id, vendor: 'claude', accountId: WORK },
-      { id: PROJECT.id, vendor: 'claude', accountId: WORK, stop: ['orchestrator-a', 'node-a'] },
+      { id: PROJECT.id, vendor: 'claude', accountId: WORK, stop: ['orchestrator-a', 'node-a'], takeQueue: true },
     ])
     expect(screen.queryByTestId('project-account-confirm')).toBeNull()
     expect(screen.getByTestId('project-account-claude').getAttribute('data-value')).toBe(WORK)
     expect(screen.getByTestId('project-account-notice').textContent).toContain('Work')
+  })
+
+  describe('the messages in the queues of the stopped Sessions (worfy-polish 581)', () => {
+    let fields = 0
+    const CONFIRM = (orchestrator: string, node: string): Answer => ({
+      ok: true,
+      value: {
+        status: 'confirm',
+        sessions: [
+          { sessionId: 'live-o', name: 'Orchestrator', node: { id: orchestrator, kind: 'orchestrator' }, waiting: 2 },
+          { sessionId: 'live-n', name: 'Claude Code Session 1f2e3d4c', node: { id: node, kind: 'session' }, waiting: 1 },
+          { sessionId: 'live-x', name: 'Session 5a6b7c8d' },
+        ],
+      },
+    })
+    const back = (orchestrator: string, node: string) => [
+      { sessionId: 'live-o', node: { id: orchestrator, kind: 'orchestrator' }, messages: ['then the docs', 'then the tests'].map((text) => ({ text, attachments: [] })) },
+      { sessionId: 'live-n', node: { id: node, kind: 'session' }, messages: [{ text: 'and the changelog', attachments: [] }] },
+    ]
+    const queued = (...texts: string[]): Answer => ({ ok: true, value: { queue: { items: texts.map((text, index) => ({ id: `q${index}`, text, attachments: 0, own: false, options: {} })), paused: false } } })
+
+    /** Changes the account; `answerTo`: the answer to the confirmed change. Answers what the fields of both Nodes hold. */
+    async function changed(answerTo: (orchestrator: string, node: string) => Answer) {
+      const [orchestrator, node] = [`node-o${++fields}`, `node-n${fields}`]
+      main.answers['projects.accounts.set'] = [CONFIRM(orchestrator, node), answerTo(orchestrator, node)]
+      const [chatKey, nodeKey] = [draftKey('chat', PROJECT.id, orchestrator), draftKey('node', PROJECT.id, node)]
+      const { result } = renderHook(() => ({ chat: useDraft(chatKey)[0], node: useDraft(nodeKey)[0], lost: [useQueueLost(chatKey), useQueueLost(nodeKey)] }))
+      await field({ machine: 'studio' })
+      pick('claude', 'Work')
+      await click('Change account')
+      expect(screen.getAllByTestId('project-account-session').map((row) => row.textContent)).toEqual([
+        'Orchestrator: 2 queued messages go back to its field',
+        'Claude Code Session 1f2e3d4c: 1 queued message goes back to its field',
+        'Session 5a6b7c8d',
+      ])
+      await click('Stop Sessions and change')
+      expect(calls('projects.accounts.set').at(-1)).toMatchObject({ stop: ['live-o', 'live-n', 'live-x'], takeQueue: true })
+      return result.current
+    }
+
+    const IN_FIELDS = { chat: 'then the docs\n\nthen the tests', node: 'and the changelog', lost: [undefined, undefined] }
+
+    it('go into the field of the Orchestrator and of the Session Node, also when the account was not changed', async () => {
+      const settings = { actionTemplates: TEMPLATES, vendorAccounts: { claude: WORK } }
+      expect(await changed((orchestrator, node) => ({ ok: true, value: { status: 'changed', settings, returned: back(orchestrator, node) } }))).toEqual(IN_FIELDS)
+      cleanup()
+      expect(await changed((orchestrator, node) => ({ ok: true, value: { status: 'failed', reason: 'The disk is full', returned: back(orchestrator, node) } }))).toEqual(IN_FIELDS)
+      expect(screen.getByRole('alert').textContent).toContain('The disk is full')
+      cleanup()
+      expect(await changed((orchestrator, node) => ({ ok: true, value: { status: 'autopilot', returned: back(orchestrator, node) } }))).toEqual(IN_FIELDS)
+      expect(screen.getByTestId('project-account-autopilot')).toBeTruthy()
+    })
+
+    it('after an answer the link lost, those the window saw come back; with an unknown queue the field says they may be lost', async () => {
+      const lost: Answer = { ok: false, error: noAnswer('projects.accounts.set', 'Studio') }
+      main.answers['agent.controls'] = [queued('then the docs', 'then the tests'), queued('and the changelog')]
+      expect(await changed(() => lost)).toEqual(IN_FIELDS)
+      cleanup()
+      main.answers['agent.controls'] = { ok: false, error: 'no answer' }
+      expect(await changed(() => lost)).toEqual({ chat: '', node: '', lost: ['live-o', 'live-n'] })
+      expect(main.calls.filter((call) => call.channel === 'agent.controls').map((call) => call.machine)).toEqual(['studio', 'studio', 'studio', 'studio'])
+    })
+
+    it('stay in the queue when the change is refused: the fields do not get them', async () => {
+      main.answers['agent.controls'] = [queued('then the docs', 'then the tests'), queued('and the changelog')]
+      expect(await changed(() => ({ ok: false, error: 'This message is hidden from a Linked machine' }))).toEqual({ chat: '', node: '', lost: [undefined, undefined] })
+    })
   })
 
   it('a change of one Vendor keeps the account picked for another (worfy-polish 448)', async () => {

@@ -1,13 +1,16 @@
 // The Vendor account of a Project (worfy-accounts ticket 05; spec, owner's decisions 2, 7 and 14, advisor's decisions 8
 // and 9): the field of its settings.json, the explicit binding of every Project to the first account once a Vendor gets
 // its second, the change that stops the Project's running Sessions only after a confirmation that names them, the
-// Autopilot run that is stopped first, and the Linked machine that changes it with Full access only. The Sessions are
-// fakes: no Claude Code, no Codex. The Machine's accounts are fictional, of the domain example.com.
+// Autopilot run that is stopped first, and the Linked machine that changes it with Full access only. A person's messages
+// in the queues of the stopped Sessions go back to the caller or refuse the change (worfy-polish ticket 581). The Sessions
+// are fakes: no Claude Code, no Codex. The Machine's accounts are fictional, of the domain example.com.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { takeQueues, type ReturnedQueue } from '../../src/main/agent/returned-queue'
+import type { Session } from '../../src/main/agent/session'
 import { projectAccountsHandlers } from '../../src/main/ipc/project-accounts'
 import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { addMachineVendorAccount, ProjectAccounts, type LiveProjectSession } from '../../src/main/projects/accounts'
@@ -30,6 +33,8 @@ let closed: string[]
 let autopilot: Set<string>
 /** What happens while a confirmed Session stops: a Session or a run that starts meanwhile. */
 let whileClosing: (() => void) | undefined
+/** The messages of a person in the queues of the Sessions, by the Session's id. */
+let queues: Record<string, string[]>
 let peers: LinkPeer[]
 
 const dataDir = (id: string): string => join(scratch, 'data', 'projects', id)
@@ -51,15 +56,31 @@ function dataFiles(): Record<string, string> {
   return files
 }
 
+/** A Session as the queue is taken out of it and put back. */
+const sessionOf = (id: string): Session =>
+  ({
+    id,
+    handOverQueue: () => {
+      const items = (queues[id] ?? []).map((text) => ({ text, attachments: [], own: false }))
+      delete queues[id]
+      return { items }
+    },
+    adoptQueue: ({ items }: { items: readonly { text: string }[] }) => void (queues[id] = items.map((item) => item.text)),
+  }) as unknown as Session
+
 function accounts(): ProjectAccounts {
   return new ProjectAccounts({
     projects: projectList,
     accounts: () => store.list(),
     sessions: async () => ({
-      list: () => live.filter((session) => !closed.includes(session.sessionId)),
-      close: async (sessionId) => {
-        closed.push(sessionId)
-        whileClosing?.()
+      list: () => live.filter((session) => !closed.includes(session.sessionId)).map((session) => ({ ...session, ...(queues[session.sessionId] === undefined ? {} : { waiting: queues[session.sessionId]!.length }) })),
+      close: async (sessionIds, take) => {
+        const taken = take === undefined ? [] : takeQueues(sessionIds.map(sessionOf), take)
+        for (const sessionId of sessionIds) {
+          closed.push(sessionId)
+          whileClosing?.()
+        }
+        return taken.map((messages, index) => ({ sessionId: sessionIds[index]!, node: live.find((session) => session.sessionId === sessionIds[index])!.node!, messages }))
       },
     }),
     autopilotRuns: async (projectId) => autopilot.has(projectId),
@@ -85,6 +106,7 @@ beforeEach(() => {
   closed = []
   autopilot = new Set()
   whileClosing = undefined
+  queues = {}
   peers = []
 })
 
@@ -272,9 +294,100 @@ describe('changing the account of a Project', () => {
   })
 })
 
+/** Puts the messages of the queues back as they are, and shows a Linked machine that none it may see. */
+const plainQueue: ReturnedQueue = { forLinked: (_session, messages) => messages.map((message) => ({ ...message, text: `masked ${message.text}` })), imagesDir: () => scratch }
+
+describe('the messages that wait in the queues of the Sessions the change stops', () => {
+  let work: string
+  const STOP = ['orchestrator-a', 'node-a']
+  const ORCHESTRATOR = { id: 'node-o', kind: 'orchestrator' } as const
+  const NODE = { id: 'node-1', kind: 'session' } as const
+  /** The change as a window that puts them back asks for it. */
+  const change = async (stop: readonly string[] = STOP, takeQueue = true) => {
+    const handler = projectAccountsHandlers({ accounts, queue: plainQueue }).find((each) => each.channel.name === 'projects.accounts.set')!
+    return (handler.handle as (input: unknown, context: unknown) => Promise<unknown>)({ id: ALPHA, vendor: 'claude', accountId: work, stop, takeQueue }, { event: { sender: {} } })
+  }
+  const returned = [
+    { sessionId: 'orchestrator-a', node: ORCHESTRATOR, messages: ['then the docs', 'then the tests'].map((text) => ({ text, attachments: [] })) },
+    { sessionId: 'node-a', node: NODE, messages: [{ text: 'and the changelog', attachments: [] }] },
+  ]
+
+  beforeEach(() => {
+    work = addWork()
+    live = [
+      { sessionId: 'orchestrator-a', cwd: projectPath(ALPHA), name: 'Orchestrator', vendor: 'claude', node: ORCHESTRATOR },
+      { sessionId: 'node-a', cwd: projectPath(ALPHA), name: 'Claude Code Session 1f2e3d4c', vendor: 'claude', node: NODE },
+    ]
+    queues = { 'orchestrator-a': ['then the docs', 'then the tests'], 'node-a': ['and the changelog'] }
+  })
+
+  it('are said in the confirmation, and come back with the Node of each and in their order', async () => {
+    expect(await change([])).toEqual({
+      status: 'confirm',
+      sessions: [
+        { sessionId: 'orchestrator-a', name: 'Orchestrator', node: ORCHESTRATOR, waiting: 2 },
+        { sessionId: 'node-a', name: 'Claude Code Session 1f2e3d4c', node: NODE, waiting: 1 },
+      ],
+      returned: undefined,
+    })
+    expect(closed).toEqual([])
+    expect(await change()).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: work } }, returned })
+    expect(closed).toEqual(STOP)
+  })
+
+  it('refuse the change of a caller that does not put them back: nothing stops, and the queue and the account stay', async () => {
+    const before = [dataFiles(), structuredClone(queues)]
+    await expect(change(STOP, false)).rejects.toThrow('Orchestrator: 2 messages wait in the queue: send or remove them before closing the Session')
+    expect(closed).toEqual([])
+    expect([dataFiles(), queues]).toEqual(before)
+  })
+
+  it('refuse it too in a Session on no Node: there is no field for them', async () => {
+    delete live[1]!.node
+    await expect(change()).rejects.toThrow('Claude Code Session 1f2e3d4c: 1 message waits in the queue')
+    expect(closed).toEqual([])
+    expect(queues).toEqual({ 'orchestrator-a': ['then the docs', 'then the tests'], 'node-a': ['and the changelog'] })
+  })
+
+  it('come back also when a run or a Session started meanwhile and the account stays', async () => {
+    whileClosing = () => autopilot.add(ALPHA)
+    expect(await change()).toEqual({ status: 'autopilot', returned })
+    autopilot.clear()
+    closed = []
+    queues = { 'node-a': ['and the changelog'] }
+    whileClosing = () => {
+      if (live.length === 2) live.push({ sessionId: 'late-a', cwd: projectPath(ALPHA), name: 'Session 0a0b0c0d', vendor: 'claude' })
+    }
+    expect(await change()).toMatchObject({ status: 'confirm', sessions: [{ sessionId: 'late-a' }], returned: [{ messages: [] }, { messages: [{ text: 'and the changelog' }] }] })
+    expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
+  })
+
+  it('come back with the reason when the account could not be written after the Sessions stopped', async () => {
+    whileClosing = () => void vi.spyOn(autopilot, 'has').mockImplementation(() => { throw new Error('The Journal cannot be read') })
+    expect(await change()).toEqual({ status: 'failed', reason: 'The Journal cannot be read', returned })
+    // With nothing to bring back it is an error, as before.
+    closed = []
+    autopilot = new Set()
+    await expect(change()).rejects.toThrow('The Journal cannot be read')
+  })
+
+  it('a Linked machine gets them as it may see them, and the ones it may not refuse the change', async () => {
+    const call = await linked('all')
+    const input = { id: ALPHA, vendor: 'claude', accountId: work, stop: STOP, takeQueue: true }
+    const shown = vi.spyOn(plainQueue, 'forLinked').mockImplementationOnce((_session, messages) => [...messages]).mockImplementationOnce(() => {
+      throw new Error('This message is hidden from a Linked machine')
+    })
+    expect(await call('projects.accounts.set', input)).toEqual({ ok: false, error: expect.stringContaining('hidden from a Linked machine') })
+    expect(closed).toEqual([])
+    expect(queues).toEqual({ 'orchestrator-a': ['then the docs', 'then the tests'], 'node-a': ['and the changelog'] })
+    shown.mockRestore()
+    expect(await call('projects.accounts.set', input)).toMatchObject({ ok: true, value: { status: 'changed', returned: [{ messages: [{ text: 'masked then the docs' }, { text: 'masked then the tests' }] }, { messages: [{ text: 'masked and the changelog' }] }] } })
+  })
+})
+
 /** A call from a Linked machine with access `level`, served by this Machine's handlers of the Project's account. */
 async function linked(level: 'read' | 'all'): Promise<(channel: string, input?: unknown) => Promise<{ ok: boolean; value?: unknown; error?: string }>> {
-  const module = projectAccountsHandlers({ accounts })
+  const module = projectAccountsHandlers({ accounts, queue: plainQueue })
   const adapter = await createLinkIpc({ modules: { './project-accounts.ts': async () => module }, isLinked: () => true })
   const peer = new LinkPeer({ machineId: 'mac', describe: () => 'mac', push: () => undefined, local: () => ({ id: 'here', name: 'Studio', protocol: 1, build: 'test' }), warn: () => undefined })
   peer.setAccess(level)

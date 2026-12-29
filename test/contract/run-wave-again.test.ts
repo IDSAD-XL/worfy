@@ -11,9 +11,11 @@ import { basename, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ActionLauncher, gateQueueUnderWayHint, waveUnderWayHint, type LaunchDeps } from '../../src/main/actions/launch'
 import { errorTextForLinked } from '../../src/main/agent/client-events'
+import { queueEntries } from '../../src/main/agent/continuity'
 import { FakeReleases, fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { errorForLinked, setErrorMasking } from '../../src/main/link/caller'
 import { SessionRegistry, type Session } from '../../src/main/agent/session'
+import { liveQueuedMessageSchema } from '../../src/shared/agent/live-sessions'
 import type { OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { MaskingStore } from '../../src/main/masking/store'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
@@ -547,5 +549,56 @@ describe('A Wave that comes back with the queue of before a restart (worfy-polis
     await vi.waitFor(() => expect(other.sdkId).not.toBeNull(), { timeout: ms(5000) })
     expect(w.bound).toEqual([])
     expect(await w.run()).toMatchObject({ delivery: 'sent' })
+  })
+})
+
+describe('"Process gate queue" that comes back with the queue of before a restart (worfy-polish ticket 581)', () => {
+  /** Through the record of live Sessions, as a restart gives the queue back. */
+  const givenBack = async (w: Awaited<ReturnType<typeof world>>): Promise<void> => {
+    w.session().send('worfy: continue', [], { own: true })
+    await vi.waitFor(() => expect(w.session().sdkId).not.toBeNull(), { timeout: ms(5000) })
+    const record = liveQueuedMessageSchema.parse(JSON.parse(JSON.stringify({ text: GATE, files: [], images: [], gateQueue: true })))
+    w.session().adoptQueue(queueEntries({ items: [record], held: false }))
+  }
+
+  it('the click puts the mark on the message that waits, and no Wave has it', async () => {
+    const w = await world()
+    await w.run()
+    await w.gate()
+    await w.run('beta')
+    expect(w.session().queued().items.map(({ text, wave, gateQueue }) => ({ text, wave, gateQueue }))).toEqual([{ text: GATE, wave: undefined, gateQueue: true }, { text: BETA, wave: 'beta', gateQueue: undefined }])
+  })
+
+  it('a second click is refused while it waits and while its turn runs; it binds nothing, and a Wave beside it goes', async () => {
+    const w = await world()
+    await givenBack(w)
+    await expect(w.gate()).rejects.toThrow(gateQueueUnderWayHint('queued'))
+    w.endTurn()
+    await w.prompted(GATE)
+    await expect(w.gate()).rejects.toThrow(gateQueueUnderWayHint('running'))
+    expect(await w.run()).toMatchObject({ delivery: 'queued' })
+    expect(w.bound).toEqual([])
+    w.endTurn()
+    await w.prompted(ALPHA)
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
+  })
+
+  it('a click that starts the Orchestrator, whose new Session gets the queue with the same text, is refused: it goes once', async () => {
+    const w = await world()
+    const { open } = w.deps.orchestrators
+    w.deps.orchestrators.open = async (projectId) => {
+      await givenBack(w)
+      return open(projectId)
+    }
+    await expect(w.gate()).rejects.toThrow(gateQueueUnderWayHint('queued'))
+    expect(w.queue()).toEqual([GATE])
+  })
+
+  it('taken out of the queue, the next click sends', async () => {
+    const w = await world()
+    await givenBack(w)
+    w.session().removeQueued(w.session().queued().items[0]!.id)
+    expect(await w.gate()).toMatchObject({ delivery: 'queued' })
+    expect(w.queue()).toEqual([GATE])
   })
 })

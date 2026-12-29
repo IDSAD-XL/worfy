@@ -40,6 +40,8 @@ export const LINK_LOST_ANSWER = /^[\w.]+: .+ (did not answer in time|is unreacha
 export const MAY_HAVE_BEEN_SENT = 'May have been sent: check the transcript before sending again'
 /** The same, over a field that holds another text by then. */
 export const PREVIOUS_MAY_HAVE_BEEN_SENT = `Previous message: ${MAY_HAVE_BEEN_SENT}`
+/** What the field of a Node says when the link lost the answer to a close, and the window did not know what waited in the queue (worfy-polish ticket 581). */
+export const QUEUE_MAY_BE_LOST = 'Messages that waited in the queue may be lost: check the transcript'
 /**
  * The message may have reached its Session, though the send failed with `error`: the link lost the answer to `agent.send`
  * itself. A step before it that lost its answer (a start of the Session, a check of an attachment) sent nothing.

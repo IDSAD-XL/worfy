@@ -1,13 +1,15 @@
 import { useCallback, useMemo, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import { z } from 'zod'
-import { MAX_ATTACHMENTS } from '../../shared/agent/attachments'
+import { attachmentLines, MAX_ATTACHMENTS, messageText } from '../../shared/agent/attachments'
+import { personsQueued, type QueueSnapshot } from '../../shared/agent/events'
 import { messageMaskingSchema } from '../../shared/ipc/agent'
 import { MAY_HAVE_BEEN_SENT, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
+import type { ReturnedMessage } from '../../shared/ipc/sessions'
 import { isArchived, type Layout } from '../../shared/layout/types'
 import { invoke } from '../ipc'
 import { showToast } from '../toast/toasts'
 import { roomFor, WAIT_FOR_IMAGES, WAITS } from './attach-files'
-import { chipsFromStored, chipsToStored, chipToken, goneChip, readChips, refsOf, type Chip } from './draft-attachments'
+import { chipsFromStored, chipsToStored, chipOf, chipToken, goneChip, readChips, refsOf, type Chip } from './draft-attachments'
 import { lineFeeds } from './line-ends'
 
 // The draft of a chat input field (worfy-polish ticket 95): the text typed and not sent yet. It stays
@@ -60,6 +62,11 @@ import { lineFeeds } from './line-ends'
 //   waits beside the field as a draft of its own, under the field's key, APART and a number, until the person puts it
 //   back (putApartBack). It has all a draft has: it is stored, and goes with its Node. Two that wait are two drafts, so
 //   they never join there either.
+// - Which messages came back into a draft, where each stands and in which order they were sent, is stored beside the text
+//   (worfy-polish ticket 581): one that comes back after a reload takes its place among them, and one that is a paragraph of
+//   another is not taken for it. A draft of an older worfy has no such record, and is read by its text alone.
+// - A Close whose answer the link lost, of a Session whose queue the window did not know, leaves a note under the key (ticket
+//   581): messages may be lost, and every field of the key says so until the next send, or until that Session answers.
 // - A place in a draft kept while something is awaited (a paste main masks, or one in the review sheet) moves with the
 //   text that comes back before it, whichever field of the key it was kept in (keepPlace, putAt; ticket 377).
 // - A draft has the line ends of its field, `\n` alone, whatever is put in it: a paste of Windows lines, a message that comes
@@ -72,6 +79,8 @@ const PREFIX = 'worfy.draft:'
 const MASKING_PREFIX = 'worfy.draftMasking:'
 const MAY_BE_SENT_PREFIX = 'worfy.draftMayBeSent:'
 const ATTACHMENTS_PREFIX = 'worfy.draftAttachments:'
+const BACKS_PREFIX = 'worfy.draftBacks:'
+const QUEUE_LOST_PREFIX = 'worfy.draftQueueLost:'
 /** The uuid main keeps the images of this storage's drafts under; made with the first of them. */
 const HOLDER = 'worfy.draftHolder'
 
@@ -116,8 +125,15 @@ const attachments = new Map<string, readonly Chip[]>()
 const NO_CHIPS: readonly Chip[] = []
 /** What a message that came back stands apart from the rest by, in a field of several lines. */
 const EMPTY_LINE = '\n\n'
-/** The messages back in a draft, by key, as they stand in it: `turn` tells which was sent first. In memory alone. */
-const backs = new Map<string, readonly { turn: number; text: string }[]>()
+/** A message back in a draft: `turn` tells which was sent first. */
+interface BackMessage {
+  turn: number
+  text: string
+}
+/** The messages back in a draft, by key, in the order they came to stand in it. Read with the drafts. */
+const backs = new Map<string, readonly BackMessage[]>()
+/** The drafts of a Node whose queue may be lost, by key: the Session that was to close. Read with the drafts. */
+const queueLost = new Map<string, string>()
 /** Every text that came back into a draft, by key, oldest first: `by` characters at `at`. */
 const moves = new Map<string, readonly { at: number; by: number }[]>()
 /** How many messages were taken out of a field to be sent. */
@@ -163,6 +179,20 @@ function parsedWords(stored: string | null): string[] | undefined {
   }
 }
 
+/** The messages back in the stored draft `text`; none that does not stand there apart from the rest. */
+function parsedBacks(stored: string | null, text: string): BackMessage[] {
+  let read: [number, number, number][]
+  try {
+    read = z.array(z.tuple([z.number(), z.number(), z.number()])).safeParse(JSON.parse(stored ?? '[]')).data ?? []
+  } catch {
+    return []
+  }
+  return read.flatMap(([turn, at, length]) => {
+    const message = text.slice(at, at + length)
+    return length > 0 && message.length === length && alone(text).startsWith(alone(message), at) ? [{ turn, text: message }] : []
+  })
+}
+
 function known(): Map<string, string> {
   if (drafts !== null) return drafts
   drafts = new Map()
@@ -171,10 +201,12 @@ function known(): Map<string, string> {
     const keys = new Set<string>()
     for (let index = 0; index < storage.length; index += 1) {
       const name = storage.key(index)
-      const prefix = [PREFIX, ATTACHMENTS_PREFIX].find((each) => name?.startsWith(each))
+      const prefix = [PREFIX, ATTACHMENTS_PREFIX, QUEUE_LOST_PREFIX].find((each) => name?.startsWith(each))
       if (name && prefix !== undefined) keys.add(name.slice(prefix.length))
     }
     for (const key of keys) {
+      const closing = storage.getItem(QUEUE_LOST_PREFIX + key)
+      if (closing !== null) queueLost.set(key, closing)
       const text = lineFeeds(storage.getItem(PREFIX + key) ?? '')
       const chips = chipsFromStored(storage.getItem(ATTACHMENTS_PREFIX + key))
       if (text === '' && chips.length === 0) continue
@@ -184,6 +216,9 @@ function known(): Map<string, string> {
       if (masking !== null) maskings.set(key, masking)
       const words = parsedWords(storage.getItem(MAY_BE_SENT_PREFIX + key))
       if (words !== undefined) mayBeSent.set(key, words)
+      const back = parsedBacks(storage.getItem(BACKS_PREFIX + key), text)
+      if (back.length > 0) backs.set(key, back)
+      turns = Math.max(turns, ...back.map(({ turn }) => turn))
     }
     // What a crash, or a call main did not get, left on its disk goes now.
     imageLeft = storage.getItem(HOLDER) !== null
@@ -241,8 +276,14 @@ function store(key: string): void {
     const words = mayBeSent.get(key)
     if (words === undefined) globalThis.localStorage.removeItem(MAY_BE_SENT_PREFIX + key)
     else globalThis.localStorage.setItem(MAY_BE_SENT_PREFIX + key, JSON.stringify(words))
+    const closing = queueLost.get(key)
+    if (closing === undefined) globalThis.localStorage.removeItem(QUEUE_LOST_PREFIX + key)
+    else globalThis.localStorage.setItem(QUEUE_LOST_PREFIX + key, closing)
+    const back = standing(key)
+    if (back.length === 0) globalThis.localStorage.removeItem(BACKS_PREFIX + key)
+    else globalThis.localStorage.setItem(BACKS_PREFIX + key, JSON.stringify(back.map(({ message, at }) => [message.turn, at, message.text.length])))
   } catch (error) {
-    console.error('[drafts] could not keep the mark of a message that may have been sent', error)
+    console.error('[drafts] could not keep the marks of a message that came back', error)
   }
 }
 
@@ -393,38 +434,149 @@ export interface ReturnedToField {
 /** A text with what parts it from the others in a field: found so, it is a message of its own and no part of a word. */
 const alone = (text: string): string => EMPTY_LINE + text + EMPTY_LINE
 
-/** The drafts of the field of `key` and beside it where `text` is back from a close whose answer was lost: one that says it may have been sent, named once for each time it has the text. */
-function backAlready(key: string, text: string): string[] {
-  const words = tokensOf(text, [])
-  return [key, ...apartKeys(key)].flatMap((each) => {
-    const marked = readMayBeSent(each)
-    if (marked === undefined || !words.every((word) => marked.includes(word))) return []
-    const [all, one, found] = [alone(readDraft(each)), alone(text), [] as string[]]
-    // The empty line after one is the empty line before the next.
-    for (let at = all.indexOf(one); at !== -1; at = all.indexOf(one, at + one.length - EMPTY_LINE.length)) found.push(each)
-    return found
+/** The messages back in the draft of `key` that still stand in it apart from the rest, each with its place. */
+function standing(key: string): { message: BackMessage; at: number }[] {
+  const all = alone(readDraft(key))
+  let from = 0
+  return (backs.get(key) ?? []).flatMap((message) => {
+    const at = all.indexOf(alone(message.text), from)
+    if (at === -1) return []
+    from = at + message.text.length + EMPTY_LINE.length
+    return [{ message, at }]
   })
+}
+
+/** Whether `text` is `message` as a window sees it in the queue: there its files are named in the text, not beside it. */
+function namesFilesOf(text: string, message: ReturnedToField): boolean {
+  if (message.chips.length === 0) return false
+  const beside = attachmentLines(messageText('', message.chips.map(({ attachment }) => attachment)))
+  // A file whose path Masking changed for a Linked machine stands in the text of the message itself.
+  const [seen, own] = [attachmentLines(text), attachmentLines(message.text)]
+  const list = (names: readonly string[]) => [...names].sort().join('\n')
+  return seen.typed === own.typed && list(seen.files) === list([...own.files, ...beside.files]) && list(seen.images) === list([...own.images, ...beside.images])
+}
+
+/** Where a message of a queue is back already: the draft, and which of the messages back in it, when that is known. */
+interface Found {
+  key: string
+  message?: BackMessage
+}
+
+/**
+ * Where each of `messages` is back from a close whose answer was lost, in the field of `key` or beside it: in a draft that
+ * says it may have been sent, a place for one of them only. By the messages known to be back there, and by the text of an
+ * older draft or an edited one: the longest goes first, so that one which is a paragraph of another does not take its place.
+ */
+function backAlready(key: string, messages: readonly ReturnedToField[]): Map<ReturnedToField, Found> {
+  const found = new Map<ReturnedToField, Found>()
+  const drafts = [key, ...apartKeys(key)].flatMap((each) => {
+    const marked = readMayBeSent(each)
+    return marked === undefined ? [] : [{ key: each, all: alone(readDraft(each)), units: standing(each), marked: (text: string) => wordsOf(text).every((word) => marked.includes(word)), taken: [] as { at: number; end: number }[] }]
+  })
+  const free = (at: number, end: number, others: readonly { at: number; end: number }[]) => others.every((other) => end <= other.at || at >= other.end)
+  const find = (one: ReturnedToField): Found | undefined => {
+    // Of two with one text, the one whose files are named there is the one with the files.
+    for (const same of [namesFilesOf, (text: string) => text === one.text]) {
+      for (const draft of drafts) {
+        const unit = draft.units.find(({ message, at }) => same(message.text, one) && draft.marked(message.text) && !draft.taken.some((other) => other.at === at))
+        if (unit === undefined) continue
+        draft.taken.push({ at: unit.at, end: unit.at + unit.message.text.length })
+        return { key: draft.key, message: unit.message }
+      }
+    }
+    if (one.text === '') return undefined
+    for (const draft of drafts) {
+      if (!draft.marked(one.text)) continue
+      const units = draft.units.map(({ message, at }) => ({ at, end: at + message.text.length }))
+      for (let at = draft.all.indexOf(alone(one.text)); at !== -1; at = draft.all.indexOf(alone(one.text), at + 1)) {
+        const end = at + one.text.length
+        if (!free(at, end, [...units, ...draft.taken])) continue
+        draft.taken.push({ at, end })
+        return { key: draft.key }
+      }
+    }
+    return undefined
+  }
+  for (const one of [...messages].sort((a, b) => b.text.length - a.text.length)) {
+    const at = find(one)
+    if (at !== undefined) found.set(one, at)
+  }
+  return found
+}
+
+/** Puts `text` in the place of `message` in the draft of `key`: its files came beside it, so the lines that named them go. */
+function replaceBack(key: string, message: BackMessage, text: string): void {
+  const place = standing(key).find((each) => each.message === message)
+  if (place === undefined || message.text === text) return
+  const now = readDraft(key)
+  const end = place.at + message.text.length
+  const [before, after] = [now.slice(0, place.at), now.slice(end)]
+  // With no text left of it, one of the two empty lines around it goes too.
+  const next = text !== '' ? before + text + after : after === '' ? before.slice(0, -EMPTY_LINE.length) : before + after.slice(EMPTY_LINE.length)
+  backs.set(key, (backs.get(key) ?? []).flatMap((each) => (each !== message ? [each] : text === '' ? [] : [{ ...message, text }])))
+  moves.set(key, [...(moves.get(key) ?? []), { at: end, by: next.length - now.length }])
+  keepDraft(key, next)
 }
 
 /**
  * Puts the messages of a closed Session's queue back into the field of `key`, in their order, before what is typed there.
  * One that may not join waits beside the field (mayJoin), and so does one the field has no room for (hasRoom). `lost`: the
  * link lost the answer to the close, so the queue may still have them. The next close brings them again: a text that is
- * back already comes no second time, only the files main gives with it.
+ * back already comes no second time, only the files main gives with it, and the lines that named them in the text go.
  */
 export function returnQueue(key: string, messages: readonly ReturnedToField[], lost = false): void {
   const queued = messages.map(({ text, chips }) => ({ text: lineFeeds(text), chips }))
-  const back = new Map(queued.filter(({ text }) => text !== '').map(({ text }) => [text, backAlready(key, text)]))
-  for (const { text: whole, chips } of queued) {
-    const there = back.get(whole)?.shift()
-    const text = there === undefined ? whole : ''
+  const back = backAlready(key, queued)
+  for (const one of queued) {
+    const there = back.get(one)
+    if (there?.message !== undefined) replaceBack(there.key, there.message, one.text)
+    const { chips } = one
+    const text = there === undefined ? one.text : ''
     if (text === '' && chips.length === 0) continue
     turns += 1
-    const to = there ?? whereBack(key, text, false).key
+    const to = there?.key ?? whereBack(key, text, false).key
     giveBack({ key: hasRoom(to, text, chips) ? to : nextApart(key), text: text !== '' }, { text, chips, turn: turns, lost, earlier: undefined })
   }
   // main has them no more: the storage does before the window may go.
   flushDrafts()
+}
+
+/** A Session a window closes, with what the window knows of the queue; null: main has not said what waits there. */
+export interface ClosingSession {
+  sessionId: string
+  queue: Pick<QueueSnapshot, 'items'> | null
+}
+
+/**
+ * The answer to a close came: the messages of a person in the queue go back into the field of `key` (returnQueue). `told`:
+ * what main gave back; undefined for an answer that does not bring them, of an older worfy or (`lost`) one the link lost:
+ * then those the window knows of come back, and when it knows of no queue, the field says that messages may be lost.
+ */
+export function queueClosed(key: string, { sessionId, queue }: ClosingSession, told: readonly ReturnedMessage[] | undefined, lost: boolean): void {
+  const chipsOf = ({ attachments }: ReturnedMessage) => attachments.map(({ attachment, ref }) => chipOf({ attachment, ref }))
+  returnQueue(key, told?.map((message) => ({ text: message.text, chips: chipsOf(message) })) ?? personsQueued(queue).map(({ text }) => ({ text, chips: [] })), lost)
+  if (told !== undefined) return queueFound(key, sessionId)
+  if (queue !== null) return
+  queueLost.set(key, sessionId)
+  changed(key)
+  flushDrafts()
+}
+
+/** The queue of `sessionId` is known after all: its note goes. */
+export function queueFound(key: string, sessionId: string): void {
+  known()
+  if (queueLost.get(key) !== sessionId) return
+  queueLost.delete(key)
+  changed(key)
+}
+
+/** The Session whose queued messages may be lost (queueClosed), for the fields of `key`; undefined for none. */
+export function useQueueLost(key: string): string | undefined {
+  const subscribe = useCallback((listener: () => void) => listen(key, listener), [key])
+  return useSyncExternalStore(subscribe, () => {
+    known()
+    return queueLost.get(key)
+  })
 }
 
 /** Puts the message that waits under `from` back into its field, with its files and its mark; its Masking choices are the field's to join (InputMasking.putBack). */
@@ -587,11 +739,12 @@ export function draftMaskingRenamed(from: string, to: string): void {
 /** Forgets a field's draft with its attachments, its Masking choices and its mark, in memory and in the storage, now: the message was sent. */
 export function clearDraft(key: string): void {
   const hadText = known().delete(key)
+  const hadNote = queueLost.delete(key)
   mayBeSent.delete(key)
   backs.delete(key)
   noteImagesLeft(readAttachments(key), NO_CHIPS)
   const hadFiles = attachments.delete(key)
-  const had = maskings.delete(key) || hadText || hadFiles
+  const had = maskings.delete(key) || hadText || hadFiles || hadNote
   store(key)
   if (imageLeft) timer ??= setTimeout(flushDrafts, DRAFT_DELAY_MS)
   if (had) notify(key)
@@ -603,7 +756,7 @@ export function clearDraft(key: string): void {
  * window has not seen in a Layout yet.
  */
 export function dropGoneDrafts(projectId: string, before: Layout | undefined, after: Layout): void {
-  const keys = new Set([...known().keys(), ...maskings.keys(), ...attachments.keys(), ...[...underWay, ...arriving].map(({ key }) => key)])
+  const keys = new Set([...known().keys(), ...maskings.keys(), ...attachments.keys(), ...queueLost.keys(), ...[...underWay, ...arriving].map(({ key }) => key)])
   if (keys.size === 0) return
   const now = new Map(after.nodes.map((node) => [node.id, node]))
   const had = new Set(before?.nodes.map((node) => node.id) ?? [])
@@ -627,7 +780,7 @@ export function listen(key: string, listener: () => void): () => void {
     shown.delete(listener)
     if (shown.size > 0) return
     listeners.delete(key)
-    if (key.startsWith(OWN)) for (const kept of [known(), attachments, maskings, mayBeSent, backs, moves]) kept.delete(key)
+    if (key.startsWith(OWN)) for (const kept of [known(), attachments, maskings, mayBeSent, backs, moves, queueLost]) kept.delete(key)
     // The last field went with nothing in it: choices of no draft.
     if (nothingIn(key)) maskings.delete(key)
   }

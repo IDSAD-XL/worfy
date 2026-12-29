@@ -16,11 +16,16 @@
 //
 // A Wave that waited in the queue when worfy restarted, or whose turn had not begun, comes back with the mark of its Epic
 // alone (QueuedMessage.wave): nothing here remembers its click. The queue still refuses a second one, and its `prompt`
-// makes it a Wave under way again, whose conversation gets the Binding (worfy-polish ticket 568). The app makes the
+// makes it a Wave under way again, whose conversation gets the Binding (worfy-polish ticket 568). "Process gate queue" comes
+// back the same way, by a mark of its own (QueuedMessage.gateQueue, ticket 581), with no Binding. The app makes the
 // launcher with Autopilot at its start (src/main/index.ts), before any queue goes back.
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { SessionState, AgentEvent } from '../../shared/agent/events'
+import type { QueuedMessage } from '../agent/queue'
 import type { Session } from '../agent/session'
+
+/** "Process gate queue" among the Waves sent by hand: it has no Epic, and no Epic has an empty name. */
+export const GATE_QUEUE = ''
 
 /** What the launcher reads of the app to know whether a Wave is under way. */
 export interface WaveDeps {
@@ -50,6 +55,9 @@ interface SentWave {
 
 const inTurn = (state: SessionState): boolean => state === 'busy' || state === 'needs_permission'
 
+/** The Epic whose Wave a message is by its mark, GATE_QUEUE for the text of "Process gate queue"; undefined for any other. */
+const markedEpic = ({ wave, gateQueue }: Pick<QueuedMessage, 'wave' | 'gateQueue'>): string | undefined => (gateQueue === true ? GATE_QUEUE : wave)
+
 type Tasks = Pick<Session, 'backgroundTasks'>
 const idsNow = (session: Tasks | null): ReadonlySet<string> => new Set(session?.backgroundTasks().map((task) => task.taskId))
 /** The live background tasks of the Wave, whose turn began when those of `before` lived. */
@@ -68,7 +76,8 @@ export class SentWaves {
     deps.observe((sessionId, event) => {
       if (event.type === 'prompt') {
         this.prompted(sessionId, event.text)
-        if (event.wave !== undefined) this.returned(sessionId, event.text, event.wave)
+        const epic = markedEpic(event)
+        if (epic !== undefined) this.returned(sessionId, event.text, epic)
       } else if (event.type === 'init') this.begun(sessionId, event.sdkSessionId)
       else if (event.type === 'background_tasks') this.tasksChanged(sessionId, event.tasks)
       else if (event.type === 'state' && !inTurn(event.state)) this.turnEnded(sessionId)
@@ -91,7 +100,7 @@ export class SentWaves {
     const key = JSON.stringify([projectId, epic])
     const wave = this.waves.get(key)
     const session = this.deps.session(projectId)
-    if (wave === undefined) return session?.queued().items.some((item) => item.wave === epic) === true ? 'queued' : null
+    if (wave === undefined) return session?.queued().items.some((item) => markedEpic(item) === epic) === true ? 'queued' : null
     if (session !== null) {
       // Looked at first: a message whose turn never began goes back into the queue when the process dies.
       if (session.queued().items.some((item) => item.text === wave.text)) return 'queued'
@@ -124,11 +133,11 @@ export class SentWaves {
     }
   }
 
-  /** The Session `sessionId` took a Wave of `epic` known by its mark alone: worfy restarted since the click. */
+  /** The Session `sessionId` took a Wave of `epic`, or the text of the gate queue, known by its mark alone: worfy restarted since the click. */
   private returned(sessionId: string, text: string, epic: string): void {
     const projectId = this.deps.projectOf(sessionId)
     if (projectId === undefined || this.waves.has(JSON.stringify([projectId, epic]))) return
-    this.sent(projectId, epic, text, 'sent', { binds: true })
+    this.sent(projectId, epic, text, 'sent', epic === GATE_QUEUE ? { ownTurn: true } : { binds: true })
   }
 
   /** The turn of the Wave begins in `session`. */

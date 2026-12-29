@@ -249,6 +249,8 @@ while the first one stands in the field as it came; once it was edited, the seco
 have been sent (the link to the Linked machine lost the answer) does not join another text: that text stays alone, and a
 line speaks of the previous message. Its files come back beside that text, and the field says "May have been sent: check
 the transcript before sending again", also after another view or a restart, until they are sent or removed.
+On a Session Node the reason stands above the field and gets its room first: on a small Node the field shrinks to one line,
+and a longer reason scrolls and is whole in its tooltip. File chips show there once the Node is larger.
 
 A command goes alone. When a text that starts with "/" was typed meanwhile, or the refused message starts with it, the
 message does not join the field: it waits under it, or on the Session Node, in a box with its text and the names of its
@@ -313,12 +315,19 @@ background task (see [Schedules](schedules.md)). When worfy cannot send the queu
 - **Close** gives them back to the Node's field, in their order, before what is typed there, each with its files. A command, and a
   message whose text or files the field has no room for (100,000 characters, 20 files), wait beside it: "Put back" takes one
   into the field once there is room. A value Masking hides stays a placeholder there, also one
-  that would have gone as is. When the link to the Linked machine lost the answer, the field says "May have been sent".
+  that would have gone as is. When the link to the Linked machine lost the answer, the field says "May have been sent"; when the window
+  did not know the queue yet, it says "Messages that waited in the queue may be lost: check the transcript" until the next
+  send. A second Close then puts in only what is not in the field yet, in the order of the queue, also after a restart: the
+  order of what came back is kept with the draft. A file that comes with it replaces its "Attached files" line in the text.
+- **A change of the Project's Vendor account** stops its Sessions and gives the messages back the same way: those of the
+  Orchestrator to the field of its Session view, those of a Session Node to its field ([Projects](projects.md)).
 - **Autopilot** hands the Orchestrator's queue to the new process when it gives the Orchestrator back.
 - **A restart of worfy** brings a queue back with its Session (see "After a restart" above): its texts and files, but not the
-  images, which a notice line counts. A message that held only images is not sent.
+  images, which a notice line counts. A message that held only images is not sent. "Run wave" and "Process gate queue" that
+  wait there are still known as such, so a second one is refused.
 
-What worfy itself put into the queue goes with the Session in the first two cases: it spoke of the old conversation.
+What worfy itself put into the queue goes with the Session in the first two cases and in a change of the account: it spoke of the
+old conversation.
 
 **Move to background.** A foreground command (Bash) or Subagent holds the turn, and with it every message that waits. Once it
 has run for 5 seconds, "Move to background" stands on its row in the Session view (in Compact, on the line of icons), in the line "Waiting to send" and at the
@@ -374,7 +383,8 @@ queue the question says what becomes of them too: "2 running background tasks wo
 It fills the Node, its text scrolls and its two buttons stay in view on the smallest Node too; while the Session
 closes, neither takes another press. A close that would lose the messages, from a caller that does not take them back, is refused: "2 messages wait
 in the queue: send or remove them before closing the Session". worfy's own closes
-do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account and Quit. worfy does not know of the Subagents
+do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account (it names the Sessions and their queued
+messages itself) and Quit. worfy does not know of the Subagents
 of Codex that work after the turn, so there Close asks nothing.
 
 **An Orchestrator Session that did not start.** Its view says why, "The Session did not start: …", with **Retry**. A Retry that
@@ -1297,7 +1307,7 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   what is saved of it, its keys, and "All Sessions".
 - `test/unit/message-paste.test.tsx`: the line ends of a paste and of a draft, a paste put in as typed, ↑ and the values of Masking.
 - `test/unit/message-drafts.test.tsx`, `test/unit/draft-attachments.test.tsx`, `test/contract/agent-draft-images.test.ts`:
-  the draft of a field, its attachments and the copies of its images.
+  the draft of a field, its attachments and the copies of its images; the messages that came back into it and their order.
 - `test/unit/interrupt-question.test.tsx`: the question before an Interrupt while agents or commands work in the background.
 - `test/contract/session-close.test.ts`, `test/unit/session-node-drop.test.tsx`, `test/unit/orchestrator-node.test.tsx`: Close and
   "New Orchestrator Session" during a turn, with live background tasks and with messages in the queue, and the start that
