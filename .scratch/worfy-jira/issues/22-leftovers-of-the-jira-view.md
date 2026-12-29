@@ -22,3 +22,25 @@ Source: review ticket-ов 19, 20 и 21, 2026-12-28
 ## Где в коде
 
 - `src/renderer/jira/JiraView.tsx`, `src/renderer/jira/Questions.tsx`, `src/renderer/jira/own-words.ts`, `src/main/jira/open-epics.ts`, `src/main/jira/store.ts`
+
+## Итог
+
+Название технологии в поле поиска ищется как слова. Свой ответ, сохранённый в другом окне, больше не подменяется старым черновиком. Повреждённый `link.json` не стирает
+несохранённые слова. Пункты 1, 3 и 4 подтвердились: их test-ы были красными до исправления. Пункт 2 не подтвердился, код для него не менялся.
+
+- **Адрес или слова (1).** Без `https://` адресом считается только текст, путь которого ведёт на issue. Поэтому `example.atlassian.net/wiki/spaces/OPS` и
+  `example.atlassian.net/browse/` теперь тоже ищутся как слова; раньше поле отвечало «worfy finds no issue in this address». Адрес с `https://` получает этот ответ, как и прежде.
+- **Больше 40 слов (2): молча ничего не режется.** `MAX_SEARCH_WORDS` в `src/shared/jira/open-epics.ts` — предел, при котором `searchWords` отказывает, а не обрезает. Под полем
+  появляется «A search takes 40 words and 255 characters at most.», запрос в Jira не уходит. Так было с первого коммита Ticket-а 21. Это держит test «… is no search: the field
+  says why, and nothing is asked» со строкой из 41 слова в `test/unit/jira-open-epics-view.test.tsx`. Страница теперь говорит об этом прямо.
+- **Свои слова в двух окнах (3).** Черновик стоит в поле, пока его пишут или пока сохранённого своего ответа нет. Иначе в поле сохранённый ответ, и вернуться можно к нему.
+- **Повреждённый `link.json` (4).** Строка, составленная заново по снимку, получает в файле отметку `startLost`, а список отдаёт её без `startedAt`. Окно не считает такой epic начатым
+  заново. После Unlink и нового Start work время снова известно, и прежние слова забываются. То же верно, когда система временно не даёт прочитать `link.json`.
+
+**Поиск в qmd:** решений против этих правил нет; найдены Ticket 21 и страница `app-shell.md`.
+
+**Вне списка файлов Ticket-а:** `src/shared/ipc/jira.ts` (`startedAt` в списке необязателен), `src/main/jira/link.ts` (не отдаёт `startedAt` с отметкой). `src/main/jira/open-epics.ts` не менялся.
+
+**Mutant-ы:** 9, все красные.
+
+**Не проверено:** полный `pnpm test`, gate fast, e2e, Windows и настоящая Jira.
