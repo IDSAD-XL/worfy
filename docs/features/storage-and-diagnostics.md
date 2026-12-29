@@ -377,6 +377,12 @@ anything on the computer, and the pairing with a Linked machine does not use it.
 version of worfy, the system with its major version, the kind of processor and which of Claude Code and Codex are on the computer,
 without their versions. Just before a Report goes, its texts are cleaned once more by the names worfy knows by then.
 
+It may not be able to read all the names: one Project whose git answers with an error is enough, for example with a broken
+`.git/config`. Then a Report with texts from the log waits up to a day after it was written, and goes without them: `<not cleaned>` in
+place of each template, no examples and no lines of the log. The fingerprint, the label, the functions of worfy and the numbers still
+go. No text goes that was not cleaned by all the names. Settings says so under "Last report" as long as that one is the last, and
+`app.log` has the reason. A Report without such texts does not wait.
+
 | The server's answer | What worfy does |
 |---|---|
 | Taken | Deletes the file, keeps the exact text that went as `sent/last.json` and the answer as `answers.json` |
@@ -411,13 +417,15 @@ cleaned: [Masking](masking.md) with every category looks at it, and worfy replac
 - quoted texts, words in another script than Latin, the names of documents.
 
 For an error the server asks about, the Report has up to 40 lines of the log around its last case. worfy keeps them, cleaned, as they
-are written: it never reads `app.log` for them, so a line of an earlier run is in no Report.
+are written, with the count of the day: it never reads `app.log` for them. A line of an earlier run goes only when it was kept so,
+cleaned, with the count.
 
 A text that could not be cleaned is left out, and so are the lines of a time when git did not name the branches. Some of your
 words can still pass: English words that worfy printed without quotes and that are none of the names above. At most 100
 different texts of one label are counted in a minute.
 
-A Report has two more sums of the day, both without a name of anything:
+A Report has more sums of the day, all without a name of anything. One is the number of the records of `app.log` without a label
+(`unlabelled`): another program may have written them, so nothing but their number goes. The others:
 
 - **How often each feature was used.** Fifteen features, among them a message to a Session, a start of Autopilot, a Schedule, a
   review and a send in PR inbox, a story, a saved Epic, an owner check, a habit. What counts is a thing you began and worfy did:
@@ -433,6 +441,7 @@ A Report has two more sums of the day, both without a name of anything:
   documents. Blank lines, lines longer than 1,000 characters, lock files, snapshots, generated and binary files do not count.
   A Claude Code Session counts for each of the last 100 branches it was on; Codex records none, so its Session counts for the
   branch its folder is on that day.
+- **How many branches these lines came from**, and how many of the branches were of a Ticket: two numbers, no name of a branch or a Ticket.
 
 After a rebase merge only the last commit is counted, for GitHub names no other. A pull request whose commit is not on this
 computer yet waits up to seven days, and at most 20 of one Project count in a day. The day waits
@@ -631,7 +640,7 @@ long, no timer runs.
 **Settings → Diagnostics** (group App) begins with the [daily Report](#the-daily-report):
 
 - "Send daily reports", the switch. While worfy has no address to send to, it is off, cannot be pressed and says so.
-- "Last report": "Last sent: 2026-12-28" or "Nothing sent yet", and the day of a Report the server refused since. "Show what was sent" opens the last Report with a line for each
+- "Last report": "Last sent: 2026-12-28" or "Nothing sent yet", whether it went without the texts of its errors, and the day of a Report the server refused since. "Show what was sent" opens the last Report with a line for each
   field; "Copy" there gives the very text the server took.
 - "Installation ID", with "Copy": by it the developer finds the Reports of this worfy when you send it to him.
 

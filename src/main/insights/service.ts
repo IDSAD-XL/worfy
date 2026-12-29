@@ -14,7 +14,7 @@
 // `outbox/`, with what a write left half done and what was set aside as unreadable. The id of the installation stays, and so
 // does the last Report that was sent, for the person to look at.
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { z } from 'zod'
 import type { InsightsState } from '../../shared/ipc/insights'
 import { NOTICE_GROUPS } from '../../shared/insights/notice'
@@ -54,7 +54,7 @@ export interface InsightsOptions extends Omit<SenderOptions, 'now' | 'warn'> {
 }
 
 /** What a window is told while there is no address: no notice, and the switch is off. */
-export const NO_INSIGHTS: InsightsState = { available: false, on: false, stopped: false, toTell: false, lastSent: null, refused: null, install: null }
+export const NO_INSIGHTS: InsightsState = { available: false, on: false, stopped: false, toTell: false, lastSent: null, withoutTexts: false, refused: null, install: null }
 
 /** What the count of errors and of merged lines leaves in the insights folder, and the Reports in `outbox/`: the file, one half written, one set aside. */
 const COUNTED = /^(?:\.?(?:day|merged)\.json)(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
@@ -83,6 +83,8 @@ export class Insights {
   private readonly warn: (message: string) => void
   private readonly sender: Sender
   private notice: Notice
+  /** Whether notice.json says the same. */
+  private written = true
   /** What was to go and could not be deleted: it is tried again, and never sent. */
   private undeleted: readonly string[] = []
   private answers: Answers | undefined
@@ -94,7 +96,14 @@ export class Insights {
   constructor(private readonly options: InsightsOptions) {
     this.warn = options.warn ?? ((message) => console.warn(`[insights] ${message}`))
     this.sender = new Sender({ ...options, now: options.now ?? Date.now, warn: this.warn })
-    this.notice = readJsonFile(join(options.folder, NOTICE_FILE), noticeSchema) ?? { v: 1, groups: [] }
+    try {
+      this.notice = readJsonFile(join(options.folder, NOTICE_FILE), noticeSchema) ?? { v: 1, groups: [] }
+    } catch (error) {
+      // It may hold a refusal. The file stays as it is, for the next start to read.
+      this.notice = { v: 1, groups: [], refused: true }
+      this.written = false
+      this.warn(`the reports are off in this run, for ${NOTICE_FILE} could not be read: ${reasonOf(error)}`)
+    }
     this.answers = readAnswers(options.folder)
   }
 
@@ -119,7 +128,7 @@ export class Insights {
 
   state(): InsightsState {
     const on = this.isOn()
-    return { available: true, on, stopped: this.stopped(), toTell: on && !this.told(), lastSent: this.answers?.at ?? null, refused: this.sender.refused(), install: readInstall(this.options.folder)?.id ?? null }
+    return { available: true, on, stopped: this.stopped(), toTell: on && !this.told(), lastSent: this.answers?.at ?? null, withoutTexts: this.sender.withoutTexts(), refused: this.sender.refused(), install: readInstall(this.options.folder)?.id ?? null }
   }
 
   /** The person pressed the switch. Throws when it could not be saved: turned on, it is then off as before. */
@@ -127,7 +136,13 @@ export class Insights {
     if (!on) {
       this.refuse()
       this.update()
-      this.options.setOn(false)
+      try {
+        this.options.setOn(false)
+      } catch (error) {
+        // The refusal alone is enough.
+        if (!this.written) throw error
+        this.warn(`that the reports are off is not in the settings, only beside the reports: ${reasonOf(error)}`)
+      }
       return
     }
     this.options.setOn(true)
@@ -168,10 +183,11 @@ export class Insights {
   /** Brings the count and the sending in line with what decides them; called when any of it changed. */
   update(): void {
     // However the settings came to say so: the refusal outlives them.
-    if (!this.options.isOn()) this.refuse()
+    if (!this.options.isOn() && this.notice.refused !== true) this.refuse()
     const on = this.isOn()
     if (this.runs()) {
-      this.endCount ??= this.options.count()
+      // A count that was to go and is still there would be gone on with: the new one waits until it is deleted.
+      if (this.endCount === null && !this.stillUndeleted().some((file) => COUNTED.test(basename(file)))) this.endCount = this.options.count()
     } else {
       this.sending?.abort.abort()
       this.endCount?.(!on)
@@ -187,9 +203,8 @@ export class Insights {
     if (this.sending !== null) return this.sending.done
     if (!this.runs()) return Promise.resolve()
     const abort = new AbortController()
-    this.undeleted = this.undeleted.filter((file) => reasonNotDeleted(file) !== null)
     const done = this.sender
-      .attempt(abort.signal, this.undeleted)
+      .attempt(abort.signal, this.stillUndeleted())
       .catch((error: unknown) => this.warn(`the sending of the reports stopped short: ${reasonOf(error)}`))
       .then(() => {
         this.sending = null
@@ -213,14 +228,21 @@ export class Insights {
     return NOTICE_GROUPS.every((group) => this.notice.groups.includes(group))
   }
 
+  /** Deletes what could not be deleted before; what still cannot be. */
+  private stillUndeleted(): readonly string[] {
+    this.undeleted = this.undeleted.filter((file) => reasonNotDeleted(file) !== null)
+    return this.undeleted
+  }
+
   /** Keeps the refusal of the person; for this run too when the disk refuses it. */
   private refuse(): void {
-    if (this.notice.refused === true) return
+    if (this.notice.refused === true && this.written) return
     const refusal: Notice = { v: 1, groups: this.notice.groups, refused: true }
     try {
       this.write(refusal)
     } catch (error) {
       this.notice = refusal
+      this.written = false
       this.warn(`that the reports are off could not be written beside them: ${reasonOf(error)}`)
     }
   }
@@ -228,6 +250,7 @@ export class Insights {
   private write(notice: Notice): void {
     writePrivate(this.options.folder, NOTICE_FILE, noticeSchema, notice)
     this.notice = notice
+    this.written = true
   }
 
   private stopped(): boolean {

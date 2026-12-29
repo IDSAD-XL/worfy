@@ -345,22 +345,36 @@ const ESCAPE_CODES = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\
 const FRAME = /^\s{0,16}at \S.*(?::\d{1,9}:\d{1,9}\)?|\((?:native|<anonymous>|index \d{1,9})\))$/
 const FRAME_OF_NODE = /^\s{0,16}at (?:[\w$.#<>[\] ]{1,200} \()?(?:node:[\w/.-]{1,200}:\d{1,9}:\d{1,9}|native|<anonymous>|index \d{1,9})\)?$/
 
+/** A frame in worfy's own code, by the pattern of what stands before `out/` or `src/` in it. */
+const frameOfWorfy = (folder: string): RegExp => new RegExp(String.raw`^(\s{0,16}at (?:[\w$.#<>[\] ]{1,200} \()?)${folder}((?:out|src)[\\/](?!.*\.\.)[\w@.\\/-]{1,300}:\d{1,9}:\d{1,9}\)?)$`, 'iu')
+/** The same frame once it was cleaned: without the folder. Only in a text that was cleaned before; in any other it may be anyone's. */
+const CLEANED_FRAME = frameOfWorfy('')
+
 /** Cleans texts by one set of names. */
 export class Cleaner {
   private readonly names: readonly Name[]
   private readonly folder: RegExp | null
   private readonly ownFrame: RegExp
+  /** The beginnings of the names, for withoutCutName(). */
+  private beginnings: ReadonlySet<string> | undefined
 
   /** `appFolder`: where the code of this worfy lies, app.getAppPath(). */
   constructor(known: PrivateNames, appFolder: string) {
     this.names = namesToHide(known)
     const folders = known.folders.flatMap(spellings)
     this.folder = folders.length === 0 ? null : new RegExp(`(?:${anyOf(folders)})${AFTER_FOLDER}`, 'iuy')
-    this.ownFrame = new RegExp(String.raw`^(\s{0,16}at (?:[\w$.#<>[\] ]{1,200} \()?)(?:${anyOf(spellings(appFolder))})[\\/]{1,2}((?:out|src)[\\/](?!.*\.\.)[\w@.\\/-]{1,300}:\d{1,9}:\d{1,9}\)?)$`, 'iu')
+    this.ownFrame = frameOfWorfy(String.raw`(?:${anyOf(spellings(appFolder))})[\\/]{1,2}`)
   }
 
-  /** `text`, what a whole record of the log says behind its label, without what belongs to the person. */
-  clean(text: string): Cleaned {
+  /** `text`, whose end a limit cut off, without the beginning of a name that stands there: the rest of the name is gone, so clean() does not find it. */
+  withoutCutName(text: string): string {
+    this.beginnings ??= new Set(this.names.flatMap(({ plain }) => Array.from({ length: plain.length }, (_, index) => plain.slice(0, index + 1))))
+    for (let at = 0; at < text.length; at += 1) if (this.beginnings.has(plainName(text.slice(at)))) return text.slice(0, at)
+    return text
+  }
+
+  /** `text`, what a whole record of the log says behind its label, without what belongs to the person. `again`: it was cleaned before. */
+  clean(text: string, again = false): Cleaned {
     const parts: Cleaned[] = []
     let said: string[] = []
     const endOfText = (): void => {
@@ -374,7 +388,7 @@ export class Cleaner {
         continue
       }
       endOfText()
-      const own = this.ownFrame.exec(line)
+      const own = this.ownFrame.exec(line) ?? (again ? CLEANED_FRAME.exec(line) : null)
       const frame = own !== null ? own[1]! + own[2]!.replaceAll('\\', '/') : FRAME_OF_NODE.test(line) ? line : '    at <path>'
       parts.push({ text: frame, key: frame })
     }

@@ -113,6 +113,7 @@ export function DailyReports() {
             description={
               <>
                 {state.lastSent === null ? 'Nothing sent yet' : `Last sent: ${dateOf(state.lastSent)}`}
+                {state.lastSent !== null && state.withoutTexts ? <span className="w-insights-line">It went without the texts of its errors: worfy could not read all the names it hides in them. app.log says why.</span> : null}
                 {state.refused === null ? null : (
                   <span className="w-insights-line">
                     The server refused the report of {state.refused.day} ({state.refused.status}). It was sent and then deleted here.

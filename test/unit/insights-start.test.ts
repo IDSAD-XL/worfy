@@ -325,6 +325,10 @@ describe('the names', () => {
     ]) {
       await expect(readNames(sources([shop]), () => Promise.resolve(answer))).rejects.toThrow(/^git did not name the branches of a Project$/)
     }
+    // The same of git itself: one such Project is enough, and it stays so until someone mends the file.
+    const broken = repository('broken')
+    writeFileSync(join(broken, '.git', 'config'), '[core\n')
+    await expect(readNames(sources([shop, broken]))).rejects.toThrow(/^git did not name the branches of a Project$/)
     const lost = (): string[] => {
       throw new Error('the own words are lost')
     }

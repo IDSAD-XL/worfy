@@ -7,7 +7,7 @@ import type { InsightsState } from '../../src/shared/ipc/insights'
 import { ms } from '../time-scale'
 
 const INSTALL = '33333333-3333-4333-8333-333333333333'
-const SENT: InsightsState = { available: true, on: true, stopped: false, toTell: false, lastSent: '2026-12-01T12:05:00.000Z', refused: null, install: INSTALL }
+const SENT: InsightsState = { available: true, on: true, stopped: false, toTell: false, lastSent: '2026-12-01T12:05:00.000Z', withoutTexts: false, refused: null, install: INSTALL }
 /** The bytes as they went: on one line. */
 const REPORT = '{"v":1,"day":"2026-11-30","errors":[]}'
 
@@ -142,6 +142,15 @@ describe('the daily Reports in Settings', () => {
     expect(text('settings-insights-last')).toContain('The server refused the report of 2026-11-30 (413). It was sent and then deleted here.')
     act(() => tellState(SENT))
     expect(text('settings-insights-last')).not.toContain('refused')
+  })
+
+  it('says that the last Report went without the texts of its errors, only while it is so', async () => {
+    preload({ ...SENT, withoutTexts: true })
+    await mount()
+    expect(text('settings-insights-last')).toContain('Last sent: 2026-12-01')
+    expect(text('settings-insights-last')).toContain('It went without the texts of its errors: worfy could not read all the names it hides in them. app.log says why.')
+    act(() => tellState(SENT))
+    expect(text('settings-insights-last')).not.toContain('without the texts')
   })
 
   it('says that the developer asked this build to stop', async () => {

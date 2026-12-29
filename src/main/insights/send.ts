@@ -2,8 +2,8 @@
 // network. Whether anything may be sent at all is decided in service.ts, which calls attempt() and ends it by its signal.
 //
 // - `insights/install.json`: the id and the token the server gave this installation. The id is a random one, not that of Link.
-// - `insights/sending.json`: when it was registered, until which day the server wants no more requests, and the Report it
-//   refused last.
+// - `insights/sending.json`: when it was registered, until which day the server wants no more requests, the Report it
+//   refused last, and whether the last it took went without its texts.
 // - `insights/sent/last.json`: the body of the last Report the server took, byte for byte.
 // - `insights/answers.json`: what it answered. Tickets 06 and 11 read it.
 //
@@ -12,10 +12,12 @@
 //
 // A Report was cleaned as it was counted. Before it goes its texts are cleaned once more, for a name may have become known
 // since: a Project that was added, a branch that was read later. The file in `outbox/` stays as it is; last.json is what went.
-import { readFileSync } from 'node:fs'
+// The names may not be there to read, one Project whose git answers with an error is enough: then a Report with such texts
+// waits, TEXTS_WAIT_MS at most, and goes without them. One without them needs no names and does not wait.
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { answerReadSchema, outboxReportSchema, registerAnswerReadSchema, reportSchema, TEXT_MAX, type OutboxReport, type RegisterAnswer } from '../../shared/insights/schema'
+import { answerReadSchema, outboxReportSchema, registerAnswerReadSchema, reportSchema, TEXT_MAX, type ErrorGroup, type OutboxReport, type RegisterAnswer } from '../../shared/insights/schema'
 import { readJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
 import type { Cleaner } from './clean'
@@ -23,6 +25,10 @@ import { reasonOf } from './collect'
 import { DAY_MS, dayOf, fitted, outboxFiles, writePrivate, writePrivateText } from './outbox'
 
 export const REQUEST_TIMEOUT_MS = 15_000
+/** How long after its file was written a Report waits for the names that have to be hidden in its texts. */
+export const TEXTS_WAIT_MS = DAY_MS
+/** Stands in a Report for the template of an error that went without its texts. */
+const NOT_CLEANED = '<not cleaned>'
 
 export const INSTALL_FILE = 'install.json'
 export const SENDING_FILE = 'sending.json'
@@ -37,6 +43,8 @@ const sendingSchema = z.object({
   waitUntil: z.iso.date().nullable(),
   /** The last Report the server refused, until it takes one. */
   refused: z.object({ day: z.iso.date(), status: z.int() }).nullable().default(null),
+  /** The last Report the server took went without the texts of its errors. */
+  withoutTexts: z.boolean().default(false),
 })
 type Sending = z.infer<typeof sendingSchema>
 
@@ -88,6 +96,11 @@ export class Sender {
     return this.sending().refused
   }
 
+  /** Whether the last Report the server took went without the texts of its errors. */
+  withoutTexts(): boolean {
+    return this.sending().withoutTexts
+  }
+
   /** Sends what waits but the files `not`, the oldest first, until the server asks to wait or `signal` ends it. */
   async attempt(signal: AbortSignal, not: readonly string[] = []): Promise<void> {
     const { folder, now } = this.options
@@ -95,23 +108,20 @@ export class Sender {
     // The clock may have been set back: never longer than the one day the server asked for.
     if (waitUntil !== null && waitUntil > dayOf(now()) && waitUntil <= dayOf(now() + DAY_MS)) return
     const waits = outboxFiles(join(folder, 'outbox')).reverse().map((name) => ({ file: join(folder, 'outbox', name), day: name.slice(0, 10) })).filter(({ file }) => !not.includes(file))
-    if (waits.length === 0) return
-    let cleaner: Cleaner
-    try {
-      cleaner = await this.options.cleaner()
-    } catch (error) {
-      this.sayOnce(`the reports wait: ${reasonOf(error)}`)
-      return
-    }
+    // Asked once for all of them, and only when one has a text to clean: it asks git of every Project.
+    let asked: Promise<Cleaner> | undefined
+    const cleaner = (): Promise<Cleaner> => (asked ??= this.options.cleaner())
     for (const { file, day } of waits) {
       if (signal.aborted || !(await this.sendFile(file, day, cleaner, signal))) return
     }
   }
 
   /** False when the next file has to wait too. */
-  private async sendFile(file: string, day: string, cleaner: Cleaner, signal: AbortSignal): Promise<boolean> {
-    const report = this.read(file, day, cleaner)
-    if (report === null) return true
+  private async sendFile(file: string, day: string, cleaner: () => Promise<Cleaner>, signal: AbortSignal): Promise<boolean> {
+    const ready = await this.read(file, day, cleaner)
+    if (signal.aborted) return false
+    if (ready === null) return true
+    const { report, withoutTexts } = ready
     let install = readInstall(this.options.folder) ?? this.install ?? (await this.register(signal))
     if (install === null) return false
     let sent = await this.post('/v1/report', bodyOf(report, install), signal, install.token)
@@ -138,7 +148,7 @@ export class Sender {
     try {
       writePrivateText(join(folder, SENT_FOLDER), LAST_FILE, bodyOf(report, install))
       writePrivate(folder, ANSWERS_FILE, answersSchema, { v: 1, at: new Date(now()).toISOString(), build, answer: answer.data })
-      if (this.refused() !== null) this.note({ refused: null })
+      if (this.refused() !== null || this.withoutTexts() !== withoutTexts) this.note({ refused: null, withoutTexts })
     } finally {
       // The server has it, whatever the disk says of the two files.
       removeFile(file)
@@ -146,11 +156,13 @@ export class Sender {
     return answer.data.stop !== true
   }
 
-  /** The Report in `file` as it is to go; null when there is none to send, and one that is no Report is deleted. */
-  private read(file: string, day: string, cleaner: Cleaner): OutboxReport | null {
+  /** The Report in `file` as it is to go; null when it is not to go now, and one that is no Report is deleted. */
+  private async read(file: string, day: string, cleaner: () => Promise<Cleaner>): Promise<{ report: OutboxReport; withoutTexts: boolean } | null> {
     let text: string
+    let written: number
     try {
       text = readFileSync(file, 'utf8')
+      written = statSync(file).mtimeMs
     } catch (error) {
       this.sayOnce(`the report of ${day} could not be read: ${reasonOf(error)}`)
       return null
@@ -163,8 +175,20 @@ export class Sender {
       removeFile(file)
       return null
     }
-    // Outside of the `try`: a Report that cannot be cleaned now waits. The size comes last, for a tag may be longer than a name.
-    return fitted(this.options.withoutConnectors(cleanedAgain(report, cleaner)))
+    if (!report.errors.some((group) => hasTexts(group))) return { report, withoutTexts: false }
+    try {
+      const cleaned = cleanedAgain(report, await cleaner())
+      // The size comes last, for a tag may be longer than a name.
+      return { report: fitted(this.options.withoutConnectors(cleaned)), withoutTexts: false }
+    } catch (error) {
+      // Either way of the clock: it may have been set back.
+      if (Math.abs(this.options.now() - written) < TEXTS_WAIT_MS) {
+        this.sayOnce(`the reports wait: ${reasonOf(error)}`)
+        return null
+      }
+      this.sayOnce(`the report of ${day} goes without the texts of its errors: ${reasonOf(error)}`)
+      return { report: { ...report, errors: report.errors.map((group) => (hasTexts(group) ? withoutItsTexts(group) : group)) }, withoutTexts: true }
+    }
   }
 
   /** Asks for an installation, once a day at most: the server gives a few a day to all computers together. */
@@ -211,7 +235,7 @@ export class Sender {
   }
 
   private sending(): Sending {
-    this.kept ??= readJsonFile(join(this.options.folder, SENDING_FILE), sendingSchema) ?? { v: 1, registeredAt: null, waitUntil: null, refused: null }
+    this.kept ??= readJsonFile(join(this.options.folder, SENDING_FILE), sendingSchema) ?? { v: 1, registeredAt: null, waitUntil: null, refused: null, withoutTexts: false }
     return this.kept
   }
 
@@ -248,19 +272,33 @@ export class Sender {
   }
 }
 
+/** An error the log told of: its template and its examples are of a line there. Those of the other kinds are words of worfy's own. */
+const isOfLog = ({ kind }: ErrorGroup): boolean => kind === 'log' || kind === 'exception'
+/** Whether `group` has texts in which a name may stand. */
+const hasTexts = (group: ErrorGroup): boolean => isOfLog(group) || group.context !== undefined
+
+/** `group` with none of them: what is left is the fingerprint, the label, the functions of worfy and the numbers. */
+function withoutItsTexts(group: ErrorGroup): ErrorGroup {
+  const left = isOfLog(group) ? { ...group, template: NOT_CLEANED, examples: [] } : { ...group }
+  delete left.context
+  return left
+}
+
 /** What worfy writes before a text: the label of an example, the time and the label of a line of the log, the two spaces of a further line. */
 const OWN_START = /^(?:\S+ \S+ \w+ )?\[[^\]\n]{1,80}\] |^ {2}/
 
 /** `report` with its texts cleaned by what `cleaner` knows. The fingerprints stay, and so do the texts that are words of worfy's own. */
 export function cleanedAgain(report: OutboxReport, cleaner: Cleaner): OutboxReport {
-  const clean = (text: string): string => {
-    const start = OWN_START.exec(text)?.[0] ?? ''
-    return (start + cleaner.clean(text.slice(start.length)).text).slice(0, TEXT_MAX)
+  const clean = (text: string, start = OWN_START.exec(text)?.[0] ?? ''): string => {
+    // As long as a text may be: it was cut.
+    const said = (text.length < TEXT_MAX ? text : cleaner.withoutCutName(text)).slice(start.length)
+    return (start + cleaner.clean(said, true).text).slice(0, TEXT_MAX)
   }
   const errors = report.errors.map((group) => ({
     ...group,
-    ...(group.kind === 'log' || group.kind === 'exception' ? { template: cleaner.clean(group.template).key.slice(0, TEXT_MAX), examples: group.examples.map(clean) } : {}),
-    ...(group.context === undefined ? {} : { context: group.context.map(clean) }),
+    // Before a template stands nothing of worfy's.
+    ...(isOfLog(group) ? { template: clean(group.template, ''), examples: group.examples.map((text) => clean(text)) } : {}),
+    ...(group.context === undefined ? {} : { context: group.context.map((text) => clean(text)) }),
   }))
   return { ...report, errors }
 }

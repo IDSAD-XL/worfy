@@ -18,6 +18,8 @@ export const insightsStateSchema = z.object({
   toTell: z.boolean(),
   /** When the server took the last Report. */
   lastSent: z.iso.datetime().nullable(),
+  /** That one went without the texts of its errors: worfy could not read the names it has to hide in them. */
+  withoutTexts: z.boolean(),
   /** The Report the server refused since, and the status it answered with: it was deleted. */
   refused: z.object({ day: z.iso.date(), status: z.int() }).nullable(),
   /** The random id the server gave this installation. */
