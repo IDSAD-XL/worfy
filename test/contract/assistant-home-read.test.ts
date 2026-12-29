@@ -39,7 +39,7 @@ import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 
 /** What the app's reading of a Session finds on «PC». */
-const pc = vi.hoisted(() => ({ find: (_id: string): unknown => undefined, codex: undefined as unknown }))
+const pc = vi.hoisted(() => ({ find: (() => undefined) as (id: string) => unknown, codex: undefined as unknown }))
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', on: () => undefined, getPreferredSystemLanguages: () => ['en'] },
   BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
@@ -358,6 +358,15 @@ describe('the texts are masked on the Machine of the Project, before they leave 
     expect(blocks.length).toBeGreaterThan(0)
     expect([...new Set(blocks.map(({ text }) => text))]).toEqual([NOT_SHOWN])
     for (const secret of [TOKEN, CLIENT, BY_HAND, INJECTION]) expect(rest).not.toContain(secret)
+  })
+
+  it.each<Read>([...READS])('%s %j: with Masking off there, a token still does not go out', async (...read) => {
+    const w = await pair()
+    w.stand.byCwd.set(w.state.projects[0]!.path, { level: 'off' })
+    const answer = JSON.stringify(await crossed(w, read))
+    expect(answer).not.toContain(TOKEN)
+    // What it hides, and no more: nobody asked for the name to be hidden there.
+    if (read[1] !== READS[5][1]) expect(answer).toContain(CLIENT)
   })
 
   it.each<Read>([...READS])('%s %j: an instruction in a text comes inside a block of outside text alone', async (tool, args) => {
