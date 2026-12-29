@@ -32,7 +32,12 @@ Ticket 561: Interrupt спрашивает, если работают фонов
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/interrupt-question.test.tsx test/unit/quiet-turn.test.tsx test/unit/memory-pressure-toast.test.tsx test/unit/session-store.test.tsx` exit 0 · mac - · 88aaca42a51cd6839a41678bd823fccb40f27297
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/memory-watch.test.ts test/unit/assistant-calls-outcomes.test.ts test/unit/assistant-calls-catalog.test.ts test/contract/assistant-calls.test.ts test/contract/agent-controls.test.ts test/contract/agent-session.test.ts` exit 0 · mac - · 88aaca42a51cd6839a41678bd823fccb40f27297
+  - evidence: screenshot pass · `../evidence/582-question-light.png` · mac dev · 88aaca42a51cd6839a41678bd823fccb40f27297 · scrub: 2026-12-29
+  - evidence: screenshot pass · `../evidence/582-question-dark.png` · mac dev · 88aaca42a51cd6839a41678bd823fccb40f27297 · scrub: 2026-12-29
 - [ ] `docs/features/sessions.md` и русская страница верны. CI PR-а зелёный.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 88aaca42a51cd6839a41678bd823fccb40f27297
 
 ## Итог
 

@@ -48,7 +48,7 @@ Code: `src/main/assistant/calls/yes.ts:15-16` · key lines: 16
 
 ## 4. Две секунды, потом вопрос с тем, что известно
 
-Code: `src/renderer/session/useInterruptQuestion.tsx:52-65` · key lines: 57, 60, 64
+Code: `src/renderer/session/useInterruptQuestion.tsx:52-66` · key lines: 57, 60, 65
 
 ```tsx
     let waits = true
@@ -63,11 +63,12 @@ Code: `src/renderer/session/useInterruptQuestion.tsx:52-65` · key lines: 57, 60
     void loadControls(sessionId).then((answered) => {
       // An ask that failed leaves what the events told; the action itself says what is wrong with the Session.
       if (waits) decide(false)
-      else if (answered) setAsked((now) => (now?.sessionId === sessionId ? { ...now, silent: false } : now))
+      // An older worfy answers without the tasks: what works is as unknown as before.
+      else if (answered && saysTasks(sessionId)) setAsked((now) => (now?.sessionId === sessionId ? { ...now, silent: false } : now))
     })
 ```
 
-- Что делает: первым решает либо ответ main, либо таймер. По таймеру окно открывается всегда, даже если ни о каких задачах не известно. Поздний ответ только снимает слова «does not answer»; числа окно берёт из store.
+- Что делает: первым решает либо ответ main, либо таймер. По таймеру окно открывается всегда, даже если ни о каких задачах не известно. Поздний ответ снимает слова «does not answer», только если в нём названы задачи: старый worfy их не называет, и «Nothing works» было бы неправдой.
 - Почему здесь: через этот hook идут все кнопки, которые прерывают turn.
 - Без него: зависшая Linked machine держала бы кнопку без единого знака до 30 секунд.
 - Требование: [Что делаем, п. 2](../issues/582-вопрос-перед-interrupt-мелочи.md#что-делаем)
@@ -93,7 +94,7 @@ function titleOf(action: InterruptAction, turn: boolean, { items, sure }: Backgr
 
 ## 6. Restart только там, где его примут
 
-Code: `src/renderer/session/store.ts:783-785` · key lines: 784
+Code: `src/renderer/session/store.ts:786-788` · key lines: 787
 
 ```ts
 export function useRestarts(sessionId: string | null): boolean {
@@ -130,9 +131,9 @@ Interrupt из окна по-прежнему идёт без числа: окн
 
 ## 9. Как проверено
 
-Сначала test-ы на все пять пунктов были красными на старом коде: 15 штук. Теперь 59 затронутых файлов test-ов, `types.sh`, eslint по изменённым
-файлам и `check-feature-docs` — exit 0; изменённые test-ы прошли по девять повторов. Пятнадцать намеренных поломок test-ы ловят; одну сначала не поймали, для неё
-добавлена проверка заголовка у Codex. Окно снято в обеих темах из test-а в headless Chrome. Настоящее приложение, e2e и полный gate не запускались.
+Сначала test-ы на все пять пунктов были красными на старом коде: 15 штук. Ещё один, про поздний ответ старого worfy, добавлен после review. Теперь 59 затронутых файлов test-ов, `types.sh`, eslint по изменённым
+файлам и `check-feature-docs` — exit 0; изменённые test-ы прошли по девять повторов. Двадцать намеренных поломок test-ы ловят; пять из них сначала не поймали (одну нашёл сам, четыре — review), для них
+добавлены test-ы. Окно снято в обеих темах из test-а в headless Chrome. Настоящее приложение, e2e и полный gate не запускались.
 
 ## Проверить себя
 
@@ -141,7 +142,7 @@ Interrupt из окна по-прежнему идёт без числа: окн
    - Строки: `src/main/ipc/agent.ts:480-487`
 2. Поздний ответ говорит, что в фоне никого нет. Почему Interrupt не срабатывает сам, как без задержки?
    - Ответ: окно уже открыто и ждёт человека; поздний ответ только меняет в нём слова, решает щелчок.
-   - Строки: `src/renderer/session/useInterruptQuestion.tsx:52-65`
+   - Строки: `src/renderer/session/useInterruptQuestion.tsx:52-66`
 3. Человек нажал Interrupt в toast-е и сразу написал «go on», память занята. Когда он увидит новое предупреждение?
    - Ответ: через пять минут; раньше, только если доступной памяти совсем мало. Interrupt убрал старое предупреждение и запомнил время.
    - Строки: `src/main/diagnostics/memory-watch.ts:257-259`
