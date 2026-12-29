@@ -20,8 +20,8 @@ const picked = z.array(jiraIdSchema).min(1).max(MAX_SCOPED_STORIES)
 
 const screen = z.object({
   state: jiraStateSchema,
-  /** The Jira links of the Project, the last started first: from the disk, without a call to Jira. `startedAt` tells an epic begun anew after Unlink from the one of before. */
-  inWork: z.array(jiraRowSchema.extend({ startedAt: z.iso.datetime() })),
+  /** The Jira links of the Project, the last started first: from the disk, without a call to Jira. `startedAt` tells an epic begun anew after Unlink from the one of before; absent when worfy lost it with a damaged link.json. */
+  inWork: z.array(jiraRowSchema.extend({ startedAt: z.iso.datetime().optional() })),
   /** Links a newer worfy wrote: this one shows and changes none of them. */
   newer: z.number().int().nonnegative(),
   epic: jiraEpicSchema.nullable(),

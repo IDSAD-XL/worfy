@@ -743,6 +743,6 @@ export class JiraLinks {
     const { kind, site } = this.siteNow(projectId)
     const shown: JiraState = state ?? { kind }
     const place = kind === 'ready' ? this.whereNow(projectId) : null
-    return { ...(site === undefined ? {} : { site }), ...(place === null ? {} : { place }), state: access === undefined ? shown : { ...shown, access }, inWork: links.map(({ id, key, title, status, updated, startedAt }) => ({ id, key, title, status, updated, startedAt })), newer, epic }
+    return { ...(site === undefined ? {} : { site }), ...(place === null ? {} : { place }), state: access === undefined ? shown : { ...shown, access }, inWork: links.map(({ id, key, title, status, updated, startedAt, startLost }) => ({ id, key, title, status, updated, ...(startLost === true ? {} : { startedAt }) })), newer, epic }
   }
 }

@@ -11,6 +11,7 @@ import type { JiraEpic } from '../../src/shared/jira/types'
 import { resetToasts, toasts } from '../../src/renderer/toast/toasts'
 import { inOrder } from '../../src/shared/jira/scoping'
 import { EPIC, FakeMain, ONE, QUESTIONS, research, result, STORIES } from '../fixtures/jira/scoping'
+import { ms } from '../time-scale'
 
 let main: FakeMain
 let calls: { channel: string; input: unknown }[]
@@ -736,6 +737,31 @@ describe('own words that are not saved yet', () => {
     await settle()
     expect(main.decisions.answers).toMatchObject([{ answer: { kind: 'option', text: 'One for each person' } }])
     await press(radio(/^Other answer/u))
+    expect(field()?.value).toBe('The one of the owner.')
+  })
+
+  it.each([['Ask the team', /^Ask the team/u], ['an option', /^One for each person/u]])('own words another window saved stand in the field, not the ones %s was chosen over', async (_what, instead) => {
+    await view()
+    await write(4, 'The one of the owner.')
+    await press(button('Save'))
+    await press(radio(instead), 0)
+    main.change({ do: 'answer', answers: [{ question: 'q4', answer: { kind: 'other', text: 'A new one.' } }] })
+    await act(async () => tell())
+    await waitFor(() => expect(field()?.value).toBe('A new one.'), { timeout: ms(10_000) })
+    expect(decide().textContent).not.toContain('Not saved yet')
+    expect(button('Save').getAttribute('aria-disabled')).toBe('true')
+    // Those are the words to come back to now.
+    await press(radio(instead), 0)
+    await press(radio(/^Other answer/u))
+    expect(field()?.value).toBe('A new one.')
+  })
+
+  it('own words that are being written stay when another window saves others', async () => {
+    await view()
+    await write(4, 'The one of the owner.')
+    main.change({ do: 'answer', answers: [{ question: 'q4', answer: { kind: 'other', text: 'A new one.' } }] })
+    await act(async () => tell())
+    await waitFor(() => expect(decide().textContent).toContain('Not saved yet. Until then your answer is: «A new one.»'), { timeout: ms(10_000) })
     expect(field()?.value).toBe('The one of the owner.')
   })
 

@@ -51,23 +51,22 @@ export function settleOwnWords(one: OneEpic, questions: readonly string[], isKep
   if (words !== ownWordsOf(one)) keep(one, words)
 }
 
-/** When the work on each epic began, by the list of before. */
-const begun = new Map<string, string>()
+/** When the work on each epic began, by the last list that said so; undefined while none did. */
+const begun = new Map<string, string | undefined>()
 
 /**
  * Forgets the words about each epic of the Project that is not In work any more, or whose work began anew since the list of
- * before: it has other questions then, under the same ids.
+ * before: it has other questions then, under the same ids. A row without `startedAt` says nothing of that: worfy lost it.
  */
-export function forgetOwnWords(projectId: string, inWork: readonly { id: string; startedAt: string }[]): void {
+export function forgetOwnWords(projectId: string, inWork: readonly { id: string; startedAt?: string | undefined }[]): void {
   const now = new Map(inWork.map(({ id, startedAt }) => [keyOf({ projectId, id }), startedAt]))
   for (const key of new Set([...kept.keys(), ...begun.keys()])) {
     if (!key.startsWith(`${projectId} `)) continue
-    const before = begun.get(key)
     const start = now.get(key)
-    if (start === undefined || (before !== undefined && before !== start)) kept.delete(key)
-    if (start === undefined) begun.delete(key)
+    if (!now.has(key) || (start !== undefined && begun.has(key) && begun.get(key) !== start)) kept.delete(key)
+    if (!now.has(key)) begun.delete(key)
   }
-  for (const [key, start] of now) begun.set(key, start)
+  for (const [key, start] of now) if (start !== undefined || !begun.has(key)) begun.set(key, start)
   for (const each of listeners) each()
 }
 

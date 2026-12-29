@@ -94,6 +94,8 @@ async function view(): Promise<(shown: boolean) => void> {
   const { JiraView } = await import('../../src/renderer/jira/JiraView')
   const rendered = render(<JiraView shown />)
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Jira' })).toBeTruthy())
+  // «Open a Project» has that heading too, until the list of Projects is read: only then does the view ask main.
+  if (activeId !== null && window.location.search === '') await waitFor(() => expect(screen.getByRole('region', { name: 'Jira epics' })).toBeTruthy())
   return (shown) => rendered.rerender(<JiraView shown={shown} />)
 }
 
@@ -281,6 +283,41 @@ describe('Start work and Unlink', () => {
     await act(async () => emit('jira.changed', { projectId: SHOP }))
     await waitFor(() => expect(rows()).toHaveLength(1))
     expect(ownWordsOf(begun).q1?.text).toBe('Twenty.')
+  })
+
+  it('words the person did not save stay when worfy lost the time the work began, and go once it began anew after that', async () => {
+    const { ownWordsOf, writeOwnWords } = await import('../../src/renderer/jira/own-words')
+    const one = { projectId: SHOP, id: '10056' }
+    const known = row(1, 'Export of reports')
+    const lost = { ...known, startedAt: undefined }
+    const list = async (inWork: JiraScreen['inWork'], title: string): Promise<void> => {
+      answers['jira.list'] = answer({ inWork: [{ ...inWork[0]!, title }] })
+      await act(async () => emit('jira.changed', { projectId: SHOP }))
+      await waitFor(() => expect(rows()).toEqual([expect.stringContaining(title)]), { timeout: ms(10_000) })
+    }
+    answers['jira.list'] = answer({ inWork: [known] })
+    await view()
+    await waitFor(() => expect(rows()).toHaveLength(1), { timeout: ms(10_000) })
+    writeOwnWords(one, 'q1', { text: 'Ten.', sent: false, writing: true })
+    await list([lost], 'Lost')
+    expect(ownWordsOf(one).q1?.text).toBe('Ten.')
+    // The file can be read again: it is the same work.
+    await list([known], 'Known')
+    expect(ownWordsOf(one).q1?.text).toBe('Ten.')
+    await list([lost], 'Lost again')
+    await list([{ ...known, startedAt: '2026-12-27T09:30:00.000Z' }], 'Begun anew')
+    expect(ownWordsOf(one)).toEqual({})
+  })
+
+  it('words about an epic whose start this window never knew go too when the work begins anew', async () => {
+    const { forgetOwnWords, ownWordsOf, writeOwnWords } = await import('../../src/renderer/jira/own-words')
+    const one = { projectId: `never-known-${crypto.randomUUID()}`, id: '10056' }
+    forgetOwnWords(one.projectId, [{ id: one.id }])
+    writeOwnWords(one, 'q1', { text: 'Ten.', sent: false, writing: true })
+    forgetOwnWords(one.projectId, [{ id: one.id }])
+    expect(ownWordsOf(one).q1?.text).toBe('Ten.')
+    forgetOwnWords(one.projectId, [{ id: one.id, startedAt: '2026-12-27T09:30:00.000Z' }])
+    expect(ownWordsOf(one)).toEqual({})
   })
 
   it('a failed Start work leaves the epic on the screen, and «Try again» does it again', async () => {

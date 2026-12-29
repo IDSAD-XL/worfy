@@ -408,10 +408,10 @@ them only the last word may be unfinished: "export of rep" finds "Export of repo
 
 What was found stands in place of the list, under "Found:" and the words; **Clear** or Esc brings the list back. While the
 person types nothing is searched for. A key or an address in the same field opens its issue, and the button then says
-**Open**. An address may stand without `https://`: it has no space, and a dot or a port before its first `/`; "search/browse"
-is words. A word that looks like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words, and an
+**Open**. An address may stand without `https://`: it has no space, a dot or a port before its first `/`, and it
+names an issue; "search/browse" and "Node.js/React" are words. A word that looks like a key, such as `utf-8`, is taken for one: type `utf 8`. Signs only part the words, and an
 emoji is not looked for. A search takes 40 words and 255 characters at most, so a whole title can be pasted, and no tab or
-line break.
+line break. A longer text is not cut: the field says so, and nothing is searched for.
 
 A list is read when it is first turned to, once more when the view opens again or the settings it opened are closed, and
 by **Refresh**; never by a timer. The first Start work chooses the site of the Project, and a list is read once more after it
@@ -701,8 +701,10 @@ the epic goes when it was the Reader's, and so does one the Reader now asks abou
 epic the result, the answers and the stories that were taken out follow the new keys. A Triage or a Research that runs meanwhile stops and says so.
 
 **Own words that are not saved** stay while the person looks at another epic, another Project or another view: back again, their question is open
-with them. Own words, saved or not, also wait in the field when another answer is chosen in their place: **Other answer** brings them back.
+with them. Own words, saved or not, also wait in the field when another answer is chosen in their place: **Other answer** brings them back,
+unless another window saved own words to that question meanwhile: then those stand in the field. Words that are being written stay.
 They are in the memory of the window alone, since they may not have passed Masking: a restart of worfy and Unlink forget them, also an Unlink in another window.
+A damaged `link.json` does not: worfy makes the row again from the last read of the epic and keeps the words.
 
 **Two windows.** An answer given over an older state of the screen, after another window changed something or a new Research came, is
 not kept: the screen shows what holds now, what changed, and what was not kept. Own words that were not kept stay in their field as they were typed. When an
