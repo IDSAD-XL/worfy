@@ -453,12 +453,13 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   that of an old terminal: worfy leaves it out, and asks the usage request at once. The answer decides, so the bar and the
   threshold of Autopilot show the new share within about a minute. This request goes at most once a minute, however many terminals
   draw, and a failed one is not repeated by itself: until an answer comes, the merge rule below holds. An old terminal may draw
-  for days, so the pause grows with each such request that told of no other window or failed: 1, 2, 5, 10, then 30 minutes. A
-  reset not seen before starts it anew. An answer that names another window counts over a status line that came while it was on
+  for days, so the pause grows with each such request: 1, 2, 5, 10, then 30 minutes. Only a reset worfy has not seen before, in a
+  line or in an answer, starts it anew. So where two known windows take turns, as with a Session of the old account beside a
+  terminal of the new one, the share of the other one may stand for up to 30 minutes. An answer that names another window counts over a status line that came while it was on
   its way. Once the answer, or an SDK event, has replaced a window by one that resets earlier, an old terminal does not bring the
   replaced one back: worfy remembers the last five such windows until their resets, and asks about their lines every 30
   minutes only. So a return to the plan of before may show up to 30 minutes late, unless a Session reports it. When that request
-  fails, the line counts, as if the window had never been replaced.
+  fails, the line counts, as if the window had never been replaced, until the next request that is answered.
 - **The status line needs consent.** The user's `statusLine` in `settings.json` changes only through the Harness migration
   ([ADR-0040](../adr/0040-harness-delivery-local-marketplace.md),
   [ADR-0047](../adr/0047-harness-lessons-by-pr-early-owner-switch.md)). The user's status line keeps its output and exit code.

@@ -368,19 +368,27 @@ describe('LimitsRefresher', () => {
       expect(read).toHaveBeenCalledTimes(before)
     })
 
-    it('an answer that tells of another window starts the pause anew', async () => {
+    it('an answer that tells of a window never seen starts the pause anew; one that brings back a known one, or no reset, does not', async () => {
       const doubt = doubting()
       expect(await asksOf(() => doubt(RESET - DAY_S, RESET - 3 * DAY_S), 9)).toEqual([0, 1, 3, 8])
       const moved = answer(10, 8)
-      moved.rate_limits.seven_day.resets_at = new Date((RESET - DAY_S) * 1000).toISOString()
+      moved.rate_limits.seven_day.resets_at = new Date((RESET - 2 * DAY_S) * 1000).toISOString()
       read.mockImplementation(() => Promise.resolve(moved))
       await vi.advanceTimersByTimeAsync(9 * MINUTE)
-      expect(store.state.windows.seven_day?.resetsAt).toBe(RESET - DAY_S)
-      read.mockImplementation(() => Promise.reject(new Error('no answer')))
-      const count = read.mock.calls.length
-      doubt(RESET - 3 * DAY_S)
-      await vi.advanceTimersByTimeAsync(MINUTE)
-      expect(read).toHaveBeenCalledTimes(count + 1)
+      expect(store.state.windows.seven_day?.resetsAt).toBe(RESET - 2 * DAY_S)
+      // How many asks go in the next half an hour, with the window of now told by a Session and `resetsAt` by the answers.
+      const asksWith = async (resetsAt: number | null): Promise<number> => {
+        store.state = { windows: { ...store.state.windows, seven_day: { ...window(Date.now(), 'sdk'), resetsAt: RESET - 2 * DAY_S } } }
+        const reply = answer(10, 8)
+        const seven_day = { ...reply.rate_limits.seven_day, resets_at: resetsAt === null ? null : new Date(resetsAt * 1000).toISOString() }
+        read.mockImplementation(() => Promise.resolve({ ...reply, rate_limits: { ...reply.rate_limits, seven_day } }))
+        return (await asksOf(() => doubt(RESET - 3 * DAY_S), 31)).length
+      }
+      const asks: number[] = []
+      for (const resetsAt of [RESET - 2 * DAY_S, RESET - DAY_S, null, RESET - 2 * DAY_S]) asks.push(await asksWith(resetsAt))
+      // In the first half an hour the pauses begin anew, 1, 2, 5, 10 minutes; after it nothing new comes.
+      expect(asks[0]).toBeGreaterThanOrEqual(4)
+      expect(Math.max(...asks.slice(1))).toBeLessThanOrEqual(2)
     })
 
     it('lines of a window known to be replaced ask every 30 minutes only, and an unknown one beside them after a minute', async () => {

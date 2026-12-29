@@ -9,8 +9,8 @@
 //   `{five_hour: {used_percentage, resets_at}, seven_day: {...}}`), which
 //   scripts/statusline-bridge.mjs copies into <WORFY_DATA_DIR>/statusline-limits.json;
 // - the answer of the SDK's usage request (src/main/agent/limits-usage.ts), which main asks at most
-//   every 30 minutes when the two passive sources above have nothing fresh, and once a minute while the
-//   status line names another window than the known one (doubtsOf):
+//   every 30 minutes when the two passive sources above have nothing fresh, and sooner, after a pause of
+//   1 minute that grows to 30, when a status line names another window than the known one (doubtsOf):
 //   `rate_limits.{five_hour, seven_day}.{utilization 0..100, resets_at ISO 8601}`.
 //
 // All are read leniently into per-window updates; a newer update replaces the older one of the
@@ -465,15 +465,6 @@ export function withoutAnswer(state: LimitsState, doubts: readonly LimitDoubt[])
     return [id, kept.length === replacedResets.length ? known : kept.length === 0 ? rest : { ...rest, replacedResets: kept }]
   })
   return mergeLimits({ ...state, windows: Object.fromEntries(windows) }, lines)
-}
-
-/** Whether `after` names another window than `before` for one of its names, or a window `before` did not know. */
-export function namesAnotherWindow(before: LimitsState, after: LimitsState): boolean {
-  return Object.entries(after.windows).some(([id, { resetsAt }]) => {
-    const was = before.windows[id]
-    if (was === undefined || was.resetsAt === null || resetsAt === null) return was?.resetsAt !== resetsAt
-    return apart(was.resetsAt, resetsAt)
-  })
 }
 
 /** How long a status without a reset time counts after it came: it may belong to a window that no longer blocks. */

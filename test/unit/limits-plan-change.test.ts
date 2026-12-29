@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LimitsTracker } from '../../src/main/agent/limits'
 import { LimitsRefresher } from '../../src/main/agent/limits-usage'
-import { limitUpdatesFromStatusline, limitUpdatesFromUsage } from '../../src/shared/agent/limits'
+import { limitUpdatesFromSdk, limitUpdatesFromStatusline, limitUpdatesFromUsage } from '../../src/shared/agent/limits'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -184,6 +184,106 @@ describe('the plan changes to one whose window resets earlier', () => {
     ms(20_000),
   )
 
+  /** The asks of each hour of a day in which `each` says every minute what the terminals and the Sessions do. */
+  const dayOf = async (read: ReturnType<typeof vi.fn<() => Promise<unknown>>>, tracker: LimitsTracker, each: (minute: number) => void): Promise<number[]> => {
+    refresher = new LimitsRefresher({ limits: tracker, read, now: Date.now, log: () => undefined })
+    refresher.start()
+    const inHour: number[] = []
+    for (let hour = 0; hour < 24; hour++) {
+      const before = read.mock.calls.length
+      for (let minute = 0; minute < 60; minute++) {
+        await vi.advanceTimersByTimeAsync(MINUTE)
+        each(hour * 60 + minute)
+      }
+      inHour.push(read.mock.calls.length - before)
+    }
+    return inHour
+  }
+  const iso = (seconds: number): string => new Date(seconds * 1000).toISOString()
+  const bothOf = (five: Line, week: Line) =>
+    limitUpdatesFromStatusline({ five_hour: { used_percentage: five.share * 100, resets_at: five.resetsAt }, seven_day: { used_percentage: week.share * 100, resets_at: week.resetsAt } }, Date.now())
+  const later: Line = { share: 0.1, resetsAt: old.resetsAt + 24 * 3600 }
+  const earlier: Line = { share: 0.1, resetsAt: old.resetsAt - 24 * 3600 }
+
+  // The terminal brings the reset that has passed back after each answer: no other window for that.
+  it.each<[string, string | null]>([
+    ['none', null],
+    ['one that has passed too', iso(START / 1000 - 7200)],
+  ])('a day with the five-hour window over, its reset in the lines and in the answers %s, costs no more', async (_what, resets_at) => {
+    const tracker = new LimitsTracker({ dataDir: scratch, now: Date.now, watch: null })
+    const over = (share: number): Line => ({ share, resetsAt: START / 1000 - 3600 })
+    tracker.record(bothOf(over(0.5), old))
+    const read = vi.fn(() => Promise.resolve({ rate_limits: { five_hour: { utilization: 0, resets_at }, seven_day: { utilization: 10, resets_at: iso(later.resetsAt) } } }))
+    const inHour = await dayOf(read, tracker, (minute) => tracker.record(minute % 2 === 0 ? bothOf(over(0.3), later) : bothOf(over(0.5), old)))
+    expect(inHour[0]).toBeLessThanOrEqual(8)
+    expect(Math.max(...inHour.slice(1))).toBeLessThanOrEqual(3)
+    expect(tracker.snapshot().windows.seven_day).toMatchObject({ resetsAt: later.resetsAt })
+  }, ms(20_000))
+
+  it('a day of five-hour windows that go by costs a few asks more for each', async () => {
+    const tracker = new LimitsTracker({ dataDir: scratch, now: Date.now, watch: null })
+    const five = (): Line => ({ share: 0.2, resetsAt: START / 1000 + (Math.floor((Date.now() - START) / (5 * HOUR)) + 1) * 5 * 3600 })
+    const stale: Line = { share: 0.5, resetsAt: START / 1000 - 3600 }
+    tracker.record(bothOf(stale, old))
+    const read = vi.fn(() => Promise.resolve({ rate_limits: { five_hour: { utilization: 20, resets_at: iso(five().resetsAt) }, seven_day: { utilization: 10, resets_at: iso(later.resetsAt) } } }))
+    const inHour = await dayOf(read, tracker, (minute) => tracker.record(minute % 2 === 0 ? bothOf(five(), later) : bothOf(stale, old)))
+    expect(Math.max(...inHour)).toBeLessThanOrEqual(8)
+    expect(read.mock.calls.length).toBeLessThanOrEqual(80)
+  }, ms(20_000))
+
+  it('a day with a Session of the old account beside a terminal of the new one: two known windows that alternate cost no more', async () => {
+    const tracker = new LimitsTracker({ dataDir: scratch, now: Date.now, watch: null })
+    tracker.record(lineOf(old))
+    const event = { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: old.resetsAt, utilization: old.share } }
+    const read = vi.fn(() => Promise.resolve(usage(earlier)))
+    const inHour = await dayOf(read, tracker, (minute) => tracker.record(minute % 2 === 0 ? limitUpdatesFromSdk(event, Date.now()) : lineOf(earlier)))
+    expect(inHour[0]).toBeLessThanOrEqual(8)
+    expect(Math.max(...inHour.slice(1))).toBeLessThanOrEqual(3)
+  }, ms(20_000))
+
+  it.each<[string, number]>([
+    ['earlier than both', -48 * 3600],
+    ['later than both', 12 * 3600],
+  ])('after such a day a third plan, never seen, is known within about a minute, also when its first line comes while an ask is on its way: %s', async (_what, offset) => {
+    for (const inFlight of [false, true]) {
+      const tracker = new LimitsTracker({ dataDir: mkdtempSync(join(scratch, 'plan-')), now: Date.now, watch: null })
+      const start = Date.now()
+      const known: Line = { share: 0.9, resetsAt: start / 1000 + 5 * 24 * 3600 }
+      const second: Line = { share: 0.5, resetsAt: known.resetsAt - 24 * 3600 }
+      const third: Line = { share: 0.1, resetsAt: known.resetsAt + offset }
+      let truth = second
+      const read = vi.fn(() => {
+        const asked = truth
+        return new Promise((resolve) => setTimeout(() => resolve(usage(asked)), 5000))
+      })
+      const event = { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', resetsAt: known.resetsAt, utilization: known.share } }
+      refresher = new LimitsRefresher({ limits: tracker, read, now: Date.now, log: () => undefined })
+      refresher.start()
+      for (let minute = 0; minute < 180; minute++) {
+        await vi.advanceTimersByTimeAsync(MINUTE)
+        tracker.record(minute % 2 === 0 ? limitUpdatesFromSdk(event, Date.now()) : lineOf(second))
+      }
+      if (inFlight) {
+        const asks = read.mock.calls.length
+        for (let second10 = 0; read.mock.calls.length === asks; second10++) {
+          expect(second10).toBeLessThan(400)
+          await vi.advanceTimersByTimeAsync(1000 * 10)
+          if (read.mock.calls.length === asks) tracker.record(lineOf(second))
+        }
+      }
+      truth = third
+      const changedAt = Date.now()
+      while (tracker.snapshot().windows.seven_day?.resetsAt !== third.resetsAt || tracker.snapshot().windows.seven_day?.source !== 'usage') {
+        expect(Date.now() - changedAt, `in flight ${inFlight}`).toBeLessThanOrEqual(MINUTE + 15_000)
+        tracker.record(lineOf(third))
+        await vi.advanceTimersByTimeAsync(2000)
+        if (offset > 0 && !inFlight) break
+      }
+      expect(tracker.snapshot().windows.seven_day?.resetsAt).toBe(third.resetsAt)
+      refresher.stop()
+    }
+  }, ms(20_000))
+
   it('two changes in a row: the terminals of both plans before bring nothing back', async () => {
     const tracker = new LimitsTracker({ dataDir: scratch, now: Date.now, watch: null })
     const second: Line = { share: 0.5, resetsAt: old.resetsAt - 24 * 3600 }
@@ -215,7 +315,7 @@ describe('the plan changes to one whose window resets earlier', () => {
     tracker.record(lineOf(later))
     await vi.advanceTimersByTimeAsync(4000)
     expect(tracker.snapshot().windows.seven_day).toMatchObject({ utilization: 0.9, resetsAt: old.resetsAt })
-    tracker.record(lineOf(later))
+    // The terminal draws nothing more: its one line is asked about all the same.
     await vi.advanceTimersByTimeAsync(MINUTE)
     expect(tracker.snapshot().windows.seven_day).toMatchObject({ utilization: 0.1, resetsAt: later.resetsAt })
     expect(read).toHaveBeenCalledTimes(2)

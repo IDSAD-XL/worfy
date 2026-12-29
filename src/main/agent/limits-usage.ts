@@ -6,7 +6,7 @@
 // Sooner, but once a minute at most, it asks when the store left out a status line that names another window than the
 // known one (LimitsTracker.observeDoubts, worfy-polish ticket 583): the person moved to another plan or account, or an
 // old terminal draws last week's numbers, and only the answer tells which. An old terminal may draw for days, so the
-// pause grows with each ask that told of no other window or failed (DOUBT_PAUSES_MS). A failed ask is not repeated by
+// pause grows with each ask that told of no window never seen or failed (DOUBT_PAUSES_MS). A failed ask is not repeated by
 // itself.
 //
 // The ask itself is the Limits probe of the Claude driver (src/main/vendors/claude/limits.ts): a
@@ -24,7 +24,7 @@
 // That refresher is the first account's of each Vendor (worfy-accounts ticket 07). Every other Vendor account a Project
 // of the Machine uses has a refresher of its own (AccountRefreshers): its ask runs in the account's folder
 // (CLAUDE_CONFIG_DIR, CODEX_HOME) and records in that account's Limits, so the windows of two accounts never mix.
-import { CLOCK_SLACK_MS, doubtOf, LIMIT_WINDOWS, limitUpdatesFromUsage, namesAnotherWindow, sameDoubt, type LimitDoubt, type LimitUpdate, type LimitWindow, type LimitWindowUpdate, type LimitsState } from '../../shared/agent/limits'
+import { CLOCK_SLACK_MS, doubtOf, LIMIT_WINDOWS, limitUpdatesFromUsage, sameDoubt, type LimitDoubt, type LimitUpdate, type LimitWindow, type LimitWindowUpdate, type LimitsState } from '../../shared/agent/limits'
 import { firstVendorAccountId } from '../../shared/vendors/account'
 import { VENDOR_IDS } from '../../shared/vendors/vendor'
 import { appNow } from '../clock'
@@ -37,11 +37,14 @@ export const USAGE_REFRESH_MS = 1_800_000
 
 /**
  * The least time between an ask and the next one for a doubt of the store, however many terminals draw: the next one of
- * the list after each ask for a doubt that told of no other window or gave no answer. A line that names a reset not seen
- * before starts anew; for lines of windows known to be replaced it is the last one at once.
+ * the list after each ask for a doubt. Only a reset not seen before, in a line or in an answer, starts anew: an old
+ * terminal or Session may bring the window of before back after each answer, for days. For lines of windows known to be
+ * replaced it is the last one at once.
  */
 export const DOUBT_PAUSES_MS: readonly number[] = [1, 2, 5, 10, 30].map((minutes) => minutes * 60_000)
 const LONGEST_PAUSE = DOUBT_PAUSES_MS.length - 1
+/** How many windows still on are remembered as seen, the last ones met: far more than the terminals of a week name. */
+const SEEN_KEPT = 50
 
 /**
  * One ask: the SDK's answer, null when there is none to give; throws on a failure. `signal` aborts
@@ -101,8 +104,8 @@ export class LimitsRefresher {
   /** The doubts since the last ask began, the last line of each window, and the timer of the ask they wait for with its time (ms). */
   private doubts: readonly LimitDoubt[] = []
   private doubtTimer: { timer: ReturnType<typeof setTimeout>; at: number } | null = null
-  /** The doubts met before, whose windows are still on, and how many asks for doubts in a row told nothing new (DOUBT_PAUSES_MS). */
-  private met: readonly LimitDoubt[] = []
+  /** The windows seen before that are still on (firstSeen), and how many asks for doubts went since the last new one (DOUBT_PAUSES_MS). */
+  private seen: readonly LimitWindowUpdate[] = []
   private quiet = 0
   /** The lines the last answer replaced though they came after it was asked: it may tell of the plan before them. */
   private unsure: readonly LimitWindowUpdate[] = []
@@ -158,17 +161,24 @@ export class LimitsRefresher {
   private askForDoubts(): void {
     if (!this.stillOpen()) return this.dropDoubt()
     const now = this.now()
-    for (const doubt of this.doubts) {
-      if (this.met.some((each) => sameDoubt(each, doubt))) continue
-      this.met = [...this.met.filter((each) => (each.state.resetsAt ?? 0) * 1000 > now), doubt]
-      if (!doubt.replaced) this.quiet = 0
-    }
     const replaced = (doubt: LimitDoubt): boolean => doubt.replaced && !this.unsure.some((each) => sameDoubt(each, doubt))
+    for (const doubt of this.doubts) if (this.firstSeen(doubt) && !replaced(doubt)) this.quiet = 0
     const pause = DOUBT_PAUSES_MS[this.doubts.every(replaced) ? LONGEST_PAUSE : Math.min(Math.max(this.quiet - 1, 0), LONGEST_PAUSE)]!
     // The clock may have been set back since: never longer than the pause itself.
     const left = this.askedAt === null ? 0 : Math.min(this.askedAt + pause - now, pause)
     if (left <= 0) void this.ask()
     else this.askLater(now + left, left)
+  }
+
+  /** Whether `line` names a window that is still on and was not seen before; it is from now on. */
+  private firstSeen(line: LimitWindowUpdate): boolean {
+    const now = this.now()
+    const on = ({ state }: LimitWindowUpdate): boolean => state.resetsAt !== null && state.resetsAt * 1000 > now
+    if (!on(line)) return false
+    const others = this.seen.filter((each) => on(each) && !sameDoubt(each, line))
+    const first = !this.seen.some((each) => sameDoubt(each, line))
+    this.seen = [...others, line].slice(-SEEN_KEPT)
+    return first
   }
 
   /** Whether a doubt is left: what the store learnt since may have settled some, and may hold others for replaced now. */
@@ -283,14 +293,8 @@ export class LimitsRefresher {
     this.askedAt = askedAt
     const { doubts } = this
     this.doubts = []
-    const nothingNew = (): void => {
-      // The lines of replaced windows have their own pause; with those alone, the next doubt of another window is a new one.
-      if (doubts.some((doubt) => !doubt.replaced)) this.quiet += 1
-    }
-    const noAnswer = (): void => {
-      nothingNew()
-      this.options.limits.unanswered?.(doubts)
-    }
+    // The lines of replaced windows have their own pause: with those alone, the one of the others does not grow.
+    if (doubts.some((doubt) => !doubt.replaced)) this.quiet += 1
     try {
       const answer = await this.options.read!(this.quit.signal)
       if (this.stopped) return
@@ -298,20 +302,25 @@ export class LimitsRefresher {
       if (updates.length === 0) {
         if (!this.logged.unavailable) this.log('[limits] the usage request gave no rate limits (no method, an API key, Bedrock or Vertex): the Limits come from Sessions and the status line only')
         this.logged.unavailable = true
-        return noAnswer()
+        this.options.limits.unanswered?.(doubts)
+        return
       }
       this.logged = { unavailable: false, failed: false }
       const before = this.options.limits.snapshot()
       this.options.limits.record(updates)
       const after = this.options.limits.snapshot()
-      if (namesAnotherWindow(before, after)) this.quiet = 0
-      else nothingNew()
-      this.unsure = Object.entries(before.windows).flatMap(([window, state]) => {
+      const known = Object.entries(before.windows).map(([window, state]): LimitWindowUpdate => ({ window, state }))
+      this.unsure = known.filter(({ window, state }) => {
         const now = after.windows[window]
-        return state.receivedAt > askedAt && now !== undefined && !sameDoubt({ window, state }, { window, state: now }) ? [{ window, state }] : []
+        return state.receivedAt > askedAt && now !== undefined && !sameDoubt({ window, state }, { window, state: now })
       })
+      // A line the answer may be too old to know of is a doubt of its own; every other known window was seen.
+      const open = this.unsure.flatMap((each) => doubtOf(after, each, this.now()) ?? [])
+      this.doubts = [...this.doubts, ...open.filter((each) => !this.doubts.some((doubt) => sameDoubt(doubt, each)))]
+      for (const each of known) if (!this.unsure.includes(each)) this.firstSeen(each)
+      for (const update of updates) if ('state' in update && this.firstSeen(update)) this.quiet = 0
     } catch (error) {
-      if (!this.stopped) noAnswer()
+      if (!this.stopped) this.options.limits.unanswered?.(doubts)
       if (!this.logged.failed) this.log('[limits] the usage request failed: the Limits come from Sessions and the status line only', error)
       this.logged.failed = true
     }
