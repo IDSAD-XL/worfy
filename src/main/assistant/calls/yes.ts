@@ -12,6 +12,8 @@
 export const YES_FIELDS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   // How many background tasks the person agreed to end.
   'agent.close': { endTasks: undefined },
+  // Without the field the handler takes the call for one of a window, which has asked already.
+  'agent.interrupt': { endTasks: 0 },
   'agent.restart': { endTasks: undefined },
   'memory.interrupt': { endTasks: undefined },
   'orchestrator.newConversation': { endTasks: undefined },

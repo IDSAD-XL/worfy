@@ -75,6 +75,7 @@ const FAKED = [
   'agent.permission',
   'agent.requests',
   'agent.send',
+  'agent.interrupt',
   'agent.sideQuestion',
   'autopilot.start',
   'firstRun.close',
@@ -767,6 +768,21 @@ describe('what the answer of a handler says', () => {
       await accept()
       expect(closed.map((input) => 'endTasks' in input)).toEqual([false, false, false, true])
       expect(closed.at(-1)).toEqual({ nodeId: 's1', endTasks: 3 })
+      expect(card().state).toBe('done')
+
+      // Interrupt, whose handler asks only a caller that says how many were agreed to (worfy-polish ticket 582).
+      const interrupts: object[] = []
+      fakes.set('agent.interrupt', (input: { endTasks?: number }) => {
+        interrupts.push(input)
+        if (input.endTasks !== undefined && tasks > input.endTasks) throw new Error(tasksWouldEnd(tasks, 'this Interrupt'))
+        return { interrupted: true }
+      })
+      tool = toolOf('turn-interrupt')
+      await ask('agent.interrupt', { sessionId: 'one', endTasks: 9 })
+      await accept()
+      expect(card()).toMatchObject({ state: 'waiting', notice: '3 background tasks of this Session are still running, and this Interrupt would end them. Accept once more to end them.' })
+      await accept()
+      expect(interrupts).toEqual([{ sessionId: 'one', endTasks: 0 }, { sessionId: 'one', endTasks: 0 }, { sessionId: 'one', endTasks: 3 }])
       expect(card().state).toBe('done')
 
       tool = toolOf('turn-2')

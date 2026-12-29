@@ -195,7 +195,13 @@ export const agentDraftImages = invokeChannel('agent.draftImages', z.object({ ho
 /** The slash menu's rows: the slash commands and skills Claude Code reports for the Session. */
 export const agentCommands = invokeChannel('agent.commands', z.object({ sessionId }), z.object({ commands: z.array(slashCommandSchema) }), 'project', 'read')
 
-export const agentInterrupt = invokeChannel('agent.interrupt', z.object({ sessionId }), z.object({ interrupted: z.boolean() }), 'project', 'write')
+/**
+ * Stops the turn; Claude Code ends the Session's background tasks with it (ADR-0050). A window asks the person before it
+ * calls (src/renderer/session/useInterruptQuestion.tsx). A caller that has not asked sends `endTasks`, how many the person
+ * agreed to end: while more of them live, nothing stops, and the refusal says how many (the card of the Assistant's chat,
+ * worfy-polish ticket 582).
+ */
+export const agentInterrupt = invokeChannel('agent.interrupt', z.object({ sessionId, endTasks: endTasksSchema.optional() }), z.object({ interrupted: z.boolean() }), 'project', 'write')
 
 /**
  * «Move to background» (worfy-polish ticket 205): the foreground command or Subagent the tool call `toolUseId` runs
@@ -227,12 +233,13 @@ export const agentList = invokeChannel('agent.list', z.void(), z.array(z.object(
  * it is not; worfy-stuck-agents ticket 03) — what the `settings`, `queue` and `quiet` events last said.
  * A Linked machine on a worfy that knows no quiet turns (v0.4.0) answers without `quietSince`.
  * `backgroundTasks`: its live background tasks, as its `background_tasks` event last listed them; what Interrupt asks
- * about (worfy-polish ticket 561). Absent: a Linked machine on an older worfy.
+ * about (worfy-polish ticket 561). `turn`: a turn runs or waits for an answer. `restarts`: agent.restart is not refused
+ * for what the Session is, an unattended one say (ticket 582). Absent: a Linked machine on an older worfy.
  */
 export const agentControls = invokeChannel(
   'agent.controls',
   z.object({ sessionId }),
-  z.object({ settings: sessionSettingsSchema, queue: queueSnapshotSchema, quietSince: z.number().nullable().default(null), backgroundTasks: z.array(backgroundTaskSchema).optional() }),
+  z.object({ settings: sessionSettingsSchema, queue: queueSnapshotSchema, quietSince: z.number().nullable().default(null), backgroundTasks: z.array(backgroundTaskSchema).optional(), turn: z.boolean().optional(), restarts: z.boolean().optional() }),
   'project',
   'read',
 )

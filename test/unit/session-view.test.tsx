@@ -1749,7 +1749,7 @@ describe('SessionPanel', () => {
       answers['agent.controls'] = () => ({ settings: DEFAULTS, queue: { items: [], paused: false }, backgroundTasks: [{ taskId: 'a', taskType: 'local_agent', description: 'Fix the login' }] })
       await mountPanel()
       await press(button)
-      expect(within(screen.getByRole('dialog', { name: 'Interrupt the turn?' })).getByText('Fix the login')).toBeTruthy()
+      expect(within(screen.getByRole('dialog', { name: 'Interrupt the turn and the background tasks?' })).getByText('Fix the login')).toBeTruthy()
       expect(interrupts()).toEqual([])
     })
 

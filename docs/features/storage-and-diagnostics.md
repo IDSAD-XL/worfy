@@ -521,7 +521,8 @@ Memory is running out: 4.1 GB of 48.0 GB free. The Orchestrator of demo uses 31.
   them works it asks first, as [every Interrupt](sessions.md) does, and says how many end. The conversation stays, its
   queue is held, and the next message goes on in it. An Autopilot run of that Session stops as interrupted and a scheduled
   run ends as Needs you, also when the agent does not answer: worfy waits 15 seconds and then starts its process again.
-  When nothing ended, another toast says why.
+  When nothing ended, another toast says why. When something did, the warning goes in every window; a Session that goes on
+  at once and still fills the memory brings a new one after the 5 minutes below.
 - **Open** opens the Session, as a click on its notification does.
 
 The toast stays after **Open** and after **Keep working**; it goes with a yes to Interrupt, with its cross, or when the

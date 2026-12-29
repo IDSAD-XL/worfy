@@ -235,8 +235,10 @@ process takes no message by itself, and what was in the queue stays held; a mess
 new process once it is up, or after the held ones. While background tasks of the Session live, both buttons ask first, as
 every Interrupt does (see **Interrupt** below). When more of them live by then than the question named, Restart does
 nothing, and the line shows the reason instead of its text: `2 background tasks of this Session are still running, and a
-Restart would end them. Try again once they finish.` Restart is refused for an
-unattended Session (an Autopilot run decides about it) and for one that Autopilot's Stop halted. Nothing restarts or
+Restart would end them. Try again once they finish.` worfy refuses a Restart of an
+unattended Session (an Autopilot run decides about it) and of one that Autopilot's Stop halted, so the line has no Restart there;
+once you take the Session over, it is back within a minute. An older worfy on a Linked machine refuses it whenever a background
+task lives, whatever you agreed to: from what its answers and events tell, the line has no Restart then either. Nothing restarts or
 interrupts a quiet turn by itself. On a read-only screen both buttons show and do nothing.
 
 **Sending.** Return sends, Shift+Return starts a new line. ↑ and ↓ in an empty field walk the history of sent messages,
@@ -343,13 +345,26 @@ stop, because it ended at that moment, says `Nothing to interrupt: no turn runs 
 **Interrupt while agents work in the background.** Claude Code ends the Session's background agents and commands with the turn it
 interrupts, so Interrupt asks first while any of them works, and only then: "2 agents and 1 command work in the background.
 Interrupt stops them too:", with up to five names, then "and N more". **Keep working** has the focus; it and Esc
-change nothing, and a click outside the window does nothing. **Interrupt** stops the turn and them. The list is current while the window is open:
-when the last of them ends, it says that Interrupt now stops only the turn, and when the turn ends by itself, the window closes. The
+change nothing, and a click outside the window does nothing. **Interrupt** stops the turn and them. The title names what stops: "Interrupt
+the turn and the background tasks?", "Interrupt the background tasks?" for a Session that uses up the memory between two turns
+([When the computer runs out of memory](storage-and-diagnostics.md#when-the-computer-runs-out-of-memory)), or "Interrupt the
+turn?". The list is current while the window is open: when the last of them ends, it says "Nothing works in the background now.
+Interrupt stops only the turn.", and when the turn ends by itself, the window closes.
+
+worfy asks the Session's Machine at each press what works now. When no answer comes in 2 seconds, a Linked machine that hangs say,
+the window opens all the same, with what it knows from the events before: "The Linked machine does not answer. As far as this window knows,
+2 agents work in the background. Interrupt stops them too:", or, when it knows of none, "what works in the background is not
+known". An answer that comes later brings the numbers of now into the open window and does nothing else; one of an older worfy, which
+does not say what works, changes nothing.
+
+The
 rule is the same for the buttons of the header and the input field, in the Orchestrator's chat and a Product Session too, for the Interrupt of a Session
 Node, and for both buttons of a quiet turn. Force stop of Autopilot has a window of its own. Codex names no background tasks:
 worfy asks by its running Subagents, as their tree shows them, and says that Interrupt "may stop" them, because what Codex does
 with them is not known. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
-does not answer which tasks live; worfy then goes by the events that came since the window opened, and with none of them Interrupt acts at once.
+does not say which tasks live; worfy then goes by the events that came since the window opened, and with none of them Interrupt acts at once.
+An Interrupt that the chat of the Assistant proposes says the number on its card ([Assistant](assistant.md)); on a Linked machine with an older worfy, which does not know that
+question, it goes through without it.
 
 **A crash.** The Session goes to `error`. The queue is held, open requests are cancelled and the background tasks are
 forgotten. The next message starts a new process that continues the same conversation. If the old process still runs,

@@ -171,6 +171,13 @@ export interface SessionLog {
   quietSince?: number | null
   /** The Session's live background tasks, by the last `background_tasks` event or `agent.controls`. Absent: nothing came yet, or an older main does not say. */
   backgroundTasks?: readonly BackgroundTask[]
+  /** Whether a turn of the Session runs or waits for an answer, by the last `state` event or `agent.controls`. Absent: nothing came yet, or an older main does not say. */
+  turn?: boolean
+  /**
+   * Whether main restarts the Session when a person asks (`agent.restart`), by the last `agent.controls`. `without-tasks`: an
+   * older main, which takes no yes to the end of background tasks and refuses while any lives. Absent: it did not say.
+   */
+  restarts?: boolean | 'without-tasks'
   /** What the last `cache` event told, while no `result` came after it; absent or null: nothing. */
   cache?: CacheEvent | null
   /** The cache lifetime the last `cache` event that named one gave; it outlives the `result` after it. Absent: none named. */
@@ -639,6 +646,8 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
             ...((newer.mcp ?? older.mcp) === undefined ? {} : { mcp: newer.mcp ?? older.mcp }),
             ...(newer.quietSince !== undefined ? { quietSince: newer.quietSince } : older.quietSince !== undefined ? { quietSince: older.quietSince } : {}),
             ...((newer.backgroundTasks ?? older.backgroundTasks) === undefined ? {} : { backgroundTasks: newer.backgroundTasks ?? older.backgroundTasks }),
+            ...((newer.turn ?? older.turn) === undefined ? {} : { turn: newer.turn ?? older.turn }),
+            ...((newer.restarts ?? older.restarts) === undefined ? {} : { restarts: newer.restarts ?? older.restarts }),
             ...(newer.cache !== undefined ? { cache: newer.cache } : older.cache !== undefined ? { cache: older.cache } : {}),
             ...((newer.cacheLifetime ?? older.cacheLifetime) === undefined ? {} : { cacheLifetime: newer.cacheLifetime ?? older.cacheLifetime }),
             ...((newer.resultAt ?? older.resultAt) === undefined ? {} : { resultAt: newer.resultAt ?? older.resultAt }),
@@ -706,6 +715,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
           ...(event.type === 'result' ? { narration: NO_NARRATION } : {}),
           // No response of the model without an agent: what is known of the cache stays.
           ...(event.type === 'result' && event.beforeAgent !== true ? { cache: null, resultAt: event.at ?? Date.now() } : {}),
+          ...(event.type === 'state' ? { turn: event.state === 'busy' || event.state === 'needs_permission' } : {}),
           ...(event.type === 'state' && event.state !== 'busy' ? { quietSince: null } : {}),
         }
       }
@@ -735,12 +745,14 @@ export function loadControls(sessionId: string): Promise<boolean> {
 
 async function askControls(sessionId: string): Promise<boolean> {
   const tasksBefore = tasksOf(sessionId)
+  const turnBefore = useSessionLogs.getState().logs[sessionId]?.turn
   const result = await invoke('agent.controls', { sessionId })
   if (!result.ok) {
     console.error(`agent.controls ${sessionId} failed:`, result.error)
     return false
   }
-  const { queue, settings, quietSince, backgroundTasks } = result.value
+  const { queue, settings, quietSince, backgroundTasks, turn } = result.value
+  const restarts = result.value.restarts ?? (backgroundTasks === undefined ? 'without-tasks' : true)
   update(sessionId, (log) => ({
     ...log,
     queue: log.queue ?? queue,
@@ -748,6 +760,8 @@ async function askControls(sessionId: string): Promise<boolean> {
     quietSince: log.quietSince !== undefined ? log.quietSince : quietSince,
     // Main's answer replaces a list kept from before the ask: Interrupt decides by it (useInterruptQuestion.tsx).
     ...(backgroundTasks !== undefined && log.backgroundTasks === tasksBefore ? { backgroundTasks } : {}),
+    ...(turn !== undefined && log.turn === turnBefore ? { turn } : {}),
+    restarts,
   }))
   return true
 }
@@ -758,6 +772,19 @@ export const tasksOf = (sessionId: string): readonly BackgroundTask[] | undefine
 /** The same, kept current while the calling component is mounted. */
 export function useTasksOf(sessionId: string): readonly BackgroundTask[] | undefined {
   return useSession(sessionId, (log) => log?.backgroundTasks)
+}
+
+/** Whether the last answer of main to `agent.controls` said which background tasks live: an older one does not. */
+export const saysTasks = (sessionId: string): boolean => useSessionLogs.getState().logs[sessionId]?.restarts !== 'without-tasks'
+
+/** Whether a turn of the Session runs, kept current; true while nothing says so: who asks shows a turn. */
+export function useTurnOf(sessionId: string): boolean {
+  return useSession(sessionId, (log) => log?.turn !== false)
+}
+
+/** Whether main would restart the Session at a person's word, as far as it told; true while it did not say. */
+export function useRestarts(sessionId: string | null): boolean {
+  return useSession(sessionId, (log) => (log?.restarts === 'without-tasks' ? (log.backgroundTasks ?? []).length === 0 : log?.restarts !== false))
 }
 
 /** Takes the MCP servers main answered for a Session (an action's answer): newer than any event before it. */

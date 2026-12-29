@@ -331,7 +331,7 @@ What changes something it does not do: it puts a card into the chat, and nothing
 - Several changes of one request stand on one card with one Accept and run in their order; two changes of the settings of
   one Project become one. A refusal stops the rest: its reason stands on the card, and **Try again** runs what has not
   run. When the function asks something back, as the dialog of the window does ("Projects use this account: …", the
-  background tasks that end with a Session, a Canvas that cannot be saved), nothing of it has run: the card shows the
+  background tasks that end with a Session or with an Interrupt, a Canvas that cannot be saved), nothing of it has run: the card shows the
   question and waits for a second Accept. Only that Accept says yes; the Assistant cannot say it in the call. It is a yes to
   the question shown: worfy asks the function again first, and when more is at stake by then, the new question is shown.
 - What goes to a model past Masking stands on the card as "goes as it is, unmasked": an answer to a question, a message or

@@ -305,4 +305,8 @@ export interface SessionControls {
   quietSince: number | null
   /** What Interrupt would stop with the turn (worfy-polish ticket 561). */
   backgroundTasks: BackgroundTask[]
+  /** Whether a turn runs that Interrupt would stop. */
+  turn: boolean
+  /** Whether a person may restart it: Session.restart() refuses an unattended and a halted one (worfy-polish ticket 582). */
+  restarts: boolean
 }

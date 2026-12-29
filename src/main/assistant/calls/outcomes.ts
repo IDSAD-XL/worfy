@@ -11,7 +11,7 @@
 // test/unit/assistant-calls-outcomes.test.ts walks over every function that changes something: one without a line, a line
 // that does not name a word of its schema, and a line DONE for an answer that can refuse are red there.
 
-import { tasksWouldEnd } from '../../../shared/agent/background-tasks'
+import { INTERRUPT_ENDS, tasksWouldEnd } from '../../../shared/agent/background-tasks'
 import { CANVAS_NOT_SAVED } from '../../../shared/ipc/projects'
 
 export type Outcome =
@@ -100,7 +100,7 @@ const canvasLost = (reason: string): Outcome => asks(`${reason} Accept once more
 /** The background tasks that end with a Session, or with an Interrupt of all its work (tasksWouldEnd): the yes is to that many of them, and to no more. */
 function tasksEnd(error: string): Outcome | null {
   const count = Number(/^\d+/u.exec(error)?.[0] ?? 0)
-  return [`closing it`, `a new Orchestrator Session`, `this Interrupt`].some((what) => error === tasksWouldEnd(count, what)) ? asks(`${error} Accept once more to end ${count === 1 ? 'it' : 'them'}.`, { endTasks: count }) : null
+  return [`closing it`, `a new Orchestrator Session`, INTERRUPT_ENDS].some((what) => error === tasksWouldEnd(count, what)) ? asks(`${error} Accept once more to end ${count === 1 ? 'it' : 'them'}.`, { endTasks: count }) : null
 }
 
 const linkState: OutcomeRule = noted('problem')
@@ -431,6 +431,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
 /** Functions whose question is an error, and what a yes to it is; null for any other error. */
 const QUESTIONS: Readonly<Record<string, (error: string) => Outcome | null>> = {
   'agent.close': tasksEnd,
+  'agent.interrupt': tasksEnd,
   'memory.interrupt': tasksEnd,
   'orchestrator.newConversation': tasksEnd,
   'sessions.close': tasksEnd,

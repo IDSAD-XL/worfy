@@ -151,6 +151,25 @@ describe('the warning', () => {
     expect(told).toHaveLength(5)
   })
 
+  it('an Interrupt takes the warning of its Session back, however full the memory still is; five minutes later it comes anew (worfy-polish ticket 582)', async () => {
+    const { state, told, pass, watch } = watching()
+    state.free = 4
+    await pass(LOW_TICKS)
+    const { sessionId } = told[0]!
+    watch.interrupted('another-session')
+    expect(told).toHaveLength(1)
+    watch.interrupted(sessionId)
+    expect(watch.warning).toBeNull()
+    expect(told).toEqual([expect.anything(), null])
+    // The person wrote «go on» at once: the Session works, and the memory is as full as it was.
+    await pass(AGAIN_MS / WATCH_MS - 1)
+    expect(told).toHaveLength(2)
+    await pass(LIST_MS / WATCH_MS)
+    expect(told).toHaveLength(3)
+    expect(told[2]).toMatchObject({ sessionId })
+    expect(told[2]?.id).not.toBe(told[0]?.id)
+  })
+
   it('that pause is of the Session it named: another one is named at once', async () => {
     const { state, told, pass } = watching()
     state.free = 5
@@ -389,6 +408,22 @@ describe('the Sessions of the app', () => {
     expect(tasks.stopWork).not.toHaveBeenCalled()
     expect(noteInput).not.toHaveBeenCalled()
     expect(await interruptWork(registry, 'tasks', 3)).toBe(true)
+  })
+
+  it('an Interrupt that ended the work tells the watch, once the work is over; one that ended nothing does not', async () => {
+    const turn = made('turn', { turn: true })
+    let over = () => {}
+    turn.stopWork.mockReturnValue(new Promise((resolve) => (over = resolve)))
+    const watch = { interrupted: vi.fn() }
+    const { registry } = registryOf(turn, made('tasks', { tasks: 2 }), made('idle'))
+    const ending = interruptWork(registry, 'turn', 0, undefined, watch)
+    expect(watch.interrupted).not.toHaveBeenCalled()
+    over()
+    expect(await ending).toBe(true)
+    expect(watch.interrupted).toHaveBeenCalledExactlyOnceWith('turn')
+    await expect(interruptWork(registry, 'tasks', 1, undefined, watch)).rejects.toThrow('2 background tasks')
+    expect(await interruptWork(registry, 'idle', 0, undefined, watch)).toBe(false)
+    expect(watch.interrupted).toHaveBeenCalledTimes(1)
   })
 
   it('Interrupt ends the turn and the background tasks, those of a Session without a turn too', async () => {
