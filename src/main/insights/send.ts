@@ -187,7 +187,7 @@ export class Sender {
         return null
       }
       this.sayOnce(`the report of ${day} goes without the texts of its errors: ${reasonOf(error)}`)
-      return { report: { ...report, errors: report.errors.map((group) => (hasTexts(group) ? withoutItsTexts(group) : group)) }, withoutTexts: true }
+      return { report: { ...report, errors: report.errors.map(withoutTexts) }, withoutTexts: true }
     }
   }
 
@@ -278,7 +278,7 @@ const isOfLog = ({ kind }: ErrorGroup): boolean => kind === 'log' || kind === 'e
 const hasTexts = (group: ErrorGroup): boolean => isOfLog(group) || group.context !== undefined
 
 /** `group` with none of them: what is left is the fingerprint, the label, the functions of worfy and the numbers. */
-function withoutItsTexts(group: ErrorGroup): ErrorGroup {
+function withoutTexts(group: ErrorGroup): ErrorGroup {
   const left = isOfLog(group) ? { ...group, template: NOT_CLEANED, examples: [] } : { ...group }
   delete left.context
   return left
