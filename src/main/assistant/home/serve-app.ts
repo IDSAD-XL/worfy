@@ -16,6 +16,7 @@ import { appDuties } from '../duties/app'
 import type { PowerEvents } from '../schedule/scheduler'
 import { accessOfMachine, type PartnerAccess } from './access'
 import { appAssistantHome } from './app'
+import { localAmong, type IsLocal } from './portion'
 import { isHomeHere } from './record'
 import { actThere, PairServing, PartnerServe, scheduleInForce, servedFileSchema, type PairServingDeps, type PartnerCallDeps } from './serve'
 
@@ -55,6 +56,9 @@ export function appPairServing(): PairServing {
   return shared
 }
 
+/** Which Projects of this Machine no Linked machine sees (the Demo project), by the list as it is now. */
+export const appLocalProjects = (): IsLocal => localAmong(projectStore().list())
+
 /** The other Machine of the pair, while the Assistant works here, and what the Assistant may do there now; null: none. */
 export function appPartner(): { id: string; name: string; access: PartnerAccess } | null {
   const record = appAssistantHome().record()
@@ -74,7 +78,12 @@ export function startPairServing(events: PowerEvents): () => void {
   const serving = appPairServing()
   const settings = appSettingsStore()
   const duties = appDuties()
-  const serve = new PartnerServe({ ...partnerCalls, agreed: () => appAssistantHome().agreed(), settings: () => ({ duties: duties.shared(), assistantSchedule: scheduleInForce(settings.get()) }) })
+  const serve = new PartnerServe({
+    ...partnerCalls,
+    agreed: () => appAssistantHome().agreed(),
+    settings: () => ({ duties: duties.shared(), assistantSchedule: scheduleInForce(settings.get()) }),
+    localProjects: appLocalProjects,
+  })
   const lookThere = (): void => serve.look()
   const look = (): void => {
     serving.look()

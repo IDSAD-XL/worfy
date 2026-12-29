@@ -17,9 +17,11 @@ import { CHECK_KINDS, checkSettingsOf, workHoursOf, type AssistantScheduleChoice
 import { assistantHomeAct, assistantHomeServe, type ServeInput } from '../../../shared/ipc/assistant-home-acts'
 import { shownReason, type IpcResult } from '../../../shared/ipc/channels'
 import { LINK_LOST_ANSWER, NOT_KNOWN_THERE } from '../../../shared/ipc/linked'
+import { redactSecrets } from '../../../shared/terminal-ai/redact'
 import { notOpenRefusal } from '../../link/ipc-adapter'
 import type { PartnerAccess } from './access'
 import { idOn } from './ids'
+import { memoryWithout, ofLocal, type IsLocal } from './portion'
 import { isHomeHere, type HomeRecord } from './record'
 
 /** How long after a call that failed the settings are sent again, in ms. */
@@ -28,15 +30,16 @@ export const SERVE_RETRY_MS = 60_000
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /**
- * The duties for Machine `partner`. Of the items the counters took only its own go: the id of one of this Machine may hold
- * a source's text, and is of no use there.
+ * The duties for Machine `partner`, without what is of the Projects `isLocal`, which it does not see. Of the items the
+ * counters took only its own go: the id of one of this Machine may hold a source's text, and is of no use there.
  */
-export function dutiesFor(partner: string, memory: DutyMemory): DutyMemory {
+export function dutiesFor(partner: string, memory: DutyMemory, isLocal: IsLocal = () => false): DutyMemory {
   const there = idOn(partner, '')
+  const shared: DutyMemory = memoryWithout(memory, ofLocal(isLocal))
   return {
-    ...memory,
-    rules: memory.rules.map((rule) => (rule.from.startsWith(there) ? rule : { ...rule, from: '' })),
-    items: Object.fromEntries(Object.entries(memory.items).filter(([id]) => id.startsWith(there))),
+    ...shared,
+    rules: shared.rules.map((rule) => ({ ...rule, text: redactSecrets(rule.text), ...(rule.from.startsWith(there) ? {} : { from: '' }) })),
+    items: Object.fromEntries(Object.entries(shared.items).filter(([id]) => id.startsWith(there))),
   }
 }
 
@@ -58,6 +61,8 @@ export interface PartnerServeDeps extends PartnerCallDeps {
   agreed(): boolean
   /** The duties (Duties.shared) and the schedule in force; throws while they cannot be read. */
   settings(): Pick<ServeInput, 'duties' | 'assistantSchedule'>
+  /** As SetParts.localProjects. */
+  localProjects?(): IsLocal
   later?(run: () => void, ms: number): () => void
   log?(message: string): void
 }
@@ -104,7 +109,7 @@ export class PartnerServe {
       const { access, epoch } = this.deps.link(record.partner)
       if (access !== 'full' || this.unknown?.epoch === epoch) return
       const { duties, assistantSchedule } = this.deps.settings()
-      const input: ServeInput = { version: record.version, duties: dutiesFor(record.partner, duties), assistantSchedule }
+      const input: ServeInput = { version: record.version, duties: dutiesFor(record.partner, duties, this.deps.localProjects?.()), assistantSchedule }
       const key = JSON.stringify([record.partner, epoch, input])
       if (key === this.taken || key === refused || key === this.unknown?.key) return
       this.calling = true

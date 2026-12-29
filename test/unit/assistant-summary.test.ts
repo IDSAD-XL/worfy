@@ -169,6 +169,35 @@ describe('the answer of the person while the tab is open (the owner’s case)', 
   })
 })
 
+describe('a move of the Assistant here (worfy-assistant-home 05)', () => {
+  const came = { id: 'text-there', at: NIGHT, text: 'The text of the other Machine.', marks: [] }
+
+  it('the text that came shows, not the one in memory, with the tab open or closed', async () => {
+    const w = await shown()
+    w.moved(came)
+    expect(w.teller.view().shown).toMatchObject({ id: 'text-there', text: came.text })
+    w.teller.close('window')
+    w.moved({ ...came, id: 'text-later' })
+    expect(w.teller.view().shown).toMatchObject({ id: 'text-later' })
+    w.moved(undefined)
+    expect(w.teller.view().shown).toBeNull()
+  })
+
+  it('a request that is out is stopped, and its answer is not written over what came', async () => {
+    const w = await shown()
+    w.event('s1', answers('q1', QUESTION, 'Yes'))
+    await vi.advanceTimersByTimeAsync(SUMMARY_PAUSE_MS)
+    expect(w.asked).toHaveLength(2)
+    // The answer is there in the same moment.
+    const answered = w.asked[1]!.answer('What was asked before the move.')
+    w.moved(came)
+    await answered
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.asked[1]!.signal.aborted).toBe(true)
+    expect([w.kept.value, w.teller.view().shown?.id]).toEqual([came, 'text-there'])
+  })
+})
+
 describe('how many requests', () => {
   it('five changes in a row give one', async () => {
     const w = await shown()

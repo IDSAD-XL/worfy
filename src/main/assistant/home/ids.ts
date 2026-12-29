@@ -4,7 +4,7 @@
 // to the point of view of the other one: the files that move with the Assistant (ticket 05) and what a screen shows (03).
 import { createHash } from 'node:crypto'
 import type { AttentionItem } from '../../../shared/assistant/attention'
-import { projectRuleDutyId } from '../../../shared/assistant/duties'
+import { projectRuleDutyId, type MemoryRule } from '../../../shared/assistant/duties'
 import { foreignOf } from '../../../shared/assistant/foreign'
 import type { AssistantProposal } from '../../../shared/assistant/proposals'
 import type { OpenTarget } from '../../../shared/assistant/window'
@@ -31,6 +31,13 @@ export function projectOfDuty(id: string): string | null {
 export function dutyWith(id: string, project: (id: string) => string): string {
   const of = projectOfDuty(id)
   return of === null ? id : projectRuleDutyId(project(of), id.slice(id.lastIndexOf('/') + 1))
+}
+
+/** A rule of a dislike with its Project named by `project`, in its text too (Duties.rate writes the id there). */
+function ruleNamed(rule: MemoryRule, project: (id: string) => string): MemoryRule {
+  if (rule.projectId === null) return rule
+  const named = project(rule.projectId)
+  return { ...rule, projectId: named, text: rule.text.split(rule.projectId).join(named) }
 }
 
 /** What a Project, an item and a duty of one Machine are called on the other. */
@@ -74,15 +81,17 @@ type Own = Pick<AttentionItem, 'id' | 'revision'>
 /**
  * What Machine `from` names, as Machine `to` names it: an own `x` of `from` becomes `<from>/x`, and `<to>/x` becomes `x`.
  * `items` are those of `to`: a digest is looked for among them, and what is kept of an item that is not there goes. Turned
- * back with the items of `from`, everything is as it was.
+ * back with the items of `from`, everything is as it was. `moved`: the items that go along (a move takes the messages of no
+ * Project), which are of `to` from now on and keep their ids.
  */
-export function turn({ from, to, items }: { from: string; to: string; items: readonly Own[] }): Turned {
+export function turn({ from, to, items, moved = new Set() }: { from: string; to: string; items: readonly Own[]; moved?: ReadonlySet<string> }): Turned {
   const own = new Map<string, Own>(items.map((item) => [digestOf(item.id), item]))
   const [here, there] = [idOn(to, ''), idOn(from, '')]
   const ownItem = (id: string): Own | undefined => (id.startsWith(here) ? own.get(id.slice(here.length)) : undefined)
 
   const project = (id: string): string => (id.startsWith(here) ? id.slice(here.length) : isForeign(id) ? id : there + id)
   const item = (id: string): string | null => {
+    if (moved.has(id)) return id
     if (id.startsWith(here)) return ownItem(id)?.id ?? null
     // Named by its digest already, as on a screen; or of a third Machine, which neither has.
     if (isForeign(id)) return id.startsWith(there) ? id : null
@@ -115,6 +124,7 @@ export function turn({ from, to, items }: { from: string; to: string; items: rea
 
   /** `kept`, a revision of the item `id`, as the item has it there; null: the item is another by now. */
   const revision = (id: string, kept: string): string | null => {
+    if (moved.has(id)) return kept
     const mine = ownItem(id)
     if (mine === undefined) return isForeign(id) ? kept : digestOf(kept)
     return digestOf(mine.revision) === kept ? mine.revision : null
@@ -160,7 +170,7 @@ export function turn({ from, to, items }: { from: string; to: string; items: rea
     memory: (memory) => ({
       ...memory,
       duties: byDuty(Object.fromEntries(Object.entries(memory.duties).map(([id, state]) => [id, state.projects === undefined ? state : { ...state, projects: state.projects.map(project) }]))),
-      rules: memory.rules.map((rule) => ({ ...rule, duty: duty(rule.duty), projectId: rule.projectId === null ? null : project(rule.projectId), from: item(rule.from) ?? '' })),
+      rules: memory.rules.map((rule) => ruleNamed({ ...rule, duty: duty(rule.duty), from: item(rule.from) ?? '' }, project)),
       items: byItem(memory.items, (counted) => ({ ...counted, duty: duty(counted.duty) })),
       ...(memory.proposals === undefined ? {} : { proposals: memory.proposals.flatMap(proposal) }),
     }),

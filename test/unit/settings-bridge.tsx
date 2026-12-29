@@ -50,6 +50,7 @@ const ANSWERS: Record<string, (input: unknown) => unknown> = {
   'app.version': () => ({ version: '1.4.0+aaaaaaa' }),
   'update.state': () => UPDATE,
   'assistant.settings': () => assistant,
+  'assistant.pair': () => ({ self: 'Mac', on: true, pair: null, machines: [{ id: '22222222-2222-4222-8222-222222222222', name: 'Mini', join: null }] }),
   'terminalAi.state': () => ({ settings: DEFAULT_TERMINAL_AI_SETTINGS, features: { suggest: on, next: on, request: on, fix: on }, process: 'idle' }),
   'link.state': () => ({
     revision: 1,

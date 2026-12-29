@@ -548,7 +548,7 @@ _Avoid_: сервер (как название термина)
 _Avoid_: агент (в этом глоссарии — Claude Code или Codex, который ведёт любую Session), ассистент, AI-ассистент, бот, Orchestrator (это главная Session одного Project-а), Terminal AI
 
 **Assistant pair**:
-Пара: две Linked machine с одним Assistant-ом: он работает на одной из них и отвечает за Project-ы обеих. Третья связанная Machine в пару не входит. Создаёт её Epic `worfy-assistant-home` (Ticket 05); до него пару делают только test-ы ([ADR-0129](docs/adr/0129-one-assistant-for-a-pair-of-machines.md)).
+Пара: две Linked machine с одним Assistant-ом: он работает на одной из них и отвечает за Project-ы обеих. Третья связанная Machine в пару не входит. Создают, переносят и разделяют её в Settings → Assistant, только когда обе Machine на связи ([ADR-0129](docs/adr/0129-one-assistant-for-a-pair-of-machines.md)).
 _Avoid_: группа, кластер, синхронизация Assistant-ов
 
 **Assistant home**:

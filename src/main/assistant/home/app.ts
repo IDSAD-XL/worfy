@@ -25,6 +25,29 @@ export function homeRecordFile(file: string): HomeAgreementDeps['store'] {
   }
 }
 
+/** A move under way, as this Machine sees it: where to, and why its last try failed, in words for the person on either Machine; null: none did yet. */
+export interface Moving {
+  to: 'here' | 'there'
+  problem: string | null
+}
+
+/** What of a move is done elsewhere: ./move-app.ts, which needs parts of the app that need this module. */
+export interface Mover {
+  takeSet: NonNullable<HomeAgreementDeps['takeSet']>
+  moving(): Moving | null
+}
+let mover: Mover | null = null
+
+export function useMover(next: Mover | null): void {
+  mover = next
+}
+
+/** The move under way; null: none is. */
+export function appMoving(): Moving | null {
+  if (mover !== null) return mover.moving()
+  return appAssistantHome().record()?.moving === true ? { to: 'there', problem: null } : null
+}
+
 let shared: HomeAgreement | undefined
 
 /** The agreement of the running app; creating it reads no disk, and it knows of no pair before startAssistantHome. */
@@ -34,6 +57,8 @@ export function appAssistantHome(): HomeAgreement {
     // A change of nothing writes nothing, and throws while the settings cannot be read, where get() answers the defaults.
     works: () => assistantOn(appSettingsStore().set({})),
     setWorks: (on) => void appSettingsStore().set({ assistant: { on } }),
+    // Without what moves the Assistant does not start here: it would go on by what this Machine had before.
+    takeSet: (record, stands) => (mover === null ? Promise.reject(new Error('worfy has not started what brings the Assistant here')) : mover.takeSet(record, stands)),
   })
   return shared
 }

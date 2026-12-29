@@ -4,13 +4,24 @@
 // changes go to main through the functions at the end; a refusal says why in a toast.
 import { useEffect, useState } from 'react'
 import type { DutyAction, DutyActionMode } from '../../shared/assistant/duties'
+import type { PairView } from '../../shared/assistant/pair'
 import type { CheckKind } from '../../shared/assistant/schedule/settings'
 import type { AssistantSettingsView } from '../../shared/assistant/settings-view'
 import { followAssistant, useAssistant } from '../assistant/useAssistant'
 import { invoke, readableReason } from '../ipc'
+import { linkStateNow, useMachines } from '../machines/useMachines'
+import { useLinked } from '../projects/useProjects'
 import { showToast } from '../toast/toasts'
 import { checkNowRefusalText } from './assistant-settings-format'
+import type { SettingsRow } from './search'
 import { useAppSettings } from './useAppSettings'
+
+/** The row of AssistantHomeRow.tsx in the search of Settings. */
+export const PAIR_ROW = {
+  label: 'One Assistant for two machines',
+  words: 'share pair move separate Linked machine computer home run here',
+  available: () => (linkStateNow()?.linked.length ?? 0) > 0,
+} satisfies SettingsRow
 
 /** The view of main; null until it has answered once. */
 export function useAssistantSettings(): AssistantSettingsView | null {
@@ -30,6 +41,29 @@ export function useAssistantSettings(): AssistantSettingsView | null {
     }
   }, [heard, revision])
   return view
+}
+
+/**
+ * The pair of Machines that shares one Assistant (AssistantHomeRow.tsx); undefined until main has answered once, null while
+ * it could not say. Asked again after each `assistant.changed` and each change of the Linked machines.
+ */
+export function useAssistantPair(): PairView | null | undefined {
+  const [pair, setPair] = useState<PairView | null>()
+  const heard = useAssistant((state) => state.view)
+  const [machines, linked] = [useMachines(), useLinked()]
+  useEffect(() => {
+    let live = true
+    void invoke('assistant.pair').then((result) => {
+      if (!live) return
+      if (result.ok) return setPair(result.value)
+      console.error('assistant.pair failed:', result.error)
+      setPair((before) => before ?? null)
+    })
+    return () => {
+      live = false
+    }
+  }, [heard, machines, linked])
+  return pair
 }
 
 function refused(what: string, error: string): void {
