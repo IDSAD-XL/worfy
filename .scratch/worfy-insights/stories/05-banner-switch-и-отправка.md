@@ -11,7 +11,7 @@ worfy считает, и выключить счёт было нельзя.
 
 ## 2. Что решает, считать ли и отправлять ли
 
-Code: `src/main/insights/service.ts:204-206` · key lines: 205
+Code: `src/main/insights/service.ts:219-221` · key lines: 220
 
 ```ts
   private runs(): boolean {
@@ -27,16 +27,17 @@ Code: `src/main/insights/service.ts:204-206` · key lines: 205
 
 ## 3. Отказ переживает файл настроек
 
-Code: `src/main/insights/service.ts:217-226` · key lines: 218, 221, 223
+Code: `src/main/insights/service.ts:238-248` · key lines: 239, 242, 244
 
 ```ts
   private refuse(): void {
-    if (this.notice.refused === true) return
+    if (this.notice.refused === true && this.written) return
     const refusal: Notice = { v: 1, groups: this.notice.groups, refused: true }
     try {
       this.write(refusal)
     } catch (error) {
       this.notice = refusal
+      this.written = false
       this.warn(`that the reports are off could not be written beside them: ${reasonOf(error)}`)
     }
   }
@@ -50,7 +51,7 @@ Code: `src/main/insights/service.ts:217-226` · key lines: 218, 221, 223
 
 ## 4. Предупреждение удаляет собранное до него
 
-Code: `src/main/insights/service.ts:155-161` · key lines: 158, 159
+Code: `src/main/insights/service.ts:170-176` · key lines: 173, 174
 
 ```ts
   tell(): void {
@@ -147,13 +148,15 @@ export function insightsAddress({ packaged, version }: InsightsBuild, text: stri
 
 ## 8. Тексты чистятся ещё раз перед отправкой
 
-Code: `src/main/insights/send.ts:150-168` · key lines: 160, 167
+Code: `src/main/insights/send.ts:160-192` · key lines: 178, 182, 185, 190
 
 ```ts
-  private read(file: string, day: string, cleaner: Cleaner): OutboxReport | null {
+  private async read(file: string, day: string, cleaner: () => Promise<Cleaner>): Promise<{ report: OutboxReport; withoutTexts: boolean } | null> {
     let text: string
+    let written: number
     try {
       text = readFileSync(file, 'utf8')
+      written = statSync(file).mtimeMs
     } catch (error) {
       this.sayOnce(`the report of ${day} could not be read: ${reasonOf(error)}`)
       return null
@@ -166,25 +169,39 @@ Code: `src/main/insights/send.ts:150-168` · key lines: 160, 167
       removeFile(file)
       return null
     }
-    // Outside of the `try`: a Report that cannot be cleaned now waits. The size comes last, for a tag may be longer than a name.
-    return fitted(this.options.withoutConnectors(cleanedAgain(report, cleaner)))
+    if (!report.errors.some((group) => hasTexts(group))) return { report, withoutTexts: false }
+    try {
+      const cleaned = cleanedAgain(report, await cleaner())
+      // The size comes last, for a tag may be longer than a name.
+      return { report: fitted(this.options.withoutConnectors(cleaned)), withoutTexts: false }
+    } catch (error) {
+      // Either way of the clock: it may have been set back.
+      if (Math.abs(this.options.now() - written) < TEXTS_WAIT_MS) {
+        this.sayOnce(`the reports wait: ${reasonOf(error)}`)
+        return null
+      }
+      this.sayOnce(`the report of ${day} goes without the texts of its errors: ${reasonOf(error)}`)
+      return { report: { ...report, errors: report.errors.map(withoutTexts) }, withoutTexts: true }
+    }
   }
 ```
 
-- Что делает: разбирает файл, чистит тексты именами, известными сейчас, прячет имена connector-ов и только потом укорачивает Report до предела сервера.
+- Что делает: чистит тексты именами, известными сейчас, прячет имена connector-ов и только потом укорачивает Report до предела сервера. Имена не прочитались — ждёт до суток, потом отдаёт Report без текстов.
 - Почему здесь: файл мог ждать дни, а Project добавили вчера; в notice сказано, что имена убраны.
-- Без него: имя, которое стало известно после подсчёта, ушло бы целиком.
+- Без него: имя, которое стало известно после подсчёта, ушло бы целиком; без срока один Project со сломанным git остановил бы все Report-ы навсегда.
 - Требование: [2. Отправка](../issues/05-banner-switch-и-отправка.md#2-отправка)
-- Риски и пробелы test-ов: имена connector-ов пока пусты: одну строку в `index.ts` меняет сборка пачки вместе с `worfy-polish/586`. Файл, который сейчас нельзя очистить, ждёт.
+- Риски и пробелы test-ов: имена connector-ов пока пусты: одну строку в `index.ts` меняет сборка пачки вместе с `worfy-polish/586`. Сутки считаются от времени записи файла, поэтому перезапуск их не продлевает.
 
 ## 9. Один Report: отправить, понять ответ, убрать файл
 
-Code: `src/main/insights/send.ts:112-147` · key lines: 118, 125, 126, 139
+Code: `src/main/insights/send.ts:120-157` · key lines: 128, 122, 136, 149
 
 ```ts
-  private async sendFile(file: string, day: string, cleaner: Cleaner, signal: AbortSignal): Promise<boolean> {
-    const report = this.read(file, day, cleaner)
-    if (report === null) return true
+  private async sendFile(file: string, day: string, cleaner: () => Promise<Cleaner>, signal: AbortSignal): Promise<boolean> {
+    const ready = await this.read(file, day, cleaner)
+    if (signal.aborted) return false
+    if (ready === null) return true
+    const { report, withoutTexts } = ready
     let install = readInstall(this.options.folder) ?? this.install ?? (await this.register(signal))
     if (install === null) return false
     let sent = await this.post('/v1/report', bodyOf(report, install), signal, install.token)
@@ -211,7 +228,7 @@ Code: `src/main/insights/send.ts:112-147` · key lines: 118, 125, 126, 139
     try {
       writePrivateText(join(folder, SENT_FOLDER), LAST_FILE, bodyOf(report, install))
       writePrivate(folder, ANSWERS_FILE, answersSchema, { v: 1, at: new Date(now()).toISOString(), build, answer: answer.data })
-      if (this.refused() !== null) this.note({ refused: null })
+      if (this.refused() !== null || this.withoutTexts() !== withoutTexts) this.note({ refused: null, withoutTexts })
     } finally {
       // The server has it, whatever the disk says of the two files.
       removeFile(file)
@@ -253,7 +270,7 @@ Code: `src/main/insights/collect.ts:522-532` · key lines: 526
 ## 11. Что сознательно не меняли
 
 - `INSIGHTS_URL` пустая: у друзей нет ни notice-а, ни счёта, ни отправки.
-- `src/main/insights/clean.ts` правит другой Ticket той же Wave.
+- В `src/main/insights/clean.ts` только два места: свой frame узнаётся и без папки, и начало имени отрезается с конца текста. Остальное там правит `worfy-polish/586`.
 - Диагностики на машине и toast-а «Fixed» здесь нет: их Ticket-ы прочитают `answers.json`.
 
 ## 12. Как проверено
@@ -261,16 +278,16 @@ Code: `src/main/insights/collect.ts:522-532` · key lines: 526
 - `node scripts/vitest-electron.mjs test/contract/insights-send.test.ts` exit 0: клиент и сервер из `insights-server/` в одном процессе.
 - `node scripts/vitest-electron.mjs test/contract/insights-notice.test.tsx` exit 0: несколько окон и First run над настоящим кодом main.
 - `node scripts/vitest-electron.mjs test/unit/insights-start.test.ts` exit 0
-- 36 mutant-ов правок после review, все красные, и 21 mutant первого круга; список — в «Итог» Ticket-а.
+- Mutant-ы: 21 до review, 36 после первого круга и 30 после второго, все красные; список — в «Итог» Ticket-а.
 
 ## Проверить себя
 
 1. Почему `notice.json` хранит имена групп, а не номер набора?
    - Ответ: номер разработчик должен не забыть увеличить; новое имя код находит сам и возвращает notice.
-   - Строки: `src/main/insights/service.ts:155-161`
+   - Строки: `src/main/insights/service.ts:170-176`
 2. Человек выключил switch, пока Report в пути. Что останется на диске?
    - Ответ: запрос оборван, после обрыва ничего не пишется, счёт и `outbox/` удалены; остаются ID установки и последний отправленный Report.
-   - Строки: `src/main/insights/service.ts:169-183`
+   - Строки: `src/main/insights/service.ts:184-199`
 3. Почему 401 не ведёт к новой регистрации каждый час?
    - Ответ: `registeredToday()` пускает к ней раз в сутки; иначе сервер, который никого не узнаёт, получал бы новую установку каждый час.
-   - Строки: `src/main/insights/send.ts:112-147`
+   - Строки: `src/main/insights/send.ts:120-157`

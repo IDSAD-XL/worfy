@@ -756,8 +756,10 @@ describe('the texts of a Report that waits', () => {
   it('keep the frames of worfy, which have lost its folder already, and those of no one else', async () => {
     install()
     reply = () => taken()
-    for (const person of [MAC, WINDOWS]) {
-      const code = person === MAC ? `${MAC.app}/out/main/index.js` : `${WINDOWS.app}\\out\\main\\index.js`
+    for (const [person, code] of [
+      [MAC, `${MAC.app}/out/main/index.js`],
+      [WINDOWS, `${WINDOWS.app}\\out\\main\\index.js`],
+    ] as const) {
       const cleaner = new Cleaner(person.names, person.app)
       const first = cleaner.clean(['TypeError: it failed', `    at readSettings (${code}:12:3)`, `    at ${code}:14:1`, '    at node:internal/main:1:2', '    at run (/srv/other/src/a.ts:1:2)', '    at src/other.ts:1:2'].join('\n')).text.split('\n')
       const stack = ['TypeError: it failed', '    at readSettings (out/main/index.js:12:3)', '    at out/main/index.js:14:1', '    at node:internal/main:1:2', '    at <path>', '    at <path>']
