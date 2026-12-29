@@ -17,8 +17,8 @@ export interface SettingsPanelDeps {
   /** Whether the Assistant runs now (appAssistant). */
   running(): boolean
   duties: Pick<Duties, 'look' | 'rules' | 'pauseAfter'>
-  /** The Projects of this Machine, for the names of the rules of a Project. */
-  projects(): readonly { id: string; name: string }[]
+  /** The Projects a duty may cover, of the other Machine of the pair (`machine`: its name) too, and the names of the rules of a Project. */
+  projects(): readonly { id: string; name: string; machine?: string }[]
   checks: Pick<CheckScheduler, 'failures' | 'failureReason' | 'nextRun' | 'running' | 'waitsForLimits'>
   /** The Jira sites with their switches; null when their file cannot be read. */
   jira(): JiraSitesView | null
@@ -61,7 +61,8 @@ export function dutyScopedByProject(duty: Pick<DutyStatus, 'projectId' | 'trigge
 
 /**
  * Checks a choice of Projects of a duty before Duties.configure (ticket 25): only a duty scoped by Project takes one, and
- * only Projects of this Machine — a Linked machine's items are only read here (ticket 18). Throws, with the reason.
+ * only Projects of this Machine, or of the other one of a pair that shares one Assistant (worfy-assistant-home ticket 05) —
+ * the items of any other Linked machine are only read here (ticket 18). Throws, with the reason.
  */
 export function checkDutyProjects(dutyId: string, choice: DutyChoice, deps: { duties: Pick<Duties, 'look'>; projects(): readonly { id: string }[] }): void {
   if (choice.projects === undefined) return
@@ -80,13 +81,15 @@ const percent = (share: number): number => Math.round(share * 1000) / 10
 
 /** What the section shows now. */
 export function assistantSettingsView(deps: SettingsPanelDeps): AssistantSettingsView {
-  const projects = deps.projects()
+  const all = deps.projects()
+  // One repository on both Machines of a pair: two Projects of one name.
+  const projects = all.map(({ id, name, machine }) => ({ id, name: machine !== undefined && all.some((each) => each.id !== id && each.name === name) ? `${name} on ${machine}` : name }))
   const names = new Map(projects.map((project) => [project.id, project.name]))
   const usage = deps.usage()
   const jira = deps.jira()
   return {
     running: deps.running(),
-    projects: projects.map((project) => ({ id: project.id, name: project.name })),
+    projects,
     duties: deps.duties.look([], { countShown: false }).duties.map((duty) => ({
       id: duty.id,
       title: duty.title,
@@ -101,7 +104,8 @@ export function assistantSettingsView(deps: SettingsPanelDeps): AssistantSetting
       paused: duty.paused,
     })),
     pauseAfter: deps.duties.pauseAfter(),
-    rules: deps.duties.rules().map((rule) => ({ id: rule.id, text: rule.text, duty: rule.duty, createdAt: rule.createdAt })),
+    // The memory file has the id of the Project in the text (Duties.rate); the person knows its name.
+    rules: deps.duties.rules().map(({ id, text, duty, projectId, createdAt }) => ({ id, text: projectId === null ? text : text.split(projectId).join(names.get(projectId) ?? projectId), duty, createdAt })),
     checks: CHECK_KINDS.map((kind) => ({ kind, failures: deps.checks.failures(kind), reason: deps.checks.failureReason(kind), nextAt: deps.checks.nextRun(kind), running: deps.checks.running(kind), waitsForLimits: deps.checks.waitsForLimits(kind) })),
     ...(jira === null ? {} : { jira }),
     wakesToday: deps.wakesToday(),

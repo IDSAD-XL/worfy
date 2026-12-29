@@ -38,6 +38,8 @@ export interface SummaryWorld {
   calls: UsageCallInput[]
   logged: string[]
   kept: { value: KeptSummary | undefined }
+  /** The Assistant moved here with this text: the file of the section was written over. */
+  moved(text: KeptSummary | undefined): void
   items: AttentionItem[]
   schedules: Schedule[]
   runs: ScheduledRun[]
@@ -166,7 +168,17 @@ export function summaryWorld(root: string, kept?: KeptSummary): SummaryWorld {
     gate: (byHand) => (byHand ? (w.handVerdict ?? w.verdict) : w.verdict),
     ledger: { noteCall: (call) => void w.calls.push(call) },
     language: () => 'Russian',
-    store: { kept: () => w.kept.value, keep: (text) => void (w.kept.value = text) },
+    store: {
+      kept: () => w.kept.value,
+      keep: (text) => void (w.kept.value = text),
+      onReload: (listener) => {
+        w.moved = (text) => {
+          w.kept.value = text
+          listener()
+        }
+        return () => void (w.moved = () => undefined)
+      },
+    },
     changed: () => void (w.told += 1),
     newId: () => `text-${++id}`,
     log: (message, error) => void w.logged.push(error === undefined ? message : `${message} ${String(error)}`),

@@ -13,9 +13,9 @@ import { appSettingsStore } from '../../settings/store'
 import { readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { dataRoot } from '../../storage/paths'
 import { appAssistantHome } from '../home/app'
-import { CheckScheduler, checkMarksSchema, followPower, type CheckMarksStore, type PowerEvents } from './scheduler'
+import { CHECK_MARKS_FILE, CheckScheduler, checkMarksSchema, followPower, type CheckMarksStore, type PowerEvents } from './scheduler'
 
-export const CHECK_MARKS_FILE = 'assistant-check-marks.json'
+export { CHECK_MARKS_FILE }
 
 /**
  * Marks in `file`: no file, or an unreadable one (set aside by readJsonFile), reads as no marks — every

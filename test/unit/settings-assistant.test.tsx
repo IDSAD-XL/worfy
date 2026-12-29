@@ -86,6 +86,7 @@ function preload(state: AppSettings, view: AssistantSettingsView, checkNow: unkn
       if (channel === 'appSettings.get') return Promise.resolve({ ok: true, value: state } as never)
       if (channel === 'appSettings.set') return Promise.resolve({ ok: true, value: { ...state, revision: state.revision + 1 } } as never)
       if (channel === 'assistant.settings') return Promise.resolve({ ok: true, value: view } as never)
+      if (channel === 'assistant.pair') return Promise.resolve({ ok: true, value: { self: 'Mac', on: true, pair: null, machines: [] } } as never)
       if (channel === 'assistant.checkNow') return Promise.resolve({ ok: true, value: checkNow } as never)
       if (channel === 'assistant.open') return Promise.resolve({ ok: false, error: 'not here' } as never)
       return Promise.resolve({ ok: true, value: {} } as IpcResult<unknown> as never)

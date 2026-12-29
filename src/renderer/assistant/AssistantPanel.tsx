@@ -10,7 +10,7 @@
 // it is not, one card says why, over the items of this Machine, each with Open alone.
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
-import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
+import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type HomeView, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
 import { tokensFine } from '../../shared/usage/tokens-text'
 import { windowMachine } from '../ipc'
 import { writeAction } from '../projects/read-only'
@@ -733,8 +733,8 @@ function Status({ view }: { view: AssistantView }): ReactElement {
 }
 
 /** Why the Assistant's screen is not here, over what waits on this Machine: the Assistant alone does more with it than Open. */
-function Trouble({ view, trouble, name }: { view: AssistantView; trouble: HomeTrouble; name: string }): ReactElement {
-  const { title, text } = troubleText(trouble, name)
+function Trouble({ view, trouble, home }: { view: AssistantView; trouble: HomeTrouble; home: HomeView }): ReactElement {
+  const { title, text } = troubleText(trouble, home)
   return (
     <div className="w-asst-body">
       <section className="w-asst-away" data-testid="assistant-trouble" data-kind={trouble.kind} role="status">
@@ -761,7 +761,7 @@ export function AssistantPanel({ view }: { view: AssistantView }): ReactElement 
   return (
     <HomeContext.Provider value={home}>
       <div className="w-asst">
-        {home?.trouble === undefined ? <Panel view={view} /> : <Trouble view={view} trouble={home.trouble} name={home.machine.name} />}
+        {home?.trouble === undefined ? <Panel view={view} /> : <Trouble view={view} trouble={home.trouble} home={home} />}
         {home?.trouble === undefined || writing ? <Composer on={view.on} answering={view.conversation.find((message) => message.state === 'pending')?.id ?? null} onWriting={setWriting} /> : null}
       </div>
     </HomeContext.Provider>

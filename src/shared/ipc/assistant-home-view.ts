@@ -42,7 +42,11 @@ export const HOME_ROUTES = {
   'assistant.waiting': 'here',
   // What the chat may do is allowed on the Machine it does it on (worfy-polish ticket 556); the view says so in `asks`.
   'assistant.answer': 'refused',
+  // The settings of the home, which this Machine asks for itself (worfy-assistant-home ticket 05).
   'assistant.settings': 'here',
+  'assistant.pair': 'here',
+  'assistant.pairChange': 'here',
+  'assistant.pairNotes': 'here',
   'assistant.configureDuty': 'refused',
   'assistant.resumeDuty': 'refused',
   'assistant.pauseAfter': 'refused',

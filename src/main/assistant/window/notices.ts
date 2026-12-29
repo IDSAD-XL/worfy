@@ -32,15 +32,17 @@ export function assistantNoteBody(item: AssistantView['items'][number]): string 
 }
 
 export class AssistantNotices {
-  /** The items told of, or seen in front: never told of again. */
-  private done: Set<string> | null = null
+  /** The items told of, or seen in front: never told of again. Also what the disk refused to keep. */
+  private readonly done = new Set<string>()
 
   constructor(private readonly deps: AssistantNoticeDeps) {}
 
   /** Looks at a view: tells of each urgent new item not told of yet, when the rules allow; not of one that may be old. */
   look(view: AssistantView): void {
     if (!view.on || !view.workHours) return
-    const done = (this.done ??= new Set(this.deps.told?.read()))
+    const { done } = this
+    // At each look: with the Assistant comes what the other Machine told of (worfy-assistant-home ticket 05).
+    for (const id of this.deps.told?.read() ?? []) done.add(id)
     const due = view.items.filter((item) => item.urgent && item.state === 'new' && item.unavailable !== true && !done.has(item.id))
     if (due.length === 0) return
     for (const item of due) done.add(item.id)

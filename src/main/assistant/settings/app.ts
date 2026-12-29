@@ -4,9 +4,9 @@
 import type { CheckKind } from '../../../shared/assistant/schedule/settings'
 import type { AssistantSettingsView, CheckNowRefusal } from '../../../shared/assistant/settings-view'
 import type { DutyChoice } from '../duties/duties'
-import { projectStore } from '../../projects/store'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
+import { appJoinedProjects } from '../home/joined-app'
 import { checkScheduler } from '../schedule/app'
 import { appAssistant } from '../session/app'
 import { appJiraSites } from '../sources/jira-sites-app'
@@ -38,7 +38,7 @@ export function appAssistantSettings(): AssistantSettingsPanel {
       return assistantSettingsView({
         running: () => appAssistant() !== null,
         duties,
-        projects: () => projectStore().list(),
+        projects: appJoinedProjects,
         checks: checkScheduler(),
         jira: () => {
           try {
@@ -54,8 +54,8 @@ export function appAssistantSettings(): AssistantSettingsPanel {
       })
     },
     configureDuty: (id, choice) => {
-      // The Projects a duty covers are this Machine's (ticket 25): checked before anything changes.
-      checkDutyProjects(id, choice, { duties, projects: () => projectStore().list() })
+      // The Projects a duty covers are this Machine's (ticket 25), and the other one's of the pair: checked before anything changes.
+      checkDutyProjects(id, choice, { duties, projects: appJoinedProjects })
       told(duties.configure(id, choice))
     },
     resumeDuty: (id) => told(duties.resume(id)),

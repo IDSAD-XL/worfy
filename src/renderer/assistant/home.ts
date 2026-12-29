@@ -3,6 +3,7 @@
 // without a pair there is none, and nothing here changes the section.
 import { createContext, useContext } from 'react'
 import { foreignOf } from '../../shared/assistant/foreign'
+import { movingNote } from '../../shared/assistant/pair'
 import type { AssistantView, HomeTrouble, HomeView, WindowItem } from '../../shared/assistant/window'
 import { windowMachine } from '../ipc'
 import { readOnlyHint, writeAction, type WriteActionProps } from '../projects/read-only'
@@ -67,14 +68,14 @@ export function itemNote(item: WindowItem, home: HomeView | undefined): string |
 }
 
 /** What the section says in place of the Assistant's screen: the line, and what to do about it. */
-export function troubleText(trouble: HomeTrouble, name: string): { title: string; text: string } {
+export function troubleText(trouble: HomeTrouble, { machine: { name }, online }: Pick<HomeView, 'machine' | 'online'>): { title: string; text: string } {
   switch (trouble.kind) {
     case 'offline':
       return { title: `Assistant is on ${name}, offline`, text: `${name} is gone for good? Remove it in Settings → Machines, then turn the Assistant on here` }
     case 'off':
       return { title: `Assistant is on ${name}`, text: 'Turn on access there: Settings → Machines' }
     case 'moving':
-      return { title: `Moving to ${name}`, text: `It continues when ${name} is connected` }
+      return { title: `Moving to ${trouble.here === true ? 'this machine' : name}`, text: movingNote({ name, online, problem: trouble.reason ?? null }) }
     case 'reading':
       return { title: `Assistant is on ${name}`, text: 'Reading its screen…' }
     case 'update':
