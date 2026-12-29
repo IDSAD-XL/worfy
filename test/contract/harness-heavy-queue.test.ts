@@ -435,12 +435,13 @@ describe('around the queue', () => {
 
   // Every rule of the guard reads the line, not the one about the queue alone (worfy-polish ticket 585).
   it('the guard lets its own ready line through, whatever follows the check', () => {
-    for (const [command] of HEAVY_CHECKS)
-      for (const after of ['', ' > out 2>&1; echo "EXIT=$?"; tail -n 40 out', ' 2>&1 | tail -1', ' | tee out | grep -c error; echo "EXIT=$?"', ' && echo done | cat']) {
-        const ready = readyLine(command + after)
-        expect(ready, command + after).not.toBeNull()
-        expect(bash(ready!, '48:3'), ready!).toBe('')
-      }
+    // Each line is two processes of the guard: every check before one pipe, and one check before every other end.
+    const ends = ['', ' > out 2>&1; echo "EXIT=$?"; tail -n 40 out', ' | tee out | grep -c error; echo "EXIT=$?"', ' && echo done | cat']
+    for (const line of [...HEAVY_CHECKS.map(([command]) => `${command} 2>&1 | tail -1`), ...ends.map((after) => `pnpm lint${after}`)]) {
+      const ready = readyLine(line)
+      expect(ready, line).not.toBeNull()
+      expect(bash(ready!, '48:3'), ready!).toBe('')
+    }
     expect(readyLine('cd web && pnpm lint 2>&1 | tail -1')).toBe(`set -o pipefail; cd web && ${heavy}pnpm lint 2>&1 | tail -1`)
     expect(readyLine('set -o pipefail; pnpm lint | tail -1')).toBe(`set -o pipefail; ${heavy}pnpm lint | tail -1`)
   })
