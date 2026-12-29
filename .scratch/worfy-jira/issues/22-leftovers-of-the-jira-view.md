@@ -17,7 +17,7 @@ Source: review ticket-ов 19, 20 и 21, 2026-12-28
 ## Готово, когда
 
 - [ ] По test-у на каждый пункт, красный без исправления.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx test/unit/jira-scoping-screen.test.tsx test/unit/jira-view.test.tsx test/contract/jira-link.test.ts --repeats 9` exit 0 · mac - · 5ffcdefde877eaadfed6dfab09f65ba5f0818564
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/jira-open-epics-view.test.tsx test/unit/jira-scoping-screen.test.tsx test/unit/jira-view.test.tsx test/contract/jira-link.test.ts --repeats 9` exit 0 · mac - · fb4c5a09066f0e0e7182fc68961cd8958be4ca52
 - [ ] Страница `docs/features/` о виде Jira верна (en и ru).
   - evidence: commit pass · fix(jira): Node.js/React is searched for, saved own words win over an old draft, a damaged link.json forgets no words · - - · 5ffcdefde877eaadfed6dfab09f65ba5f0818564
 
@@ -44,5 +44,11 @@ Source: review ticket-ов 19, 20 и 21, 2026-12-28
 **Вне списка файлов Ticket-а:** `src/shared/ipc/jira.ts` (`startedAt` в списке необязателен), `src/main/jira/link.ts` (не отдаёт `startedAt` с отметкой). `src/main/jira/open-epics.ts` не менялся.
 
 **Mutant-ы:** 9, все красные.
+
+**Flaky test в том же файле.** Под нагрузкой старые test-ы `test/unit/jira-view.test.tsx` иногда не находили поле: helper `view()` ждал заголовок «Jira», а он есть и на экране
+«Open a Project». Теперь helper ждёт сам вид. В `test/unit/jira-view-site.test.tsx` ожидание такое же; этот файл не менялся.
+
+**Test-ы, которые называют изменённые файлы** и сканируют репозиторий (241 файл, частями, при load average около 100): шесть файлов были красными. При повторе меньшими частями каждый зелёный: `harness-qmd-copy`,
+`harness-script-env`, `jira-context-view`, `e2e-no-spawn-on-load`, `node-kind-header`, `poll-in-transcript`.
 
 **Не проверено:** полный `pnpm test`, gate fast, e2e, Windows и настоящая Jira.
