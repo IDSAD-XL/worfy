@@ -29,7 +29,7 @@ import type { HomeRecord } from '../../src/main/assistant/home/record'
 import { assistantHomeActsHandlers, NOT_SHARED, READS_NOT_NOW, READS_ON_ITS_WAY } from '../../src/main/ipc/assistant-home-acts'
 import { createLinkIpc, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
 import { appReadDeps, type AppReadDeps } from '../../src/main/mcp/app-reads'
-import { worfyAppToolCaller, type WorfyAppDeps } from '../../src/main/mcp/app-server'
+import { appWorfyAppDeps, worfyAppToolCaller, type WorfyAppDeps } from '../../src/main/mcp/app-server'
 import { codexAskStarter } from '../../src/main/vendors/codex/account'
 import { codexHistoryPart } from '../../src/main/vendors/codex/history'
 import type { HistoryPart } from '../../src/main/vendors/history'
@@ -53,6 +53,18 @@ vi.mock('../../src/main/vendors/registry', async (original) => {
   const own = await original<typeof import('../../src/main/vendors/registry')>()
   return { ...own, vendorDriver: (vendor: 'claude' | 'codex') => (vendor === 'codex' ? { ...own.vendorDriver(vendor), history: pc.codex } : own.vendorDriver(vendor)) }
 })
+
+/** This Machine's app, for its own wiring alone: the record of the pair, the move under way, the link and what goes over it. */
+const mac = vi.hoisted(() => ({ record: null as unknown, moving: null as unknown, asked: [] as unknown[] }))
+vi.mock('../../src/main/assistant/home/app', async (original) => ({ ...(await original<object>()), appAssistantHome: () => ({ record: () => mac.record, unread: () => false, onChange: () => () => undefined }), appMoving: () => mac.moving }))
+vi.mock('../../src/main/link/service', async (original) => ({ ...(await original<object>()), appLinkService: () => ({ linkedMachines: () => [{ id: '22222222-2222-4222-8222-222222222222', name: 'PC' }] }) }))
+vi.mock('../../src/main/link/remote-calls', () => ({
+  appRemoteCalls: () => ({ machines: () => [{ id: '22222222-2222-4222-8222-222222222222', online: true, sharing: 'yes', readOnly: true, epoch: 1 }] }),
+  callOn: (...call: unknown[]) => {
+    mac.asked.push(call)
+    return Promise.resolve({ ok: true, value: { ok: true, tool: 'session_tail_read', answer: { sessionId: 'sess-1', lines: [] } } })
+  },
+}))
 
 const REPO = join(import.meta.dirname, '..', '..')
 const [MAC, PC, LAPTOP] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333']
@@ -475,4 +487,14 @@ describe('a read that is refused says why, and with which Machine', () => {
     expect(await w.calls(MAC, 'all')('assistantHome.read', { tool, args })).toEqual({ ok: true, value: { ok: false, reason } })
     expect(w.reads).toHaveBeenCalledTimes(1)
   })
+})
+
+it.each<[string, unknown, unknown, object, unknown[]]>([
+  ['the Assistant works here: a Session that does not run here is asked for on the other Machine', { partner: PC, home: MAC, on: true, version: 1 }, null, { content: [{ text: '{"sessionId":"sess-1","lines":[]}' }] }, [[PC, 'assistantHome.read', { tool: 'session_tail_read', args: { sessionId: 'sess-1' } }]]],
+  ['it is on its way there: refused, and nothing is asked', { partner: PC, home: PC, on: true, version: 2 }, { to: 'there', problem: null }, { isError: true, content: [{ text: expect.stringContaining('The Assistant is on its way') }] }, []],
+])("the app's own wiring: %s", async (_when, record, moving, answer, asked) => {
+  pc.find = () => undefined
+  Object.assign(mac, { record, moving, asked: [] })
+  expect(await worfyAppToolCaller(await appWorfyAppDeps())('session_tail_read', { sessionId: 'sess-1' })).toMatchObject(answer)
+  expect(mac.asked).toEqual(asked)
 })
