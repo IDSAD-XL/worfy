@@ -143,6 +143,7 @@ function begin(): Promise<WorkflowWatcher> {
     run: () => Promise.resolve(EPIC_JSON),
     layout: (at) => Promise.resolve(fullLayout(at)),
     ticketsWatch: 'chokidar',
+    refsWatch: 'chokidar',
     isAbsolute: win32.isAbsolute,
     debounceMs: 10,
     onChange: () => undefined,

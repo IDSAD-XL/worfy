@@ -449,8 +449,8 @@ export const MACOS_PATHS = [
     why: 'the terminal starts the real $SHELL -l of macOS (terminal.test.ts)',
   },
   {
-    paths: ['src/main/cards/store.ts', 'src/main/workflow/watch.ts', 'src/main/claude-home/registry.ts', 'src/main/link-safe-watch.ts', 'src/main/chokidar-close.ts'],
-    why: 'chokidar watches through FSEvents on macOS (cards-watch-edits.test.ts, tickets-chokidar.test.ts)',
+    paths: ['src/main/cards/store.ts', 'src/main/workflow/watch.ts', 'src/main/workflow/folder-watch.ts', 'src/main/ipc/epic.ts', 'src/main/claude-home/registry.ts', 'src/main/link-safe-watch.ts', 'src/main/chokidar-close.ts'],
+    why: 'chokidar watches through FSEvents on macOS (cards-watch-edits.test.ts, tickets-chokidar.test.ts), and a Project by folders alone (folder-watch.test.ts, unplugged-disk.test.ts)',
   },
   {
     paths: ['src/main/watch-gone.ts', 'src/main/docs/watch.ts', 'src/main/ipc/docs.ts'],
@@ -473,7 +473,9 @@ export const MACOS_PATHS = [
       'test/zsh.ts',
       'test/contract/counted-fs.ts',
       'test/contract/harness-evals-shared.ts',
+      'test/contract/index-worker-bundle.ts',
       'test/contract/terminal-harness.ts',
+      'test/contract/unplugged-disk-hub.ts',
       'test/unit/install-stable-harness.ts',
       'test/fixtures/eval-stub/**',
     ],
