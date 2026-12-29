@@ -116,6 +116,8 @@ class World {
   readonly unknown = new Set<string>()
   /** Every call, in order, by the name of the caller. */
   readonly calls: string[] = []
+  /** What went into the log, by the name of the Machine. */
+  readonly logged: string[] = []
   /** The reads of an outside source: by which Machine, and from when on. */
   readonly reads: { by: string; kind: string; since: number | null }[] = []
   /** What was never to be, once it was. */
@@ -299,7 +301,7 @@ class World {
     const at = (...path: string[]): string => join(machine.dir, ...path)
     const now = (): number => this.now
     const running = { alive: true }
-    const log = (): void => undefined
+    const log = (message: string): void => void this.logged.push(`${machine.name}: ${message}`)
     const later = (run: () => void, ms: number): (() => void) => {
       const timer = this.later(running, run, ms)
       return () => this.cancel(timer)
@@ -710,9 +712,20 @@ describe('a move', () => {
   it('two clicks at once, one on each Machine, make one move', async () => {
     await pair()
     const both = await Promise.all([world.click(world.mac, { op: 'move' }), world.click(world.pc, { op: 'move' })])
-    expect(both[0]).toBeNull()
+    expect(both).toEqual([null, null])
     expect([world.working(), world.record(world.mac), world.record(world.pc)]).toMatchObject([['PC'], { version: 2 }, { version: 2 }])
     expect(world.calls.filter((call) => call.endsWith('assistantHome.set'))).toHaveLength(1)
+  })
+
+  it('a click of before the last moves, that comes late, moves nothing', async () => {
+    await pair()
+    await world.click(world.mac, { op: 'move' })
+    await world.click(world.mac, { op: 'move' })
+    expect([world.working(), world.record(world.mac)]).toMatchObject([['Mac'], { version: 3 }])
+    const late = await world.mac.process!.ipc.call(world['peer'](PC, world.mac), 'assistantHome.yield', { version: 1 }, 'Mac')
+    await world.quiet()
+    expect(late).toEqual({ ok: true, value: { version: 3 } })
+    expect([world.working(), world.record(world.mac)]).toMatchObject([['Mac'], { version: 3 }])
   })
 
   it('the connection breaks off with the set on its way: it goes on by itself once the two are connected', async () => {
@@ -747,6 +760,7 @@ describe('a move', () => {
     vi.spyOn(world.mac.process!.move, 'setFor').mockReturnValue({ memory: 'of a later worfy' } as never)
     await world.click(world.mac, { op: 'move' })
     expect([world.working(), memoryOf(world.pc)]).toEqual([[], pcFiles.memory])
+    expect(world.logged).toContainEqual(expect.stringMatching(/^PC: .*Update worfy on both machines/u))
   })
 })
 
