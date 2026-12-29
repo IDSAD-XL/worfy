@@ -253,7 +253,7 @@ async function startPc(wire: Wire) {
   pc.sinks.clear()
   pc.linkListeners.clear()
   pc.link = wire
-  const [{ startAssistantHome, appAssistantHome }, { startAttentionCore, appAttentionCore }, { startPairServing }, { startAssistantSwitch }, { appClosedList }, { appDuties }, { appSettingsStore }, { createLinkIpc, LinkPeer }] = await Promise.all([
+  const [{ startAssistantHome, appAssistantHome, useTakeSet }, { startAttentionCore, appAttentionCore }, { startPairServing }, { startAssistantSwitch }, { appClosedList }, { appDuties }, { appSettingsStore }, { createLinkIpc, LinkPeer }] = await Promise.all([
     import('../../src/main/assistant/home/app'),
     import('../../src/main/assistant/core/app'),
     import('../../src/main/assistant/home/serve-app'),
@@ -264,6 +264,8 @@ async function startPc(wire: Wire) {
     import('../../src/main/link/ipc-adapter'),
   ])
   const power = { on: () => undefined, removeListener: () => undefined }
+  // What moves is the subject of assistant-home-move.test.ts.
+  useTakeSet(() => Promise.resolve())
   const stops = [startAssistantHome(), startAttentionCore(), startPairServing(power), startAssistantSwitch(power)]
   const ipc = await createLinkIpc({
     modules: {
