@@ -9,6 +9,13 @@
 .w-asst-pair {
   margin-bottom: var(--space-3);
 }
+/* Two buttons beside a sentence: in a narrow window they go under it rather than squeeze it to a word a line. */
+.w-asst-pair .w-setting-row {
+  flex-wrap: wrap;
+}
+.w-asst-pair .w-setting-row__text {
+  flex-basis: 220px;
+}
 .w-asst-pair__buttons {
   display: inline-flex;
   gap: var(--space-2);
@@ -32,6 +39,14 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+/* As the switches and the lists dim themselves. */
+.w-asst-set__held:disabled :is(.w-asst-set__day, .w-asst-set__modes button, .w-action) {
+  opacity: 0.5;
+}
+/* Whose settings the tabs below show. */
+.w-asst-set__note.w-asst-set__note--home {
+  margin: 0 0 var(--space-2);
 }
 .w-asst-set__tabs {
   display: flex;

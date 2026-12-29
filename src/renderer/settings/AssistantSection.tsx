@@ -601,7 +601,7 @@ export default function AssistantSection() {
       <AssistantHomeRow view={pair} />
       <div hidden={first === undefined}>
         {away === undefined ? null : (
-          <p className="w-asst-set__note" role="status" data-testid="settings-assistant-home-note">
+          <p className="w-asst-set__note w-asst-set__note--home" role="status" data-testid="settings-assistant-home-note">
             {home !== null ? `Change these on ${home.machine}` : away.reason === undefined ? `Reading the settings of ${away.machine}…` : `The settings of ${away.machine} cannot be shown now: ${away.reason}`}
           </p>
         )}
