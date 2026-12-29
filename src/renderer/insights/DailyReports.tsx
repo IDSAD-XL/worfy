@@ -5,25 +5,13 @@ import { useEffect, useId, useState } from 'react'
 import { insightsOf } from '../../shared/settings/app-settings'
 import { invoke, readableReason } from '../ipc'
 import { SettingRow, SettingSwitch } from '../settings/controls'
-import type { SettingsRows } from '../settings/search'
 import { setAppSettings, useAppSettings } from '../settings/useAppSettings'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { showToast } from '../toast/toasts'
 import './insights.css'
+import { reportRows } from './report-rows'
 import { followInsights, useInsights } from './store'
-
-const available = (): boolean => useInsights.getState().state?.available === true
-
-export const reportRows = {
-  reports: {
-    label: 'Send daily reports',
-    description: 'Once a day worfy sends its developer errors of worfy with a few cleaned lines of its log, which features you used, and how many lines of code were merged. Off, worfy counts none of it, and what was not sent yet is deleted.',
-    words: 'telemetry analytics statistics privacy errors crash',
-  },
-  last: { label: 'Last report', words: 'show what was sent telemetry privacy', available },
-  install: { label: 'Installation ID', words: 'copy telemetry', available },
-} satisfies SettingsRows
 
 const pad = (value: number): string => String(value).padStart(2, '0')
 

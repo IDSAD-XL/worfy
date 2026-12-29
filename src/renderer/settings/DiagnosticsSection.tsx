@@ -9,7 +9,8 @@
 // time the section opens.
 import { useEffect, useState, type ReactElement } from 'react'
 import { CPU_PROFILE_MS, type BlockDay, type RecentLine } from '../../shared/ipc/diagnostics'
-import { DailyReports, reportRows } from '../insights/DailyReports'
+import { DailyReports } from '../insights/DailyReports'
+import { reportRows } from '../insights/report-rows'
 import { invoke, readableReason } from '../ipc'
 import { Button } from '../theme/Button'
 import { SettingRow } from './controls'
