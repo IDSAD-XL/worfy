@@ -39,7 +39,7 @@ import { createLinkIpc, LinkPeer, type LinkIpcAdapter } from '../../src/main/lin
 import { AppSettingsStore } from '../../src/main/settings/store'
 import { removeTestTree } from '../remove'
 
-const disk = vi.hoisted(() => ({ before: (_file: string): void => undefined }))
+const disk = vi.hoisted((): { before: (file: string) => void } => ({ before: () => undefined }))
 vi.mock('../../src/main/storage/json-file', async (original) => {
   const real = await original<typeof import('../../src/main/storage/json-file')>()
   const writeJsonFile: typeof real.writeJsonFile = (file, ...rest) => {
@@ -67,7 +67,7 @@ const HOUR = 60 * MIN
 /** A Tuesday, inside the work hours. */
 const T0 = Date.parse('2026-11-24T10:00:00Z')
 
-const item = (id: string, projectId: string, state: AttentionState = 'new'): AttentionItem => ({
+const item = (id: string, projectId: string | null, state: AttentionState = 'new'): AttentionItem => ({
   id,
   source: 'autopilot',
   projectId,
@@ -271,10 +271,11 @@ class World {
   private core(machine: Machine): WindowCore {
     const other = this.other(machine)
     const names = outward(other.id)
-    const there = (): AttentionItem[] => other.items.map((each) => ({ ...each, id: names.item(each.id)!, revision: digestOf(each.revision), projectId: names.project(each.projectId!) }))
+    // An item of no Project (its Limits) is shown to its own Machine alone.
+    const there = (): AttentionItem[] => other.items.filter((each) => each.projectId !== null).map((each) => ({ ...each, id: names.item(each.id)!, revision: digestOf(each.revision), projectId: names.project(each.projectId!) }))
     const paired = (): boolean => machine.process?.agreement.record() != null
     return {
-      items: (scope) => (scope === null ? [] : scope === machine.project ? machine.items : paired() && scope === names.project(other.project) ? there() : []),
+      items: (scope) => (scope === null || scope === machine.project ? machine.items.filter((each) => each.projectId === scope) : paired() && scope === names.project(other.project) ? there() : []),
       mark: (_scope, id, state) => {
         const [own, far] = [machine.items.find((each) => each.id === id), other.items.find((each) => names.item(each.id) === id)]
         if (own !== undefined) own.state = state
@@ -581,6 +582,8 @@ describe('one Assistant for both', () => {
     expect(world.record(world.pc)).toMatchObject({ version: 1 })
     await pair()
     expect([world.record(world.mac), world.record(world.pc)]).toMatchObject([{ version: 2 }, { version: 2, home: MAC }])
+    // What it had of its own was put aside with the first record.
+    expect(beforePair(world.pc)).toEqual([BEFORE_PAIR])
   })
 })
 
@@ -643,6 +646,25 @@ describe('a move', () => {
     ])
     // No second copy of what the PC had before: there is nothing of its own there any more.
     expect(beforePair(pc)).toEqual([BEFORE_PAIR])
+  })
+
+  it('the Snooze of an item of no Project waits on the other Machine, which does not see that item, and comes due after the way back', async () => {
+    const { mac, pc } = world
+    const limit = 'limit-of-the-mac'
+    mac.items.push(item(limit, null, 'snoozed'))
+    world.put(mac, { ...macFiles.window, snoozes: [{ itemId: limit, scope: null, until: T0 + HOUR, revision: `r-${limit}` }] }, 'assistant', 'window.json')
+    await world.restart(mac)
+    world.connect()
+    await world.quiet()
+    await pair()
+    await world.click(mac, { op: 'move' })
+    await world.pass(2 * HOUR)
+    expect(windowOf(pc).snoozes).toMatchObject([{ itemId: idOn(MAC, digestOf(limit)), scope: null }])
+    expect(mac.items.at(-1)).toMatchObject({ id: limit, state: 'snoozed' })
+    expect(await world.click(mac, { op: 'move' })).toBeNull()
+    await world.pass(2 * MIN)
+    expect(mac.items.at(-1)).toMatchObject({ id: limit, state: 'new' })
+    expect(windowOf(mac).snoozes).toEqual([])
   })
 
   it('a rule and a message after it are written over what moved, not over what the process had before, there and back', async () => {

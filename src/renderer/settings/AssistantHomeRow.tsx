@@ -7,16 +7,10 @@ import type { PairChange, PairView } from '../../shared/assistant/pair'
 import { invoke, readableReason } from '../ipc'
 import { MachineDialogFrame } from '../machines/ChangeAddressDialog'
 import { dialogStyles } from '../machines/machine-dialogs'
-import { linkStateNow } from '../machines/useMachines'
 import { Button } from '../theme/Button'
 import { SettingRow } from './controls'
-import { SettingsShownContext, SHOWN_WHOLE, useSettingsShown, type SettingsRow } from './search'
-
-export const PAIR_ROW = {
-  label: 'One Assistant for two machines',
-  words: 'share pair move separate Linked machine computer home run here',
-  available: () => (linkStateNow()?.linked.length ?? 0) > 0,
-} satisfies SettingsRow
+import { SettingsShownContext, SHOWN_WHOLE, useSettingsShown } from './search'
+import { PAIR_ROW } from './useAssistantSettings'
 
 /** What a click asks before it is done. */
 interface Question {

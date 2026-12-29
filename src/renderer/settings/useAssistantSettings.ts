@@ -9,11 +9,19 @@ import type { CheckKind } from '../../shared/assistant/schedule/settings'
 import type { AssistantSettingsView } from '../../shared/assistant/settings-view'
 import { followAssistant, useAssistant } from '../assistant/useAssistant'
 import { invoke, readableReason } from '../ipc'
-import { useMachines } from '../machines/useMachines'
+import { linkStateNow, useMachines } from '../machines/useMachines'
 import { useLinked } from '../projects/useProjects'
 import { showToast } from '../toast/toasts'
 import { checkNowRefusalText } from './assistant-settings-format'
+import type { SettingsRow } from './search'
 import { useAppSettings } from './useAppSettings'
+
+/** The row of AssistantHomeRow.tsx in the search of Settings. */
+export const PAIR_ROW = {
+  label: 'One Assistant for two machines',
+  words: 'share pair move separate Linked machine computer home run here',
+  available: () => (linkStateNow()?.linked.length ?? 0) > 0,
+} satisfies SettingsRow
 
 /** The view of main; null until it has answered once. */
 export function useAssistantSettings(): AssistantSettingsView | null {
