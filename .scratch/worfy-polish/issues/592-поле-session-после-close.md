@@ -23,7 +23,10 @@ Source: остатки review 568, 573, 581 и 566, 2026-12-28 и 2026-12-29 (с
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления; `.sort()` из test-а порядка убран.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-drafts.test.tsx test/unit/session-node-drop.test.tsx --repeats 9 -t 592` exit 0 · mac - · 27961fdd56c4678e100b64c37a1707c9e54f4d44
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-drafts.test.tsx test/unit/session-node-drop.test.tsx` exit 0 · mac - · 27961fdd56c4678e100b64c37a1707c9e54f4d44
 - [ ] Страницы `sessions.md`, `assistant.md` и русские верны, если они об этом говорят.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 27961fdd56c4678e100b64c37a1707c9e54f4d44
 - [ ] CI PR-а зелёный.
 
 ## Итог
