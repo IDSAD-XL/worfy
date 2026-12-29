@@ -29,9 +29,16 @@ Source: третий круг review worfy-assistant-home/05 (PR #3646), 2026-12
 ## Готово, когда
 
 - [ ] Contract test на каждый из пунктов 1–4, красный без исправления; переезд туда и обратно три раза с перезапуском обеих.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-move.test.ts test/contract/assistant-home-move-app.test.ts test/unit/assistant-home-row.test.tsx test/unit/assistant-pair.test.tsx` exit 0 · mac - · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31
 - [ ] Unit test: файл прежней сборки без нового поля читается, переезд с ним работает как раньше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-home.test.ts test/contract/assistant-home-move.test.ts` exit 0 · mac - · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31
 - [ ] Снимки строки и раздела в обеих темах, 321 и 540 px.
+  - evidence: screenshot pass · `../evidence/591-row-light-540.png` · mac dev · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31 · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/591-row-dark-321.png` · mac dev · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31 · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/591-section-light-540.png` · mac dev · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31 · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/591-section-dark-321.png` · mac dev · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31 · scrub: 2026-12-30
 - [ ] `docs/features/assistant.md` и русская страница верны.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31
 - [ ] CI PR-а зелёный.
 
 ## Итог
@@ -74,6 +81,12 @@ Source: третий круг review worfy-assistant-home/05 (PR #3646), 2026-12
 | 2 | заметка в `serve`; отсев Project-ов, которых сейчас нет; чтение заметки приложением; нечитаемая заметка | там же, «the duties the home gives this Machine…»; `assistant-home-move-app.test.ts`, «away and back…»; `assistant-home.test.ts`, «the file…» |
 | 3 | фраза; молчание при нуле; отсев закрытых | `assistant-home-move.test.ts`, «the dialog of a move says on either Machine…» |
 | 4 | live region заголовка | `assistant-home-row.test.tsx`, «a move, how it goes on and its end…» |
+
+**Проверено**: 5 изменённых test-файлов с `--repeats 9` — exit 0. 484 test-файла (называют изменённые файлы, читают стили или весь репозиторий) — exit 0. Проверка типов всех четырёх
+проектов и eslint по изменённым файлам — exit 0. Не запускались три файла, которые открывают настоящий Claude Code: `harness-install.test.ts`, `harness-github-marketplace.test.ts`, `assistant-session-claude.test.ts`.
+
+**Снимки**: строка — [светлая тема, 540 px](../evidence/591-row-light-540.png), [тёмная, 321 px](../evidence/591-row-dark-321.png); раздел — [светлая, 540 px](../evidence/591-section-light-540.png),
+[тёмная, 321 px](../evidence/591-section-dark-321.png). Это настоящие компоненты и стили в headless Chrome, а не окно worfy. Обе темы на обеих ширинах и диалог переезда просмотрены так же.
 
 **Не проверено**
 
