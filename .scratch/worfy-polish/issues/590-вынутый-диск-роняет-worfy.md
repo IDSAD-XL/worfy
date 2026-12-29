@@ -31,12 +31,15 @@ Project лежит на внешнем диске, диск выдернули. 
 
 - [ ] Test на disk image (только Mac, иначе пропуск с причиной): настоящий hub в отдельном процессе, `hdiutil detach -force` → процесс жив, причина названа, после `attach` правка Ticket-а видна. До правки test красный (exit 134).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/unplugged-disk.test.ts` exit 0 · mac - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/unplugged-disk.test.ts` exit 0 · mac - · 15cd9cde07ebbfd73ff5f6cd97a9a73609c5e7dd
 - [ ] Список мест из пункта 1 с ответами — в «Итог».
   - evidence: commit pass · worfy-polish/590: the feature pages, the result, and the macOS paths of CI · - - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
 - [ ] Test-ы слежения (Ticket-ы, refs, документы, Cards) зелёные; для здорового Project-а число чтений то же.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/folder-watch.test.ts` exit 0 · mac - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/folder-watch.test.ts` exit 0 · mac - · 15cd9cde07ebbfd73ff5f6cd97a9a73609c5e7dd
 - [ ] Страницы Feature на обоих языках верны.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 15cd9cde07ebbfd73ff5f6cd97a9a73609c5e7dd
 
 ## Итог
 
