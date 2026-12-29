@@ -332,6 +332,7 @@ const suggestedText = (id: string, text: string): Suggestion => ({ kind: 'propos
 
 export class AssistantWindow {
   private readonly listeners = new Set<() => void>()
+  private readonly reloads = new Set<() => void>()
   private pending = false
   private state: WindowState | null = null
   /** The items whose mark has no answer yet. */
@@ -373,7 +374,14 @@ export class AssistantWindow {
   /** The file was written over by a move of the Assistant (worfy-assistant-home ticket 05): what is in memory goes. */
   reload(): void {
     this.state = null
+    for (const listener of [...this.reloads]) listener()
     this.changed()
+  }
+
+  /** Calls `listener` at each reload: for who keeps something of the file in memory. Answers the function that stops it. */
+  onReload(listener: () => void): () => void {
+    this.reloads.add(listener)
+    return () => this.reloads.delete(listener)
   }
 
   private save(edit: (state: WindowState) => void): void {

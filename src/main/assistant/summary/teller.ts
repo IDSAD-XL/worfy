@@ -85,7 +85,7 @@ const nameOf = (error: unknown): string => (error instanceof Error ? error.name 
 export class SummaryTeller {
   private readonly watchers = new Set<unknown>()
   /** `lost`: it is of an earlier process, and its hidden values went with that. */
-  private text: { kept: KeptSummary; shown: string; lost: boolean } | null
+  private text: { kept: KeptSummary; shown: string; lost: boolean } | null = null
   private writing = false
   private problem: SummaryProblem | null = null
   /** The state the last request failed for. */
@@ -99,10 +99,23 @@ export class SummaryTeller {
   private told: string
 
   constructor(private readonly deps: SummaryTellerDeps) {
-    const kept = deps.kept()
-    const shown = kept === undefined ? '' : deps.closed(kept.text)
-    this.text = kept === undefined ? null : { kept, shown, lost: shown !== kept.text }
+    this.read()
     this.told = JSON.stringify(this.view())
+  }
+
+  private read(): void {
+    const kept = this.deps.kept()
+    const shown = kept === undefined ? '' : this.deps.closed(kept.text)
+    this.text = kept === undefined ? null : { kept, shown, lost: shown !== kept.text }
+  }
+
+  /** The kept text is another one: the Assistant moved (worfy-assistant-home ticket 05). What a request that is out answers must not be written over it. */
+  reload(): void {
+    this.out?.abort()
+    this.failed = null
+    this.problem = null
+    this.read()
+    this.look()
   }
 
   view(): Omit<SummaryText, 'rating'> {
@@ -280,6 +293,8 @@ export class SummaryTeller {
       : send(digest)
     sent
       .then(({ answer, open }) => {
+        // It may have come in the same moment as the stop.
+        abort.signal.throwIfAborted()
         if (answer === '') throw new Error('the answer was empty')
         this.text = { kept: { id: this.deps.newId(), at, text: answer, marks }, shown: open(answer), lost: false }
         this.failed = null

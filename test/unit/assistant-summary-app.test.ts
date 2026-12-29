@@ -52,7 +52,8 @@ const { claudeHaikuQuery } = await import('../../src/main/vendors/claude/narrato
 const { removeTestTree } = await import('../remove')
 
 const changed = new Set<() => void>()
-const window = { openItems: () => [], subscribe: (listener: () => void) => (changed.add(listener), () => void changed.delete(listener)), keptSummary: () => undefined, keepSummary: () => undefined, changed: () => undefined }
+const reloads = new Set<() => void>()
+const window = { onReload: (listener: () => void) => (reloads.add(listener), () => void reloads.delete(listener)), openItems: () => [], subscribe: (listener: () => void) => (changed.add(listener), () => void changed.delete(listener)), keptSummary: () => undefined, keepSummary: () => undefined, changed: () => undefined }
 let sources: SummarySources
 let ledger: InstanceType<typeof AssistantUsageLedger>
 let stop: () => void
@@ -104,6 +105,15 @@ describe('what the app gives the writer', () => {
     const ticket = { epic: 'cart', num: 1, slug: 'vat', title: 'VAT', state: 'work', fromBranch: 'cart/01' }
     expect(await sources.ticketText('/work/shop-api', ticket as never)).toBe('the file')
     expect(app.reads).toEqual([[{ root: '/work/shop-api' }, { epic: 'cart', num: 1, slug: 'vat' }, { branch: 'cart/01' }]])
+  })
+
+  it('that the file of the section was written over by a move of the Assistant', () => {
+    let news = 0
+    const stopNews = sources.store.onReload!(() => void (news += 1))
+    for (const listener of reloads) listener()
+    stopNews()
+    for (const listener of reloads) listener()
+    expect(news).toBe(1)
   })
 
   it('stops with the section', () => {

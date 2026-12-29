@@ -444,6 +444,21 @@ describe('the switch of a site', () => {
   })
 })
 
+describe('the marks of the sites when the Assistant moves here (worfy-assistant-home 05)', () => {
+  const site = (over: object = {}) => ({ url: A.url, on: true, told: true, succeededAt: T0, ...over })
+  it.each([
+    ['later there: that one', { succeededAt: T0 + HOUR }, T0 + HOUR],
+    ['earlier there: the one here', { succeededAt: T0 - HOUR }, T0],
+    ['off there, whatever its mark says: the one here', { on: false, succeededAt: T0 + HOUR }, T0],
+  ])('%s', (_what, there, mark) => {
+    let state: JiraSitesState = { connectors: {}, sites: { [A.id]: site() } }
+    new JiraSites({ read: () => structuredClone(state), write: (next) => void (state = next) }, () => T0).goOn({ sites: { [A.id]: site(there), [B.id]: { ...site(there), url: B.url } } })
+    expect(state.sites[A.id]).toEqual(site({ succeededAt: mark }))
+    // One not known here has none of its own to keep.
+    expect(state.sites[B.id]).toMatchObject({ succeededAt: there.succeededAt })
+  })
+})
+
 describe('what the Assistant says of a new site', () => {
   it('nothing of the only one; of a later one once, and it is checked at once', async () => {
     const { calls, run, told, world } = await started()
