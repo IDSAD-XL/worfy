@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "cf dev",
     "check": "cf workers types && tsc --noEmit",
-    "dry-run": "cf deploy --dry-run"
+    "dry-run": "cf deploy --dry-run",
+    "test-error": "node scripts/test-error.ts"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.2.3",

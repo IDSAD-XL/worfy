@@ -456,7 +456,7 @@ describe('a request that is refused', () => {
 })
 
 describe('the server', () => {
-  it('answers ok to the health check without touching the database', async () => {
+  it('answers ok to the health check also when the database does not answer', async () => {
     db.broken = new Error('no database')
     const response = await send('/v1/health', undefined, {}, 'GET')
     expect([response.status, await response.text()]).toEqual([200, 'ok'])
@@ -468,7 +468,7 @@ describe('the server', () => {
     expect(one.token).toMatch(/^[0-9a-f]{64}$/)
     expect(two.token).not.toBe(one.token)
     expect(two.id).not.toBe(one.id)
-    expect(stored()['installs']).toEqual([one, two].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ id }) => expect.objectContaining({ id, known: 0, platform: 'darwin', created: TODAY, diagnosis: 'off' })))
+    expect(stored()['installs']).toEqual([one, two].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ id }) => expect.objectContaining({ id, known: 0, platform: 'darwin', created: TODAY, diagnosis: null })))
   })
 
   it('keeps a Diagnosis once and answers 204', async () => {
@@ -512,8 +512,8 @@ describe('the configuration', () => {
     expect(config).toMatch(/^ *traces: \{ enabled: false \},$/m)
   })
 
-  it('cleans every night and has one address', () => {
-    expect(config).toContain("triggers.scheduled({ schedule: '17 3 * * *' })")
+  it('cleans every night, works off the queue of the issues every ten minutes and has one address', () => {
+    expect(config).toContain("triggers: [triggers.scheduled({ schedule: '17 3 * * *' }), triggers.scheduled({ schedule: '*/10 * * * *' })],")
     expect(config).toMatch(/^ *previewUrls: false,$/m)
   })
 })
@@ -554,7 +554,7 @@ describe('the SQL of the README', () => {
 })
 
 describe('the cleaning', () => {
-  const clean = (): Promise<void> => worker.scheduled({ scheduledTime: Date.parse(`${TODAY}T03:17:00Z`) }, { DB: db })
+  const clean = (): Promise<void> => worker.scheduled({ cron: '17 3 * * *', scheduledTime: Date.parse(`${TODAY}T03:17:00Z`) }, { DB: db })
   const daysOf = (table: string): unknown[] => db.sqlite.prepare(`SELECT day FROM ${table} ORDER BY day`).all().map((row) => row['day'])
 
   it.each([
@@ -564,6 +564,7 @@ describe('the cleaning', () => {
     ['usage_days', 400, 'INSERT INTO usage_days VALUES ($id, $id, $day, 1)'],
     ['code_days', 400, 'INSERT INTO code_days VALUES ($id, $day, 1, 1, 1, 1, 1, 1, 1, 1)'],
     ['limits', 7, 'INSERT INTO limits VALUES ($id, $day, 1, 1)'],
+    ['diagnose_days', 7, "INSERT INTO diagnose_days VALUES ('f', $day, $id)"],
   ])('keeps %s of the day %i days ago and deletes the day before it', async (table, days, insert) => {
     const kept = dayBefore(TODAY, days)
     for (const day of [dayBefore(TODAY, days + 1), kept, TODAY]) db.sqlite.prepare(insert).run({ $id: day, $day: day })
