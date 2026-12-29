@@ -12,6 +12,8 @@ export interface PollDraft {
   picks: Readonly<Record<number, PollPick>>
   /** The person's own words for each question. They count while no button is pressed, and stay in sight while one is. */
   words: Readonly<Record<number, string>>
+  /** The questions the person is still at: typed into, chosen in with the arrows, gone back to by «Change». */
+  editing: Readonly<Record<number, true>>
   /** A poll answered in the chat is open again. */
   reopened: boolean
   /** A folded poll shows the message as it was written. */
@@ -24,7 +26,7 @@ export interface PollDraft {
   problem: string | null
 }
 
-export const EMPTY_DRAFT: PollDraft = { picks: {}, words: {}, reopened: false, unfolded: false, sending: 'no', message: null, problem: null }
+export const EMPTY_DRAFT: PollDraft = { picks: {}, words: {}, editing: {}, reopened: false, unfolded: false, sending: 'no', message: null, problem: null }
 
 /** The drafts by poll: `<Session>:<anchor>`. */
 export const usePollDrafts = create<Record<string, PollDraft>>(() => ({}))
@@ -55,6 +57,16 @@ export function givenTo({ n, options }: Question, { picks, words }: Pick<PollDra
   const text = words[n] ?? ''
   return text.trim() === '' ? null : { kind: 'own', text }
 }
+
+/**
+ * Whether the question stands as one line: it has an answer, and the person is done with it. The one place that decides it:
+ * with `false` here every question stays open, and the focus stays where the answer was given.
+ */
+export const isFolded = (question: Question, draft: Pick<PollDraft, 'picks' | 'words' | 'editing'>): boolean => givenTo(question, draft) !== null && draft.editing[question.n] !== true
+
+/** `record` without question `n`. */
+export const without = <T>(record: Readonly<Record<number, T>>, n: number): Record<number, T> =>
+  Object.fromEntries(Object.entries(record).filter(([each]) => Number(each) !== n))
 
 /** The draft as the answers of the whole round, the questions left out among them. */
 export const answersOf = ({ questions }: Pick<Round, 'questions'>, draft: Pick<PollDraft, 'picks' | 'words'>): PollAnswer[] =>

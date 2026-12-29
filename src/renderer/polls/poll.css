@@ -1,6 +1,6 @@
-/* A round of questions as a poll (Poll.tsx, worfy-live-blocks ticket 02): one frame as the question card's, the questions
-   under each other with a line between them, one distance between the parts of a question. The options are the question
-   card's own (question-card.css). */
+/* A round of questions as a poll (Poll.tsx, worfy-live-blocks tickets 02 and 12): one frame as the question card's, the
+   questions under each other with a line between them. An option is the dense line of the question card's own
+   (question-card.css), an answered question one line. */
 
 .w-poll-message {
   display: flex;
@@ -28,9 +28,19 @@
 .w-poll__question {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   min-width: 0;
-  padding: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+
+.w-poll__question[data-folded='true'] {
+  padding-block: var(--space-1);
+}
+
+/* The focus comes to a question as a whole, from the one answered before it. */
+.w-poll__question:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .w-poll__question + .w-poll__question,
@@ -60,19 +70,46 @@
   overflow-wrap: anywhere;
 }
 
-.w-poll__advice {
+/* An option's own padding brings its text in line with the question's. */
+.w-poll__options {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
-  padding-left: 10px;
-  border-left: 2px solid var(--border-strong);
+  margin: 0 calc(-1 * var(--space-2));
 }
 
-.w-poll__advice-label {
-  font-size: var(--text-11);
-  line-height: 14px;
-  color: var(--text-muted);
+/* Why the agent advises the option above, in line with the option's name: past its padding, its letter and its mark. */
+.w-poll__reason {
+  min-width: 0;
+  padding: 0 var(--space-2) var(--space-1) calc(var(--space-2) + 14px + var(--space-2) + 1px);
+}
+
+.w-poll__reason .w-md {
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+  line-height: 16px;
+}
+
+.w-poll__reason[data-lettered='true'] {
+  padding-left: calc(var(--space-2) + 10px + var(--space-2) + 14px + var(--space-2) + 1px);
+}
+
+/* The advice that names no option: its mark, then its text. */
+.w-poll__advice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.w-poll__advice > .w-question__advised {
+  flex: none;
+  margin-left: 0;
+}
+
+.w-poll__advice-text {
+  min-width: 0;
 }
 
 .w-question__advised {
@@ -90,12 +127,12 @@
 .w-poll__answer {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin-top: 2px;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
 }
 
 .w-poll__yes {
+  --button-height: var(--button-height-m);
   min-width: 52px;
 }
 
@@ -144,6 +181,65 @@
   background: var(--surface-raised);
 }
 
+/* An answered question: one line, whatever the answer. */
+.w-poll__done {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.w-poll__done > .w-question__chip,
+.w-poll__change {
+  flex: none;
+}
+
+.w-poll__done-title,
+.w-poll__done-answer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-poll__done-title {
+  flex: 0 1 auto;
+  max-width: 45%;
+  color: var(--text-secondary);
+}
+
+.w-poll__done-answer {
+  flex: 1;
+  font-weight: 600;
+}
+
+/* A narrow chat has no room for both: the answer goes under its question. */
+@container (max-width: 459px) {
+  .w-poll__done {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0 var(--space-2);
+  }
+
+  .w-poll__done-title {
+    max-width: none;
+  }
+
+  .w-poll__done-answer {
+    grid-area: 2 / 2 / auto / -1;
+  }
+}
+
+/* For a screen reader alone: which answer was taken. */
+.w-poll__told {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* In view while a question of the round is: the send button of a long round is one press away. */
 .w-poll__foot {
   position: sticky;
@@ -155,7 +251,7 @@
   align-items: center;
   gap: var(--space-2);
   /* The room at the right is «Jump to latest»'s, which stands over the last line of the chat. */
-  padding: 10px 44px 10px var(--space-3);
+  padding: var(--space-2) 44px var(--space-2) var(--space-3);
   border-top: 1px solid var(--border-strong);
   border-radius: 0 0 7px 7px;
   background: var(--surface-raised);
@@ -174,6 +270,7 @@
 }
 
 /* What takes the focus under the foot scrolls out from behind it. */
+.w-poll__question:focus-within,
 .w-poll__question :is(button, textarea, a) {
   scroll-margin-bottom: 60px;
 }

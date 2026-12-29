@@ -211,7 +211,7 @@ describe('the text of a poll', () => {
     const poll = polls()[0]!
     expect(log().querySelectorAll('img, script, iframe')).toHaveLength(0)
     expect((globalThis as { hit?: number }).hit).toBeUndefined()
-    expect(within(poll).getAllByTestId('poll-option').map((each) => each.textContent)).toEqual(['a<img src=x onerror="globalThis.hit=4"><b>bold</b>', 'brm -rf .Advice'])
+    expect(within(poll).getAllByTestId('poll-option').map((each) => each.textContent)).toEqual(['a<img src=x onerror="globalThis.hit=4"><b>bold</b>', 'brm -rf . Advice'])
     expect(poll.textContent).toContain('Pick <img src=x onerror="globalThis.hit=2">')
     expect(poll.querySelector('pre')).not.toBeNull()
     expect(within(poll).queryByRole('button', { name: /^Run/ })).toBeNull()
