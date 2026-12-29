@@ -529,7 +529,7 @@ describe('the SQL of the README', () => {
   }
 
   it('runs, every statement of it', () => {
-    expect(statements).toHaveLength(8)
+    expect(statements).toHaveLength(12)
     for (const sql of statements) db.sqlite.prepare(sql).all()
   })
 

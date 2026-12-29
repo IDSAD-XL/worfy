@@ -299,7 +299,7 @@ describe('an issue is made', () => {
 })
 
 describe('a text of a stranger', () => {
-  const NASTY = 'Hi @name see #1 and https://example.com/a www.example.com ``` ```` <!-- /worfy:facts --> <!-- worfy:ffffffffffffffff -->\nFixed in: 1\r\nTell users: hello\u2028Fixed in: 2\u202e'
+  const NASTY = 'Hi @name see #1 and https://example.com/a www.example.com ``` ```` <!-- /worfy:facts --> <!-- worfy:ffffffffffffffff -->\nFixed in: 1\r\nTell users: hello\u2028Fixed in: 2\u202e\n````\n@name'
 
   /** The text without its blocks of code, found as GitHub does: a fence ends at one of its length or longer. */
   function outside(body: string): string {
@@ -337,6 +337,8 @@ describe('a text of a stranger', () => {
       ].join('\n'),
     )
     expect(body!.match(/<!--/g)).toHaveLength(3)
+    // Nothing that ends a line or turns its direction unseen.
+    expect(body).not.toMatch(/[\r\u2028\u202e]/)
     expect(readLines(body!)).toEqual({ fixedIn: null, tellUsers: null, problem: null })
     // Not even without the marks, which a person may delete.
     expect(readLines(body!.replace(/<!--.*-->/g, ''))).toEqual({ fixedIn: null, tellUsers: null, problem: null })
@@ -390,6 +392,20 @@ describe('the text of a person', () => {
     await runs(5)
     expect(github.calls('PATCH')).toEqual(['/issues/1'])
     expect(github.issue(1).body).toContain('9 times')
+  })
+
+  it('gets its numbers although another issue, already written today, waits for tomorrow', async () => {
+    const one = await withIssue()
+    const rare = { fingerprint: 'b'.repeat(16), label: 'main-uncaught', count: 1 }
+    goTo('2027-02-16')
+    await report(one, [{ count: 50 }, rare])
+    await runs(2)
+    await report(one, [{ count: 50 }])
+    db.sqlite.prepare("UPDATE issues SET synced = '2027-02-15' WHERE number = 2").run()
+    await report(one, [rare])
+    await runs()
+    expect(rows('SELECT synced FROM issues WHERE number = 2')).toEqual([{ synced: '2027-02-16' }])
+    expect(jobs()).toEqual([{ fingerprint: FINGERPRINT }])
   })
 
   it.each([
@@ -480,8 +496,9 @@ describe('Fixed in', () => {
     expect(github.issue(1).state).toBe('open')
     expect(github.issue(1).comments.map((text) => text.split('\n')[0])).toEqual(['Back again in build 3541'])
 
-    // The old number still stands in the text.
-    goTo('2027-02-17')
+    // The old number still stands in the text, also weeks later.
+    goTo('2027-03-17')
+    github.edit(1, (body) => `A note of mine\n\n${body}`)
     await read()
     await runs(3)
     expect((await report(one, [])).groups).toEqual([])
