@@ -935,6 +935,96 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
     expect(shown(key).text).toBe('two\n\nthree')
   })
 
+  describe.each([['in the same window', false], ['after the window loaded again', true]])('%s (worfy-polish ticket 592)', (_name, again) => {
+    const plain = (...texts: string[]) => texts.map((text) => ({ text, chips: [] }))
+    /** The window goes on, or loads again with what the storage has. */
+    const next = async (before: Awaited<ReturnType<typeof load>>) => {
+      before.drafts.flushDrafts()
+      if (again) vi.resetModules()
+      return load()
+    }
+
+    it('a paragraph of a message back that the person edited is not taken for a message of the queue', async () => {
+      const before = await load()
+      before.drafts.returnQueue(before.key, plain('then the docs\n\nand the tests'), true)
+      before.drafts.keepDraft(before.key, 'then docs\n\nand the tests')
+      const { drafts, key, shown } = await next(before)
+      drafts.returnQueue(key, plain('and the tests'))
+      expect(shown(key).text).toBe('and the tests\n\nthen docs\n\nand the tests')
+    })
+
+    it('the same words queued once more, after a close gave the first back for certain, are a message of their own', async () => {
+      const before = await load()
+      before.drafts.returnQueue(before.key, plain('run it', 'and again'), true)
+      before.drafts.returnQueue(before.key, plain('run it', 'and again'))
+      const { drafts, key, shown } = await next(before)
+      expect(shown(key).text).toBe('run it\n\nand again')
+      drafts.returnQueue(key, plain('run it'))
+      expect(shown(key).text).toBe('run it\n\nand again\n\nrun it')
+    })
+
+    it('one sent later comes after those that still stand, also once the person edited the first of them', async () => {
+      const before = await load()
+      before.drafts.returnQueue(before.key, plain('one', 'two'))
+      before.drafts.keepDraft(before.key, 'one more\n\ntwo\n\ntyped')
+      const { drafts, key, shown } = await next(before)
+      drafts.returnQueue(key, plain('three'))
+      expect(shown(key).text).toBe('one more\n\ntwo\n\nthree\n\ntyped')
+    })
+
+    it.each([
+      ['a text and its file', 'look at it', 'look at it'],
+      ['a text with such a line of its own', 'look at it\n\nAttached files: /own/b.txt', 'look at it\n\nAttached files: /own/b.txt'],
+      ['a file alone', '', ''],
+    ])('a message whose send lost its answer has its file once after the closes that bring it too: %s', async (_case, text, shownText) => {
+      const { messageText } = await import('../../src/shared/agent/attachments')
+      const before = await load()
+      const sent = before.file('a, b.txt')
+      before.drafts.giveBack({ key: before.key, text: text !== '' }, { text, chips: [sent], turn: 1, lost: true, earlier: undefined })
+      const { drafts, key, file, shown } = await next(before)
+      const once = { text: shownText, files: ['a, b.txt'] }
+      // The answer to the first close is lost: the window knows the message by its text alone, with the line of its file.
+      drafts.returnQueue(key, plain(messageText(text, [sent.attachment])), true)
+      expect(shown(key)).toEqual(once)
+      drafts.returnQueue(key, [{ text, chips: [file('a, b.txt')] }])
+      expect(shown(key)).toEqual(once)
+    })
+  })
+
+  it('an older worfy closed for certain: the message whose send lost its answer is settled with its file, and the same one queued since comes (worfy-polish ticket 592)', async () => {
+    const { messageText } = await import('../../src/shared/agent/attachments')
+    const { drafts, key, file, shown } = await load()
+    const sent = file('a.txt')
+    drafts.giveBack({ key, text: true }, { text: 'look at it', chips: [sent], turn: 1, lost: true, earlier: undefined })
+    const seen = [{ text: messageText('look at it', [sent.attachment]), chips: [] }]
+    drafts.returnQueue(key, seen)
+    expect(shown(key)).toEqual({ text: 'look at it', files: ['a.txt'] })
+    drafts.returnQueue(key, seen)
+    expect(shown(key).text).toBe(`look at it\n\n${seen[0]!.text}`)
+  })
+
+  it('two images of one name that main could keep no copy of both come: the name does not tell them apart (worfy-polish ticket 592)', async () => {
+    const { drafts, key, shown } = await load()
+    const { chipOf } = await import('../../src/renderer/session/draft-attachments')
+    const image = (data: string) => chipOf({ attachment: { kind: 'image', name: 'image.png', mediaType: 'image/png', data, size: 1 }, ref: undefined })
+    drafts.giveBack({ key, text: true }, { text: 'the first', chips: [image('QQ==')], turn: 1, lost: true, earlier: undefined })
+    drafts.returnQueue(key, [{ text: 'the second', chips: [image('Qg==')] }])
+    expect(shown(key).files).toEqual(['image.png', 'image.png'])
+  })
+
+  it('a message that waits beside the field for want of room there has its file with it (worfy-polish ticket 592)', async () => {
+    const { drafts, key, file, shown } = await load()
+    drafts.giveBack({ key, text: true }, { text: 'x'.repeat(drafts.DRAFT_LIMIT - 10), chips: [file('a.txt')], turn: 1, lost: true, earlier: undefined })
+    drafts.returnQueue(key, [{ text: 'and then the docs', chips: [file('a.txt')] }])
+    expect(shown(`${key}#apart-1`)).toEqual({ text: 'and then the docs', files: ['a.txt'] })
+  })
+
+  it('a message of the queue with a file of its own keeps it beside the same file of another message', async () => {
+    const { drafts, key, file, shown } = await load()
+    drafts.returnQueue(key, [{ text: 'first', chips: [file('a.txt')] }, { text: 'second', chips: [file('a.txt')] }])
+    expect(shown(key)).toEqual({ text: 'first\n\nsecond', files: ['a.txt', 'a.txt'] })
+  })
+
   it('of two messages with one text, the line goes from the one whose file came', async () => {
     const { drafts, key, file, shown } = await load()
     drafts.returnQueue(key, ['again', 'again\n\nAttached files: /data/a.txt'].map((text) => ({ text, chips: [] })), true)

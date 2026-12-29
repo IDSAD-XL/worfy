@@ -1214,6 +1214,27 @@ describe('Close of a Session with messages in its queue (worfy-polish ticket 568
     expect(chips()).toHaveLength(1)
   })
 
+  it('the link lost the answers to a send with a file and to the Close after it: the text and the file stand once, then and after the next Close (worfy-polish ticket 592)', async () => {
+    const own = 'look at it\n\nAttached files: /own/b.txt'
+    sendAnswer = () => Promise.resolve({ ok: false, error: 'agent.send: Mini did not answer in time' })
+    // It reached main all the same, and waits in the queue there.
+    queued = [{ id: 'q1', text: `${own}\n\nAttached files: /data/attachments/notes.txt` }]
+    closeAnswer = () => Promise.resolve({ ok: false, error: 'sessions.close: Mini is unreachable' })
+    const element = await mountRunning()
+    await drop(element, [text()])
+    await vi.waitFor(() => expect(chips()).toHaveLength(1), { timeout: ms(10_000) })
+    fireEvent.change(input(), { target: { value: own } })
+    await submit()
+    await vi.waitFor(() => expect(input().value).toBe(own), { timeout: ms(10_000) })
+    await click(screen.getByTestId('session-node-close'))
+    expect(input().value).toBe(own)
+    expect(chips()).toHaveLength(1)
+    closeAnswer = () => Promise.resolve({ ok: true, value: { messages: [{ text: own, attachments: [{ attachment: { kind: 'file', name: 'notes.txt', path: '/data/attachments/notes.txt', size: 5, copied: true } }] }] } })
+    await click(screen.getByTestId('session-node-close'))
+    expect(input().value).toBe(own)
+    expect(chips()).toHaveLength(1)
+  })
+
   // As a window loaded again after the link came back: the drafts are read from its storage.
   const loadedAgain = async () => {
     ;(await import('../../src/renderer/session/drafts')).flushDrafts()
