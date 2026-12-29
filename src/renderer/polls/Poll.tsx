@@ -187,8 +187,7 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
     },
     leave: (n) => {
       // The focus that a press moves on tells of leaving too, before the question knows that it has folded.
-      const question = round.questions.find((each) => each.n === n)
-      if (question === undefined || isFolded(question, pollDraft(key))) return
+      if (pollDraft(key).editing[n] !== true) return
       changePoll(key, ({ editing }) => ({ editing: without(editing, n) }))
       tellAnswer(n)
     },
