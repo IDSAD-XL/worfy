@@ -25,7 +25,9 @@ Project без папки назван сразу, а после возврат�
 ## Готово, когда
 
 - [ ] Папку перенесли, папку вернули, диска нет при старте: test на каждый случай, красный без исправления.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t "ticket 572|no event tells" test/contract/project-folder-later.test.ts test/contract/acceptance-service.test.ts` exit 0 · mac - · 0ff81aefc0276cb6d4423fa3543a947079c8aeaf
 - [ ] Один нечитаемый Project: `act` и `serve` остальных работают; test.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 -t "ticket 580" test/contract/assistant-home-acts.test.ts` exit 0 · mac - · 0ff81aefc0276cb6d4423fa3543a947079c8aeaf
 - [ ] `docs/features/workflow.md` и русская страница верны. CI PR-а зелёный.
 
 ## Итог
