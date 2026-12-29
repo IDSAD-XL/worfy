@@ -110,7 +110,7 @@ export function useRestarts(sessionId: string | null): boolean {
 
 ## 7. Interrupt снимает предупреждение о памяти
 
-Code: `src/main/diagnostics/memory-watch.ts:257-259` · key lines: 258
+Code: `src/main/diagnostics/memory-watch.ts:284-286` · key lines: 285
 
 ```ts
   interrupted(sessionId: string): void {
@@ -145,4 +145,4 @@ Interrupt из окна по-прежнему идёт без числа: окн
    - Строки: `src/renderer/session/useInterruptQuestion.tsx:52-66`
 3. Человек нажал Interrupt в toast-е и сразу написал «go on», память занята. Когда он увидит новое предупреждение?
    - Ответ: через пять минут; раньше, только если доступной памяти совсем мало. Interrupt убрал старое предупреждение и запомнил время.
-   - Строки: `src/main/diagnostics/memory-watch.ts:257-259`
+   - Строки: `src/main/diagnostics/memory-watch.ts:284-286`

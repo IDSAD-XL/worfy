@@ -50,7 +50,7 @@ Code: `src/main/assistant/wake/planner.ts:435-440` · key lines: 436, 437, 439
 
 ## 4. Session, до которой уже не дойти
 
-Code: `src/main/assistant/window/view.ts:1128-1138` · key lines: 1131, 1137
+Code: `src/main/assistant/window/view.ts:1130-1140` · key lines: 1133, 1139
 
 ```ts
   private madeOf({ kind, id, version }: Suggestion): StartedOf['node'] {
@@ -116,7 +116,7 @@ Code: `src/main/assistant/home/forward.ts:189-196` · key lines: 192
 
 ## 7. Какие Project-ы у изменения
 
-Code: `src/main/assistant/calls/present.ts:845-851` · key lines: 848, 849, 850
+Code: `src/main/assistant/calls/present.ts:847-853` · key lines: 850, 851, 852
 
 ```ts
 async function projectsOf(channel: string, input: unknown, link: Reading['link'], deps: PresentDeps): Promise<string[]> {
@@ -193,7 +193,7 @@ Code: `src/renderer/session/growing-field.ts:21-28` · key lines: 25, 26
 
 ### 2. Почему пункт не освобождается, пока другая машина просто offline?
 Ответ: тогда неизвестно, есть ли там Session, и новый Start мог бы сделать вторую. Освобождает только то, что спросить можно, а Project-а в паре нет.
-Строки: `src/main/assistant/window/view.ts:1128-1138`
+Строки: `src/main/assistant/window/view.ts:1130-1140`
 
 ### 3. Schedule переходит из обычного Project-а в Demo project. Чей Project в строке Journal и почему?
 Ответ: Demo project-а, в какую бы сторону ни шёл переход. Строка называет оба Project-а, поэтому она должна остаться на этой машине.
