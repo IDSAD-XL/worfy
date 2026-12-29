@@ -321,6 +321,8 @@ opens Settings → Vendors ([Onboarding](onboarding.md)).
   first account run in that folder, the same one `codex login` in a Terminal signs in to, and its account, its Limits, its
   settings and the Harness are read and written there. When the shell sets none, or gave no environment in time, worfy's own
   `CODEX_HOME` counts. The folder is taken once and stays the same until worfy starts again, also when the shell answers late.
+  Until then the folder is a guess: the Orchestrator keeps a conversation Codex does not find there, and Resume and the empty
+  transcript say that the shell did not answer and that worfy is to be started again.
   A relative path does not count, and `~` at the start is the home folder. A folder that is not there is named in the row
   "Codex sign-in" of Health check when that row is shown, and in worfy's log.
 - **Conversations of another folder.** worfy moves no thread: those begun in `~/.codex` before `CODEX_HOME` named another

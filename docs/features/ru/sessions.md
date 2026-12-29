@@ -385,7 +385,9 @@ Restart так и не начался. Сам worfy его повторно не
 перезапущенный за это время, передаёт ждущее сообщение своей новой Session вместе с очередью, но не сообщение run-а.
 Orchestrator, сохранённый разговор которого агент больше не находит, начинает новый, и его новая Session получает ждущие
 сообщения в их порядке, придержанными: они написаны для старого разговора, поэтому отправлять ли их, решает человек. Когда Codex
-работает не в `~/.codex`, notice в новой Session называет старый разговор и место, где лежат прежние.
+работает не в `~/.codex`, notice в новой Session называет старый разговор и место, где лежат прежние. Если login shell
+не ответил, агент мог искать не в той папке: тогда Orchestrator сохраняет разговор, а сообщение не проходит с этой причиной,
+пока worfy не запустят снова.
 
 **Закрытие.** Пользователь не может закрыть Session, turn которой работает: «The Session is in a turn: Interrupt it
 before closing». Это Session в `busy` и Session в `needs_permission`, turn которой работает дальше, пока вопрос
@@ -418,7 +420,7 @@ Session resumed», а Resume из истории создаёт новый Node.
 | worfy ведёт её сейчас | Already open in worfy |
 | Живой процесс в терминале | Still running in terminal |
 | Живой процесс в Claude desktop | Still running in Claude desktop |
-| Transcript не найден | No transcript of this Session; у Codex, который работает не в `~/.codex`, ещё и где он искал и где лежат прежние разговоры ([Vendors](vendors.md)) |
+| Transcript не найден | No transcript of this Session; у Codex, который работает не в `~/.codex`, ещё и где он искал и где лежат прежние разговоры или что login shell не ответил ([Vendors](vendors.md)) |
 | Запущена под другим аккаунтом Vendor-а, чем у Project-а | Started under another account |
 | Её папки больше нет | Folder no longer exists |
 

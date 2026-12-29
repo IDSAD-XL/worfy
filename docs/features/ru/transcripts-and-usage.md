@@ -159,7 +159,7 @@ snippet-ом в 120 символов, в пределах 200 transcript-ов и
 
 **Read-only view.** Session, запущенная в другом месте, открывается в том же view с пометкой «Read-only: started in terminal» или
 «Read-only: started in Claude desktop». Transcript Subagent-а открывается как «Read-only: Subagent transcript». Без файла view пишет
-«No transcript of this Session yet», а о thread-е, которого Codex не нашёл в папке, отличной от `~/.codex`, — где искал и где лежат прежние ([Vendors](vendors.md)). Session, которую запускал worfy, в том числе Product Session и прежний разговор
+«No transcript of this Session yet», а о thread-е, которого Codex не нашёл в папке, отличной от `~/.codex`, — где искал и где лежат прежние или что login shell не ответил ([Vendors](vendors.md)). Session, которую запускал worfy, в том числе Product Session и прежний разговор
 Orchestrator-а, открывается здесь, пока она не работает, например после перезапуска worfy или из «In transcripts». Источник у
 неё — «worfy», строка — «Not running — Resume to continue», рядом
 кнопка Resume. Resume продолжает Session на её Node с Vendor и kind этого Node, как Resume самого Node, или на новом Node,
@@ -259,8 +259,10 @@ track, Flight Recorder и Limits ledger. Открытый view переходи�
 становится самым новым. Папка, которую нельзя прочитать, не мешает открыть разговор из другой. Когда папка в списке одна,
 больше ничего не ищется: если у Session есть файлы в двух папках проектов внутри неё, разговор и поиск читают файл из
 первой по имени. Когда login shell не ответил и Session получили минимальное окружение,
-в списке может не хватать папки: тогда Masking не удаляет ни одной таблицы, а Orchestrator сохраняет свою сохранённую
-Session, а не принимает отсутствующий transcript за исчезнувший. Run test-а или e2e задаёт `WORFY_CLAUDE_HOME`: тогда
+в списке может не хватать папки: тогда Masking не удаляет ни одной таблицы, а Orchestrator и на Claude Code, и на Codex
+сохраняет свою сохранённую Session, а не принимает отсутствующий transcript за исчезнувший. Сообщение ему не проходит, а чат и
+Node говорят, что shell не ответил и что worfy нужно запустить снова. Для Codex это длится до такого запуска, даже если shell
+ответил позже: папка у него остаётся первой ([Vendors](vendors.md)). Run test-а или e2e задаёт `WORFY_CLAUDE_HOME`: тогда
 читается только эта папка, и папка shell никогда не попадает в test.
 
 Папка каждого [Vendor account](vendors.md) Machine (Settings → Vendors) идёт за ними в списке, записанная так, как её
