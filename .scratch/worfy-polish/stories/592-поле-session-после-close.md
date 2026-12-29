@@ -50,7 +50,7 @@ function settle(key: string, message: BackMessage): BackMessage {
 
 ## 4. Место в порядке отправки
 
-Code: `src/renderer/session/drafts.ts:655-661` · key lines: 657
+Code: `src/renderer/session/drafts.ts:660-666` · key lines: 662
 
 ```ts
   const stand = standing(key)
@@ -91,20 +91,21 @@ Code: `src/renderer/session/drafts.ts:528-535` · key lines: 532
 
 ## 6. Файл приходит один раз
 
-Code: `src/renderer/session/drafts.ts:595-598` · key lines: 597
+Code: `src/renderer/session/drafts.ts:596-600` · key lines: 597, 600
 
 ```ts
-    const chips = one.chips.filter((chip) => {
-      const at = chipsBack.findIndex((each) => each.key === to && each.token === chipToken(chip))
-      return at === -1 || chipsBack.splice(at, 1).length === 0
-    })
+    const isBack = (chip: Chip): boolean => {
+      const at = chip.attachment.kind === 'image' && chip.ref === undefined ? -1 : chipsBack.findIndex((each) => each.key === to && each.token === chipToken(chip))
+      return at !== -1 && chipsBack.splice(at, 1).length > 0
+    }
+    const missing = one.chips.filter((chip) => !isBack(chip))
 ```
 
 - Что делает: файл, который уже вернулся с отправкой без ответа, второй раз не добавляет; каждый chip в поле отвечает за один файл очереди.
 - Почему здесь: файлы очереди попадают в поле только через `returnQueue`.
 - Без него: следующий Close добавил бы второй такой же chip.
 - Требование: [Что случилось](../issues/592-поле-session-после-close.md#что-случилось)
-- Риски и пробелы test-ов: изображение, копии которого main не сохранил, узнаётся только по имени и может встать дважды.
+- Риски и пробелы test-ов: изображение, копии которого main не сохранил, с вернувшимся не сравнивается и может встать дважды. Сообщение, которому в поле нет места, уходит ждать рядом со всеми своими файлами.
 
 ## 7. Что сознательно не меняли
 

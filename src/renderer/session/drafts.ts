@@ -592,15 +592,20 @@ export function returnQueue(key: string, messages: readonly ReturnedToField[], l
     }
     const text = there === undefined ? one.text : ''
     const to = there?.key ?? whereBack(key, text, false).key
-    const chips = one.chips.filter((chip) => {
-      const at = chipsBack.findIndex((each) => each.key === to && each.token === chipToken(chip))
-      return at === -1 || chipsBack.splice(at, 1).length === 0
-    })
+    // An image without a copy in main has only its name, and another image can have the same one: it comes.
+    const isBack = (chip: Chip): boolean => {
+      const at = chip.attachment.kind === 'image' && chip.ref === undefined ? -1 : chipsBack.findIndex((each) => each.key === to && each.token === chipToken(chip))
+      return at !== -1 && chipsBack.splice(at, 1).length > 0
+    }
+    const missing = one.chips.filter((chip) => !isBack(chip))
+    const fits = hasRoom(to, text, missing)
+    // A message that waits beside the field has its files with it, also one that is in the field already.
+    const chips = fits || text === '' ? missing : one.chips
     if (text === '' && chips.length === 0) continue
     // It was sent before the next ones: with one of them back already, it goes before that one.
     const next = queued.slice(index + 1).map((each) => back.get(each)).find((each) => each?.key === to && each.message !== undefined)?.message
     const turn = next === undefined ? (turns += 1) : next.turn - 0.5
-    giveBack({ key: hasRoom(to, text, chips) ? to : nextApart(key), text: text !== '' }, { text, chips, turn, lost, earlier: undefined })
+    giveBack({ key: fits ? to : nextApart(key), text: text !== '' }, { text, chips, turn, lost, earlier: undefined })
   }
   // main has them no more: the storage does before the window may go.
   flushDrafts()

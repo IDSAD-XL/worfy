@@ -1003,6 +1003,22 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
     expect(shown(key).text).toBe(`look at it\n\n${seen[0]!.text}`)
   })
 
+  it('two images of one name that main could keep no copy of both come: the name does not tell them apart (worfy-polish ticket 592)', async () => {
+    const { drafts, key, shown } = await load()
+    const { chipOf } = await import('../../src/renderer/session/draft-attachments')
+    const image = (data: string) => chipOf({ attachment: { kind: 'image', name: 'image.png', mediaType: 'image/png', data, size: 1 }, ref: undefined })
+    drafts.giveBack({ key, text: true }, { text: 'the first', chips: [image('QQ==')], turn: 1, lost: true, earlier: undefined })
+    drafts.returnQueue(key, [{ text: 'the second', chips: [image('Qg==')] }])
+    expect(shown(key).files).toEqual(['image.png', 'image.png'])
+  })
+
+  it('a message that waits beside the field for want of room there has its file with it (worfy-polish ticket 592)', async () => {
+    const { drafts, key, file, shown } = await load()
+    drafts.giveBack({ key, text: true }, { text: 'x'.repeat(drafts.DRAFT_LIMIT - 10), chips: [file('a.txt')], turn: 1, lost: true, earlier: undefined })
+    drafts.returnQueue(key, [{ text: 'and then the docs', chips: [file('a.txt')] }])
+    expect(shown(`${key}#apart-1`)).toEqual({ text: 'and then the docs', files: ['a.txt'] })
+  })
+
   it('a message of the queue with a file of its own keeps it beside the same file of another message', async () => {
     const { drafts, key, file, shown } = await load()
     drafts.returnQueue(key, [{ text: 'first', chips: [file('a.txt')] }, { text: 'second', chips: [file('a.txt')] }])
