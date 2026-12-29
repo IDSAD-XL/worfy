@@ -136,7 +136,7 @@ class World {
     disk.before = (file) => this.beforeWrite(file)
   }
 
-  other = (of: Machine): Machine => (of === this.mac ? this.pc : this.mac)
+  other = (of: Machine): Machine => (of === this.pc ? this.mac : this.pc)
 
   private beforeWrite(file: string): void {
     const machine = [this.mac, this.pc].find((each) => file.startsWith(each.dir + sep))
@@ -909,7 +909,7 @@ describe('worfy ends after any write of any step', () => {
   }
   const homeAt = (on: World, machine: Machine): boolean => [on.mac, on.pc].every((each) => on.record(each)?.home === machine.id)
   const wholeAt = (on: World, machine: Machine): void => {
-    const names = machine === on.mac ? { run: MAC_RUN, shop: SHOP } : { run: idOn(MAC, digestOf(MAC_RUN)), shop: idOn(MAC, SHOP) }
+    const names = machine === on.pc ? { run: idOn(MAC, digestOf(MAC_RUN)), shop: idOn(MAC, SHOP) } : { run: MAC_RUN, shop: SHOP }
     expect(on.read<AssistantMemory>(machine, 'assistant', 'memory.json')).toMatchObject({ pauseAfter: 7, rules: [{ id: 'rule-Mac', projectId: names.shop }], commitments: macFiles.memory.commitments, proposals: [{ id: 'card-Mac', item: names.run }] })
     expect(on.read<WindowState>(machine, 'assistant', 'window.json')).toMatchObject({ conversation: macFiles.window.conversation, snoozes: [{ itemId: names.run }] })
     expect(on.read<WakeState>(machine, WAKE_FILE)).toMatchObject({ delivered: { [names.run]: 1 } })
