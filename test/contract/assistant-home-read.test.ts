@@ -60,7 +60,7 @@ vi.mock('../../src/main/vendors/registry', async (original) => {
 })
 
 /** This Machine's app, for its own wiring alone: the record of the pair, the move under way, the link and what goes over it. */
-const mac = vi.hoisted(() => ({ record: null as unknown, moving: null as unknown, asked: [] as unknown[], gives: (_machineId: string): string => 'off' }))
+const mac = vi.hoisted(() => ({ record: null as unknown, moving: null as unknown, asked: [] as unknown[], gives: (() => 'off') as (machineId: string) => string }))
 vi.mock('../../src/main/assistant/home/app', async (original) => ({ ...(await original<object>()), appAssistantHome: () => ({ record: () => mac.record, unread: () => false, onChange: () => () => undefined }), appMoving: () => mac.moving }))
 vi.mock('../../src/main/link/service', async (original) => ({ ...(await original<object>()), appLinkService: () => ({ linkedMachines: () => [{ id: '22222222-2222-4222-8222-222222222222', name: 'PC' }], settings: { levelOf: (id: string) => mac.gives(id) } }) }))
 vi.mock('../../src/main/link/remote-calls', () => ({

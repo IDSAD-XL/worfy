@@ -696,12 +696,17 @@ works there and still has Full access.
 too. Both Machines answer with the same code, so the answer is the one that Machine would give its own Assistant, but for
 what is hidden and the name of the Machine.
 
-- Main there checks that the caller is the Machine of the pair, that the Assistant is on, works there and is not on its way,
-  and that Linked machines see the Project. The Project of a Session is the one its folder is in. A local-only Project, one that is
-  not there and a Session of neither get one answer, which does not say which it is. All this is checked again once the
-  read is over: a Session closed meanwhile is not sent.
-- Texts are masked there, before they leave: those of a Session by its own table, those of a Run by the tables of the Sessions its journal names,
-  the others by the rules of the Project. Logins and links are masked as well. Then tokens are cut out, at Masking Off too. The names of Epics
+- Main there checks that the caller is the Machine of the pair, that its access is not Off, that the Assistant is on, works
+  there and is not on its way, and that Linked machines see the Project. The Project of a Session is the one its folder is in. A
+  local-only Project, one that is not there and a Session of neither get one answer, which does not say which it is. All this
+  is checked again once the read is over: a Session closed meanwhile is not sent, and nothing is once the access is Off.
+- Reads go there one at a time, in the order they came, for a transcript may be large. Four may wait; the next one is told to
+  try again in a moment. One that does not end holds the others for 30 seconds, as long as the home waits for an answer.
+- Texts are masked there, before they leave: those of a Session by its own table, the others by the rules of the Project. A
+  Session is known by every id it has or had: the temporary one before its agent said its own, and the one before `/clear`. The
+  texts of Runs go by the tables of all the Sessions their journals name, joined into one for the answer: two values have
+  two names in it, and one value one. The names of the first Session are those of its chat; another Session's may differ.
+  A temporary id no live Session has goes by the rules of the Project. Logins and links are masked as well. Then tokens are cut out, at Masking Off too. The names of Epics
   and repositories, numbers, ids and times go as they are, for the next question needs them.
 - At the home each text stands in a data block whose source names the Machine ("session on PC"). What that Machine gives as the
   reason of a refusal is data too.

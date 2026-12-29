@@ -30,22 +30,23 @@ const readInputSchema = z.discriminatedUnion('tool', [
 
 ## 3. Можно ли читать этот Project сейчас
 
-Code: `src/main/ipc/assistant-home-acts.ts:120-129` · key lines: 122, 123, 127, 128
+Code: `src/main/ipc/assistant-home-acts.ts:131-141` · key lines: 133, 134, 138, 140
 
 ```ts
   const readable = (event: { readonly sender?: unknown }, { tool, args }: HomeReadInput): { path: string } | string => {
     const record = deps.home.record()
-    pairCaller(event, record)
+    const { machineId } = pairCaller(event, record)
+    if (!deps.mayRead(machineId)) return accessOffRefusal(localMachineOf(event)?.name ?? 'this Machine')
     if (deps.moving()) return READS_ON_ITS_WAY
     if (isHomeHere(record!) || !record!.on) return READS_NOT_NOW
     const projects = deps.projects()
-    const session = tool === 'session_tail_read' ? deps.sessions().find(args.sessionId) : undefined
+    const session = tool === 'session_tail_read' ? sessionUnder(deps.sessions(), args.sessionId) : undefined
     const id = tool !== 'session_tail_read' ? args.projectId : session === undefined ? null : projectOfPath(projects, session.cwd)
     return (id === null || localAmong(projects)(id) ? undefined : projects.find((each) => each.id === id)) ?? NOT_SHARED
   }
 ```
 
-- Что делает: сначала проверяет, что звонит Machine пары, иначе бросает ошибку. Затем отвечает либо папкой Project-а, либо причиной отказа. Project у Session — тот, в чьей папке она идёт.
+- Что делает: сначала проверяет, что звонит Machine пары, иначе бросает ошибку. Затем отвечает либо папкой Project-а, либо причиной отказа; доступ Off — тоже отказ. Session находится и по прежнему id. Её Project — тот, в чьей папке она идёт.
 - Почему здесь: отказ для `localOnly` и для чужих Session-ов требует Ticket; `localAmong` — та же функция, по которой Project-ы не уезжают при переезде (Ticket 05). Отказ, пока Assistant переезжает, задан в поручении к Ticket-у.
 - Без него: вторая Machine прочитала бы Demo project и Session в любой папке этого компьютера.
 - Требование: [1. Канал](../issues/06-чтение-session-ов-второй-machine.md#1-канал)
@@ -53,7 +54,7 @@ Code: `src/main/ipc/assistant-home-acts.ts:120-129` · key lines: 122, 123, 127,
 
 ## 4. Прочитать, проверить ещё раз, закрыть, отправить
 
-Code: `src/main/ipc/assistant-home-acts.ts:131-149` · key lines: 137, 146, 148
+Code: `src/main/ipc/assistant-home-acts.ts:143-161` · key lines: 149, 158, 160
 
 ```ts
   const read = async (event: { readonly sender?: unknown }, input: HomeReadInput): Promise<HomeReadAnswer> => {
@@ -73,39 +74,95 @@ Code: `src/main/ipc/assistant-home-acts.ts:131-149` · key lines: 137, 146, 148
     }
     const project = readable(event, input)
     if (typeof project === 'string') return { ok: false, reason: project }
-    return linkedAnswer(deps.sessions(), (textsOf) => made(maskedTexts(textsOf, project.path)))
+    return linkedAnswer(deps.sessions(), (textsOf) => made(maskedTexts(deps.sessions(), textsOf, project.path)))
   }
 ```
 
 - Что делает: читает тем же кодом, что и свой Assistant (`readHere`), снова спрашивает `readable` и только потом собирает ответ внутри `linkedAnswer`. Отказ — тоже ответ, а не ошибка.
 - Почему здесь: `linkedAnswer` не допускает ожидания внутри себя, поэтому чтение разделено на два шага: сначала данные, потом тексты. Ошибку адаптер связи закрывал бы правилами всех Project-ов сразу, и причина могла пропасть.
-- Без него: Session, которую закрыли во время чтения, ушла бы без своей таблицы Masking.
+- Без него: прочитанное ушло бы и после того, как доступ выключили или Session закрыли.
 - Требование: [3. Тексты](../issues/06-чтение-session-ов-второй-machine.md#3-тексты)
 - Риски и пробелы test-ов: workflow, inbox и журнал в test-е подставлены; настоящие здесь только чтение Session и Masking.
 
 ## 5. Чем закрывается каждый текст
 
-Code: `src/main/ipc/assistant-home-acts.ts:67-75` · key lines: 72, 73
+Code: `src/main/ipc/assistant-home-acts.ts:78-86` · key lines: 79, 81, 84
 
 ```ts
-const maskedTexts = (textsOf: (owner: { id: string | null; cwd: string }) => LinkedText, cwd: string): TextsOf => (sessions = []) => {
-  // One without an id of its own yet has no table to go by; the rules of the Project hide what they find all the same.
-  const named = sessions.filter((id) => !id.startsWith('pending-'))
-  const by = (named.length === 0 ? [null] : named).map((id) => textsOf({ id, cwd }))
+const maskedTexts = (sessions: MaskedSessions, textsOf: (owner: { id: string | null; cwd: string }) => LinkedText, cwd: string): TextsOf => (named = []) => {
+  const idOf = (id: string): string | null => sessionUnder(sessions, id)?.id ?? (id.startsWith('pending-') ? null : id)
+  const ids = [...new Set(named.flatMap((id) => idOf(id) ?? []))]
+  const masked: ReturnType<typeof textsOfSeveral> = ids.length < 2 ? textsOf({ id: ids[0] ?? null, cwd }) : textsOfSeveral(sessions, ids, cwd)
   return {
-    text: (text) => redactSecrets(by.reduce((words, each) => each((mask) => maskedQuote(mask, words)), text)),
-    json: (value) => redactSecrets(by.reduce((words, each) => (words === NOT_SHOWN ? words : each((mask) => JSON.stringify(maskedData(JSON.parse(words), mask)))), JSON.stringify(value))),
+    text: (text) => redactSecrets(masked((mask) => maskedQuote(mask, text), null)),
+    json: (value, of) => redactSecrets(masked((mask) => JSON.stringify(maskedData(value, mask)), of === null ? null : idOf(of))),
   }
 }
 ```
 
-- Что делает: проводит текст через таблицу каждой названной Session, а без Session — через правила Project-а. Подробности Run-а закрываются как данные, до превращения в текст. В конце вырезаются token-ы.
+- Что делает: находит таблицу Session по любому id, который у неё есть или был, и по временному тоже: у Session, продолженной после перезапуска, таблица есть раньше, чем агент назвал её id. По правилам Project-а идут тексты без Session и временный id, которого нет ни у одной живой Session. Подробности Run-а закрываются как данные, до превращения в текст. В конце вырезаются token-ы.
 - Почему здесь: таблицу Session и правила Project-а называет Ticket; `redactSecrets` после них — поручение к Ticket-у.
 - Без него: слово, которое человек скрыл в Session вручную, ушло бы на другую Machine из журнала Run-а.
 - Требование: [3. Тексты](../issues/06-чтение-session-ов-второй-machine.md#3-тексты)
 - Риски и пробелы test-ов: имена Epic-ов, репозиториев, id и время не закрываются: по ним делается следующий вопрос. Masking при Off закрывает только token-ы известного вида.
 
-## 6. Вопрос с home и ответ под своими именами
+## 6. Две Session в одном ответе
+
+Code: `src/main/agent/client-events.ts:257-269` · key lines: 260, 265
+
+```ts
+    const own = ids.map((id) => maskerOf(sessions, { id, cwd }))
+    if (own.some((masker) => masker.showsNothing)) return () => NOT_SHOWN
+    const table = PlaceholderTable.restore(own[0]?.snapshot() ?? { values: {}, foreign: [] })
+    const names = new Map(ids.slice(1).map((id, at) => [id, table.join(own[at + 1]!.snapshot())]))
+    const masker = historyMaskers({ settings: (at) => sessions.masking.settings(at), store: { table: () => table, saveTable: () => undefined } }, cwd)({ vendor: UNNAMED_VENDOR, id: '' })
+    return (words, of) => {
+      const nameOf = of === null ? undefined : names.get(of)
+      try {
+        return words((text, name) => masker.text(nameOf === undefined ? text : text.replaceAll(PLACEHOLDER, (placeholder) => nameOf(placeholder)), name))
+      } catch (error) {
+        return failed(error)
+      }
+    }
+```
+
+- Что делает: складывает таблицы всех Session, которые называют Run-ы ответа, в одну на время ответа. Общее значение берёт имя, которое у него уже есть, остальные — следующий номер. Placeholder, который стоял в тексте раньше, переименовывается по своей Session.
+- Почему здесь: рядом с `linkedAnswer`, который закрывает ответ с одной Session; решение после review.
+- Без него: каждая таблица считает с единицы, и два разных значения из двух Session пришли бы под одним именем `SECRET_1`.
+- Требование: [3. Тексты](../issues/06-чтение-session-ов-второй-machine.md#3-тексты)
+- Риски и пробелы test-ов: имена второй Session в журнале могут отличаться от имён в её чате. Событие без Session относится к той, что названа перед ним; это предположение, и касается оно только placeholder-ов, которые уже стояли в тексте.
+
+## 7. Чтения идут по одному
+
+Code: `src/main/ipc/assistant-home-acts.ts:167-183` · key lines: 170, 175, 176
+
+```ts
+  const inTurn = async (event: { readonly sender?: unknown }, input: HomeReadInput): Promise<HomeReadAnswer> => {
+    const now = readable(event, input)
+    if (typeof now === 'string') return { ok: false, reason: now }
+    if (asked > READS_WAITING_MAX) return { ok: false, reason: TOO_MANY_READS }
+    asked += 1
+    const before = last
+    let over = (): void => undefined
+    last = new Promise<void>((resolve) => (over = resolve)).then(() => void (asked -= 1))
+    await before
+    const timer = setTimeout(over, CALL_TIMEOUT_MS)
+    try {
+      return await read(event, input)
+    } finally {
+      clearTimeout(timer)
+      over()
+    }
+  }
+```
+
+- Что делает: ставит чтение за предыдущим. Ждут не больше четырёх, следующее получает отказ «try again in a moment». Чтение, которое не кончается, отдаёт очередь через 30 секунд.
+- Почему здесь: предел нужен на Machine, которая читает, перед самым чтением; решение после review.
+- Без него: десять вопросов подряд десять раз сразу читали бы transcript в сотню мегабайт.
+- Требование: [1. Канал](../issues/06-чтение-session-ов-второй-machine.md#1-канал)
+- Риски и пробелы test-ов: чтение, которое отдало очередь, не прерывается, так что рядом с ним может идти следующее.
+
+## 8. Вопрос с home и ответ под своими именами
 
 Code: `src/main/assistant/home/read-there.ts:29-47` · key lines: 36, 38, 46
 
@@ -137,7 +194,7 @@ export async function readThere<Name extends AppReadName>({ partner, call }: Rea
 - Требование: [3. Тексты](../issues/06-чтение-session-ов-второй-machine.md#3-тексты)
 - Риски и пробелы test-ов: старый worfy узнаётся по его отказу; с настоящей старой сборкой это не проверялось.
 
-## 7. Session: сначала своя
+## 9. Session: сначала своя
 
 Code: `src/main/mcp/app-server.ts:678-687` · key lines: 680, 682, 684
 
@@ -160,13 +217,13 @@ Code: `src/main/mcp/app-server.ts:678-687` · key lines: 680, 682, 684
 - Требование: [2. На стороне home](../issues/06-чтение-session-ов-второй-machine.md#2-на-стороне-home)
 - Риски и пробелы test-ов: закрытая Session не читается ни здесь, ни там, как и раньше.
 
-## 8. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
 - `schedules_list` для Project-а второй Machine по-прежнему отказывает: Ticket оставил Schedule-ы за границей.
 - Готовые каналы окна не использованы: причины названы в Ticket-е.
 - Записи нет: канал отмечен `read` и работает при Read only.
 
-## 9. Как проверено
+## 11. Как проверено
 
 - `test/contract/assistant-home-read.test.ts`: настоящие адаптер связи, handler и Masking; Session на Claude Code читается из transcript-а, Session на Codex — через подставной app-server. exit 0.
 - `test/unit/link-access.test.ts`: отметка канала поимённо. exit 0.
@@ -177,10 +234,10 @@ Code: `src/main/mcp/app-server.ts:678-687` · key lines: 680, 682, 684
 
 1. Почему после чтения `readable` спрашивают второй раз, хотя перед чтением он уже разрешил?
    - Ответ: Чтение ждёт диск или Codex. За это время Session могли закрыть, Project — убрать, а Assistant — перенести; прочитанное тогда не отправляется.
-   - Строки: `src/main/ipc/assistant-home-acts.ts:131-149`
+   - Строки: `src/main/ipc/assistant-home-acts.ts:143-161`
 2. Assistant спросил о Session из Demo project другой Machine. Что он узнает?
    - Ответ: Только что такого Project-а или такой Session, открытых для Linked machine, нет. Тот же ответ он получил бы и на выдуманный id.
-   - Строки: `src/main/ipc/assistant-home-acts.ts:120-129`
+   - Строки: `src/main/ipc/assistant-home-acts.ts:131-141`
 3. Связи с PC нет, а Assistant спрашивает о Session, которая идёт на его собственной Machine. Помешает ли это?
    - Ответ: Нет. Сначала читается своя Machine, и к другой вопрос не уходит.
    - Строки: `src/main/mcp/app-server.ts:678-687`
