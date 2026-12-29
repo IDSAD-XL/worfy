@@ -234,7 +234,8 @@ describe('the find bar', () => {
 
   it('counts in a sorted table as it is written, paints the match it names, and gives the order back when it closes (worfy-live-blocks ticket 05)', async () => {
     const table = ['| Area | Passed |', '| --- | --- |', '| okapi one | 5 % |', '| zebra | 90 % |', '| okapi two | 40 % |'].join('\n')
-    render(<View events={[prompt('go'), answerOf('sorted', table)]} />)
+    // The window keeps the order of a message: a name of its own for each run of the test.
+    render(<View events={[prompt('go'), answerOf(crypto.randomUUID(), table)]} />)
     const areas = () => Array.from(document.querySelectorAll('tbody td:first-child'), (cell) => cell.textContent)
     fireEvent.click(screen.getByRole('button', { name: 'Passed' }))
     expect(areas()).toEqual(['zebra', 'okapi two', 'okapi one'])
