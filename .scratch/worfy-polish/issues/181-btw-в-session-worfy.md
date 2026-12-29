@@ -52,9 +52,10 @@ Source: решение владельца 2026-11-28 (тема claude-projects-p
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx test/unit/session-node-drop.test.tsx test/contract/agent-side-question.test.ts test/contract/side-question-sdk.test.ts` exit 0 (red before the rework: exit 1, 12 failed) · mac - · f7e7cbb612a9949ac7d7375e6530cbc11b0a03d6
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-side-question.test.tsx` exit 0 (red before round 3: exit 1, 4 failed) · mac - · ef4372fd76bd961f807bf2bd503ca7b553ef50c9
   - evidence: review pass · PR #2558 · - - · 00344e86f58edfbd31dd01048aadd24e5ebf085c
-- [ ] (вручную) Сделай: в Stable worfy в Session с разговором набери в поле ввода `/btw` и короткий вопрос → Должно
+- [x] (вручную) Сделай: в Stable worfy в Session с разговором набери в поле ввода `/btw` и короткий вопрос → Должно
   быть: ответ виден в Session, а следующее обычное сообщение агент продолжает так, будто вопроса в сторону не было.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47024662445/job/143986501552 · ci - · 00344e86f58edfbd31dd01048aadd24e5ebf085c
 

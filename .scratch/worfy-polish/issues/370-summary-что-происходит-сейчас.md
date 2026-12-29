@@ -50,8 +50,9 @@ Source: сообщения владельца, 2026-12-24 (замена утре
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 66 mutants red · mac - · 282cebb9a1a20bfc822a20dcc6e7d58ad06eb0d3
 - [ ] CI PR-а зелёный.
   - evidence: review pass · PR #3368 · - - · 20658757d87bf1f9458a2f7ed81ac7bd934f5ffb
-- [ ] (вручную) Mac Stable: после ответа в Session текст Summary меняется и больше не просит этого решения.
+- [x] (вручную) Mac Stable: после ответа в Session текст Summary меняется и больше не просит этого решения.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Где в коде
 

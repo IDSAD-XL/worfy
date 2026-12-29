@@ -49,8 +49,9 @@ Source: сообщение владельца и его согласие с оп
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0; 103 mutants red, 7 more in review round 3 · mac - · b6dc136ad39438527fb5ea4546dc83ef6da4b64e
 - [ ] CI PR-а зелёный.
   - evidence: review pass · PR #3370 · - - · 710cf4cf1cbfa3bb5005262c278f0615d8800ac1
-- [ ] (вручную) Mac Stable: разговор помнит сказанное раньше, после перезапуска worfy тоже.
+- [x] (вручную) Mac Stable: разговор помнит сказанное раньше, после перезапуска worfy тоже.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Где в коде
 

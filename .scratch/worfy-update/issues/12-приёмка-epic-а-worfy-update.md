@@ -41,8 +41,9 @@ Source: «Готово, когда» Epic-а worfy-update ([spec.md](../spec.md)
   - evidence: screenshot pass · `../evidence/acc1124-12-2-1.jpg` · mac dev · 2e96e91ac62a3c679526aaa613a069ed60803763 · scrub: 2026-11-24
   - evidence: screenshot pass · `../evidence/acc1124-12-2-2.jpg` · mac dev · 2e96e91ac62a3c679526aaa613a069ed60803763 · scrub: 2026-11-24
   - evidence: owner-check pass · 2026-11-24: Delegated by the owner 2026-11-24 («Проведи приемку всего что можешь сам»); checked by the Orchestrator on a dev build of 2e96e91ac: Update automatically on by default. Check now started a background build: "Building worfy 0.9.0+…", chip "Updating - 2/3"; then toast "ready" with Restart now and Later; temp userData update/ held repo/ and build.log. · mac dev · 2e96e91ac62a3c679526aaa613a069ed60803763
-- [ ] (вручную) Session в ходе — в toast-е «Restart when idle»; после нажатия и конца хода worfy
+- [x] (вручную) Session в ходе — в toast-е «Restart when idle»; после нажатия и конца хода worfy
       перезапустился сам.
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 - [x] (вручную) После перезапуска: новая версия в chip-е, toast «worfy updated to…», Harness новой копии
       поставлен без диалога (`claude plugin list`), новая Session видит его.
       Принято владельцем целиком словами «Обновил, все сработало» (установка и перезапуск 2026-11-02 03:39Z: Stable и Harness стали c22e29d0); toast и новую Session отдельно не записывали.

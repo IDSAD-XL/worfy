@@ -44,8 +44,9 @@ Source: вопрос владельца 2026-12-27 («при переключе�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` with the 270 test files of the touched modules, `node scripts/check-feature-docs.mjs` exit 0 · mac - · 9ec4a796624fe87dad5ea55f688fdc3a9b7f31ae
   - evidence: review pass · PR #3525 · - - · 9914561f2d3ca62ccf59fdf3826572b94b306505
 - [ ] CI PR-а зелёный.
-- [ ] (вручную) Сделай: в Stable worfy открой по очереди два своих Project-а и вернись в первый, на беседе и на Canvas. Должно быть: первый показан сразу, блоки не прыгают.
+- [x] (вручную) Сделай: в Stable worfy открой по очереди два своих Project-а и вернись в первый, на беседе и на Canvas. Должно быть: первый показан сразу, блоки не прыгают.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Где в коде
 

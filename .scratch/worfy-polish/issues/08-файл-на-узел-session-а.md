@@ -44,8 +44,9 @@ Source: [spec.md](../spec.md), кандидат U2; «Итог»
 - [x] Unit test: Узел внешней Session-и — `agent.attach` не зовётся.
 - [x] Unit test: файл больше лимита — отказ в строке проблемы, чипа нет, `agent.attach` для него не зовётся.
 - [x] Test-ы `message-input-attach.test.tsx` зелёные без изменения ожиданий (общий код не поменял поведение).
-- [ ] (вручную) Stable copy: скриншот из Finder на Узел Session-и → Enter — Claude видит картинку.
+- [x] (вручную) Stable copy: скриншот из Finder на Узел Session-и → Enter — Claude видит картинку.
       Не проверено: шаг владельца на Stable copy после влития.
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 - [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; gate full — exit 0 и строка
       `[gate] зелено (full)`; Linux CI зелёный. Lint, typecheck, test и gate fast — exit 0;
       gate full делает оркестратор перед merge.

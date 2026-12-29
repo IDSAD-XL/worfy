@@ -24,8 +24,9 @@ Settings и найти раздел в списке.
 - [ ] Шестерёнка одна на rail и на раздел, без второго рисунка; кнопка не ломает строку состояния в узком sidebar в обеих темах (screenshot).
   - evidence: review pass · PR #3547 · - - · 9a47fc5dbb99a8fab51c74bf717c8a1d7ca9026a
 - [ ] `docs/features/assistant.md` говорит о кнопке; CI PR-а зелёный.
-- [ ] (вручную) Владелец смотрит на кнопку в Stable: она там, где её ждёшь, и открывает настройки Assistant-а.
+- [x] (вручную) Владелец смотрит на кнопку в Stable: она там, где её ждёшь, и открывает настройки Assistant-а.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Где в коде
 

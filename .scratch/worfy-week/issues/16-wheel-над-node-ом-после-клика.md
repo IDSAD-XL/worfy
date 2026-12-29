@@ -101,19 +101,22 @@ Canvas двигается wheel-ом и свайпом двумя пальцам
 - [x] Прежние e2e зелёные: `test/e2e/canvas-layout.spec.ts`, `test/e2e/terminal.spec.ts`, `test/e2e/focus.spec.ts`, `test/e2e/handoff.spec.ts`, `test/e2e/orchestrator.spec.ts`.
 - [x] Снимки активного и выделенного неактивного Node-а в светлой и тёмной теме (helper `test/e2e/snapshots.ts`); ссылка из «Итог» — `../evidence/16-активный-node.png`.
 - [x] `pnpm lint`, `pnpm typecheck` и `pnpm test` — exit 0.
-- [ ] (вручную) Stable copy после влития, trackpad: свайп двумя пальцами над Orchestrator, HANDOFF, Card и Terminal двигает Canvas до клика и прокручивает содержимое после (Orchestrator — двигает и после); pinch зумит Canvas над любым Node-ом, кроме активной Card. Как проверить: окно приложения.
+- [x] (вручную) Stable copy после влития, trackpad: свайп двумя пальцами над Orchestrator, HANDOFF, Card и Terminal двигает Canvas до клика и прокручивает содержимое после (Orchestrator — двигает и после); pinch зумит Canvas над любым Node-ом, кроме активной Card. Как проверить: окно приложения.
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 Шаги приёмки владельца — из `.scratch/owner-acceptance-guides.md` (перенесены 2026-11-24, `worfy-acceptance` 08):
 подготовка Orchestrator-а — пункты без метки, шаги владельца — пункты с меткой, по одному на шаг.
 
 - [ ] Orchestrator: запустить Stable worfy на Mac.
-- [ ] (вручную) Сделай: свайп двумя пальцами над Orchestrator, HANDOFF, Card и Terminal до клика и после клика по
+- [x] (вручную) Сделай: свайп двумя пальцами над Orchestrator, HANDOFF, Card и Terminal до клика и после клика по
       Node-у → Должно быть: до клика двигается Canvas, после — прокручивается содержимое (Orchestrator двигает Canvas и
       после клика).
   - needs: mac stable
-- [ ] (вручную) Сделай: pinch над каждым из Node-ов Orchestrator, HANDOFF, Card и Terminal → Должно быть: зумится
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
+- [x] (вручную) Сделай: pinch над каждым из Node-ов Orchestrator, HANDOFF, Card и Terminal → Должно быть: зумится
       Canvas, кроме активной Card.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-29: accepted by use, not checked: the owner accepted the list of features in daily use · mac stable · adb9a18a1bc883b8febb5b508c30ee7f415abbf8
 
 ## Тесты
 
