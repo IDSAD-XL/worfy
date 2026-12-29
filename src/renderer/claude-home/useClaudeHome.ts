@@ -64,6 +64,8 @@ export interface ClaudeHomeEntry {
   live: readonly LiveSession[] | undefined
   history: readonly HistorySession[]
   error: string | undefined
+  /** Where a Codex thread the history lacks may be (`codexElsewhere` of `claudeHome.sessions`). */
+  codexElsewhere?: string | undefined
   /** The history, and the live list until main sends one, are what an earlier visit left. */
   unconfirmed?: true
 }
@@ -200,7 +202,7 @@ async function refreshAll(root: string): Promise<void> {
     applied.set(root, { live: newerLive ? shown.live : request, history: request })
     const read = readFor(root)
     for (const session of result.value.live) read.add(session.sessionId)
-    setEntry(root, { ...(newerLive ? {} : { live: result.value.live }), history: result.value.history, error: undefined, unconfirmed: undefined })
+    setEntry(root, { ...(newerLive ? {} : { live: result.value.live }), history: result.value.history, codexElsewhere: result.value.codexElsewhere, error: undefined, unconfirmed: undefined })
     for (const { sessionId, vendor, modifiedAt } of result.value.history) if (vendor !== undefined) readers.get(transcriptKey(root, sessionId))?.recorded(modifiedAt)
     scheduleCodexPoll(root, result.value.codex === true)
     scheduleCodexRetry(root, result.value.codexLoading === true)

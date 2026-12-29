@@ -116,6 +116,11 @@ export const claudeHomeSessions = invokeChannel(
      * Codex, so the window asks again after CODEX_LOADING_RETRY_MS to show its threads.
      */
     codexLoading: z.boolean().optional(),
+    /**
+     * Where a Codex thread `history` lacks may be, in the words the window shows with an empty transcript: Codex runs in
+     * another folder than `~/.codex` (worfy-polish ticket 586). Absent when there is nothing to say.
+     */
+    codexElsewhere: z.string().max(5000).optional(),
   }),
   'project',
   'read',

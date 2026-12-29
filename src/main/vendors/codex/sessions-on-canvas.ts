@@ -19,7 +19,7 @@ import type { AgentEvent } from '../../../shared/agent/events'
 import { mainThreadEvents } from '../../../shared/transcript/parse'
 import { isInsidePath } from '../../claude-home/registry'
 import type { HistoryPart, HistorySession } from '../history'
-import { codexThere } from '../../storage/vendor-homes'
+import { codexThere, olderCodexThreads } from '../../storage/vendor-homes'
 import { codexHistory } from './history'
 
 /**
@@ -122,6 +122,8 @@ export interface CodexSessionsOptions {
   pollMs?: number
   now?: () => number
   log?: (message: string, cause: unknown) => void
+  /** Where a thread the list lacks may be, for the person (olderCodexThreads); null, and by default: nothing to say. */
+  elsewhere?: () => Promise<string | null>
   /** Told each list Codex gave for the Project at `root`; nobody by default. */
   onList?: (root: string, sessions: readonly HomeSession[]) => void
 }
@@ -179,6 +181,15 @@ export class CodexSessionsOnCanvas {
   /** The Codex Sessions the last ask found for `root`, without asking Codex; none before the first ask. */
   cached(root: string): readonly HistorySession[] {
     return this.known.get(this.key(root))?.sessions ?? []
+  }
+
+  /**
+   * Where a thread the last list of the Project at `root` lacks may be, in the words a person sees; null when there is
+   * nothing to say, and until Codex gave a list.
+   */
+  async elsewhere(root: string): Promise<string | null> {
+    const known = this.known.get(this.key(root))
+    return known?.answered === true && known.available ? ((await this.options.elsewhere?.()) ?? null) : null
   }
 
   /**
@@ -249,7 +260,7 @@ export class CodexSessionsOnCanvas {
 }
 
 /** What the `claudeHome` handlers and the rule of Resume use of the Codex Sessions. */
-export type CodexSessions = Pick<CodexSessionsOnCanvas, 'sessions' | 'settled' | 'transcript' | 'cached'>
+export type CodexSessions = Pick<CodexSessionsOnCanvas, 'sessions' | 'settled' | 'transcript' | 'cached'> & Partial<Pick<CodexSessionsOnCanvas, 'elsewhere'>>
 
 /** For a caller without Codex (tests of the Claude part): no Sessions, nothing to poll. */
 export const NO_CODEX_SESSIONS: CodexSessions = {
@@ -283,6 +294,6 @@ let app: CodexSessionsOnCanvas | undefined
  * and worktrees; the first caller's is kept.
  */
 export function appCodexSessions(roots: (root: string) => Promise<readonly string[]>): CodexSessionsOnCanvas {
-  app ??= new CodexSessionsOnCanvas({ history: codexHistory, roots, present: () => codexThere(), onList: tellListeners })
+  app ??= new CodexSessionsOnCanvas({ history: codexHistory, roots, present: () => codexThere(), elsewhere: () => olderCodexThreads(), onList: tellListeners })
   return app
 }

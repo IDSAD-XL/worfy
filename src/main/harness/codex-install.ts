@@ -150,11 +150,16 @@ export interface CodexInstallerOptions {
   accountHomes?: () => readonly string[]
 }
 
-/** `env` with CODEX_HOME set to `folder`, and no other spelling of it on Windows, where a variable has any letter case. */
-export function withCodexHome(env: Env, folder: string, platform: NodeJS.Platform = process.platform): Env {
+/** `env` without CODEX_HOME, on Windows in any spelling: a variable has any letter case there. */
+export function withoutCodexHome(env: Env, platform: NodeJS.Platform = process.platform): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {}
   for (const [name, value] of Object.entries(env)) if (!(platform === 'win32' ? name.toUpperCase() === 'CODEX_HOME' : name === 'CODEX_HOME')) out[name] = value
-  return { ...out, CODEX_HOME: folder }
+  return out
+}
+
+/** `env` with CODEX_HOME set to `folder`, and no other spelling of it (withoutCodexHome). */
+export function withCodexHome(env: Env, folder: string, platform: NodeJS.Platform = process.platform): Env {
+  return { ...withoutCodexHome(env, platform), CODEX_HOME: folder }
 }
 
 /** The record of the version installed into the CODEX_HOME `folder` of an account: beside the first one's, named by a hash of the folder. */

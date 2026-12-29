@@ -189,6 +189,8 @@ interface HarnessOptions {
   budget?: AutopilotDeps['budget']
   /** The text of "Process gate queue" on a machine with `serve`, and what happens when it is read (worfy-multi-vendor ticket 38). */
   gateQueue?: { text: string; onRead?: () => void }
+  /** Where a conversation the Vendor does not have may be. */
+  elsewhere?: (vendor: VendorId) => Promise<string | null>
   /** Auto-continue on for the Project (worfy-retry ticket 05): AutopilotDeps.retry with the switch on. */
   autoContinue?: boolean
 }
@@ -299,6 +301,7 @@ function harness(options: HarnessOptions) {
       transcripts.push([sessionId, vendor])
       return Promise.resolve({ model: null, statusBlock: null })
     },
+    ...(options.elsewhere === undefined ? {} : { elsewhere: options.elsewhere }),
     capabilities: (vendor) => Promise.resolve(capabilities[vendor]),
     harnessHooks: (vendor) => hookParts[vendor],
     broadcast: () => undefined,
@@ -651,6 +654,22 @@ describe('Autopilot on a Codex Orchestrator (worfy-multi-vendor ticket 37)', () 
     expect(h.request(1, 'thread/resume')?.params).toMatchObject({ threadId: 'thr_gone' })
     expect(h.data()).toEqual({ sessionId: null, costUsd: 0, reportedUsd: 0, vendor: 'codex' })
     expect(warn.mock.calls.some(([message]) => String(message).includes('thr_gone cannot be resumed'))).toBe(true)
+    warn.mockRestore()
+  })
+
+  it('and the new chat says so, with where the earlier conversation may be (worfy-polish ticket 586)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const h = harness({
+      vendor: () => 'codex',
+      scripts: ['resume', 'turn'],
+      codexHome: join(scratch, 'codex-threads'),
+      elsewhere: (vendor) => Promise.resolve(vendor === 'codex' ? 'Codex looked in ~/codex-work; older conversations are in ~/.codex' : null),
+    })
+    h.layout.apply(PROJECT, { op: 'create', node: { kind: ORCHESTRATOR_KIND, x: 40, y: 40, w: ORCHESTRATOR_WIDTH, h: ORCHESTRATOR_HEIGHT, locked: true, data: { sessionId: 'thr_gone', costUsd: 1, vendor: 'codex' } } })
+    await h.orchestrators.open(PROJECT)
+    const said = () => h.observed.flatMap((event) => (event.type === 'notice' && event.text.includes('thr_gone') ? [event.text] : []))
+    await until(() => said().length > 0, 'the notice')
+    expect(said()).toEqual(['The earlier conversation (thr_gone) was not found, so a new one begins. Codex looked in ~/codex-work; older conversations are in ~/.codex'])
     warn.mockRestore()
   })
 

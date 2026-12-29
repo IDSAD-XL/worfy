@@ -21,12 +21,13 @@
 //
 // Codex itself runs in CODEX_HOME of the same environment (worfy-polish ticket 586): codexEnv is what worfy starts each Codex
 // process of the first account with, and what codexHomeOf (src/main/vendors/codex/account.ts) is asked for its folder with. So
-// the sign-in of `codex login` in a Terminal of worfy, the Sessions, the limits and the Harness are of one folder.
+// the sign-in of `codex login` in a Terminal of worfy, the Sessions, the limits and the Harness are of one folder, and of
+// the same one until worfy starts again.
 //
 // Read only (ADR-0005): nothing here makes, writes or removes a folder, and the list of accounts is only read.
 import { existsSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { posix, win32 } from 'node:path'
+import { join, posix, sep, win32 } from 'node:path'
 import type { VendorAccount } from '../../shared/vendors/account'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { agentEnv, getVar } from '../agent/env'
@@ -108,13 +109,24 @@ export function claudeHomeFoldersOf(input: HomesInput): VendorHome[] {
   return homesWith(path.join(input.home ?? homedir(), '.claude'), variable(input.agent, 'CLAUDE_CONFIG_DIR', platform), 'claude', input, platform)
 }
 
+/**
+ * The folder a CODEX_HOME names: `~` at its start, which quotes in a shell file leave as it is, is the home folder. None for a
+ * relative path: each process would read it from its own folder.
+ */
+function codexFolderOf(value: string | undefined, platform: NodeJS.Platform, home = homedir()): string | undefined {
+  if (value === undefined || value === '') return undefined
+  const path = rulesOf(platform)
+  const named = /^~(?=$|[\\/])/.test(value) ? path.join(home, value.slice(1)) : value
+  return path.isAbsolute(named) ? named : undefined
+}
+
 /** The folders of Codex on the Machine for `input`, each with its account: `<home>/.codex`, CODEX_HOME of the agent environment, then the folder of each Codex account. */
 export function codexHomeFoldersOf(input: HomesInput): VendorHome[] {
   const env = input.env ?? process.env
   const platform = input.platform ?? process.platform
   const own = rulesOf(platform).join(input.home ?? homedir(), '.codex')
   if (env.WORFY_CLAUDE_HOME) return [{ folder: env.CODEX_HOME || own, account: null }]
-  return homesWith(own, variable(input.agent, 'CODEX_HOME', platform), 'codex', input, platform)
+  return homesWith(own, codexFolderOf(variable(input.agent, 'CODEX_HOME', platform), platform, input.home), 'codex', input, platform)
 }
 
 /** The folders of Claude Code on the Machine for `input` (claudeHomeFoldersOf, without the accounts). */
@@ -158,16 +170,58 @@ export async function homesKnown(env: Env = process.env): Promise<boolean> {
   return env.WORFY_CLAUDE_HOME ? true : (await agentEnv()).from !== 'fallback'
 }
 
+/** The folder the login shell named when it was first asked, which holds until worfy starts again (firstCodexFolder). */
+let shellCodexFolder: Promise<string | undefined> | undefined
+
+/**
+ * CODEX_HOME of the login shell for the first account. The first answer holds for this run of worfy, that of a shell that
+ * did not answer too: a folder that came later would take the conversations begun since out of the list.
+ */
+function firstCodexFolder(): Promise<string | undefined> {
+  shellCodexFolder ??= agentEnv().then(({ env }) => {
+    const value = variable(env, 'CODEX_HOME', process.platform)
+    const folder = codexFolderOf(value, process.platform)
+    if (value && folder === undefined) console.warn(`[codex] CODEX_HOME of the login shell is a relative path, so it does not count: ${value}`)
+    else if (folder !== undefined && !existsSync(folder)) console.warn(`[codex] the folder CODEX_HOME of the login shell names is not there: ${folder}`)
+    return folder
+  })
+  return shellCodexFolder
+}
+
 /**
  * The environment of a Codex process of the first account: `env`, worfy's own, with CODEX_HOME of the login shell when that
- * names one. Without it, or while the shell did not answer, `env` as it is; a test run's too, and its shell is not asked.
+ * names a folder. Without it, or when the shell did not answer, `env` as it is, but for a CODEX_HOME of its own that names
+ * none (codexFolderOf); a test run's too, and its shell is not asked.
  */
 export async function codexEnv(env: Env = process.env): Promise<Env> {
   if (env.WORFY_CLAUDE_HOME) return env
-  const folder = variable((await agentEnv()).env, 'CODEX_HOME', process.platform)
-  if (!folder) return env
-  const { withCodexHome } = await import('../harness/codex-install')
-  return withCodexHome(env, folder)
+  const own = variable(env, 'CODEX_HOME', process.platform)
+  const folder = (await firstCodexFolder()) ?? codexFolderOf(own, process.platform)
+  if (folder === own || (folder === undefined && own === '')) return env
+  const { withCodexHome, withoutCodexHome } = await import('../harness/codex-install')
+  return folder === undefined ? withoutCodexHome(env) : withCodexHome(env, folder)
+}
+
+/** The folder Codex runs in for the first account when a CODEX_HOME names it and it is not there; null otherwise, and in a test run. */
+export async function missingCodexFolder(env: Env = process.env): Promise<string | null> {
+  if (env.WORFY_CLAUDE_HOME) return null
+  const folder = variable(await codexEnv(env), 'CODEX_HOME', process.platform)
+  return folder && !existsSync(folder) ? folder : null
+}
+
+/**
+ * Where a conversation Codex does not list may be, in the words a person sees: Codex looks in one folder, and those begun
+ * before CODEX_HOME named it are in `~/.codex`, which nobody moves. Null when Codex runs in `~/.codex`, when there is none,
+ * and in a test run.
+ */
+export async function olderCodexThreads(env: Env = process.env): Promise<string | null> {
+  if (env.WORFY_CLAUDE_HOME) return null
+  const folder = variable(await codexEnv(env), 'CODEX_HOME', process.platform)
+  const home = homedir()
+  const own = join(home, '.codex')
+  if (!folder || !existsSync(own) || folderKey(folder, process.platform) === folderKey(own, process.platform)) return null
+  const shown = folder.startsWith(home + sep) ? `~${folder.slice(home.length)}` : folder
+  return `Codex looked in ${shown}; older conversations are in ~${sep}.codex`
 }
 
 /** Whether Codex has run on this Machine: one of its folders exists. */

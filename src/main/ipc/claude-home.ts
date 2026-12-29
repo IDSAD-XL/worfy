@@ -749,7 +749,8 @@ export function claudeHomeHandlers(
       const live = liveFor(maskers, claude.live)
       if (!codexAnswer.available && codexAnswer.sessions.length === 0) return { ...claude, live, history: titled(claude.history) }
       const history = [...claude.history, ...codexAnswer.sessions].sort((a, b) => b.modifiedAt - a.modifiedAt || a.sessionId.localeCompare(b.sessionId))
-      return { ...claude, live, history: titled(history), ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}) }
+      const elsewhere = codexAnswer.loading ? null : ((await codex.elsewhere?.(rootPath(root))) ?? null)
+      return { ...claude, live, history: titled(history), ...(codexAnswer.available ? { codex: true } : {}), ...(codexAnswer.loading ? { codexLoading: true } : {}), ...(elsewhere === null ? {} : { codexElsewhere: elsewhere }) }
     }),
     defineHandler(claudeHomeLive, ({ projectRoot }, { event }) => liveOf(projectRoot, event)),
     defineHandler(claudeHomeWatchLive, livePush.watch),

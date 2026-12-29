@@ -209,6 +209,11 @@ export interface OrchestratorDeps {
    */
   transcript(projectRoot: string, sdkSessionId: string, vendor: VendorId): Promise<TranscriptFacts | null>
   /**
+   * Where a session of `vendor` that it does not have may be, in the words a person sees (olderCodexThreads); null, and
+   * absent: nothing to say.
+   */
+  elsewhere?(vendor: VendorId): Promise<string | null>
+  /**
    * What `vendor` can do (its driver's capabilities): Autopilot takes the Orchestrator only on a
    * Vendor whose `harness` holds (unattendedRefusal). Absent: no Vendor is refused.
    */
@@ -1105,9 +1110,11 @@ export class Orchestrators {
   /**
    * Claude Code refused to resume the saved session: its transcript is gone. The Orchestrator
    * starts a new session in a new Session, rather than failing every message the same way. The messages
-   * that waited go over to it, held: they were written for the conversation that is gone.
+   * that waited go over to it, held: they were written for the conversation that is gone. When it may be in another
+   * folder of the Vendor, the chat says so.
    */
   private startOver(entry: Entry, failed: Run): void {
+    const vendor = entry.savedVendor
     console.warn(`[orchestrator] ${failed.resume ?? ''} cannot be resumed; ${entry.projectId} starts a new session`)
     failed.current = false
     // Before the close: a closed Session gives nothing.
@@ -1120,6 +1127,13 @@ export class Orchestrators {
     } catch (error) {
       console.warn(`[orchestrator] could not carry the queue of ${entry.projectId} over`, error)
     }
+    const run = entry.run
+    void this.deps.elsewhere?.(vendor).then(
+      (elsewhere) => {
+        if (elsewhere !== null && entry.run === run) run?.session?.notice(`The earlier conversation (${failed.resume ?? ''}) was not found, so a new one begins. ${elsewhere}`)
+      },
+      (error: unknown) => console.warn(`[orchestrator] could not tell where the conversation of ${entry.projectId} may be`, error),
+    )
   }
 
   /**

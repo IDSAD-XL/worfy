@@ -112,7 +112,7 @@ const styles = {
 
 export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, blocks = [], turn }: ExternalSessionPanelProps) {
   const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
-  const { live, history } = useClaudeHome(root)
+  const { live, history, codexElsewhere } = useClaudeHome(root)
   const transcript = useSessionTranscript(root, sessionId, agentId)
   // Kept per Session and per Subagent (worfy-ui ticket 25): the same choice as the Session's live view.
   const [detailed, setDetailed] = useDetailed(detailedKey({ projectId, nodeId, sessionId, agentId }))
@@ -238,7 +238,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
 
   let empty: string | null = null
   if (transcript.error !== undefined) empty = `The transcript could not be read: ${transcript.error}`
-  else if (transcript.loaded && !transcript.found) empty = agentId === undefined ? 'No transcript of this Session yet' : 'No transcript of this Subagent yet'
+  else if (transcript.loaded && !transcript.found) empty = agentId !== undefined ? 'No transcript of this Subagent yet' : (ownData?.vendor ?? vendor) === 'codex' && codexElsewhere !== undefined ? `No transcript of this Session. ${codexElsewhere}` : 'No transcript of this Session yet'
   const sequence = empty === null && modes.mode === 'sequence'
   const backName = parentAgentId === null ? sessionTitle : `Subagent ${parent?.name ?? subagentTypeLabel(parent?.subagentType ?? null) ?? parentAgentId}`
   const source =
