@@ -7,6 +7,7 @@
 // Two records that contradict each other come only from a data folder put back from a copy: answerTo() then picks the
 // same one on both Machines, in whatever order the two arrive.
 import { z } from 'zod'
+import { leftSchema } from './left'
 
 const machineId = z.string().min(1).max(200)
 
@@ -27,8 +28,23 @@ export const keptRecordSchema = homeRecordSchema.extend({
   moving: z.literal(true).optional(),
   /** This Machine agreed to the pair, and the other one, its home, has not said yet that it wrote the record. As `moving`, it stays here. */
   unconfirmed: z.literal(true).optional(),
+  /** Beside `unconfirmed`: the Assistant of this Machine was on until it agreed. It stays here too. */
+  wasOn: z.literal(true).optional(),
+  /**
+   * What this Machine kept of its own when the Assistant went to the other one, for its return (left.ts; worfy-polish ticket
+   * 591). It stays here. Absent in a file of a worfy from before it; one this worfy cannot read counts as absent.
+   */
+  left: leftSchema.optional().catch(undefined),
 })
 export type HomeRecord = z.output<typeof keptRecordSchema>
+
+/**
+ * What stands in the file in place of a record when the pair this Machine agreed to was not made, and its own Assistant was
+ * on until then: the Machine it was turned off for. It goes when the person turns the Assistant on here, or with a new pair.
+ */
+export const notMadeSchema = z.object({ offFor: machineId })
+export type NotMade = z.output<typeof notMadeSchema>
+export const homeFileSchema = z.union([keptRecordSchema, notMadeSchema])
 
 /** Whether `record` names the Machine that keeps it as the one where the Assistant works. */
 export const isHomeHere = (record: HomeRecord): boolean => record.home !== record.partner

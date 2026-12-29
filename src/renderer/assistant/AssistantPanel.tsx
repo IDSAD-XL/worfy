@@ -10,6 +10,7 @@
 // it is not, one card says why, over the items of this Machine, each with Open alone.
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import type { LimitsShareMethod } from '../../shared/assistant/budget'
+import { offForNote } from '../../shared/assistant/pair'
 import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type HomeView, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
 import { tokensFine } from '../../shared/usage/tokens-text'
 import { windowMachine } from '../ipc'
@@ -37,7 +38,7 @@ import { openItem } from './open'
 import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, OpenStarted, RateButtons, StartedNote } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
-import { applyChange, ASSISTANT_SECTION, canPrepare, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, stopAnswer, undoChange, unsendMessage, useAssistant, type AssistantTab } from './useAssistant'
+import { applyChange, ASSISTANT_SECTION, canPrepare, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, stopAnswer, turnOnHere, undoChange, unsendMessage, useAssistant, type AssistantTab } from './useAssistant'
 import { cardsByMessage, useCardsOfChat } from './useChangeCards'
 import { useChatStrips } from './useChatStrips'
 
@@ -751,6 +752,24 @@ function Trouble({ view, trouble, home }: { view: AssistantView; trouble: HomeTr
   )
 }
 
+/** A pair with Machine `name` was not made, and the Assistant here has been off since: nobody on this Machine turned it off. */
+function TurnedOff({ name }: { name: string }): ReactElement {
+  return (
+    <section className="w-asst-away" data-testid="assistant-off-for">
+      <span className="w-asst-avatar">
+        <Spark />
+      </span>
+      <div className="w-asst-status__text">
+        <div className="w-asst-status__first">Assistant was turned off</div>
+        <p>{offForNote(name)}</p>
+        <button type="button" className="w-asst-button w-asst-button--assistant" onClick={() => void turnOnHere()}>
+          Turn on
+        </button>
+      </div>
+    </section>
+  )
+}
+
 /**
  * The section's body: the Assistant's screen, or why it is not here. The box to write stands under both, as one element: a
  * break of the connection takes it from nobody who writes in it. Without the screen it leaves with the focus.
@@ -792,6 +811,7 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
       </TabList>
       {tab === 'chat' && view.conversation.length > 0 ? <ChatBar view={view} /> : null}
       <TabPanel ref={body} value={tab} className="w-asst-body">
+        {view.offFor === undefined ? null : <TurnedOff name={view.offFor} />}
         {view.offer.owed ? <OfferCard /> : null}
         {/* A throw in one tab stays in it (worfy-polish 163); the key gives each tab its own boundary. */}
         <ErrorBoundary key={tab} scope="tab" name={`assistant-${tab}`}>

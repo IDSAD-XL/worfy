@@ -67,7 +67,7 @@ export const HOME_OPS = Object.entries(HOME_ROUTES).flatMap(([channel, route]) =
  * sent last. A card of a Schedule comes without its fields: it is set up where the Assistant works. Of the questions of
  * the chat only their number comes, `asks`.
  */
-export const homeScreenSchema = assistantViewSchema.omit({ linked: true, offer: true, home: true, questions: true }).extend({
+export const homeScreenSchema = assistantViewSchema.omit({ linked: true, offer: true, home: true, offFor: true, questions: true }).extend({
   proposals: z.array(windowProposalSchema.omit({ schedule: true })),
   conversation: assistantViewSchema.shape.conversation.optional(),
 })

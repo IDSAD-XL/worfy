@@ -5,7 +5,7 @@
 // disk refused until its retry, and exactly one once the two Machines are connected and the Assistant is on.
 import { describe, expect, it, vi } from 'vitest'
 import { followHomeLink, FIRST_RETRY_MS, HomeAgreement, LONGEST_MOVE_RETRY_MS, LONGEST_RETRY_MS } from '../../src/main/assistant/home/agreement'
-import { answerTo, type HomeRecord } from '../../src/main/assistant/home/record'
+import { answerTo, homeFileSchema, type HomeRecord, type NotMade } from '../../src/main/assistant/home/record'
 
 /** The disk of a Machine: the record, `assistant.on`, and what the Assistant remembers, a number that grows as it works. */
 interface Disk {
@@ -158,6 +158,7 @@ class World {
           },
           write: (record) => {
             this.ask(machine, 'write the record')
+            if (record !== null && 'offFor' in record) throw new Error('every pair here is made')
             this.write(machine, process, (disk) => void (disk.record = structuredClone(record)))
           },
         },
@@ -597,8 +598,8 @@ describe('a record that came', () => {
 
 describe('the agreement of one Machine', () => {
   /** A Machine whose disk refuses what `refuse` names; `log` is what happened. */
-  function machine(record: HomeRecord | null, on: boolean, { linked = true, accepts = true, unread = false, takeSet }: { linked?: boolean; accepts?: boolean; unread?: boolean; takeSet?: () => Promise<void> } = {}) {
-    const disk = { record, on }
+  function machine(record: HomeRecord | NotMade | null, on: boolean, { linked = true, accepts = true, unread = false, takeSet }: { linked?: boolean; accepts?: boolean; unread?: boolean; takeSet?: () => Promise<void> } = {}) {
+    const disk: { record: HomeRecord | NotMade | null; on: boolean } = { record, on }
     const refuse = new Set<'record' | 'settings' | 'read settings' | 'read record' | 'listener'>()
     /** The retries that are due, with their delay; more than one is wrong. */
     const timers: { ms: number; run(): void }[] = []
@@ -613,7 +614,7 @@ describe('the agreement of one Machine', () => {
         write: (next) => {
           if (refuse.has('record')) throw new Error('no space')
           disk.record = next
-          log.push(`record ${next === null ? 'gone' : `${next.home} ${next.on} v${next.version}`}`)
+          log.push(`record ${next === null ? 'gone' : 'offFor' in next ? `off for ${next.offFor}` : `${next.home} ${next.on} v${next.version}`}`)
         },
       },
       works: () => {
@@ -1225,6 +1226,100 @@ describe('the agreement of one Machine', () => {
       agreement.separate()
       expect([disk, log]).toEqual([{ record: null, on: true }, ['record gone', 'to pc: null']])
     })
+  })
+
+  // worfy-polish ticket 591.
+  describe('a pair the other Machine did not make', () => {
+    const asked: HomeRecord = { partner: 'pc', home: 'pc', on: true, version: 1, unconfirmed: true }
+
+    it('says for whom the Assistant was turned off, also after a restart, until the person turns it on', async () => {
+      const { agreement, link, disk, log, problems } = machine(null, true)
+      link()
+      agreement.pairUp(asked)
+      expect([disk, agreement.offFor()]).toEqual([{ record: { ...asked, wasOn: true }, on: false }, null])
+      const heard = vi.fn()
+      agreement.onChange(heard)
+      await agreement.receive('pc', null)
+      expect([disk, agreement.record(), agreement.offFor()]).toEqual([{ record: { offFor: 'pc' }, on: false }, null, 'pc'])
+      expect(heard).toHaveBeenCalled()
+
+      const next = machine(disk.record, false)
+      next.link()
+      expect([next.agreement.record(), next.agreement.offFor(), next.disk.record]).toEqual([null, 'pc', { offFor: 'pc' }])
+      // A setting of something else is no answer to it.
+      next.agreement.settingsChanged()
+      expect(next.agreement.offFor()).toBe('pc')
+      next.disk.on = true
+      const told = vi.fn()
+      next.agreement.onChange(told)
+      next.agreement.settingsChanged()
+      expect([next.agreement.offFor(), next.disk, told.mock.calls.length]).toEqual([null, { record: null, on: true }, 1])
+      expect([...log, ...next.log].filter((line) => line.startsWith('to pc'))).toEqual(['to pc: pc true v1', 'to pc: null'])
+      expect([problems, next.problems]).toEqual([[], []])
+    })
+
+    it('says nothing when the Assistant was off before, and nothing of a pair that was made', async () => {
+      const off = machine(null, false)
+      off.link()
+      off.agreement.pairUp(asked)
+      await off.agreement.receive('pc', null)
+      expect([off.disk.record, off.agreement.offFor()]).toEqual([null, null])
+
+      const made = machine(null, true)
+      made.link()
+      made.agreement.pairUp(asked)
+      await made.agreement.receive('pc', { partner: 'mac', home: 'pc', on: true, version: 1 })
+      expect(made.disk.record).toEqual({ partner: 'pc', home: 'pc', on: true, version: 1 })
+      await made.agreement.receive('pc', null)
+      expect([made.disk.record, made.agreement.offFor()]).toEqual([null, null])
+    })
+
+    it('a second try that fails too does not forget the first; one that is made does', async () => {
+      const { agreement, link, disk } = machine({ offFor: 'pc' }, false)
+      link()
+      agreement.pairUp(asked)
+      expect(agreement.offFor()).toBeNull()
+      agreement.pairUp({ ...asked, version: 2 })
+      await agreement.receive('pc', null)
+      expect(agreement.offFor()).toBe('pc')
+      agreement.pairUp(asked)
+      await agreement.receive('pc', { partner: 'mac', home: 'pc', on: true, version: 1 })
+      agreement.separate()
+      expect([disk.record, agreement.offFor()]).toEqual([null, null])
+    })
+
+    it('the other Machine is removed before it answered: the same', () => {
+      const { agreement, link } = machine(null, true)
+      link()
+      agreement.pairUp(asked)
+      agreement.unlinked('pc')
+      expect(agreement.offFor()).toBe('pc')
+    })
+  })
+
+  it('the note of what stayed here outlives a word of the other Machine, and goes when the Assistant comes', async () => {
+    const left = { rules: ['rule-1'], cards: [], snoozes: [], duties: [], chosen: {}, items: [], ratings: [], starts: [] }
+    const { agreement, link, disk } = machine(here, true)
+    link()
+    agreement.leaves(left)
+    expect(disk.record).toEqual(here)
+    agreement.handOver()
+    agreement.leaves(left)
+    expect(disk.record).toMatchObject({ home: 'pc', moving: true, left })
+    // It holds the record; the person turns it off there.
+    await agreement.receive('pc', { partner: 'mac', home: 'pc', on: true, version: 6 })
+    expect(disk.record).toEqual({ ...here, home: 'pc', version: 6, left })
+    await agreement.receive('pc', { partner: 'mac', home: 'pc', on: false, version: 7 })
+    expect(disk.record).toEqual({ ...here, home: 'pc', on: false, version: 7, left })
+    await agreement.receive('pc', { partner: 'mac', home: 'mac', on: false, version: 8 })
+    expect(disk.record).toEqual({ ...here, on: false, version: 8 })
+  })
+
+  it('the file: one of a worfy from before the note is read as it is, and a note this one cannot read costs only itself', () => {
+    expect(homeFileSchema.parse(there)).toEqual(there)
+    expect(homeFileSchema.parse({ ...there, left: { rules: 'all' } })).toEqual(there)
+    expect(homeFileSchema.parse({ offFor: 'pc' })).toEqual({ offFor: 'pc' })
+    expect(homeFileSchema.safeParse({}).success).toBe(false)
   })
 
   it('at the start: a switch on where the Assistant does not work goes off; one turned at the home is a new record', () => {

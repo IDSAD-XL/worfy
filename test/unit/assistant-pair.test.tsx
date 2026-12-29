@@ -109,6 +109,27 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+// worfy-polish ticket 591.
+describe('a pair that was not made', () => {
+  it('the section says why the Assistant is off on every tab, over what waits, and turns it on by one click', async () => {
+    const off = view({ on: false, items: [OWN], offFor: 'Mac' })
+    delete off.home
+    const shown = render(<AssistantPanel view={off} />)
+    for (const tab of ['waits', 'chat', 'summary', 'journal'] as const) {
+      act(() => useAssistant.setState({ tab }))
+      expect(screen.getByTestId('assistant-off-for').textContent, tab).toContain('Mac was to share its Assistant, so this one was turned off, but the two were not joined')
+    }
+    act(() => useAssistant.setState({ tab: 'waits' }))
+    expect(card(OWN.id)).toBeDefined()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn on' })))
+    expect(ipc.invoke).toHaveBeenCalledWith('appSettings.set', { assistant: { on: true } })
+    const on = { ...off, on: true }
+    delete on.offFor
+    shown.rerender(<AssistantPanel view={on} />)
+    expect(screen.queryByTestId('assistant-off-for')).toBeNull()
+  })
+})
+
 describe('the states of the second Machine', () => {
   it('Full access: the section says where the Assistant works, and every button of an item of either Machine acts', async () => {
     render(<AssistantPanel view={view()} />)

@@ -1528,6 +1528,9 @@
   line-height: 16px;
   overflow-wrap: anywhere;
 }
+.w-asst-away .w-asst-button {
+  margin-top: 8px;
+}
 
 /* An item of the other Machine of the pair as last known, while that Machine cannot be asked (worfy-assistant-home ticket 02). */
 .w-asst-item[data-unavailable] {

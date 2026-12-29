@@ -38,7 +38,8 @@ import { wakeStateSchema } from '../wake/planner'
 import { windowStateFile, windowStatePath, windowStateSchema, type WindowState } from '../window/store'
 import type { AssistantWindow } from '../window/view'
 import { turn } from './ids'
-import { FOREIGN, memoryWith, memoryWithout, ofLocal, wakeWith, wakeWithout, windowWith, windowWithout, type IsLocal, type Portion } from './portion'
+import type { Left } from './left'
+import { FOREIGN, leftIn, localAmong, localIn, memoryWith, memoryWithout, ofLocal, wakeWith, wakeWithout, windowWith, windowWithout, type AssistantFiles, type IsLocal } from './portion'
 import { memoryRedacted, messageRedacted, windowRedacted } from './redacted'
 import { scheduleInForce } from './serve'
 
@@ -70,8 +71,8 @@ export interface SetParts {
   messages: Pick<AttentionCore, 'messages' | 'takeMessages'>
   checks: Pick<CheckScheduler, 'marksOf' | 'takeMarks'>
   jira: Pick<JiraSites, 'moved' | 'goOn'>
-  /** Which Projects of this Machine no Linked machine sees, by the list as it is now. */
-  localProjects(): IsLocal
+  /** The Projects of this Machine as they are now; `localOnly`: no Linked machine sees it. */
+  projects(): readonly { id: string; localOnly?: boolean }[]
   /** The Project of a Schedule of this Machine. */
   projectOfSchedule?(scheduleId: string): string | null
 }
@@ -79,13 +80,15 @@ export interface SetParts {
 const memoryOf = (root: string): AssistantMemory => readAgain(() => readJsonFile(assistantMemoryPath(root), assistantMemorySchema)) ?? { duties: {}, rules: [], items: {} }
 const windowOf = (root: string): WindowState => readAgain(() => windowStateFile(windowStatePath(root)).read())
 const wakeOf = (root: string) => readAgain(() => readJsonFile(join(root, WAKE_FILE), wakeStateSchema))
-const staysOf = ({ localProjects, projectOfSchedule }: SetParts): Portion => ofLocal(localProjects(), projectOfSchedule)
+const filesOf = (root: string) => ({ memory: memoryOf(root), window: windowOf(root), wake: wakeOf(root) }) satisfies AssistantFiles
+const isLocalIn = ({ projects }: Pick<SetParts, 'projects'>): IsLocal => localAmong(projects())
 
 /** What moves, as this Machine keeps and names it. Throws while a file of it cannot be read. */
 export function setOf(parts: SetParts): MovedSet {
   const { root, settings, checks, jira } = parts
-  const [memory, window, wake, sites, stays] = [memoryOf(root), windowOf(root), wakeOf(root), jira.moved(), staysOf(parts)]
-  const messages = parts.messages.messages(parts.localProjects())
+  const { memory, window, wake } = filesOf(root)
+  const [sites, isLocal] = [jira.moved(), isLocalIn(parts)]
+  const [messages, stays] = [parts.messages.messages(isLocal), ofLocal(isLocal, parts.projectOfSchedule)]
   return {
     memory: memoryRedacted(memoryWithout(memory, stays)),
     window: windowRedacted(windowWithout(window, stays), memory.proposals),
@@ -96,6 +99,21 @@ export function setOf(parts: SetParts): MovedSet {
     dailyWakeLimit: dailyWakeLimitOf(settings.get()),
     assistantSchedule: scheduleInForce(settings.get()),
   }
+}
+
+/**
+ * What setOf() leaves here, for the note beside the record (left.ts). `joins`: this Machine enters a pair and gives nothing
+ * away. All it has is put aside (keepBefore), and only what is of its Demo project is in use again once the Assistant comes:
+ * a Project that is not in the list any more has nothing to go on with.
+ */
+export function leftOf({ root, projects, projectOfSchedule }: Pick<SetParts, 'root' | 'projects' | 'projectOfSchedule'>, joins = false): Left {
+  return leftIn(filesOf(root), ofLocal(joins ? localIn(projects()) : isLocalIn({ projects }), projectOfSchedule))
+}
+
+/** How many open cards setOf() leaves here: they are on no screen while the Assistant works on the other Machine. */
+export function cardsLeft(parts: Parameters<typeof leftOf>[0]): number {
+  const cards = new Set(leftOf(parts).cards)
+  return (memoryOf(parts.root).proposals ?? []).filter((card) => cards.has(card.id) && card.closed == null).length
 }
 
 /** Whether `known`, what the parse of `raw` gave, has every field and every entry of it, at any depth. */
@@ -113,20 +131,24 @@ export function knownSet(raw: unknown): MovedSet | null {
   return parsed.success && whole(raw, parsed.data) ? parsed.data : null
 }
 
-/** Puts the set Machine `from` gave in place of what this one, `to`, has; `items` are its own. Throws when the disk refuses any of it: the move is then made anew. */
-export function takeSet(parts: SetParts, set: MovedSet, names: { from: string; to: string; items: readonly Pick<AttentionItem, 'id' | 'revision'>[] }): void {
+/**
+ * Puts the set Machine `from` gave in place of what this one, `to`, has, beside what was `left` here; `items` are its own.
+ * Without a note of that, by a worfy from before it, what setOf() would leave here now counts. Throws when the disk refuses
+ * any of it: the move is then made anew.
+ */
+export function takeSet(parts: SetParts, set: MovedSet, names: { from: string; to: string; items: readonly Pick<AttentionItem, 'id' | 'revision'>[]; left?: Left | undefined }): void {
   const { root } = parts
   const turned = turn({ ...names, moved: new Set(set.messages.items.map((item) => item.id)) })
-  const stays = staysOf(parts)
+  const left = names.left ?? leftOf(parts)
   try {
     parts.messages.takeMessages({ ...set.messages, items: set.messages.items.map((item) => ({ ...item, duty: item.duty === null ? null : turned.duty(item.duty) })) })
-    writeJsonFile(assistantMemoryPath(root), assistantMemorySchema, memoryWith(turned.memory(set.memory), memoryOf(root), stays))
-    windowStateFile(windowStatePath(root)).write(windowWith(turned.window(set.window), windowOf(root), stays))
+    writeJsonFile(assistantMemoryPath(root), assistantMemorySchema, memoryWith(turned.memory(set.memory), memoryOf(root), left))
+    windowStateFile(windowStatePath(root)).write(windowWith(turned.window(set.window), windowOf(root), left))
     // Without one the decision to wake begins as it would have there, not from what this Machine had before the pair.
     if (set.wake === undefined) removeFile(join(root, WAKE_FILE))
     else {
       const [came, own] = [turned.wake(set.wake), wakeOf(root)]
-      writeJsonFile(join(root, WAKE_FILE), wakeStateSchema, own === undefined ? came : wakeWith(came, own, stays))
+      writeJsonFile(join(root, WAKE_FILE), wakeStateSchema, own === undefined ? came : wakeWith(came, own, left))
     }
     parts.checks.takeMarks(SOURCE_CHECK_KINDS, set.marks)
     if (set.jira !== undefined) parts.jira.goOn(set.jira)

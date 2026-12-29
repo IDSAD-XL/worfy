@@ -399,6 +399,7 @@ Linked machine, верх Settings → Assistant говорит, как обст�
 |---|---|
 | Linked machine нет | ничего нового |
 | Пары нет | для каждой Linked machine «PC has its own Assistant» и **Use one for both…** |
+| Пары нет, а здешний Assistant выключен ради пары, которая не получилась | ещё и «Assistant is off on this PC», причина и **Turn on** |
 | Пара, Assistant здесь | «Assistant runs on this Mac, for this Mac and PC», **Move to PC** и **Separate…** |
 | Пара, Assistant там | «Assistant runs on PC, for this Mac and PC», **Run here** и **Separate…** |
 | Идёт переезд | «Moving to PC» на этом Mac и «Moving to this PC» там, кнопок нет; под этим «It takes a moment», а пока Machine не соединены — «It continues when PC is connected», и после неудачной попытки «Last try: …» с причиной |
@@ -426,6 +427,13 @@ changed». **Use one for both…**: дальше работает Assistant то
 данных; никто их не удаляет. Из её списка сообщения уходят, только когда пара есть на обеих Machine: если из щелчка ничего
 не вышло, они остаются на месте, отложенные тоже. Если нажать на обеих Machine сразу, получится одна пара.
 
+**Из щелчка ничего не вышло.** Связь может оборваться, когда PC уже согласился, а этот Mac об этом ещё не узнал. Пары тогда
+нет, но PC свой Assistant уже выключил и сам его не включит. Окно на этом Mac говорит об этом рядом с причиной: «The
+Assistant of PC may be off now: turn it on there, or try again here». На PC, если его Assistant до этого был включён,
+Settings → Assistant и раздел Assistant-а говорят «Mac was to share its Assistant, so this one was turned off, but the two
+were not joined» и показывают **Turn on**. Это остаётся и после перезапуска, пока вы не включите там Assistant или не
+создадите пару. Что пары нет, PC узнаёт, когда Machine снова соединятся; до этого он показывает пару.
+
 **Переезд.** Assistant останавливается на одной Machine раньше, чем начинает на другой. Дальше он пользуется входом в
 Claude и connectors claude.ai другой Machine. Чат остаётся на экране; Assistant помнит свои записи, но не каждое слово,
 и начинает новый разговор. Если Machine различаются тем, что можно чату, или выключателем сайта Jira, окно вопроса
@@ -446,6 +454,13 @@ Machine, дают один переезд.
 
 Кнопки, которая отменила бы переезд, нет. Пару кончает **Remove** в Settings → Machines.
 
+**Чего другая Machine не видит.** Правила, Proposal-ы, отложенные пункты и собственные Duty Project-а только для этой машины и
+Project-а, убранного из worfy, остаются на своей Machine и не действуют, пока Assistant не здесь. Когда Assistant уезжает, эта
+Machine записывает, что именно осталось, и при возврате возвращает в дело ровно это — и тогда, когда Project за это время
+снова добавили. Удалённое на другой Machine остаётся удалённым. Открытые Proposal-ы, которые остаются, до возврата не видны
+ни на одном экране, поэтому окно переезда называет их число: «2 cards stay on this Mac, on no screen until the Assistant is
+back: PC does not see their Projects».
+
 | Переезжает с Assistant-ом | Остаётся у каждой Machine |
 |---|---|
 | Включён ли он, work hours, проверки с их интервалами, дневной предел пробуждений | Что можно чату; «In the window» и «System notifications» |
@@ -453,7 +468,7 @@ Machine, дают один переезд.
 | Proposal-ы, обязательства и ответы | Journal и расход Assistant-а |
 | Отложенные пункты: каждый вернётся в свой срок; оценки | Карточки изменений чата с их Undo |
 | Разговор на экране, текст Summary, о чём сказали карточка и уведомления, Session-ы, запущенные по Proposal-у | Шаги ответов чата: на другой Machine у старого ответа есть только текст; то, что о разговоре хранит сам Claude Code |
-| Ради чего его уже будили и ради чего ещё надо разбудить | То, что относится к Project-у только для этой машины |
+| Ради чего его уже будили и ради чего ещё надо разбудить | То, что относится к Project-у только для этой машины или к убранному из worfy |
 | Сообщения Slack и Jira без Project-а | Limits и строки Health check |
 | До какого времени прочитаны Slack, Jira и каждый сайт Jira, так что дважды не читается ничего | Выключатель сайта Jira, известного обеим Machine; connectors claude.ai; до какого времени прочитан CI основных веток |
 

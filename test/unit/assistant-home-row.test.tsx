@@ -172,14 +172,53 @@ describe('the states of the pair', () => {
     expect(within(home()).queryAllByRole('button')).toEqual([])
   })
 
-  it('how the move goes on is said by a region that was there before it', async () => {
+  it('a move, how it goes on and its end are said by regions that were there before it', async () => {
     await mount({ pair: paired() })
-    const region = within(home()).getByRole('status')
-    expect(region.textContent).toBe('')
-    answers['assistant.pair'] = () => ({ ok: true, value: paired({ here: false, moving: 'there', problem: 'Update worfy on PC' }) })
-    await changed()
-    expect(within(home()).getByRole('status')).toBe(region)
-    expect(region.textContent).toBe('Last try: Update worfy on PC. worfy tries again by itself')
+    const regions = within(home()).getAllByRole('status')
+    const say = async (pair: PairView): Promise<(string | null)[]> => {
+      answers['assistant.pair'] = () => ({ ok: true, value: pair })
+      await changed()
+      expect(within(home()).getAllByRole('status')).toEqual(regions)
+      return regions.map((region) => region.textContent)
+    }
+    expect(regions.map((region) => region.textContent)).toEqual(['Assistant runs on this Mac, for this Mac and PC', ''])
+    expect(await say(paired({ here: false, moving: 'there', problem: 'Update worfy on PC' }))).toEqual(['Moving to PC', 'Last try: Update worfy on PC. worfy tries again by itself'])
+    expect(await say(paired({ here: false, version: 4 }))).toEqual(['Assistant runs on PC, for this Mac and PC', ''])
+  })
+
+  // worfy-polish ticket 591.
+  describe('a pair that was not made turned the Assistant off', () => {
+    const off = (over: Partial<PairView> = {}): PairView => ({ ...alone({ ...PC, join: null }), self: 'PC', on: false, offFor: 'Mac', ...over })
+    const row = () => screen.queryByTestId('settings-assistant-pair-off')
+
+    it('says why, and turns it on by one click; the focus goes to the block, for the button is gone', async () => {
+      await mount({ pair: off() })
+      expect([label(row()!), reason(row()!)]).toEqual(['Assistant is off on this PC', 'Mac was to share its Assistant, so this one was turned off, but the two were not joined. It stays off until you turn it on or try again'])
+      act(() => button('Turn on').focus())
+      fireEvent.click(button('Turn on'))
+      await waitFor(() => expect(sent('appSettings.set')).toEqual([{ assistant: { on: true } }]))
+      answers['assistant.pair'] = () => ({ ok: true, value: alone({ ...PC, join: null }) })
+      await changed()
+      expect(row()).toBeNull()
+      expect(document.activeElement).toBe(screen.getByRole('group', { name: PAIR_ROW.label }))
+    })
+
+    it('stays when main refuses, and a toast says why; what takes the row away later leaves the focus alone', async () => {
+      await mount({ pair: off() })
+      answers['appSettings.set'] = () => ({ ok: false, error: 'no space' })
+      fireEvent.click(button('Turn on'))
+      await waitFor(() => expect(said()).toEqual([['error', 'Turn on: no space']]))
+      expect(row()).not.toBeNull()
+      const elsewhere = document.activeElement
+      answers['assistant.pair'] = () => ({ ok: true, value: alone({ ...PC, join: null }) })
+      await changed()
+      expect([row(), document.activeElement]).toEqual([null, elsewhere])
+    })
+
+    it('stands there also when no machine is linked any more', async () => {
+      await mount({ pair: off({ machines: [], offFor: 'The other machine' }) })
+      expect(reason(row()!)).toMatch(/^The other machine was to share/u)
+    })
   })
 
   it('on a PC the texts say PC', async () => {
