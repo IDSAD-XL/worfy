@@ -17,10 +17,13 @@ Source: [spec.md](../spec.md), «Ticket-ы (Ticket 07) и «исправлено
 1. **Репозиторий.** На GitHub: New repository → любое имя → **Private** → Create. В нём Settings → General → Features: Issues включены.
 2. **Token.** GitHub → фото профиля → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token. Repository access:
    **Only select repositories** → этот репозиторий. Permissions → **Issues: Read and write**, больше ничего. Expiration — год; дату записать в календарь.
-3. **Передать серверу.** В папке `insights-server/`: `cf workers secrets update GITHUB_TOKEN --worker worfy-insights`, вставить token, когда команда спросит. Или в
-   dashboard Cloudflare: Workers & Pages → `worfy-insights` → Settings → Variables and Secrets → Add → тип **Secret**. Так же — `GITHUB_REPO` со значением
-   `<владелец>/<репозиторий>`: имя приватного репозитория в публичный код не пишется.
-4. `cf d1 migrations apply <номер базы>`, затем `cf deploy`.
+3. **Передать серверу.** Сервер ещё не запущен: `cf` не даёт записать секрет Worker-у, которого нет, а `cf deploy` не выпускает Worker без объявленных секретов. Поэтому две
+   строки, `GITHUB_TOKEN=…` и `GITHUB_REPO=<владелец>/<репозиторий>`, один раз стоят в файле `insights-server/.dev.vars` (git его не видит), и первый deploy — `cf deploy --secrets-file .dev.vars`.
+   После него файл удаляется. Уже работающему серверу: `cf workers secrets update GITHUB_TOKEN --worker worfy-insights --type secret_text`, так же `GITHUB_REPO`.
+   Имя приватного репозитория в публичный код не пишется.
+4. `cf d1 migrations apply <номер базы>` — до deploy-а.
+
+Полный порядок, по одному действию в шаге, — в `insights-server/README.md`, «Set it up, once». В репозитории нужен ещё label `from-worfy`.
 
 Token никому не присылать, в чат тоже.
 
@@ -99,3 +102,65 @@ Token никому не присылать, в чат тоже.
 Документация (2026-12-28): https://docs.github.com/en/rest/issues/issues ·
 https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token · https://developers.cloudflare.com/cf/wrangler/reference/ ·
 https://developers.cloudflare.com/workers/configuration/cron-triggers/
+
+## Итог
+
+Повторившаяся ошибка знакомых установок становится issue в приватном репозитории; одна ошибка — один issue, числа в нём обновляются раз в сутки. `Fixed in` и `Tell users` из issue доходят до
+установок, которые присылали эту ошибку за 90 дней, а ошибка из новой сборки открывает issue снова. Репозитория, token-а и deploy-а ещё нет: их делает владелец по README.
+
+Код: `queue.ts` — одна работа за запуск расписания; `github.ts` — запросы; `issues.ts` — текст issue и чтение двух строк; весь SQL — в `store.ts`; таблицы — `0002_issues.sql`.
+qmd по теме нашёл только spec, ADR-0130, Ticket-ы 04 и 08; решений, которые меняли бы план, нет.
+
+**Проверено первым.** GitHub не присылает уведомлений о своих же действиях. Письмо можно включить: GitHub → Settings → Notifications → Customize email updates → «Your own updates»
+(https://docs.github.com/en/account-and-profile/managing-subscriptions-and-notifications-on-github/setting-up-notifications/configuring-notifications). Это строка в README.
+
+**Настоящий runtime.** Собранный Worker запущен в workerd (miniflare из зависимостей папки) с локальной D1 и подставным GitHub внутри того же процесса: обе миграции, 401 и `ok, issues wait`, создание,
+чтение `Fixed in`, `fixed` в ответе, возврат ошибки. Запросы к GitHub перехвачены внутри процесса. Он показал ошибку, которой test-ы не видели: числа, пришедшие в день комментария, терялись до следующего Report-а.
+
+**Решения, которых в Ticket-е не было**
+
+- **Первый deploy — с файлом секретов.** Шаг 3 Ticket-а для ещё не существующего Worker-а не работает: это видно в коде `cf` 1.4.0. README и шаги выше исправлены.
+- **Работа берётся с отсрочкой на час** одним запросом SQL. Прерванный запуск, отказ и два запуска сразу не требуют отдельного кода: та же работа вернётся через час.
+- **Строка `issues` без номера пишется до запроса к GitHub.** Она занимает место из пяти и говорит, что перед повтором надо искать. Отказ GitHub-а (4xx) её убирает.
+- **Комментарий пишется один раз:** перед ним читаются комментарии за неделю, ключ стоит в невидимой метке.
+- **404 на один issue — это удалённый issue, а не token.** Перед выводом сервер спрашивает список. Удалённый не создаётся заново; как начать снова — в README.
+- **429 и 403 с пределом запросов** ждут час, но `issues wait` не пишут: token исправен.
+- **`Fixed in` не больше сборки, из которой ошибка уже приходила,** — сразу «Back again in build …»: иначе друзья услышали бы об исправлении, которого нет.
+- **`Tell users` длиннее 120 знаков или со ссылкой** — тоже один комментарий. Иначе владелец не узнал бы, что строка не ушла.
+- **`diagnose: true` не получает установка, у которой `diagnosis` — `off`:** искать она не будет, а место дня заняла бы. Пока `off` у всех, `diagnose` не ставится никому.
+- **`installs.diagnosis` стал пустым по умолчанию:** в `0001` он был `off` без пустого значения, и `settings` не действовал бы никогда.
+- **Ответ — не больше 50 групп всего:** такова схема. Лишними считаются `known` без просьбы, затем `new`.
+- **`<not cleaned>`** заменяет первый же очищенный шаблон, и в `groups`, и в заголовке уже созданного issue, если заголовок писал сервер.
+- **`npm run test-error -- <адрес>`** отправляет выдуманную ошибку: инструкция «тестовая ошибка» из README держится на нём.
+
+**О `groups.known` из брифа.** В Report-е такого поля нет ни в `main`, ни в ветке Ticket-а 05: это столбец сервера из Ticket-а 04, «в строке текст знакомой установки». Issue создаётся только из
+строк с `known = 1` и только по Report-у знакомой установки; схема не менялась.
+
+**Mutant-ы: 48, все красные.** Четыре сначала выжили; test-ы дополнены.
+
+| Что сломано | Красный test |
+|---|---|
+| хватает одного дня; `main-uncaught` ждёт; карантин просит, считается в числах, даёт причину | «on the second day», «at once», «never for the quarantine» |
+| шесть в сутки; сначала редкие; отказ занимает место | «five times a day», «again when the first try» |
+| нет поиска перед повтором; потерянный ответ убирает строку | «once when the answer of GitHub was lost» |
+| `@`, `#`, ссылка в заголовке; ограда из трёх; метка, строка или знак направления в чужом тексте | «makes no mention, no link» |
+| текст или заголовок человека переписаны; комментарий каждый день; числа каждый запуск | «stays as it is», «without the marks», «gets its numbers although» |
+| `fixed` всем; 59 или 91 день; только группы этого Report-а; больше 50 | «reaches whoever sent», «at most 50 groups» |
+| сборка `Fixed in` не открывает; старая открывает; старый номер снова действует; issue не открыт; числа этого дня потеряны | «opens the issue again», «says once» |
+| два одинаковых комментария; вторая страница не читается; страница одной секунды вечно; ночь не просит читать | «is answered with one comment», «in pages of 30» |
+| нет паузы; предел запросов принят за token; работа потеряна; удалённый issue принят за token; health молчит | «with 401», «too many requests», «that was deleted» |
+| token в log-е; нет `User-Agent` или версии API | «writes the token», первый же test |
+| `<not cleaned>` навсегда | «gives way to a cleaned one» |
+| ищут двое; любая сборка; причина карантина мешает; `off` занимает место | «is one known installation a day», «comes from the installation» |
+
+**Известное**
+
+- Между чтением и записью issue проходит доля секунды: правка человека ровно в этот миг пропадёт. Условной записи issue у GitHub нет.
+- Если сменить `GITHUB_REPO` и не удалить строки `issues`, числа пойдут в чужие номера. Строка об этом — в README.
+- Ticket 09: Diagnosis сервера должна принадлежать знакомой установке или менять запрос в `factsOf`: причины карантина туда не входят.
+
+**Не проверено**
+
+- Настоящий GitHub: что fine-grained token с правом `Issues: write` ставит label-ы при создании, и что API принимает эти запросы. Это первый же шаг «A test error».
+- Настоящий deploy, CPU ниже 10 ms.
+- Полный `pnpm test`, `pnpm lint` целиком, `pnpm typecheck` (TypeScript 6), gate fast, e2e и Windows: их запускает CI.

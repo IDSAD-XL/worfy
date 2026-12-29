@@ -456,6 +456,13 @@ with a database. It is not deployed yet. It takes at most 64 KB at a time and 50
 from one computer, keeps a Report for 90 days and the sums of a day for 400, and stores no IP address. What the developer does
 once by hand to start it is a numbered list in [its README](../../insights-server/README.md).
 
+An error that comes again becomes an issue in a private repository of the developer at GitHub: at once when it is an uncaught
+exception of the main process, else when two computers had it or one had it on two days. Only computers the developer marked as
+known count. The issue has the numbers (computers, times, builds, systems), the cleaned text of the error, the functions of worfy and one example, and
+no installation ID. The server makes at most 5 issues a day, keeps one for each error and renews its numbers once a day. The
+developer writes the build with the fix into the issue, and the server tells it to every worfy that sent this error in
+the last 90 days. When the error comes from that build or a later one, the server opens the issue again.
+
 #### A failed start
 
 The window is titled "worfy could not start". It has four parts: the step that failed and what that step was doing, the
@@ -743,6 +750,7 @@ neither write a line nor record a profile.
 | `src/main/insights/usage/merged.ts`, `src/main/insights/usage/kinds.ts`, `src/main/insights/usage/sessions.ts`, `src/main/insights/usage/app-merged.ts` | The merged lines: which pull requests, which lines, whose branches, and where the app has them from. |
 | `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | The form of a Report, shared with the server, and how an error is recognized. |
 | `insights-server/src/index.ts`, `insights-server/src/store.ts` | The server that takes the Reports: the checks of a request, and its database. |
+| `insights-server/src/queue.ts`, `insights-server/src/issues.ts`, `insights-server/src/github.ts` | The issues of the errors that come again: one job in ten minutes, the text of an issue, the requests to GitHub. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
 | `src/main/storage/rotating-file.ts` | The file that rotates by size, shared with the link journal. |
 | `src/renderer/diagnostics/window-errors.ts` | The errors of a window and their send to main; installed once in `src/renderer/main.tsx`, called by `ErrorBoundary`. |
@@ -785,6 +793,8 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/insights-start.test.ts`: without an address no file and no subscription; the names read from real repositories.
 - `test/contract/insights-send.test.ts`: the client over the server of `insights-server/` in one process: nothing before the person was
   told or while the switch is off, each answer of the server, the token in no file but its own, a switch turned off during a request.
+- `test/contract/insights-issues.test.ts`: the server over a small GitHub on this computer: when an issue is made and that it is made once,
+  foreign text in it, what a person wrote into it, the way of a fix back to the clients, a token that does not work.
 - `test/contract/insights-notice.test.tsx`: the notice in several windows and in First run, over main's own code.
 - `test/unit/daily-reports.test.tsx`: the rows of Settings → Diagnostics.
 - `test/unit/insights-count.test.ts`, `test/contract/insights-window.test.tsx`: what counts as the use of a feature, and that the

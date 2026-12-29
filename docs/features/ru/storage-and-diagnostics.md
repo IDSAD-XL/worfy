@@ -458,6 +458,13 @@ Report без таких текстов не ждёт.
 а суммы дня — 400, и не хранит IP-адрес. Что разработчик один раз делает руками, чтобы его запустить, перечислено по пунктам в
 [его README](../../../insights-server/README.md).
 
+Повторившаяся ошибка становится issue в приватном репозитории разработчика на GitHub: сразу, если это необработанное исключение main
+process, иначе — когда она была на двух компьютерах или на одном в два разных дня. Считаются только компьютеры, которые разработчик
+отметил как знакомые. В issue стоят числа (компьютеры, случаи, сборки, системы), очищенный текст ошибки, функции worfy и один пример;
+ID установки там нет. Сервер создаёт не больше 5 issue в день, на одну ошибку — один, и обновляет его числа раз в день. Разработчик
+пишет в issue номер сборки с исправлением, и сервер сообщает его каждому worfy, который присылал эту ошибку за последние 90
+дней. Если ошибка пришла из этой сборки или новее, сервер открывает issue снова.
+
 #### Неудачный старт
 
 Заголовок окна — «worfy could not start». В нём четыре части: шаг, который упал, и что этот шаг делал, ошибка, что
@@ -739,6 +746,7 @@ Diagnostics показывает блоки и долгие кадры Machine �
 | `src/main/insights/usage/merged.ts`, `src/main/insights/usage/kinds.ts`, `src/main/insights/usage/sessions.ts`, `src/main/insights/usage/app-merged.ts` | Влитые строки: какие pull request-ы, какие строки, чьи ветки и откуда их берёт приложение. |
 | `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | Форма Report-а, общая с сервером, и как узнаётся ошибка. |
 | `insights-server/src/index.ts`, `insights-server/src/store.ts` | Сервер, который принимает Report-ы: проверки запроса и база данных. |
+| `insights-server/src/queue.ts`, `insights-server/src/issues.ts`, `insights-server/src/github.ts` | Issue повторившихся ошибок: одна работа за десять минут, текст issue, запросы к GitHub. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Откуда берутся записи: копия консоли main, общая с journal-ом Link, и то, что main не поймал. |
 | `src/main/storage/rotating-file.ts` | Файл с ротацией по размеру, общий с journal-ом Link. |
 | `src/renderer/diagnostics/window-errors.ts` | Ошибки окна и их отправка в main; ставится один раз в `src/renderer/main.tsx`, вызывается из `ErrorBoundary`. |
@@ -780,6 +788,8 @@ Diagnostics показывает блоки и долгие кадры Machine �
 - `test/unit/insights-start.test.ts`: без адреса нет ни файла, ни подписки; имена, прочитанные из настоящих репозиториев.
 - `test/contract/insights-send.test.ts`: клиент над сервером из `insights-server/` в одном процессе: ничего до предупреждения и при
   выключенном switch-е, каждый ответ сервера, token только в своём файле, switch, выключенный во время запроса.
+- `test/contract/insights-issues.test.ts`: сервер над маленьким GitHub на этом же компьютере: когда создаётся issue и что он один, чужой
+  текст в нём, что написал в нём человек, путь исправления обратно к клиентам, token, который не работает.
 - `test/contract/insights-notice.test.tsx`: notice в нескольких окнах и в First run, над настоящим кодом main.
 - `test/unit/daily-reports.test.tsx`: строки Settings → Diagnostics.
 - `test/unit/insights-count.test.ts`, `test/contract/insights-window.test.tsx`: что считается использованием возможности и что

@@ -11,6 +11,8 @@ export interface LocalIssue {
   state: 'open' | 'closed'
   updated_at: string
   comments: string[]
+  /** When each comment was written. */
+  commented: string[]
 }
 interface Asked {
   method: string
@@ -96,7 +98,7 @@ export class LocalGitHub {
     const since = query.get('since') ?? ''
     const given = (body === '' ? {} : JSON.parse(body)) as Partial<LocalIssue>
     if (rest === '' && method === 'POST') {
-      const made: LocalIssue = { number: this.issues.length + 1, title: given.title!, body: given.body!, labels: given.labels!, state: 'open', updated_at: '', comments: [] }
+      const made: LocalIssue = { number: this.issues.length + 1, title: given.title!, body: given.body!, labels: given.labels!, state: 'open', updated_at: '', comments: [], commented: [] }
       this.touch(made)
       this.issues.push(made)
       return [201, made]
@@ -110,9 +112,10 @@ export class LocalGitHub {
     const issue = this.issues.find(({ number }) => number === Number(rest.split('/')[1]))
     if (!issue) return [404, { message: 'Not Found' }]
     if (rest.endsWith('/comments')) {
-      if (method === 'GET') return [200, issue.comments.map((text) => ({ body: text }))]
+      if (method === 'GET') return [200, issue.comments.map((text) => ({ body: text })).filter((_, index) => issue.commented[index]! >= since)]
       issue.comments.push(given.body!)
       this.touch(issue)
+      issue.commented.push(issue.updated_at)
       return [201, { body: given.body }]
     }
     if (method === 'PATCH') {

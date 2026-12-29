@@ -553,7 +553,7 @@ describe('Fixed in', () => {
       const fingerprint = number.toString(16).padStart(16, '0')
       // Forty of one second: a page of it alone must not be read for ever.
       const updated_at = number <= 40 ? '2027-02-10T00:00:00Z' : `2027-02-11T00:00:${number - 10}Z`
-      github.issues.push({ number, title: '', body: `Fixed in: ${number}`, labels: ['from-worfy'], state: 'closed', updated_at, comments: [] })
+      github.issues.push({ number, title: '', body: `Fixed in: ${number}`, labels: ['from-worfy'], state: 'closed', updated_at, comments: [], commented: [] })
       db.sqlite.prepare("INSERT INTO issues (fingerprint, number, created) VALUES (?, ?, '2027-01-01')").run(fingerprint, number)
     }
     await worker.scheduled({ cron: NIGHT, scheduledTime: Date.now() }, env)
