@@ -1,7 +1,8 @@
 # 590: Вынутый внешний диск с Project-ом роняет worfy на Mac
 
 Type: task
-Status: open
+Status: done 2026-12-29T23:10Z
+PR: #3653
 Blocked by: —
 
 Source: review PR-а #3638 (Ticket 580)
@@ -33,15 +34,19 @@ Project лежит на внешнем диске, диск выдернули. 
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/unplugged-disk.test.ts` exit 0 · mac - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/unplugged-disk.test.ts` exit 0 · mac - · 15cd9cde07ebbfd73ff5f6cd97a9a73609c5e7dd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/unplugged-disk.test.ts` exit 0 · mac - · a5d3a011a08290bf52130cb5407a220782883ba2
+  - evidence: review pass · PR #3647 · - - · bbe427c483871cc1e183e2d76d6549887a3c249f
 - [ ] Список мест из пункта 1 с ответами — в «Итог».
   - evidence: commit pass · worfy-polish/590: the feature pages, the result, and the macOS paths of CI · - - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
+  - evidence: review pass · PR #3647 · - - · bbe427c483871cc1e183e2d76d6549887a3c249f
 - [ ] Test-ы слежения (Ticket-ы, refs, документы, Cards) зелёные; для здорового Project-а число чтений то же.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/folder-watch.test.ts` exit 0 · mac - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/folder-watch.test.ts` exit 0 · mac - · 15cd9cde07ebbfd73ff5f6cd97a9a73609c5e7dd
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --repeats 9 test/contract/folder-watch.test.ts` exit 0 · mac - · a5d3a011a08290bf52130cb5407a220782883ba2
+  - evidence: review pass · PR #3647 · - - · bbe427c483871cc1e183e2d76d6549887a3c249f
 - [ ] Страницы Feature на обоих языках верны.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · dcb272833ed3d05106f1c965b43f3fc0fe4ccfdd
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 15cd9cde07ebbfd73ff5f6cd97a9a73609c5e7dd
+  - evidence: review pass · PR #3647 · - - · bbe427c483871cc1e183e2d76d6549887a3c249f
 
 ## Итог
 

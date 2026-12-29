@@ -1,7 +1,8 @@
 # 585: `bin/verify`, приёмка и git Schedule-ов: мелочи
 
 Type: task
-Status: open
+Status: done 2026-12-29T23:10Z
+PR: #3653
 Blocked by: None — can start immediately
 Source: остатки review batch-ей 62 и 63, 2026-12-28 (номера строк — по голове batch-а 63, перечитать перед правкой)
 
@@ -35,6 +36,7 @@ Source: остатки review batch-ей 62 и 63, 2026-12-28 (номера ст
   - evidence: test-run pass · verify, owner-check, ticket-evidence, wave-gate .test.sh; gate-verify-agreement, harness-heavy-queue, git-under-project-account, attachments, autopilot-run .test.ts: exit 0; 8 mutants red · mac - · 607aa6134ad98e03daf31f5d1db2f06bdee4022a
   - evidence: test-run pass · after the review: owner-check, ticket-evidence and 29 more .test.sh; harness-heavy-queue.test.ts and the vitest files that name the changed files: exit 0; 4 more mutants red · mac - · 71f23a89f6d4287bb7dddedc32f3c445b3c6a8ee
   - evidence: test-run pass · after the second review: owner-check and 30 more .test.sh; harness-heavy-queue.test.ts and the 166 vitest files that name the changed files: exit 0; 9 more mutants red · mac - · d99b4d0e3a097e6eac578e28e374cccbfb4811e9
+  - evidence: review pass · PR #3644 · - - · bbe427c483871cc1e183e2d76d6549887a3c249f
 - [ ] CI PR-а зелёный.
 
 ## Итог
