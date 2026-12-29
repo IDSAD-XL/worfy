@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useContext, useMemo, type AriaAttributes, type CSSProperties, type ReactElement, type ReactNode } from 'react'
+import { cloneElement, isValidElement, useContext, useMemo, type AriaAttributes, type CSSProperties, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import { ICON } from './copy-action'
 import { AS_WRITTEN, barsOf, changeTable, DataTablesContext, MIN_ROWS, nextSort, sortedRows, useTableViews, type Bar, type Sort, type TableData } from './data-tables'
 import './data-table.css'
@@ -46,6 +46,12 @@ function SortSign({ sort }: { sort: Sort | null }) {
   )
 }
 
+/** Whether the press left words of this header selected, to copy or to comment on. A press of a key (`detail` 0) selects nothing. */
+function endsSelection({ detail, currentTarget }: MouseEvent<HTMLElement>): boolean {
+  const selection = globalThis.getSelection?.()
+  return detail > 0 && selection?.isCollapsed === false && selection.getRangeAt(0).intersectsNode(currentTarget)
+}
+
 /** A header as the button that sorts by its column. One with a link keeps the link, with the button after it. */
 function sortable(header: Part, table: TableData, column: number, sort: Sort | null, asWritten: boolean): Part {
   const name = (table.headers[column] ?? '').trim()
@@ -60,7 +66,9 @@ function sortable(header: Part, table: TableData, column: number, sort: Sort | n
       aria-label={beside ? `Sort by ${name === '' ? `column ${column + 1}` : name}` : undefined}
       aria-disabled={asWritten || undefined}
       title={asWritten ? 'Find shows the rows as they are written' : undefined}
-      onClick={asWritten ? undefined : () => changeTable(table.key, ({ sort: now }) => ({ sort: nextSort(now, column) }))}
+      // The second of two quick presses would select a word, and a press with a selection does not sort.
+      onMouseDown={asWritten ? undefined : (event) => (event.detail > 1 ? event.preventDefault() : undefined)}
+      onClick={asWritten ? undefined : (event) => (endsSelection(event) ? undefined : changeTable(table.key, ({ sort: now }) => ({ sort: nextSort(now, column) })))}
     >
       {beside ? null : <span>{header.props.children}</span>}
       <SortSign sort={own} />

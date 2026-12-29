@@ -20,6 +20,9 @@ describe('a column of numbers', () => {
     ['a currency after the number', ['12 \u20ac', '1 234,5 \u20ac'], [12, 1234.5]],
     ['a unit in Russian', ['11 \u043c\u0438\u043d', '7 \u043c\u0438\u043d'], [11, 7]],
     ['a unit of two words, or with a slash', ['3 req/s', '4 req/s'], [3, 4]],
+    ['a zero alone and before a fraction', ['0', '0.5', '-0.25'], [0, 0.5, -0.25]],
+    ['prices, their fractions of one length', ['$0.50', '$0.12', '$12.00'], [0.5, 0.12, 12]],
+    ['fractions of different lengths, none with a zero at its end', ['1.5', '0.25', '10'], [1.5, 0.25, 10]],
     ['a dash and an empty cell are no number and do not spoil it', ['3', '\u2014', '', '-', '\u2013', '\u2212', '5'], [3, null, null, null, null, null, 5]],
   ])('%s', (_, cells, values) => {
     expect(numberColumn(cells)).toEqual(values)
@@ -33,6 +36,12 @@ describe('a column of numbers', () => {
     ['a day of a month', ['3 Dec', '12 Dec']],
     ['a day of a month in Russian', ['3 \u0434\u0435\u043a\u0430\u0431\u0440\u044f', '12 \u0434\u0435\u043a\u0430\u0431\u0440\u044f']],
     ['a version', ['0.4.0', '0.5.1']],
+    ['a version of two parts', ['1.9', '1.10', '1.2']],
+    ['a version of two parts beside a whole one', ['1.9', '2', '1.10']],
+    ['a day and a month without a year', ['12.05', '03.12']],
+    ['a number of a ticket', ['04', '05', '12']],
+    ['a code', ['007']],
+    ['a version with a comma for the point', ['1,9', '1,10']],
     ['different units', ['5 min', '7 h']],
     ['a unit in one cell and none in another', ['5 %', '7']],
     ['a word among the numbers', ['5', 'none', '7']],

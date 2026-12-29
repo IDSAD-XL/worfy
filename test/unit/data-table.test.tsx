@@ -122,6 +122,40 @@ describe('a sort by a header', () => {
     expect(document.contains(button)).toBe(true)
   })
 
+  it('puts the newest version first, as text', () => {
+    render(chat(['| Version | Fixes |', '| --- | --- |', '| 1.9 | 3 |', '| 1.10 | 5 |', '| 1.2 | 4 |'].join('\n')))
+    expect(alignOf('Version')).toBe('')
+    sortBy('Version')
+    expect(column(0)).toEqual(['1.10', '1.9', '1.2'])
+  })
+
+  it('does not sort when the press ends a selection of the words of the header; another header and the keyboard still do', () => {
+    render(chat(RUNS))
+    const words = document.createRange()
+    words.selectNodeContents(within(header('Passed')).getByText('Passed'))
+    document.getSelection()!.removeAllRanges()
+    document.getSelection()!.addRange(words)
+    const press = (name: string, detail: number) => fireEvent.click(within(header(name)).getByRole('button'), { detail })
+    press('Passed', 1)
+    expect(column(0)).toEqual(AREAS)
+    press('Passed', 0)
+    expect(column(0)[0]).toBe('store')
+    press('Area', 1)
+    expect(header('Area').getAttribute('aria-sort')).toBe('descending')
+    // Without a selection it sorts again.
+    document.getSelection()!.removeAllRanges()
+    press('Passed', 1)
+    expect(header('Passed').getAttribute('aria-sort')).toBe('descending')
+  })
+
+  it('sorts on each of two quick presses: the second selects no word', () => {
+    render(chat(RUNS))
+    const button = within(header('Passed')).getByRole('button')
+    // fireEvent answers false when the default of the event, here the selection, was prevented.
+    expect(fireEvent.mouseDown(button, { detail: 1 })).toBe(true)
+    expect(fireEvent.mouseDown(button, { detail: 2 })).toBe(false)
+  })
+
   it('has a button beside a link in a header, and a name for a header without words', () => {
     render(chat(['| | [Runs](https://example.com/runs) |', '| --- | --- |', '| b | 1 |', '| a | 3 |', '| c | 2 |'].join('\n')))
     const link = screen.getByRole('link', { name: 'Runs' })
@@ -243,6 +277,26 @@ describe('where a table is one of data', () => {
     render(<Markdown text={RUNS} projectId="p1" baseDir="docs/adr" />)
     expect(document.querySelectorAll('table')).toHaveLength(2)
     expect(document.querySelectorAll('table button, .w-md__table, th[style], td[style], th[class], td[class]')).toHaveLength(0)
+  })
+})
+
+describe('a finished message', () => {
+  it('is read once, however often the chat around it is drawn, and its table still answers to find', () => {
+    let reads = 0
+    const counted = [() => () => void (reads += 1)]
+    const view = (asWritten: boolean) => (
+      <ChatTables asWritten={asWritten}>
+        <Markdown text={RUNS} breaks runId={`m${message}`} rehypePlugins={counted} />
+      </ChatTables>
+    )
+    const { rerender } = render(view(false))
+    sortBy('Passed')
+    rerender(view(false))
+    rerender(view(true))
+    expect(column(0)).toEqual(AREAS)
+    rerender(view(false))
+    expect(column(0)[0]).toBe('store')
+    expect(reads).toBe(1)
   })
 })
 

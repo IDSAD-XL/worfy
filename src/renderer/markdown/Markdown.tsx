@@ -423,13 +423,21 @@ export function Markdown({ text, projectId, baseDir, sessionDir, breaks = false,
     }),
     [projectId, baseDir, sessionDir, githubRepo, story, showLinkHost, fileLink, openEpic, withTables],
   )
+  // The same element while nothing it is made of changed: a chat drawn again for one new word does not read its finished
+  // messages, with their tables, once more.
+  const content = useMemo(
+    () => (
+      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehype} components={components} urlTransform={keepFileLinks}>
+        {text}
+      </ReactMarkdown>
+    ),
+    [plugins, rehype, components, text],
+  )
   return (
     <div className={githubRepo === undefined ? 'w-md' : 'w-md w-md--github'}>
       <StoryLines.Provider value={storyLines}>
         <SnippetMessageContext.Provider value={runId ?? null}>
-          <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehype} components={components} urlTransform={keepFileLinks}>
-            {text}
-          </ReactMarkdown>
+          {content}
         </SnippetMessageContext.Provider>
       </StoryLines.Provider>
     </div>

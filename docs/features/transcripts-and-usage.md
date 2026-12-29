@@ -140,14 +140,16 @@ Find in the part not loaded yet: the file holds the value, not the placeholder.
 
 **Tables.** A table in an answer of the agent, of Claude Code or Codex, reads as data; the agent is told nothing of it. A column
 in which each cell that is not empty holds one number, all with the same unit (`94 %`, `11 min`, `$0.12`, `1 234`), stands to the
-right, unless the agent aligned the column itself. A time of two parts, a date, a version and a column of different units are text. From
-three rows on, a header is a button: the first press sorts down, the second up, the third gives the agent's order back. Equal
-rows keep their order, and empty cells and dashes go last either way. "Bars", an icon over the table's right corner while the pointer
-or the focus is in the table, draws a line under each number of the table, from zero, a negative number the other way. While the
-answer is being written its table grows as plain text: no alignment, sort or bars until it is done. While the find bar is open
-the rows stand in the agent's order, which find counts in, and the chosen order comes back when it closes. A table wider than the
-chat scrolls inside itself. The order and Bars live in the memory of the window: another Session and back keeps them, a restart does not.
-Tables in Tickets, ADRs and pull requests are as they are written.
+right, unless the agent aligned the column itself. A time of two parts, a date, a version and a column of different units are text, and
+so are numbers with a leading zero (`04`, `03.12`) and fractions of different lengths with a zero at the end of one (`1.9` beside
+`1.10`). Dates such as `12.11` and `31.10` cannot be told from fractions and count as numbers. From three rows on, a header is a
+button: the first press sorts down, the second up, the third gives the agent's order back; a press that selects words of a header
+does not sort. Equal rows keep their order, and empty cells and dashes go last either way. "Bars", an icon over the
+table's right corner while the pointer or the focus is in the table, draws a line under each number of the table, from zero, a
+negative number the other way. While the answer is being written its table grows as plain text: no alignment, sort or bars until it is
+done. While the find bar is open the rows stand in the agent's order, which find counts in, and the chosen order comes back when it
+closes. A table wider than the chat scrolls inside itself. The order and Bars live in the memory of the window:
+another Session and back keeps them, a restart does not. Tables in Tickets, ADRs and pull requests are as they are written.
 
 **Find.** ⌘F opens a find bar over the Transcript. The query needs 2 characters, and case is ignored. It searches user messages,
 Claude's text, thinking, a tool's name and one line about it, a Subagent's description, a hook's name and output, notices and

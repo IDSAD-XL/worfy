@@ -46,6 +46,8 @@ interface Read {
 function read(text: string): Read | null {
   const [, before = '', currency = '', after = '', digits = '', rest = ''] = NUMBER.exec(text.replace(/\s+/g, ' ').trim()) ?? []
   if (digits === '' || (before !== '' && after !== '')) return null
+  // "04" is the number of a ticket, "03.12" a day of a month, "007" a code.
+  if (/^0\d/.test(digits)) return null
   if (!THOUSANDS_BY_SPACE.test(digits) && !THOUSANDS_BY_COMMA.test(digits) && !PLAIN.test(digits)) return null
   if (!UNIT.test(rest) || MONTH.test(rest)) return null
   const sign = before + after
@@ -65,9 +67,13 @@ export function numberColumn(cells: readonly string[]): (number | null)[] | null
   // "1,234" is a thousand, unless another cell says the comma of this column stands before decimals: "2,5".
   const decimalComma = numbers.some(({ digits }) => /,\d+$/.test(digits) && !THOUSANDS_BY_COMMA.test(digits))
   if (decimalComma && numbers.some(({ digits }) => /,.*[,.]/.test(digits))) return null
+  const plain = (digits: string): string => digits.replaceAll(' ', '').replaceAll(',', decimalComma ? '.' : '')
+  // "1.9" beside "1.10" are versions: a fraction is written with a zero at its end only where all have one length ("$0.50").
+  const fractions = numbers.flatMap(({ digits }) => plain(digits).split('.')[1] ?? [])
+  if (fractions.some((each) => each.length !== fractions[0]!.length) && fractions.some((each) => each.endsWith('0'))) return null
   return reads.map((one) => {
     if (one === null) return null
-    const value = Number(one.digits.replaceAll(' ', '').replaceAll(',', decimalComma ? '.' : ''))
+    const value = Number(plain(one.digits))
     return one.negative ? -value : value
   })
 }
