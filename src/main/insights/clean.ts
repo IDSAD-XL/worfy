@@ -341,14 +341,13 @@ const INVISIBLE = /[\p{Cf}\p{Co}\p{Cs}]|[^\P{Cc}\n\t]/gu
 // eslint-disable-next-line no-control-regex -- the escape codes of a terminal, which may stand in the middle of a name
 const ESCAPE_CODES = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\-_])/g
 
-/** Any line of a stack: it says where. A text of a person that begins with `at` does not. */
-const FRAME = /^\s{0,16}at \S.*(?::\d{1,9}:\d{1,9}\)?|\((?:native|<anonymous>|index \d{1,9})\))$/
-const FRAME_OF_NODE = /^\s{0,16}at (?:[\w$.#<>[\] ]{1,200} \()?(?:node:[\w/.-]{1,200}:\d{1,9}:\d{1,9}|native|<anonymous>|index \d{1,9})\)?$/
-
 /** A frame in worfy's own code, by the pattern of what stands before `out/` or `src/` in it. */
 const frameOfWorfy = (folder: string): RegExp => new RegExp(String.raw`^(\s{0,16}at (?:[\w$.#<>[\] ]{1,200} \()?)${folder}((?:out|src)[\\/](?!.*\.\.)[\w@.\\/-]{1,300}:\d{1,9}:\d{1,9}\)?)$`, 'iu')
 /** The same frame once it was cleaned: without the folder. Only in a text that was cleaned before; in any other it may be anyone's. */
 const CLEANED_FRAME = frameOfWorfy('')
+/** Any line of a stack: it says where. A text of a person that begins with `at` does not. */
+const FRAME = /^\s{0,16}at \S.*(?::\d{1,9}:\d{1,9}\)?|\((?:native|<anonymous>|index \d{1,9})\))$/
+const FRAME_OF_NODE = /^\s{0,16}at (?:[\w$.#<>[\] ]{1,200} \()?(?:node:[\w/.-]{1,200}:\d{1,9}:\d{1,9}|native|<anonymous>|index \d{1,9})\)?$/
 
 /** Cleans texts by one set of names. */
 export class Cleaner {
