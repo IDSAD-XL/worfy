@@ -991,6 +991,18 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
     })
   })
 
+  it('an older worfy closed for certain: the message whose send lost its answer is settled with its file, and the same one queued since comes (worfy-polish ticket 592)', async () => {
+    const { messageText } = await import('../../src/shared/agent/attachments')
+    const { drafts, key, file, shown } = await load()
+    const sent = file('a.txt')
+    drafts.giveBack({ key, text: true }, { text: 'look at it', chips: [sent], turn: 1, lost: true, earlier: undefined })
+    const seen = [{ text: messageText('look at it', [sent.attachment]), chips: [] }]
+    drafts.returnQueue(key, seen)
+    expect(shown(key)).toEqual({ text: 'look at it', files: ['a.txt'] })
+    drafts.returnQueue(key, seen)
+    expect(shown(key).text).toBe(`look at it\n\n${seen[0]!.text}`)
+  })
+
   it('a message of the queue with a file of its own keeps it beside the same file of another message', async () => {
     const { drafts, key, file, shown } = await load()
     drafts.returnQueue(key, [{ text: 'first', chips: [file('a.txt')] }, { text: 'second', chips: [file('a.txt')] }])

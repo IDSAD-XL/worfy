@@ -586,7 +586,10 @@ export function returnQueue(key: string, messages: readonly ReturnedToField[], l
   const chipsBack = [key, ...apartKeys(key)].flatMap((each) => doubtedChips(each).map((chip) => ({ key: each, token: chipToken(chip) })))
   for (const [index, one] of queued.entries()) {
     const there = back.get(one)
-    if (there?.message !== undefined && there.withFiles !== true) replaceBack(there.key, lost ? there.message : settle(there.key, there.message), one.text)
+    if (there?.message !== undefined) {
+      const message = lost ? there.message : settle(there.key, there.message)
+      if (there.withFiles !== true) replaceBack(there.key, message, one.text)
+    }
     const text = there === undefined ? one.text : ''
     const to = there?.key ?? whereBack(key, text, false).key
     const chips = one.chips.filter((chip) => {
