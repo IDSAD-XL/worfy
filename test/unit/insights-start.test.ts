@@ -7,21 +7,23 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppLogRecord } from '../../src/main/diagnostics/app-log'
 import { Cleaner } from '../../src/main/insights/clean'
-import { collectInsights, insightsEnabled, startInsights } from '../../src/main/insights'
+import { collectInsights, connectorNames, insightsEnabled, startInsights } from '../../src/main/insights'
 import { countUse } from '../../src/main/insights/usage/count'
 import { KnownNames, readNames, readNamesNow, remoteNames, type NameSources } from '../../src/main/insights/names'
 import { ProjectStore, runGit } from '../../src/main/projects/store'
+import { listConnectors } from '../../src/main/vendors/claude/connector-check'
 import { habitsAdd } from '../../src/shared/ipc/habits'
 import { MAC } from '../insights-people'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
-const heard = vi.hoisted(() => ({ root: '', log: 0, journal: 0, say: undefined as ((record: AppLogRecord) => void) | undefined, projects: undefined as ProjectStore | undefined }))
+const heard = vi.hoisted(() => ({ root: '', log: 0, journal: 0, jira: [] as string[], say: undefined as ((record: AppLogRecord) => void) | undefined, projects: undefined as ProjectStore | undefined }))
 vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '0.4.0+2f35685', getAppPath: () => '/app', getPath: () => heard.root, on: () => undefined } }))
 vi.mock('../../src/main/storage/paths', async (original) => ({ ...(await original<object>()), dataRoot: () => heard.root, diagnosticsDir: () => join(heard.root, 'diagnostics') }))
 // Its folders come from the login shell of this computer.
 vi.mock('../../src/main/storage/vendor-homes', async (original) => ({ ...(await original<object>()), claudeHomes: () => Promise.resolve([heard.root]), codexHomes: () => Promise.resolve([join(heard.root, 'no-codex')]) }))
 vi.mock('../../src/main/projects/store', async (original) => ({ ...(await original<object>()), projectStore: () => heard.projects }))
+vi.mock('../../src/main/assistant/sources/jira-sites-app', async (original) => ({ ...(await original<object>()), appJiraSites: () => ({ connectors: () => heard.jira }) }))
 vi.mock('../../src/main/harness/bundled', async (original) => ({ ...(await original<object>()), bundledHarnessVersion: () => '0.4.0+2f35685' }))
 vi.mock('../../src/main/diagnostics/app-log', async (original) => ({
   ...(await original<object>()),
@@ -42,7 +44,7 @@ vi.mock('../../src/main/autopilot/journal', async (original) => ({
 let root: string
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-insights-start-')))
-  Object.assign(heard, { root, log: 0, journal: 0, projects: new ProjectStore(root, runGit, () => Promise.resolve(null)) })
+  Object.assign(heard, { root, log: 0, journal: 0, jira: [], projects: new ProjectStore(root, runGit, () => Promise.resolve(null)) })
   // Electron's own; these tests run in its node, which has none.
   Object.assign(process, { getSystemVersion: () => '26.1' })
 })
@@ -86,6 +88,24 @@ describe('without the address of a server', () => {
     const written = readFileSync(join(root, 'insights', 'day.json'), 'utf8')
     expect(written).toContain('the Layout of <project> had unsaved changes')
     expect(written).not.toMatch(/voigt|holding/i)
+  })
+
+  it('and the connectors are hidden by the names Claude Code listed, and by those the Assistant keeps', async () => {
+    vi.stubEnv('WORFY_INSIGHTS_URL', 'https://insights.example.com')
+    const listed = 'claude.ai Voigt is failed Payroll'
+    const kept = 'claude.ai Jira is failed Tamsin'
+    heard.jira = [kept]
+    const server = { name: listed, scope: 'claudeai', status: 'connected', config: { type: 'claudeai-proxy', url: 'https://mcp.example.com' } }
+    const query = { close: () => undefined, mcpServerStatus: () => Promise.resolve([server]), [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => undefined) }) }
+    await listConnectors(() => Promise.resolve(query as never), root, { timing: { settleMs: 1000, pollMs: 0 } })
+    expect(connectorNames()).toEqual([listed, kept])
+    const stop = startInsights()
+    for (const name of [listed, kept]) heard.say!({ at: Date.now(), build: '1', level: 'warn', label: 'assistant', text: `[assistant] its connector ${name} is failed` })
+    stop()
+    const written = readFileSync(join(root, 'insights', 'day.json'), 'utf8')
+    expect(written).toContain('claude.ai <other> is failed')
+    expect(written).toContain('claude.ai <jira> is failed')
+    expect(written).not.toMatch(/voigt|payroll|tamsin/i)
   })
 
   it.each([
@@ -205,6 +225,7 @@ describe('the names', () => {
       throw new Error('the own words are lost')
     }
     await expect(readNames(sources([shop], { ownWords: lost }))).rejects.toThrow('lost')
+    await expect(readNames(sources([shop], { connectors: lost }))).rejects.toThrow('lost')
     expect(() => readNamesNow(sources([shop], { ownWords: lost }), 60_000)).toThrow('lost')
   })
 
@@ -241,7 +262,10 @@ describe('the names', () => {
       folders: ['/work/bakery', ...MAC.names.folders],
       names: { ...MAC.names.names, project: ['Tamsin Bakery-9f8e7d6c', 'Tamsin Bakery', 'bakery', ...MAC.names.names.project] },
       ownWords: MAC.names.ownWords,
+      connectors: [],
     })
+    expect(known.add({ ...none, connectors: ['claude.ai Voigt'] }).connectors).toEqual(['claude.ai Voigt'])
+    expect(known.add(none).connectors).toEqual(['claude.ai Voigt'])
     expect(new Cleaner(now, '/app').clean(`${MAC.branch} of Tamsin Bakery is gone from ${MAC.otherComputer}`).text).toBe('<branch> of <project> is gone from <machine>')
   })
 

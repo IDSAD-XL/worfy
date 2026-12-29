@@ -181,24 +181,74 @@ describe('the name of a claude.ai connector', () => {
     `Claude Code did not list its connector ${name}: check the network`,
     `the jira check: ${name}: the call did not end in its time; claude.ai Tamsin Bakery: its connector gives no Jira site`,
   ]
+  const knowing = (...connectors: string[]): PrivateNames => ({ ...named({ project: ['Acme'] }), connectors })
+  const NOTHING_LEFT = /acme|voigt|tamsin|payroll|2026|\p{Script=Cyrillic}/iu
 
   it.each([
     ['of Jira', ACME, '<jira>'],
     ['of Atlassian', 'claude.ai Atlassian of Voigt', '<jira>'],
     ['of Slack', SLACK_CONNECTOR, '<slack>'],
     ['of another service', 'claude.ai Voigt Payroll', '<other>'],
-    ['with a colon, brackets and a verb in it', 'claude.ai Voigt (Tamsin, 2026) has Payroll', '<other>'],
+    ['with brackets and a verb in it', 'claude.ai Voigt (Tamsin, 2026) has Payroll', '<other>'],
+    ['with a colon in it', 'claude.ai Jira: Voigt Payroll', '<jira>'],
+    ['with a line break in it', 'claude.ai Voigt\nPayroll', '<other>'],
+    ['with the code of an error in it', 'claude.ai Voigt ENOENT Payroll', '<other>'],
+    ['with a semicolon in it', 'claude.ai Voigt; Payroll', '<other>'],
     ['in another script', 'claude.ai \u041f\u0435\u043a\u0430\u0440\u043d\u044f Jira', '<jira>'],
     ['in quotes', 'claude.ai "Voigt" Jira', '<jira>'],
-  ])('is its kind in the Report: %s', (_what, name, kind) => {
-    const cleaner = new Cleaner(named({ project: ['Acme'] }), APP)
-    for (const line of lines(name)) {
-      const { text, key } = cleaner.clean(line)
-      for (const cleaned of [text, key]) {
-        expect(cleaned, line).not.toMatch(/acme|voigt|tamsin|payroll|2026|\p{Script=Cyrillic}/iu)
-        expect(cleaned, line).toContain(kind)
+  ])('is its kind in the Report, whether worfy knows the name or not: %s', (_what, name, kind) => {
+    const words = lines(ACME).map((line) => clean(line).replaceAll('<jira>', kind))
+    for (const known of [[], [name]]) {
+      const cleaner = new Cleaner(knowing(...known), APP)
+      for (const [at, line] of lines(name).entries()) {
+        const { text, key } = cleaner.clean(line)
+        for (const cleaned of [text, key]) {
+          expect(cleaned, line).not.toMatch(NOTHING_LEFT)
+          expect(cleaned, line).toContain(kind)
+        }
+        expect(text, line).toBe(words[at])
       }
     }
+  })
+
+  // Only the name itself tells where such a one ends.
+  it.each([
+    ['words worfy writes behind one', 'claude.ai Voigt is failed Payroll', '<other>'],
+    ['the reason of a failed check', 'claude.ai Voigt: check the network of Payroll', '<other>'],
+    ['another name that is known', 'claude.ai Voigt Jira of Tamsin', '<jira>'],
+    ['a quote that nothing closes', 'claude.ai Voigt " Payroll', '<other>'],
+  ])('that worfy knows may hold %s', (_what, name, kind) => {
+    const cleaner = new Cleaner(knowing('claude.ai Voigt', 'claude.ai Voigt Jira', name), APP)
+    for (const [at, line] of lines(name).entries()) {
+      const { text, key } = cleaner.clean(line)
+      expect(`${text}\n${key}`, line).not.toMatch(NOTHING_LEFT)
+      expect(text, line).toBe(clean(lines(ACME)[at]!).replaceAll('<jira>', kind))
+    }
+  })
+
+  it('that begins with a known one, but is another, goes whole', () => {
+    // The person called it otherwise in claude.ai since, or Claude Code has not listed it yet.
+    for (const name of ['claude.ai Jira of Voigt', 'claude.ai Jira: Voigt', 'claude.ai Jira, Voigt', 'claude.ai Jira-Voigt']) {
+      expect(clean(`Claude Code did not start ${name}`, knowing('claude.ai Jira'))).toBe('Claude Code did not start claude.ai <jira>')
+      expect(clean(`its connector ${name} is failed`, knowing('claude.ai Jira'))).toBe('its connector claude.ai <jira> is failed')
+    }
+  })
+
+  it('without a word of worfy behind it goes up to the end of the text', () => {
+    expect(clean('Claude Code did not start claude.ai Voigt: Payroll\nof 2026 ENOENT: Tamsin')).toBe('Claude Code did not start claude.ai <other>')
+    expect(clean('claude.ai Voigt; claude.ai Slack, claude.ai Payroll')).toBe('claude.ai <other>; claude.ai <slack>, claude.ai <other>')
+  })
+
+  it('takes no longer than the text is long, however many there are', () => {
+    const cleaner = new Cleaner(knowing(...Array.from({ length: 20 }, (_each, at) => `claude.ai Voigt ${at}`)), APP)
+    const took = (text: string): number => {
+      const start = performance.now()
+      cleaner.clean(text)
+      return performance.now() - start
+    }
+    // 6.5 s with a look at the whole rest of the text behind each.
+    expect(took('claude.ai Foo '.repeat(8_000))).toBeLessThan(ms(1_500))
+    expect(took(`claude.ai Foo${' ;'.repeat(28_000)}x`)).toBeLessThan(ms(1_500))
   })
 
   it('leaves the words of worfy around it', () => {
@@ -250,7 +300,7 @@ describe('the name of a claude.ai connector', () => {
       usage: {},
       code: { added: { code: 0, tests: 0, docs: 0 }, deleted: { code: 0, tests: 0, docs: 0 }, branches: 0, tickets: 0 },
     }
-    const cleaned = withoutConnectorNames(report)
+    const cleaned = withoutConnectorNames(report, [])
     expect(cleaned).toEqual({
       ...report,
       errors: [
@@ -263,10 +313,18 @@ describe('the name of a claude.ai connector', () => {
       ],
     })
     // Cleaned already, it stays as it is; a group without lines of the log gets none.
-    expect(withoutConnectorNames(cleaned)).toEqual(cleaned)
+    expect(withoutConnectorNames(cleaned, ['claude.ai Acme Jira'])).toEqual(cleaned)
     const group = { ...report.errors[0]! }
     delete group.context
-    expect(withoutConnectorNames({ ...report, errors: [group] }).errors[0]).not.toHaveProperty('context')
+    expect(withoutConnectorNames({ ...report, errors: [group] }, []).errors[0]).not.toHaveProperty('context')
+
+    // A name with a mark of an end in it goes whole, as from the log.
+    for (const name of ['claude.ai Jira: Voigt', 'claude.ai Jira ENOENT\nVoigt']) {
+      const waits = { ...group, template: `its connector ${name} is failed`, examples: [`Claude Code did not start ${name}`] }
+      expect(withoutConnectorNames({ ...report, errors: [waits] }, []).errors[0]).toMatchObject({ template: 'its connector claude.ai <jira> is failed', examples: ['Claude Code did not start claude.ai <jira>'] })
+    }
+    const said = { ...group, template: 'its connector claude.ai Voigt is failed Payroll is failed', examples: [] }
+    expect(withoutConnectorNames({ ...report, errors: [said] }, ['claude.ai Voigt is failed Payroll']).errors[0]).toMatchObject({ template: 'its connector claude.ai <other> is failed' })
   })
 })
 

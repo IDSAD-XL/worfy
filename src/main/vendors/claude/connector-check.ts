@@ -316,6 +316,10 @@ function listIsEarly(answer: unknown, connectors: readonly Connector[]): boolean
   return Array.isArray(answer) && answer.some((each) => isRecord(each) && each.status === 'pending')
 }
 
+/** The names of the connectors Claude Code listed since worfy started: a Report hides them (src/main/insights). */
+const heard = new Set<string>()
+export const heardConnectors = (): string[] => [...heard]
+
 /**
  * The connectors of the user, from a query of Claude Code that never sends a message (the MCP inventory's query, `start`),
  * in the folder `cwd`, read once its servers settle (listIsEarly). `wanted` names the connector the caller asks for: the
@@ -337,6 +341,7 @@ export async function listConnectors(
     const list = await settled(async (limit) => {
       const answer: unknown = await beforeLimit(status.call(asked), limit)
       const connectors = connectorsOf(answer)
+      for (const { name } of connectors) heard.add(name)
       const mine = connectors.filter((each) => wanted(each.name))
       return { connectors, early: listIsEarly(answer, mine) }
     }, timing)

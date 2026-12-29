@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { app } from 'electron'
 import type { OutboxReport } from '../../shared/insights/schema'
 import { isDirtyBuild } from '../../shared/version-number'
+import { appJiraSites } from '../assistant/sources/jira-sites-app'
 import { onJournalLine } from '../autopilot/journal'
 import { appBuildNumber } from '../build-number'
 import { onAppLogRecord } from '../diagnostics/app-log'
@@ -22,6 +23,7 @@ import { appMaskingStore } from '../masking/store'
 import { projectStore } from '../projects/store'
 import { dataRoot, diagnosticsDir } from '../storage/paths'
 import { claudeHomes, codexHomes } from '../storage/vendor-homes'
+import { heardConnectors } from '../vendors/claude/connector-check'
 import { Collector, type CollectorOptions } from './collect'
 import { KnownNames, readNames, readNamesNow, type NameSources } from './names'
 import { pruneOutbox } from './outbox'
@@ -70,6 +72,12 @@ export function collectInsights(options: CollectorOptions, sources: Sources = { 
   }
 }
 
+/**
+ * The claude.ai connectors worfy knows by name: those Claude Code listed since worfy started, and those of Jira the
+ * Assistant keeps with their sites. For the cleaning, and for what withoutConnectorNames cleans before it is sent.
+ */
+export const connectorNames = (): string[] => [...new Set([...heardConnectors(), ...appJiraSites().connectors()])]
+
 /** The Vendors that have a home folder here, whatever account it belongs to. */
 async function vendorsHere(): Promise<OutboxReport['app']['vendors']> {
   const [claude, codex] = await Promise.all([claudeHomes(), codexHomes()])
@@ -102,6 +110,7 @@ export function startInsights(): () => void {
     ownWords: (projectId) => appMaskingStore().words(projectId),
     epics: () => epics,
     machines: () => appLinkService()?.linkedMachines() ?? [],
+    connectors: connectorNames,
     home: homedir(),
     user: userInfo().username,
     host: hostname(),
