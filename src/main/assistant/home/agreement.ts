@@ -239,7 +239,8 @@ export class HomeAgreement {
 
   /**
    * A new pair (ticket 05): `record`, as this Machine keeps it, is what the other Machine asked for, or has just agreed to.
-   * So that one is known to hold it, whatever of its earlier words still comes. Throws when the disk refused.
+   * So no earlier word of that one counts any more. Whether it wrote the record too is not known where it asked
+   * (`unconfirmed`): its answer may be lost, and then there is no pair. Throws when the disk refused.
    */
   pairUp(record: HomeRecord): void {
     this.orRetry(() => {
@@ -375,7 +376,7 @@ export class HomeAgreement {
     if (answer.do === 'reply' && own === null && this.asked === from) return
     if (answer.do === 'reply') this.untold.add(from)
     else if (answer.do === 'take') await this.take(answer.record)
-    else if (answer.do === 'arrived') this.arrived()
+    else if (answer.do === 'settled') this.settled()
     this.settle()
   }
 
@@ -386,8 +387,8 @@ export class HomeAgreement {
     this.changed()
   }
 
-  /** The other Machine has what this one gave away: nothing new to tell it. */
-  private arrived(): void {
+  /** The other Machine has the record this one waited to hear of (`moving`, `unconfirmed`): nothing new to tell it. */
+  private settled(): void {
     if (this.own == null) return
     const { partner, home, on, version } = this.own
     const record: HomeRecord = { partner, home, on, version }

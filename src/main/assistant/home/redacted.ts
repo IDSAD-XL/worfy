@@ -29,6 +29,8 @@ const cardOf = (card: AssistantProposal): AssistantProposal => ({
   why: cut(card.why, PROPOSAL_WHY_MAX),
   prepare: card.prepare === null ? null : { ...card.prepare, text: cut(card.prepare.text, PREPARE_TEXT_MAX) },
   ...(card.schedule == null ? {} : { schedule: scheduleOf(card.schedule) }),
+  // The label of a rule of a Project is its title.
+  ...(card.applied == null ? {} : { applied: { ...card.applied, rows: card.applied.rows.map(({ label, before, after }) => ({ label: redactSecrets(label), before: redactSecrets(before), after: redactSecrets(after) })) } }),
   ...(card.closed == null ? {} : { closed: { ...card.closed, why: redactSecrets(card.closed.why) } }),
 })
 

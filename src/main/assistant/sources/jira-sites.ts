@@ -217,14 +217,14 @@ export class JiraSites {
 
   /**
    * Goes on from where the Machine the Assistant comes from left off. The switch of a site is each Machine's own: it stays,
-   * but for a site not known here, which must not be on when it was off there. A mark never goes back: a site that is off
-   * there was last checked here. The connectors are of this Machine's sign-in.
+   * but for a site not known here, which must not be on when it was off there. The later mark of the two counts, whatever
+   * the switches say: a site turned off on either Machine was read until then. The connectors are of this Machine's sign-in.
    */
   goOn(moved: MovedJiraSites): void {
     this.edit((state) => {
       for (const [id, site] of Object.entries(moved.sites)) {
         const kept = state.sites[id]
-        state.sites[id] = kept === undefined ? { ...site } : { url: kept.url, on: kept.on, told: kept.told || site.told, succeededAt: site.on ? Math.max(kept.succeededAt, site.succeededAt) : kept.succeededAt }
+        state.sites[id] = kept === undefined ? { ...site } : { url: kept.url, on: kept.on, told: kept.told || site.told, succeededAt: Math.max(kept.succeededAt, site.succeededAt) }
       }
       // One that named its sites here has them above.
       const before = Object.entries({ ...state.before, ...moved.before }).filter(([connector]) => state.connectors[connector]?.sites === undefined)

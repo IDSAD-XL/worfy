@@ -14,7 +14,7 @@ import type { Duties } from '../assistant/duties/duties'
 import { appAssistantHome } from '../assistant/home/app'
 import { NOT_SERVED, pairCaller } from '../assistant/home/caller'
 import { digestOf, turn } from '../assistant/home/ids'
-import { memoryWith, ofLocal } from '../assistant/home/portion'
+import { localAmong, memoryWith, ofLocal } from '../assistant/home/portion'
 import { isHomeHere, type HomeRecord } from '../assistant/home/record'
 import { appPairServing } from '../assistant/home/serve-app'
 import { ITEM_GONE } from '../assistant/window/view'
@@ -85,8 +85,7 @@ export function assistantHomeActsHandlers(deps: AssistantHomeActsDeps): HandlerM
       const self = localMachineOf(event)
       if (self === undefined) throw new Error(NOT_READY)
       // What is of a Project the home does not see stays in force here: the home sent nothing of it, or in place of it.
-      const local = new Set(deps.projects().flatMap((project) => (project.localOnly === true ? [project.id] : [])))
-      deps.duties.replace(memoryWith(turn({ from: home, to: self.id, items: items() }).memory(duties), deps.duties.shared(), ofLocal(local)))
+      deps.duties.replace(memoryWith(turn({ from: home, to: self.id, items: items() }).memory(duties), deps.duties.shared(), ofLocal(localAmong(deps.projects()))))
       deps.setSchedule(assistantSchedule)
       deps.taken({ home, version })
       return { version }

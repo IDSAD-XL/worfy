@@ -157,7 +157,7 @@ describe('the duties on their way to the other Machine', () => {
       rules: [{ ...rule, projectId: 'demo', text: 'a demo rule' }, { ...rule, projectId: 'docs', text: `not ${secret}` }],
       items: {},
     }
-    const sent = dutiesFor(PC, memory, new Set(['demo']))
+    const sent = dutiesFor(PC, memory, (id) => id === 'demo')
     expect(sent.duties).toEqual({ 'work-stalled': { counters, streak: 0, enabled: false }, 'waits-for-user': { counters, streak: 0, projects: ['docs'] } })
     expect(sent.rules.map((each) => each.projectId)).toEqual(['docs'])
     expect(sent.rules[0]?.text).toMatch(/^not /)

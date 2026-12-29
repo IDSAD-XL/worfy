@@ -180,7 +180,10 @@ export class HomeForward {
       return { ...own, home: { ...home, ...(knownAt === null ? {} : { knownAt }), ...(notRead.length === 0 ? {} : { notRead: [...notRead] }) } }
     }
     const trouble = this.trouble()
-    if (trouble !== null || this.screen === null) return { ...own, on: false, snoozed: [], hidden: [], proposals: [], journal: [], conversation: [], offer: { ...NO_OFFER }, home: { ...home, trouble: trouble ?? { kind: 'reading' } } }
+    // Unless they are on their way from here, the messages of no Project are of the Assistant this Machine had before the
+    // pair: they wait until the home has confirmed it, and go then.
+    const mine = pair.moving?.to === 'there' ? own.items : own.items.filter((item) => item.outside === null || item.projectId !== null)
+    if (trouble !== null || this.screen === null) return { ...own, items: mine, on: false, snoozed: [], hidden: [], proposals: [], journal: [], conversation: [], offer: { ...NO_OFFER }, home: { ...home, trouble: trouble ?? { kind: 'reading' } } }
     const items = this.deps.items()
     const byId = new Map(items.map((item) => [item.id, item]))
     const turned = turnScreen(this.screen, turn({ from: pair.partner, to: this.deps.self().id, items }))

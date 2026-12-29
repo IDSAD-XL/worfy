@@ -12,6 +12,7 @@ import AssistantSection from '../../src/renderer/settings/AssistantSection'
 import { SettingsShownContext, SHOWN_WHOLE } from '../../src/renderer/settings/search'
 import { acceptAppSettings } from '../../src/renderer/settings/useAppSettings'
 import { PAIR_ROW } from '../../src/renderer/settings/useAssistantSettings'
+import { toasts } from '../../src/renderer/toast/toasts'
 import type { PairView } from '../../src/shared/assistant/pair'
 import type { AssistantSettingsView, HomeChoice } from '../../src/shared/assistant/settings-view'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -55,6 +56,7 @@ let revision = 1
 const sent = (channel: string): unknown[] => calls.filter((call) => call.channel === channel).map((call) => call.input)
 
 beforeEach(() => {
+  toasts.setState({ toasts: [] })
   calls = []
   answers = {}
   const bridge: WorfyBridge = {
@@ -126,6 +128,8 @@ const label = (row: HTMLElement) => row.querySelector('.w-setting-row__label')?.
 const reason = (row: HTMLElement) => row.querySelector('.w-setting-row__description')?.textContent
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name })
 const dialog = () => screen.getByTestId('assistant-pair-dialog')
+/** The toasts. */
+const said = () => toasts.getState().toasts.map(({ kind, text }) => [kind, text])
 const lines = () => within(dialog()).getAllByRole('listitem').map((line) => line.textContent)
 
 describe('the states of the pair', () => {
@@ -166,6 +170,16 @@ describe('the states of the pair', () => {
     await mount({ pair: paired({ moving, here: false, move: 'held', separate: 'held', ...over }) })
     expect([label(home()), reason(home())]).toEqual([text, note])
     expect(within(home()).queryAllByRole('button')).toEqual([])
+  })
+
+  it('how the move goes on is said by a region that was there before it', async () => {
+    await mount({ pair: paired() })
+    const region = within(home()).getByRole('status')
+    expect(region.textContent).toBe('')
+    answers['assistant.pair'] = () => ({ ok: true, value: paired({ here: false, moving: 'there', problem: 'Update worfy on PC' }) })
+    await changed()
+    expect(within(home()).getByRole('status')).toBe(region)
+    expect(region.textContent).toBe('Last try: Update worfy on PC. worfy tries again by itself')
   })
 
   it('on a PC the texts say PC', async () => {
@@ -275,6 +289,66 @@ describe('what a click asks', () => {
     await changed()
     expect(screen.queryByTestId('assistant-pair-dialog')).toBeNull()
     expect(sent('assistant.pairChange')).toEqual([])
+    // Not without a word.
+    expect(said()).toEqual([['info', `The question was closed: ${after.pair === null && before.pair === null ? 'the machine is not linked any more' : 'where the Assistant works has changed'}`]])
+  })
+
+  it('after the person’s own move the row has the focus, and nothing is said of the dialog: it closed with that move', async () => {
+    await mount({ pair: paired() })
+    const asked = later()
+    answers['assistant.pairChange'] = () => asked.answer
+    const click = async (): Promise<void> => {
+      act(() => button('Move to PC').focus())
+      fireEvent.click(button('Move to PC'))
+      const yes = within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Move to PC' })
+      await waitFor(() => expect(yes.disabled).toBe(false))
+      fireEvent.click(yes)
+    }
+    await click()
+    // The pair changes before main has answered the click, and the button goes.
+    answers['assistant.pair'] = () => ({ ok: true, value: paired({ here: false, moving: 'there', version: 4 }) })
+    await changed()
+    expect(screen.queryByTestId('assistant-pair-dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('group', { name: PAIR_ROW.label }))
+    await asked.come({})
+    expect(said()).toEqual([])
+    // That click is over: the next dialog is closed by somebody else.
+    answers['assistant.pair'] = () => ({ ok: true, value: paired({ version: 5 }) })
+    await changed()
+    fireEvent.click(button('Move to PC'))
+    answers['assistant.pair'] = () => ({ ok: true, value: paired({ version: 6 }) })
+    await changed()
+    expect(screen.queryByTestId('assistant-pair-dialog')).toBeNull()
+    expect(said()).toEqual([['info', 'The question was closed: where the Assistant works has changed']])
+  })
+
+  it('the pair changed first, and main refuses the click: a toast says so, for the dialog is gone', async () => {
+    await mount({ pair: paired() })
+    let refuse: (answer: Answer) => void = () => undefined
+    answers['assistant.pairChange'] = () => new Promise<Answer>((resolve) => (refuse = resolve))
+    fireEvent.click(button('Separate…'))
+    fireEvent.click(button('Separate'))
+    answers['assistant.pair'] = () => ({ ok: true, value: paired({ version: 5 }) })
+    await changed()
+    await act(async () => refuse({ ok: false, error: 'Look at it again' }))
+    await waitFor(() => expect(said()).toEqual([['error', 'Look at it again']]))
+  })
+
+  it('after a refusal the click is over: Cancel gives the focus back to its button, and a change later is told of', async () => {
+    await mount({ pair: paired() })
+    answers['assistant.pairChange'] = () => ({ ok: false, error: 'PC is offline' })
+    act(() => button('Separate…').focus())
+    fireEvent.click(button('Separate…'))
+    fireEvent.click(button('Separate'))
+    await within(dialog()).findByRole('alert')
+    fireEvent.click(button('Cancel'))
+    expect(document.activeElement).toBe(button('Separate…'))
+    fireEvent.click(button('Separate…'))
+    fireEvent.click(button('Separate'))
+    await within(dialog()).findByRole('alert')
+    answers['assistant.pair'] = () => ({ ok: true, value: paired({ version: 5 }) })
+    await changed()
+    expect(said()).toEqual([['info', 'The question was closed: where the Assistant works has changed']])
   })
 
   it('a move: the login there, what stays on screen, and what the two Machines keep apart', async () => {

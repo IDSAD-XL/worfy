@@ -369,7 +369,8 @@ worfy ничего не пишет в репозитории Project-ов — н
   Между двумя Machine идёт только запись и то, что переезжает с Assistant-ом; файлы сами не синхронизируются.
   Переезд (Ticket 05) пишет `memory.json`, `window.json`, `wake.json`, отметки Slack и Jira в `assistant-check-marks.json`, отметки сайтов в
   `jira-sites.json`, `dailyWakeLimit` и `assistantSchedule` в `app-settings.json` поверх того, что было. Остальные файлы у каждой Machine свои;
-  таблица — в `docs/features/assistant.md`, «One Assistant for two machines».
+  таблица — в `docs/features/assistant.md`, «One Assistant for two machines». Второй Machine новой пары Ticket 05 добавляет в `home.json` отметку
+  `unconfirmed`, пока `home` не назвала ту же запись; на другую Machine она не уходит.
 - 2026-12-28 — Epic `worfy-insights`, Ticket 01: новый файл `<WORFY_DATA_DIR>/diagnostics/app.log` — собственный log worfy
   (`src/main/diagnostics/app-log.ts`). Пишет только main: предупреждения и ошибки своей консоли с меткой в начале,
   необработанные исключения и rejection-ы, ошибки окон (локальный канал `diagnostics.windowError`), сбой сборки Update.

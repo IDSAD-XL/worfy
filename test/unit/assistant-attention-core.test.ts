@@ -280,7 +280,7 @@ describe('the messages of no Project', () => {
     expect(coreOver(next, now).items(null)).toEqual(from.items(null))
     // Of a Project no Linked machine sees not even a key goes.
     expect(Object.keys(from.messages().seen)).toHaveLength(2)
-    expect(Object.keys(from.messages(new Set([PROJECT])).seen)).toHaveLength(1)
+    expect(Object.keys(from.messages((id) => id === PROJECT).seen)).toHaveLength(1)
   })
 
   it('leave nothing on the old one that could come back a second time, and the rest as it was', () => {

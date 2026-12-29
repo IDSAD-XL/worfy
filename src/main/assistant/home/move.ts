@@ -6,7 +6,8 @@
 //   shows the same reason beside an inactive button (view).
 // - A pair: the Machine where the person clicked asks the other one (`join`), which puts its own data aside, writes the
 //   record, stops its Assistant and agrees; then the first writes its record. If the answer is lost, the first has no
-//   pair, says so (`null`), and the other one's record goes: a second click makes the pair anew.
+//   pair, says so (`null`), and the other one's record goes: a second click makes the pair anew. So the messages of the
+//   second Machine's own Assistant stay in place until the first one says that it holds the record (`unconfirmed`).
 // - The person clicked on both at once: the Machine with the greater id goes on with its own, and refuses the other's.
 // - A move: only the home gives the Assistant away, by its own click or asked by the other (`yield`). Once it has written
 //   the record the move is decided, and it goes on by itself whenever the two are connected: the new home takes the set
@@ -120,8 +121,9 @@ export class HomeMove {
     try {
       if (record === null) this.deps.dropForeign()
       else if (record.moving === true) this.deps.clearChat()
-      // The other Machine has the messages. Some of a set that was not taken whole may be here: the next try brings them all.
-      else if (!isHomeHere(record)) this.deps.dropMessages()
+      // The Assistant and its messages are on the other Machine. Not before that one has confirmed the pair: without it this
+      // one goes on with its own. And not while they come here: they may be here already, and the record is written last.
+      else if (!isHomeHere(record) && record.unconfirmed !== true && coming === null) this.deps.dropMessages()
     } catch (error) {
       this.log(`what the other Machine of the pair left here was not cleaned up, it is tried at the next start: ${messageOf(error)}`)
     }
@@ -269,7 +271,7 @@ export class HomeMove {
     if (own !== null && own.version >= version) return { ok: false, version: own.version }
     // Where the Assistant of a pair does not work there is nothing of its own any more: that was put aside before.
     if (own === null || isHomeHere(own)) this.deps.keepBefore()
-    agreement.pairUp({ partner: caller, home: caller, on, version })
+    agreement.pairUp({ partner: caller, home: caller, on, version, unconfirmed: true })
     this.deps.changed()
     return { ok: true }
   }
@@ -340,7 +342,8 @@ export class HomeMove {
     if (record === null || isHomeHere(record)) return own()
     const machine = this.linkTo(record.partner).name
     try {
-      if (this.moving() !== null) throw new Error(ON_ITS_WAY)
+      const way = this.whyMoving()
+      if (way !== null) throw new Error(way)
       return settingsIn(await this.settingsThere(), { from: record.partner, to: this.deps.self().id, machine })
     } catch (error) {
       return { ...own(), home: { machine, reason: messageOf(error) } }
@@ -410,15 +413,20 @@ export class HomeMove {
     return this.held(link, true) ?? this.mayNotRead(link)
   }
 
+  /** Where the Assistant is on its way to, for the person at this Machine; null: it is not. */
+  private whyMoving(): string | null {
+    const moving = this.moving()
+    if (moving === null) return null
+    return moving.to === 'here' ? `The Assistant is on its way to this ${this.deps.kind}` : ON_ITS_WAY
+  }
+
   private whyNotMove(record: HomeRecord): string | null {
-    if (this.moving() !== null) return ON_ITS_WAY
     const link = this.linkTo(record.partner)
-    return this.held(link, !isHomeHere(record)) ?? this.mayNotRead(link)
+    return this.whyMoving() ?? this.held(link, !isHomeHere(record)) ?? this.mayNotRead(link)
   }
 
   private whyNotSeparate(record: HomeRecord): string | null {
-    if (this.moving() !== null) return ON_ITS_WAY
-    return this.held(this.linkTo(record.partner), true)
+    return this.whyMoving() ?? this.held(this.linkTo(record.partner), true)
   }
 
   private mayNotRead({ name, mayRead }: MoveLink): string | null {

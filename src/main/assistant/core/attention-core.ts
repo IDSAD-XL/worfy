@@ -293,13 +293,13 @@ export class AttentionCore {
   /**
    * The messages of outside sources of no Project, which belong to the Assistant and go with it to the other Machine of a
    * pair (worfy-assistant-home ticket 05), and the keys of all messages taken here: a read there that goes over the same time
-   * brings none of them anew. Those of the scopes `but` stay.
+   * brings none of them anew. Those of the Projects `but` stay.
    */
-  messages(but: ReadonlySet<string> = new Set()): AttentionMessages {
+  messages(but: (projectId: string) => boolean = () => false): AttentionMessages {
     const items = structuredClone(this.load(null).items.filter(isMessage))
     const seen: Record<string, number> = {}
     for (const scope of this.everyScope(null)) {
-      if (scope !== null && but.has(scope)) continue
+      if (scope !== null && but(scope)) continue
       for (const [key, at] of Object.entries(this.readable(scope)?.seen ?? {})) if (isMessageKey(key)) seen[key] = Math.max(at, seen[key] ?? 0)
     }
     return { items, seen }

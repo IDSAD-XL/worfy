@@ -21,7 +21,7 @@ import { redactSecrets } from '../../../shared/terminal-ai/redact'
 import { notOpenRefusal } from '../../link/ipc-adapter'
 import type { PartnerAccess } from './access'
 import { idOn } from './ids'
-import { memoryWithout, ofLocal } from './portion'
+import { memoryWithout, ofLocal, type IsLocal } from './portion'
 import { isHomeHere, type HomeRecord } from './record'
 
 /** How long after a call that failed the settings are sent again, in ms. */
@@ -30,12 +30,12 @@ export const SERVE_RETRY_MS = 60_000
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /**
- * The duties for Machine `partner`, without what is of the Projects `local`, which it does not see. Of the items the
+ * The duties for Machine `partner`, without what is of the Projects `isLocal`, which it does not see. Of the items the
  * counters took only its own go: the id of one of this Machine may hold a source's text, and is of no use there.
  */
-export function dutiesFor(partner: string, memory: DutyMemory, local: ReadonlySet<string> = new Set()): DutyMemory {
+export function dutiesFor(partner: string, memory: DutyMemory, isLocal: IsLocal = () => false): DutyMemory {
   const there = idOn(partner, '')
-  const shared: DutyMemory = memoryWithout(memory, ofLocal(local))
+  const shared: DutyMemory = memoryWithout(memory, ofLocal(isLocal))
   return {
     ...shared,
     rules: shared.rules.map((rule) => ({ ...rule, text: redactSecrets(rule.text), ...(rule.from.startsWith(there) ? {} : { from: '' }) })),
@@ -61,8 +61,8 @@ export interface PartnerServeDeps extends PartnerCallDeps {
   agreed(): boolean
   /** The duties (Duties.shared) and the schedule in force; throws while they cannot be read. */
   settings(): Pick<ServeInput, 'duties' | 'assistantSchedule'>
-  /** The Projects of this Machine that no Linked machine sees. */
-  localProjects?(): ReadonlySet<string>
+  /** As SetParts.localProjects. */
+  localProjects?(): IsLocal
   later?(run: () => void, ms: number): () => void
   log?(message: string): void
 }

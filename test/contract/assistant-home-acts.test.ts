@@ -723,14 +723,16 @@ describe('the duties of the home', () => {
   it('leave in force on the other Machine what is of its Demo project, which the home never sees', async () => {
     const counters = { shown: 1, accepted: 0, declined: 0, ignored: 0, liked: 0, disliked: 0 }
     const rule = { id: 'rule-demo', duty: 'work-stalled', projectId: DEMO, source: 'autopilot', kind: 'run-stopped', text: 'Do not show it in demo', createdAt: T0, from: 'x' }
+    // Of one that was removed from the list since: nobody knows whether the home saw it.
+    const removed = { ...rule, id: 'rule-removed', projectId: 'gone-3c4d5e6f', text: 'Do not show it there' }
     // Chosen for the Demo project alone, and for it and another one.
-    pcPut({ duties: { 'work-stalled': { projects: [DEMO], counters, streak: 0 }, 'waits-for-user': { projects: [DOCS, DEMO], counters, streak: 0 } }, rules: [rule], items: {} }, 'assistant', 'memory.json')
+    pcPut({ duties: { 'work-stalled': { projects: [DEMO], counters, streak: 0 }, 'waits-for-user': { projects: [DOCS, DEMO], counters, streak: 0 } }, rules: [rule, removed], items: {} }, 'assistant', 'memory.json')
     const world = await pair()
     // As the home has them after a move from here: the first off, for it was sent as none of its Projects.
     world.mac.duties.configure('work-stalled', { enabled: false })
     world.mac.duties.configure('waits-for-user', { projects: [idOn(PC, DOCS)] })
     await connected(world)
-    await until(() => expect(world.pc.duties.shared()).toMatchObject({ duties: { 'work-stalled': { projects: [DEMO] }, 'waits-for-user': { projects: [DOCS, DEMO] } }, rules: [rule] }))
+    await until(() => expect(world.pc.duties.shared()).toMatchObject({ duties: { 'work-stalled': { projects: [DEMO] }, 'waits-for-user': { projects: [DOCS, DEMO] } }, rules: [rule, removed] }))
     expect(world.pc.duties.enabled('work-stalled')).toBe(true)
     // It does not take the place of what the home chose for a Project both see.
     world.mac.duties.configure('work-stalled', { enabled: true, projects: [idOn(PC, DOCS)] })

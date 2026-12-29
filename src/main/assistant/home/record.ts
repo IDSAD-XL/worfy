@@ -25,6 +25,8 @@ export const homeRecordSchema = z.object({
 export const keptRecordSchema = homeRecordSchema.extend({
   /** The Assistant went to the other Machine, which has not said yet that it took the record. It never leaves this one. */
   moving: z.literal(true).optional(),
+  /** This Machine agreed to the pair, and the other one, its home, has not said yet that it wrote the record. As `moving`, it stays here. */
+  unconfirmed: z.literal(true).optional(),
 })
 export type HomeRecord = z.output<typeof keptRecordSchema>
 
@@ -40,8 +42,8 @@ export type HomeAnswer =
   | { do: 'end' }
   /** The one that came is in force: `record` is it as this Machine keeps it. */
   | { do: 'take'; record: HomeRecord }
-  /** The home says the same as the own record: it took over what this Machine gave away. */
-  | { do: 'arrived' }
+  /** The home says the same as the own record, which waited for it: it took over what this Machine gave away, or the pair is made. */
+  | { do: 'settled' }
 
 const NOTHING: HomeAnswer = Object.freeze({ do: 'nothing' })
 
@@ -75,6 +77,6 @@ export function answerTo(own: HomeRecord | null, came: HomeRecord | null, { from
   const { home, on, version } = came
   const record: HomeRecord = { partner: from, home, on, version }
   const wins = prevails(own, record, from)
-  if (wins === null) return own.moving === true && record.home === from ? { do: 'arrived' } : NOTHING
+  if (wins === null) return (own.moving === true || own.unconfirmed === true) && record.home === from ? { do: 'settled' } : NOTHING
   return wins ? { do: 'take', record } : { do: 'reply' }
 }

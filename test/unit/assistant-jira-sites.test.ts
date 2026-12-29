@@ -449,7 +449,9 @@ describe('the marks of the sites when the Assistant moves here (worfy-assistant-
   it.each([
     ['later there: that one', { succeededAt: T0 + HOUR }, T0 + HOUR],
     ['earlier there: the one here', { succeededAt: T0 - HOUR }, T0],
-    ['off there, whatever its mark says: the one here', { on: false, succeededAt: T0 + HOUR }, T0],
+    // Turned off there an hour ago, it was read until then: not read once more here.
+    ['off there and later: that one too', { on: false, succeededAt: T0 + HOUR }, T0 + HOUR],
+    ['off there and earlier: the one here', { on: false, succeededAt: T0 - HOUR }, T0],
   ])('%s', (_what, there, mark) => {
     let state: JiraSitesState = { connectors: {}, sites: { [A.id]: site() } }
     new JiraSites({ read: () => structuredClone(state), write: (next) => void (state = next) }, () => T0).goOn({ sites: { [A.id]: site(there), [B.id]: { ...site(there), url: B.url } } })

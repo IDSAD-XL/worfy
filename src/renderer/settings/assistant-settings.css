@@ -9,6 +9,11 @@
 .w-asst-pair {
   margin-bottom: var(--space-3);
 }
+/* It has the focus after a move: the button of the click is gone. */
+.w-asst-pair:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
 /* Two buttons beside a sentence: in a narrow window they go under it rather than squeeze it to a word a line. */
 .w-asst-pair .w-setting-row {
   flex-wrap: wrap;

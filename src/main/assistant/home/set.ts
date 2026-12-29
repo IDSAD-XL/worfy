@@ -38,7 +38,7 @@ import { wakeStateSchema } from '../wake/planner'
 import { windowStateFile, windowStatePath, windowStateSchema, type WindowState } from '../window/store'
 import type { AssistantWindow } from '../window/view'
 import { turn } from './ids'
-import { FOREIGN, memoryWith, memoryWithout, ofLocal, wakeWith, wakeWithout, windowWith, windowWithout, type Portion } from './portion'
+import { FOREIGN, memoryWith, memoryWithout, ofLocal, wakeWith, wakeWithout, windowWith, windowWithout, type IsLocal, type Portion } from './portion'
 import { memoryRedacted, messageRedacted, windowRedacted } from './redacted'
 import { scheduleInForce } from './serve'
 
@@ -70,8 +70,8 @@ export interface SetParts {
   messages: Pick<AttentionCore, 'messages' | 'takeMessages'>
   checks: Pick<CheckScheduler, 'marksOf' | 'takeMarks'>
   jira: Pick<JiraSites, 'moved' | 'goOn'>
-  /** The Projects of this Machine that no Linked machine sees. */
-  localProjects(): ReadonlySet<string>
+  /** Which Projects of this Machine no Linked machine sees, by the list as it is now. */
+  localProjects(): IsLocal
   /** The Project of a Schedule of this Machine. */
   projectOfSchedule?(scheduleId: string): string | null
 }

@@ -408,11 +408,13 @@ Machines there". What a click needs:
 | Run here | Full access | Read only or Full access |
 | Separate… | Full access | any |
 
-Every click asks first, and its window closes when the pair changes meanwhile: a yes counts only for what it told of.
+Every click asks first, and its window closes when the pair changes meanwhile: a yes counts only for what it told of. A
+notice says so then: "The question was closed: where the Assistant works has changed".
 **Use one for both…**: the Assistant of the machine you click on takes over, on or off as it is, with its Claude login and
 connectors. While it is off the window says so: none works then until you turn it on. The other one's own turns off. Its rules, memory,
 daily limit of wakes, check settings and messages of Slack and Jira go to `assistant/before-pair` in the data folder there, and nothing
-deletes them. When both machines are clicked at once, one pair comes of it.
+deletes them. The messages leave its list only once both machines have the pair: when the click comes to nothing, they are
+where they were, snoozed ones too. When both machines are clicked at once, one pair comes of it.
 
 **Moving it.** The Assistant stops on the one machine before it starts on the other. It then uses the Claude login and
 the claude.ai connectors of the other machine. The chat stays on screen; the Assistant remembers its notes, not every
@@ -451,11 +453,13 @@ What the home last knew of the other machine's items is read anew after a move. 
   its time, without the old one being connected. The old one keeps no copy.
 - **What is of a local-only Project**, such as the Demo project, does not leave its machine: its rules, cards, Snoozes and duties of
   its own lie there, out of use, until the Assistant is back or the pair ends. A duty chosen for such Projects alone arrives
-  turned off; one chosen for others too goes on for those.
-- **A token** in a text that moves (the chat, a rule, a card, the text of Summary) shows as "[redacted]" from then on. What
+  turned off; one chosen for others too goes on for those. A card of the settings or of a Schedule that was proposed from an
+  item of such a Project stays too, and so does a card about a duty chosen for such Projects alone. A Project you removed
+  from worfy counts as local-only, for nobody can say any more that it was not.
+- **A token** in a text that moves (the chat, a rule, a card and what it changed, the text of Summary) shows as "[redacted]" from then on. What
   Masking hides stays readable: a rule or a card says the same on both machines ([Masking](masking.md)).
-- **How far a Jira site was read** never goes back: of a site that was off at the old home the new one keeps its own time,
-  else the later of the two counts.
+- **How far a Jira site was read** never goes back: the later time of the two machines counts, also for a site that is
+  turned off on either.
 
 **Settings on the other Machine.** Below its row the section shows the settings of the home, inactive, with "Change these
 on PC". Only "In the window" and "System notifications" are the machine's own there. When PC cannot be asked, the section
@@ -483,7 +487,7 @@ the home (Settings → Machines there):
 | Read only | everything is shown; only Open works, and the tooltip of every other button says why |
 | Off | "Assistant is on Mac", and to turn on access there |
 | No connection | "Assistant is on Mac, offline", and what to do when Mac is gone for good |
-| The Assistant is on its way there | "Moving to Mac", and under it the same as in Settings → Assistant |
+| The Assistant is on its way | "Moving to Mac" on the machine it leaves, "Moving to this machine" on the one it comes to, and under it the same as in Settings → Assistant |
 | The two builds of worfy do not understand each other | "Update worfy on …": the older one of the two, or both when their versions are the same |
 
 In place of the home's screen the last four show the items of this Machine alone, each with Open and nothing else.
@@ -646,7 +650,8 @@ an older worfy has none of the three: the section says to update worfy there.
 - The receiver holds the screen to its own schema. One it does not know is not shown, and the versions both Machines said
   when they connected tell which worfy is older. After one it did not know it asks for the whole screen again, for the chat
   that went with it.
-- `assistant/home.json` marks a move the other Machine has not confirmed; until then the section says "Moving to …".
+- `assistant/home.json` marks a move the other Machine has not confirmed; until then the section says "Moving to …". It
+  marks a new pair the home has not confirmed as well: the Machine keeps its own messages of no Project that long, unseen.
 
 **What is done on the other Machine of a pair.** Two channels, both open only at Full access, and both checked again in main
 of the Machine that acts: the caller is the Machine of the pair, its record has the same version, and the Assistant is on,
@@ -676,7 +681,7 @@ Machine, where the Assistant works, the version of the record): one about anothe
 - `join`: the called Machine copies what it has to `assistant/before-pair` (the date in the name when the folder is
   there), writes the record of the pair, turns its Assistant off and answers; then the caller writes its record. When the
   answer is lost, the caller says that it has no pair, and the record there goes; so it does when the other Machine agrees only
-  after the caller gave up. A record left from an earlier pair of the two is
+  after the caller gave up. The called Machine drops its messages of no Project once the caller has said the record back. A record left from an earlier pair of the two is
   answered with its version, and the caller asks once more with the next one.
 - A move: the home writes the record with the other Machine as the home, marked as under way, stops the Assistant and
   tells the other Machine. That one asks for `set`, turns the names of Projects and items to its own point of view, writes the files, reads anew what the process holds of
