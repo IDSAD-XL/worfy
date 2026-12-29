@@ -1,8 +1,9 @@
-// The database of the insights server: every SQL statement is here (worfy-insights ticket 04).
+// The database of the insights server: every SQL statement is here (worfy-insights tickets 04 and 07).
 //
 // A list goes into a statement as one JSON parameter, through json_each: D1 takes at most 100 bound
 // parameters in a query. What belongs together goes into one batch, which D1 runs as one transaction.
-import type { Diagnosis, Report } from '../../src/shared/insights/schema'
+import { ERRORS_MAX, type Answer, type Diagnosis, type Report } from '../../src/shared/insights/schema'
+import type { Facts, Lines } from './issues'
 
 /**
  * The part of D1 the server uses. Written by hand and not taken from the types of Workers, so that the
@@ -71,6 +72,20 @@ async function hasReport(db: Database, report: Report): Promise<boolean> {
   return results.length > 0
 }
 
+/** What stands for the template of an error whose texts worfy could not clean (src/main/insights/send.ts). */
+export const NOT_CLEANED = '<not cleaned>'
+
+/**
+ * An error came back: a known installation had it in the build of `Fixed in` or a later one. It is not fixed any more, and
+ * the issue has to say so. After a Report and after the reading of the issues, so the order of the two does not matter.
+ * `which`: the fingerprints it is about, by the JSON ?1; ?2 is today.
+ */
+const comeBack = (which: string): string => `
+  UPDATE issues SET back = groups.last_build, void = issues.fixed_in, fixed_in = NULL, tell_users = NULL, fixed_day = NULL, tell_day = coalesce(issues.tell_day, ?2)
+  FROM groups WHERE groups.fingerprint = issues.fingerprint AND groups.known = 1 AND issues.fixed_in <= groups.last_build AND issues.fingerprint IN (${which})`
+/** The issue has to be told something, whatever the day. */
+const TO_TELL = '(issues.back IS NOT NULL OR (issues.problem IS NOT NULL AND issues.problem IS NOT issues.told))'
+
 /** Stores a Report and adds it to the sums of its day, once: a Report that is stored already changes nothing. */
 export async function addReport(db: Database, report: Report, today: string): Promise<void> {
   if (await hasReport(db, report)) return
@@ -105,7 +120,8 @@ export async function addReport(db: Database, report: Report, today: string): Pr
            rules = iif(excluded.known > known, excluded.rules, rules),
            kind = iif(excluded.known > known, excluded.kind, kind),
            label = iif(excluded.known > known, excluded.label, label),
-           template = iif(excluded.known > known, excluded.template, template),
+           -- A text that was not cleaned stands only until a cleaned one comes.
+           template = iif(excluded.known > known OR template = '${NOT_CLEANED}', excluded.template, template),
            first_build = iif(excluded.known > known, excluded.first_build,
              min(coalesce(first_build, excluded.first_build), coalesce(excluded.first_build, first_build))),
            last_build = iif(excluded.known > known, excluded.last_build,
@@ -141,6 +157,24 @@ export async function addReport(db: Database, report: Report, today: string): Pr
            branches = branches + excluded.branches, tickets = tickets + excluded.tickets`,
       )
       .bind(install, day, code.added.code, code.added.tests, code.added.docs, code.deleted.code, code.deleted.tests, code.deleted.docs, code.branches, code.tickets),
+    db.prepare(comeBack("SELECT value ->> 'fingerprint' FROM json_each(?1)")).bind(errors, today),
+    // What GitHub has to hear of. The sender does not wait for it: the schedule takes the jobs one by one. A new issue is for an
+    // uncaught exception of main and for an error two installations had or one on two days: two rows of group_days. An error
+    // that has its issue already gets new numbers.
+    db
+      .prepare(
+        `INSERT INTO issue_jobs (fingerprint, times)
+         SELECT groups.fingerprint, iif(issues.number IS NULL,
+             (SELECT sum(count) FROM group_days JOIN installs ON installs.id = install AND installs.known = 1 WHERE group_days.fingerprint = groups.fingerprint), 0)
+         FROM groups LEFT JOIN issues ON issues.fingerprint = groups.fingerprint
+         WHERE groups.fingerprint IN (SELECT value ->> 'fingerprint' FROM json_each(?1))
+           AND groups.known = 1 AND (SELECT known FROM installs WHERE id = ?2) = 1 AND coalesce(issues.gone, 0) = 0
+           AND (issues.number IS NOT NULL OR groups.label = 'main-uncaught' OR
+             (SELECT count(*) FROM group_days JOIN installs ON installs.id = group_days.install AND installs.known = 1
+              WHERE group_days.fingerprint = groups.fingerprint) >= 2)
+         ON CONFLICT (fingerprint) DO UPDATE SET times = excluded.times, fresh = 1`,
+      )
+      .bind(errors, install),
   ]
   try {
     await db.batch(statements)
@@ -149,15 +183,71 @@ export async function addReport(db: Database, report: Report, today: string): Pr
   }
 }
 
-/** The fingerprints this Report brought first, and whether the owner has stopped the sending. */
-export async function answerFacts(db: Database, report: Report): Promise<{ first: Set<string>; stop: boolean }> {
-  const [groups, settings] = await db.batch<{ value: string }>([
+/** Days for which an installation is told that an error it sent is fixed. */
+const TELL_FIXED_DAYS = 90
+
+type FixedRow = { fingerprint: string; fixedIn: number; tellUsers: string | null }
+type AnswerGroup = Answer['groups'][number]
+const DIAGNOSIS_BY: readonly string[] = ['local', 'server', 'off'] satisfies Answer['diagnosis'][]
+
+/**
+ * The answer to a stored Report: its own errors in their order, then the errors this installation sent earlier that are fixed.
+ * A repeated Report gets the same answer unless a person has changed something in between.
+ */
+export async function answerTo(db: Database, report: Report, today: string): Promise<Answer> {
+  const fingerprints = JSON.stringify(report.errors.map(({ fingerprint }) => fingerprint))
+  const [groups, settings, installs, fixes] = (await db.batch<unknown>([
+    db.prepare('SELECT fingerprint FROM groups WHERE first_report = ?2 AND fingerprint IN (SELECT value FROM json_each(?1))').bind(fingerprints, report.id),
+    db.prepare("SELECT name, value FROM settings WHERE name IN ('stop', 'diagnosis')"),
+    db.prepare('SELECT known, diagnosis FROM installs WHERE id = ?1').bind(report.install),
     db
-      .prepare('SELECT fingerprint AS value FROM groups WHERE first_report = ?2 AND fingerprint IN (SELECT value FROM json_each(?1))')
-      .bind(JSON.stringify(report.errors.map(({ fingerprint }) => fingerprint)), report.id),
-    db.prepare("SELECT value FROM settings WHERE name = 'stop'"),
+      .prepare(
+        `SELECT fingerprint, fixed_in AS fixedIn, tell_users AS tellUsers FROM issues
+         WHERE fixed_in IS NOT NULL AND EXISTS (SELECT 1 FROM group_days WHERE fingerprint = issues.fingerprint AND install = ?1 AND day >= ?2)
+         ORDER BY fixed_day DESC, fixed_in DESC, fingerprint LIMIT ${ERRORS_MAX}`,
+      )
+      .bind(report.install, dayBefore(today, TELL_FIXED_DAYS)),
+  ])) as [Result<{ fingerprint: string }>, Result<{ name: string; value: string }>, Result<{ known: number; diagnosis: string | null }>, Result<FixedRow>]
+
+  const setting = (name: string): string | undefined => settings.results.find((row) => row.name === name)?.value
+  const by = installs.results[0]?.diagnosis ?? setting('diagnosis') ?? 'off'
+  const diagnosis = DIAGNOSIS_BY.includes(by) ? (by as Answer['diagnosis']) : 'off'
+  // Whoever looks for no causes does not take the place of one that does.
+  const asked = diagnosis !== 'off' && installs.results[0]?.known === 1 ? await askForDiagnoses(db, report, fingerprints, today) : new Set<string>()
+
+  const first = new Set(groups.results.map(({ fingerprint }) => fingerprint))
+  const fixed = new Map(
+    fixes.results.map(({ fingerprint, fixedIn, tellUsers }): [string, AnswerGroup] => [fingerprint, { fingerprint, state: 'fixed', fixedIn, ...(tellUsers !== null && { tellUsers }) }]),
+  )
+  const own = report.errors.map(
+    ({ fingerprint }): AnswerGroup => ({
+      ...(fixed.get(fingerprint) ?? { fingerprint, state: first.has(fingerprint) ? 'new' : 'known' }),
+      ...(asked.has(fingerprint) && { diagnose: true }),
+    }),
+  )
+  for (const { fingerprint } of own) fixed.delete(fingerprint)
+  // The schema takes no more than ERRORS_MAX: what goes first is an answer that asks for nothing and tells nothing.
+  const rank = ({ state, diagnose }: AnswerGroup): number => (state === 'fixed' || diagnose ? 0 : state === 'new' ? 1 : 2)
+  const all = [...own, ...fixed.values()]
+  const answered = all.length > ERRORS_MAX ? all.sort((a, b) => rank(a) - rank(b)).slice(0, ERRORS_MAX) : all
+  return { groups: answered, diagnosis, ...(setting('stop') === '1' && { stop: true }) }
+}
+
+/**
+ * The errors of the Report whose cause this installation is to look for: one installation a day for each, and none when a known
+ * one has sent a Diagnosis of this build already, also one that found nothing.
+ */
+async function askForDiagnoses(db: Database, { app, install }: Report, fingerprints: string, today: string): Promise<Set<string>> {
+  const wanted = `FROM json_each(?1) AS sent WHERE NOT EXISTS (
+    SELECT 1 FROM diagnoses JOIN installs ON installs.id = diagnoses.install AND installs.known = 1
+    WHERE diagnoses.fingerprint = sent.value AND diagnoses.json ->> 'build' IS ?2)`
+  const [, mine] = await db.batch<{ fingerprint: string }>([
+    db.prepare(`INSERT INTO diagnose_days (fingerprint, day, install) SELECT sent.value, ?3, ?4 ${wanted} ON CONFLICT DO NOTHING`).bind(fingerprints, app.build, today, install),
+    db
+      .prepare(`SELECT sent.value AS fingerprint ${wanted} AND EXISTS (SELECT 1 FROM diagnose_days WHERE fingerprint = sent.value AND day = ?3 AND install = ?4)`)
+      .bind(fingerprints, app.build, today, install),
   ])
-  return { first: new Set(groups?.results.map(({ value }) => value)), stop: settings?.results[0]?.value === '1' }
+  return new Set(mine?.results.map(({ fingerprint }) => fingerprint))
 }
 
 /** Stores a Diagnosis, once. */
@@ -176,6 +266,7 @@ const KEPT: { table: string; key: string; days: number }[] = [
   { table: 'usage_days', key: 'feature, install, day', days: 400 },
   { table: 'code_days', key: 'install, day', days: 400 },
   { table: 'limits', key: 'install, day', days: 7 },
+  { table: 'diagnose_days', key: 'fingerprint, day', days: 7 },
 ]
 export const CLEAN_ROWS = 5_000
 /** Portions of one table in one night. A deleted row counts as a written one: the rest waits for the next night. */
@@ -197,4 +288,224 @@ export async function clean(db: Database, today: string): Promise<void> {
       if (meta.changes < CLEAN_ROWS) break
     }
   }
+}
+
+// ---- the issues at GitHub (ticket 07) ----
+
+/** New issues of everybody together in a day by UTC. */
+export const ISSUES_PER_DAY = 5
+/** The job that reads what people wrote into the issues. */
+export const READING = ''
+
+export interface Job {
+  fingerprint: string
+  /** How often GitHub has refused it. */
+  tries: number
+  /** The row of `issues`; undefined when GitHub was never asked. */
+  issue:
+    | { number: number | null; synced: string; commented: string | null; void: number | null; back: number | null; problem: string | null; told: string | null; tellDay: string | null }
+    | undefined
+}
+
+/** Puts the reading of the issues into the queue. */
+export async function askToRead(db: Database): Promise<void> {
+  await db.prepare('INSERT INTO issue_jobs (fingerprint) VALUES (?1) ON CONFLICT DO NOTHING').bind(READING).all()
+}
+
+/**
+ * Takes one job that can be done now, and moves its next try to `later`: so a run that breaks off, or is refused, leaves it to a
+ * later one, and two runs at once do not take the same. First what an issue has to be told, then the reading, then an issue whose
+ * making has no answer yet, then new ones, the frequent errors first and refused ones last, then new numbers, once a day for an
+ * issue. An issue without an answer counts for the day of its last try.
+ *
+ * It runs 144 times a day, so it reads every issue there is and of the errors that wait for one only the first, by their index.
+ */
+export async function takeJob(db: Database, now: string, later: string): Promise<Job | undefined> {
+  const { results } = await db
+    .prepare(
+      `WITH today AS (SELECT count(*) AS made FROM issues WHERE created = ?3)
+       UPDATE issue_jobs SET after = ?2, fresh = 0 WHERE NOT EXISTS (SELECT 1 FROM settings WHERE name = 'github_pause' AND value > ?1) AND fingerprint = (
+         SELECT fingerprint FROM (
+           SELECT issues.fingerprint, synced, CASE WHEN ${TO_TELL} THEN 0 WHEN number IS NULL THEN 2 ELSE 4 END AS turn
+           FROM today CROSS JOIN issues CROSS JOIN issue_jobs ON issue_jobs.fingerprint = issues.fingerprint
+           WHERE after <= ?1 AND iif(number IS NULL, made - (created = ?3) < ${ISSUES_PER_DAY}, ${TO_TELL} OR synced < ?3)
+           UNION ALL
+           SELECT fingerprint, '', 1 FROM issue_jobs WHERE fingerprint = '${READING}' AND after <= ?1
+           UNION ALL
+           SELECT * FROM (
+             SELECT fingerprint, '', 3 FROM today CROSS JOIN issue_jobs
+             WHERE made < ${ISSUES_PER_DAY} AND times > 0 AND after <= ?1 AND NOT EXISTS (SELECT 1 FROM issues WHERE issues.fingerprint = issue_jobs.fingerprint)
+             ORDER BY tries, times DESC, fingerprint LIMIT 1))
+         ORDER BY turn, synced, fingerprint LIMIT 1)
+       RETURNING fingerprint, tries`,
+    )
+    .bind(now, later, now.slice(0, 10))
+    .all<Pick<Job, 'fingerprint' | 'tries'>>()
+  const [job] = results
+  if (!job) return undefined
+  const issues = await db
+    .prepare('SELECT number, synced, commented, void, back, problem, told, tell_day AS tellDay FROM issues WHERE fingerprint = ?1')
+    .bind(job.fingerprint)
+    .all<NonNullable<Job['issue']>>()
+  return { ...job, issue: issues.results[0] }
+}
+
+/** GitHub has refused the job itself. */
+export async function putOff(db: Database, fingerprint: string, until: string): Promise<void> {
+  await db.prepare('UPDATE issue_jobs SET after = ?2, tries = tries + 1 WHERE fingerprint = ?1').bind(fingerprint, until).all()
+}
+
+/** Ends a job. It stays for a Report that came since it was taken, for what the issue has to be told, and when `rest` says so; then it can be taken at once. */
+const ended = (db: Database, fingerprint: string, rest = false): Statement[] => [
+  db
+    .prepare(`DELETE FROM issue_jobs WHERE fingerprint = ?1 AND fresh = 0 AND ?2 = 0 AND NOT EXISTS (SELECT 1 FROM issues WHERE fingerprint = ?1 AND ${TO_TELL})`)
+    .bind(fingerprint, Number(rest)),
+  db.prepare("UPDATE issue_jobs SET after = '', tries = 0, times = iif((SELECT number FROM issues WHERE fingerprint = ?1) IS NULL, times, 0) WHERE fingerprint = ?1").bind(fingerprint),
+]
+
+export async function endJob(db: Database, fingerprint: string): Promise<void> {
+  await db.batch(ended(db, fingerprint))
+}
+
+/** What an issue says of an error, from known installations only; undefined when none of them has sent it. */
+export async function factsOf(db: Database, fingerprint: string): Promise<Facts | undefined> {
+  const [groups, platforms, errors, diagnoses] = (await db.batch<unknown>([
+    db.prepare('SELECT label, template, first_build AS firstBuild, last_build AS lastBuild FROM groups WHERE fingerprint = ?1 AND known = 1').bind(fingerprint),
+    db
+      .prepare(
+        `SELECT platform, count(DISTINCT install) AS installs, sum(count) AS times FROM group_days JOIN installs ON installs.id = install AND known = 1
+         WHERE fingerprint = ?1 GROUP BY platform ORDER BY installs DESC, platform`,
+      )
+      .bind(fingerprint),
+    // The example of the last Report that has one. A Report without its texts still names the functions.
+    db
+      .prepare(
+        `SELECT error.value ->> 'functions' AS functions, error.value ->> '$.examples[0]' AS example
+         FROM (SELECT install, day FROM group_days JOIN installs ON installs.id = install AND known = 1 WHERE fingerprint = ?1 ORDER BY day DESC LIMIT 20) AS sent
+           JOIN reports ON reports.install = sent.install AND reports.day = sent.day
+           JOIN json_each(reports.json, '$.errors') AS error
+         WHERE error.value ->> 'fingerprint' = ?1 ORDER BY example IS NULL, sent.day DESC LIMIT 1`,
+      )
+      .bind(fingerprint),
+    // The best one: a cause before none, of the larger model, of the newest build.
+    db
+      .prepare(
+        `SELECT json FROM diagnoses JOIN installs ON installs.id = install AND known = 1 WHERE fingerprint = ?1
+         ORDER BY json ->> 'outcome' = 'cause' DESC, json ->> 'weak' IS NULL DESC, json ->> 'build' DESC, day DESC LIMIT 1`,
+      )
+      .bind(fingerprint),
+  ])) as [
+    Result<Pick<Facts, 'label' | 'template' | 'firstBuild' | 'lastBuild'>>,
+    Result<{ platform: string; installs: number; times: number }>,
+    Result<{ functions: string; example: string | null }>,
+    Result<{ json: string }>,
+  ]
+  const group = groups.results[0]
+  if (!group || platforms.results.length === 0) return undefined
+  const [error] = errors.results
+  const [diagnosis] = diagnoses.results
+  return {
+    ...group,
+    functions: error ? (JSON.parse(error.functions) as string[]) : [],
+    example: error?.example ?? undefined,
+    times: platforms.results.reduce((sum, { times }) => sum + times, 0),
+    platforms: platforms.results,
+    diagnosis: diagnosis && (JSON.parse(diagnosis.json) as Diagnosis),
+  }
+}
+
+/** Before GitHub is asked for a new issue: the row that says so, and takes one of the places of the day. */
+export async function reserveIssue(db: Database, fingerprint: string, today: string): Promise<void> {
+  await db.prepare('INSERT INTO issues (fingerprint, created) VALUES (?1, ?2) ON CONFLICT (fingerprint) DO UPDATE SET created = excluded.created').bind(fingerprint, today).all()
+}
+
+/** GitHub has refused to make it, so there is none and the place is free. */
+export async function releaseIssue(db: Database, fingerprint: string): Promise<void> {
+  await db.prepare('DELETE FROM issues WHERE fingerprint = ?1 AND number IS NULL').bind(fingerprint).all()
+}
+
+type Written = Lines & { number: number }
+
+/** The issue is there, with the numbers of today. */
+export async function issueMade(db: Database, fingerprint: string, number: number, today: string): Promise<void> {
+  await db.batch([db.prepare('UPDATE issues SET number = ?2, synced = ?3 WHERE fingerprint = ?1').bind(fingerprint, number, today), ...ended(db, fingerprint)])
+}
+
+/** The issue is there since an earlier try: its numbers are old, and what a person wrote into it was not read. */
+export async function issueFound(db: Database, fingerprint: string, written: Written, today: string): Promise<void> {
+  await db.batch([db.prepare('UPDATE issues SET number = ?2 WHERE fingerprint = ?1').bind(fingerprint, written.number), ...taken(db, [written], today), ...ended(db, fingerprint, true)])
+}
+
+/** The issue has what `job` found. When only a comment was due, the numbers that came since the issue got its own today are written tomorrow. */
+export async function issueSynced(db: Database, { fingerprint, issue }: Job, now: { today: string; commented: string | null }): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE issues SET synced = ?2, commented = ?3, back = iif(back IS ?4, NULL, back), told = ?5, tell_day = iif(back IS ?4 AND problem IS ?5, NULL, tell_day)
+         WHERE fingerprint = ?1`,
+      )
+      .bind(fingerprint, now.today, now.commented, issue?.back ?? null, issue?.problem ?? null),
+    ...ended(db, fingerprint, issue?.synced === now.today),
+  ])
+}
+
+export async function issueGone(db: Database, fingerprint: string): Promise<void> {
+  await db.batch([
+    db.prepare('UPDATE issues SET gone = 1, fixed_in = NULL, tell_users = NULL, fixed_day = NULL, back = NULL, problem = NULL WHERE fingerprint = ?1').bind(fingerprint),
+    db.prepare('DELETE FROM issue_jobs WHERE fingerprint = ?1').bind(fingerprint),
+  ])
+}
+
+/** Up to where the issues are read, a time of GitHub. */
+export async function readUpTo(db: Database): Promise<string | undefined> {
+  const { results } = await db.prepare("SELECT value FROM settings WHERE name = 'issues_since'").all<{ value: string }>()
+  return results[0]?.value
+}
+
+const SET = 'INSERT INTO settings (name, value) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET value = excluded.value'
+
+/** Takes over what people wrote into these issues. */
+function taken(db: Database, issues: Written[], today: string): Statement[] {
+  const json = JSON.stringify(issues)
+  const holds = 'written.fixed_in > coalesce(issues.void, 0)'
+  return [
+    db
+      .prepare(
+        `UPDATE issues SET problem = written.problem, tell_day = iif(written.problem IS NULL, issues.tell_day, coalesce(issues.tell_day, ?2)),
+           fixed_in = iif(${holds}, written.fixed_in, NULL), tell_users = iif(${holds}, written.tell_users, NULL),
+           fixed_day = iif(${holds}, iif(written.fixed_in IS issues.fixed_in, issues.fixed_day, ?2), NULL)
+         FROM (SELECT value ->> 'number' AS number, value ->> 'fixedIn' AS fixed_in, value ->> 'tellUsers' AS tell_users, value ->> 'problem' AS problem
+               FROM json_each(?1)) AS written
+         WHERE issues.number = written.number AND issues.gone = 0`,
+      )
+      .bind(json, today),
+    db.prepare(comeBack("SELECT fingerprint FROM issues WHERE number IN (SELECT value ->> 'number' FROM json_each(?1))")).bind(json, today),
+  ]
+}
+
+/** Stores what people wrote into a page of issues; `more`: the next page waits. */
+export async function storeLines(db: Database, issues: Written[], today: string, upTo: string | undefined, more: boolean): Promise<void> {
+  await db.batch([
+    ...taken(db, issues, today),
+    db.prepare(`INSERT INTO issue_jobs (fingerprint) SELECT fingerprint FROM issues WHERE ${TO_TELL} ON CONFLICT DO NOTHING`),
+    ...(upTo === undefined ? [] : [db.prepare(SET).bind('issues_since', upTo)]),
+    ...ended(db, READING, more),
+  ])
+}
+
+/** No request to GitHub before `until`. `failed`: since when the token does not work, the first time stays. */
+export async function pauseGitHub(db: Database, until: string, failed: string | undefined): Promise<void> {
+  await db.batch([
+    db.prepare(SET).bind('github_pause', until),
+    ...(failed === undefined ? [] : [db.prepare("INSERT INTO settings (name, value) VALUES ('github_failed', ?1) ON CONFLICT DO NOTHING").bind(failed)]),
+  ])
+}
+
+export async function gitHubWorks(db: Database): Promise<void> {
+  await db.prepare("DELETE FROM settings WHERE name IN ('github_pause', 'github_failed')").all()
+}
+
+export async function gitHubFailed(db: Database): Promise<boolean> {
+  const { results } = await db.prepare("SELECT 1 FROM settings WHERE name = 'github_failed'").all()
+  return results.length > 0
 }

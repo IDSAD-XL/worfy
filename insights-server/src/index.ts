@@ -1,15 +1,23 @@
 // The insights server (worfy-insights ticket 04): takes the Reports and the Diagnoses of worfy. It is an open
-// address, so everything that comes in is a stranger's until the token and the schema say otherwise.
+// address, so everything that comes in is a stranger's until the token and the schema say otherwise. A schedule
+// makes issues of the errors that come again (ticket 07, ./queue.ts); no request waits for that.
 //
 // Nothing is read out through it: a sender gets the answer to its own Report and no more. It never logs a
 // request, a token, an address or a text of the database, and it answers a refusal with the name of a
 // field, never with a value.
-import { answerSchema, diagnosisSchema, registerAnswerSchema, REPORT_BYTES_MAX, reportSchema, type Answer, type RegisterAnswer } from '../../src/shared/insights/schema'
-import { addDiagnosis, addInstall, addReport, answerFacts, clean, countRegistration, countRequest, dayBefore, installByTokenHash, type Database } from './store'
+import { answerSchema, diagnosisSchema, registerAnswerSchema, REPORT_BYTES_MAX, reportSchema, type RegisterAnswer } from '../../src/shared/insights/schema'
+import { workOff } from './queue'
+import { addDiagnosis, addInstall, addReport, answerTo, askToRead, clean, countRegistration, countRequest, dayBefore, gitHubFailed, installByTokenHash, type Database } from './store'
 
 export interface Env {
   DB: Database
+  /** Secrets of the Worker (README.md); undefined until the owner has set them. The repository is `<owner>/<name>`. */
+  GITHUB_TOKEN?: string
+  GITHUB_REPO?: string
 }
+
+/** The schedule of the queue in cloudflare.config.ts; every other one is the night's. */
+const QUEUE_CRON = '*/10 * * * *'
 
 /** The one body that is not in the shared schema; its fields are those of a Report. */
 const registerSchema = reportSchema.pick({ v: true }).extend({ platform: reportSchema.shape.app.shape.platform })
@@ -106,14 +114,7 @@ async function report(request: Request, db: Database, today: string): Promise<Re
   const data = await readSigned(reportSchema, request, db, today)
   if (data.day < dayBefore(today, DAYS_BACK) || data.day > dayBefore(today, -DAYS_AHEAD)) throw new Refusal(400, 'day')
   await addReport(db, data, today)
-  const { first, stop } = await answerFacts(db, data)
-  const answer: Answer = {
-    groups: data.errors.map(({ fingerprint }) => ({ fingerprint, state: first.has(fingerprint) ? 'new' : 'known' })),
-    // Nobody looks for causes yet: tickets 06 and 09 turn it on, by the installation (installs.diagnosis).
-    diagnosis: 'off',
-    ...(stop && { stop }),
-  }
-  return Response.json(answerSchema.parse(answer))
+  return Response.json(answerSchema.parse(await answerTo(db, data, today)))
 }
 
 async function diagnosis(request: Request, db: Database, today: string): Promise<Response> {
@@ -121,8 +122,17 @@ async function diagnosis(request: Request, db: Database, today: string): Promise
   return new Response(null, { status: 204 })
 }
 
+/** Says also that no issue can be made, or that nothing can be stored: the owner sees it here without the dashboard. D1 refuses every query over the limit of the day. */
+async function health(_request: Request, db: Database): Promise<Response> {
+  try {
+    return new Response((await gitHubFailed(db)) ? 'ok, issues wait' : 'ok')
+  } catch {
+    return new Response('the database does not answer', { status: 503 })
+  }
+}
+
 const ROUTES = new Map<string, (request: Request, db: Database, today: string) => Response | Promise<Response>>([
-  ['GET /v1/health', () => new Response('ok')],
+  ['GET /v1/health', health],
   ['POST /v1/register', register],
   ['POST /v1/report', report],
   ['POST /v1/diagnosis', diagnosis],
@@ -147,9 +157,14 @@ export default {
     }
   },
 
-  async scheduled(controller: { scheduledTime: number }, env: Env): Promise<void> {
+  async scheduled(controller: { scheduledTime: number; cron: string }, env: Env): Promise<void> {
+    const queue = controller.cron === QUEUE_CRON
+    const night = async (): Promise<void> => {
+      await askToRead(env.DB)
+      await clean(env.DB, dayOf(controller.scheduledTime))
+    }
     // Thrown on, so that Cloudflare shows the run as failed; the error of D1 itself would go to the log with its text.
-    const failure = await clean(env.DB, dayOf(controller.scheduledTime)).then(() => undefined, nameOf)
-    if (failure !== undefined) throw new Error(`the cleaning failed: ${failure}`)
+    const failure = await (queue ? workOff(env, controller.scheduledTime) : night()).then(() => undefined, nameOf)
+    if (failure !== undefined) throw new Error(`${queue ? 'the queue of the issues' : 'the cleaning'} failed: ${failure}`)
   },
 }

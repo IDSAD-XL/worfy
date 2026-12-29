@@ -10,8 +10,14 @@ export default defineConfig({
     name: 'worfy-insights',
     entrypoint,
     compatibilityDate: '2026-12-17',
-    env: { DB: bindings.d1({ id: DATABASE_ID, name: 'worfy-insights' }) },
-    triggers: [triggers.scheduled({ schedule: '17 3 * * *' })],
+    env: {
+      DB: bindings.d1({ id: DATABASE_ID, name: 'worfy-insights' }),
+      // The private repository of the issues and the token for it (README.md). Their values are at Cloudflare only.
+      GITHUB_TOKEN: bindings.secret(),
+      GITHUB_REPO: bindings.secret(),
+    },
+    // The cleaning at night, and the queue of the issues. src/index.ts tells them apart by the text of the second.
+    triggers: [triggers.scheduled({ schedule: '17 3 * * *' }), triggers.scheduled({ schedule: '*/10 * * * *' })],
     workersDev: true,
     // One address only: a preview of a version would be a second open door to the same database.
     previewUrls: false,
