@@ -23,6 +23,7 @@ Source: проба копии worfy 0.4.0+61b251e с выдуманными да
 
 - [ ] Test красный на нынешних стилях и называет оба имени.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/css-class-once.test.ts` exit 0 · mac - · f1c08cd32e3cf2834324e1b850e166ab876276cc
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/css-class-once.test.ts test/unit/sequence-live.test.tsx --repeats 9` exit 0 · mac - · 9e4f178a6b952b968edea30a52907f6a558c293d
 - [ ] Картинки в обеих темах: полоса над схемой во всю ширину, время строк без черты под ним, обе заметки Assistant-а.
   - evidence: screenshot pass · `../evidence/607-sequence-light.png` · mac dev · f1c08cd32e3cf2834324e1b850e166ab876276cc · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/607-sequence-dark.png` · mac dev · f1c08cd32e3cf2834324e1b850e166ab876276cc · scrub: 2026-12-30
@@ -41,9 +42,10 @@ Source: проба копии worfy 0.4.0+61b251e с выдуманными да
 5. **Test** `test/unit/css-class-once.test.ts`: у класса не больше одного собственного правила на верхнем уровне файла. На прежних стилях он красный и называет `.w-seq__time`, `.w-asst-note` и пять повторов без общих свойств. Пять повторов объединены, поэтому списка исключений нет. Состояния, вложенные селекторы, списки и `@media` test не трогает.
 6. **Guide**: в шапке Session — badge Vendor-а, чип состояния и Week; Model, Effort и Permissions выбирают под полем ввода. Обе страницы.
 7. **`docs/features`** не менялись: `transcripts-and-usage.md` уже пишет, что полоса стоит над схемой, а `sessions.md` — что селекты под полем ввода.
+8. **После review.** Полоса может занять вторую строку на тике часов, без новой строки схемы: тогда схема ниже, и последняя строка была видна не целиком. Пока человек внизу идущего хода, низ теперь остаётся на виду и при смене высоты (`ResizeObserver` в `SequenceView.tsx`). Кто прокрутил вверх или пришёл по Open in Sequence, остаётся на месте. Test — в `sequence-live.test.tsx`. Комментарий в `BrowserNode.css` исправлен.
 
 qmd: решений и уроков о повторе имени класса нет; место полосы над схемой задал worfy-agent-turn 07.
 
 Картинки сделаны без Electron: HTML компонентов с настоящими стилями и выдуманными данными в headless Chromium, розовая рамка — граница окна заданной ширины. Карточки на вкладке Waits бледные, потому что снят первый кадр их появления.
 
-Проверено: 109 файлов test-ов (все, что читают стили, и test-ы затронутых модулей), новый test десять раз подряд, types, eslint на изменённых файлах, проверки документов. Не запускались: e2e, окно приложения, весь `pnpm test`, gate fast.
+Проверено: 109 файлов test-ов (все, что читают стили, и test-ы затронутых модулей), новый test десять раз подряд, types, eslint на изменённых файлах, проверки документов. После правки из пункта 8 — те же файлы: 12 из 109 были красные под нагрузкой Mac, отдельно с `WORFY_TEST_TIMEOUT_SCALE=6` зелёные. Не запускались: e2e, окно приложения, весь `pnpm test`, gate fast.

@@ -85,15 +85,46 @@ function repeated(file: string, css: string): string[] {
 - Требование: [Что делаем](../issues/607-sequence-полоса-where-time-went-сжата.md#что-делаем)
 - Риски и пробелы test-ов: одно имя в двух разных файлах и повтор внутри `@media` или в списке селекторов test не ищет.
 
-## 5. Что сознательно не меняли
+## 5. Низ идущего хода остаётся на виду
+
+Code: `src/renderer/agent-turn/SequenceView.tsx:381-396` · key lines: 383, 389, 393
+
+```tsx
+  const keepBottom = useEffectEvent(() => {
+    const element = scroller.current
+    if (!live || focus !== null || !atBottom.current || element === null || element.scrollHeight <= element.clientHeight) return
+    element.scrollTop = element.scrollHeight
+  })
+  useLayoutEffect(() => {
+    keepBottom()
+  }, [live, focus, total])
+  // The height left for the rows changes with no new row too: the strip above takes a second line on a tick of the clock.
+  useEffect(() => {
+    const element = scroller.current
+    if (element === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => keepBottom())
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+```
+
+- Что делает: прокручивает к низу не только с новой строкой, но и когда меняется высота области схемы. Условия прежние: идущий ход, человек внизу, нет перехода к заданному моменту.
+- Почему здесь: полоса теперь стоит над схемой и на тике часов может занять вторую строку. Найдено на review.
+- Без него: схема становится ниже, и последняя строка «waiting for you» видна не целиком.
+- Требование: [Что делаем](../issues/607-sequence-полоса-where-time-went-сжата.md#что-делаем)
+- Риски и пробелы test-ов: в jsdom нет ни раскладки, ни `ResizeObserver`, поэтому test подставляет размеры и сам сообщает об их смене. В окне приложения это не проверено.
+
+## 6. Что сознательно не меняли
 
 `.w-chip--open` описан одинаково в `theme/chip.css` и `canvas/epic-frame.css`. Это разные файлы и один и тот же вид, ошибки нет.
 Страницы `docs/features` уже говорят верно и о полосе, и о шапке.
 
-## 6. Как проверено
+## 7. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/css-class-once.test.ts` на прежних стилях — exit 1, семь строк, среди них оба имени из ticket-а; после правки — exit 0, и ещё раз с `--repeats 9`.
 - 109 файлов test-ов, четырьмя частями: все, что читают стили, и test-ы Sequence, Assistant-а, Guide, Browser, Pull requests, Library и Session view — exit 0.
+- `node scripts/vitest-electron.mjs test/unit/sequence-live.test.tsx` до правки прокрутки — exit 1 (низ на 4500 вместо 4521), после — exit 0, и ещё раз с `--repeats 9`. Без условия «человек внизу» test красный.
+- Те же 109 файлов после правки прокрутки: 12 из них красные под большой нагрузкой Mac, почти все по пределу 15 s; отдельно, с `WORFY_TEST_TIMEOUT_SCALE=6`, — exit 0.
 - Картинки в обеих темах: ход из одного шага, ход с пятью частями при ширине 1200, 870, 480 и 320 px, идущий ход, обе заметки.
 
 ## Проверить себя
