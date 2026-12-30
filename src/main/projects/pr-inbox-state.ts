@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { settingsPath } from './settings'
+import { parseJsonText } from '../storage/json-text'
 
 export const PR_INBOX_FILE = 'pr-inbox.json'
 
@@ -75,7 +76,7 @@ export function writeNotificationsCursor(projectDataDir: string, account: string
 export function prInboxSetting(projectDataDir: string): boolean {
   let saved: unknown
   try {
-    saved = JSON.parse(readFileSync(settingsPath(projectDataDir), 'utf8'))
+    saved = parseJsonText(readFileSync(settingsPath(projectDataDir), 'utf8'))
   } catch {
     return true
   }

@@ -212,7 +212,7 @@ const writeProfile = (raw, before) => {
 }
 // qmd.covers of a connected project after retargetMemory: the folder it named before, replaced by the new one.
 function followMemory(moved) {
-    const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8"))
+    const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8").replace(/^\uFEFF/, ""))
     const before = JSON.stringify(raw, null, 2) + "\n"
     if (raw.qmd && typeof raw.qmd.covers === "string") raw.qmd.covers = raw.qmd.covers.split(moved).join(memoryPath)
     if (writeProfile(raw, before)) say(`qmd.covers of ${PROFILE_FILE} names ${memoryPath}`)
@@ -493,7 +493,7 @@ if (moved !== null) say(`${NAME}-memory now reads ${memoryPath}, not ${moved}`)
 if (named.length > 0) {
     if (moved !== null) followMemory(moved)
 } else {
-    const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8"))
+    const raw = JSON.parse(fs.readFileSync(PROFILE_FILE, "utf8").replace(/^\uFEFF/, ""))
     const names = wanted.map((w) => w.name)
     const where = MODE === "full" ? `the copy of the main branch ${source}` : `the Workflow folder ${source}`
     const covers = [

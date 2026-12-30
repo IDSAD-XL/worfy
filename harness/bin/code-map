@@ -42,6 +42,7 @@ const path = require("node:path")
 const { spawnSync } = require("node:child_process")
 // The git to start, with the variable of an eval run (EVAL_GIT).
 const { git: GIT } = require("../hooks/eval-env.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 const USAGE = `usage: code-map path [-C <dir>]
        code-map stale [-C <dir>]
@@ -238,7 +239,7 @@ const tmp = `${MAP}.${process.pid}.tmp`
 try {
     fs.mkdirSync(path.dirname(MAP), { recursive: true })
     fs.writeFileSync(tmp, text)
-    fs.renameSync(tmp, MAP)
+    renameBusy(tmp, MAP)
 } catch (e) {
     try {
         fs.rmSync(tmp, { force: true })

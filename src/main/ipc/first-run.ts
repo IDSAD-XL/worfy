@@ -35,12 +35,12 @@
 // WORFY_HARNESS_CONTRACT, and without that variable there are no such rows: the e2e runs of other features count
 // the rows of Health.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog } from 'electron'
 import { firstRunChecks, firstRunClose, firstRunHarnessClaude, firstRunHealth, firstRunReportChanged, firstRunRun, firstRunStartup, type Check, type CheckId, type FirstRunReport } from '../../shared/ipc/first-run'
 import { DEFAULT_SETTINGS } from '../../shared/agent/settings'
 import { agentEnv } from '../agent/env'
+import { homedirIn } from '../agent/home-folder'
 import { toEveryWindow } from '../broadcast'
 import type { AccountInfoLike } from '../agent/session'
 import { FirstRunActions, type Confirmation } from '../first-run/actions'
@@ -99,7 +99,7 @@ function accountInfo(env: Env, signal?: AbortSignal): Promise<AccountInfoLike> {
   const open = () =>
     queryFactoryFromEnv()({
       prompt: silence(),
-      cwd: env.HOME ?? homedir(),
+      cwd: homedirIn(env),
       resume: undefined,
       stderr: () => undefined,
       settings: { ...DEFAULT_SETTINGS, permissionMode: 'default' },

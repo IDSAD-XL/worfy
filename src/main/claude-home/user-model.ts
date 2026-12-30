@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { effortSchema, type EffortChoice } from '../../shared/agent/settings'
 import { claudeHome } from '../storage/paths'
+import { parseJsonText } from '../storage/json-text'
 
 /** Reads the user's model; null when it cannot be told. */
 export type UserModelReader = () => string | null
@@ -29,7 +30,7 @@ function readUserSettings(home: string): Record<string, unknown> | null {
   }
   let parsed: unknown
   try {
-    parsed = JSON.parse(text)
+    parsed = parseJsonText(text)
   } catch {
     return null
   }

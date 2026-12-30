@@ -67,6 +67,7 @@ import { claudeHomes } from '../storage/vendor-homes'
 import { agentGrowing, sessionGrowing, type AgentParse, type Growing, type SessionParse } from '../usage/transcript-index/parsers'
 import { oneList } from '../usage/transcript-responses'
 import type { HistoryPart, HistorySession } from '../vendors/history'
+import { parseJsonText } from '../storage/json-text'
 
 export { NamesOnly, type Growing } from '../usage/transcript-index/parsers'
 
@@ -548,7 +549,7 @@ export function filesOn(cache: TranscriptCache, tail: Tail = readNewLines): Tran
 
 async function readMeta(file: string): Promise<unknown> {
   try {
-    return JSON.parse(await readFile(file, 'utf8')) as unknown
+    return parseJsonText(await readFile(file, 'utf8'))
   } catch {
     return null
   }

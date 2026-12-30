@@ -182,8 +182,8 @@ describe('the transcripts of every Session of a Project over a period', () => {
     const across = await readProjectTranscripts({ ...input, period: { kind: 'week', start: midnight(2, 2) } }, options)
     expect(across.gaps).toEqual([{ source: 'transcript', start: midnight(2, 2), end: '2026-02-04T12:00:00.000Z', why: expect.stringContaining('cleanupPeriodDays') }])
 
-    // 60 days in the settings: nothing of that week is deleted yet, it simply had no work.
-    await writeFile(join(claude, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 60 }))
+    // 60 days in the settings, saved with a byte order mark: nothing of that week is deleted yet, it simply had no work.
+    await writeFile(join(claude, 'settings.json'), `${String.fromCharCode(0xfeff)}${JSON.stringify({ cleanupPeriodDays: 60 })}`)
     expect((await readProjectTranscripts(input, options)).gaps).toEqual([])
 
     // 30 days again, and a Session that began on January 28 and was last written on February 10: kept, it bounds the gap.

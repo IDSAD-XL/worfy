@@ -12,6 +12,19 @@ import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
 const CLI = join(process.cwd(), 'harness', 'bin', 'pr-reply-draft')
+const BUSY_RENAME = join(process.cwd(), 'harness', 'bin', 'tests', 'fixtures', 'busy-rename.cjs')
+/** A path for NODE_OPTIONS, where a backslash is an escape. */
+const preload = (file: string): string => `"${file.replaceAll('\\', '/')}"`
+/** Loaded into the script before it starts: the first rename onto the draft file is refused, and the person's text is in it then. */
+const EDITED_WHILE_BUSY = `const fs = require("node:fs"), rename = fs.renameSync
+let first = true
+fs.renameSync = (from, to) => {
+  if (!first || !String(to).endsWith("example-org-app-118.json")) return rename(from, to)
+  first = false
+  fs.copyFileSync(process.env.EDITED, to)
+  throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
+}
+`
 
 let root: string
 let home: string
@@ -48,8 +61,8 @@ interface Run {
   stderr: string
 }
 
-function write(input: unknown, args: string[] = [], cwd = repo): Run {
-  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, HARNESS_HOME: harnessHome, EVAL_HARNESS_HOME: '' }
+function write(input: unknown, args: string[] = [], cwd = repo, more: NodeJS.ProcessEnv = {}): Run {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, HARNESS_HOME: harnessHome, EVAL_HARNESS_HOME: '', ...more }
   // The gate runs the tests with CLAUDE_GATE_CONFIG naming the registry of this machine; the scripts would read
   // that one instead of the temporary HARNESS_HOME.
   for (const name of ['CLAUDE_GATE_CONFIG', 'CLAUDE_GATE_RESOLVE', 'CLAUDE_PROFILES_DIR', 'CLAUDE_PROFILE_BIN', 'CLAUDE_TICKET_BIN']) delete env[name]
@@ -256,6 +269,30 @@ describe('pr-reply-draft', () => {
     expect(run.status, run.stdout + run.stderr).toBe(2)
     expect(run.stderr).toBe(`pr-reply-draft: the draft file ${file} is not JSON (26 characters): nothing written\n`)
     expect(run.stdout + run.stderr).not.toMatch(/Private|words/u)
+  })
+
+  // On Windows a rename onto a file another process has open answers EPERM for that moment (lib/rename-busy.cjs).
+  it('writes the draft file another process has open for a moment', { timeout: ms(30_000) }, () => {
+    reset(replies([thread('PRRT_a', 'Earlier draft.')]))
+    const log = join(root, 'busy.log')
+    writeFileSync(log, '')
+    const run = write(replies([thread('PRRT_a', 'Fine.')]), [], repo, { NODE_OPTIONS: `--require ${preload(BUSY_RENAME)}`, BUSY_RENAMES: '5', BUSY_TARGET: 'example-org-app-118.json', BUSY_LOG: log })
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(readFileSync(log, 'utf8')).toBe('try\n'.repeat(6))
+    expect(saved().items[0]?.body).toBe('Fine.')
+    expect(leftovers()).toEqual([])
+  })
+
+  it('keeps what the person wrote into the draft file while it was busy', { timeout: ms(30_000) }, () => {
+    reset(replies([thread('PRRT_a', 'Earlier draft.')]))
+    const mine = join(root, 'mine.json')
+    writeFileSync(mine, JSON.stringify(replies([thread('PRRT_a', 'My own words.', { edited: true })])))
+    const edits = join(root, 'edits.cjs')
+    writeFileSync(edits, EDITED_WHILE_BUSY)
+    const run = write(replies([thread('PRRT_a', 'Fine.')]), [], repo, { NODE_OPTIONS: `--require ${preload(edits)}`, EDITED: mine })
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(saved().items[0]?.body).toBe('My own words.')
+    expect(leftovers()).toEqual([])
   })
 
   it('finds the project by -C, refuses a folder of no registered project, and refuses unknown arguments', { timeout: ms(30_000) }, () => {

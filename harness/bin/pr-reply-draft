@@ -46,6 +46,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const { spawnSync } = require("node:child_process")
 const { jsonPlace } = require("../lib/json-place.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 const BIN = path.dirname(fs.realpathSync(__filename))
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
@@ -205,12 +206,12 @@ for (let attempt = 1; ; attempt++) {
     try {
         fs.mkdirSync(path.dirname(file), { recursive: true })
         fs.writeFileSync(tmp, JSON.stringify(content, null, 2) + "\n")
-        if (read() !== before) {
+        // Asked before each try of the rename: worfy may write a reply while the file is busy.
+        if (!renameBusy(tmp, file, () => read() === before)) {
             fs.rmSync(tmp, { force: true })
             if (attempt < 3) continue
             die(2, `the draft file ${file} kept changing while the replies were merged: nothing written`)
         }
-        fs.renameSync(tmp, file)
     } catch (e) {
         try {
             fs.rmSync(tmp, { force: true })

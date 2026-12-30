@@ -505,6 +505,71 @@ describe('a refresh overtaken by', () => {
   })
 })
 
+// worfy-polish ticket 596: after a 401 the MCP SDK looks for the sign-in's addresses before it refreshes. When that fails
+// the call did not run, and its text says what failed: the sign-in, not the call.
+describe('a 401 whose sign-in then fails before the refresh', () => {
+  async function refusedWith(failure: () => Promise<Response>, refresh: boolean): Promise<{ id: string; answer: Awaited<ReturnType<typeof whoami>> }> {
+    const down = { now: false }
+    oauth = new IntegrationOAuth({
+      store,
+      openWindow: windowOpener(fakeElectron()),
+      clearPartition: async (partition) => void cleared.push(partition),
+      scopes: () => ['read', 'write'],
+      fetch: (input, init) => (down.now && String(input).includes('/.well-known/') ? failure() : fetch(input, init)),
+    })
+    const id = addOAuth('Acme — client A')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme-client-a')
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    if (!refresh) store.replaceSecrets(id, { access: store.secret(id, 'access')!, client: store.secret(id, 'client')! })
+    stub.expireAccessTokens()
+    down.now = true
+    const answer = await whoami(client)
+    down.now = false
+    return { id, answer }
+  }
+
+  it.each([
+    ['a 503', () => Promise.resolve(new Response('upstream unavailable', { status: 503 }))],
+    ['a page of a proxy', () => Promise.resolve(new Response('<html>Blocked</html>', { status: 200, headers: { 'content-type': 'text/html' } }))],
+  ])('%s: the sign-in could not be refreshed, and the service did not run the call', async (_name, failure) => {
+    const { id, answer } = await refusedWith(failure, true)
+    expect(answer.isError).toBe(true)
+    expect(textOf(answer)).toMatch(/^Acme — client A: the sign-in could not be refreshed/u)
+    expect(textOf(answer)).not.toContain('may have run')
+    expect(proxy.status(id)?.status.state).toBe('error')
+    expect(textOf(await whoami(clients[0]!))).toBe('dataset client-1')
+    expect(stub.initializes()).toBe(1)
+  })
+
+  it('a call sent again with the new token and then cut may have run: its text says so', async () => {
+    let calls = 0
+    oauth = new IntegrationOAuth({
+      store,
+      openWindow: windowOpener(fakeElectron()),
+      clearPartition: async (partition) => void cleared.push(partition),
+      scopes: () => ['read', 'write'],
+      fetch: (input, init) => {
+        if (typeof init?.body === 'string' && init.body.includes('"tools/call"') && ++calls === 3) return Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', syscall: 'read' }) }))
+        return fetch(input, init)
+      },
+    })
+    const id = addOAuth('Acme — client A')
+    await oauth.signIn(id)
+    const client = await session(id, 'acme-client-a')
+    expect(textOf(await whoami(client))).toBe('dataset client-1')
+    stub.expireAccessTokens()
+    expect(textOf(await whoami(client))).toMatch(/ECONNRESET\. The service may have run the call/u)
+    expect(calls).toBe(3)
+  })
+
+  it('with no refresh token there is nothing to try again: a sign-in is needed', async () => {
+    const { id, answer } = await refusedWith(() => Promise.resolve(new Response('upstream unavailable', { status: 503 })), false)
+    expect(textOf(answer)).toBe(signInNeeded('Acme — client A'))
+    expect(proxy.status(id)?.status).toEqual({ state: 'needs-sign-in' })
+  })
+})
+
 // worfy-polish ticket 330: the token endpoint that fails says nothing about the sign-in. The access token has expired,
 // the refresh meets a failure — a 5xx, a cut connection, a page without a token — and the agent hears that the sign-in
 // could not be refreshed, never «Ask the user to sign in»; the next call refreshes and goes through.

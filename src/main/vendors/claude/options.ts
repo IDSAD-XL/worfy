@@ -117,6 +117,7 @@ import { HARNESS_PLUGIN_NAME } from '../../harness/locate'
 import { EPIC_VARIABLE, guardVariables, NOT_STARTED_MESSAGE } from '../session'
 import { sdkServerConfig, type ClaudeMcpServer } from './mcp'
 import { allowedMcpEntries, type McpAddresses } from './mcp-addresses'
+import { parseJsonText } from '../../storage/json-text'
 
 export interface RuntimeInfo {
   /** app.isPackaged */
@@ -751,7 +752,7 @@ export const SYNCED_EXTENSIONS = 'claude.ai'
 function enabledPluginIds(file: string): string[] {
   let parsed: unknown
   try {
-    parsed = JSON.parse(readFileSync(file, 'utf8'))
+    parsed = parseJsonText(readFileSync(file, 'utf8'))
   } catch {
     return []
   }

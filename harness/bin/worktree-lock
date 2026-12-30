@@ -35,6 +35,7 @@ import crypto from "node:crypto"
 import { execFileSync } from "node:child_process"
 // The git to start and the Harness state folder, with the variables of an eval run (EVAL_GIT, EVAL_HARNESS_HOME).
 import { git as GIT, harnessHome } from "../hooks/eval-env.cjs"
+import { renameBusy } from "../lib/rename-busy.cjs"
 
 const cmd = process.argv[2]
 const HOOK = ["claim", "beat", "release"].includes(cmd)
@@ -316,7 +317,7 @@ const main = () => {
                 try {
                     const tmp = `${file}.${process.pid}.tmp`
                     fs.writeFileSync(tmp, JSON.stringify(all, null, 2) + "\n")
-                    fs.renameSync(tmp, file)
+                    renameBusy(tmp, file)
                 } catch {
                     /* not written — next time */
                 } finally {

@@ -270,7 +270,7 @@ function profilePart(given) {
         const rules = withoutSources(readText(path.join(dir, "rules.md")) ?? "")
         let skill = null
         try {
-            skill = JSON.parse(json)?.workflow?.ticket_skill ?? null
+            skill = JSON.parse(json.replace(/^\uFEFF/, ""))?.workflow?.ticket_skill ?? null
         } catch {
             throw new Usage(`${path.join(dir, "profile.json")} is not JSON`)
         }

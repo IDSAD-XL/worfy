@@ -291,6 +291,13 @@ and removing the staging folder after a failure get 10 s each, so the worst fail
 in place and the previous one cannot be removed, the install goes on and the next install removes that folder. Off
 Windows the same errors are not tried again.
 
+The scripts and hooks that save Tickets, Profiles, code maps, the registry of worktrees, the review history, drafts of replies,
+the call log, the hook cache and the gate's failure records try the rename of a file another program holds open (an
+antivirus, worfy itself) again for about half a second (`harness/lib/rename-busy.cjs`).
+
+A `profile.json` or a `settings.json` saved with a byte order mark, as Notepad and Windows PowerShell 5 write it, is read
+as any other. worfy and the scripts write it back without the mark.
+
 #### On a Linked machine
 
 A Linked machine cannot start an install or a move here: the channels of both are local. The item and the form describe

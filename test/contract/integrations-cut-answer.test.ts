@@ -5,12 +5,15 @@
 // it cannot be. The service is the stub on 127.0.0.1, which writes the streams of these tests itself.
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
+import type { AddressInfo, Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IntegrationProxy } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
+import { generateCertificate } from '../../src/main/link/identity'
 import type { McpToolResult } from '../../src/main/vendors/mcp'
 import { startServiceStub, STUB_TOOLS, type ServiceStub, type ServiceStubOptions } from '../fixtures/integrations/service-stub'
 import { ms } from '../time-scale'
@@ -277,16 +280,8 @@ describe('a call that got no answer for another reason', () => {
     expect(got).toEqual(refused(`Acme: No answer from ${new URL(stub.url).host}: UND_ERR_SOCKET${MAY_HAVE_RUN}`))
   }, ms(20_000))
 
-  const because = (cause: object) => (): Promise<Response> => Promise.reject(new TypeError('fetch failed', { cause }))
-  const connect = { code: 'ECONNREFUSED', syscall: 'connect' }
-  it.each<[string, boolean, () => Promise<Response>, string]>([
-    ['nobody listens at the address', false, nobodyListens, 'ECONNREFUSED'],
-    ['no address of the host answers', false, because({ code: 'ECONNREFUSED', errors: [connect, connect] }), 'ECONNREFUSED'],
-    ['the name of the host is not found', false, because({ code: 'ENOTFOUND', syscall: 'getaddrinfo' }), 'ENOTFOUND'],
-    ['the connection took too long to open', false, because({ code: 'UND_ERR_CONNECT_TIMEOUT' }), 'UND_ERR_CONNECT_TIMEOUT'],
-    ['the network went away with the request out', true, because({ code: 'ECONNRESET', syscall: 'read' }), 'ECONNRESET'],
-    ['the service was silent for too long', true, because({ code: 'UND_ERR_HEADERS_TIMEOUT' }), 'UND_ERR_HEADERS_TIMEOUT'],
-  ])('%s: the text says it may have run — %s', async (_how, mayHaveRun, failing, code) => {
+  /** The stub opens the connection, and each call of a tool gets `failing` in place of its answer. */
+  async function failingCalls(failing: () => Promise<Response>): Promise<void> {
     await service(() => false)
     const signed: typeof fetch = (input, init) => {
       if (typeof init?.body === 'string' && init.body.includes('"tools/call"')) return failing()
@@ -297,6 +292,59 @@ describe('a call that got no answer for another reason', () => {
     const store = new IntegrationStore(join(root, 'signed'))
     id = store.add({ service: 'custom', label: 'Acme', auth: 'oauth', transport: { kind: 'http', url: stub.url } }).id
     proxy = new IntegrationProxy({ store, oauth: () => ({ fetch: signed }) })
+  }
+
+  // worfy-polish ticket 596: TLS refuses before the request goes out, and that is no trouble of the network.
+  it.each([
+    ['a certificate nobody vouches for', 'certificate', async () => {
+      const { key, certificate } = await generateCertificate('test')
+      return createSecureServer({ key, cert: certificate })
+    }],
+    ['a server that speaks no TLS', 'unreachable', async () => createServer()],
+  ] as [string, string, () => Promise<Server>][])('%s: said so, and the call did not run', async (_what, trouble, start) => {
+    const server = await start()
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = `https://127.0.0.1:${String((server.address() as AddressInfo).port)}/mcp`
+      await failingCalls(() => fetch(address, { method: 'POST', body: '{}' }))
+      const answer = await proxy.request(id, 'whoami', {}, ms(4_000))
+      expect(answer).toEqual({ ok: false, failure: { kind: 'connection', trouble, message: expect.stringMatching(/^(?:The certificate of|No secure connection to) 127\.0\.0\.1/u) as unknown } })
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
+  }, ms(20_000))
+
+  it('an error of the service with the code the MCP SDK has for a closed connection is the service`s answer', async () => {
+    let held: { response: ServerResponse; of: number | string | undefined } | undefined
+    await service(({ tool: name, id: of }, response) => {
+      if (name === 'held') held = { response: stream(response), of }
+      else if (name === 'cut') response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: of, error: { code: -32000, message: 'this board is archived' } }))
+      else return false
+      return true
+    })
+    const beside = (await tool('held'))()
+    await vi.waitFor(() => expect(held).toBeDefined(), { timeout: ms(10_000) })
+    const answer = await proxy.request(id, 'cut', {}, ms(4_000))
+    expect(answer).toEqual({ ok: false, failure: { kind: 'service', anew: true, message: expect.stringContaining('this board is archived') as unknown } })
+    expect(proxy.status(id)?.status).toEqual({ state: 'signed-in' })
+    // A service that lost the session may say so with this code: the next call opens another, and the call beside goes on.
+    expect(await (await tool('whoami'))()).toEqual({ content: [{ type: 'text', text: 'dataset alpha' }] })
+    expect(stub.initialized('alpha')).toBe(2)
+    held?.response.end(`event: message\ndata: ${result(held.of, 'held to the end')}\n\n`)
+    expect(await soon(beside)).toEqual({ content: [{ type: 'text', text: 'held to the end' }] })
+  }, ms(20_000))
+
+  const because = (cause: object) => (): Promise<Response> => Promise.reject(new TypeError('fetch failed', { cause }))
+  const connect = { code: 'ECONNREFUSED', syscall: 'connect' }
+  it.each<[string, boolean, () => Promise<Response>, string]>([
+    ['nobody listens at the address', false, nobodyListens, 'ECONNREFUSED'],
+    ['no address of the host answers', false, because({ code: 'ECONNREFUSED', errors: [connect, connect] }), 'ECONNREFUSED'],
+    ['the name of the host is not found', false, because({ code: 'ENOTFOUND', syscall: 'getaddrinfo' }), 'ENOTFOUND'],
+    ['the connection took too long to open', false, because({ code: 'UND_ERR_CONNECT_TIMEOUT' }), 'UND_ERR_CONNECT_TIMEOUT'],
+    ['the network went away with the request out', true, because({ code: 'ECONNRESET', syscall: 'read' }), 'ECONNRESET'],
+    ['the service was silent for too long', true, because({ code: 'UND_ERR_HEADERS_TIMEOUT' }), 'UND_ERR_HEADERS_TIMEOUT'],
+  ])('%s: the text says it may have run — %s', async (_how, mayHaveRun, failing, code) => {
+    await failingCalls(failing)
     expect(await soon((await tool('whoami'))())).toEqual(refused(`Acme: ${mayHaveRun ? 'No answer from' : 'Could not reach'} ${new URL(stub.url).host}: ${code}${mayHaveRun ? MAY_HAVE_RUN : ''}`))
   }, ms(20_000))
 

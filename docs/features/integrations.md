@@ -254,11 +254,18 @@ buttons still work on this Machine, and the sign-in opens here.
   before its answer. The service may have run the call all the same: check before you repeat it.» The second sentence
   stands after every such failure, «No answer from <host>: <code>» too, but for a request that surely never went out —
   the host was not found, refused the connection or took too long to open it —, which says «Could not reach <host>: <code>».
+  A certificate worfy does not accept says «The certificate of <host> was not accepted: <code>», and a TLS handshake that failed
+  «No secure connection to <host>: <code>»: nothing went out there either.
+- An error the service itself answers with reaches the agent in the service's words, the code -32000 too, which many services
+  use for their own refusals: no word of a lost connection. After a -32000 the next call opens a new connection, for a service that
+  lost the old one may answer so for ever.
 - A refresh the service failed to answer — a 5xx, a cut connection, the 403 page of a proxy or a VPN, a page with no
   token — is not a refused sign-in; only an OAuth refusal is (`invalid_grant`, `invalid_client`, `unauthorized_client`): the tool answers «<label>: the sign-in could not be refreshed: … The sign-in is kept; try again
   later.», the row shows `Error`, and the next call that gets through puts it back to `Signed in`, with nobody signing in.
   A service may refuse in words of its own, which reads the same every time: the text says to sign in again if it goes
   on, with Re-sign in on the row or Sign in in Settings.
+  The same text stands when the service refused a call (401) and the pages that tell where to sign in did not answer; with
+  no refresh token kept there is nothing to try again, and the tool answers «Sign-in needed».
 - Refreshed tokens the disk refuses to take — the secrets file held by an antivirus, a full disk — are used from memory:
   tools go on working, and worfy tries the write again a second later, then when it next reads them, at most once a second. Until a write goes
   through the file keeps the sign-in before the refresh whole, so quitting worfy before that may end in `Sign-in needed`.
@@ -289,7 +296,8 @@ failed: «<label>: sign-in needed» or «<label>: <what failed>», tokens hidden
 | What failed | The text | What the row says to do |
 |---|---|---|
 | The service refused the sign-in | «sign-in needed» | Sign in, for an Integration that signs in through the service's page; a new token otherwise |
-| No answer: no network, a wrong address, a connection that was lost | «Could not reach <host>: <code>» or «No answer from <host>: <code>» | Check the network and the address, then Test; the sign-in is kept |
+| No answer: no network, a wrong address, a connection that was lost, a TLS handshake that failed | «Could not reach <host>: <code>», «No answer from <host>: <code>» or «No secure connection to <host>: <code>» | Check the network and the address, then Test; the sign-in is kept |
+| The certificate of the service is not accepted: out of date, of an unknown issuer, of another host | «The certificate of <host> was not accepted: <code>» | Check the date of this computer and the address, and whether a proxy or a VPN stands between, then Test; the sign-in is kept |
 | The command of a local server is not there | «the command "<name>" was not found»: the program alone, `npx` of a whole line typed as the command | Install it, or add the Integration again with another command |
 | The token has a character a header does not take: a masked copy, a letter of another alphabet | «The token has a character that cannot be sent: copy it whole, not masked, and put it in again»; no request is sent | As for anything else: «New token…» |
 | The service does not let the token in (HTTP 403) | The service's text | Another token, with «New token…» |
@@ -511,7 +519,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/unit/sign-in-windows.test.ts` | Every list of windows in main leaves the sign-in windows out. |
 | `test/unit/integration-server-name.test.ts` | The slug of a label, a part of the id on a clash, the names a list from before names gives to nobody, «Jira 2» next to a single «Jira», a name of Claude Code's taken. |
 | `test/contract/integrations-proxy.test.ts` | Two Integrations on one address each with its own data, one shared connection, a stdio server's secret in its environment, cancelled calls, an HTTP error to one call beside a call still running, a changed secret, a secret the service quotes back hidden. |
-| `test/contract/integrations-cut-answer.test.ts` | A stream of the service that ends before the answer: cut or closed, the call ends at once and alone and is not sent again, an opening and a list of the tools too; a stream with event ids is resumed, and ends the call only when it cannot be; which failures say that the service may have run the call. |
+| `test/contract/integrations-cut-answer.test.ts` | A stream of the service that ends before the answer: cut or closed, the call ends at once and alone and is not sent again, an opening and a list of the tools too; a stream with event ids is resumed, and ends the call only when it cannot be; which failures say that the service may have run the call; a certificate or a handshake TLS refuses, and an error -32000 of the service itself. |
 | `test/contract/mcp-http.test.ts` | worfy's endpoint for Codex: tokens, the edges of the transport, a cancel that comes while the tools are still listed, and one of an id used twice. |
 | `test/contract/integrations-quit.test.ts` | The quit held until the stdio servers are gone: one that goes on after its stdin closed, with a process of its own, one still opening, one that ends by itself; no server started after the quit began. While worfy goes on: Remove of one Integration of two, also while its connection opens, a connection replaced after a failed call beside a running one, a server that failed `initialize`, a quit during a Remove; which processes are killed, a pid used again passed over. |
 | `test/contract/integrations-claude-session.test.ts` | A Claude Code Session gets exactly its enabled Integrations next to `worfy-canvas`, the Profile's list untouched, Autopilot, Turn off for this Session, the row's source and label; two labels of one slug: the name after a Restart with one turned off, «Always allow» not reaching the other, the row with Restart; a server of Claude Code with an Integration's name, known before the start, after it, or added later: after a Restart its tools are asked about, with one line why. |

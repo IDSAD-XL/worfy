@@ -46,6 +46,7 @@ import { stripVTControlCharacters } from "node:util"
 
 const require = createRequire(import.meta.url)
 const privacy = require("../lib/privacy.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 export const FORMAT_VERSION = 1
 export const FAILURES_DAYS = 60
@@ -344,7 +345,7 @@ function writeInPlace(file, text, onlyNew = false) {
     fs.writeFileSync(tmp, text)
     try {
         if (!onlyNew) {
-            fs.renameSync(tmp, file)
+            renameBusy(tmp, file)
             return true
         }
         try {
@@ -352,7 +353,7 @@ function writeInPlace(file, text, onlyNew = false) {
             return true
         } catch (error) {
             if (error?.code === "EEXIST") return false
-            fs.renameSync(tmp, file) // a file system without hard links
+            renameBusy(tmp, file) // a file system without hard links
             return true
         }
     } finally {

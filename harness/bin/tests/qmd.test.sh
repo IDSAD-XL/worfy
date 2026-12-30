@@ -835,6 +835,13 @@ inst "$IN/p1"; rc=$?
     && [ ! -e "$IN/npm.calls" ] && [ ! -e "$IN/qmd.calls" ] && [ ! -e "$IN/hh/qmd-models" ] \
     && ok "qmd-install, no answer: exit 3, the question names the pinned version and the models with their size, nothing run or written" \
     || bad "qmd-install, no answer: rc=$rc out=[$(head -c 600 "$IN/out")] err=[$(cat "$IN/err")] npm=[$(cat "$IN/npm.calls" 2>/dev/null)]"
+# A profile saved with a byte order mark: its Russian documents still ask for the Russian model.
+cp "$IN/hh/projects/r/profile.json" "$IN/profile.plain"
+{ printf '\357\273\277'; cat "$IN/profile.plain"; } >"$IN/hh/projects/r/profile.json"
+inst "$IN/p1"; rc=$?
+[ "$rc" -eq 3 ] && grep -qF "$RU (1107 MB)" "$IN/out" \
+    && ok "qmd-install, a profile with a byte order mark: the question names the Russian model" || bad "qmd-install, a byte order mark: rc=$rc out=[$(head -c 600 "$IN/out")]"
+cp "$IN/profile.plain" "$IN/hh/projects/r/profile.json"
 # No: nothing installed, no model, no answer file; the script says the search goes through grep.
 inst "$IN/p1" --no; rc=$?
 [ "$rc" -eq 0 ] && grep -qF 'search of the Harness goes through grep' "$IN/out" && grep -qF 'qmd.fallback_grep' "$IN/out" \

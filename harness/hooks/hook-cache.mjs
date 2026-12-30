@@ -39,6 +39,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { harnessHome } from "./eval-env.cjs"
+import { renameBusy } from "../lib/rename-busy.cjs"
 import { gateStateDir } from "./gate-paths.mjs"
 
 const HOUR_MS = 60 * 60 * 1000
@@ -290,7 +291,7 @@ export function store(kind, key, deps, value, env = process.env, cwd) {
     try {
         fs.mkdirSync(path.dirname(file), { recursive: true })
         fs.writeFileSync(tmp, JSON.stringify({ key, deps, value }))
-        fs.renameSync(tmp, file)
+        renameBusy(tmp, file)
     } catch {
         try {
             fs.unlinkSync(tmp)

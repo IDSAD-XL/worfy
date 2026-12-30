@@ -13,6 +13,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { ProfileFields } from '../../../shared/ipc/harness-migration'
 import { defaultAttribution } from '../attribution'
+import { parseJsonText } from '../../storage/json-text'
 
 export interface Homes {
   claudeHome: string
@@ -239,7 +240,7 @@ export function readLegacyProfiles(
     const text = readFileSync(jsonPath, 'utf8')
     let json: unknown
     try {
-      json = JSON.parse(text)
+      json = parseJsonText(text)
     } catch {
       continue
     }
