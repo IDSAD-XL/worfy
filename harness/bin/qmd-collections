@@ -167,10 +167,19 @@ function writeIndex(index, newText) {
         fs.copyFileSync(INDEX_YML, backup)
         say(`copy of the previous index.yml: ${backup}`)
     }
-    const tmp = `${INDEX_YML}.tmp-${process.pid}`
-    fs.writeFileSync(tmp, newText)
-    fs.renameSync(tmp, INDEX_YML)
+    replaceFile(INDEX_YML, newText)
     return true
+}
+// Writes the file whole: a reader that has it open is waited for, and a failure leaves no temporary file.
+function replaceFile(file, text) {
+    const tmp = `${file}.tmp-${process.pid}`
+    fs.writeFileSync(tmp, text)
+    try {
+        renameBusy(tmp, file)
+    } catch (e) {
+        fs.rmSync(tmp, { force: true })
+        throw e
+    }
 }
 // The `update:` lines of this project's collections that are not updateLine(NAME) yet, rewritten to it.
 function retargetUpdates(index, lines) {
@@ -206,14 +215,7 @@ function retargetMemory(index, lines) {
 const writeProfile = (raw, before) => {
     const after = JSON.stringify(raw, null, 2) + "\n"
     if (after === before) return false
-    const tmp = `${PROFILE_FILE}.tmp-${process.pid}`
-    fs.writeFileSync(tmp, after)
-    try {
-        renameBusy(tmp, PROFILE_FILE)
-    } catch (e) {
-        fs.rmSync(tmp, { force: true })
-        throw e
-    }
+    replaceFile(PROFILE_FILE, after)
     return true
 }
 // qmd.covers of a connected project after retargetMemory: the folder it named before, replaced by the new one.

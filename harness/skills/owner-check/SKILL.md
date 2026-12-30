@@ -161,8 +161,15 @@ push, and the report says so. With no open PR of the day, open it: title `docs: 
 <YYYY-MM-DD>`, one line per decision in the description. This skill does not merge it: the documents
 PR merges the way the project merges its documents PRs.
 
-**Silent mode.** The ticket files are in the Workflow folder; when that folder is a git repository,
-commit them there locally, without push. Nothing goes into the project's repository.
+**Silent mode.** The ticket files are in the Workflow folder. When that folder is a git repository of
+its own, it gets a local commit, without push; the script finds the folder by the profile:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/bin/workflow-commit" -C <repo> -m "owner check <epic> <NN> item <k> <verdict>"; echo "EXIT=$?"
+```
+
+`EXIT=0` — committed, or nothing to commit: its line says which. Any other code — nothing is
+committed, and the report says why. Nothing goes into the project's repository.
 
 ## 5. Report
 

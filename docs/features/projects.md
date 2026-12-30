@@ -959,7 +959,8 @@ Node, by which the conversation shows before main has opened the Orchestrator.
   `test/e2e/edit-profile.spec.ts`: the form in the built app. `harness/bin/tests/profile-set.test.sh`: `--field` of any field.
   `test/contract/profile-move.test.ts`: `profileEdit.move` over the real `bin/profile-set --move` in both directions, a
   Session at work, the refusals and the rollback. `harness/bin/tests/profile-set-move.test.sh`: `--move` itself, with
-  each refusal and a failure at every step.
+  each refusal and a failure at every step; `profile-set-move-{recover,copies,person,system-files,refuse}.test.sh` beside it: a
+  move cut off half-way and what the next one does.
 - `test/contract/projects-remove.test.ts`: "Remove project…" over the real `bin/profile` and `bin/project-connect` in a
   temporary Harness home: what goes, what stays, the refusals, a folder that is not there, and the same folders connected again; with the real
   Tickets and documents hubs, the removal of a watched Silent Project under a Harness that refuses as Windows does

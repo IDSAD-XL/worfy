@@ -60,7 +60,7 @@
 // busy for a moment on Windows is waited out by the first write that meets it, by a flush() someone
 // asked for and by the quit, whose waits have one limit for all Projects (worfy-polish ticket 464).
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { freePlace, freeShift, isParticipant, obstaclesFor, stopResize } from '../../shared/layout/free-place'
@@ -131,7 +131,8 @@ interface Entry {
   retry: SaveRetry
 }
 
-const writeLayoutFile = (file: string, layout: Layout, rename?: WriteOptions['rename']): void => writeJsonFile(file, layoutSchema, layout, { rename })
+/** Without `rename` a busy file is not waited out, unlike in writeJsonFile: `save` tries again by itself, and main does not stand still. */
+const writeLayoutFile = (file: string, layout: Layout, rename: WriteOptions['rename'] = renameSync): void => writeJsonFile(file, layoutSchema, layout, { rename })
 
 /**
  * The Node at `index` of `nodes`, put where it keeps the gap from every other Node on the plane

@@ -292,6 +292,7 @@ in place and the previous one cannot be removed, the install goes on and the nex
 Windows the same errors are not tried again.
 
 The scripts and hooks that save Tickets, Profiles, code maps, the registry of worktrees, the review history, drafts of replies,
+the index and the answer file of qmd, the brief of a Wave, the marker of a move between Full mode and Silent mode,
 the call log, the hook cache and the gate's failure records try the rename of a file another program holds open (an
 antivirus, worfy itself) again for about half a second (`harness/lib/rename-busy.cjs`).
 

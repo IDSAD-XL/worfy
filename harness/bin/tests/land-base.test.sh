@@ -127,9 +127,17 @@ state 1 2
 # pushes it and lands PR 1 and PR 2. revert takes the newest commit back, rebase moves the branch onto a new main, push
 # pushes what there is by now (an old commit the origin never had cannot be fetched), rename gives f2.txt another name;
 # say:<text> makes a commit with that message of what the step before it left in the index, @2 in it is the commit of PR 2, @short the start of its SHA;
-# merged:<N> makes the newest commit the merge of PR N.
+# merged:<N> makes the newest commit the merge of PR N. For the next say, fill:<file>:<word> writes 40 lines of that word,
+# move:<file>:<file> renames (over what is there), take:<file> removes, join:<file>:<file> appends the first to the second and
+# removes it, blank:<file> leaves an empty line, crlf:<file> turns the newlines and line:<file>:<value> writes one long line
+# with that value in the middle. EDITS: a file of main PR 2 edits besides.
 rework() {
-    local r x two; stack "$1" 1 2 && up 2; r="$W/rework"; shift
+    local r x n two; stack "$1" 1 2; r="$W/rework"; shift
+    if [ -n "${EDITS:-}" ]; then
+        git -C "$W/seed" checkout -q pr2 && echo more >>"$W/seed/$EDITS" && git -C "$W/seed" commit -q -a -m "pr 2 edits"
+        git -C "$W/seed" push -q origin pr2:refs/pull/2/head pr2:s/2
+    fi
+    up 2
     git clone -q "$W/origin.git" "$r" 2>/dev/null
     git -C "$r" commit -q --allow-empty -m "main moves" && git -C "$r" push -q origin HEAD:main
     git -C "$r" checkout -q s/1 && two="$(git -C "$r" rev-parse HEAD)"
@@ -142,6 +150,13 @@ rework() {
         undo) git -C "$r" revert --no-commit HEAD ;;
         drop) git -C "$r" rm -q g2.txt && git -C "$r" commit -q -m "without g2" ;;
         change:*) echo more >>"$r/${x#change:}" && git -C "$r" add -A ;;
+        fill:*) x="${x#fill:}"; for ((n = 0; n < 40; n++)); do echo "${x#*:} $n ${x#*:}"; done >"$r/${x%%:*}" && git -C "$r" add -A ;;
+        move:*) x="${x#move:}"; git -C "$r" mv -f "${x%%:*}" "${x#*:}" ;;
+        take:*) git -C "$r" rm -q "${x#take:}" ;;
+        join:*) x="${x#join:}"; cat "$r/${x%%:*}" >>"$r/${x#*:}" && git -C "$r" rm -q -f "${x%%:*}" && git -C "$r" add -A ;;
+        blank:*) echo >"$r/${x#blank:}" && git -C "$r" add -A ;;
+        crlf:*) x="${x#crlf:}"; while IFS= read -r n; do printf '%s\r\n' "$n"; done <"$r/$x" >"$W/crlf" && cp "$W/crlf" "$r/$x" && git -C "$r" add -A ;;
+        line:*) x="${x#line:}"; for ((n = 0; n < 60; n++)); do printf '{"id":%d,"value":%s},' "$n" "$([ "$n" = 30 ] && echo "${x#*:}" || echo 0)"; done >"$r/${x%%:*}" && git -C "$r" add -A ;;
         say:*) x="${x#say:}"; x="${x//@2/$two}"; git -C "$r" commit -q --allow-empty -m "${x//@short/${two:0:10}}" ;;
         merged:*) echo "{\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"$(git -C "$r" rev-parse HEAD)\"}}" >"$GHD/pr-${x#merged:}.json"
             git -C "$W/origin.git" update-ref "refs/pull/${x#merged:}/head" "$two" ;;
@@ -199,6 +214,35 @@ rework button-unread change:f2.txt "say:Reverts o/r#77"; unread_revert '#77' "a 
 # a file renamed on the way is the same file
 rework renamed rename; back "the file of PR 2 renamed in the branch of PR 1" g2.txt
 rework renamed-gone rename drop; gone "the file of PR 2 renamed, then removed with no word of a revert"
+# another file at the place it left is not the file of PR 2
+rework replaced remove fill:f2.txt:other say:other; gone "the file of PR 2 removed, then another file under its name" kept
+rework replaced-edited remove fill:f2.txt:other say:other change:f2.txt say:more; gone "the file of PR 2 removed, another file under its name edited" kept
+rework renamed-replaced rename fill:f2.txt:other say:other drop; gone "the file of PR 2 renamed and removed, another file under its first name" kept
+rework renamed-beside rename fill:f2.txt:other say:other; back "the file of PR 2 renamed, another file under its first name" g2.txt
+rework at-once fill:f2.txt:two say:longer move:f2.txt:g2.txt fill:f2.txt:other say:both drop; gone "renamed and replaced in one commit, then removed" kept
+rework at-once-beside fill:f2.txt:two say:longer move:f2.txt:g2.txt fill:f2.txt:other say:both; back "renamed and replaced in one commit" g2.txt
+rework overwritten fill:h2.txt:other say:h2 move:h2.txt:f2.txt say:over; gone "another file renamed over the file of PR 2" kept
+# the same file again, whole or a little changed, is the file of PR 2
+rework restored remove revert; back "the file of PR 2 removed and restored"
+rework came-back fill:f2.txt:two say:longer remove fill:f2.txt:two change:f2.txt say:again; back "the file of PR 2 removed and written again with one line more"
+rework moved-back rename move:g2.txt:f2.txt say:back; back "the file of PR 2 renamed and renamed back"
+rework back-over fill:f2.txt:two say:longer rename fill:f2.txt:other say:other move:g2.txt:f2.txt say:back; back "the file of PR 2 renamed back over another file"
+rework rewritten fill:f2.txt:two say:longer fill:f2.txt:other say:other; back "the file of PR 2 rewritten in its place"
+rework joined fill:f2.txt:two say:longer fill:h2.txt:another-module say:h2 join:h2.txt:f2.txt say:joined; back "a larger file appended to the file of PR 2 and removed"
+rework back-larger fill:f2.txt:two say:longer remove fill:f2.txt:two fill:h2.txt:another-module join:h2.txt:f2.txt say:back; back "the file of PR 2 removed and written again with twice as much after it"
+rework first-back fill:f2.txt:two say:longer fill:f2.txt:other say:other remove fill:f2.txt:two say:back; back "the file of PR 2 rewritten, removed and written again as it was first"
+rework late-back rename fill:g2.txt:two say:longer drop fill:f2.txt:two say:back; back "the file of PR 2 renamed, edited there, removed and written again under its first name"
+rework blank-back fill:f2.txt:two say:longer blank:f2.txt say:blank remove fill:f2.txt:two say:back; back "the file of PR 2 emptied, removed and written again"
+rework blank-replaced fill:f2.txt:two say:longer blank:f2.txt say:blank remove fill:f2.txt:other change:f2.txt blank:h2.txt join:h2.txt:f2.txt say:other; gone "the file of PR 2 emptied and removed, then another file with an empty line under its name" kept
+rework crlf-back fill:f2.txt:two say:longer remove fill:f2.txt:two crlf:f2.txt say:back; back "the file of PR 2 removed and written again with CRLF"
+rework line-back line:f2.txt:0 say:longer remove line:f2.txt:5 say:back; back "a file of one long line removed and written again with another value in it"
+# a file renamed and mostly rewritten in one commit may be any file that commit adds
+EDITS=base.txt rework rewritten-away take:base.txt fill:k.txt:new say:rewritten move:k.txt:m.txt say:moved change:m.txt "say:Revert it
+
+This reverts commit $NOBODY."; unread_revert 12345678 "a revert of a commit nobody has changes a file of PR 2 renamed and rewritten in one commit"
+EDITS=base.txt rework rewritten-beside take:base.txt fill:k.txt:new say:rewritten change:f1.txt "say:Revert it
+
+This reverts commit $NOBODY."; back "a revert of a commit nobody has, beside a file of PR 2 renamed and rewritten"
 # the branch of PR 1 comes to main with its commits, the revert among them
 stack history 1 2 && up 2
 git clone -q "$W/origin.git" "$W/rework" 2>/dev/null

@@ -1,15 +1,22 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { readAgain, readJsonFile, setAsidesOf, writeJsonFile } from '../../src/main/storage/json-file'
+import { MOVE_RETRIES, MOVE_RETRY_MS, moveWhenFree } from '../../src/main/storage/move'
 import { removeTestTree } from '../remove'
 
 // node:fs as it is, except that writeFileSync is a spy: one test makes a write stop halfway.
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>()
   return { ...actual, writeFileSync: vi.fn(actual.writeFileSync) }
+})
+
+// The real move, wrapped so a test can give it the platform and the renames of Windows.
+vi.mock('../../src/main/storage/move', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/storage/move')>()
+  return { ...real, moveWhenFree: vi.fn(real.moveWhenFree) }
 })
 
 const schema = z.object({ name: z.string(), count: z.number().int() })
@@ -205,5 +212,46 @@ describe('writeJsonFile', () => {
     expect(() => writeJsonFile(blocked, schema, { name: 'new', count: 1 })).toThrow()
     expect(readdirSync(dir)).toEqual(['blocked.json'])
     expect(readdirSync(blocked)).toEqual(['child'])
+  })
+})
+
+describe('a state file another program holds open, on Windows', () => {
+  /** The next rename is one of Windows, and meets a busy file `times` times; answers the pauses. */
+  function busy(times: number): number[] {
+    const waits: number[] = []
+    let left = times
+    const rename = (from: string, to: string): void => {
+      if (left-- > 0) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+      renameSync(from, to)
+    }
+    const real = vi.mocked(moveWhenFree).getMockImplementation()!
+    vi.mocked(moveWhenFree).mockImplementationOnce((from, to) => real(from, to, { platform: 'win32', rename, wait: (ms) => void waits.push(ms) }))
+    return waits
+  }
+
+  it('the write waits until it is free', () => {
+    writeJsonFile(file, schema, { name: 'old', count: 1 })
+    const waits = busy(2)
+    writeJsonFile(file, schema, { name: 'new', count: 2 })
+    expect(waits).toEqual([MOVE_RETRY_MS, MOVE_RETRY_MS])
+    expect(readJsonFile(file, schema)).toEqual({ name: 'new', count: 2 })
+  })
+
+  it('held for longer it fails the write after a bounded wait, stays as it was, and no temporary file is left', () => {
+    writeJsonFile(file, schema, { name: 'old', count: 1 })
+    const waits = busy(Infinity)
+    expect(() => writeJsonFile(file, schema, { name: 'new', count: 2 })).toThrow(/EPERM/)
+    expect(waits).toHaveLength(MOVE_RETRIES)
+    expect(readdirSync(dir)).toEqual(['state.json'])
+    expect(readJsonFile(file, schema)).toEqual({ name: 'old', count: 1 })
+  })
+
+  it('an unreadable one is set aside once it is free', () => {
+    writeFileSync(file, 'not JSON')
+    const waits = busy(1)
+    expect(readJsonFile(file, schema)).toBeUndefined()
+    expect(waits).toEqual([MOVE_RETRY_MS])
+    expect(existsSync(file)).toBe(false)
+    expect(setAsidesOf(file)).toHaveLength(1)
   })
 })

@@ -167,8 +167,10 @@ image, waits in the same steps when it meets `EBUSY`, `EPERM` or `EACCES`, and s
 Restore, by the first save that meets a busy file, and before the Project leaves the list. While the file stays busy,
 the later tries are one call each. When the app quits, the write of each `layout.json` waits too, 1 second at most for all
 Projects together, and so does the write before a quit or a restart asks whether changes may be lost ([Canvas](canvas.md)), with a
-second of its own. Any other rename of a state file, such as the atomic write, is one call. On macOS the move of the
-trash is one call too.
+second of its own. A state file written through `json-file.ts` waits in the same steps, half a second at most for a write,
+unless its store says otherwise, and so does the set-aside of an unreadable one. After that the write fails and the old
+file stays. `viewports.json`, which is tried again by itself, the files of the `insights` folder, and a file with a writer
+of its own, such as `window-state.json`, are renamed in one call. On macOS each of these moves is one call.
 
 ### Implementation
 
@@ -177,7 +179,7 @@ trash is one call too.
 | `src/main/storage/paths.ts` | `dataRoot`, with the build kind that `setBuildKind` sets; also the Claude home and the Harness home. The one module of the app that knows where the data folder is. |
 | `src/main/storage/json-file.ts` | The read with a schema and the set-aside; the atomic write. Most state files go through it. |
 | `src/main/storage/remove.ts` | `removeTree` and `removeFile`. The comment at its top records the measurements behind each rule. |
-| `src/main/storage/move.ts` | `moveWhenFree`, the move of the trash with its waits on Windows. |
+| `src/main/storage/move.ts` | `moveWhenFree`, the move of the trash and of a written state file, with its waits on Windows. |
 | `src/main/startup-failure.ts` | `checkDataFolder`, which only reads. |
 | `src/main/index.ts` | The order at the start: build kind, folder check, `userData`, lock, then the `second-instance` handler. |
 | `src/main/projects/store.ts` | `projectId`, the Project list and `dataDir`, the subfolder of a Project. |

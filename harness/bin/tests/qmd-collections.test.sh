@@ -236,6 +236,17 @@ busy_rename 1000 projects/x/profile.json "$C/busy.log" collect x; rc=$?
 [ "$rc" -ne 0 ] && [ "$(busy_tries "$C/busy.log")" -gt 1 ] && cmp -s "$PROFILE" "$C/profile.0" && [ "$(ls "$HH/projects/x")" = profile.json ] \
     && ok "a profile that stays busy: exit $rc, the profile as it was, no temporary file" || bad "a profile that stays busy: rc=$rc, $(busy_tries "$C/busy.log") tries, files [$(ls "$HH/projects/x")]"
 
+# --- the index another process has open ---------------------------------------------------------
+setup busy-index x "$FULL"
+busy_rename 5 qmd/index.yml "$C/busy.log" collect x; rc=$?
+[ "$rc" -eq 0 ] && [ "$(busy_tries "$C/busy.log")" -eq 6 ] && grep -q '^  x' "$INDEX" \
+    && ok "a busy index.yml: five renames refused, the sixth writes" || bad "a busy index.yml: rc=$rc, $(busy_tries "$C/busy.log") tries, out=[$(cat "$C/out")]"
+setup held-index x "$FULL"
+mkdir -p "${INDEX%/*}"; printf 'collections:\n' >"$INDEX"
+busy_rename 1000 qmd/index.yml "$C/busy.log" collect x; rc=$?
+[ "$rc" -ne 0 ] && [ "$(busy_tries "$C/busy.log")" -gt 1 ] && [ "$(cat "$INDEX")" = collections: ] && ! ls "${INDEX%/*}" | grep -q tmp \
+    && ok "an index.yml that stays busy: exit $rc, the index as it was, no temporary file" || bad "an index.yml that stays busy: rc=$rc, $(busy_tries "$C/busy.log") tries, files [$(ls "${INDEX%/*}")]"
+
 # --- a profile like acme's: only update: moves to the plugin -------------------------------
 setup acme x "$(printf '%s' "$FULL" | sed 's/"collections": \[\]/"collections": ["acme", "tickets", "memory"]/')"
 mkdir -p "$H/.config/qmd" "$HH/plugin/bin"

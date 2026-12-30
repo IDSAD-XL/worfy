@@ -76,6 +76,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const { spawnSync } = require("node:child_process")
 const { git: GIT } = require("../hooks/eval-env.cjs")
+const { renameBusy } = require("./rename-busy.cjs")
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
 const at = (object, dotted) => dotted.split(".").reduce((v, k) => (isObject(v) && Object.hasOwn(v, k) ? v[k] : undefined), object)
@@ -770,7 +771,7 @@ function writeMarker(plan, files) {
 function saveMarker(marker, profileDir) {
     const file = markerPath(profileDir)
     fs.writeFileSync(`${file}.tmp-${process.pid}`, JSON.stringify(marker, null, 2) + "\n", { flush: true })
-    fs.renameSync(`${file}.tmp-${process.pid}`, file)
+    renameBusy(`${file}.tmp-${process.pid}`, file)
 }
 
 /** Removes the marker; a marker already gone is fine. */
