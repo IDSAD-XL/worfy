@@ -13,24 +13,32 @@
 // in Node with a RegExp that writes down what is created, writes all of them as literals and compiles that one file. It
 // runs nothing of what the compiler makes.
 //
+// What to write instead: both forms of a letter in place of `(?i:...)` (`[Pp]ort`), classes without the flag `v`, and a name
+// of its own for each group.
+//
 // What it does not see:
 // - an expression that a function creates when it is called, from text: only what a module creates while it loads;
-// - whether Hermes finds the same as Node with an expression it takes;
+// - an expression that a method of a string makes of its text, also while a module loads: `text.match('(?i:...)')`;
+// - what a module behind `import()` creates from text, unless it is one of the files: it is built, but not loaded;
+// - the files of a package that a phone gets, when Node gets others: those for Node are checked;
 // - any other syntax: Babel rewrites that when the app is built, and it leaves regular expressions as they are.
+// An expression that Hermes takes may still find something else there than in Node: worfy-mobile ticket 01 tests that.
 //
 // Exit codes: 0: Hermes takes every expression. 1: it refuses some, each named on stderr with its module. 2: nothing was
-// checked: a file is missing, a module does not build or load, or there is no compiler for this system.
+// checked: a file is missing, a module does not build or load, no module is known for an expression, or there is no
+// compiler for this system.
 //
 // It needs `pnpm install` and no network, takes a few seconds and runs on macOS, Windows and Linux x64: the package
 // hermes-compiler has no build for another Linux.
 import { spawnSync } from 'node:child_process'
-import { globSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'vite'
+import { removeTree } from './remove-tree.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -57,12 +65,13 @@ function eachLiteral(node, found) {
 async function watchingRegExp(created, load) {
   const Original = globalThis.RegExp
   const made = (expression) => {
-    created(String(expression))
+    created(Original.prototype.toString.call(expression))
     return expression
   }
   globalThis.RegExp = new Proxy(Original, {
     apply: (target, self, args) => made(Reflect.apply(target, self, args)),
-    construct: (target, args) => made(Reflect.construct(target, args)),
+    // newTarget: the class that extends RegExp, when it is one that is created.
+    construct: (target, args, newTarget) => made(Reflect.construct(target, args, newTarget)),
   })
   try {
     await load()
@@ -109,13 +118,18 @@ async function expressionsOf(files, folder) {
   })
   const built = new Map()
   for (const chunk of result.output) if (chunk.type === 'chunk') built.set(pathToFileURL(join(folder, chunk.fileName)).href, chunk)
+  const nowhere = []
   const created = (expression) => {
-    const from = [...new Error('where').stack.matchAll(/file:\/\/[^\s)]+?\.mjs/g)].map(([url]) => built.get(url)).find((chunk) => chunk !== undefined)
-    if (from !== undefined) add(expression, from.facadeModuleId)
+    // An address goes to the line and the column behind it: the name of a module or of a folder may hold `)` or `.mjs`.
+    const urls = [...new Error('where').stack.matchAll(/file:\/\/\S+?\.mjs(?=:\d+:\d+)/g)]
+    const from = urls.map(([url]) => built.get(url)).find((chunk) => chunk !== undefined)
+    if (from === undefined) nowhere.push(expression)
+    else add(expression, from.facadeModuleId)
   }
   await watchingRegExp(created, async () => {
     for (const [url, chunk] of built) if (chunk.isEntry) await import(url)
   })
+  if (nowhere.length > 0) throw new Error(`no module is known for ${nowhere.join(' and ')}, created while the modules loaded`)
   return { expressions, modules: modules.size }
 }
 
@@ -147,10 +161,18 @@ async function main() {
     for (const [at, [literal, places]] of [...expressions].entries()) {
       if (refused.has(at)) process.stderr.write(`${[...places].join(', ')}: ${literal}\n    ${refused.get(at)}\n`)
     }
-    process.stderr.write(`hermes-check: Hermes refuses ${refused.size} of ${expressions.size} regular expressions: the phone app would not start\n`)
+    process.stderr.write(
+      `hermes-check: Hermes refuses ${refused.size} of ${expressions.size} regular expressions: the phone app would not start\n` +
+        'Instead, write both forms of a letter ([Pp]) in place of (?i:...), no flag v, and a name of its own for each group. More: the header of scripts/hermes-check.mjs\n',
+    )
     process.exitCode = 1
   } finally {
-    rmSync(folder, { recursive: true, force: true })
+    // A folder that stays changes nothing of the answer.
+    try {
+      removeTree(folder)
+    } catch (error) {
+      process.stderr.write(`hermes-check: the temporary folder ${folder} stays: ${error instanceof Error ? error.message : String(error)}\n`)
+    }
   }
 }
 

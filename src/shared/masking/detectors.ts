@@ -1077,7 +1077,12 @@ const RU_FLAT = '(?:\\u043a\\u0432\\.|\\u043e\\u0444\\u0438\\u0441)'
 const RU_DOCUMENT = '\u043f\u0430\u0441\u043f\u043e\u0440\u0442|\u0418\u041d\u041d|\u0421\u041d\u0418\u041b\u0421'
 /** The older shapes of o, s and t in Cyrillic, which `(?i:...)` takes for the same letters. */
 const OLDER_SHAPES: Readonly<Record<string, string>> = { '\u043e': '\u1c82', '\u0441': '\u1c83', '\u0442': '\u1c84\u1c85' }
-/** `words`, plain ones, in any case of their letters, as `(?i:...)` takes them: Hermes, the engine of the phone app, does not know it (scripts/hermes-check.mjs). */
+/**
+ * The words of DOCUMENT in any case of their letters, as `(?i:...)` takes them: Hermes, the engine of the phone app, does not
+ * know it (scripts/hermes-check.mjs). A new word may need more: `(?i:...)` takes three forms or more of the Cyrillic letters
+ * with an older shape at U+1C80-1C88 (ve, de and the hard sign besides those above) and of many Greek ones, such as sigma.
+ * The German sharp s has one form there, and its capital here, `SS`, would take an `S` too.
+ */
 const anyCase = (words: string): string =>
   words.replace(/\p{L}/gu, (letter) => `[${letter.toUpperCase()}${letter.toLowerCase()}${OLDER_SHAPES[letter.toLowerCase()] ?? ''}]`)
 /** data rozhdeniya | d.r. | rodilsya | rodilas'. */
