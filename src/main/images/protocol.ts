@@ -405,8 +405,9 @@ export function pictureResizerFor(platform: NodeJS.Platform, parts: PictureResiz
 
 /**
  * The resizer of a grid a phone asks for (worfy-mobile ticket 27): as pictureResizerFor, but main decodes no picture, so
- * sixty asked for at once do not hold it; it only encodes the small picture QuickLook gives (macOS). A copy waits for the hidden renderer to be ready, outside its time limit, and
- * rejects when none can be made; null also for a picture whose copy would be larger than itself.
+ * sixty asked for at once do not hold it; it only encodes the small picture QuickLook gives (macOS). A copy waits for the
+ * hidden renderer to be ready, outside its time limit, and rejects when none can be made; null also for a picture whose
+ * copy would be larger than itself.
  */
 export function offMainOnlyResizer(platform: NodeJS.Platform, parts: Pick<PictureResizers, 'thumbnail' | 'temp' | 'offMain'> & { ready: () => Promise<void> }): PictureResizer {
   const hidden: PictureResizer = async (bytes, width) => {
