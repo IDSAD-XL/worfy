@@ -2,8 +2,8 @@
 // tasks it names by the cards of the tab Waits, and a round of questions is the poll of a Session's chat. The panel, its
 // store and the Transcript of a Session are real; main is a small one here, which keeps the view the clicks change.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { TasksContext } from '../../src/renderer/live-blocks/Tasks'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { TasksContext } from '../../src/renderer/live-blocks/tasks-context'
 import { AssistantPanel } from '../../src/renderer/assistant/AssistantPanel'
 import { AssistantWords } from '../../src/renderer/assistant/parts'
 import { CHAT_POLLS } from '../../src/renderer/assistant/chat-polls'

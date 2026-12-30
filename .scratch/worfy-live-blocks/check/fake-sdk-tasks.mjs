@@ -30,7 +30,7 @@ export async function* query({ prompt, options }) {
   const call = await connect(options.mcpServers['worfy-app'].instance)
   const bad = process.env.CHECK_FAKE === 'bad'
   const said = prompt.split('The user wrote:').at(-1)
-  let answer = ''
+  let answer
   if (said.includes('PR') || said.includes('сегодня')) {
     const list = await call('items_list')
     yield calls('mcp__worfy-app__items_list')

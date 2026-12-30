@@ -67,7 +67,9 @@ export function useChatPolls({ on, conversation }: Pick<AssistantView, 'on' | 'c
   const queue = JSON.stringify([...waiting.map(({ text }) => text), ...under])
   const queued = useMemo(() => JSON.parse(queue) as string[], [queue])
 
-  useEffect(() => settlePolls(CHAT_POLLS, polls), [polls])
+  useEffect(() => {
+    settlePolls(CHAT_POLLS, polls)
+  }, [polls])
   // A message that waited and is gone was taken back, here or in another window: its poll is open again.
   const waited = useRef<ReadonlyMap<string, string>>(new Map())
   useEffect(() => {

@@ -5,22 +5,15 @@
 //
 // A task that waits no longer is a quiet line with its title. An id nothing knows has no line: the model made it up, or the
 // core has dropped the item since. A block that cannot be read stays the code block it is, and says so.
-import { createContext, useContext, useMemo, type ReactElement, type ReactNode } from 'react'
-import type { AssistantView } from '../../shared/assistant/window'
+import { useContext, useMemo, type ReactElement, type ReactNode } from 'react'
 import { parseLiveBlock } from '../../shared/live-blocks/parse'
 import { GoneCard, ItemCard } from '../assistant/parts'
 import { useAssistant } from '../assistant/useAssistant'
+import { TasksContext, type KnownTasks } from './tasks-context'
 import './live-blocks.css'
 
-type Known = Pick<AssistantView, 'items' | 'snoozed' | 'hidden' | 'past'>
-
-/** The tasks of the view the chat is drawn from. Without it a block stays a code block. */
-export const TasksContext = createContext<Known | null>(null)
-
-/** The block of Markdown's `blocks`: `source` is its text, `code` the code block it is drawn as else. */
-export const liveBlock = (source: string, code: ReactNode): ReactElement => <LiveBlock source={source} code={code} />
-
-function LiveBlock({ source, code }: { source: string; code: ReactNode }): ReactElement {
+/** One block: `source` is its text, `code` the code block it is drawn as when it cannot be read. */
+export function LiveBlock({ source, code }: { source: string; code: ReactNode }): ReactElement {
   const known = useContext(TasksContext)
   const read = useMemo(() => parseLiveBlock(source), [source])
   if (known === null) return <>{code}</>
@@ -43,7 +36,7 @@ function LiveBlock({ source, code }: { source: string; code: ReactNode }): React
   )
 }
 
-function Tasks({ ids, known }: { ids: readonly string[]; known: Known }): ReactElement {
+function Tasks({ ids, known }: { ids: readonly string[]; known: KnownTasks }): ReactElement {
   const gone = useAssistant((state) => state.gone)
   const listed = [...known.items, ...known.snoozed]
   const rows = ids.flatMap((ref) => {
