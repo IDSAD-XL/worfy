@@ -108,7 +108,7 @@ function userText(item: Extract<ThreadItem, { type: 'userMessage' }>): string {
   return withoutModelLine(text)
 }
 
-/** The skills a user's message calls, as its notice names them (worfy-live-blocks ticket 07). */
+/** The skills a user's message calls, as its notice names them (worfy-live-blocks ticket 07). By the protocol: no recording of 0.166.0 has a `skill` input. */
 function skillsCalled(item: Extract<ThreadItem, { type: 'userMessage' }>): { skills?: string[] } {
   const skills = item.content.flatMap((input) => (input.type === 'skill' ? [input.name] : []))
   return skills.length === 0 ? {} : { skills }

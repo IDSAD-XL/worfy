@@ -48,7 +48,7 @@ const isCommand = ({ text, skills = [] }: Extract<AgentEvent, { type: 'notice' }
 
 ## 4. История Codex для Needs you
 
-Code: `src/main/asks/app.ts:61-70` · key lines: 66, 69
+Code: `src/main/asks/app.ts:66-77` · key lines: 71, 74, 76
 
 ```ts
 export function pollHistoryOf(sessions: Pick<SessionRegistry, 'find' | 'vendorOf'>, sessionId: string, historyOf = vendorHistory): PollHistory | null {
@@ -58,46 +58,99 @@ export function pollHistoryOf(sessions: Pick<SessionRegistry, 'find' | 'vendorOf
   const info = session.info()
   if (vendor !== 'claude') {
     const { sdkSessionId: id, cwd } = info
+    // The Session may have ended while its read waited.
+    const read = async (thread: string): Promise<AgentEvent[] | null> => (session.state === 'closed' ? null : mainThreadEvents(await (await historyOf(vendor)).read(thread, cwd)))
     // Codex has no thread to read before the first turn, and says so with an error.
-    return { restMs: CODEX_REST_MS, transcript: async () => (id === null ? null : mainThreadEvents(await (await historyOf(vendor)).read(id, cwd))) }
+    return { restMs: CODEX_REST_MS, transcript: () => (id === null ? Promise.resolve(null) : codexReads.read(id, () => read(id))) }
   }
 ```
 
-- Что делает: у Claude Code историю даёт файл transcript-а, у Codex — события, которые отдаёт его `thread/read`. До первого turn-а thread-а нет, и процесс не запускается.
+- Что делает: у Claude Code историю даёт файл transcript-а, у Codex — события, которые отдаёт его `thread/read`. До первого turn-а thread-а нет, и процесс не запускается. Не запускается он и для Session, которая кончилась, пока её чтение ждало.
 - Почему здесь: Ticket велит убрать условие «только Claude» в источниках Ask-ов, а оно стояло здесь.
 - Без него: опрос в чате был бы, а строки в Needs you не было бы.
 - Требование: [Готово, когда](../issues/07-опрос-в-codex.md#готово-когда)
-- Риски и пробелы test-ов: проверено на fake app-server. Сколько времени настоящий Codex отдаёт длинный thread, не измерено.
+- Риски и пробелы test-ов: проверено на fake app-server. Сколько времени настоящий Codex отдаёт длинный thread, не измерено. Есть ли в его истории item `skill`, не доказано ни одной записью.
 
-## 5. Неудачное чтение не повторяется сразу
+## 5. Процессов Codex мало
 
-Code: `src/main/asks/session-polls.ts:343-348` · key lines: 344, 345
+Code: `src/main/asks/history-reads.ts:26-51` · key lines: 28, 33, 34
 
 ```ts
-  see(sessionId: string, turnGoesOn: boolean): void {
-    if (this.looked.has(sessionId) || this.parts.now() < (this.rests.get(sessionId) ?? 0)) return
-    this.rests.delete(sessionId)
-    this.looked.add(sessionId)
-    const history = this.parts.history(sessionId)
-    if (history === null) return
+  read(key: string, start: () => Promise<T>): Promise<T> {
+    const last = this.last.get(key)
+    if (last !== undefined && !last.begun) {
+      last.start = start
+      return last.result
+    }
+    const run = async (): Promise<T> => {
+      await last?.result.catch(() => undefined)
+      if (this.free > 0) this.free -= 1
+      else await new Promise<void>((resolve) => this.waiting.push(resolve))
+      read.begun = true
+      try {
+        return await read.start()
+      } finally {
+        // The place goes to the next in line, if any.
+        const next = this.waiting.shift()
+        if (next === undefined) this.free += 1
+        else next()
+        if (this.last.get(key) === read) this.last.delete(key)
+      }
+    }
+    const read: Read<T> = { begun: false, start, result: Promise.resolve().then(run) }
+    this.last.set(key, read)
+    return read.result
+  }
+}
 ```
 
-- Что делает: Session, историю которой не удалось прочитать, пропускается, пока не пройдёт время отдыха. Для Codex это минута, для файла Claude Code отдыха нет.
-- Почему здесь: `see` вызывается при каждой сборке списка Ask-ов.
-- Без него: Codex, который не отвечает, запускался бы заново при каждом изменении в Project.
+- Что делает: одну историю читает один процесс. Кто спросил во время чтения, делит следующее: оно начнётся позже вопроса и увидит его раунд. Всех чтений сразу — не больше двух.
+- Почему здесь: число попросил Orchestrator после review; там пять раундов подряд сразу после Resume запустили шесть процессов.
+- Без него: когда снова открыли последнее закрытое окно, процессов стартовало бы столько, сколько живых Session Codex.
+- Требование: [Включить](../issues/07-опрос-в-codex.md#2-включить)
+- Риски и пробелы test-ов: чтения в test-е отдаёт сам test. С настоящим Codex очередь не запускалась.
+
+## 6. Неудачное чтение повторяется один раз само
+
+Code: `src/main/asks/session-polls.ts:396-413` · key lines: 399, 402, 408
+
+```ts
+  private lookAgain(sessionId: string, { restMs = 0 }: PollHistory, anew = false): void {
+    this.looked.delete(sessionId)
+    if (restMs === 0) return
+    if (anew) this.endRest(sessionId)
+    const until = this.parts.now() + restMs
+    const known = this.rests.get(sessionId)
+    if (known !== undefined) {
+      known.until = until
+      return
+    }
+    const timer = setTimeout(() => {
+      rest.until = 0
+      this.parts.changed(rest.sessionId)
+    }, restMs)
+    timer.unref?.()
+    const rest: Rest = { sessionId, until, timer }
+    this.rests.set(sessionId, rest)
+  }
+```
+
+- Что делает: историю, которую не удалось прочитать, минуту не трогают, потом worfy один раз смотрит сам. Не вышло и тогда — ждёт следующего события. Новый раунд, на котором Codex отказал, даёт новый взгляд.
+- Почему здесь: `see` вызывается при каждой сборке списка Ask-ов, а в тихом Project сборок нет.
+- Без него: Codex либо запускался бы при каждом изменении в Project, либо после одного отказа строка не появилась бы, пока в Project тихо.
 - Требование: [Включить](../issues/07-опрос-в-codex.md#2-включить)
 - Риски и пробелы test-ов: минута — выбор этой правки, в Ticket-е числа нет.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
 - Компонент опроса, текст ответа, хранение и переход из Needs you — те же.
 - Сообщения к Codex: contract test сравнивает их целиком. `src/main/vendors/codex/session.ts` не тронут.
 - Чтение самого раунда: проверка на настоящем Codex прошла без правок.
 
-## 7. Как проверено
+## 8. Как проверено
 
 - Типы и eslint изменённых файлов: exit 0. Test-ы изменённых модулей, каждый с девятью повторами: exit 0.
-- 14 правил сломаны по одному. Одну поломку test не увидел, он исправлен; теперь красные все.
+- 28 правил сломаны по одному. Две поломки test не увидел, оба test-а исправлены; теперь красные все.
 - Contract test играет один сценарий живьём и из истории и требует одинаковых опросов.
 - E2E написан и не запускался: его гоняет CI.
 
@@ -110,5 +163,5 @@ Code: `src/main/asks/session-polls.ts:343-348` · key lines: 344, 345
    - Ответ: так Codex хранит набранное `/worfy:grill-me`, это команда, а не ответ.
    - Строки: `src/shared/polls/read-polls.ts:70`
 3. Codex не отдал историю Session. Почему worfy не спрашивает её при следующем изменении в Project?
-   - Ответ: каждое чтение запускает процесс, поэтому после неудачи Session пропускается минуту.
-   - Строки: `src/main/asks/session-polls.ts:344`
+   - Ответ: каждое чтение запускает процесс, поэтому после неудачи Session пропускается минуту, а потом worfy один раз смотрит сам.
+   - Строки: `src/main/asks/session-polls.ts:356`, `src/main/asks/session-polls.ts:406`

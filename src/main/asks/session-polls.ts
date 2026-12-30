@@ -6,8 +6,8 @@
 // something or a newer round takes its place. What else the agent writes or does meanwhile changes nothing: an Orchestrator
 // has agents at work for hours, and each of their reports brings one more message under its questions.
 //
-// Main keeps no history of a Session, so the history is read from Claude Code's transcript, or asked of Codex (ticket 07),
-// once for each message that looks like a round; what is kept of it is the numbers and titles of the questions and a time,
+// Main keeps no history of a Session, so the history is read from Claude Code's transcript, or asked of Codex (ticket 07;
+// history-reads.ts), for each message that looks like a round; what is kept of it is the numbers and titles of the questions and a time,
 // never the text (PollFold). A Session with no transcript yet has what worfy heard of it: whether the skill was called.
 import type { AgentEvent } from '../../shared/agent/events'
 import { quoteAnchor } from '../../shared/agent/quoted-message'
@@ -279,6 +279,16 @@ interface Looking {
   events: AgentEvent[]
 }
 
+/**
+ * A history that could not be read: it is left alone until `until` (PollHistory.restMs). `timer`: the one look worfy takes
+ * by itself then. It stays until a look succeeds, so that no history is asked for over and over while nothing happens.
+ */
+interface Rest {
+  sessionId: string
+  until: number
+  timer: ReturnType<typeof setTimeout>
+}
+
 /** The rounds the Sessions wait with, by what their events told. */
 export class SessionPolls {
   private readonly folds = new Map<string, PollFold>()
@@ -289,8 +299,7 @@ export class SessionPolls {
   private readonly looking = new Map<string, Looking>()
   /** What worfy itself sent a Session whose transcript is still to be looked at. */
   private readonly own = new Map<string, OwnMessage[]>()
-  /** Until when the history of a Session is left alone after it could not be read (PollHistory.restMs). */
-  private readonly rests = new Map<string, number>()
+  private readonly rests = new Map<string, Rest>()
 
   constructor(private readonly parts: SessionPollParts) {}
 
@@ -308,6 +317,8 @@ export class SessionPolls {
       const looking = this.looking.get(event.from)
       const looked = this.looked.has(event.from)
       const own = this.own.get(event.from)
+      const rest = this.rests.get(event.from)
+      if (event.newConversation !== true) this.rests.delete(event.from)
       this.forget(event.from)
       // After a `/clear` the agent knows nothing of its questions.
       if (event.newConversation === true) {
@@ -318,6 +329,7 @@ export class SessionPolls {
       if (looking !== undefined) this.looking.set(sessionId, Object.assign(looking, { sessionId }))
       if (looked) this.looked.add(sessionId)
       if (own !== undefined) this.own.set(sessionId, own)
+      if (rest !== undefined) this.rests.set(sessionId, Object.assign(rest, { sessionId }))
       return fold !== undefined
     }
     if (event.type === 'state' && event.state === 'closed') {
@@ -341,8 +353,7 @@ export class SessionPolls {
 
   /** A Session in the list: one resumed, or in work before anybody asked for Asks, may have asked before it was heard. */
   see(sessionId: string, turnGoesOn: boolean): void {
-    if (this.looked.has(sessionId) || this.parts.now() < (this.rests.get(sessionId) ?? 0)) return
-    this.rests.delete(sessionId)
+    if (this.looked.has(sessionId) || this.parts.now() < (this.rests.get(sessionId)?.until ?? 0)) return
     this.looked.add(sessionId)
     const history = this.parts.history(sessionId)
     if (history === null) return
@@ -359,6 +370,7 @@ export class SessionPolls {
         if (this.looking.get(id) !== looking) return
         this.looking.delete(id)
         this.own.delete(id)
+        this.endRest(id)
         if (found.length === 0) return
         const fold = this.folds.get(id) ?? NOTHING
         for (const { questions } of found) this.shown.add(questions)
@@ -380,10 +392,29 @@ export class SessionPolls {
       })
   }
 
-  /** The history of `sessionId` could not be read: it is looked at again, once its rest is over. */
-  private lookAgain(sessionId: string, { restMs = 0 }: PollHistory): void {
+  /** The history of `sessionId` could not be read: it is looked at again once its rest is over. `anew`: for a round asked since. */
+  private lookAgain(sessionId: string, { restMs = 0 }: PollHistory, anew = false): void {
     this.looked.delete(sessionId)
-    if (restMs > 0) this.rests.set(sessionId, this.parts.now() + restMs)
+    if (restMs === 0) return
+    if (anew) this.endRest(sessionId)
+    const until = this.parts.now() + restMs
+    const known = this.rests.get(sessionId)
+    if (known !== undefined) {
+      known.until = until
+      return
+    }
+    const timer = setTimeout(() => {
+      rest.until = 0
+      this.parts.changed(rest.sessionId)
+    }, restMs)
+    timer.unref?.()
+    const rest: Rest = { sessionId, until, timer }
+    this.rests.set(sessionId, rest)
+  }
+
+  private endRest(sessionId: string): void {
+    clearTimeout(this.rests.get(sessionId)?.timer)
+    this.rests.delete(sessionId)
   }
 
   /** Forgets every Session. */
@@ -392,7 +423,7 @@ export class SessionPolls {
     this.looked.clear()
     this.looking.clear()
     this.own.clear()
-    this.rests.clear()
+    for (const sessionId of [...this.rests.keys()]) this.endRest(sessionId)
   }
 
   private forget(sessionId: string): void {
@@ -400,7 +431,7 @@ export class SessionPolls {
     this.looked.delete(sessionId)
     this.looking.delete(sessionId)
     this.own.delete(sessionId)
-    this.rests.delete(sessionId)
+    this.endRest(sessionId)
   }
 
   /** Finds out whether the chat shows the round `questions` of `event`, and drops it when not. */
@@ -424,7 +455,7 @@ export class SessionPolls {
         this.parts.log(`[asks] the history of ${sessionId} could not be read`, error)
         // Its text is not kept: the next look at the transcript has it.
         const id = found(false)
-        if (id !== undefined) this.lookAgain(id, history)
+        if (id !== undefined) this.lookAgain(id, history, true)
       })
   }
 }

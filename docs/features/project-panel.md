@@ -196,8 +196,11 @@ newer round takes its place, with a line of its own at the end of that turn. A c
 poll, and reads the earlier messages up to it when the agent has written much since; when the poll is folded or gone, the
 Session opens where it stood. The answers are given there, not in the panel. A round asked before worfy started is found
 when the Session is resumed, unless the agent has written some megabytes since. For a Codex Session worfy asks Codex for the
-conversation, in a short process of its own, only when a message reads as a round and once after Resume; when Codex does not
-give it, the round has no line, and worfy leaves that history alone for a minute. The poll in the chat does not need it. A Product Session keeps its own line, with
+conversation, in a short process of its own: when a message reads as a round, after Resume, and when the first window opens
+again after all were closed. No conversation is read twice at a time, and no more than two are read at once; rounds asked meanwhile
+share the next read. When Codex does not give the conversation, the round has no line; worfy asks once more by itself a minute
+later, and after that with the next event of the Project, or at once when the agent asks a new round. The poll in the chat
+does not need it. A Product Session keeps its own line, with
 the round in words, and has no second one; a click on it goes to the poll as well.
 
 **When an Ask goes.** An Ask goes once it is answered anywhere: in the panel, in the Session, in its view or in another
@@ -307,7 +310,7 @@ at any access ([Results and Library](results.md)).
 | The Ask, the list of Asks of a Project, their order and count | `src/shared/asks/asks.ts` |
 | Who a Ticket waits for | `src/shared/asks/who-waits.ts` |
 | Stage → step of In work | `src/shared/asks/stage-step.ts` |
-| The hub of Asks, its sources in the app, its records | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (the rounds of questions), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
+| The hub of Asks, its sources in the app, its records | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (the rounds of questions), `src/main/asks/history-reads.ts` (how many histories of Codex are read at a time), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
 | The channels `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
 | The Asks in a window | `src/renderer/project-panel/asks-store.ts` |
 | The panel, its tabs, its place, the strip | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
@@ -322,7 +325,7 @@ Main tests: `test/unit/asks.test.ts` (every row of the table, the order, "Sent" 
 run, a Product Session with and without a working Subagent, Stage → step, who a Ticket waits for);
 `test/contract/asks-hub.test.ts` (a source's change reaches the window, the same list is never sent twice, a Linked
 machine sees only its Projects, the records survive a restart, nothing goes into the repository);
-`test/unit/session-polls.test.ts` (which round a Session waits with, how far back it is looked for, and that its text is not kept);
+`test/unit/session-polls.test.ts` (which round a Session waits with, how far back it is looked for, that its text is not kept, and when a history that could not be read is read again);
 `test/contract/main-thread-budget.test.ts` (the hub within the budget); `test/unit/project-panel.test.tsx` (tabs, width,
 strip, a narrow window); `test/unit/project-panel-needs-you.test.tsx` and `test/unit/project-panel-resume.test.tsx`
 (answers, one Ask open, the answer to a Ticket during a run, read-only); `test/unit/project-panel-in-work.test.tsx` and

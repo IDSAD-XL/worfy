@@ -2,6 +2,7 @@
 // app's own parts — the Project list, the SessionRegistry, the workflow hub, the PR inbox reader, the Acceptance
 // service, the Autopilot and its journal, the Schedule store, the Session Nodes and the layout. src/main/ipc/asks.ts
 // serves it to the windows.
+import type { AgentEvent } from '../../shared/agent/events'
 import { isArchived } from '../../shared/layout/types'
 import { mainThreadEvents } from '../../shared/transcript/parse'
 import type { VendorId } from '../../shared/vendors/vendor'
@@ -16,6 +17,7 @@ import { layoutStore, type LayoutStore } from '../layout/store'
 import { projectStore } from '../projects/store'
 import { scheduleStore } from '../schedules/store'
 import type { HistoryPart } from '../vendors/history'
+import { HistoryReads } from './history-reads'
 import { AsksHub } from './hub'
 import type { PollHistory } from './session-polls'
 import { askNodeChanges, askSources, type AppAskParts, type AskNodeView, type AskViewChange } from './sources'
@@ -51,6 +53,9 @@ const vendorHistory = async (vendor: VendorId): Promise<Pick<HistoryPart, 'read'
 /** How long a history of Codex that could not be read is left alone: each read starts a process of its own, which may take 30 s to fail. */
 export const CODEX_REST_MS = 60_000
 
+/** The reads of the histories of Codex: two at a time, each a process of its own. */
+const codexReads = new HistoryReads<AgentEvent[] | null>(2)
+
 /** The history of a live Session of the app. */
 const appPollHistory: NonNullable<AppAskParts['pollHistory']> = (sessionId) => pollHistoryOf(sharedRegistry(), sessionId)
 
@@ -65,8 +70,10 @@ export function pollHistoryOf(sessions: Pick<SessionRegistry, 'find' | 'vendorOf
   const info = session.info()
   if (vendor !== 'claude') {
     const { sdkSessionId: id, cwd } = info
+    // The Session may have ended while its read waited.
+    const read = async (thread: string): Promise<AgentEvent[] | null> => (session.state === 'closed' ? null : mainThreadEvents(await (await historyOf(vendor)).read(thread, cwd)))
     // Codex has no thread to read before the first turn, and says so with an error.
-    return { restMs: CODEX_REST_MS, transcript: async () => (id === null ? null : mainThreadEvents(await (await historyOf(vendor)).read(id, cwd))) }
+    return { restMs: CODEX_REST_MS, transcript: () => (id === null ? Promise.resolve(null) : codexReads.read(id, () => read(id))) }
   }
   return {
     transcript: async () => {

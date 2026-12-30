@@ -939,7 +939,8 @@ export function identity(event: AgentEvent): string | null {
  * closes a turn in the file.
  */
 export function typed(event: AgentEvent): string | null {
-  if (event.type === 'notice' && event.kind === 'user') return typedText(event.text).trim().replace(/^\//, '')
+  // Codex keeps a skill called by `/name` as `$name`.
+  if (event.type === 'notice' && event.kind === 'user') return typedText(event.text).trim().replace(/^[/$]/, '')
   if (event.type === 'command') return `${event.name.replace(/^\//, '')} ${event.args}`.trim()
   return null
 }

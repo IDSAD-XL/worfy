@@ -89,6 +89,86 @@ describe('what the events of a Session leave of a round', () => {
   })
 })
 
+describe('a history that could not be read, as when Codex gives no answer (worfy-live-blocks ticket 07)', () => {
+  const REST = 60_000
+  beforeEach(() => void vi.useFakeTimers({ now: T0 }))
+  afterEach(() => void vi.useRealTimers())
+
+  /** The rounds of Sessions over a history that is refused until `heals`; a change looks at once, as the build of the hub does. */
+  function refusing() {
+    let id = 's'
+    let gives: AgentEvent[] | null = null
+    const counted = { reads: 0, changes: 0 }
+    const polls = new SessionPolls({
+      history: () => ({ restMs: REST, transcript: () => ((counted.reads += 1), gives === null ? Promise.reject(new Error('no answer')) : Promise.resolve(gives)) }),
+      changed: () => {
+        counted.changes += 1
+        polls.see(id, false)
+      },
+      now: () => Date.now(),
+      log: () => undefined,
+    })
+    const pass = (by: number): Promise<unknown> => vi.advanceTimersByTimeAsync(by)
+    const see = async (): Promise<number> => {
+      polls.see(id, false)
+      await pass(0)
+      return counted.reads
+    }
+    return { polls, counted, pass, see, heals: (events: AgentEvent[]) => (gives = events), renamed: (to: string) => polls.hear((id = to), { type: 'renamed', from: 's' } as AgentEvent) }
+  }
+
+  it('is left alone for its rest, then looked at once more by itself, and after that only with the next event', async () => {
+    const h = refusing()
+    expect(await h.see()).toBe(1)
+    await h.pass(REST - 1)
+    expect(await h.see()).toBe(1)
+    await h.pass(1)
+    expect(h.counted).toEqual({ reads: 2, changes: 1 })
+    await h.pass(10 * REST)
+    expect(h.counted).toEqual({ reads: 2, changes: 1 })
+    expect(await h.see()).toBe(3)
+  })
+
+  it('gives its round to that look; the next refusal has one of its own', async () => {
+    const h = refusing()
+    await h.see()
+    h.heals([SKILL, says(SKILL_ROUND)])
+    await h.pass(REST)
+    expect(h.polls.of('s', [])?.questions).toEqual(QUESTIONS)
+    const lost = refusing()
+    lost.polls.hear('s', SKILL)
+    for (const [n, text] of [SKILL_ROUND, NEXT].entries()) {
+      const { reads } = lost.counted
+      lost.polls.hear('s', says(text, `m${n}`))
+      await lost.pass(REST - 1)
+      expect(lost.counted.reads).toBe(reads + 1)
+      await lost.pass(1)
+      expect(lost.counted.reads).toBe(reads + 2)
+    }
+  })
+
+  it('is looked at under the new id of its Session', async () => {
+    const h = refusing()
+    await h.see()
+    h.renamed('t')
+    expect(await h.see()).toBe(1)
+    h.heals([SKILL, says(SKILL_ROUND)])
+    await h.pass(REST)
+    expect(h.polls.of('t', [])?.questions).toEqual(QUESTIONS)
+  })
+
+  it.each<[string, (polls: SessionPolls) => unknown]>([
+    ['the Session ended', (polls) => polls.hear('s', { type: 'state', state: 'closed', error: null } as unknown as AgentEvent)],
+    ['nobody listens any more', (polls) => polls.clear()],
+  ])('is not looked at once %s; the rest is forgotten too', async (_what, ends) => {
+    const h = refusing()
+    await h.see()
+    ends(h.polls)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(await h.see()).toBe(2)
+  })
+})
+
 // The histories are random and the same in every run: the seed is the number of the history.
 describe('the round of a Session and the open poll of its chat', () => {
   let dir: string

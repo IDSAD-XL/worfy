@@ -19,7 +19,7 @@ import { codexSessions } from '../../src/main/vendors/codex/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { answerText } from '../../src/shared/polls/answer'
 import { pollReader } from '../../src/shared/polls/read-polls'
-import { mainThreadEvents } from '../../src/shared/transcript/parse'
+import { mainThreadEvents, type TranscriptEntry } from '../../src/shared/transcript/parse'
 import { SKILL_ROUND } from '../poll-samples'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -212,6 +212,86 @@ describe('a round of questions of a Codex Session', () => {
     expect(h.asks.of(THREAD, [])).toBeNull()
     h.asks.see(THREAD, false)
     await vi.waitFor(() => expect(h.asks.of(THREAD, [])).toMatchObject({ questions: [{ n: 1, title: 'Storage' }, { n: 2, title: 'Retries' }], turnEndedAt: 1793000002_000 }), { timeout: ANSWER_MS })
+  })
+
+  /** Rounds of Sessions whose histories the test gives, each when `next` says so. */
+  function held(...ids: string[]) {
+    const begun: { id: string; ends: (events: AgentEvent[] | Error) => void }[] = []
+    const session = (id: string) => ({ state: 'idle', info: () => ({ sdkSessionId: `thr-${id}`, cwd: root }) })
+    const sessions = new Map(ids.map((id) => [id, session(id)]))
+    let running = 0
+    let most = 0
+    const live = {
+      find: (id: string) => sessions.get(id),
+      vendorOf: () => 'codex',
+    } as unknown as SessionRegistry
+    const read = (id: string): Promise<TranscriptEntry[]> => {
+      most = Math.max(most, (running += 1))
+      return new Promise((resolve, reject) => {
+        const ends = (events: AgentEvent[] | Error): void => {
+          running -= 1
+          if (events instanceof Error) reject(events)
+          else resolve(events.map((event, at) => ({ uuid: `u${at}`, sidechain: false, event })))
+        }
+        begun.push({ id, ends })
+      })
+    }
+    const asks = new SessionPolls({ history: (id) => pollHistoryOf(live, id, () => Promise.resolve({ read })), changed: () => undefined, now: () => Date.now(), log: () => undefined })
+    return {
+      asks,
+      begun: () => begun.map(({ id }) => id),
+      most: () => most,
+      /** The Session ends; `resumed`: another stands on its thread at once. */
+      closes: (id: string, resumed = false): void => {
+        sessions.get(id)!.state = 'closed'
+        if (resumed) sessions.set(id, session(id))
+      },
+      /** Ends the read number `at` once it has begun. */
+      next: async (at: number, events: AgentEvent[] | Error): Promise<void> => {
+        await vi.waitFor(() => expect(begun.length).toBeGreaterThan(at), { timeout: ANSWER_MS })
+        begun[at]!.ends(events)
+      },
+    }
+  }
+  const roundOf = (n: number): Extract<AgentEvent, { type: 'text' }> => ({ type: 'text', text: SKILL_ROUND.replace('Q1', `Q${2 * n + 1}`).replace('Q2', `Q${2 * n + 2}`).replace('Storage', `Storage ${n}`), messageId: `m${n}`, parentToolUseId: null, synthetic: false })
+
+  it('five in a row while the history is read after Resume are looked up in one more read, after that one', async () => {
+    const h = held('five')
+    h.asks.see('five', true)
+    await vi.waitFor(() => expect(h.begun()).toHaveLength(1), { timeout: ANSWER_MS })
+    const rounds = [0, 1, 2, 3, 4].map(roundOf)
+    for (const round of rounds) h.asks.hear('five', round)
+    // Whatever would begin by itself has begun by then.
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(h.begun()).toHaveLength(1)
+    await h.next(0, [])
+    await h.next(1, [{ type: 'command', name: '/grilling', args: '' }, ...rounds])
+    await vi.waitFor(() => expect(h.asks.of('five', [])?.questions[0]).toEqual({ n: 9, title: 'Storage 4' }), { timeout: ANSWER_MS })
+    expect([h.begun().length, h.most()]).toEqual([2, 1])
+  })
+
+  it('the histories of many Sessions, as when the last window is opened again, are read two at a time; one that ended meanwhile is not', async () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f']
+    const h = held(...ids)
+    for (const id of ids) h.asks.see(id, false)
+    await vi.waitFor(() => expect(h.begun()).toEqual(['thr-a', 'thr-b']), { timeout: ANSWER_MS })
+    h.closes('c')
+    // A read that failed makes room as any other.
+    await h.next(0, new Error('no answer'))
+    for (const at of [1, 2, 3, 4]) await h.next(at, [{ type: 'command', name: '/grilling', args: '' }, roundOf(0)])
+    await vi.waitFor(() => expect(ids.map((id) => h.asks.of(id, []) !== null)).toEqual([false, true, false, true, true, true]), { timeout: ANSWER_MS })
+    expect([h.begun(), h.most()]).toEqual([['thr-a', 'thr-b', 'thr-d', 'thr-e', 'thr-f'], 2])
+  })
+
+  it('of a Session resumed while the read for the one before it still waits is found', async () => {
+    const h = held('g', 'h', 'i')
+    for (const id of ['g', 'h', 'i']) h.asks.see(id, false)
+    await vi.waitFor(() => expect(h.begun()).toHaveLength(2), { timeout: ANSWER_MS })
+    h.closes('i', true)
+    h.asks.hear('i', { type: 'state', state: 'closed', error: null })
+    h.asks.see('i', false)
+    for (const at of [0, 1, 2]) await h.next(at, [{ type: 'command', name: '/grilling', args: '' }, roundOf(0)])
+    await vi.waitFor(() => expect(h.asks.of('i', [])).not.toBeNull(), { timeout: ANSWER_MS })
   })
 
   it('no process is started for the history of a Session before its first turn, nor again right after one that failed', async () => {
