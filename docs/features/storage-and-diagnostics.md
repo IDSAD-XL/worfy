@@ -238,7 +238,7 @@ folder:
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
 | `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
-| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, `outbox/<day>-<id>.json`, the daily Reports that wait to be sent, `sent/last.json`, the last one that went, `notice.json`, what the person was told of and whether they turned the reports off, `install.json`, the installation ID with the token of the server, `sending.json`, when to register or send again, `answers.json`, the last answer of the server, and `fixed.json`, how often each error came on this computer, for the toast about the fixed ones. Only on a computer the server asks to look for causes itself: `diagnose.json`, the errors it asked about and the times of the calls, `lines.jsonl` with `lines.jsonl.1`, the cleaned lines of the last errors, `outbox/<day>-<id>.diagnosis.json`, an answer that waits to be sent, `sent/diagnosis.json`, the last one that went, `source/<commit>/`, the public sources of this build, and `run/<id>/`, what the model reads during a call; mode 0600 (not on Windows), no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
+| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, `outbox/<day>-<id>.json`, the daily Reports that wait to be sent, `sent/last.json`, the last one that went, `notice.json`, what the person was told of and whether they turned the reports off, `install.json`, the installation ID with the token of the server, `sending.json`, when to register or send again, `answers.json`, the last answer of the server, and `fixed.json`, how often each error came on this computer, for the toast about the fixed ones. Only on a computer the server asks to look for causes itself: `diagnose.json`, the errors it asked about and the times of the calls, `lines.jsonl` with `lines.jsonl.1`, the cleaned lines of the last errors, `outbox/<day>-<id>.diagnosis.json`, an answer that waits to be sent, `sent/diagnosis.json`, the last one that went, `source/<commit>/`, the public sources of this build, and `run/packet/`, what the model reads during a call; mode 0600 (not on Windows), no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -489,24 +489,28 @@ not the computer: [ADR-0132](../adr/0132-where-the-diagnosis-runs.md).
 
 **The search on a computer itself.** The server can ask one installation to look for the causes of its own errors: the developer
 switches it on for that installation alone, which is meant for his own computer. Then Claude Code looks there, on the Claude plan of
-its first account. Without that word of the server worfy makes no call, downloads nothing and keeps no file for it. The notice and
-Settings → Diagnostics say it on every computer, because the server can give the word without a new build.
+its first account. Without that word of the server worfy makes no call, downloads nothing, keeps no file for it and does not speak of
+it. With the first such word the notice comes once more, with a paragraph about the search, and Settings → Diagnostics and First run
+have that paragraph too. The search begins once you were told; until then the errors of that answer wait, and the count and the
+reports go on.
 
 - worfy asks at most 3 times in 24 hours, over a restart too, and never by itself while more than 80 % of the 5-hour limit is used
   or a limit warns, while Autopilot runs in any Project, or while more than one Session works. Then it tries once more after 30
   minutes, and after that on the next day by UTC. An error that waited three days is dropped, and so it is when nobody is signed in to Claude Code.
 - The model reads two folders and nothing else: the error with up to 200 lines of worfy's log around it, cleaned twice, the tasks
   that blocked the main thread that day and the versions; and `src/`, `harness/` and `docs/features/` of worfy at the commit of this
-  build. The sources come from the clone of the Update, which is only read, or else from GitHub, at most 100 MB in 2 minutes.
+  build, so it is asked only about errors that came in this build. The sources come from the clone of the Update, which is only read,
+  or else from GitHub, at most 400 MB in 10 minutes. When they do not come, `app.log` says why, and nobody asks for them again before the next day.
 - The call has 5 minutes and 40 reads, no shell, no network, no MCP server and none of your settings, so none of your hooks runs. It
-  leaves no transcript.
+  leaves no transcript. The question who is signed in, right before it, starts Claude Code in the same way, without a message to a model.
 - Each quote of the answer has to stand where it says, else the cause counts as "not found". When nothing was found and the error
   comes again, a smaller model is asked once, and its answer is marked as weak.
-- The answer goes to the developer like a Report: it waits in `insights/outbox/`, and "Show what was sent" has the last one.
+- The answer goes to the developer like a Report: it waits in `insights/outbox/`, is cleaned once more before it goes, and "Show what
+  was sent" has the last one. One the server does not take now holds no Report back.
 
 The switch turned off, a server that asks no more and a build that is asked to stop end a call at once and delete all of it but the
-times of the calls. The quit ends the call too; the next start asks again. The lines of the log are kept from the moment the server
-asks, so for an error of before the model gets what the Report had.
+times of the calls. The quit ends the call too; the next start asks again, and an Update forgets the errors that waited. The lines of
+the log are kept from the moment the search began, so for an error of before the model gets what the Report had.
 
 #### A failed start
 
@@ -697,7 +701,7 @@ long, no timer runs.
 
 **Settings → Diagnostics** (group App) begins with the [daily Report](#the-daily-report):
 
-- "Send daily reports", the switch, with what goes, that cleaned lines about an error may also go to Anthropic, and what happens when the server asks this worfy to look for a cause itself. While worfy has no address to send to, it is off, cannot be pressed and says so.
+- "Send daily reports", the switch, with what goes, that cleaned lines about an error may also go to Anthropic, and, only where the server asks this worfy to look for a cause itself, what happens then. While worfy has no address to send to, it is off, cannot be pressed and says so.
 - "Last report": "Last sent: 2026-12-28" or "Nothing sent yet", whether it went without the texts of its errors, and the day of a Report the server refused since. "Show what was sent" opens the last Report with a line for each
   field, and above it the last cause of an error Claude looked for on this computer, if there is one; "Copy" there gives the very texts the server took.
 - "Installation ID", with "Copy": by it the developer finds the Reports of this worfy when you send it to him.
@@ -802,7 +806,7 @@ neither write a line nor record a profile.
 | `src/shared/insights/quotes.ts` | Whether each quote of a cause stands where the model says. |
 | `src/main/insights/diagnose/schedule.ts`, `src/main/insights/diagnose/app-causes.ts` | The search for a cause on this computer: when a model is asked and what stands against it; the same over the running app. |
 | `src/main/insights/diagnose/packet.ts`, `src/main/insights/diagnose/source.ts` | What the model reads: the cleaned lines and the folder of a call; the sources of this build. |
-| `src/main/insights/diagnose/prompt.ts`, `src/main/insights/diagnose/run.ts` | The question, the call and what of its answer is kept. |
+| `src/main/insights/diagnose/prompt.ts`, `src/main/insights/diagnose/run.ts`, `src/main/insights/diagnose/cause.ts` | The question, the call and what of its answer is kept; the words of the cause as they may leave the computer. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
 | `src/main/storage/rotating-file.ts` | The file that rotates by size, shared with the link journal. |
 | `src/renderer/diagnostics/window-errors.ts` | The errors of a window and their send to main; installed once in `src/renderer/main.tsx`, called by `ErrorBoundary`. |
@@ -851,8 +855,8 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
   that are thrown away, the limits of money, a key that is refused, orders in a line of the log.
 - `test/unit/insights-sources.test.ts`, `test/unit/insights-quotes.test.ts`: the files of an error, the form of the question and the answer; quotes that stand and that do not.
 - `test/unit/insights-causes.test.ts`, `test/unit/insights-causes-app.test.ts`: the search for a cause on this computer: when a model is asked, what it reads, what of its answer is kept.
-- `test/contract/insights-causes-service.test.ts`: the same from the answer of the server to the Diagnosis in its database; the switch in the middle of a call.
-- `test/contract/insights-causes-claude.test.ts`: the call over a stand-in of the Claude Code program: no hook and no MCP server of the person, no read outside the two folders, 40 reads.
+- `test/contract/insights-causes-service.test.ts`: the same from the answer of the server to the Diagnosis in its database; the person who is told first; the switch in the middle of a call.
+- `test/contract/insights-causes-claude.test.ts`: the call and the question who is signed in over a stand-in of the Claude Code program: no hook and no MCP server of the person, no read outside the two folders, 40 reads.
 - `test/contract/insights-causes-source.test.ts`: the sources from a real clone, which stays as it is, and from an archive that tries to write elsewhere.
 - `test/contract/insights-notice.test.tsx`: the notice in several windows and in First run, over main's own code.
 - `test/unit/daily-reports.test.tsx`: the rows of Settings → Diagnostics.

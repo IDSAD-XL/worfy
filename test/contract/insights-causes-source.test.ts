@@ -217,7 +217,11 @@ describe('out of an archive', () => {
       for (let index = 0; index < size; index += 1) yield piece
       yield gzipSync(tar({ name: 'w/src/a.ts', text: 'a\n' }))
     }
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
     expect(filesOf(await sources({ fetch: () => Promise.resolve(new Response(ReadableStream.from(packed()))) }))).toEqual({ 'src/a.ts': 'a\n' })
+    // Time for that at 3 Mbit a second.
+    expect(timeout.mock.calls).toEqual([[10 * 60_000]])
+    timeout.mockRestore()
   })
 
   it('of too many files: empty ones have no size that would tell', async () => {
