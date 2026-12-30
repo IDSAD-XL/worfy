@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SnippetRunContext, type SnippetRun } from '../../src/renderer/markdown/snippet-run'
 import { markPlatform } from '../../src/renderer/platform'
 import { flushPolls, forgetPollsInMemory, usePollDrafts } from '../../src/renderer/polls/poll-store'
-import { PollsContext, usePolls } from '../../src/renderer/polls/polls'
-import { pollReader } from '../../src/renderer/polls/read-polls'
+import { Poll } from '../../src/renderer/polls/Poll'
+import { PollsContext, usePolls, type PollsHere } from '../../src/renderer/polls/polls'
+import { pollReader, type PollState } from '../../src/renderer/polls/read-polls'
 import { Transcript } from '../../src/renderer/session/Transcript'
 import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -97,6 +98,43 @@ const sendAll = async () => {
   press('Send answers')
   await act(async () => undefined)
 }
+
+describe('a poll in a chat that is no Session', () => {
+  const [[anchor, shown]] = [...pollReader()(ASKED, true)] as [[string, ReturnType<ReturnType<typeof pollReader>> extends ReadonlyMap<string, infer Shown> ? Shown : never]]
+  const alone = (state: PollState, send?: PollsHere['send']) => {
+    const polls = new Map([[anchor, { ...shown, state }]])
+    const here: PollsHere = { polls, now: () => polls, session: 'assistant', sessionId: 'chat', refusal: null, queued: null, ...(send === undefined ? {} : { send }) }
+    render(<Poll anchor={anchor} shown={polls.get(anchor)!} here={here} row="r" reveal={null} />)
+  }
+
+  it('sends its answers the way the chat says, and to no Session', async () => {
+    const said: string[] = []
+    alone({ kind: 'open' }, (text) => {
+      said.push(text)
+      return Promise.resolve({ ok: true, value: { text } })
+    })
+    press('Yes to all advice')
+    await sendAll()
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain('Storage')
+    expect(sent).toEqual([])
+    expect(poll().dataset.state).toBe('waiting')
+  })
+
+  it('says why they did not go, without «Send as is»: that is a word to a Session', async () => {
+    alone({ kind: 'open' }, () => Promise.resolve({ ok: false, error: NOT_MASKED }))
+    press('Yes to all advice')
+    await sendAll()
+    expect(screen.getByTestId('poll-problem').textContent).toBe(NOT_MASKED)
+    expect(button('Send answers').disabled).toBe(false)
+  })
+
+  it('says that a new chat began below it', () => {
+    alone({ kind: 'ended' })
+    expect(screen.getByTestId('poll-fold').textContent).toMatch(/^A new chat began below/)
+    expect(poll().dataset.state).toBe('ended')
+  })
+})
 
 describe('a poll', () => {
   it('shows every question at once with nothing chosen, and its options in the place of their lines', () => {

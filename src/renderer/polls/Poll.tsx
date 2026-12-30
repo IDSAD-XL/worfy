@@ -137,7 +137,8 @@ function opened({ questions }: Round, draft: PollDraft, reveal: string): PollDra
   return question === undefined || !isFolded(question, draft) ? draft : { ...draft, editing: { ...draft.editing, [question.n]: true } }
 }
 
-const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: TextProps & { anchor: string; shown: ShownPoll; here: PollsHere; row: string; reveal: string | null }) {
+/** One poll. A chat that draws the text around it itself, the Assistant's, takes it alone; the others take AgentText. */
+export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: TextProps & { anchor: string; shown: ShownPoll; here: PollsHere; row: string; reveal: string | null }) {
   const { round, state } = shown
   const { session, sessionId, refusal, queued } = here
   const masking = useContext(MaskingContext)
@@ -252,7 +253,8 @@ const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: T
     changePoll(key, { sending: 'now', problem: null })
     const text = answerText(given)
     const follow = followPoll(key)
-    const result = await invoke('agent.send', { sessionId, text, answerText: true, ...(asIs ? { masking: { reveal: [], override: MASKING_OFF } } : {}) }).finally(() => follow.stop())
+    const going = here.send === undefined ? invoke('agent.send', { sessionId, text, answerText: true, ...(asIs ? { masking: { reveal: [], override: MASKING_OFF } } : {}) }) : here.send(text)
+    const result = await going.finally(() => follow.stop())
     if (!result.ok) return changePoll(follow.key(), { sending: 'no', problem: result.error })
     markSent(follow.key(), result.value?.text ?? text)
     // The chat may have shown the message before main answered here.
@@ -269,7 +271,7 @@ const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: T
   const name = unmask(roundInWords(round), masking.shown)
   if (!open) {
     const waiting = sent && state.kind !== 'answered' && !delivered
-    const says = waiting ? 'Waiting to send' : answers !== null ? 'Answered' : state.kind === 'chat' ? 'Answered in the chat' : 'Newer questions are below'
+    const says = waiting ? 'Waiting to send' : answers !== null ? 'Answered' : state.kind === 'chat' ? 'Answered in the chat' : state.kind === 'ended' ? 'A new chat began below' : 'Newer questions are below'
     // Not while the message waits: what is changed then would never go. Taken out of the queue, it opens the poll itself.
     const reopens = refusal === null && state.kind === 'chat' && state.last && answers === null
     // Close gives a queue back to the field of the Node, and another window can take the message out: nothing here says so.
@@ -371,7 +373,7 @@ const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: T
         {draft.problem === null ? null : (
           <div className="w-poll__problem" role="alert" data-testid="poll-problem">
             <span>{draft.problem}</span>
-            {isNotMasked(draft.problem) && windowMachine() === null ? (
+            {isNotMasked(draft.problem) && windowMachine() === null && here.send === undefined ? (
               <Button data-testid="poll-send-as-is" {...control(null, busy, () => void send(true), 'Send the answers without Masking: the model gets the text as it stands here')}>
                 Send as is
               </Button>
