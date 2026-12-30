@@ -1,7 +1,8 @@
 # 596: Файлы пишутся с повтором, BOM читается, отказ connector-а назван верно
 
 Type: task
-Status: open
+Status: done 2026-12-30T05:31Z
+PR: #3666
 Blocked by: None — can start immediately
 Source: остатки review 546, 544, 553 (строки перечитать перед правкой)
 
@@ -33,10 +34,13 @@ Source: остатки review 546, 544, 553 (строки перечитать �
   - evidence: test-run pass · `bash harness/bin/tests/review-history.test.sh` exit 0 · mac - · d7fb37ec8e499e8af4f0584ac83aa2a7d7f73b5c
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-pr-reply-draft.test.ts test/contract/gate-failures-rerun.test.ts --repeats 9 -t 'pr-reply-draft|a rerun file another process has open'` exit 0 · mac - · 3395d065f379e1c645f7ccf924dd3d11d440eaa6
   - evidence: test-run pass · `bash harness/bin/tests/qmd-collections.test.sh` exit 0 · mac - · 3395d065f379e1c645f7ccf924dd3d11d440eaa6
+  - evidence: review pass · PR #3665 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] `pnpm install --frozen-lockfile` — exit 0; в lockfile изменился только `zod`.
   - evidence: test-run pass · `pnpm install --frozen-lockfile` exit 0 · mac - · d7fb37ec8e499e8af4f0584ac83aa2a7d7f73b5c
+  - evidence: review pass · PR #3665 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Страницы `docs/features` и русские верны.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · d7fb37ec8e499e8af4f0584ac83aa2a7d7f73b5c
+  - evidence: review pass · PR #3665 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] CI PR-а зелёный.
 
 ## Итог

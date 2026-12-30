@@ -1,7 +1,8 @@
 # 593: git остановлен лицензией Xcode, и PR из fork-а не принимается за свой
 
 Type: task
-Status: open
+Status: done 2026-12-30T05:32Z
+PR: #3666
 Blocked by: None — can start immediately
 Source: случай 2026-12-30 (Xcode обновился сам, git перестал отвечать); остатки review 549 и 522 (строки перечитать перед правкой)
 
@@ -31,12 +32,15 @@ git остановлен лицензией — worfy говорит это пр
   - evidence: test-run pass · `bash harness/bin/tests/machine-check.test.sh` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <file> --repeats 9`, each alone: test/contract/github-prs.test.ts, flight-recorder-github, flight-recorder-service, health-git-row, ticket-path-reader, work-track-github, test/unit/acceptance-stable-line.test.ts, autopilot-run exit 0 · mac - · 70e4c32dcc16224ca3ec766d2422d57059b28c10
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <file> --repeats 3`, each alone: test/contract/flight-recorder-github.test.ts, flight-recorder-service, ticket-path-reader, github-prs, test/unit/acceptance-stable-line.test.ts exit 0 · mac - · 183034b645e6d101f29737035a81bf67b289140d
+  - evidence: review pass · PR #3661 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Проверено поиском, что других вызовов git с окружением worfy целиком не осталось, или они названы в «Итог» с причиной.
   - evidence: commit pass · worfy-polish/593: git of worfy never goes to the repository a GIT_DIR of the shell names · - - · 07ac64059
+  - evidence: review pass · PR #3661 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Страницы `docs/features` и русские верны.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 70e4c32dcc16224ca3ec766d2422d57059b28c10
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 183034b645e6d101f29737035a81bf67b289140d
+  - evidence: review pass · PR #3661 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] CI PR-а зелёный.
 
 ## Итог

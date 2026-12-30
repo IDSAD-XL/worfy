@@ -1,7 +1,8 @@
 # 594: Wave в Silent mode сохраняет свой итог, а land верно читает revert
 
 Type: task
-Status: open
+Status: done 2026-12-30T05:31Z
+PR: #3666
 Blocked by: None — can start immediately
 Source: остатки review 545 и 538 (строки перечитать перед правкой)
 
@@ -29,10 +30,13 @@ Wave в Silent mode оставляет свой итог сохранённым.
 - [ ] Test на каждый пункт, красный без исправления; команда из skill-а проходит через настоящий guard.
   - evidence: test-run pass · land-base, skill-blocks, guard-skill-commands and every other .test.sh that names a changed file, 32 vitest files: exit 0 (guard-pipe and guard-cache with WORFY_MEMORY_GB=48:40); the old land and the old skill text red, 15 mutants red · mac - · fc495ade3068880786c7b6b317330a06fce2aaaa
   - evidence: test-run pass · after the review: skill-blocks, land-base, plugin-neutral, guard-skill-commands .test.sh exit 0; three new cases of workflow-commit red before the fix · mac - · 0a5eef96f0fce8b043aeb4a42633c51d6f9bdb02
+  - evidence: review pass · PR #3664 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] `harness/evals/lib/coverage.json` знает новый файл, если он появился.
   - evidence: test-run pass · `harness-evals.test.ts harness-evals-run.test.ts` exit 0 · mac - · fc495ade3068880786c7b6b317330a06fce2aaaa
+  - evidence: review pass · PR #3664 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Страницы `skills-agents-and-hooks.md` и русская верны.
   - evidence: commit pass · fix: the commit of a Silent wave passes the guard, and land reads a revert and a renamed file · - - · fc495ade3068880786c7b6b317330a06fce2aaaa
+  - evidence: review pass · PR #3664 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] CI PR-а зелёный.
 
 ## Итог

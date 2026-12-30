@@ -1,7 +1,8 @@
 # 11: Toast «Fixed» после Update
 
 Type: task
-Status: open
+Status: done 2026-12-30T05:31Z
+PR: #3666
 Blocked by: 07
 Source: [spec.md](../spec.md), «Основной путь», 5; «Ticket-ы (Ticket 07) и «исправлено» (Ticket 11)»; «Waves», Wave 6
 
@@ -69,26 +70,37 @@ Ticket-а 02), а не при отправке: файл, который не у
 
 - [ ] Unit test `pick`: сборка меньше `fixedIn`, нет номера сборки, нет своих случаев, пустой `tellUsers`, уже показано, последний случай в сборке `fixedIn` — ничего.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fixed.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Unit test: сборка равна `fixedIn`, 3 случая — точная строка из spec-а; один случай — `You hit this once.`
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fixed.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Unit test: пять подходящих групп — три строки, остальные две больше не появляются.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fixed.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Unit test: `tellUsers` со ссылкой, переводом строки или 121 знаком не показан.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fixed.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Contract test: случаи считаются при закрытии дня, когда сервер недоступен; перезапуск их не удваивает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-collect.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Contract test: ответ пришёл после Update — toast появляется без перезапуска, один раз на два окна; окно закрыли до показа — он появится при следующем старте.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Contract test: выключенный switch — ни toast-а, ни `fixed.json`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Component test: toast стоит рядом с `worfy updated to …` и не закрывает его; `Got it` убирает его. После отката его нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] Снимки с одной и тремя строками: обе темы, широкое и узкое окно; отступы посмотрены.
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] `link-access.test.ts`: три новых канала закрыты для Linked machine.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: review pass · PR #3658 · - - · 8dfb921d7353ef90da35be25539f0415c32baa3e
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Итог
