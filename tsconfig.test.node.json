@@ -58,6 +58,7 @@
     "insights-server/test/anthropic.ts",
     "test/app-url.ts",
     "test/asar.ts",
+    "test/electron-quit.ts",
     "test/live-sessions.ts",
     "test/insights-people.ts",
     "test/masked-sessions.ts",
