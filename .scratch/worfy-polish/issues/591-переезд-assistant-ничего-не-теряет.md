@@ -30,7 +30,7 @@ Source: третий круг review worfy-assistant-home/05 (PR #3646), 2026-12
 
 - [ ] Contract test на каждый из пунктов 1–4, красный без исправления; переезд туда и обратно три раза с перезапуском обеих.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-move.test.ts test/contract/assistant-home-move-app.test.ts test/unit/assistant-home-row.test.tsx test/unit/assistant-pair.test.tsx` exit 0 · mac - · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-move.test.ts --repeats 9` exit 0 · mac - · ce8acc90fe53b2cdfb6970b2eb94acd8df7113f4
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-move.test.ts --repeats 9` exit 0 · mac - · b43cdb4904bb53bcd415d87cedc81c8e941d7788
 - [ ] Unit test: файл прежней сборки без нового поля читается, переезд с ним работает как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-home.test.ts test/contract/assistant-home-move.test.ts` exit 0 · mac - · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31
 - [ ] Снимки строки и раздела в обеих темах, 321 и 540 px.
@@ -40,7 +40,7 @@ Source: третий круг review worfy-assistant-home/05 (PR #3646), 2026-12
   - evidence: screenshot pass · `../evidence/591-section-dark-321.png` · mac dev · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31 · scrub: 2026-12-30
 - [ ] `docs/features/assistant.md` и русская страница верны.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 31073b6955addc1a4a9fd7e2f6e41d47efa43c31
-  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · ce8acc90fe53b2cdfb6970b2eb94acd8df7113f4
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · b43cdb4904bb53bcd415d87cedc81c8e941d7788
 - [ ] CI PR-а зелёный.
 
 ## Итог
