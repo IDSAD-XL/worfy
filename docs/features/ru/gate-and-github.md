@@ -898,7 +898,7 @@ approvals, и tooltip его называет. На доске Pipeline у ка�
 - **PR из чужого fork-а принадлежит Ticket-у только по его строке `PR:`.** gh находит PR по имени ветки, а посторонний может назвать
   ветку своего fork-а так же. PR — свой, когда он не из fork-а или когда fork принадлежит аккаунту, под которым Project запускает gh
   (`gh api user`): можно работать из собственного fork-а. Любой другой PR из fork-а принадлежит Ticket-у, когда его называет строка
-  `PR:` этого Ticket-а, как и в [PR inbox](pr-inbox.md): команда, которая работает из fork-ов, видит свои PR на карточках. То, чего gh
+  `PR:` этого Ticket-а, по тем же правилам, что и в [PR inbox](pr-inbox.md): команда, которая работает из fork-ов, видит свои PR на карточках. То, чего gh
   не сказал о PR, ничего не решает, и PR берётся по ветке; удалённый fork — ничей.
 - **Аккаунт, под которым запущен gh, запоминается.** Его спрашивают, только когда встретился PR из fork-а, снова через 5 минут и один раз
   на чтение многих веток. Когда gh отказал, остаётся логин, известный раньше. Когда логин ещё ни разу не был известен, worfy не гадает:
@@ -906,7 +906,8 @@ approvals, и tooltip его называет. На доске Pipeline у ка�
   [Work track](work-track.md) и строка Stable copy в [Acceptance](acceptance.md) говорят, что GitHub не ответил, а следующее чтение
   спрашивает снова. На доске, в Run history и в строке Stable copy так отвечает только ветка, на которой рядом с PR из fork-а нет своего; у остальных PR остаются.
   Влитые строки в Insights тем временем не считаются, если среди прочитанных есть влитый PR из fork-а: иначе он был бы пропущен
-  навсегда. Все они следуют одному правилу из `src/main/github/own-pull.ts`; у запусков [Schedules](schedules.md) строки `PR:`
+  навсегда. Аккаунт, который спросить не может никогда, как token GitHub App (HTTP 403 или 404, не rate limit), не задерживает ничего: строки
+  остальных PR считаются, из fork-ов — нет, и log говорит об этом один раз для каждого Project-а. Все они следуют одному правилу из `src/main/github/own-pull.ts`; у запусков [Schedules](schedules.md) строки `PR:`
   нет, и для них решает только fork. На GitHub Enterprise Server собственный fork не узнаётся: назовите его PR строкой `PR:`.
 - **Что принимает main.** `checks.get` принимает корень Project-а или один из его репозиториев и ветки вида `<epic>/<NN>` или названные
   моделью workflow для Ticket-ов этого репозитория. Любая другая отклоняет весь вызов, поэтому renderer отправляет только подходящие ветки.
@@ -930,6 +931,7 @@ approvals, и tooltip его называет. На доске Pipeline у ка�
 | Где папка Gate | `src/main/harness/locate.ts` |
 | Чтение gh: runner, аккаунт, tracker, CI и вердикт | `src/main/github/prs.ts` |
 | Чей это PR: из fork-а аккаунта или из чужого | `src/main/github/own-pull.ts` |
+| Какой репозиторий называет строка `Repo:` или `PR:` | `src/main/github/in-project.ts`, `src/shared/pr-inbox/rows.ts` |
 | GitHub-аккаунт Project-а из его Profile-а | `src/main/workflow/profile.ts` |
 | Chip-ы | `src/renderer/canvas/badges/ChecksBadges.tsx`, `src/renderer/canvas/badges/checks-badges.css` |
 | Нити review и место на карточке | `src/renderer/canvas/badges/ReviewThreads.tsx`, `src/renderer/canvas/badges/review-threads.css`, `src/renderer/canvas/ticket-card.ts` |

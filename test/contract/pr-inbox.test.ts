@@ -14,15 +14,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HealthReports } from '../../src/main/first-run/health-reports'
 import { githubHealth, type GithubHealth } from '../../src/main/github/github-health'
 import { INBOX_MAX_INTERVAL_MS, INBOX_REREAD_MS, INBOX_REST_PAGES, INBOX_SEARCH_INTERVAL_MS, PrInbox, remoteRepos, rowOf, type PrInboxOptions, type PrInboxProject, type ReadPull } from '../../src/main/github/inbox'
+import { reposInProject, ticketsAtRoot } from '../../src/main/github/in-project'
 import { PrInboxDigest } from '../../src/main/github/inbox-digest'
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { accountOncePerProject, prInboxHandlers } from '../../src/main/ipc/pr-inbox'
 import { PR_INBOX_FILE, prInboxSetting } from '../../src/main/projects/pr-inbox-state'
+import type { ProjectLayout } from '../../src/main/workflow/folder'
 import { readGithubAccount, type ProfileRun } from '../../src/main/workflow/profile'
 import type { GitRunner } from '../../src/main/workflow/stages'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { Check } from '../../src/shared/ipc/first-run'
 import { prInboxSnapshotSchema, type PrInboxSnapshot } from '../../src/shared/ipc/pr-inbox'
+import { ticketNaming, type PrLines } from '../../src/shared/pr-inbox/rows'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
 import { ghWorld, type GhWorld } from './gh-world'
@@ -1899,6 +1902,50 @@ describe('the Profile of the Project could not be read', () => {
 // a Project's repositories come from its layout, or are its root for a Project of one repository; after each change of
 // Health check's report only the Projects whose read failed at the sign-in get `prInbox.changed`. The module is loaded
 // afresh for each test, with the Project store, the layouts and the broadcast to windows replaced.
+describe('what a Ticket may call a repository of the Project (worfy-polish ticket 599)', () => {
+  const remotesOf = (remotes: Record<string, string[]>) => async (folder: string) => remotes[folder] ?? []
+  const repo = (name: string) => ({ name, path: `/p/${name}` })
+  const layoutOf = (...names: string[]) => ({ root: '/p', repos: names.map(repo), failed: false }) as unknown as ProjectLayout
+
+  it('its name of the layout and its name on GitHub, unless that one is the name of another here', async () => {
+    const names = async (layout: ProjectLayout, remotes: Record<string, string[]>) => Object.fromEntries(await reposInProject(layout, remotesOf(remotes)))
+    expect(await names(layoutOf('core', 'web'), { '/p/core': ['Demo/Shared-Lib'], '/p/web': ['demo/web'] })).toEqual({ 'demo/shared-lib': { names: ['core', 'Shared-Lib'] }, 'demo/web': { names: ['web'] } })
+    // `lib` is the folder of one and the name on GitHub of the other: the layout decides.
+    expect(await names(layoutOf('lib', 'core'), { '/p/lib': ['demo/shared'], '/p/core': ['demo/lib'] })).toEqual({ 'demo/shared': { names: ['lib', 'shared'] }, 'demo/lib': { names: ['core'] } })
+    // Two repositories of one name on GitHub: it is neither's.
+    expect(await names(layoutOf('a', 'b'), { '/p/a': ['one/lib'], '/p/b': ['two/lib'] })).toEqual({ 'one/lib': { names: ['a'] }, 'two/lib': { names: ['b'] } })
+    // Two folders of one repository.
+    expect(await names(layoutOf('a', 'b'), { '/p/a': ['one/lib'], '/p/b': ['one/lib'] })).toEqual({ 'one/lib': { names: ['a', 'b', 'lib'] } })
+  })
+
+  it('a Project of one repository says so; a layout that did not read says nothing', async () => {
+    expect([...(await reposInProject(layoutOf(), remotesOf({ '/p': ['demo/web'] })))]).toEqual([['demo/web', { only: true }]])
+    expect([...(await reposInProject(layoutOf('app'), remotesOf({ '/p/app': ['demo/web'] })))]).toEqual([['demo/web', { only: true, names: ['app', 'web'] }]])
+    expect((await reposInProject({ ...layoutOf(), failed: true }, remotesOf({ '/p': ['demo/web'] }))).size).toBe(0)
+  })
+
+  it('for a reader of the root alone the Repo: line of a Project of one repository says nothing; of several it does', () => {
+    const tickets = [{ repo: 'app', pr: 41 }, { repos: ['app'], prs: [{ repo: 'other', number: 42 }] }] as PrLines[]
+    const named = (layout: ProjectLayout) => [41, 42].map((number) => ticketNaming({ repo: 'demo/web', number }, ticketsAtRoot(tickets, layout)) !== undefined)
+    expect(named(layoutOf())).toEqual([true, false])
+    expect(named(layoutOf('app'))).toEqual([true, false])
+    expect(named(layoutOf('app', 'web'))).toEqual([false, false])
+    expect(named({ ...layoutOf(), failed: true })).toEqual([false, false])
+  })
+
+  it('a row of the inbox carries it; without it the row is as before', async () => {
+    const gh = world([stubPull(API, 41)])
+    const rowsOf = async (over: Partial<PrInboxOptions>) => {
+      const inbox = reader(gh, [project('p1', [API])], over)
+      await inbox.tick()
+      return inbox.snapshot('p1').groups.flatMap(({ rows }) => rows)
+    }
+    expect((await rowsOf({ inProject: async () => new Map([[API.toLowerCase(), { names: ['core'] }]]) })).map((row) => row.inProject)).toEqual([{ names: ['core'] }])
+    expect((await rowsOf({}))[0]).not.toHaveProperty('inProject')
+    expect((await rowsOf({ inProject: () => Promise.reject(new Error('git failed')) }))[0]).not.toHaveProperty('inProject')
+  })
+})
+
 describe("the app's reader (mutation-2026-12-13-r5 ticket 04)", () => {
   interface AppProject {
     id: string
@@ -1970,6 +2017,20 @@ describe("the app's reader (mutation-2026-12-13-r5 ticket 04)", () => {
     const reader = app.sharedPrInbox()
     expect(await reposOf(reader, single.path)).toEqual([API])
     expect(await reposOf(reader, several.path)).toEqual([API, WEB])
+  })
+
+  // worfy-polish ticket 599: a `Repo:` line has the name of the layout, which need not be the one on GitHub.
+  it('knows what a Ticket calls each repository of the Project', async () => {
+    const base = tempDir()
+    const single: AppProject = { id: 'p1', path: gitFolder(join(base, 'single'), API), dataDir: tempDir(), repos: [] }
+    const several: AppProject = { id: 'p2', path: join(base, 'several'), dataDir: tempDir(), repos: [gitFolder(join(base, 'several', 'one'), API), gitFolder(join(base, 'several', 'two'), WEB)] }
+    const app = await appModule([single, several])
+    const { inProject } = (app.sharedPrInbox() as unknown as { options: PrInboxOptions }).options
+    expect([...(await inProject!(single.path))]).toEqual([[API, { only: true }]])
+    expect([...(await inProject!(several.path))]).toEqual([
+      [API, { names: [several.repos[0], 'api'] }],
+      [WEB, { names: [several.repos[1], 'web'] }],
+    ])
   })
 
   it("a change of Health check's report reaches only the Projects whose read failed at the sign-in", async () => {

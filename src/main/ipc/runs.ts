@@ -9,7 +9,7 @@
 import { runsChanged, runsClose, runsList, runsOpen, runsPatched, runsRetry, type RunPatch } from '../../shared/ipc/runs'
 import { sharedRegistry } from '../agent/app-registry'
 import type { MaskedSessions } from '../agent/client-events'
-import { ClientHolders, clientOf } from '../clients'
+import { ClientHolders, clientOf, type ClientId } from '../clients'
 import { LinkedRun } from '../flight-recorder/linked'
 import type { FlightRecorder, RunProfile } from '../flight-recorder/service'
 import { isRemoteCall } from '../link/caller'
@@ -22,11 +22,18 @@ export function runsHandlers(
   projects: () => readonly { readonly id: string; readonly path: string }[] = () => projectStore().list(),
   sessions: () => MaskedSessions = sharedRegistry,
 ): HandlerModule {
+  /** What masks each Run a Linked machine holds open, by its client: the view, its changes and Retry name a value alike (worfy-polish ticket 599). */
+  const linkedRuns = new Map<ClientId, Map<string, LinkedRun>>()
+  const keyOf = (projectId: string, run: string): string => JSON.stringify([projectId, run])
   /** What masks the Run for the caller; null for a window of this Machine. */
-  const linkedRun = (event: { readonly sender?: unknown }, projectId: string): LinkedRun | null =>
-    isRemoteCall(event) ? new LinkedRun(sessions, () => projects().find((project) => project.id === projectId)?.path ?? null) : null
+  const linkedRun = (event: { readonly sender?: unknown }, projectId: string, run: string): LinkedRun | null => {
+    if (!isRemoteCall(event)) return null
+    const id = clientOf(event)?.id
+    return (id === undefined ? undefined : linkedRuns.get(id)?.get(keyOf(projectId, run))) ?? new LinkedRun(sessions, () => projects().find((project) => project.id === projectId)?.path ?? null)
+  }
   /** The client holding each id lets go of every Run when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => {
+    linkedRuns.delete(id)
     void service().then((recorder) => recorder.drop(id))
   })
   return [
@@ -35,7 +42,8 @@ export function runsHandlers(
       const client = clientOf(event)
       if (client === undefined) throw new Error('runs.open: the call came from no client')
       if (!holders.hold(client)) throw new Error('runs.open: the client is gone')
-      const linked = linkedRun(event, projectId)
+      const linked = linkedRun(event, projectId, run)
+      if (linked !== null) linkedRuns.set(client.id, (linkedRuns.get(client.id) ?? new Map<string, LinkedRun>()).set(keyOf(projectId, run), linked))
       const opened = await (await service()).open(projectId, run, {
         id: client.id,
         send: (view) => {
@@ -53,11 +61,12 @@ export function runsHandlers(
     }),
     defineHandler(runsClose, async ({ projectId, run }, { event }) => {
       const client = clientOf(event)
+      if (client !== undefined) linkedRuns.get(client.id)?.delete(keyOf(projectId, run))
       return { closed: client === undefined ? false : (await service()).close(projectId, run, client.id) }
     }),
     defineHandler(runsRetry, async ({ projectId, run }, { event }) => {
       const view = await (await service()).retry(projectId, run)
-      return linkedRun(event, projectId)?.view(view) ?? view
+      return linkedRun(event, projectId, run)?.view(view) ?? view
     }),
   ]
 }
@@ -97,7 +106,7 @@ export async function appProfile(root: string): Promise<RunProfile> {
  */
 export function sharedFlightRecorder(): Promise<FlightRecorder> {
   shared ??= (async () => {
-    const [{ app }, { FlightRecorder }, { sharedAutopilot }, { sharedPrTracker }, { workflowHub }, { projectStore }, { harnessHomes }, { claudeHome }, { branchOfTicket }, { appGithubHealth }, { appTranscriptIndex }] = await Promise.all([
+    const [{ app }, { FlightRecorder }, { sharedAutopilot }, { sharedPrTracker }, { workflowHub }, { projectStore }, { harnessHomes }, { claudeHome }, { branchOfTicket }, { appGithubHealth }, { appTranscriptIndex }, { projectLayouts }, { ticketsAtRoot }] = await Promise.all([
       import('electron'),
       import('../flight-recorder/service'),
       import('./autopilot'),
@@ -109,6 +118,8 @@ export function sharedFlightRecorder(): Promise<FlightRecorder> {
       import('../workflow/stages'),
       import('../github/github-health'),
       import('../usage/transcript-index/app-index'),
+      import('../workflow/folder'),
+      import('../github/in-project'),
     ])
     const recorder = new FlightRecorder({
       harnessHome: harnessHomes(claudeHome()).harnessHome,
@@ -126,7 +137,7 @@ export function sharedFlightRecorder(): Promise<FlightRecorder> {
         const model = await workflowHub.model(root)
         return new Map((model?.tickets ?? []).filter((ticket) => ticket.epic === epic).map((ticket) => [ticket.num, branchOfTicket(ticket)]))
       },
-      tickets: async (root) => (await workflowHub.model(root))?.tickets ?? [],
+      tickets: async (root) => ticketsAtRoot((await workflowHub.model(root))?.tickets ?? [], await projectLayouts().get(root)),
     })
     // The live timer and the kept lines go with the app.
     app.on('will-quit', () => recorder.dispose())

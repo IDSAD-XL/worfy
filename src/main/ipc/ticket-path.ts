@@ -95,7 +95,7 @@ let shared: Promise<TicketPathReader> | undefined
  */
 export function sharedTicketPathReader(): Promise<TicketPathReader> {
   shared ??= (async () => {
-    const [{ app }, { TicketPathReader }, { appProfile }, { sharedPrTracker }, { workflowHub }, { projectStore }, { harnessHomes }, { claudeHome }, { appGithubHealth }, { projectLayouts }] = await Promise.all([
+    const [{ app }, { TicketPathReader }, { appProfile }, { sharedPrTracker }, { workflowHub }, { projectStore }, { harnessHomes }, { claudeHome }, { appGithubHealth }, { projectLayouts }, { ticketsAtRoot }] = await Promise.all([
       import('electron'),
       import('../flight-recorder/ticket-path-reader'),
       import('./runs'),
@@ -106,6 +106,7 @@ export function sharedTicketPathReader(): Promise<TicketPathReader> {
       import('../storage/paths'),
       import('../github/github-health'),
       import('../workflow/folder'),
+      import('../github/in-project'),
     ])
     const reader = new TicketPathReader({
       harnessHome: harnessHomes(claudeHome()).harnessHome,
@@ -117,7 +118,7 @@ export function sharedTicketPathReader(): Promise<TicketPathReader> {
       gh: (root, args) => sharedPrTracker().gh(root, args),
       githubHealth: appGithubHealth('Ticket path'),
       // The model of a Project the app watches; none is started for this.
-      tickets: async (root) => (await workflowHub.model(root))?.tickets ?? [],
+      tickets: async (root) => ticketsAtRoot((await workflowHub.model(root))?.tickets ?? [], await projectLayouts().get(root)),
     })
     // The poll's timer goes with the app.
     app.on('will-quit', () => reader.dispose())

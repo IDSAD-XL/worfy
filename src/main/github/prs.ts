@@ -41,7 +41,7 @@ import { NARROW_TEXT_MAX, type CiState, type GhStatus, type NarrowState, type Pu
 import type { CheckFact } from '../../shared/workflow/pipeline'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import { programStart, windowsProgramPath } from '../program'
-import { AccountLogins, forkOwnerOf, isOwnFork, OWN_PULL_FIELDS, pullHeadShape, type LoginAnswer } from './own-pull'
+import { AccountLogins, forkOwnerOf, isLastingRefusal, isOwnFork, OWN_PULL_FIELDS, pullHeadShape, RATE_LIMIT, type LoginAnswer } from './own-pull'
 
 export const BASE_INTERVAL_MS = 60_000
 export const SEARCH_INTERVAL_MS = 5 * 60_000
@@ -558,6 +558,8 @@ interface ProjectState {
   searched: Map<string, BranchSearch>
   /** The account gh runs as, as the last read that met a fork had it; null before one did. */
   login: LoginAnswer | null
+  /** The log has the line of a lasting refusal (known). */
+  saidRefused: boolean
   /** No branch lookup runs before this time: set by a rate limit met on a lookup. */
   searchesFrom: number
   running: Promise<PrRead> | null
@@ -566,9 +568,6 @@ interface ProjectState {
 const isOwn = (state: ProjectState, { owner }: FoundPull): boolean => isOwnFork(owner, state.login?.name ?? null)
 /** A PR as a read gives it: one that is not the Project's own is marked. */
 const given = (state: ProjectState, found: FoundPull): TrackedPull => (isOwn(state, found) ? found.pull : { ...found.pull, foreignFork: true })
-
-/** gh's reason when GitHub refused for its rate limit, the primary or the secondary one. */
-const RATE_LIMIT = /\brate limit|\bHTTP 429\b|\babuse detection|\bsubmitted too quickly/iu
 
 /** Keeps the pull requests of each Project and decides when gh may run again. */
 export class PrTracker {
@@ -591,7 +590,7 @@ export class PrTracker {
   read(root: string, branches: readonly string[]): Promise<PrRead> {
     let state = this.projects.get(root)
     if (!state) {
-      state = { listedAt: -Infinity, intervalMs: this.base, error: null, listed: [], searched: new Map(), login: null, searchesFrom: -Infinity, running: null }
+      state = { listedAt: -Infinity, intervalMs: this.base, error: null, listed: [], searched: new Map(), login: null, saidRefused: false, searchesFrom: -Infinity, running: null }
       this.projects.set(root, state)
     }
     const current = state
@@ -604,12 +603,19 @@ export class PrTracker {
   /**
    * The Project's own PRs the reads of `root` found so far, without a read: gh never runs for it. Null before the first
    * answer, and while a merged PR of a fork cannot be told own from foreign: the count of Insights would pass it by for good.
+   * An account that may never ask who it is (isLastingRefusal) would hold back every other PR with it: those are given
+   * without the PRs of forks, and the log says so once.
    */
   known(root: string): readonly TrackedPull[] | null {
     const state = this.projects.get(root)
     if (state === undefined || (state.running !== null && state.error === null && state.listed.length === 0)) return null
     const all = [...state.listed, ...[...state.searched.values()].flatMap((search) => search.pulls)]
-    if ((state.login?.name ?? null) === null && all.some(({ pull, owner }) => pull.state === 'MERGED' && typeof owner === 'string')) return null
+    if ((state.login?.name ?? null) === null && all.some(({ pull, owner }) => pull.state === 'MERGED' && typeof owner === 'string')) {
+      if (state.login === null || state.login.name !== null || !isLastingRefusal(state.login.refused)) return null
+      // Without gh's words: they may name the account, and Insights sends lines of the log.
+      if (!state.saidRefused) console.warn('[github] the GitHub account of a Project may not ask who it is (gh api user): its merged PRs from a fork are left out of the merged lines of Insights')
+      state.saidRefused = true
+    }
     const pulls = all.filter((found) => isOwn(state, found)).map(({ pull }) => pull)
     return [...new Map(pulls.reverse().map((pull) => [pull.number, pull])).values()]
   }

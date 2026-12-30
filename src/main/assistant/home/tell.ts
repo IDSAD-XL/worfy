@@ -2,9 +2,10 @@
 // of is the home's to decide, as ever (../window/notices.ts). It then asks the other Machine over `assistantHome.tell`, and
 // that one shows the notification when the person used it later than the home; else the home goes on by its own rules.
 //
-// Never twice: the home notes the item as told before it asks, the call goes out once at most, and when its answer is lost
-// nobody shows anything more, for the other Machine may have. The item is in the list all the same. So that this is rare,
-// the home first looks whether the other Machine answers at all: one that sleeps has an open connection for a while yet.
+// Rather twice than never (worfy-polish ticket 599): the home first looks whether the other Machine answers at all, for one that
+// sleeps has an open connection for a while yet, and one whose connection broke off a second ago comes back. When the answer
+// to the call is lost it asks once more: the other Machine knows what it showed. Without an answer to that the home shows the
+// notification too.
 import { ASSISTANT_NOTE_TITLE, type WindowItem } from '../../../shared/assistant/window'
 import type { ToldAnswer, ToldNote } from '../../../shared/ipc/assistant-home-view'
 import type { IpcResult } from '../../../shared/ipc/channels'
@@ -20,9 +21,34 @@ import { homeScreen } from './screen'
 /** How long the home waits for the other Machine to answer at all, in ms: as after a change of network (LinkService.checkConnections). */
 export const REACH_WITHIN_MS = 3_000
 
-/** Whether `machine` answers now, over the connection it has: `link.ping`, which shows and changes nothing there. Never rejects. */
-export async function reaches(service: Pick<LinkService, 'connectionTo'> | undefined, machine: string, withinMs = REACH_WITHIN_MS): Promise<boolean> {
-  return (await service?.connectionTo(machine)?.call(linkPing.name, undefined, withinMs))?.ok === true
+/**
+ * Whether `machine` answers within `withinMs`: `link.ping`, which shows and changes nothing there, over the connection it has
+ * or the next one that comes in that time. Never rejects.
+ */
+export async function reaches(service: Pick<LinkService, 'connectionTo' | 'on' | 'off'> | undefined, machine: string, withinMs = REACH_WITHIN_MS): Promise<boolean> {
+  if (service === undefined) return false
+  const until = performance.now() + withinMs
+  for (let left = withinMs; left > 0; left = until - performance.now()) {
+    const connection = service.connectionTo(machine)
+    if (connection === undefined) await connected(service, left)
+    else if ((await connection.call(linkPing.name, undefined, left)).ok) return true
+    // No answer in time over a connection that stands: a Machine that sleeps.
+    else if (connection.isOpen) return false
+  }
+  return false
+}
+
+/** Settles when a connection opens, to whatever Machine, or after `withinMs`. */
+function connected(service: Pick<LinkService, 'on' | 'off'>, withinMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer)
+      service.off('connected', done)
+      resolve()
+    }
+    const timer = setTimeout(done, withinMs)
+    service.on('connected', done)
+  })
 }
 
 export interface TellThereDeps {
@@ -30,7 +56,7 @@ export interface TellThereDeps {
   partner(): string | null
   /** The seconds since the person last used this computer. */
   idleSeconds(): number
-  /** Whether the other Machine answers now (reaches); never rejects. */
+  /** Whether the other Machine answers now, or in a moment (reaches); never rejects. */
   reached(machine: string): Promise<boolean>
   /** The item as the other Machine may know it, its text masked; null: it may not. */
   noteFor(item: WindowItem): Pick<ToldNote, 'itemId' | 'body'> | null
@@ -63,7 +89,7 @@ export const tellThere =
     }
   }
 
-async function ask(deps: TellThereDeps, partner: string, note: Pick<ToldNote, 'itemId' | 'body'>): Promise<boolean> {
+async function ask(deps: TellThereDeps, partner: string, note: Pick<ToldNote, 'itemId' | 'body'>, again = true): Promise<boolean> {
   if (!(await deps.reached(partner))) return false
   const idleSeconds = deps.idleSeconds()
   if (idleSeconds === 0) return false
@@ -74,7 +100,9 @@ async function ask(deps: TellThereDeps, partner: string, note: Pick<ToldNote, 'i
     return shown || inFront
   }
   // Any other failure is a refusal from before anything was shown: access Off, a worfy without the channel, no pair there.
-  return gone && (LINK_LOST_ANSWER.test(answer.error) || OUTSIDE_CONTRACT.test(answer.error))
+  const lost = gone && (LINK_LOST_ANSWER.test(answer.error) || OUTSIDE_CONTRACT.test(answer.error))
+  // It may have shown it, and then says so to the second question (ToldHere.shown).
+  return lost && again ? ask(deps, partner, note, false) : false
 }
 
 export interface ToldHereDeps {
@@ -88,7 +116,7 @@ export interface ToldHereDeps {
 
 /** What the other Machine, the home, asks this one to tell of. */
 export class ToldHere {
-  /** The items shown by this process: a home that could not keep what it told of asks again after its restart. */
+  /** The items shown by this process: a home that lost the answer asks again, as does one that ended before it kept what it told of. */
   private readonly shown = new Set<string>()
 
   constructor(private readonly deps: ToldHereDeps) {}

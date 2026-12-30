@@ -509,6 +509,120 @@ describe('a Run of Autopilot', () => {
     expect(made.timeline.spans.map((each) => each.reason)).toEqual([...before.timeline.spans.map((each) => each.reason), '‹SECRET_1› is red'])
   })
 
+  // Every table names its values from 1 on (worfy-polish ticket 599).
+  describe('of two Sessions, each of which hides a value of its own as its first', () => {
+    const SECOND = '0d6f4c9e-1111-4222-8333-944455556667'
+    const OTHER = 'Kestrel'
+    const LATER = 'Merganser'
+    const table = (id: string) => stand.store.table({ vendor: 'claude', id })
+    const hide = (id: string, value: string): string => {
+      const own = table(id)
+      const placeholder = own.hide(value)
+      stand.store.saveTable({ vendor: 'claude', id }, own)
+      return placeholder
+    }
+    const script = (id: string, session: string, note: string): Span => span({ id, kind: 'script', name: 'make', note, links: { run: RUN, session } })
+    const viewOf = (spans: Span[], over: Partial<RunView> = {}): RunView => ({ ...VIEW, error: null, profileReason: null, ...over, timeline: { ...VIEW.timeline, spans, blocks: [], orchestratorMarks: [] } })
+    const notes = (view: RunView): (string | null)[] => view.timeline.spans.map((each) => each.note)
+    const open = async (view: RunView, retried = view): Promise<RunView> => {
+      const service = { list: async () => [], open: async (_project: string, _run: string, subscriber: RunSubscriber) => (subscribers.push(subscriber), view), close: () => true, drop: () => undefined, retry: async () => retried }
+      calls = await callsOf(runsHandlers(async () => service, () => [{ id: PROJECT, path: repo }], () => stand.sessions))
+      return (await calls.there('runs.open', { projectId: PROJECT, run: RUN, patches: true })) as RunView
+    }
+    const BOTH = [script('a', ID, `for ${BY_HAND}`), script('b', SECOND, `for ${OTHER}`)]
+
+    it('the two values have two names, in a text of no Session too, and a value of both has one', async () => {
+      expect([hide(SECOND, OTHER), table(ID).hide(BY_HAND)]).toEqual(['\u2039SECRET_1\u203a', '\u2039SECRET_1\u203a'])
+      hide(SECOND, BY_HAND)
+      const there = await open(viewOf([...BOTH, script('c', SECOND, `for ${BY_HAND}`), script('d', SECOND, 'the agent wrote \u2039SECRET_1\u203a')], { error: `${BY_HAND} and ${OTHER} are red` }))
+      expect(notes(there)).toEqual(['for \u2039SECRET_1\u203a', 'for \u2039SECRET_2\u203a', 'for \u2039SECRET_1\u203a', 'the agent wrote \u2039SECRET_2\u203a'])
+      expect(there.error).toBe('\u2039SECRET_1\u203a and \u2039SECRET_2\u203a are red')
+    })
+
+    it('and keep them in every change of the open Run, while the tables grow and a Session comes', async () => {
+      const first = viewOf([BOTH[0]!])
+      let there = await open(first)
+      let before = { ...first, rev: 1 }
+      const change = (after: RunView): (string | null)[] => {
+        const heard = calls.heardThere('runs.patched')
+        subscribers[0]!.patch!(diffRunView(before, { ...after, rev: before.rev + 1 }))
+        there = applyRunPatch(there, heard.concat(calls.heardThere('runs.patched')).at(-1) as RunPatch)
+        before = { ...after, rev: before.rev + 1 }
+        return notes(there)
+      }
+      hide(SECOND, OTHER)
+      expect(change(viewOf(BOTH))).toEqual(['for \u2039SECRET_1\u203a', 'for \u2039SECRET_2\u203a'])
+      // The first Session gives its next value the number the other one's has here already.
+      expect(hide(ID, LATER)).toBe('\u2039SECRET_2\u203a')
+      const grown = [...BOTH, script('c', ID, `for ${LATER} and ${BY_HAND}`), script('d', SECOND, `for ${OTHER} again`)]
+      expect(change(viewOf(grown))).toEqual(['for \u2039SECRET_1\u203a', 'for \u2039SECRET_2\u203a', 'for \u2039SECRET_3\u203a and \u2039SECRET_1\u203a', 'for \u2039SECRET_2\u203a again'])
+      expect(leaks(there)).toEqual([])
+    })
+
+    it('Retry of the open Run calls them as its changes do', async () => {
+      hide(SECOND, OTHER)
+      const there = await open(viewOf([BOTH[1]!, BOTH[0]!]), viewOf(BOTH))
+      expect(notes(there)).toEqual(['for \u2039SECRET_1\u203a', 'for \u2039SECRET_2\u203a'])
+      const again = async () => notes((await calls.there('runs.retry', { projectId: PROJECT, run: RUN })) as RunView)
+      expect(await again()).toEqual(['for \u2039SECRET_2\u203a', 'for \u2039SECRET_1\u203a'])
+      subscribers[0]!.send(viewOf(BOTH))
+      expect(notes(calls.heardThere('runs.changed').at(-1) as RunView)).toEqual(['for \u2039SECRET_2\u203a', 'for \u2039SECRET_1\u203a'])
+      // Once closed, nothing is kept of it.
+      await calls.there('runs.close', { projectId: PROJECT, run: RUN })
+      expect(await again()).toEqual(['for \u2039SECRET_1\u203a', 'for \u2039SECRET_2\u203a'])
+    })
+
+    const sent = (view: RunView): (string | null)[] => {
+      subscribers[0]!.send(view)
+      return notes(calls.heardThere('runs.changed').at(-1) as RunView)
+    }
+
+    it('a value is called as in the chat of its Session, and no value gets a name that stands for nothing in a text', async () => {
+      const own = table(SECOND)
+      own.noteForeign('\u2039SECRET_1\u203a')
+      expect(own.hide(OTHER)).toBe('\u2039SECRET_2\u203a')
+      stand.store.saveTable({ vendor: 'claude', id: SECOND }, own)
+      const alone = [BOTH[1]!, script('c', SECOND, 'the agent wrote \u2039SECRET_1\u203a')]
+      expect(notes(await open(viewOf(alone)))).toEqual(['for \u2039SECRET_2\u203a', 'the agent wrote \u2039SECRET_1\u203a'])
+      expect(sent(viewOf([...alone, BOTH[0]!]))).toEqual(['for \u2039SECRET_2\u203a', 'the agent wrote \u2039SECRET_1\u203a', 'for \u2039SECRET_3\u203a'])
+    })
+
+    it('nor one that stands for nothing in a text of no Session, with Masking off too', async () => {
+      stand.byCwd.set(repo, { level: 'off' })
+      expect((await open(viewOf([], { error: 'the agent wrote \u2039SECRET_1\u203a' }))).error).toBe('the agent wrote \u2039SECRET_1\u203a')
+      expect(sent(viewOf([BOTH[0]!]))).toEqual(['for \u2039SECRET_2\u203a'])
+    })
+
+    it('what was found in a closed Session is no value of a later answer, and in an open one it goes into its table', async () => {
+      const key = ['ghp', 'Wq5N'.repeat(9)].join('_')
+      expect(notes(await open(viewOf([script('a', SECOND, `by ${key}`)])))).toEqual(['by \u2039API_KEY_2\u203a'])
+      expect(sent(viewOf([script('b', SECOND, 'the agent wrote \u2039API_KEY_2\u203a')]))).toEqual(['the agent wrote \u2039API_KEY_3\u203a'])
+      sent(viewOf([script('c', ID, `by ${key}`)]))
+      expect(Object.values(table(ID).snapshot().values)).toContain(key)
+    })
+
+    it('one Session whose table cannot be read hides its own texts, and those of no Session', async () => {
+      const read = stand.store.table.bind(stand.store)
+      vi.spyOn(stand.store, 'table').mockImplementation((session) => {
+        if (session.id === SECOND) throw new Error('masking.json is broken')
+        return read(session)
+      })
+      const there = await open(viewOf(BOTH, { error: 'red' }))
+      expect(notes(there)).toEqual(['for \u2039SECRET_1\u203a', NOT_SHOWN])
+      expect(there.error).toBe(NOT_SHOWN)
+    })
+
+    it('a value found in a text of no Session keeps its name too, before the Run names a Session and after', async () => {
+      const first = await open(viewOf([], { error: `${TOKEN} is refused` }))
+      expect(first.error).toBe('\u2039API_KEY_1\u203a is refused')
+      const second = ['ghp', 'Wq5N'.repeat(9)].join('_')
+      subscribers[0]!.send(viewOf([script('a', ID, `by ${second}`)], { error: `${second} is refused, ${TOKEN} was` }))
+      const heard = calls.heardThere('runs.changed').at(-1) as RunView
+      expect(heard.error).toBe('\u2039API_KEY_2\u203a is refused, \u2039API_KEY_1\u203a was')
+      expect(notes(heard)).toEqual(['by \u2039API_KEY_2\u203a'])
+    })
+  })
+
   // From the Journal's line to the wire: a refused Run named no Session, and its reason may quote what the Project hides (worfy-polish ticket 298).
   it('a refused Run: the reason the Journal gives reaches a Linked machine masked, a window as it is', async () => {
     const line = (kind: string, fields: object) => JSON.stringify({ at: '2026-10-18T10:00:00.000Z', run: RUN, project: PROJECT, epic: 'e', kind, ...fields })

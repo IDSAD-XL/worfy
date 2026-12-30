@@ -1191,6 +1191,18 @@ describe('a Ticket over several repositories (worfy-multi-repo-ticket 04, ADR-01
     expect(asked).toEqual([[ws.app, [BRANCH]]])
   })
 
+  // The PRs here are of o/r, which the layout calls `app` (worfy-polish ticket 599).
+  it('the PR of a fork is found by a PR: line with the name of the layout, and by a bare one in a Project of one repository', async () => {
+    const ws = workspace()
+    writeMarks(ws, [{ kind: 'review', verdict: 'success', sha: ws.head(ws.app) }])
+    const forked = { ...tracked(118, ws.head(ws.app), 'OPEN', [check('failure')]), branch: 'patch-1', foreignFork: true as const }
+    const pulls = new Map([[ws.app, [forked]]])
+    expect(await stageIn(readerOver(ws, pulls, []), ws, [claimed({ repos: ['app'], prs: [{ repo: 'app', number: 118 }] })])).toMatchObject({ stage: 'ci', sub: 'failing' })
+    const single = { ...profileOf(ws), repos: [{ name: 'app', path: ws.app }] }
+    const bare = modelOf(ws.app, [claimed({ repos: undefined, prs: undefined, releases: undefined, pr: 118 })])
+    expect(ticket(await readerOver(ws, pulls, [], single).read(ws.app, bare), 5)).toMatchObject({ stage: 'ci', sub: 'failing' })
+  })
+
   it('a Project of one repository (worfy itself): a Ticket naming two repositories is read in the root as before', async () => {
     const ws = workspace()
     writeMarks(ws, [{ kind: 'review', verdict: 'success', sha: ws.head(ws.app) }])

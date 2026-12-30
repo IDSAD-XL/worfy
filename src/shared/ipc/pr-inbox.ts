@@ -152,6 +152,11 @@ export const prInboxRowSchema = z.object({
    */
   headOwner: z.string().nullable().optional(),
   /**
+   * What the Tickets of the Project may call the repository (RepoInProject of ../pr-inbox/rows.ts). Absent for a repository
+   * of another Project and in a snapshot of a Project machine that does not say: the name on GitHub is then compared.
+   */
+  inProject: z.object({ only: z.boolean().optional(), names: z.array(z.string()).optional() }).optional(),
+  /**
    * The approvals of the PR against the rules of its base branch (worfy-pr-review ticket 02). Absent in a snapshot of a
    * Project machine that does not read them yet.
    */

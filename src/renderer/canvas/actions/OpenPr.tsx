@@ -33,7 +33,7 @@ function OpenPullRequest({ root, ticket }: Extract<SlotProps['subject'], { kind:
   const sources = useTicketChecksOf(root, ticket) ?? []
   // The PR of the Ticket's branch in each place its checks come from, each repository once.
   const pulls = sources.flatMap(({ repo, snapshot }) => {
-    const pull = snapshot?.gh.available ? pullOfTicket(snapshot, ticket) : null
+    const pull = snapshot?.gh.available ? pullOfTicket(snapshot, ticket, repo?.name ?? null) : null
     return pull ? [{ repo: repo?.name ?? null, pull }] : []
   })
   if (pulls.length === 0) return null

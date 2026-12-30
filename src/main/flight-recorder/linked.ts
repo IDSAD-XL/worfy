@@ -1,15 +1,15 @@
 // A Run's timeline as a Linked machine gets it (worfy-polish ticket 290): why a span ended, its note, what a piece of
 // work was called, the marks and the blocks, a judged command — words of the agent, a tool or a person — masked, as the
 // live events of a Session are (src/main/agent/client-events.ts). A span of a Session is masked by that Session's table;
-// what names none, by the table of each Session of the Run in turn. Ids, kinds, links and worfy's own names (a Run, a
+// what names none, by those of all the Sessions of the Run. Ids, kinds, links and worfy's own names (a Run, a
 // Wave, a Ticket, a Stage) stay: the other side finds spans by them.
 //
 // `runs.patched` says what changed by the places in the lists, and each item is masked alone, so a masked patch fits the
-// masked view before it.
+// masked view before it. A value has one name in all of them, and two values have two (LinkedNames, worfy-polish ticket 599).
 import type { ListPatch } from '../../shared/flight-recorder/patch'
 import { WORK_KINDS, type BlockMark, type OrchestratorMark, type Span } from '../../shared/flight-recorder/spans'
 import type { RunPatch, RunView } from '../../shared/ipc/runs'
-import { linkedAnswer, maskedQuote, type LinkedText, type MaskedSessions, type TextOwner } from '../agent/client-events'
+import { LinkedNames, maskedQuote, type MaskedSessions } from '../agent/client-events'
 
 /** The kinds of span whose name is not worfy's own. */
 const NAMED_BY_OTHERS: ReadonlySet<string> = new Set(WORK_KINDS)
@@ -23,6 +23,7 @@ const eachPut = <T>(patch: ListPatch<T>, change: (item: T) => T): ListPatch<T> =
 export class LinkedRun {
   /** The Sessions the Run named so far: a patch holds only the spans that changed. */
   private readonly sessionIds = new Set<string>()
+  private readonly names = new LinkedNames()
 
   constructor(
     private readonly sessions: () => MaskedSessions,
@@ -59,16 +60,13 @@ export class LinkedRun {
 
   private answer<T>(spans: readonly Span[], make: (masked: Masked) => T): T {
     for (const { links } of spans) if (links.session !== undefined) this.sessionIds.add(links.session)
-    const cwd = this.cwd()
-    const ofRun: TextOwner[] = this.sessionIds.size === 0 ? [{ id: null, cwd }] : [...this.sessionIds].map((id) => ({ id, cwd }))
-    return linkedAnswer(this.sessions(), (textsOf) => {
+    return this.names.answer(this.sessions(), [...this.sessionIds], this.cwd(), (textOf) => {
       // The same words stand on many spans of a long Run («no end in sources»): each is masked once.
       const known = new Map<string, string>()
-      const by = (texts: readonly LinkedText[], text: string): string => texts.reduce((words, each) => each((mask) => maskedQuote(mask, words)), text)
       return make((text, session) => {
         const key = `${session ?? ''}\0${text}`
         let masked = known.get(key)
-        if (masked === undefined) known.set(key, (masked = by((session === undefined ? ofRun : [{ id: session, cwd }]).map(textsOf), text)))
+        if (masked === undefined) known.set(key, (masked = textOf((mask) => maskedQuote(mask, text), session ?? null)))
         return masked
       })
     })

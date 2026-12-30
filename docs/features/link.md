@@ -463,7 +463,7 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   changes, when the 10 seconds are over, when the missed events are no longer all kept, when the other worfy started
   again, or when the access level changed. Meanwhile calls wait for the next connection and run in the order they were
   made; a call of a window that has closed or loaded another page does not run, unless it lets go of something. A read that the drop left without an
-  answer is asked again, once; only `assistantHome.tell`, which shows a system notification, is not. Both sides need a build that names its stream of events in `hello`; with an older build
+  answer is asked again, once; only `assistantHome.tell`, which shows a system notification, is not: the Assistant itself asks it once more. Both sides need a build that names its stream of events in `hello`; with an older build
   on either side every drop changes the epoch.
 - **A drop that left a write without an answer changes the epoch.** The write may have run or not, and what the window
   does next may hang on it: the keys of a Terminal go one call each. The write is not repeated. It answers

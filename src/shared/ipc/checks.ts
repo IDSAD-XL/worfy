@@ -249,9 +249,15 @@ const PR_STATE_RANK: Record<PullRequest['state'], number> = { OPEN: 0, MERGED: 1
 /**
  * The pull request of a Ticket's branch: an open one first, then a merged one, newest first. A PR of somebody else's fork
  * is the Ticket's only when a `PR:` line of it names the PR, as in the PR inbox (ticketOfRow of ../pr-inbox/rows.ts).
+ * `layoutName`: what the Project calls the repository of the snapshot; null when it has no other one.
  */
-export function pullOfTicket(snapshot: ChecksSnapshot, ticket: TicketLike): PullRequest | null {
-  const pulls = snapshot.pulls.filter((pull) => (pull.foreignFork ? ticketNaming({ repo: repoOfPullUrl(pull.url), number: pull.number }, [ticket]) !== undefined : sameTicket(ticket, pull.branch)))
+export function pullOfTicket(snapshot: ChecksSnapshot, ticket: TicketLike, layoutName?: string | null): PullRequest | null {
+  const isNamed = ({ url, number }: PullRequest): boolean => {
+    const repo = repoOfPullUrl(url)
+    const inProject = layoutName === null ? { only: true } : layoutName === undefined ? undefined : { names: [layoutName, repo.slice(repo.indexOf('/') + 1)] }
+    return ticketNaming({ repo, number, inProject }, [ticket]) !== undefined
+  }
+  const pulls = snapshot.pulls.filter((pull) => (pull.foreignFork ? isNamed(pull) : sameTicket(ticket, pull.branch)))
   pulls.sort((a, b) => PR_STATE_RANK[a.state] - PR_STATE_RANK[b.state] || b.number - a.number)
   return pulls[0] ?? null
 }

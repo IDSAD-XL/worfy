@@ -56,9 +56,11 @@ import { mergeStateUnknown } from '../../shared/actions/pr-follow'
 import type { CiState } from '../../shared/ipc/checks'
 import { approvalsOf, type ProtectionRule, type PullRequestRule } from '../../shared/github/approvals'
 import { PR_INBOX_GROUPS, type PrApprovals, type PrInboxRow, type PrInboxSnapshot } from '../../shared/ipc/pr-inbox'
+import type { RepoInProject } from '../../shared/pr-inbox/rows'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { readPrInboxState, writeSeenPull } from '../projects/pr-inbox-state'
 import { gitRunner, type GitRunner } from '../workflow/stages'
+import { withNames } from './in-project'
 import { bearsOnAnswer, commentsOf, decisionOf, groupPulls, lastActivityOf, mayHideMention, same, timeOf, type InboxComment, type InboxMember, type InboxPull, type InboxThread } from './inbox-groups'
 import { NO_GITHUB_HEALTH, isConnectionFailure, isSignInFailure, type GithubHealth } from './github-health'
 import { NotificationsTrigger, type NotificationsAccount } from './inbox-notifications'
@@ -500,6 +502,8 @@ export interface PrInboxOptions {
   account: (root: string) => Promise<string | null>
   /** The Project's repositories on GitHub, `owner/name` (remoteRepos). */
   repos: (root: string) => Promise<readonly string[]>
+  /** What the Tickets of the Project may call each of them, by `owner/name` in lower case (reposInProject): the rows carry it. Nothing by default. */
+  inProject?: (root: string) => Promise<ReadonlyMap<string, RepoInProject>>
   /** A Project's inbox changed: a read answered, a PR was refreshed or marked seen. */
   onChange?: (projectId: string) => void
   now?: () => number
@@ -545,6 +549,7 @@ interface ProjectState {
   /** The account's cache key: its login, '' for gh's own account. */
   account: string | null
   repos: string[]
+  inProject: ReadonlyMap<string, RepoInProject>
   /** The PRs the last search found, by key, with their `updatedAt` then and whether a review is asked. */
   members: Map<string, { updatedAt: string; reviewRequested: boolean }>
   /** Each of the two searches of the last one gave fewer than INBOX_SEARCH_LIMIT PRs: `members` is every open PR. */
@@ -734,7 +739,7 @@ export class PrInbox {
       projectId,
       enabled: on,
       viewer,
-      groups: PR_INBOX_GROUPS.map((group) => ({ group, rows: grouped.get(group)!.map(({ pull, viaTeam }) => rowOf(pull, viaTeam, viewer, seen[keyOf(pull.repo, pull.number)]?.seenAt ?? null)) })),
+      groups: PR_INBOX_GROUPS.map((group) => ({ group, rows: withNames(grouped.get(group)!.map(({ pull, viaTeam }) => rowOf(pull, viaTeam, viewer, seen[keyOf(pull.repo, pull.number)]?.seenAt ?? null)), state?.inProject ?? new Map()) })),
       readAt: state?.readAt == null ? null : new Date(state.readAt).toISOString(),
       // -Infinity until the first read ends: no time to show yet.
       nextSearchAt: on && state && Number.isFinite(state.nextAt) ? new Date(state.nextAt).toISOString() : null,
@@ -810,7 +815,7 @@ export class PrInbox {
   private stateOf(projectId: string): ProjectState {
     let state = this.states.get(projectId)
     if (state === undefined) {
-      state = { account: null, repos: [], members: new Map(), searchComplete: false, enabled: true, switchedOff: false, readAt: null, startedAt: -Infinity, nextAt: -Infinity, intervalMs: this.base, error: null, signIn: false, offline: false, running: null }
+      state = { account: null, repos: [], inProject: new Map(), members: new Map(), searchComplete: false, enabled: true, switchedOff: false, readAt: null, startedAt: -Infinity, nextAt: -Infinity, intervalMs: this.base, error: null, signIn: false, offline: false, running: null }
       this.states.set(projectId, state)
     }
     return state
@@ -898,6 +903,8 @@ export class PrInbox {
       this.options.onChange?.(project.id)
       return
     }
+    // Without the names a row goes by the one on GitHub: no reason to lose the read.
+    state.inProject = (await this.options.inProject?.(project.root).catch(() => undefined)) ?? new Map()
     state.enabled = true
     state.switchedOff = false
     let cache: AccountCache | undefined

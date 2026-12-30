@@ -441,12 +441,12 @@ describe('PrTracker over the gh stub', () => {
   describe('a branch of the same name in a fork (worfy-polish ticket 593)', () => {
     const fork = (login: string) => ({ isCrossRepository: true, headRepositoryOwner: { login } })
     /** gh over these PRs, newest first; `login`: what `gh api user` answers, null: it fails; `says` changes it. */
-    function ghOf(pulls: GhPull[], login: string | null = 'octo-user') {
+    function ghOf(pulls: GhPull[], login: string | null = 'octo-user', refusal = 'HTTP 403: API rate limit exceeded') {
       const calls: string[][] = []
       const says = (next: string | null): void => void (login = next)
       const run: GhRunner = (args) => {
         calls.push([...args])
-        if (args[0] === 'api') return args[1] === 'user' && login !== null ? Promise.resolve(`${login}\n`) : Promise.reject(new Error('HTTP 403: API rate limit exceeded'))
+        if (args[0] === 'api') return args[1] === 'user' && login !== null ? Promise.resolve(`${login}\n`) : Promise.reject(new Error(refusal))
         const head = args.includes('--head') ? args[args.indexOf('--head') + 1] : undefined
         const limit = Number(args[args.indexOf('--limit') + 1])
         // The list does not reach the PRs over 100: only a lookup by the branch finds them.
@@ -487,6 +487,51 @@ describe('PrTracker over the gh stub', () => {
       expect(own.numbers()?.sort()).toEqual([11, 12])
       // One that is not merged is not counted: whose it is holds nothing back.
       expect((await counted([pull(12, 'demo/01', fork('stranger')), pull(11, 'demo/02', merged)])).numbers()).toEqual([11])
+    })
+
+    // worfy-polish ticket 599: the token of a GitHub App has no user to ask for.
+    it('an account that may never ask who it is does not hold back the count of Insights: the own PRs are given, and the log says once what is missing', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const merged = { state: 'MERGED' as const, mergedAt: '2026-12-30T10:00:00Z' }
+      let now = 0
+      for (const refusal of ['HTTP 403: Resource not accessible by integration (https://api.github.com/user)', 'gh: Resource not accessible by personal access token (HTTP 403)', 'gh: Not Found (HTTP 404)', 'To get started with GitHub CLI, please run:  gh auth login']) {
+        warn.mockClear()
+        const gh = ghOf([pull(12, 'demo/01', { ...fork('stranger'), ...merged }), pull(11, 'demo/02', merged)], null, refusal)
+        const tracker = new PrTracker({ run: gh.run, now: () => now })
+        const read = await tracker.read('/r', ['demo/01'])
+        expect(tracker.known('/r')?.map((each) => each.number), refusal).toEqual([11])
+        expect(tracker.known('/r')?.map((each) => each.number)).toEqual([11])
+        // The board says it by the branch, with gh's own words.
+        expect(read.branchErrors).toEqual([{ branch: 'demo/01', error: `gh api user did not say which account gh runs as: ${refusal}` }])
+        now += 60_000
+        await tracker.read('/r', ['demo/01'])
+        expect(tracker.known('/r')).toHaveLength(1)
+        expect(warn.mock.calls.map(([text]) => text as string)).toEqual(['[github] the GitHub account of a Project may not ask who it is (gh api user): its merged PRs from a fork are left out of the merged lines of Insights'])
+      }
+      warn.mockRestore()
+    })
+
+    it('a refusal that passes holds the count back, as before: a limit, no network, an expired token', async () => {
+      const merged = { state: 'MERGED' as const, mergedAt: '2026-12-30T10:00:00Z' }
+      for (const refusal of ['HTTP 403: You have exceeded a secondary rate limit', 'HTTP 403: API rate limit exceeded', 'error connecting to api.github.com', 'HTTP 502: Bad Gateway', 'HTTP 401: Bad credentials (https://api.github.com/user)']) {
+        const gh = ghOf([pull(12, 'demo/01', { ...fork('octo-user'), ...merged }), pull(11, 'demo/02', merged)], null, refusal)
+        const tracker = new PrTracker({ run: gh.run, now: () => 0 })
+        await tracker.read('/r', ['demo/01'])
+        expect(tracker.known('/r'), refusal).toBeNull()
+      }
+    })
+
+    it('the names of the repository in its Project: a PR: line by the name of the layout, a bare one in a Project of one', async () => {
+      const gh = ghOf([pull(12, 'demo/01', fork('stranger'))])
+      const { pulls } = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/01'])
+      const found = (lines: Pick<Partial<Ticket>, 'pr' | 'prs' | 'repo' | 'repos'>, repo?: string | null) => pullOfTicket(snapshotOf(pulls), { epic: 'demo', num: 1, ...lines }, repo)?.number
+      // The PRs here are of o/r, which the layout calls `app`.
+      expect(found({ repos: ['app', 'web'], prs: [{ repo: 'app', number: 12 }] }, 'app')).toBe(12)
+      expect(found({ repos: ['app', 'web'], prs: [{ repo: 'r', number: 12 }] }, 'app')).toBe(12)
+      expect(found({ repos: ['app', 'web'], prs: [{ repo: 'web', number: 12 }] }, 'app')).toBeUndefined()
+      expect(found({ repos: ['app', 'web'], prs: [{ repo: null, number: 12 }] }, 'app')).toBeUndefined()
+      expect(found({ repo: 'app', pr: 12 }, null)).toBe(12)
+      expect(found({ repo: 'app', pr: 12 })).toBeUndefined()
     })
 
     it('a PR of somebody else\'s fork that a `PR:` line of the Ticket names is the Ticket\'s, as in the PR inbox', async () => {

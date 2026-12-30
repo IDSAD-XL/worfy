@@ -12,9 +12,11 @@ import { projectStore } from '../projects/store'
 import { claudeHome } from '../storage/paths'
 import { projectLayouts } from '../workflow/folder'
 import { accountForGh, readGithubAccount } from '../workflow/profile'
-import { prSearchForget, prSearchPull, prSearchRun, prSearchSave, prSearchSaved } from '../../shared/ipc/pr-search'
+import { prSearchForget, prSearchPull, prSearchRun, prSearchSave, prSearchSaved, type PrSearchRow } from '../../shared/ipc/pr-search'
 import type { PrInboxRow } from '../../shared/ipc/pr-inbox'
-import { sharedPrInbox } from './pr-inbox'
+import type { RepoInProject } from '../../shared/pr-inbox/rows'
+import { withNames } from '../github/in-project'
+import { projectRepoNames, sharedPrInbox } from './pr-inbox'
 import { defineHandler, type HandlerModule } from './index'
 
 /** A Project of this Machine by its id, as the search and the saved searches need it; throws for an unknown id. */
@@ -23,10 +25,20 @@ export interface PrSearchProjects {
 }
 
 /** The handlers over a search and the Projects; tests pass their own. */
-export function prSearchHandlers(search: () => Pick<PrSearch, 'run' | 'pull'>, projects: PrSearchProjects = machineProjects): HandlerModule {
+export function prSearchHandlers(search: () => Pick<PrSearch, 'run' | 'pull'>, projects: PrSearchProjects = machineProjects, names: typeof projectRepoNames = projectRepoNames): HandlerModule {
+  /** The rows are kept by account, for every Project of it: what this one calls their repositories is added here. */
+  const named = async (project: PrSearchProject, rows: readonly PrSearchRow[]): Promise<PrSearchRow[]> => withNames(rows, await names(project.root).catch(() => new Map<string, RepoInProject>()))
   return [
-    defineHandler(prSearchRun, ({ projectId, text, scope, cursor }) => search().run(projects.project(projectId), { text, scope, cursor: cursor ?? null })),
-    defineHandler(prSearchPull, ({ projectId, repo, number, updatedAt, refresh }) => search().pull(projects.project(projectId), { repo, number, updatedAt: updatedAt ?? null, refresh: refresh ?? false })),
+    defineHandler(prSearchRun, async ({ projectId, text, scope, cursor }) => {
+      const project = projects.project(projectId)
+      const result = await search().run(project, { text, scope, cursor: cursor ?? null })
+      return result.rows.length === 0 ? result : { ...result, rows: await named(project, result.rows) }
+    }),
+    defineHandler(prSearchPull, async ({ projectId, repo, number, updatedAt, refresh }) => {
+      const project = projects.project(projectId)
+      const read = await search().pull(project, { repo, number, updatedAt: updatedAt ?? null, refresh: refresh ?? false })
+      return read.row === null ? read : { ...read, row: (await named(project, [read.row]))[0]! }
+    }),
     defineHandler(prSearchSaved, ({ projectId }) => ({ searches: savedSearches(projects.project(projectId).dataDir) })),
     defineHandler(prSearchSave, ({ projectId, name, query, scope }) => ({ searches: saveSearch(projects.project(projectId).dataDir, { name, query, scope }) })),
     defineHandler(prSearchForget, ({ projectId, id }) => ({ searches: forgetSearch(projects.project(projectId).dataDir, id) })),

@@ -75,8 +75,9 @@ looked" is the tooltip), and the approvals chip.
   after.
 - **Ticket chip**: the Ticket whose `PR:` line names this PR, else the Ticket whose branch is the PR's (its `Branch:`
   line, or `<epic>/<NN>`). The number counts only in its repository: `PR: lib#41` names #41 of the repository
-  called `lib` (or `owner/lib`), and a bare `PR: #41` names #41 of the Ticket's `Repo:` repositories, of any repository
-  only when the Ticket has no `Repo:` line. A PR from a fork gets its Ticket by the `PR:` line alone: its branch is the
+  the Profile calls `lib`, else of the one with that name on GitHub (or `owner/lib`). A bare `PR: #41` names #41 of the
+  Ticket's `Repo:` repository, and of any repository when the Ticket has no `Repo:` line; in a Project of one repository it is that one's.
+  With several `Repo:` lines a bare number names no PR, for two repositories may have a #41: write `PR: lib#41`. A PR from a fork gets its Ticket by the `PR:` line alone: its branch is the
   fork's own, whatever its name.
 - **N new since you looked**: comments of others newer than the user's last look at the PR.
 

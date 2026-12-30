@@ -788,7 +788,7 @@ describe('the channels and a Linked machine', () => {
     const bench = setUp([stubPull(WEB, 5)])
     bench.answers([{ q: PROJECT_Q, nodes: [node(WEB, 5)] }])
     const project = { project: () => ({ id: 'p1', root: bench.project.root, dataDir: bench.project.dataDir }) }
-    const adapter = await createLinkIpc({ modules: { './pr-search.ts': async () => prSearchHandlers(() => bench.search, project) }, isLinked: (id) => id === LINKED })
+    const adapter = await createLinkIpc({ modules: { './pr-search.ts': async () => prSearchHandlers(() => bench.search, project, async () => new Map([[WEB, { names: ['site'] }]])) }, isLinked: (id) => id === LINKED })
     const peer = new LinkPeer({ machineId: LINKED, describe: () => LINKED, push: () => undefined, local: () => ({ id: 'beta', name: 'Beta', protocol: 1, build: 'x' }), warn: () => undefined })
     peer.setAccess(level)
     return { bench, call: (channel: string, input: unknown) => adapter.call(peer, channel, input, 'Beta') }
@@ -797,8 +797,9 @@ describe('the channels and a Linked machine', () => {
   it('read-only access: run and saved answer; save and forget are refused before the handler, and pr-searches.json is not written', async () => {
     const { bench, call } = await linked('read')
     const searched = await call('prSearch.run', { projectId: 'p1', text: 'retry', scope: 'project' })
-    expect(searched).toMatchObject({ ok: true, value: { rows: [{ repo: WEB, number: 5 }] } })
-    expect(await call('prSearch.pull', { projectId: 'p1', repo: WEB, number: 5 })).toMatchObject({ ok: true, value: { row: { number: 5 } } })
+    // With what the Tickets of the Project call the repository (worfy-polish ticket 599).
+    expect(searched).toMatchObject({ ok: true, value: { rows: [{ repo: WEB, number: 5, inProject: { names: ['site'] } }] } })
+    expect(await call('prSearch.pull', { projectId: 'p1', repo: WEB, number: 5 })).toMatchObject({ ok: true, value: { row: { number: 5, inProject: { names: ['site'] } } } })
     expect(await call('prSearch.saved', { projectId: 'p1' })).toMatchObject({ ok: true, value: { searches: BUILT_IN_SEARCHES } })
     expect(await call('prSearch.save', { projectId: 'p1', name: 'Mine', query: 'retry', scope: 'project' })).toEqual({ ok: false, error: readOnlyRefusal('Beta') })
     expect(await call('prSearch.forget', { projectId: 'p1', id: 'built-in:review-requested' })).toEqual({ ok: false, error: readOnlyRefusal('Beta') })

@@ -1290,6 +1290,15 @@ describe('Open PR on a Ticket over several repositories (worfy-multi-repo-ticket
     await vi.waitFor(() => expect(calls.filter((call) => call.channel === 'shell.openExternal')).toEqual([{ channel: 'shell.openExternal', input: { url: 'https://github.com/o/r/pull/118' } }]))
   })
 
+  it('the PR of somebody else\'s fork that a PR: line names by the name of the layout is offered', async () => {
+    tickets = [...tickets, { ...ticket(14, 'work'), branch: 'fix/other', repo: 'api', prs: [{ repo: 'api', number: 50 }] }]
+    snapshotsByRoot = { [API]: snap(API, [{ ...pullOn(50), foreignFork: true }]), [WEB]: snap(WEB, []) }
+    const { default: OpenPr } = await import('../../src/renderer/canvas/actions/OpenPr')
+    render(<OpenPr subject={ticketSubject(14)} />)
+    const button = await screen.findByRole('button', { name: 'Open PR' })
+    await vi.waitFor(() => expect(button.getAttribute('title')).toBe('https://github.com/o/r/pull/50'))
+  })
+
   it('an item whose address is not GitHub\'s is inactive and says why', async () => {
     snapshotsByRoot = { [API]: snap(API, [pullOn(41, 'https://evil.example/o/r/pull/41')]), [WEB]: snap(WEB, [pullOn(118)]) }
     const { default: OpenPr } = await import('../../src/renderer/canvas/actions/OpenPr')

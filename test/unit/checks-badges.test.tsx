@@ -425,6 +425,26 @@ describe('ChecksBadges on a Ticket over several repositories (worfy-multi-repo-t
     expect(screen.queryByTestId('checks-repos')).toBeNull()
   })
 
+  // The repository `api` of the layout is o/r on GitHub, and the PR is of somebody else's fork: only a `PR:` line ties it.
+  it('takes the PR: line by the name of the layout, and in a Project of one repository a bare one', async () => {
+    const forked = { ...pullOn(50, 'patch-1', 'passing', null), foreignFork: true as const }
+    snapshotsByRoot = { [API]: snap(API, [forked]), [WEB]: snap(WEB, []) }
+    const named: Ticket = { ...onlyApi, num: 11, branch: 'fix/named', prs: [{ repo: 'api', number: 50 }] }
+    const bare: Ticket = { ...onlyApi, num: 12, branch: 'fix/bare', pr: 50 }
+    model = { ...model, tickets: [named, bare] }
+    const { default: ChecksBadges } = await load()
+    const { unmount } = render(<ChecksBadges subject={subject(named)} />)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #50')
+    unmount()
+    repos = { mode: 'silent', repos: [] }
+    snapshotsByRoot = {}
+    snapshot = snap(ROOT, [forked])
+    vi.resetModules()
+    const { default: InOne } = await load()
+    render(<InOne subject={subject(bare)} />)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #50')
+  })
+
   it('a repository the Project does not have is left out; one left gives one row as before', async () => {
     const elsewhere: Ticket = { ...both, num: 10, repos: ['api', 'gone'], repo: 'gone' }
     model = { ...model, tickets: [elsewhere] }

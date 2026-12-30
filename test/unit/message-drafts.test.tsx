@@ -1106,6 +1106,59 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
         expect(shown(key).files).toEqual(['b.txt'])
       })
 
+      // Main names such a file in the text of the message, as the queue there does: a chip of that path could not be sent (returnedForLinked).
+      describe('a file whose path Masking changes for this Machine (worfy-polish ticket 599)', () => {
+        const back = async (sent: { text: string; files: string[] }[], queue: { text: string; files?: string[] }[], lost: boolean, between: (drafts: Awaited<ReturnType<typeof load>>) => void = () => undefined) => {
+          const before = await load()
+          sent.forEach(({ text, files }, index) => before.drafts.giveBack({ key: before.key, text: text !== '' }, { text, chips: files.map(before.file), turn: index + 1, lost: true, earlier: undefined }))
+          between(before)
+          const after = await next(before)
+          after.drafts.returnQueue(after.key, queue.map(({ text, files = [] }) => ({ text, chips: files.map(after.file) })), lost)
+          return after.shown(after.key)
+        }
+        const line = (...paths: string[]): string => `Attached files: ${paths.join(', ')}`
+
+        it.each([['main answered the close', false], ['the close lost its answer', true]])('stands once with its text, when %s', async (_case, lost) => {
+          const sent = [{ text: 'look at it', files: ['quill/plan.txt'] }, { text: 'and here', files: ['quill-notes.txt', 'b.txt'] }]
+          const queue = lost
+            ? [{ text: `look at it\n\n${line('/data/\u2039WORD_1\u203a/plan.txt')}` }, { text: `and here\n\n${line('/data/\u2039WORD_1\u203a-notes.txt', '/data/b.txt')}` }]
+            : [{ text: `look at it\n\n${line('/data/\u2039WORD_1\u203a/plan.txt')}` }, { text: `and here\n\n${line('/data/\u2039WORD_1\u203a-notes.txt')}`, files: ['b.txt'] }]
+          expect(await back(sent, queue, lost)).toEqual({ text: 'look at it\n\nand here', files: ['quill/plan.txt', 'quill-notes.txt', 'b.txt'] })
+        })
+
+        it('a file alone stands once too', async () => {
+          expect(await back([{ text: '', files: ['quill/plan.txt'] }, { text: 'go on', files: [] }], [{ text: line('/data/\u2039WORD_1\u203a/plan.txt') }, { text: 'go on' }], false)).toEqual({ text: 'go on', files: ['quill/plan.txt'] })
+        })
+
+        it('one the person took away stays away', async () => {
+          expect(await back([{ text: 'look at it', files: ['quill/plan.txt'] }], [{ text: `look at it\n\n${line('/data/\u2039WORD_1\u203a/plan.txt')}` }], false, remove('quill/plan.txt'))).toEqual({ text: 'look at it', files: [] })
+        })
+
+        it('queued once more, after a close gave the first back for certain, it is a message of its own', async () => {
+          const queue = [{ text: `look at it\n\n${line('/data/\u2039WORD_1\u203a/plan.txt')}` }]
+          const sent = [{ text: 'look at it', files: ['quill/plan.txt'] }]
+          expect((await back(sent, queue, false, ({ drafts, key, file }) => drafts.returnQueue(key, [{ text: 'look at it', chips: [file('quill/plan.txt')] }], false))).text).toBe(`look at it\n\n${queue[0]!.text}`)
+        })
+
+        it('with another picture it is a message of its own', async () => {
+          const queue = [{ text: `look at it\n\n${line('/data/\u2039WORD_1\u203a/plan.txt')}\n\nAttached images: other.png` }]
+          expect((await back([{ text: 'look at it', files: ['quill/plan.txt'] }], queue, true)).text).toBe(`look at it\n\n${queue[0]!.text}`)
+        })
+
+        // Rather a text twice than a message lost.
+        it.each<[string, string[], string[]]>([
+          ['a file of another name', ['quill/plan.txt'], ['/data/\u2039WORD_1\u203a/notes.txt']],
+          ['a name of which nothing is left', ['quill.txt'], ['/data/\u2039WORD_1\u203a.txt']],
+          ['two that may each be the one in the field', ['quill/plan.txt'], ['/data/\u2039WORD_1\u203a/plan.txt', '/data/\u2039WORD_2\u203a/plan.txt']],
+          ['one file more', ['quill/plan.txt'], ['/data/\u2039WORD_1\u203a/plan.txt, /data/b.txt']],
+          ['two files, each of which may be either of those in the field', ['a-quill.txt', 'a-heron.txt'], ['/data/a-\u2039WORD_1\u203a.txt, /data/a-\u2039WORD_2\u203a.txt']],
+          ['two files, one of which is none of those in the field', ['a-quill.txt', 'a-heron.txt'], ['/data/a-\u2039WORD_1\u203a.txt, /data/b-\u2039WORD_2\u203a.txt']],
+        ])('the same words with %s come', async (_case, files, paths) => {
+          const queue = paths.map((path) => ({ text: `look at it\n\n${line(path)}` }))
+          expect((await back([{ text: 'look at it', files }], queue, false)).text).toBe([...queue.map(({ text }) => text), 'look at it'].sort().join('\n\n'))
+        })
+      })
+
       it('and one that waited beside the field is still known once it is put back without its file', async () => {
         const put = (before: Awaited<ReturnType<typeof load>>) => {
           before.drafts.keepDraft(before.key, '')

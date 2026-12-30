@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import { z } from 'zod'
-import { attachmentLines, MAX_ATTACHMENTS, messageText } from '../../shared/agent/attachments'
+import { attachmentLines, baseName, MAX_ATTACHMENTS, messageText } from '../../shared/agent/attachments'
 import { personsQueued, type QueueSnapshot } from '../../shared/agent/events'
 import { messageMaskingSchema } from '../../shared/ipc/agent'
 import { MAY_HAVE_BEEN_SENT, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
+import { PLACEHOLDER } from '../../shared/masking/placeholders'
 import type { ReturnedMessage } from '../../shared/ipc/sessions'
 import { isArchived, type Layout } from '../../shared/layout/types'
 import { invoke } from '../ipc'
@@ -525,6 +526,28 @@ function namesFilesOf(text: string, message: ReturnedToField): boolean {
 }
 
 /**
+ * Whether `seen`, a path as main names it to a Linked machine, may be `path` with what Masking hides in it as placeholders.
+ * Something of the file's own name must be left to tell it by: a message taken for another one is lost.
+ */
+function isMaskedPath(seen: string, path: string): boolean {
+  const own = seen.split(PLACEHOLDER)
+  if (own.length < 2 || !/[\p{L}\p{N}]/u.test(baseName(seen).replace(/\.[^.]*$/u, '').replaceAll(PLACEHOLDER, ''))) return false
+  return new RegExp(`^${own.map((part) => part.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&')).join('.+')}$`, 'u').test(path)
+}
+
+/** Whether `seen` are `paths`, some of them masked (isMaskedPath); false also when it is not sure which is which. */
+function areMaskedPaths(seen: readonly string[], paths: readonly string[]): boolean {
+  const left = [...paths]
+  const masked = seen.filter((each) => {
+    const at = left.indexOf(each)
+    if (at !== -1) left.splice(at, 1)
+    return at === -1
+  })
+  const matches = masked.map((each) => left.filter((path) => isMaskedPath(each, path)))
+  return masked.length > 0 && masked.length === left.length && matches.every((each) => each.length === 1) && new Set(matches.flat()).size === left.length
+}
+
+/**
  * Where a message of a queue is back already: the draft, and which of the messages back in it, when that is known.
  * `withFiles`: with its files beside it, which the queue names in its text.
  */
@@ -590,7 +613,39 @@ function backAlready(key: string, messages: readonly ReturnedToField[]): Map<Ret
     const at = find(one)
     if (at !== undefined) found.set(one, at)
   }
+  // Those whose files Masking hides from this Machine (worfy-polish ticket 599), after the ones known for sure. Only one that can be no
+  // other: a text that stands twice is better than a message lost.
+  const places = messages.filter((one) => !found.has(one)).flatMap((one) => drafts.flatMap((draft) => maskedIn(one, draft).map((place) => ({ one, draft, ...place }))))
+  for (const { one, draft, unit, chips } of places) {
+    const isSame = (other: (typeof places)[number]): boolean => other.one === one || (unit === undefined ? other.chips.some((chip) => chips.includes(chip)) : other.unit === unit)
+    if (places.filter(isSame).length === 1) found.set(one, { key: draft.key, ...(unit === undefined ? {} : { message: unit.message }), withFiles: true })
+  }
   return found
+}
+
+/**
+ * Where `one`, a message that names files with a masked path in its text, may stand in a draft: as a message back there (`unit`)
+ * with the files its record says, or, with files alone, as `chips` of it.
+ */
+function maskedIn(one: ReturnedToField, draft: { units: ReturnType<typeof standing>; marked: (text: string) => boolean; taken: readonly Place[]; chips: readonly Chip[] }): { unit?: ReturnType<typeof standing>[number]; chips: Chip[] }[] {
+  const seen = attachmentLines(one.text)
+  const [files, images] = [[...seen.files], [...seen.images]]
+  for (const { attachment } of one.chips) {
+    if (attachment.kind === 'file') files.push(attachment.path)
+    else images.push(attachment.name)
+  }
+  if (seen.typed === '') {
+    const chips = draft.chips.filter(({ attachment }) => attachment.kind === 'file')
+    const those = files.map((file) => chips.filter(({ attachment }) => attachment.kind === 'file' && (attachment.path === file || isMaskedPath(file, attachment.path))))
+    const sure = those.every((each) => each.length === 1) && new Set(those.flat()).size === files.length
+    return sure && files.length > 0 && images.length === 0 ? [{ chips: those.flat() }] : []
+  }
+  return draft.units.flatMap((unit) => {
+    const { text, settled, files: noted } = unit.message
+    if (settled === true || noted === undefined || text !== seen.typed || !draft.marked(text) || draft.taken.some((other) => other.at === unit.at)) return []
+    const own = attachmentLines(noted.lines)
+    return own.images.join('\n') === images.join('\n') && areMaskedPaths(files, own.files) ? [{ unit, chips: [] }] : []
+  })
 }
 
 /** Notes that main has `message`, back in the draft of `key`, no more. */
