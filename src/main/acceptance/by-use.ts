@@ -13,7 +13,7 @@
 import { BY_USE_DAYS, BY_USE_MAX_DAYS, BY_USE_USED_DAYS, addDays, byUseWords, dayOf, type ByUseOffer, type EpicUse } from '../../shared/acceptance/by-use'
 import type { ByUseItem } from '../../shared/ipc/acceptance'
 import { codeLines } from '../../shared/workflow/evidence'
-import type { ActionLauncher, SeenOwnerCheck } from '../actions/launch'
+import type { ActionLauncher, OwnerCheckListResult, SeenOwnerCheck } from '../actions/launch'
 import { catFile, refTree, resolveSource, runGit, type CatFileRunner, type RefGitRunner, type SourceLayout } from '../workflow/main-ref'
 import { countedBuilds, type StableBuild } from './stable-builds'
 
@@ -182,7 +182,7 @@ export interface ByUseSent {
   /** How many decisions went, of `total`. */
   sent: number
   total: number
-  /** Why the others did not go; null when all did. */
+  /** Why the others did not go, that the Epic is not accepted as a whole first; null when all did. */
   refused: string | null
 }
 
@@ -197,6 +197,22 @@ export interface ByUseGate {
 
 const same = (a: ByUseItem, b: ByUseItem): boolean => a.num === b.num && a.item === b.item && a.text === b.text
 
+const nn = (num: number): string => String(num).padStart(2, '0')
+const noMore = ({ epic, num, item }: { epic: string; num: number; item: number }): string => `Item ${item} of ${epic} ${nn(num)} may not be closed by use any more: look at the card again`
+
+/** Each reason once, in the words of the first check it holds for; the others are counted and named. */
+function reasons(refused: OwnerCheckListResult['refused']): string[] {
+  const groups = new Map<string, OwnerCheckListResult['refused'][number][]>()
+  for (const each of refused) {
+    const { epic, num, item } = each.check
+    const key = each.why.replaceAll(`${item} of ${epic} ${nn(num)}`, '')
+    groups.set(key, [...(groups.get(key) ?? []), each])
+  }
+  return [...groups.values()].map(([first, ...others]) =>
+    others.length === 0 ? first!.why : `${first!.why} (the same for ${others.length} more: ${others.map(({ check }) => `${check.epic} ${nn(check.num)} item ${check.item}`).join(', ')})`,
+  )
+}
+
 /** The clicks being sent, by Project and Epic: of two at once only one goes. */
 const sending = new Set<string>()
 
@@ -208,7 +224,7 @@ const sending = new Set<string>()
  *
  * They go in one message (worfy-polish ticket 602, ActionLauncher.ownerCheckList); a check that may not go is left out, and
  * the answer names it. The Orchestrator may take its time to open, so the card is computed once more right before the send:
- * a Fail that came meanwhile stops the message, a new check holds back the Epic's line. A single check, and an Orchestrator
+ * a Fail that came meanwhile stops the message, a check that is not on that card is left out, a new one holds back the Epic's line. A single check, and an Orchestrator
  * whose Harness does not know the list, get a message per check: there a send that fails stops the rest.
  */
 export async function acceptByUse(gate: ByUseGate, launcher: Pick<ActionLauncher, 'ownerCheck' | 'ownerCheckList'>, { projectId, epic, items }: ByUseRequest): Promise<ByUseSent> {
@@ -216,7 +232,7 @@ export async function acceptByUse(gate: ByUseGate, launcher: Pick<ActionLauncher
   if (sending.has(key)) throw new Error(`${epic} is being accepted already`)
   const { offer, sha, platform } = gate.byUseOffer(projectId, epic)
   const changed = items.find((pick) => ![...offer.items, offer.epicLine].some((each) => each !== null && same(each, pick)))
-  if (changed !== undefined) throw new Error(`Item ${changed.item} of ${epic} ${String(changed.num).padStart(2, '0')} may not be closed by use any more: look at the card again`)
+  if (changed !== undefined) throw new Error(noMore({ epic, ...changed }))
   // In the order of the card, each once.
   const checks = offer.items.filter((each) => items.some((pick) => same(each, pick)))
   const line = offer.epicLine
@@ -228,31 +244,38 @@ export async function acceptByUse(gate: ByUseGate, launcher: Pick<ActionLauncher
   sending.add(key)
   const words = byUseWords(offer.days, offer.used)
   const shared = { platform, copy: 'stable', sha, words } as const
-  const notWhole = `${epic} has another check to make by now, so it is not accepted as a whole`
+  const notWhole = `${epic} is not accepted as a whole: another check of it waits by now`
+  const fresh = (): ByUseOffer => gate.byUseOffer(projectId, epic, checks).offer
   /** Whether the Epic's line may still go with, or after, the checks of `went`. */
-  const whole = (went: readonly ByUseItem[]): boolean => {
-    const now = gate.byUseOffer(projectId, epic, checks).offer
-    return line !== null && now.epicLine !== null && same(now.epicLine, line) && now.items.every((each) => went.some((other) => same(other, each)))
-  }
+  const whole = (now: ByUseOffer, went: readonly ByUseItem[]): boolean =>
+    line !== null && now.epicLine !== null && same(now.epicLine, line) && now.items.every((each) => went.some((other) => same(other, each)))
   let sent = 0
   try {
     if (checks.length > 1) {
       let held = false
+      const left: OwnerCheckListResult['refused'][number][] = []
       const list = await launcher.ownerCheckList(
         projectId,
         shared,
         checks.map(({ num, item, text }) => ({ epic, num, item, itemText: text })),
         (taken) => {
           const isLine = ({ num, item }: { num: number; item: number }): boolean => line !== null && num === line.num && item === line.item
-          const may = whole(taken.map(({ num, item, itemText }) => ({ num, item, text: itemText })))
-          held = !may && taken.some(isLine)
-          return may ? taken : taken.filter((each) => !isLine(each))
+          const now = fresh()
+          // By its text and its needs as they are now: a check may ask for another machine since.
+          const stands = (check: ByUseItem): boolean => now.items.some((each) => same(each, check))
+          const go = taken.filter((each) => isLine(each) || stands({ ...each, text: each.itemText }))
+          for (const check of taken) if (!go.includes(check)) left.push({ check, why: noMore(check) })
+          const may = whole(now, go.map((each) => ({ ...each, text: each.itemText })))
+          held = !may && go.some(isLine)
+          const sends = may ? go : go.filter((each) => !isLine(each))
+          if (sends.length === 0 && left.length > 0) throw new Error(reasons(left).join('; '))
+          return sends
         },
       )
-      if (list !== null) return { sent: list.sent.length, total: checks.length, refused: [...list.refused, ...(held ? [notWhole] : [])].join('; ') || null }
+      if (list !== null) return { sent: list.sent.length, total: checks.length, refused: [...(held ? [notWhole] : []), ...reasons([...list.refused, ...left])].join('; ') || null }
     }
     for (const check of checks) {
-      if (check === line && sent > 0 && !whole(checks)) throw new Error(notWhole)
+      if (check === line && sent > 0 && !whole(fresh(), checks)) throw new Error(notWhole)
       const { num, item, text } = check
       await launcher.ownerCheck(projectId, { epic, num, item, itemText: text, verdict: 'pass', ...shared })
       sent += 1

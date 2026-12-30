@@ -165,7 +165,7 @@ describe('the buttons', () => {
     await act(async () => void fireEvent.click(accept()))
     expect(await toast()).toEqual([
       { kind: 'error', text: 'Nothing was accepted: shop is not offered any more: one of its checks has a Fail' },
-      { kind: 'error', text: '1 of 3 checks of shop went to the Orchestrator, the rest did not: The Session is closed' },
+      { kind: 'error', text: 'Only 1 of 3 checks sent: The Session is closed' },
     ])
   })
 

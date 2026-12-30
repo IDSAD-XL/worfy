@@ -20,10 +20,16 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/owner-check/record-list.cjs" "${CLAUDE_PLUGIN
 
 It prints one line per item, `<epic> <NN> item <k>: recorded`, `already recorded` or
 `refused: <why>`, with the notes of that item under it, and the count last. The reasons and the notes are those of
-section 3 of SKILL.md; `… is closed already` says that the item was ticked or verified another way. `EXIT=1` with a count:
+section 3 of SKILL.md. Three belong to a list: `… is closed already`, the item was ticked another way; `… is proved already by
+another line, only its box is not ticked`: say so, do not tick it; `… has a Fail as its last line`: the owner failed it since the click, and that stands. `EXIT=1` with a count:
 some were refused, and the others stand: go on with step 3. `EXIT=1` with one line `refused: …` and no count:
 the list itself does not read, and nothing was written. Never record a refused item with another number or
-by hand. The same message again is run as it is: it adds no second line.
+by hand. The same message again is run as it is: it adds no second line. But only once the first run has ended: one that
+went to the background or ran out of its time may still write, and two at once write every line twice. Wait for it, or
+stop it, and see that it is gone before you start another.
+
+`0 recorded` and `git status --short` prints no ticket file: nothing to publish, so no commit, no push and no PR; go to step 4.
+In Silent mode `workflow-commit` itself says that there is nothing to commit.
 
 3. Publish: section 4 of SKILL.md, once: one `evidence-check`, one commit with all the ticket files
    (`docs: owner check of <n> items by one list`), one push, one line in the description of the

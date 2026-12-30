@@ -49,6 +49,15 @@ export function writeOwnerCheckList(projectDataDir: string, shared: OwnerCheckSh
   return file
 }
 
+/** Removes the list of a message that was not sent. */
+export function removeOwnerCheckList(file: string): void {
+  try {
+    removeFile(file)
+  } catch (error) {
+    console.warn('[acceptance] the list of a message that was not sent was not removed', error)
+  }
+}
+
 function dropOld(dir: string, now: number): void {
   try {
     for (const name of readdirSync(dir)) {

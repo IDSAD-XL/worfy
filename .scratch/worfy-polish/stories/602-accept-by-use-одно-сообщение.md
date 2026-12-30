@@ -11,21 +11,24 @@ Kind: pr · Epic: worfy-polish · Ticket: 602 · PR: - · Language: ru
 
 ## 2. Все пункты щелчка — один файл и одно сообщение
 
-Code: `src/main/actions/launch.ts:670-678` · key lines: 671, 673, 678
+Code: `src/main/actions/launch.ts:673-684` · key lines: 673, 675, 682, 684
 
 ```ts
-      if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
       const sent = choose(taken)
-      if (sent.length === 0) throw new Error(refused[0] ?? 'No check is left to send')
+      if (sent.length === 0) throw new Error(refused[0]?.why ?? 'No check is left to send')
       const file = lists.write(projectId, shared, sent)
       const text = textOf(file, sent)!
       // As in ownerCheck: a masked name or path would match nothing.
       const epics = [...new Set(sent.map(({ epic }) => epic))]
       session.keepUnmasked?.([...epics.flatMap((epic) => workflowIdentifiers(epic, this.deps.projectRoot(projectId), sent.filter((each) => each.epic === epic).map(({ num }) => ({ epic, num, slug: '' })))), file])
-      const delivery = session.send(text)
+      let delivery: OwnerCheckResult['delivery']
+      try {
+        delivery = session.send(text)
+      } catch (error) {
+        lists.remove(file)
 ```
 
-- Что делает: после последнего ожидания ещё раз спрашивает об Autopilot, даёт вызвавшему выбрать, что уходит, пишет список в файл worfy и отправляет одно сообщение с его путём.
+- Что делает: после последнего ожидания даёт вызвавшему выбрать, что уходит, пишет список в файл worfy и отправляет одно сообщение с его путём. Сообщение не ушло — файл удаляется.
 - Почему здесь: через `launch.ts` проходит каждое «Record owner check», и очередь `deciding` здесь же не даёт двум решениям пойти одновременно.
 - Без него: двадцать пунктов — двадцать ходов. А если бы тексты шли в сообщении, агенту пришлось бы переписывать их в команду или в свой файл.
 - Требование: [Что строить](../issues/602-accept-by-use-одно-сообщение.md#что-строить)
@@ -33,18 +36,22 @@ Code: `src/main/actions/launch.ts:670-678` · key lines: 671, 673, 678
 
 ## 3. Строка «владелец принял epic» уходит только со всеми
 
-Code: `src/main/acceptance/by-use.ts:245-250` · key lines: 247, 249
+Code: `src/main/acceptance/by-use.ts:263-272` · key lines: 266, 269, 270
 
 ```ts
-        (taken) => {
-          const isLine = ({ num, item }: { num: number; item: number }): boolean => line !== null && num === line.num && item === line.item
-          const may = whole(taken.map(({ num, item, itemText }) => ({ num, item, text: itemText })))
-          held = !may && taken.some(isLine)
-          return may ? taken : taken.filter((each) => !isLine(each))
-        },
+          const now = fresh()
+          // By its text and its needs as they are now: a check may ask for another machine since.
+          const stands = (check: ByUseItem): boolean => now.items.some((each) => same(each, check))
+          const go = taken.filter((each) => isLine(each) || stands({ ...each, text: each.itemText }))
+          for (const check of taken) if (!go.includes(check)) left.push({ check, why: noMore(check) })
+          const may = whole(now, go.map((each) => ({ ...each, text: each.itemText })))
+          held = !may && go.some(isLine)
+          const sends = may ? go : go.filter((each) => !isLine(each))
+          if (sends.length === 0 && left.length > 0) throw new Error(reasons(left).join('; '))
+          return sends
 ```
 
-- Что делает: прямо перед отправкой считает карточку заново. Fail — исключение, и не уходит ничего. Есть ещё одна открытая проверка — из списка убирается строка epic-а.
+- Что делает: прямо перед отправкой считает карточку заново. Fail — исключение, и не уходит ничего. Пункт, которого на новой карточке нет, не берётся. Есть ещё одна открытая проверка — из списка убирается строка epic-а.
 - Почему здесь: ticket называет это правило в `by-use.ts`: epic принимается, только когда приняты все остальные пункты.
 - Без него: Orchestrator может открываться долго, и строка epic-а ушла бы вместе с проверкой, которую никто не видел.
 - Требование: [Что строить](../issues/602-accept-by-use-одно-сообщение.md#что-строить)
@@ -52,7 +59,7 @@ Code: `src/main/acceptance/by-use.ts:245-250` · key lines: 247, 249
 
 ## 4. Список записывает тот же record.cjs, по пункту
 
-Code: `harness/skills/owner-check/record-list.cjs:22-33` · key lines: 24, 27, 30
+Code: `harness/skills/owner-check/record-list.cjs:22-32` · key lines: 24, 26, 30
 
 ```js
 for (const { epic, num, item, text: seen } of list.items) {
@@ -66,7 +73,6 @@ for (const { epic, num, item, text: seen } of list.items) {
     console.log(`${epic} ${nn} item ${item}: ${outcome}${outcome === "refused" ? `: ${why}` : ""}`)
     if (outcome === "refused") console.log(`  the owner saw: ${seen.replace(/\s+/g, " ")}`)
     for (const l of lines) if (/^(?:note|closed|owner words): /.test(l)) console.log(`  ${l}`)
-}
 ```
 
 - Что делает: запускает `record.cjs` на каждый пункт списка и печатает его исход. Слова идут файлом, текст пункта — только как hash, дата — день щелчка из списка.
@@ -77,14 +83,18 @@ for (const { epic, num, item, text: seen } of list.items) {
 
 ## 5. Закрытый пункт в списке — отказ
 
-Code: `harness/skills/owner-check/record.cjs:105-106` · key lines: 105
+Code: `harness/skills/owner-check/record.cjs:131-136` · key lines: 133, 135
 
 ```js
-if (mode === "list" && (first.it.checked || itemState(first.it).state === "verified") && !first.it.evidence.some((x) => x.kind === "owner-check" && x.ref === ref))
-    stop(`item ${itemArg} of ${epic} ${nn} is closed already`)
+if (mode === "list") {
+    const it = first.it, { state } = itemState(it), at = `item ${itemArg} of ${epic} ${nn}`
+    if (state === "failed") stop(`${at} has a Fail as its last line: it waits for its rework`)
+    if (!it.evidence.some((x) => x.kind === "owner-check" && x.ref === ref)) {
+        if (it.checked) stop(`${at} is closed already`)
+        if (state === "verified") stop(`${at} is proved already by another line, only its box is not ticked`)
 ```
 
-- Что делает: в списке пункт, который уже отмечен или подтверждён другой строкой, отклоняется. Своя строка этого же сообщения отказом не считается: это повтор.
+- Что делает: в списке пункт, который уже отмечен или подтверждён другой строкой, отклоняется. Своя строка этого же сообщения отказом не считается: это повтор. Но Fail последней строкой отклоняет всегда: он пришёл после щелчка.
 - Почему здесь: ticket называет «уже закрыт» среди отказов, которые список должен пережить.
 - Без него: под настоящей проверкой владельца встала бы строка «accepted by use, not checked».
 - Требование: [Что строить](../issues/602-accept-by-use-одно-сообщение.md#что-строить)
@@ -92,15 +102,21 @@ if (mode === "list" && (first.it.checked || itemState(first.it).state === "verif
 
 ## 6. Pass доработки узнаёт упавший пункт по словам Fail-а
 
-Code: `harness/skills/owner-check/record.cjs:59-61` · key lines: 59, 60
+Code: `harness/skills/owner-check/record.cjs:81-89` · key lines: 85, 87, 88
 
 ```js
-    if (same.length === 1 && failRef && !checks(same[0]).some((line) => line.ref.endsWith(mark)) && !fails(same[0]).includes(failRef)
-        && (!fails(same[0]).length || items.some((x) => fails(x).includes(failRef))))
-        return { why: `the one item of ${e} ${n} that has its text now is not the one that failed: that one has other words by now, or is gone` }
+    if (!had.length && !own.includes(failRef)) {
+        const dir = issues(e)
+        const other = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort().find((f) => {
+            const of = reworkOf(fs.readFileSync(path.join(dir, f), "utf8"))
+            return of?.epic === e && Number(of.num) === Number(n) && own.includes(of.ref)
+        })
+        if (other) return { why: `the item of ${e} ${n} that has its text now failed by itself, and ${other} is the rework of that Fail` }
+        if (failRef && same.length === 1 && (!own.length || items.some((x) => fails(x).includes(failRef))))
+            return { why: `the one item of ${e} ${n} that has its text now has no line of that Fail under it: the line is not there or reads otherwise, so nothing tells whether it is the one that failed` }
 ```
 
-- Что делает: остался один пункт с нужным текстом — он принимается, только если у него есть строка Fail, и у другого пункта нет строки именно этого Fail. Слова Fail-а берутся из цитаты в Ticket-е доработки.
+- Что делает: пункт, чей Fail цитирует другая доработка, не принимается. Остался один пункт с нужным текстом — он принимается, только если у него есть строка Fail, и у другого пункта нет строки именно этого Fail. Слова Fail-а берутся из цитаты после «In the words of the owner:».
 - Почему здесь: ticket просит отдельный признак: правило «только пункт со строкой Fail» ломало доработку, написанную руками.
 - Без него: упавший пункт переписали, и Pass отмечал его близнеца, которого никто не проверял.
 - Требование: [Что строить](../issues/602-accept-by-use-одно-сообщение.md#что-строить)
@@ -145,8 +161,8 @@ export function followUse(windows: UseWindows, use: () => void, now: () => numbe
 
 ## 9. Как проверено
 
-- 17 mutant-ов, каждый краснеет в test-ах своего модуля; список — в «Итоге» ticket-а.
-- `bash harness/bin/tests/owner-check.test.sh`: exit 0. С прежним `record.cjs` краснеют четыре новых случая.
+- 35 mutant-ов, каждый краснеет в test-ах своего модуля; список — в «Итоге» ticket-а.
+- `bash harness/bin/tests/owner-check.test.sh`: exit 0. С прежним `record.cjs` краснеют новые случаи доработок и списка.
 - Test приложения записывает файл, а настоящий `record-list.cjs` его читает и пишет строки: форма у обеих сторон одна.
 
 - Требование: [Готово, когда](../issues/602-accept-by-use-одно-сообщение.md#готово-когда)
@@ -155,7 +171,7 @@ export function followUse(windows: UseWindows, use: () => void, now: () => numbe
 
 1. Почему worfy пишет список в файл, а не кладёт его в сообщение блоком JSON?
    - Ответ: из сообщения агенту пришлось бы переписать тексты самому, и опасные слова прошли бы через его команду. Файл пишет worfy, а читает script.
-   - Строки: `src/main/actions/launch.ts:673-678`
+   - Строки: `src/main/actions/launch.ts:673-684`
 2. Сообщение пролежало в очереди до следующего дня, и его записали дважды. Почему вторая запись не добавит строк?
    - Ответ: дата строки — день щелчка из списка, а не день записи. Строка получается та же, и `record.cjs` видит, что она уже есть.
    - Строки: `harness/skills/owner-check/record-list.cjs:24`

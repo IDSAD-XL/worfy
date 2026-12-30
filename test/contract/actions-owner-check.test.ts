@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { canNameLists, OWNER_CHECKS_DIR, writeOwnerCheckList } from '../../src/main/acceptance/list-file'
+import { canNameLists, OWNER_CHECKS_DIR, removeOwnerCheckList, writeOwnerCheckList } from '../../src/main/acceptance/list-file'
 import { AcceptanceService, type AcceptanceHub } from '../../src/main/acceptance/service'
 import { readSentDecisions, sentPath } from '../../src/main/acceptance/sent-store'
 import { ActionLauncher, OWNER_CHECK_AUTOPILOT_HINT } from '../../src/main/actions/launch'
@@ -123,7 +123,7 @@ interface AfterOpen {
  * runs between the Orchestrator's open and the rest of the click, `afterCheck` between the service's check of the item
  * and the send: a Session closing, a Run of Autopilot starting.
  */
-async function harness(options: { template?: string; autopilot?: boolean; afterOpen?: (at: AfterOpen) => void; afterCheck?: (at: AfterOpen) => void; ownWords?: string[]; lists?: boolean } = {}) {
+async function harness(options: { template?: string; autopilot?: boolean; afterOpen?: (at: AfterOpen) => void; afterCheck?: (at: AfterOpen) => void; ownWords?: string[]; lists?: boolean | (() => boolean) } = {}) {
   const calls: FakeCall[] = []
   const releases = new FakeReleases()
   // `ownWords`: Masking on in the Project (worfy-prompt-privacy ticket 03), with that own word list.
@@ -179,7 +179,7 @@ async function harness(options: { template?: string; autopilot?: boolean; afterO
     },
     ...(options.lists === undefined
       ? {}
-      : { ownerCheckLists: { readable: async () => options.lists!, write: (_projectId, shared, items) => writeOwnerCheckList(dataDir, shared, items, Date.parse('2026-11-24T09:00:00Z')) } }),
+      : { ownerCheckLists: { readable: async () => (typeof options.lists === 'function' ? options.lists() : options.lists!), remove: removeOwnerCheckList, write: (_projectId, shared, items) => writeOwnerCheckList(dataDir, shared, items, Date.parse('2026-11-24T09:00:00Z')) } }),
   })
   const autopilot = { now: options.autopilot === true }
   launcher.attachAutopilot({ running: () => autopilot.now })
@@ -237,6 +237,14 @@ describe('a list of checks in one message (worfy-polish ticket 602)', () => {
     expect(await h.launcher.ownerCheckList(PROJECT, SHARED, ITEMS, (taken) => taken)).toBeNull()
     expect(h.messages()).toEqual([])
     expect(listsWritten()).toBe(false)
+  })
+
+  it('whether lists are read is asked once the Orchestrator is open: only then is its Vendor settled', async () => {
+    let open = false
+    const h = await harness({ lists: () => open, afterOpen: () => (open = true) })
+    await two(h)
+    expect(await h.launcher.ownerCheckList(PROJECT, SHARED, ITEMS, (taken) => taken)).toMatchObject({ sent: ITEMS })
+    h.releases.release('turn')
   })
 
   it.each<[string, Parameters<typeof harness>[0]]>([

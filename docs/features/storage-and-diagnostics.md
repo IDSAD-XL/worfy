@@ -261,6 +261,7 @@ The subfolder of a Project:
 | `hidden-subagents.json` | The Subagent entries the user hid, by Session | `src/main/claude-home/hidden-subagents.ts` |
 | `browser-profiles.json` | The Browser profiles; their sign-ins are in the `persist:` partitions | `src/main/browser/profiles.ts` |
 | `acceptance-sent.json` | The decisions sent from the Acceptance view that no Ticket records yet: ids, the verdict and the time, never the words | `src/main/acceptance/sent-store.ts` |
+| `owner-checks` (folder) | The checks of one click on **Accept N checks by use**, a file per message to the Orchestrator, for the skill `owner-check` to read: the text of each check, the machine, the commit, the words «accepted by use» and the day. A file older than 30 days goes with the next click, and one whose message could not be sent goes at once | `src/main/acceptance/list-file.ts` |
 | `asks.json` | The answers to Tickets that the Ticket does not show yet, and the failed Runs whose request the user dismissed | `src/main/asks/store.ts` |
 | `habits.json` | The Habits of this Project | `src/main/habits/store.ts` |
 | `epic-edits.json` | The unsaved edits of the Epic overview, and the versions Undo puts back | `src/main/storage/epic-edits.ts` |

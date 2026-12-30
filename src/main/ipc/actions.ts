@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { actionsGateQueue, actionsLaunches, actionsLaunchesChanged, actionsOwnerCheck, actionsPrFollow, actionsPrReply, actionsRunWave, actionsShipTicket, type LaunchesSnapshot } from '../../shared/ipc/actions'
 import type { VendorId } from '../../shared/vendors/vendor'
-import { canNameLists, writeOwnerCheckList } from '../acceptance/list-file'
+import { canNameLists, removeOwnerCheckList, writeOwnerCheckList } from '../acceptance/list-file'
 import { ActionLauncher, type PrFollowDeps } from '../actions/launch'
 import { sharedNodeSessions } from '../agent/app-node-sessions'
 import { sharedOrchestrators } from '../agent/app-orchestrators'
@@ -140,6 +140,7 @@ export function sharedLauncher(): ActionLauncher {
         return readsOwnerCheckLists(sharedOrchestrators().runsOn(projectId), () => sessionHarnessPlugin(currentHarness().kind))
       },
       write: (projectId, checks, items) => writeOwnerCheckList(projectStore().dataDir(projectId), checks, items, Date.now()),
+      remove: removeOwnerCheckList,
     },
     now: appNow,
   })

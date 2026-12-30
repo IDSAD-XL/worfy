@@ -383,8 +383,9 @@ and answers for each check whether it was recorded or why not; one that is refus
 "accepted by use, not checked: 16 days in the Stable copy, worfy used on 12 of them". So a line written this way is never
 taken for a check somebody made. Main computes the card again at the click and refuses one that no longer holds, a Fail
 that came since for example. It computes it once more right before the message goes, since the Orchestrator may take a while to
-open: with a Fail by then nothing goes, a check that changed or was recorded meanwhile is left out, and with another check
-to make the line that the owner accepted the Epic is left out. A toast says what went and what did not. After
+open: with a Fail by then nothing goes, a check that changed, was recorded or needs another machine by now is left out, and with another check
+to make the line that the owner accepted the Epic is left out. A toast says how many went and why the others did not: first
+that the Epic is not accepted as a whole, then each reason once with the checks it holds for. After
 Accept and **Not yet** the focus goes to the card that takes the place, and to the list when none is left. While Autopilot runs in the Project the button is
 inactive, as Pass is.
 

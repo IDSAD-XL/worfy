@@ -97,9 +97,9 @@ owner did not give. With the hash, 16 hex digits of the text of the item the own
 refuses a number whose item has another text now; without it the number alone names the item. The same decision sent again adds no second line. On Pass it ticks the item `[x]`. On Fail it files a
 rework Ticket in the same Epic, with no blockers: its `Source:` line names the Epic, the Ticket, the item and the date, and
 its done section is the same manual item with its `needs:` line. A Pass on that item records `owner-check pass` on the
-item it reworks too, and ticks it; when the item that failed has other words by now, or is gone, that is said and no other
-item with the old words is ticked. `/worfy:owner-check list <file>` brings many Passes in one file worfy wrote: each item is recorded
-or refused by itself, and all of them go into one commit. The Pass on the last open item closes a Ticket without a `PR:` and a `Branch:` that nobody
+item it reworks too, and ticks it. An item with the same words that lacks the line of that Fail, or that failed by itself
+and has a rework Ticket of its own, is not ticked, and the skill says why. `/worfy:owner-check list <file>` brings many Passes in one file worfy wrote: each item is recorded
+or refused by itself, and all of them go into one commit. An item that is closed or proved another way by then is refused, and so is one the owner failed since the click. The Pass on the last open item closes a Ticket without a `PR:` and a `Branch:` that nobody
 claimed (an Epic's acceptance Ticket) with `ticket done`, unless its `Question:` still waits for the owner's answer. A line whose words are "accepted by use, not checked: …" is no check
 somebody made: it comes from [Accept by use](acceptance.md#accept-by-use). In Full mode the lines of one day go into one documents PR, after `evidence-check
 --changed`; when that PR is open already, the skill first merges the base into its branch, and a conflict stops it with

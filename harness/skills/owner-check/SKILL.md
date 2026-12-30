@@ -153,7 +153,7 @@ What its output means:
   item as they are: a later Pass on that item reads them to record `owner-check pass` on the item it
   reworks, and ticks that one too. `rework ticket already there: …` — this Fail filed it before.
 - `note: … not recorded: …` — a Pass on a rework item could not reach the item it reworks (that ticket
-  is gone, the text of the item that failed changed, or several items have that text and not exactly one of them waits after a Fail): tell the owner which item still waits for their word.
+  is gone, no item has the text now, the one that has it lacks the line of that Fail or failed by itself and has a rework of its own, or several have it and not exactly one of them waits after a Fail): tell the owner which item still waits for their word.
 
 ## 4. Publish
 

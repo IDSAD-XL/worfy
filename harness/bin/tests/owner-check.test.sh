@@ -12,8 +12,8 @@
 # refused and nothing is written, and without a hash the number alone decides; the block that brings the base into the
 # day's branch lets a decision on a moved item be recorded there, and on a conflict leaves the branch as it was; the owner's words
 # are never run by the shell and personal data in them is replaced by a stand-in; a Pass on a rework reaches no item but the one that
-# failed, also when the words of that one were changed and a twin of it is left. The block of list.md, a list of Passes in one
-# file: each item gets its line, a refused one holds back no other, the same list again adds nothing, and no word of the file is run.
+# failed, also when the words of that one were changed and a twin of it is left, or the twin has a Fail and a rework of its own. The block of list.md, a list of Passes in one
+# file: each item gets its line, a refused one holds back no other, a Fail since the click wins, the same list again adds nothing, and no word of the file is run.
 # Run: bash harness/bin/tests/owner-check.test.sh; exit code 0 — everything passed.
 # SKILL_FILE — check another copy of skills/owner-check/SKILL.md.
 set -u
@@ -441,11 +441,12 @@ run bash "$FR" FENV twin-both 04 1 pass abcdef1
 [[ "$out" == *"note: the reworked item is not recorded: "* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
     && ok "neither item with the text failed: a note, and neither is recorded" || bad "neither item failed, a Pass on a rework: [$out]"$'\n'"$(cat "$F")"
 # One item is left with the text of the rework: the one that failed has other words now, or is gone. Its twin was never failed, or by another Fail.
+# In -both the twin has a Fail of its own, whose rework ticket is gone, and the failed item stands with its line.
 left_twin() { # <epic> <awk program that takes the failed item 2 out of the way>
-    [[ "$1" == *-both ]] && words '> Another reason.' && run bash "$FR" FENV "$1" 02 3 fail abcdef1
+    [[ "$1" == *-both ]] && words '> Another reason.' && run bash "$FR" FENV "$1" 02 3 fail abcdef1 && rm -f "$I/04-rework-02-item-3.md"
     awk "$2" "$F" >"$T/left" && cp "$T/left" "$F"; cp "$F" "$T/before"
     words '> Fixed.'; run bash "$FR" FENV "$1" 03 1 pass abcdef1
-    [[ "$out" == *"note: the reworked item is not recorded: the one item of $1 02 that has its text now is not the one that failed"* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
+    [[ "$out" == *"note: the reworked item is not recorded: the one item of $1 02 that has its text now has no line of that Fail under it: the line is not there or reads otherwise"* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
         && ok "$1: the item that failed is not there with its text: a note, and its twin is not ticked" || bad "$1: a Pass on the rework: [$out]"$'\n'"$(cat "$F")"
 }
 REWRITE='/The panel shows the list/ && !n++ { sub("shows the list", "shows five rows") } { print }'
@@ -466,6 +467,35 @@ for name in twin-other twin-other-quote; do
     cp "$F" "$T/before"; run bash "$FR" FENV "$name" 03 1 pass abcdef1
     [[ "$out" == *"already recorded: $name 02 item 2"* ]] && cmp -s "$F" "$T/before" && ok "$name: the same Pass again adds nothing" || bad "$name again: [$out]"
 done
+
+# The item left has a Fail of its own, and another rework ticket quotes it: the Pass is not its Pass, whether the failed one went with its line or stands as passed.
+for name in twin-own twin-own-silent; do
+    plain_twins "$name"
+    if [ "$name" = twin-own ]; then words '> It crashes.'; else words ''; fi
+    run bash "$FR" FENV "$name" 02 3 fail abcdef1
+    awk "$GONE" "$F" >"$T/left" && cp "$T/left" "$F"; cp "$F" "$T/before"
+    words '> Fixed.'; run bash "$FR" FENV "$name" 03 1 pass abcdef1
+    [[ "$out" == *"note: the reworked item is not recorded: the item of $name 02 that has its text now failed by itself, and 04-rework-02-item-3.md is the rework of that Fail"* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" \
+        && ok "$name: the item left has a Fail another rework quotes: a note, and it is not ticked" || bad "$name: a Pass on the rework: [$out]"$'\n'"$(cat "$F")"
+    run bash "$FR" FENV "$name" 04 1 pass abcdef1
+    [[ "$out" == *"[x] $name 02 item 2"* && "$out" == *"EXIT=0"* ]] && ok "$name: a Pass on its own rework ticks it" || bad "$name: a Pass on its own rework: [$out]"$'\n'"$(cat "$F")"
+done
+plain_twins twin-own-two; words '> It crashes.'; run bash "$FR" FENV twin-own-two 02 3 fail abcdef1
+sed '/owner-check fail .*The list is empty/d' "$F" >"$T/before" && cp "$T/before" "$F"
+words '> Fixed.'; run bash "$FR" FENV twin-own-two 03 1 pass abcdef1
+[[ "$out" == *"note: the reworked item is not recorded: "*"04-rework-02-item-3.md is the rework of that Fail"* ]] && cmp -s "$F" "$T/before" \
+    && ok "the failed item lost its line, and its twin failed by itself: neither is ticked" || bad "two items, one Fail line gone: [$out]"$'\n'"$(cat "$F")"
+# The Pass is there, and the line of the Fail was taken out since: the same Pass again still finds its item.
+plain_twins twin-again; awk '/The panel shows the list/ && n++ { sub("shows the list", "shows five rows") } { print }' "$F" >"$T/left" && cp "$T/left" "$F"
+words '> Fixed.'; run bash "$FR" FENV twin-again 03 1 pass abcdef1
+sed '/owner-check fail/d' "$F" >"$T/before" && cp "$T/before" "$F"
+run bash "$FR" FENV twin-again 03 1 pass abcdef1
+[[ "$out" == *"already recorded: twin-again 02 item 2"* && "$out" == *"EXIT=0"* ]] && cmp -s "$F" "$T/before" && ok "the same Pass once the line of the Fail is gone adds nothing" || bad "the Pass again without the Fail line: [$out]"$'\n'"$(cat "$F")"
+# A rework written by hand: a quote that is not the owner's words of the Fail says nothing of it.
+I="$FR/.scratch/by-hand/issues"; ticket02 "$I"; F="$I/02-demo.md"
+printf '%s\n' '# 03: Rework by hand' '' 'Status: open' 'Blocked by: —' "Source: owner-check fail $D of by-hand 02, item 2" '' 'From the chat:' '' '> A note of somebody.' '' '## Done when' '' '- [ ] (manual) The panel shows the list' >"$I/03-by-hand.md"
+run bash "$FR" FENV by-hand 03 1 pass abcdef1
+[[ "$out" == *"[x] by-hand 02 item 2"* && "$out" == *"EXIT=0"* ]] && ok "a rework by hand with some other quote: the item is ticked" || bad "a rework by hand with a quote: [$out]"$'\n'"$(cat "$F")"
 
 # --- a list of Passes in one file: the block of list.md ----------------------------------------------------------------
 # list <file> <epic> <NN item> …: the list as worfy writes it, with the texts the items have now; LIST_WORDS, LIST_DATE.
@@ -521,5 +551,16 @@ for broken in 's/"version":1/"version":2/' 's/"verdict":"pass"/"verdict":"fail"/
 done
 LIST_WORDS='' list "$LF" some '1 2'; run_list bash "$LF"
 grep -qF 'owner-check pass · 2026-12-28: pass, no words · mac stable' "$F" && [[ "$out" == *"1 items: 1 recorded"* ]] && ok "a list without words is recorded as the form with one item is" || bad "a list without words: [$out]"
+# An item that failed after the click, also one this very list has recorded before, and one proved another way whose box stands empty: refused in true words.
+I="$FR/.scratch/since/issues"; mkdir -p "$I"; F="$I/01-since.md"
+printf '%s\n' '# 01 — Since' '' 'Status: open' 'Blocked by: —' '' '## Done when' '' '- [ ] (manual) First' '- [ ] (manual) Second' '- [ ] (manual) Third' '- [ ] (manual) Fourth' >"$F"
+list "$LF" since '1 1' '1 2' '1 3' '1 4'
+awk -v by_use="$BY_USE" '{ print }
+    /First/ { print "  - evidence: owner-check fail · 2026-12-29: It is empty. · mac stable · abcdef1" }
+    /Second/ { print "  - evidence: owner-check pass · " by_use " · mac stable · abcdef1\n  - evidence: owner-check fail · 2026-12-29: It is empty. · mac stable · abcdef1" }
+    /Third/ { print "  - evidence: screenshot pass · shots/third.png · mac stable · abcdef1" }' "$F" >"$T/left" && cp "$T/left" "$F"
+run_list bash "$LF"
+[[ "$out" == *"since 01 item 1: refused: item 1 of since 01 has a Fail as its last line"*"since 01 item 2: refused: item 2 of since 01 has a Fail as its last line"*"since 01 item 3: refused: item 3 of since 01 is proved already by another line, only its box is not ticked"*"since 01 item 4: recorded"*"4 items: 1 recorded, 0 already recorded, 3 refused"*"EXIT=1"* ]] \
+    && [ "$(grep -c '^- \[x\]' "$F")" = 1 ] && [ "$(lines_of "$F" owner-check)" = 4 ] && ok "a Fail after the click wins over the list, and a proved item is not called closed" || bad "a list after a Fail and a proof: [$out]"$'\n'"$(cat "$F")"
 
 finish_blocks

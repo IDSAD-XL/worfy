@@ -167,6 +167,8 @@ export interface LaunchDeps {
   ownerCheckLists?: {
     readable(projectId: string): boolean | Promise<boolean>
     write(projectId: string, shared: OwnerCheckShared, items: readonly OwnerCheckItem[]): string
+    /** Removes the file of a message that was not sent. */
+    remove(file: string): void
   }
   /** The clock, in ms: the age of a transcript's last record. Date.now by default. */
   now?(): number
@@ -334,7 +336,7 @@ export interface OwnerCheckListResult extends OwnerCheckResult {
   /** The checks that went. */
   sent: readonly OwnerCheckItem[]
   /** Why each other one did not. */
-  refused: readonly string[]
+  refused: readonly { check: OwnerCheckItem; why: string }[]
 }
 
 export interface GateQueueResult {
@@ -658,24 +660,30 @@ export class ActionLauncher {
     const send = async (): Promise<OwnerCheckListResult> => {
       const session = this.deps.registry.get(sessionId)
       const taken: OwnerCheckItem[] = []
-      const refused: string[] = []
+      const refused: { check: OwnerCheckItem; why: string }[] = []
       for (const each of items) {
         try {
           await acceptance.check(projectId, { ...each, verdict: 'pass' })
           taken.push(each)
         } catch (error) {
-          refused.push(error instanceof Error ? error.message : String(error))
+          refused.push({ check: each, why: error instanceof Error ? error.message : String(error) })
         }
       }
       if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
       const sent = choose(taken)
-      if (sent.length === 0) throw new Error(refused[0] ?? 'No check is left to send')
+      if (sent.length === 0) throw new Error(refused[0]?.why ?? 'No check is left to send')
       const file = lists.write(projectId, shared, sent)
       const text = textOf(file, sent)!
       // As in ownerCheck: a masked name or path would match nothing.
       const epics = [...new Set(sent.map(({ epic }) => epic))]
       session.keepUnmasked?.([...epics.flatMap((epic) => workflowIdentifiers(epic, this.deps.projectRoot(projectId), sent.filter((each) => each.epic === epic).map(({ num }) => ({ epic, num, slug: '' })))), file])
-      const delivery = session.send(text)
+      let delivery: OwnerCheckResult['delivery']
+      try {
+        delivery = session.send(text)
+      } catch (error) {
+        lists.remove(file)
+        throw error
+      }
       for (const { epic, num, item } of sent) {
         try {
           await acceptance.markSent(projectId, { epic, num, item, verdict: 'pass' })
