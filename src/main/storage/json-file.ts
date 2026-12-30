@@ -28,6 +28,10 @@ import { removeFile, sleep } from './remove'
 export interface ReadOptions {
   /** Clock for the set-aside file name; tests pass a fixed one. */
   now?: () => Date
+  /** The text is read again a few times while the system refuses it (readAgain); the set-aside is not repeated with it. */
+  again?: boolean
+  /** Waits between two tries of the set-aside (moveWhenFree). */
+  wait?: (ms: number) => void
 }
 
 export interface WriteOptions {
@@ -107,9 +111,9 @@ function asideName(file: string, now: Date): string {
 }
 
 /** Renames an unreadable file next to itself; returns its new name. readJsonFile does it itself, but for a file the system refuses to read. */
-export function setAside(file: string, now: Date): string {
+export function setAside(file: string, now: Date, wait?: (ms: number) => void): string {
   const target = asideName(file, now)
-  moveWhenFree(file, target)
+  moveWhenFree(file, target, wait === undefined ? {} : { wait })
   return target
 }
 
@@ -125,9 +129,10 @@ export function copyAside(file: string): string {
  * also when it was unreadable, after setting it aside. Other I/O errors (no permission) throw.
  */
 export function readJsonFile<S extends z.ZodType>(file: string, schema: S, options: ReadOptions = {}): z.output<S> | undefined {
+  const read = (): string => readFileSync(file, 'utf8')
   let text: string
   try {
-    text = readFileSync(file, 'utf8')
+    text = options.again === true ? readAgain(read) : read()
   } catch (error) {
     if (isMissing(error)) return undefined
     throw error
@@ -153,7 +158,7 @@ export function readJsonFile<S extends z.ZodType>(file: string, schema: S, optio
     }
   }
 
-  const movedTo = setAside(file, (options.now ?? (() => new Date()))())
+  const movedTo = setAside(file, (options.now ?? (() => new Date()))(), options.wait)
   console.warn(`worfy: ${file} could not be read and was moved to ${basename(movedTo)}; starting from an empty state\n${problem}`)
   return undefined
 }

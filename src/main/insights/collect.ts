@@ -21,6 +21,7 @@
 // - What cannot be cleaned is left out: its text goes nowhere, and app.log says so without quoting it. An Autopilot stop,
 //   a process that ended and a block of the main thread carry only words of worfy's own and need no cleaning.
 import { hash as nodeHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setImmediate as turn } from 'node:timers/promises'
@@ -30,7 +31,9 @@ import { CONTEXT_LINES_MAX, errorGroupSchema, ERRORS_MAX, EXAMPLES_MAX, FEATURE_
 import type { AppLogRecord } from '../diagnostics/app-log'
 import { parseProcessGoneLine } from '../diagnostics/process-gone'
 import { blockLogFiles, parseBlockLine, runLabelled, type Block } from '../perf/watchdog'
-import { readAgain, readJsonFile, setAside } from '../storage/json-file'
+import { readJsonFile, setAside } from '../storage/json-file'
+import { parseJsonText } from '../storage/json-text'
+import { moveWhenFree, sharedWait } from '../storage/move'
 import { Cleaner, type PrivateNames } from './clean'
 import { countCases } from './fixed/store'
 import { DAY_MS, dayOf, OUTBOX_DAYS, writePrivate, writeReport } from './outbox'
@@ -208,16 +211,28 @@ export class Collector implements UseCounter {
 
   /** What day.json says. One the system goes on refusing is set aside like one that does not parse, and the count begins anew. */
   private read(file: string): z.infer<typeof dayFileSchema> | undefined {
+    // One for all the moves: main stands still meanwhile.
+    const wait = sharedWait()
+    let refused: unknown
     try {
-      return readAgain(() => readJsonFile(file, dayFileSchema))
+      return readJsonFile(file, dayFileSchema, { again: true, wait })
     } catch (error) {
-      this.warn(`${DAY_FILE} could not be read, and the count begins anew: ${reasonOf(error)}`)
+      refused = error
     }
     try {
-      setAside(file, new Date(this.now()))
+      const aside = setAside(file, new Date(this.now()), wait)
+      // The move may have waited until the other program let go of a whole file.
+      const kept = dayFileSchema.parse(parseJsonText(readFileSync(aside, 'utf8')))
+      try {
+        moveWhenFree(aside, file, { wait })
+      } catch {
+        // It stays aside, and the next write of the count has all of it.
+      }
+      return kept
     } catch {
-      // Held by another program: the next write of the count replaces it, or says that it could not.
+      // Not moved: the next write of the count replaces it, or says that it could not. Moved, and still not to be read: it stays aside.
     }
+    this.warn(`${DAY_FILE} could not be read, and the count begins anew: ${reasonOf(refused)}`)
     return undefined
   }
 

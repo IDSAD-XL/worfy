@@ -158,6 +158,17 @@ describe('the archive toast', () => {
       expect(failures()).toEqual([])
     })
 
+    it('stays when the Undo of another batch goes through', async () => {
+      mount()
+      batch({ batch: 'b1' })
+      await fail(undo)
+      batch({ batch: 'b2' })
+      ipc.invoke.mockResolvedValueOnce({ ok: true, value: { projectId: PROJECT, layout: { nodes: [] }, revision: 3 } })
+      await act(async () => undo())
+      expect(ipc.invoke.mock.calls.at(-1)).toEqual(['layout.restoreBatch', { projectId: PROJECT, batch: 'b2' }])
+      expect(failures()).toEqual([expect.stringContaining('Could not undo the archive: disk full')])
+    })
+
     it('nor once a second Undo went through, before the change of the Canvas is heard', async () => {
       mount()
       const event = { projectId: PROJECT, batch: 'b1', count: 2 }

@@ -43,12 +43,16 @@ const windows = vi.hoisted(() => [1, 2].map((id) => ({ id, got: [] as [string, u
 vi.mock('../../src/main/broadcast', () => ({ toEveryWindow: (send: (client: unknown) => void) => windows.forEach(send) }))
 
 /** The file whose removal the system refuses; null: none. The others are removed for real. */
-const removal = vi.hoisted(() => ({ refused: null as string | null }))
+const removal = vi.hoisted(() => ({ refused: null as string | null, /** Another program holds every temporary file, on Windows. */ temporaries: false }))
 vi.mock('../../src/main/storage/remove', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/main/storage/remove')>()
+  const unlinkSync = (path: string): never => {
+    throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path}'`), { code: 'EBUSY' })
+  }
   return {
     ...real,
     removeFile: (path: string, options?: Parameters<typeof real.removeFile>[1]) => {
+      if (removal.temporaries && path.endsWith('.tmp')) return real.removeFile(path, { ...options, platform: 'win32', fs: { ...fs, unlinkSync } as never })
       if (path === removal.refused) throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path}'`), { code: 'EBUSY', syscall: 'unlink' })
       real.removeFile(path, options)
     },
@@ -677,6 +681,24 @@ describe('a write goes through a temporary file and a rename', () => {
       expect(warned).toEqual([expect.stringContaining('was not written at quit: EPERM')])
       // Nothing half written stays beside them.
       expect(readdirSync(dirname(s.file)).filter((name) => name.endsWith('.tmp'))).toEqual([])
+    })
+
+    it('temporary files another program holds hold the quit no longer than one draft does', async () => {
+      const warned: string[] = []
+      const s = await setup({ now: () => 0, warn: (message) => void warned.push(message) })
+      for (const number of [1, 2]) for (const [line, text] of [[12, 'First.'], [30, 'Second.']] as const) ok(await s.call('prReview.saveComment', { ...save(line, text), number }))
+      const wait = vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out')
+      busy.refusals = 2 * (MOVE_RETRIES + 1)
+      removal.temporaries = true
+      try {
+        s.drafts.flushSync()
+        expect(wait).toHaveBeenCalledTimes(MOVE_RETRIES)
+      } finally {
+        removal.temporaries = false
+        busy.refusals = 0
+        wait.mockRestore()
+      }
+      expect(warned).toHaveLength(2)
     })
 
     it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('one refused for a moment is waited out by the quit, and has every comment', async () => {

@@ -202,7 +202,7 @@ export class SavedIndex implements IndexAnswers {
       if (saved !== null) parses.push(saved)
     }
     if (parses.length === 0) {
-      removeFile(target)
+      removeFile(target, { wait: this.wait })
       return
     }
     const temporary = `${target}.${process.pid}.tmp`
@@ -212,7 +212,7 @@ export class SavedIndex implements IndexAnswers {
     } catch (error) {
       try {
         // On a full disk the half written files of a whole save would take the space that is left.
-        removeFile(temporary)
+        removeFile(temporary, { wait: this.wait })
       } catch {
         // Not there, or not to be removed now: a start removes it once it is old (removeOld).
       }
@@ -349,7 +349,7 @@ export class SavedIndex implements IndexAnswers {
       at: (file) => void quietly(() => writeSync(fd, `${file}\n`, 0)),
       done: () => {
         quietly(() => closeSync(fd))
-        quietly(() => removeFile(this.loading))
+        quietly(() => removeFile(this.loading, { wait: this.wait }))
       },
     }
   }
@@ -365,7 +365,7 @@ export class SavedIndex implements IndexAnswers {
     for (const name of names) {
       const path = join(folder, name)
       try {
-        if (statSync(path).mtimeMs < this.now() - KEEP_ASIDE_MS) removeFile(path)
+        if (statSync(path).mtimeMs < this.now() - KEEP_ASIDE_MS) removeFile(path, { wait: this.wait })
       } catch {
         // Gone already, or not to be removed now: the next start tries again.
       }
@@ -378,7 +378,7 @@ export class SavedIndex implements IndexAnswers {
    */
   private remove(path: string): boolean {
     try {
-      removeFile(path)
+      removeFile(path, { wait: this.wait })
       return true
     } catch (error) {
       this.warn(`worfy: a file of the transcript index was not removed, the next start tries again: ${basename(path)}: ${error instanceof Error ? error.message : String(error)}`)

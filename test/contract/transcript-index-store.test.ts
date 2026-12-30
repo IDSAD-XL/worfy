@@ -2,7 +2,7 @@
 // saved index reads no byte of a file that did not change, reads on a file that only grew, and parses anew a file
 // written anew, cut shorter or replaced; a saved file that cannot be trusted is set aside and built again. Every
 // answer equals what the readers give from the start. The Claude home is only read.
-import { renameSync } from 'node:fs'
+import fs, { renameSync } from 'node:fs'
 import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -19,11 +19,17 @@ import { ledgerHome, LEDGER_ROOT, S1, S5 } from './limits-ledger-fixture'
 
 /** The files whose removal fails, by path: permissions alone would not hold on Windows or for root. */
 const held = vi.hoisted(() => new Set<string>())
+/** Another program holds every file the index removes, on Windows. */
+const removal = vi.hoisted(() => ({ busy: false }))
 vi.mock('../../src/main/storage/remove', async (original) => {
   const actual = await original<typeof import('../../src/main/storage/remove')>()
+  const unlinkSync = (path: string): never => {
+    throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path}'`), { code: 'EBUSY' })
+  }
   return {
     ...actual,
     removeFile: (path: string, options?: Parameters<typeof actual.removeFile>[1]) => {
+      if (removal.busy) return actual.removeFile(path, { ...options, platform: 'win32', fs: { ...fs, unlinkSync } as never })
       if (held.has(path)) throw Object.assign(new Error(`EACCES: permission denied, unlink '${path}'`), { code: 'EACCES' })
       actual.removeFile(path, options)
     },
@@ -44,6 +50,7 @@ vi.mock('../../src/main/storage/move', async (original) => {
 })
 beforeEach(() => {
   held.clear()
+  removal.busy = false
   busy.refusals = 0
 })
 
@@ -469,6 +476,29 @@ describe('the transcript index on disk', () => {
       } finally {
         wait.mockRestore()
         first.index.close()
+      }
+    })
+
+    it('hold a save and a load no longer than one file does, also when the files to remove are held', async () => {
+      const { claude, folder } = await savedOnce()
+      const broken = savedName(S1_FILE(claude), process.platform)
+      await writeFile(join(folder, 'files', broken), '{"version": 1, "dir": ')
+      const next = saved(claude, folder)
+      const wait = pauses()
+      try {
+        busy.refusals = MOVE_RETRIES + 1
+        removal.busy = true
+        await next.ask()
+        expect(wait).toHaveBeenCalledTimes(MOVE_RETRIES)
+        await appendFile(S1_FILE(claude), line('msg_grown'))
+        await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
+        await next.ask()
+        busy.refusals = MOVE_RETRIES + 1
+        next.index.flush()
+        expect(wait).toHaveBeenCalledTimes(2 * MOVE_RETRIES)
+      } finally {
+        wait.mockRestore()
+        next.index.close()
       }
     })
 

@@ -832,7 +832,7 @@ export class PrReviewDrafts {
             writeFileSync(tmp, serialize(draft))
             moveWhenFree(tmp, file, { wait })
           } catch (error) {
-            removeFile(tmp)
+            removeFile(tmp, { wait })
             throw error
           }
           written = true
