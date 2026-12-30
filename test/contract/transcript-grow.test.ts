@@ -407,11 +407,16 @@ describe('a read on from a cursor, at its edges', () => {
   it('lets go of the lock of a file once its read is over', async () => {
     const files = await home(bytes(sessionLines(5)), bytes(agentLines(2)))
     const cache = new TranscriptCache()
-    const going = transcripts(files.claude, cache)
-    let seen = 0
-    while (cache.reading === 0 && seen++ < 1000) await new Promise((resolve) => setImmediate(resolve))
-    expect(cache.reading).toBeGreaterThan(0)
-    await going
+    // Looked at from inside the read: from outside, a quick read may be over before anyone looks.
+    const held: number[] = []
+    await transcripts(files.claude, cache, async (file, cursor, options) => {
+      // The entry is made right after the first call of the tail.
+      await new Promise((resolve) => setImmediate(resolve))
+      held.push(cache.reading)
+      return readNewLines(file, cursor, options)
+    })
+    expect(held.length).toBeGreaterThan(0)
+    expect(Math.min(...held)).toBeGreaterThan(0)
     expect(cache.reading).toBe(0)
   })
 })

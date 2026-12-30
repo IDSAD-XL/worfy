@@ -454,7 +454,7 @@ async function asksHub(): Promise<void> {
     onProjectsChange: () => () => undefined,
     sessions: {
       list: () => infos,
-      find: (id: string) => ({ openRequests: () => [question(open.get(id) ?? 'q0')] }) as never,
+      find: (id: string) => ({ openRequests: () => [question(open.get(id) ?? 'q0')], queued: () => ({ items: [] }) }) as never,
       observe: listen(sinks as Set<never>),
     },
     workflow: {

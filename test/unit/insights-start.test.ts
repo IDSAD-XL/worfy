@@ -315,7 +315,7 @@ describe('the count that is on', () => {
         if (name === 'send.ts') continue
         const code = readFileSync(join(folder, name), 'utf8').replace(/^\s*\/\/.*$/gm, '')
         if (name === download) {
-          expect(code.match(/https?:[^\n]*/g)).toEqual(['https://codeload.github.com/${UPDATE_REPO}/tar.gz/${commit}`, { redirect: \'error\', signal: until })'])
+          expect(code.match(/https?:[^\r\n]*/g)).toEqual(['https://codeload.github.com/${UPDATE_REPO}/tar.gz/${commit}`, { redirect: \'error\', signal: until })'])
           expect(code.match(/\bdoFetch\(/g)).toHaveLength(1)
           expect(code).not.toMatch(/\bfetch\(|method:|body:/)
           continue
