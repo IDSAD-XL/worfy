@@ -15,8 +15,9 @@ window: on a plan without it the run waits for the 7-day window. If no reset tim
 minutes. It does so too when the reset named has passed and that window is known to have room: it does not wait for another refused
 window then. When only the error text told of such a refusal and the try is refused by its text too, the run waits for the window
 that refuses now. When none is known to refuse, it waits for the next reset among the windows for which worfy knows a share but no
-status: that share may be older than the refusal. If that reset is past the 24 hours, the tries go on every 30 minutes until then. A window that Claude Code has reported to have room is
-never waited for: with no other one the tries go on every 30 minutes. If the wait would pass 24 hours from the first refusal, the run stops with `limits-timeout`.
+status: that share may be older than the refusal, and a status line may draw it anew at any time. If that reset is past the 24 hours, the tries go on every 30 minutes until then. A window that Claude Code has reported to have room is
+never waited for, nor is one whose share is below 100 % by an answer or the usage request that came after the refusal: with no other one the
+tries go on every 30 minutes, and such news ends a wait for that window. If the wait would pass 24 hours from the first refusal, the run stops with `limits-timeout`.
 
 The 7-day window of one model (`seven_day_opus`, `seven_day_sonnet`) counts only for a Session on that model: a run whose
 Orchestrator is on Sonnet never waits for the week of Opus, and a refused week of Opus does not hold a wait that is over. The model is the one the
@@ -36,14 +37,14 @@ A locked screen stays locked: after the continuation, agents that need a window 
 Auto-continue switched off during such a wait stops the run at once with `limits-timeout`, and Stop during it with no turn
 running, or a Stop that came before the refusal, stops the run at once with `user-stop`. After the continuation, the 24 hours of 30-minute tries without a reset
 time count from the next refusal. Those tries keep their 24-hour limit whatever the switch. After them, with the switch on, the run waits for the next reset
-of a window with a share and no status, if there is one, and stops only when there is none.
+of a window that may still refuse (a share of before the refusal or from a status line, no status), if there is one, and stops only when there is none.
 
 On a Codex Orchestrator the refusal is Codex's `usageLimitExceeded`. When a Codex window is used up and has a reset time,
 the run waits for that reset, as above. When the time comes, worfy reads the Codex windows again: while one is still used
 up, the run waits once more. When no window is used up, Codex has nothing to reset: the plan does not include Codex, or a
 quota ran out. The run then stops at once with `vendor-quota`, and the tooltip shows Codex's error text. When worfy
 knows no Codex window at the refusal and cannot read them either, it does not take that for a quota: the run waits as
-for a window without a reset time and tries again every 30 minutes.
+for a window without a reset time and tries again every 30 minutes. The windows of Claude never count for it, even when they are used up.
 
 When the time comes, the Orchestrator gets one message: continue from where it stopped, and first add an entry about the
 pause to HANDOFF. worfy does not write that entry itself.
