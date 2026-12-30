@@ -307,6 +307,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'link.setAddress': by('status', { saved: DONE, failed: said('The address was not kept.') }),
   'link.setKeepAwake': linkState,
   'link.setMachineAccess': linkState,
+  'link.setPhoneAwake': linkState,
   'link.setTailscale': linkState,
   'memory.interrupt': flag('interrupted', 'Nothing of the Session ran.'),
   'orchestrator.newConversation': session,

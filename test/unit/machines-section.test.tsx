@@ -856,6 +856,58 @@ describe('a phone among the Linked machines (worfy-mobile ticket 02)', () => {
     expect(screen.getByTestId('settings-machines-tailscale-row').textContent).toContain('Turn it on on both computers; for an iPhone, here is enough.')
   })
 
+  // worfy-mobile ticket 13: the switch over src/main/link/keep-awake.ts, PhoneKeepAwake.
+  const PHONE_AWAKE = 'Keep this computer awake for my iPhone'
+  const phoneAwake = () => screen.getByRole('switch', { name: PHONE_AWAKE }) as HTMLButtonElement
+  const phoneAwakeLines = () => [...screen.getByTestId('settings-machines-phone-awake-row').querySelectorAll('.w-setting-row__description > span')].map((line) => line.textContent)
+  const withPhone = (now: NonNullable<LinkState['phoneAwake']>['now'], change: Partial<LinkState> = {}): Partial<LinkState> => ({
+    projectsAccess: true,
+    linked: [phone({ access: now === 'no-access' ? 'read' : 'all' })],
+    phoneAwake: { on: now !== 'off', now },
+    ...change,
+  })
+
+  it('Settings → Machines has the switch for the iPhone only while one is linked', async () => {
+    await mountSettings(linkState(1, { projectsAccess: true, linked: [machine(MINI, 'Mini', 'online', false, 'all')] }))
+    expect(screen.queryByRole('switch', { name: PHONE_AWAKE })).toBeNull()
+    act(() => main.linkChanged(linkState(2, withPhone('awake'))))
+    expect(phoneAwake().getAttribute('aria-checked')).toBe('true')
+    act(() => main.linkChanged(linkState(3, { projectsAccess: true })))
+    expect(screen.queryByRole('switch', { name: PHONE_AWAKE })).toBeNull()
+  })
+
+  it('under the switch stands what holds now, and it follows the power', async () => {
+    await mountSettings(linkState(1, withPhone('awake')))
+    expect(phoneAwakeLines()).toEqual(['Awake while plugged in', 'A laptop with its lid closed may sleep all the same'])
+    act(() => main.linkChanged(linkState(2, withPhone('battery'))))
+    expect(phoneAwakeLines()).toEqual(['On battery: the computer may sleep, and the phone will not reach it'])
+    expect(phoneAwake().getAttribute('aria-checked')).toBe('true')
+    expect(phoneAwake().disabled).toBe(false)
+  })
+
+  it('a click asks main for the other value and shows what it answered', async () => {
+    await mountSettings(linkState(1, withPhone('awake')))
+    fireEvent.click(phoneAwake())
+    expect(linkCalls()).toStrictEqual([['link.setPhoneAwake', { phoneAwake: false }]])
+    await act(async () => main.calls[0]!.answer({ ok: true, value: linkState(2, withPhone('off')) }))
+    expect(phoneAwake().getAttribute('aria-checked')).toBe('false')
+    expect(phoneAwakeLines()).toEqual(['The computer may sleep, and the phone will not reach it'])
+    // The switch of the Linked machines is its own.
+    expect(keepAwake().getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(phoneAwake())
+    expect(linkCalls()[1]).toStrictEqual(['link.setPhoneAwake', { phoneAwake: true }])
+  })
+
+  it('without Full access it is disabled, shows off, says why, and a click asks main for nothing', async () => {
+    await mountSettings(linkState(1, withPhone('no-access')))
+    expect(phoneAwake().disabled).toBe(true)
+    expect(phoneAwake().getAttribute('aria-checked')).toBe('false')
+    expect(phoneAwakeLines()).toEqual(['Works for an iPhone with Full access'])
+    expect(screen.getByTestId('settings-machines-phone-awake-row').hasAttribute('data-disabled')).toBe(true)
+    fireEvent.click(phoneAwake())
+    expect(linkCalls()).toEqual([])
+  })
+
   it('Remove says what the iPhone does, not what a computer does', async () => {
     await mountWithDialogs(linkState(1, { linked: [phone()] }))
     fireEvent.click(within(rowOf(MINI)).getByRole('button', { name: 'Remove Pocket' }))

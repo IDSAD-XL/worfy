@@ -4,6 +4,7 @@
 // (wireAppLink), and a window that records each `link.changed`.
 import type { IpcMainInvokeEvent } from 'electron'
 import dns from 'node:dns'
+import { EventEmitter } from 'node:events'
 import { createServer, type Server } from 'node:https'
 import type { NetworkInterfaceInfo } from 'node:os'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -11,6 +12,7 @@ import { HealthReports } from '../../src/main/first-run/health-reports'
 import { OTHER_PROTOCOL_HINT } from '../../src/main/ipc/link'
 import { registerIpc } from '../../src/main/ipc/index'
 import { LinkConnections } from '../../src/main/link/connections'
+import { PhoneKeepAwake } from '../../src/main/link/keep-awake'
 import { LinkService, stopLink, wireAppLink, type AppLink, type WireAppLinkOptions } from '../../src/main/link/service'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { LinkedMachineView, LinkState } from '../../src/shared/ipc/link'
@@ -121,6 +123,41 @@ it('a phone in the windows: its platform, when it was last connected, no hint, a
   expect(dials).not.toHaveBeenCalled()
   const removed = await call('link.revoke', { id })
   expect(removed).toMatchObject({ ok: true, value: { linked: [] } })
+})
+
+it('the keep-awake of a phone in the windows: there with a phone alone, and told when the plug is pulled (worfy-mobile ticket 13)', async () => {
+  const desk = await bench.machine('desk', { platform: 'mac' })
+  const phone = await bench.machine('phone', { platform: 'ios' })
+  await bench.link(phone, desk)
+  const { id } = phone.service.machine
+  let battery = false
+  const power = Object.assign(new EventEmitter(), { isOnBatteryPower: () => battery })
+  let held = false
+  const blocker = { get held() { return held }, start: () => void (held = true), stop: () => void (held = false) }
+  const { state, link, call } = await windowOn(desk.service, 'link.state', { phoneAwake: (service) => new PhoneKeepAwake(service, power, blocker) })
+  expect(state.phoneAwake).toEqual({ on: true, now: 'no-access' })
+  await call('link.setAccess', { projectsAccess: true })
+  expect(await call('link.setMachineAccess', { id, access: 'all' })).toMatchObject({ ok: true, value: { phoneAwake: { on: true, now: 'awake' } } })
+  expect(held).toBe(true)
+
+  battery = true
+  power.emit('on-battery')
+  await expect.poll(() => app.told.at(-1)?.phoneAwake).toEqual({ on: true, now: 'battery' })
+  battery = false
+  power.emit('on-ac')
+  await expect.poll(() => app.told.at(-1)?.phoneAwake).toEqual({ on: true, now: 'awake' })
+
+  expect(await call('link.setPhoneAwake', { phoneAwake: false })).toMatchObject({ ok: true, value: { phoneAwake: { on: false, now: 'off' }, keepAwake: true } })
+  expect(held).toBe(false)
+  await call('link.setPhoneAwake', { phoneAwake: true })
+  expect(held).toBe(true)
+  const removed = await call('link.revoke', { id })
+  expect(removed.ok ? (removed.value as LinkState).phoneAwake : removed.error).toBeUndefined()
+  expect(held).toBe(false)
+  // Quit stops the link: it follows the power no more.
+  app.link = undefined
+  await stopLink(link)
+  expect(power.eventNames()).toEqual([])
 })
 
 /** The words of a refusal, which the other side chooses. */

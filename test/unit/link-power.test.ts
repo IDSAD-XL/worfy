@@ -44,7 +44,7 @@ const electron = vi.hoisted(() => {
 vi.mock('electron', () => ({ app: electron.app, powerSaveBlocker: electron.powerSaveBlocker }))
 
 const { KeepAwake } = await import('../../src/main/autopilot/power')
-const { LINK_KEEP_AWAKE_TYPE, LinkKeepAwake } = await import('../../src/main/link/keep-awake')
+const { LINK_KEEP_AWAKE_TYPE, LinkKeepAwake, PhoneKeepAwake } = await import('../../src/main/link/keep-awake')
 const { SleepNotice } = await import('../../src/main/link/sleep-notice')
 const { LinkBench } = await import('../contract/link-bench')
 const { accessOf } = await import('../../src/shared/ipc/channels')
@@ -255,6 +255,198 @@ describe('keep-awake while Linked machines are connected', () => {
   it('its IPC channel is open to this Machine\'s windows only', () => {
     expect(linkSetKeepAwake.access).toBe('local')
     expect(accessOf('link.setKeepAwake')).toBe('local')
+  })
+})
+
+// ---- a phone (worfy-mobile ticket 13) ----------------------------------------------------------------
+
+/** Electron's powerMonitor as far as the power goes: the plug is pulled and put back by the test. */
+class FakePower extends EventEmitter {
+  battery = false
+  isOnBatteryPower(): boolean {
+    return this.battery
+  }
+  unplug(): void {
+    this.battery = true
+    this.emit('on-battery')
+  }
+  plugIn(): void {
+    this.battery = false
+    this.emit('on-ac')
+  }
+}
+
+describe('keep-awake for a phone', () => {
+  /** A computer with access on, a phone linked with Full access that is not connected, and the phone's keep-awake. */
+  async function withPhone(power = new FakePower()): Promise<{ desk: Machine; phone: Machine; id: string; power: FakePower; awake: InstanceType<typeof PhoneKeepAwake> }> {
+    const desk = await bench.machine('desk', { platform: 'mac' })
+    const phone = await bench.machine('phone', { platform: 'ios' })
+    await bench.link(phone, desk)
+    const { id } = phone.service.machine
+    desk.service.settings.set({ projectsAccess: true, machines: { [id]: 'all' } })
+    const awake = new PhoneKeepAwake(desk.service, power)
+    disposers.push(() => awake.stop())
+    return { desk, phone, id, power, awake }
+  }
+
+  it('one prevent-app-suspension blocker while a phone with Full access is linked and the computer is plugged in; it need not be connected', async () => {
+    const { desk, id, awake } = await withPhone()
+    expect(desk.service.isConnected(id)).toBe(false)
+    expect(awake.held).toBe(true)
+    expect(electron.calls).toEqual([['start', 'prevent-app-suspension', expect.any(Number)]])
+    expect(awake.state()).toEqual({ on: true, now: 'awake' })
+  })
+
+  it('on battery it goes at once, plugged in it comes back', async () => {
+    const { power, awake } = await withPhone()
+    const told: unknown[] = []
+    awake.on('changed', () => told.push(awake.state()?.now))
+    power.unplug()
+    expect(awake.held).toBe(false)
+    expect(electron.started.size).toBe(0)
+    expect(awake.state()).toEqual({ on: true, now: 'battery' })
+    power.plugIn()
+    expect(awake.held).toBe(true)
+    expect(linkBlockers()).toBe(1)
+    expect(told).toEqual(['battery', 'awake'])
+  })
+
+  it('started on battery it holds nothing; a plug pulled or put back during a sleep is read at the wake', async () => {
+    const power = new FakePower()
+    power.battery = true
+    const { awake } = await withPhone(power)
+    expect(electron.calls).toEqual([])
+    power.battery = false
+    power.emit('resume')
+    expect(awake.held).toBe(true)
+    power.battery = true
+    power.emit('resume')
+    expect(awake.held).toBe(false)
+  })
+
+  it('the switch off releases it at once, on takes it again; the choice survives a restart', async () => {
+    const { desk, awake } = await withPhone()
+    desk.service.settings.set({ phoneAwake: false })
+    expect(awake.held).toBe(false)
+    expect(awake.state()).toEqual({ on: false, now: 'off' })
+    await bench.restart(desk)
+    expect(desk.service.settings.get().phoneAwake).toBe(false)
+    const again = new PhoneKeepAwake(desk.service, new FakePower())
+    disposers.push(() => again.stop())
+    expect(again.held).toBe(false)
+    desk.service.settings.set({ phoneAwake: true })
+    expect(again.held).toBe(true)
+  })
+
+  it('Full access taken away releases it at once, given back takes it again: Read only, Off, and access off for everyone', async () => {
+    const { desk, id, awake } = await withPhone()
+    for (const level of ['read', 'off'] as const) {
+      desk.service.settings.setLevel(id, level)
+      expect(awake.held, level).toBe(false)
+      expect(awake.state(), level).toEqual({ on: true, now: 'no-access' })
+      desk.service.settings.setLevel(id, 'all')
+      expect(awake.held, level).toBe(true)
+    }
+    desk.service.settings.set({ projectsAccess: false })
+    expect(awake.held).toBe(false)
+    expect(awake.state()?.now).toBe('no-access')
+    desk.service.settings.set({ projectsAccess: true })
+    expect(awake.held).toBe(true)
+    expect(linkBlockers()).toBe(1)
+  })
+
+  it('the phone removed releases it at once and leaves nothing to say; linked again with Full access takes it again', async () => {
+    const { desk, phone, id, awake } = await withPhone()
+    desk.service.revoke(id)
+    expect(awake.held).toBe(false)
+    expect(electron.started.size).toBe(0)
+    expect(awake.state()).toBeUndefined()
+
+    phone.service.revoke(desk.service.machine.id)
+    await bench.link(phone, desk)
+    expect(awake.state()).toEqual({ on: true, now: 'no-access' })
+    desk.service.settings.setLevel(id, 'all')
+    expect(awake.held).toBe(true)
+  })
+
+  it('one phone of two is enough, and a computer with Full access is none', async () => {
+    const { desk, id, awake } = await withPhone()
+    const second = await bench.machine('second', { platform: 'ios' })
+    const mini = await bench.machine('mini', { platform: 'mac' })
+    await bench.link(second, desk)
+    await bench.link(mini, desk)
+    desk.service.settings.setLevel(second.service.machine.id, 'all')
+    desk.service.settings.setLevel(mini.service.machine.id, 'all')
+    expect(starts('prevent-app-suspension')).toBe(1)
+    desk.service.revoke(id)
+    expect(awake.held).toBe(true)
+    desk.service.revoke(second.service.machine.id)
+    expect(desk.service.linkedMachines()).toHaveLength(1)
+    expect(awake.held).toBe(false)
+    expect(awake.state()).toBeUndefined()
+  })
+
+  it('a Machine that says only once connected that it is a phone counts from then on', async () => {
+    const desk = await bench.machine('desk', { platform: 'mac' })
+    const phone = await bench.machine('phone', { platform: 'mac' })
+    await bench.link(phone, desk)
+    const { id } = phone.service.machine
+    desk.service.settings.set({ projectsAccess: true, machines: { [id]: 'all' } })
+    const awake = new PhoneKeepAwake(desk.service, new FakePower())
+    disposers.push(() => awake.stop())
+    expect(awake.held).toBe(false)
+    ;(phone.service as unknown as { options: { platform: string } }).options.platform = 'ios'
+    await phone.service.connect(desk.service.machine.id)
+    await until(() => awake.held)
+  })
+
+  it('the link, an Autopilot run and the phone hold a blocker each; the end of one leaves the others', async () => {
+    const { desk, id, power, awake } = await withPhone()
+    const link = new LinkKeepAwake(desk.service)
+    disposers.push(() => link.stop())
+    const mini = await bench.machine('mini', { platform: 'mac' })
+    await connect(mini, desk)
+    const run = new KeepAwake()
+    run.start()
+    const held = (): string[] => [...electron.started.values()].sort()
+    expect(held()).toEqual(['prevent-app-suspension', 'prevent-app-suspension', 'prevent-display-sleep'])
+
+    power.unplug()
+    expect([awake.held, link.held, run.held]).toEqual([false, true, true])
+    expect(held()).toEqual(['prevent-app-suspension', 'prevent-display-sleep'])
+    power.plugIn()
+
+    desk.service.settings.set({ keepAwake: false })
+    expect([awake.held, link.held, run.held]).toEqual([true, false, true])
+    desk.service.settings.set({ keepAwake: true, phoneAwake: false })
+    expect([awake.held, link.held, run.held]).toEqual([false, true, true])
+    desk.service.settings.set({ phoneAwake: true })
+
+    run.stop()
+    expect([awake.held, link.held]).toEqual([true, true])
+    expect(held()).toEqual(['prevent-app-suspension', 'prevent-app-suspension'])
+    desk.service.revoke(id)
+    expect([awake.held, link.held]).toEqual([false, true])
+  })
+
+  it('stop() and will-quit release it, and stop() follows neither the service nor the power any more', async () => {
+    const { desk, power, awake } = await withPhone()
+    for (const listener of [...electron.quit]) listener()
+    expect(electron.started.size).toBe(0)
+    power.plugIn()
+    expect(electron.started.size).toBe(1)
+    awake.stop()
+    expect(electron.started.size).toBe(0)
+    power.unplug()
+    power.plugIn()
+    desk.service.settings.set({ phoneAwake: false })
+    desk.service.settings.set({ phoneAwake: true })
+    expect(electron.started.size).toBe(0)
+    expect(power.eventNames()).toEqual([])
+  })
+
+  it('its IPC channel is open to this Machine\'s windows only', () => {
+    expect(accessOf('link.setPhoneAwake')).toBe('local')
   })
 })
 

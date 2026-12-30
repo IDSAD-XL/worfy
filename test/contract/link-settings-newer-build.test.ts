@@ -76,6 +76,7 @@ it('every switch of Settings → Machines answers with the refusal text, and the
   for (const [channel, input] of [
     ['link.setAccess', { projectsAccess: true }],
     ['link.setKeepAwake', { keepAwake: false }],
+    ['link.setPhoneAwake', { phoneAwake: false }],
     ['link.setTailscale', { tailscale: true }],
   ] as const) {
     const result = await call(channel, input)
