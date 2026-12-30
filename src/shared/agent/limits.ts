@@ -162,15 +162,12 @@ export function usesWindow(id: string, model: string | null): boolean {
 /** `state` with the windows a Session on `model` uses (usesWindow). */
 export const limitsOfModel = (state: LimitsState, model: string | null): LimitsState => ({ ...state, windows: Object.fromEntries(Object.entries(state.windows).filter(([id]) => usesWindow(id, model))) })
 
-/**
- * The windows of another Vendor as a state, for a check that reads one (limitsCheck): used up is refused, whatever else its
- * Vendor calls it. The inverse of limitWindows, but for that.
- */
+/** The windows of another Vendor as a state, for a check that reads one (limitsCheck): the inverse of limitWindows. */
 export const limitsOfWindows = (windows: readonly LimitWindow[]): LimitsState => ({
   windows: Object.fromEntries(
     windows.map(({ id, usedPercent, resetsAt, state, receivedAt, source }) => [
       id,
-      { utilization: usedPercent === null ? null : usedPercent / 100, resetsAt, status: (usedPercent ?? 0) >= 100 ? limitStatusOf('reached') : state === null ? null : limitStatusOf(state), receivedAt, source },
+      { utilization: usedPercent === null ? null : usedPercent / 100, resetsAt, status: state === null ? null : limitStatusOf(state), receivedAt, source },
     ]),
   ),
 })
