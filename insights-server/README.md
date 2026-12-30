@@ -1,7 +1,7 @@
 # The insights server
 
 A Cloudflare Worker with a D1 database. It takes the daily Reports worfy sends about its own errors and keeps them for 90 days. An error that comes
-again becomes an issue in a private repository at GitHub, and a model can look for its cause. The code of the app is not here and this folder is not in the app: a commit that changes only `insights-server/` is not a new Update.
+again becomes an issue in a private repository at GitHub, and a model can look for its cause. With a key of yours it tells you the numbers of a week. The code of the app is not here and this folder is not in the app: a commit that changes only `insights-server/` is not a new Update.
 
 ## Set it up, once
 
@@ -20,7 +20,7 @@ Never send the token to anybody, not in a chat either.
 
 6. Run `cf d1 create --name worfy-insights`. You see: a line `uuid` with the number of the database. It is not a secret.
 7. In `cloudflare.config.ts` put this number at `DATABASE_ID` in place of the one with the zeros, and commit that line. Every later deploy needs it.
-8. Run `cf d1 migrations apply <number of the database>` and answer yes. You see: `0001_start.sql`, `0002_issues.sql` and `0003_diagnose.sql`.
+8. Run `cf d1 migrations apply <number of the database>` and answer yes. You see: `0001_start.sql`, `0002_issues.sql`, `0003_diagnose.sql` and `0004_digest.sql`.
 9. Run `cf d1 migrations list <number of the database>`. You see: an empty list, `[]`. Nothing is left to apply.
 
 **The private repository of the issues**
@@ -28,26 +28,28 @@ Never send the token to anybody, not in a chat either.
 10. Open https://github.com/new, enter any name, choose **Private**, press **Create repository**. You see: an empty repository with the word Private beside its name.
 11. In it open **Settings** → **General** → **Features**. You see: **Issues** is on. If not, turn it on.
 12. In it open **Issues** → **Labels** → **New label**, enter `from-worfy`, create it. You see: `from-worfy` in the list, beside `bug`. The server finds its issues by this label.
+    Create `cause-right` and `cause-wrong` the same way: with them you say whether the cause in an issue was right.
 13. Open https://github.com/settings/personal-access-tokens/new. That is your photo → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token.
     Enter a name, and one year as the expiration. Put that date into your calendar.
 14. At **Repository access** choose **Only select repositories** and pick this one repository. You see: one repository chosen.
 15. At **Permissions** add **Issues** with **Read and write**. You see: Issues, and Metadata with Read-only, which GitHub adds itself. Nothing else.
 16. Press **Generate token** and copy it. You see: a text that starts with `github_pat_`. GitHub shows it once.
-17. In the folder `insights-server/` make a file `.dev.vars` with these three lines. Git leaves this file out. The third is for "The search for causes" below: do its steps 1 to 5 now, or write `none` and do them later. The name of the repository stands here and not in the code, because the code is public.
+17. In the folder `insights-server/` make a file `.dev.vars` with these four lines. Git leaves this file out. The third is for "The search for causes" below: do its steps 1 to 5 now, or write `none` and do them later. The fourth is for "The numbers of a week": do its steps 1 and 2 now. The name of the repository stands here and not in the code, because the code is public.
 
     ```
     GITHUB_TOKEN=<the token>
     GITHUB_REPO=<your name at GitHub>/<the name of the repository>
     ANTHROPIC_API_KEY=<the key, or none>
+    OWNER_KEY=<the key of the owner>
     ```
 
 **The first deploy**
 
 18. Run `npm run check`. You see: no line with `error`.
-19. Run `env -u GITHUB_TOKEN -u GITHUB_REPO -u ANTHROPIC_API_KEY npm run deploy -- --secrets-file .dev.vars`. The words before `npm` matter: `cf` prefers a `GITHUB_TOKEN` of your Terminal to the one in the file, so another token of yours,
+19. Run `env -u GITHUB_TOKEN -u GITHUB_REPO -u ANTHROPIC_API_KEY -u OWNER_KEY npm run deploy -- --secrets-file .dev.vars`. The words before `npm` matter: `cf` prefers a `GITHUB_TOKEN` of your Terminal to the one in the file, so another token of yours,
     with more rights, would go to the server and nothing would show it. It asks to register a `workers.dev` subdomain: agree and choose a name, it becomes part of the address. You see at the end: the address,
     `https://worfy-insights.<name>.workers.dev`. Do not commit it to the repository yet.
-20. Delete `.dev.vars`: `rm .dev.vars`. The server has the three values now, and nobody can read them back, you neither.
+20. Delete `.dev.vars`: `rm .dev.vars`. The server has the four values now, and nobody can read them back, you neither.
 21. Open `<address>/v1/health` in a browser. You see: `ok`. A new subdomain may take a few minutes. `the database does not answer` means: the tables are not there (step 8), or the database has
     used up what the plan allows in a day, and answers again after midnight UTC.
 22. Do "A test error" below. You see: one issue in the private repository.
@@ -55,12 +57,14 @@ Never send the token to anybody, not in a chat either.
     writes such a record only when something failed, so there may be none yet: then look at the first one. If it has headers, set `logs: { enabled: false }` in `cloudflare.config.ts` and deploy again.
 
 A later deploy is `npm run check`, then `npm run deploy`; when `migrations/` has a new file, steps 8 and 9 come first. `npm run deploy` writes the list of the files of worfy first (`src/source-index.json`) and then runs `cf deploy`: that one alone
-would send an old list. It refuses while one of the three secrets is not set. Without `--secrets-file` it leaves them as they are and takes none from your Terminal.
+would send an old list. It refuses while one of the four secrets is not set. Without `--secrets-file` it leaves them as they are and takes none from your Terminal.
 
 **A server that runs already, from before the issues:** steps 10 to 16; then `cf workers secrets update GITHUB_TOKEN --worker worfy-insights --type secret_text`, and paste the token when it asks;
 the same with `GITHUB_REPO` and `<your name>/<the name of the repository>`; then the next paragraph.
 
 **A server that runs already, from before the search for causes:** steps 1 to 6 of "The search for causes"; then steps 8, 9 and 18 here, then `npm run deploy`. Without a key yet: write `none` in its step 6.
+
+**A server that runs already, from before the numbers of a week:** the two labels of step 12; steps 1 to 3 of "The numbers of a week"; then steps 8, 9 and 18 here, then `npm run deploy`.
 
 ## A test error
 
@@ -138,6 +142,45 @@ the server asks again after midnight UTC. After you have put it right, paste the
 
 **Switch it off:** the line "Look for no causes" of the table below. What waits is not asked about any more.
 
+## The numbers of a week
+
+What breaks, what is used, how much code was merged, what the new features brought: the server adds it up for each week, from Monday to Sunday by UTC, of known installations only. It answers
+to you alone, by a key you make up. Later worfy shows it on a page of its own.
+
+**The key, once**
+
+1. Run `openssl rand -hex 32`. You see: 64 letters and digits. Less than 32 characters count as no key.
+2. Put it into your password manager. Never send it to anybody, not in a chat either. Whoever has it reads the numbers, and can do nothing else with it.
+3. Run `cf workers secrets update OWNER_KEY --worker worfy-insights --type secret_text` and paste the key when it asks. You see: `Updated`. In the first setup you put it into `.dev.vars` instead. A new key: these three steps again.
+
+**Ask for the last week**
+
+4. Run `read -rs OWNER_KEY`, paste the key, press Enter. You see: nothing, so that it stays on no screen and in no history.
+5. Run `curl --silent --show-error --header "Authorization: Bearer $OWNER_KEY" <address>/v1/week`. You see: one line of JSON that starts with `{"week":"2027-W07"`. An empty answer: the key is wrong or not set.
+   Another week: `<address>/v1/week?week=2027-W05`, with the address in quotes.
+6. Run `unset OWNER_KEY`.
+
+- **When it is counted.** On Monday at 06:07 UTC, and once more a week later: a computer that was off sends its Reports late. In between, and for the week that goes on, whenever you ask, every ten minutes at most.
+- **`weeks`** has the weeks the schedule has counted. An empty week is there too, so one that is missing means: the schedule did not run. You can still ask for it, up to 12 weeks back.
+- **What each number means** stands beside it in `src/shared/insights/week.ts`. A label `cause-right` or `cause-wrong` counts in the week the server reads it, at 03:20 UTC of the night after you put it on: one of a Sunday evening is in the next week. Both together say nothing.
+
+### Promise
+
+An Epic that brings something new says what it is to change, and the numbers of two weeks say whether it did. Not for a repair or a change inside: only for what people are to use, or an error that is to end.
+
+1. Write `Promise: <id>` into the head of the spec, with a short id, `worfy-jira` for example.
+2. The pull request that puts the Feature into people's hands adds an entry to the list in `promises.json`. `released` is the day of that build, `build` its number. One of the two measures:
+
+```json
+{ "id": "worfy-jira", "measure": "feature", "feature": "jira", "target": 5, "released": "2027-01-11", "build": 3600 }
+{ "id": "worfy-sleep", "measure": "error", "fingerprint": "a1b2c3d4e5f60718", "atMost": 2, "released": "2027-01-11", "build": 3600 }
+```
+
+`feature`: so many installations use it on two different days. Take a Feature of `FEATURE_IDS` in `src/shared/insights/schema.ts`; a new one is counted there first. `error`: it comes at most so often in that build or a newer one, on all together. For an error of the kind `main-thread` (worfy stood still) the day of the update counts whole, the hours before it too: be generous with `atMost`.
+The 14 days start with the release, for each installation with its first Report of that build. Then the week says `KEEP` (kept), `REWORK` (half or more; an error up to twice as often) or `REMOVE`. With fewer
+than 8 installations that sent a Report on 7 of their days it says `NOT ENOUGH DATA`, up to 28 days after the release. You decide; the server switches nothing off. It reads the file from `main` once a night,
+so no deploy is needed. A file it cannot read changes nothing, and the week says why. No promise is made up for an Epic of the past.
+
 ## By hand, in the dashboard
 
 D1 → `worfy-insights` → **Console**, paste, **Execute**.
@@ -158,7 +201,7 @@ D1 → `worfy-insights` → **Console**, paste, **Execute**.
 | Look for no causes | `UPDATE settings SET value = 'off' WHERE name = 'diagnosis'` |
 | What the search for causes has cost, by month | `SELECT substr(day, 1, 7) AS month, model, count(*) AS calls, sum(microdollars) / 1000000.0 AS dollars FROM spend GROUP BY month, model` |
 | What came of the calls | `SELECT day, result, count(*) AS calls FROM spend GROUP BY day, result ORDER BY day DESC` |
-| Which errors wait for a cause | `SELECT groups.label, groups.template, step, after, tries FROM diagnose_jobs JOIN groups USING (fingerprint) WHERE step <> 'ended'` |
+| Which errors wait for a cause, and until when at least: also for the new day after a refusal | `SELECT groups.label, groups.template, step, max(after, coalesce((SELECT value FROM settings WHERE name = 'diagnose_pause'), '')) AS after, tries FROM diagnose_jobs JOIN groups USING (fingerprint) WHERE step <> 'ended'` |
 | Ask Anthropic again now: there is a new key or more money | `DELETE FROM settings WHERE name IN ('diagnose_pause', 'diagnose_failed')` |
 | You deleted an issue, and the error may have a new one | `DELETE FROM issues WHERE number = '…'` |
 | All issues are to start anew in another repository: do it before you set `GITHUB_REPO` | `DELETE FROM issues` |
@@ -171,12 +214,13 @@ then puts its own text, builds and days there. An error removed by hand comes ba
 
 | Request | Body | Answer |
 |---|---|---|
-| `GET /v1/health` | | `ok`; `ok, issues wait` while GitHub refuses the token; `ok, causes wait` while causes are looked for and Anthropic refuses the key or has no money; both together; 503 `the database does not answer` when it refuses to be read |
+| `GET /v1/health` | | `ok`; `ok, issues wait` while GitHub refuses the token; `ok, causes wait` while the server looks for causes and Anthropic refuses the key or has no money; both together; 503 `the database does not answer` when it refuses to be read |
+| `GET /v1/week`, `GET /v1/week?week=2027-W07` | nothing, with `Authorization: Bearer <OWNER_KEY>` | the numbers of the week, by default of the last one that has ended; 401 without the right key; 400 for a name that is no week; 404 for a week that has not begun, or that is older than 12 weeks and was never counted |
 | `POST /v1/register` | `{ "v": 1, "platform": "darwin" }` | `{ "id", "token" }` |
 | `POST /v1/report` | a Report, with `Authorization: Bearer <token>` | which errors are new, known or fixed, for which one to look for a cause, and whether to stop |
 | `POST /v1/diagnosis` | a Diagnosis, with the same header | 204 |
 
-Everything else is a 404 without a body. The bodies and answers are the schemas of `src/shared/insights/schema.ts`; this folder has no copy of them.
+Everything else is a 404 without a body. The bodies and answers are the schemas of `src/shared/insights/schema.ts` and `week.ts`; this folder has no copy of them.
 
 - The order of the checks: path, size, token, limit of the day, schema, then that `install` in the body is the installation of the token. A registration has no
   token, and its limit comes after the schema.
@@ -196,11 +240,11 @@ Everything else is a 404 without a body. The bodies and answers are the schemas 
 | `group_days`, `usage_days`, `code_days`, `spend` | 400 |
 | `limits`, `diagnose_days` | 7 |
 | `issue_jobs` | until GitHub has it |
-| `installs`, `groups`, `issues`, `settings` | until deleted by hand |
+| `installs`, `groups`, `issues`, `settings`, `weeks` | until deleted by hand |
 
-The cleaning runs every night at 03:17 UTC, and the reading of the issues comes right after it. The token is kept as its SHA-256 only. The IP address of a sender is not kept: the Worker does not read it, and
+The cleaning runs every night at 03:17 UTC, and the reading of the issues comes right after it. `weeks` holds sums, texts of errors and no id of an installation. The token is kept as its SHA-256 only. The IP address of a sender is not kept: the Worker does not read it, and
 `invocationLogs: false` in `cloudflare.config.ts` stops Cloudflare from logging the headers of requests, which it does by default. Leave that line in. The Worker logs
-only a failure: the path and the kind of the error. For GitHub and Anthropic it logs the status of the answer. The token, the name of the repository and the key are secrets of the Worker: none is in the log, the
+only a failure: the path and the kind of the error. For GitHub and Anthropic it logs the status of the answer. The token, the name of the repository and the two keys are secrets of the Worker: none is in the log, the
 database or an answer.
 
 ## Work on it
@@ -211,12 +255,12 @@ No account is needed.
 npm ci
 npm run check                                                              # the list of the files of worfy, types
 cf d1 migrations apply 00000000-0000-4000-8000-000000000000 --local       # tables of the local database
-env -u GITHUB_TOKEN -u GITHUB_REPO -u ANTHROPIC_API_KEY npm run dev        # http://localhost:5173
+env -u GITHUB_TOKEN -u GITHUB_REPO -u ANTHROPIC_API_KEY -u OWNER_KEY npm run dev   # http://localhost:5173
 npm run dry-run                                                            # builds, sends nothing
 ```
 
 The number is `DATABASE_ID` of `cloudflare.config.ts`; the local database lies in `.cloudflare/state`. Without a global `cf` write `npx cf`.
 The tests run with those of the app, from the root of the repository, and need nothing from this folder's `node_modules`:
-`pnpm test test/contract/insights-server.test.ts test/contract/insights-issues.test.ts test/contract/insights-diagnose.test.ts test/unit/insights-sources.test.ts`. They call the Worker over `test/d1.ts`, a small stand-in for D1 on
-`node:sqlite` with the real migrations, `test/github.ts` and `test/anthropic.ts`, a small GitHub and a small Anthropic on this computer. Without the three secrets `cf dev` asks neither of them; it takes them from
+`pnpm test test/contract/insights-server.test.ts test/contract/insights-issues.test.ts test/contract/insights-diagnose.test.ts test/contract/insights-week.test.ts test/unit/insights-sources.test.ts test/unit/insights-week.test.ts`. They call the Worker over `test/d1.ts`, a small stand-in for D1 on
+`node:sqlite` with the real migrations, `test/github.ts` and `test/anthropic.ts`, a small GitHub and a small Anthropic on this computer. Without the first three secrets `cf dev` asks neither of them; it takes them from
 `.dev.vars`, and where that file is missing from your Terminal, hence the words before it.

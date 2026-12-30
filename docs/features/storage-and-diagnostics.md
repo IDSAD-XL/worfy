@@ -487,6 +487,13 @@ once in a build; when nothing was found and it comes on another day, a smaller m
 weak. The server makes at most 20 such calls a day and spends at most 50 dollars a month. A computer with Codex alone is served in the same way. Why the server and
 not the computer: [ADR-0132](../adr/0132-where-the-diagnosis-runs.md).
 
+The developer can ask the server for the numbers of a week, with a key only he has: how many computers sent Reports, which errors
+came, which features were used on two or more days, and how many lines were merged. They are sums over all known computers: no
+Report and no installation ID is in them. A computer that is not marked as known is counted in one number and nowhere else. The server counts a week on
+Monday and once more a week later, for the Reports that come late. When a new feature comes with a promise, how many computers will
+use it or how rare an error will become, the numbers of its first 14 days stand beside it with a proposal: keep, rework or remove. The
+developer decides; the server switches nothing off. A page for these numbers in worfy does not exist yet.
+
 #### A failed start
 
 The window is titled "worfy could not start". It has four parts: the step that failed and what that step was doing, the
@@ -778,6 +785,7 @@ neither write a line nor record a profile.
 | `insights-server/src/queue.ts`, `insights-server/src/issues.ts`, `insights-server/src/github.ts` | The issues of the errors that come again: one job in ten minutes, the text of an issue, the requests to GitHub. |
 | `insights-server/src/diagnose.ts`, `insights-server/src/anthropic.ts`, `insights-server/src/spend.ts` | The search for a cause: one error in a run, the question to the model and its answer, the prices and limits. |
 | `insights-server/src/sources.ts`, `insights-server/scripts/source-index.mjs` | Which files of worfy an error points at and what of them the model gets; the index they are found by, built before each deploy. |
+| `insights-server/src/digest.ts`, `insights-server/src/promises.ts`, `src/shared/insights/week.ts` | The numbers of a week and when they are counted; the promises of new features; the form of the answer. |
 | `src/shared/insights/quotes.ts` | Whether each quote of a cause stands where the model says. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
 | `src/main/storage/rotating-file.ts` | The file that rotates by size, shared with the link journal. |

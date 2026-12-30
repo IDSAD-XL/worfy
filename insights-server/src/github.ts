@@ -30,6 +30,8 @@ const issueSchema = z.object({
   title: z.string(),
   body: z.string().nullable(),
   updated_at: z.iso.datetime(),
+  /** GitHub may give a label as its name alone. */
+  labels: z.array(z.union([z.string(), z.object({ name: z.string().nullish() }).transform(({ name }) => name ?? '')])).default([]),
 })
 export type Issue = z.infer<typeof issueSchema>
 const commentSchema = z.object({ body: z.string().nullable() })

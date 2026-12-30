@@ -4,8 +4,8 @@
 // A job that did not end well stays and is tried again in an hour (takeJob), one that GitHub refuses again and again later and later.
 // So every step can come twice: a new issue is looked for before it is made again, a comment is written once by its key, and the
 // rest writes the same as before.
-import { GitHub, GitHubError } from './github'
-import { bodyOf, hasMark, markOf, numbersOf, readLines, titleOf, withFacts, type Facts } from './issues'
+import { GitHub, GitHubError, type Issue } from './github'
+import { bodyOf, hasMark, markOf, numbersOf, readLines, titleOf, verdictOf, withFacts, type Facts } from './issues'
 import {
   dayBefore,
   endJob,
@@ -61,13 +61,16 @@ export async function workOff(env: { DB: Database; GITHUB_TOKEN?: string; GITHUB
   }
 }
 
+/** What a person has put into an issue: the two lines and the labels. */
+const writtenIn = ({ number, body, labels }: Issue) => ({ number, verdict: verdictOf(labels), ...readLines(body ?? '') })
+
 async function makeIssue(db: Database, github: GitHub, { fingerprint, issue }: Job, today: string): Promise<void> {
   const facts = await factsOf(db, fingerprint)
   // The owner has taken the installation out of the known ones since, or removed the error.
   if (!facts) return endJob(db, fingerprint)
   // There is a row, but no number: GitHub was asked, and no answer came. The issue may be there.
   const found = issue && (await github.newest()).find(({ body }) => hasMark(body ?? '', markOf(fingerprint)))
-  if (found) return issueFound(db, fingerprint, { number: found.number, ...readLines(found.body ?? '') }, today)
+  if (found) return issueFound(db, fingerprint, writtenIn(found), today)
   await reserveIssue(db, fingerprint, today)
   let number: number
   try {
@@ -120,10 +123,9 @@ async function syncIssue(db: Database, github: GitHub, job: Job, number: number,
 async function readIssues(db: Database, github: GitHub, today: string): Promise<void> {
   const since = await readUpTo(db)
   const issues = await github.changed(since, READ_PAGE)
-  const lines = issues.map(({ number, body }) => ({ number, ...readLines(body ?? '') }))
   const more = issues.length === READ_PAGE
   const last = issues.at(-1)?.updated_at
   // A whole page of one second would be read for ever.
   const upTo = more && last !== undefined && last === since ? timeOf(Date.parse(last) + 1_000).replace('.000Z', 'Z') : last
-  await storeLines(db, lines, today, upTo, more)
+  await storeLines(db, issues.map(writtenIn), today, upTo, more)
 }
