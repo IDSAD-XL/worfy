@@ -1,6 +1,9 @@
 /* Live blocks in the chat of the Assistant (worfy-live-blocks ticket 08): the cards are those of the tab Waits. */
+/* Not the text of a bubble: a card has the size and the breaks it has in Waits. */
 .w-live__tasks {
   margin: 8px 0;
+  font-size: var(--text-13);
+  overflow-wrap: normal;
 }
 .w-live__tasks > :last-child {
   margin-bottom: 0;
@@ -58,5 +61,9 @@
     background: none;
     border: 0;
     box-shadow: none;
+  }
+  /* The room these thumbs take is the padding of the bubble, and it has none here. */
+  .w-asst-message:has(.w-live__tasks, .w-poll) > .w-asst-said > .w-asst-bubble > .w-asst-rate {
+    margin-right: 0;
   }
 }

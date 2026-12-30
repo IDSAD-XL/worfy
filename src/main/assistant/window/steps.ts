@@ -54,6 +54,16 @@ export function keptEvent(event: StepEvent): StepEvent {
   }
 }
 
+/** What Claude Code writes in the person's name at a compaction: its own summary, which repeats the Assistant's rounds. */
+const COMPACTED = 'This session is being continued from a previous conversation'
+
+/** The texts of a step that came from elsewhere: a result, the report of an agent. */
+function readIn(event: StepEvent): string[] {
+  if (event.type === 'tool_result') return [event.content]
+  if (event.type === 'notice') return event.text.startsWith(COMPACTED) ? [] : [event.text]
+  return event.type === 'subagent' ? [event.summary, event.result].filter((text) => typeof text === 'string') : []
+}
+
 const light = (text: string): string => (text.length > LIGHT_TEXT ? `${text.slice(0, LIGHT_TEXT)}…` : text)
 
 /** The answer of a hook in JSON; null when its output is none. */
@@ -242,14 +252,14 @@ export class AnswerSteps {
   }
 
   /**
-   * Whether a tool of these answers read a question of `round`: the round is somebody's, as in the chat of a Session
+   * Whether a question of `round` came to these answers from elsewhere, by a tool or an agent: the round is somebody's, as in the chat of a Session
    * (src/renderer/polls/read-polls.ts). It is told here, for the other Machine of a pair gets no text of a step.
    */
   async read(ids: readonly string[], round: Round): Promise<boolean> {
     // shortcut: past TEXT_LIMIT a result is not kept, so a round there is not known; redo when the chat reads files that long.
     for (const id of ids) {
-      for (const event of await this.eventsOf(id)) {
-        const seen = event.type === 'tool_result' ? lookedThrough(event.content) : null
+      for (const text of (await this.eventsOf(id)).flatMap(readIn)) {
+        const seen = lookedThrough(text)
         if (seen !== null && standsIn(round, seen)) return true
       }
     }

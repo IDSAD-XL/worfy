@@ -1,16 +1,19 @@
 // The tasks and the questions in an answer of the Assistant (worfy-live-blocks ticket 08): a `worfy-ui` block draws the
 // tasks it names by the cards of the tab Waits, and a round of questions is the poll of a Session's chat. The panel, its
 // store and the Transcript of a Session are real; main is a small one here, which keeps the view the clicks change.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { TasksContext } from '../../src/renderer/live-blocks/tasks-context'
 import { AssistantPanel } from '../../src/renderer/assistant/AssistantPanel'
 import { AssistantWords } from '../../src/renderer/assistant/parts'
 import { CHAT_POLLS } from '../../src/renderer/assistant/chat-polls'
-import { useAssistant } from '../../src/renderer/assistant/useAssistant'
-import { flushPolls, usePollDrafts } from '../../src/renderer/polls/poll-store'
+import { ASSISTANT_SECTION, useAssistant } from '../../src/renderer/assistant/useAssistant'
+import { flushPolls, forgetPollsInMemory, usePollDrafts } from '../../src/renderer/polls/poll-store'
 import { PollsContext, usePolls } from '../../src/renderer/polls/polls'
 import { Transcript } from '../../src/renderer/session/Transcript'
+import { useSidebarScope } from '../../src/renderer/shell/sidebar-scope'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { AssistantView, ConversationMessage, WindowItem } from '../../src/shared/assistant/window'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -19,6 +22,7 @@ import { listOf, REF, ROUND, said, taskItem, taskView } from './assistant-live-v
 const { a: A, b: B, c: C, unknown: UNKNOWN } = REF
 
 /** Main as the chat needs it: what a click makes of the view. */
+const PENDING = (id: string) => said(id, 'assistant', '', { state: 'pending' })
 let calls: { channel: string; input: Record<string, unknown> }[]
 let refusal: string | null
 /** The view with what was sent is still on the way. */
@@ -41,7 +45,7 @@ function answerOf(channel: string, input: Record<string, unknown>): unknown {
       return input.op === 'wake' ? { ...rest, items: [...rest.items, { ...item, state: 'new' }] } : { ...rest, past: [...past, { ref: item.ref!, title: item.title }] }
     })
   }
-  if (channel === 'assistant.send' && !late) setView(({ conversation }) => ({ conversation: [...conversation, said(`you-${conversation.length}`, 'you', input.text as string)] }))
+  if (channel === 'assistant.send' && !late) setView(({ conversation }) => ({ conversation: [...conversation, said(`you-${conversation.length}`, 'you', input.text as string), PENDING(`to-${conversation.length}`)] }))
   if (channel === 'assistantChanges.open') return { cards: [] }
   if (channel === 'assistant.rate') return { rule: { id: 'r-1', text: 'none like it' } }
   return {}
@@ -73,6 +77,9 @@ function Shown() {
   const view = useAssistant((state) => state.view)
   return <AssistantPanel view={view!} />
 }
+/** The answer under way ends as `over` says. */
+const ends = (over: Partial<ConversationMessage>) => act(() => setView(({ conversation }) => ({ conversation: conversation.map((message) => (message.state === 'pending' ? { ...message, ...over } : message)) })))
+const FAILED = { state: 'failed', text: 'I could not reach Claude. Check the internet connection, then send your message again.' } as const
 const chat = (...conversation: ConversationMessage[]) => {
   setView({ conversation })
   return render(<Shown />)
@@ -184,9 +191,90 @@ describe('the tasks of an answer', () => {
   })
 })
 
+describe('the place of the chat', () => {
+  const scroll: { to: string; block: unknown }[] = []
+  /** How far the person is above the end of the chat, px. */
+  const above = (px: number): void => {
+    const body = document.querySelector('.w-asst-body')!
+    for (const [name, value] of Object.entries({ scrollHeight: 1000, clientHeight: 400, scrollTop: 600 - px })) Object.defineProperty(body, name, { configurable: true, writable: true, value })
+    fireEvent.scroll(body)
+  }
+  const wake = (id: string) => act(() => setView(({ conversation }) => ({ conversation: [...conversation, said(id, 'assistant', 'Main is red.', { reason: 'urgent' })] })))
+  beforeEach(() => {
+    scroll.length = 0
+    useSidebarScope.setState({ section: ASSISTANT_SECTION })
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value(this: Element, options?: { block?: unknown }) {
+        scroll.push({ to: this.getAttribute('data-item-id') ?? this.getAttribute('data-testid') ?? this.className, block: options?.block })
+      },
+    })
+  })
+  afterEach(() => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+  })
+
+  it('goes to its end for a message of a wake only when the person was there and does not type in a poll; for their own always', async () => {
+    chat(said('m2', 'assistant', ROUND))
+    expect(scroll).toHaveLength(1)
+    above(10)
+    wake('w1')
+    expect(scroll).toHaveLength(2)
+    above(300)
+    wake('w2')
+    expect(scroll).toHaveLength(2)
+    above(0)
+    await press(screen.getAllByRole('button', { name: 'Answer in your own words' })[0]!)
+    scroll.length = 0
+    act(() => screen.getByRole('textbox', { name: /own words|Time/ }).focus())
+    wake('w3')
+    expect(scroll).toHaveLength(0)
+    above(300)
+    act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('m9', 'you', 'And now?'), PENDING('m10')] })))
+    expect(scroll).toHaveLength(1)
+  })
+
+  it('a message sent after a jump from the Journal opens the chat at its end, not at the card of the jump', async () => {
+    setView({ conversation: [said('m2', 'assistant', listOf(A))] })
+    useAssistant.setState({ tab: 'waits', focus: 'core-a' })
+    render(<Shown />)
+    expect(scroll).toEqual([{ to: 'core-a', block: 'center' }])
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message to Assistant' }), { target: { value: 'What next?' } })
+    await press(button('Send'))
+    expect(useAssistant.getState().tab).toBe('chat')
+    expect(scroll.at(-1)).toMatchObject({ block: 'end' })
+  })
+
+  it.each([
+    ['the next card of the same answer', [listOf(A, B), listOf(A, B, C)], 'core-b'],
+    ['the message field after the last card of an answer', [listOf(B), listOf(A)], null],
+  ])('Dismiss by the keyboard gives the focus to %s', async (_, lists, next) => {
+    setView(({ items }) => ({ items: [...items, taskItem({ id: 'core-c', ref: C, title: 'Read the plan' })] }))
+    chat(...lists.map((text, at) => said(`m${at}`, 'assistant', text)))
+    const dismiss = within(screen.getAllByRole('article', { name: 'Review the pull request' }).at(-1)!).getByRole('button', { name: 'Dismiss' })
+    act(() => dismiss.focus())
+    fireEvent.keyDown(dismiss, { key: 'Enter' })
+    await press(dismiss)
+    const last = screen.getAllByTestId('live-tasks').at(-1)!
+    if (next === null) expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message to Assistant' }))
+    else expect(document.activeElement).toBe(last.querySelector(`[data-item-id="${next}"]`))
+  })
+
+  it('the thumbs of a card stand as in Waits; those of the answer at its end', () => {
+    const style = document.head.appendChild(document.createElement('style'))
+    style.textContent = readFileSync(join(import.meta.dirname, '../../src/renderer/assistant/assistant.css'), 'utf8')
+    chat(said('m2', 'assistant', listOf(A)))
+    const [ofCard, ofAnswer] = [...document.querySelectorAll('.w-asst-rate')].map((each) => getComputedStyle(each).float)
+    style.remove()
+    expect([ofCard || 'none', ofAnswer]).toEqual(['none', 'right'])
+  })
+})
+
+const button = (name: string) => screen.getByRole('button', { name })
+
 describe('the questions of an answer', () => {
   const polls = () => screen.getAllByTestId('poll')
-  const button = (name: string) => screen.getByRole('button', { name })
 
   it('are a poll between the words around it, answered in one message', async () => {
     chat(said('m1', 'you', 'Set up the morning report'), said('m2', 'assistant', `Two things first.\n\n${ROUND}`))
@@ -198,7 +286,11 @@ describe('the questions of an answer', () => {
     await press(button('Send answers'))
     expect(sent()).toEqual(['Answers to your questions (2 of 2):\n\nQ1. Time: (b) after the first push\nQ2. Place: yes, as you advise'])
     expect(polls().map((poll) => poll.getAttribute('data-state'))).toEqual(['answered'])
-    // The history has it: nothing is kept any more.
+    // Whether the Assistant takes them is not known yet.
+    expect(Object.keys(usePollDrafts.getState())).toHaveLength(1)
+    ends({ state: 'done', text: 'Set up.' })
+    expect(polls().map((poll) => poll.getAttribute('data-state'))).toEqual(['answered'])
+    // It took them: nothing is kept any more.
     await waitFor(() => expect(usePollDrafts.getState()).toEqual({}))
   })
 
@@ -227,6 +319,76 @@ describe('the questions of an answer', () => {
     act(() => setView({ conversation }))
     expect(polls()[0]!.getAttribute('data-state')).toBe('open')
     expect(screen.getAllByTestId('poll-done-answer')).toHaveLength(2)
+  })
+
+  it('that never reached the Assistant are open again with what was picked and typed, also after a restart, and can be sent again', async () => {
+    chat(said('m2', 'assistant', ROUND))
+    await press(screen.getByRole('radio', { name: /after the first push/ }))
+    await press(screen.getAllByRole('button', { name: 'Answer in your own words' })[0]!)
+    fireEvent.change(screen.getByRole('textbox', { name: /own words|Place/ }), { target: { value: 'Into Slack' } })
+    await press(button('Send answers'))
+    expect(polls()[0]!.getAttribute('data-state')).toBe('answered')
+    // worfy is started again while the answer is under way: main closes it as failed.
+    cleanup()
+    act(() => forgetPollsInMemory())
+    ends(FAILED)
+    render(<Shown />)
+    expect(polls()[0]!.getAttribute('data-state')).toBe('open')
+    expect(screen.getAllByTestId('poll-done-answer').map((line) => line.textContent)).toEqual([expect.stringContaining('after the first push'), expect.stringContaining('Into Slack')])
+    // The same words again: the failure of the first ones says nothing of these, though the view is still on the way.
+    late = true
+    const { conversation } = useAssistant.getState().view!
+    await press(button('Send answers'))
+    expect(sent()[1]).toBe(sent()[0])
+    expect(polls()[0]!.getAttribute('data-state')).toBe('waiting')
+    act(() => setView({ conversation: [...conversation, said('m5', 'you', sent()[1] as string), PENDING('m6')] }))
+    expect(polls()[0]!.getAttribute('data-state')).toBe('answered')
+    ends(FAILED)
+    expect(polls()[0]!.getAttribute('data-state')).toBe('open')
+    expect(screen.getAllByTestId('poll-done-answer')).toHaveLength(2)
+  })
+
+  it('that failed, and the person goes on in words: answered in the chat, and Open again has what was picked', async () => {
+    chat(said('m2', 'assistant', ROUND))
+    await press(button('Yes to all advice'))
+    await press(button('Send answers'))
+    ends(FAILED)
+    // Words that did not reach it answer nothing either.
+    act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('m5', 'you', 'At eight, here'), said('m6', 'assistant', 'No.', FAILED)] })))
+    expect(polls()[0]!.getAttribute('data-state')).toBe('open')
+    act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('m7', 'you', 'At eight, here'), said('m8', 'assistant', 'Good.')] })))
+    expect(polls()[0]!.textContent).toContain('Answered in the chat')
+    await press(screen.getByTestId('poll-reopen'))
+    expect(screen.getAllByTestId('poll-done-answer')).toHaveLength(2)
+  })
+
+  it('are not sent when another window has just answered', async () => {
+    chat(said('m2', 'assistant', ROUND))
+    await press(button('Yes to all advice'))
+    const answer = 'Answers to your questions (1 of 2):\n\nQ1. Time: (b) after the first push\nQ2. Place: no answer'
+    const send = button('Send answers')
+    await act(async () => {
+      useAssistant.setState(({ view }) => ({ view: { ...view!, conversation: [...view!.conversation, said('m3', 'you', answer), PENDING('m4')] } }))
+      fireEvent.click(send)
+    })
+    expect(sent()).toEqual([])
+    // What this window holds and the other did not say stays in sight.
+    ends(FAILED)
+    expect(polls()[0]!.getAttribute('data-state')).toBe('open')
+    expect(screen.getAllByTestId('poll-done-answer')).toHaveLength(2)
+  })
+
+  it('answered in words above a line of New chat cannot be opened again', async () => {
+    chat(said('m1', 'assistant', ROUND), said('m2', 'you', 'At eight, here'), said('m3', 'assistant', 'Good.'))
+    expect(screen.getByTestId('poll-reopen')).toBeTruthy()
+    act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('l1', 'assistant', 'New chat', { line: 'new-chat' })] })))
+    expect(polls()[0]!.textContent).toContain('Answered in the chat')
+    expect(screen.queryByTestId('poll-reopen')).toBeNull()
+  })
+
+  it('that stood in a message of the person which got no answer are still somebody else’s', () => {
+    chat(said('m1', 'you', `They ask me:\n\n${ROUND}`), said('m2', 'assistant', 'No.', FAILED), said('m3', 'assistant', `They ask:\n\n${ROUND}`))
+    expect(screen.queryByTestId('poll')).toBeNull()
   })
 
   it('above a line of New chat are folded, answered or not, with what was filled in; one below it is open', async () => {
@@ -282,7 +444,7 @@ describe('the questions of an answer', () => {
     late = true
     const { conversation } = useAssistant.getState().view!
     await press(button('Send answers'))
-    act(() => setView({ conversation: [...conversation, said('m3', 'you', (sent()[0] as string).replace(token, '[redacted]'))] }))
+    act(() => setView({ conversation: [...conversation, said('m3', 'you', (sent()[0] as string).replace(token, '[redacted]')), said('m4', 'assistant', 'Good.')] }))
     expect(polls()[0]!.getAttribute('data-state')).toBe('answered')
     expect(Object.keys(usePollDrafts.getState()).filter((key) => key.startsWith(CHAT_POLLS))).toEqual([])
   })

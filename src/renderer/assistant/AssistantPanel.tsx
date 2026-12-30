@@ -507,17 +507,35 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   // What the conversation was when it was last on the screen. Out of sight, in a collapsed sidebar or behind another
   // section, it cannot be scrolled: what came meanwhile — a message, or the answer in place of its dots — is caught up
   // when it is back; with nothing new the place the person left it at stays.
-  const seen = useRef<{ rows: number; newest: string; now: boolean } | null>(null)
+  const seen = useRef<{ rows: number; newest: string; now: boolean; mine: string | undefined } | null>(null)
+  const mine = view.conversation.findLast((message) => message.who === 'you')?.id
+  // On the screen it follows what comes as the chat of a Session does: while the person is at its end, and to what they
+  // sent. Somebody who types an answer to a poll keeps their place.
+  const atEnd = useRef(true)
+  useEffect(() => {
+    const body = end.current?.closest('.w-asst-body')
+    if (body == null) return
+    const onScroll = (): void => {
+      if (body.clientHeight > 0) atEnd.current = body.scrollHeight - body.scrollTop - body.clientHeight < 24
+    }
+    body.addEventListener('scroll', onScroll, { passive: true })
+    return () => body.removeEventListener('scroll', onScroll)
+  }, [])
   useEffect(() => {
     const before = seen.current
     if (!onScreen) {
       if (before !== null) before.now = false
       return
     }
-    seen.current = { rows, newest, now: true }
+    seen.current = { rows, newest, now: true, mine }
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
-    if (before === null || before.rows !== rows || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
-  }, [rows, newest, onScreen])
+    const news = before === null || before.rows !== rows || (!before.now && before.newest !== newest)
+    const typing = document.activeElement instanceof HTMLTextAreaElement && end.current?.parentElement?.contains(document.activeElement) === true
+    const follows = before?.now !== true || before.mine !== mine || (atEnd.current && !typing)
+    if (!news || !follows) return
+    atEnd.current = true
+    end.current?.scrollIntoView?.({ block: 'end' })
+  }, [rows, newest, mine, onScreen])
   // The cards of changes come by a store of their own, which draws the chat anew and not the panel (`Panel` below).
   useKeptFocus({ in: '.w-asst-body', or: neutralPlace })
   return (
@@ -796,7 +814,8 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
   const focus = useAssistant((state) => state.focus)
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (focus === null) return
+    // The same task may stand in an answer of the chat, which opens at its end.
+    if (focus === null || tab !== 'waits') return
     body.current?.querySelector(`[data-item-id="${CSS.escape(focus)}"]`)?.scrollIntoView?.({ block: 'center' })
   }, [focus, tab])
   // Dismiss, Dislike and the like take their row away, Accept its card, and New chat turns inactive.

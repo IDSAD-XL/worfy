@@ -18,10 +18,12 @@ export const LIVE_BLOCK_LANGUAGE = 'worfy-ui'
 export const LIVE_BLOCK_MAX = 64 * 1024
 /** The most tasks of one Tasks. */
 export const TASKS_MAX = 20
+/** The most tasks of all the lists of a block: each is a card, drawn again whenever the chat opens. */
+export const BLOCK_TASKS_MAX = 100
 /** How deep a value may go, through its lists and the names it follows. */
 const DEPTH_MAX = 32
 
-/** `ids`: each once, in the order they were written. */
+/** `ids`: each once in the whole block, where it is written first. */
 export interface TasksBlock {
   kind: 'tasks'
   ids: string[]
@@ -167,11 +169,25 @@ function tasksOf(value: Value): TasksBlock {
   return { kind: 'tasks', ids: [...new Set(ids)] }
 }
 
+/** The lists of a block. A list all of whose tasks stand in the lists before it is none. */
+function listsOf(items: readonly Value[]): LiveBlock[] {
+  const seen = new Set<string>()
+  let written = 0
+  return items.flatMap((item) => {
+    const { kind, ids } = tasksOf(item)
+    written += ids.length
+    if (written > BLOCK_TASKS_MAX) throw new Broken(`more than ${BLOCK_TASKS_MAX} tasks`)
+    const fresh = ids.filter((id) => !seen.has(id))
+    for (const id of fresh) seen.add(id)
+    return fresh.length === 0 ? [] : [{ kind, ids: fresh }]
+  })
+}
+
 /** Reads the source of one `worfy-ui` code block. Never throws. */
 export function parseLiveBlock(source: string): LiveReading {
   if (source.length > LIVE_BLOCK_MAX) return { kind: 'broken', reason: 'it is too long' }
   try {
-    return { kind: 'blocks', blocks: itemsOf(rootOf(statementsOf(source)), 'Blocks').map(tasksOf) }
+    return { kind: 'blocks', blocks: listsOf(itemsOf(rootOf(statementsOf(source)), 'Blocks')) }
   } catch (error) {
     if (error instanceof Broken) return { kind: 'broken', reason: error.message }
     throw error

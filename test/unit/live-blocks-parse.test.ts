@@ -1,7 +1,7 @@
 // The notation of a live block, `worfy-ui` (worfy-live-blocks ticket 08): src/shared/live-blocks/parse.ts. What is not
 // read whole is broken whole, and no text throws or runs away with the work.
 import { describe, expect, it } from 'vitest'
-import { LIVE_BLOCK_MAX, liveBlocksIn, parseLiveBlock, TASKS_MAX } from '../../src/shared/live-blocks/parse'
+import { BLOCK_TASKS_MAX, LIVE_BLOCK_MAX, liveBlocksIn, parseLiveBlock, TASKS_MAX } from '../../src/shared/live-blocks/parse'
 
 const GOOD = 'root = Blocks([tasks])\ntasks = Tasks(["item-0001", "item-0002"])'
 const tasks = (...lists: string[][]) => ({ kind: 'blocks', blocks: lists.map((ids) => ({ kind: 'tasks', ids })) })
@@ -65,6 +65,15 @@ describe('a block that is broken', () => {
     expect(parseLiveBlock(source)).toEqual(broken(reason))
   })
 
+  it('more tasks in all its lists than a block may hold, one list written once and named many times too', () => {
+    const list = (from: number) => `Tasks([${Array.from({ length: TASKS_MAX }, (_, at) => `"${from + at}"`).join()}])`
+    const lists = Array.from({ length: BLOCK_TASKS_MAX / TASKS_MAX }, (_, at) => list(at * TASKS_MAX))
+    const whole = parseLiveBlock(`root = Blocks([${lists.join()}])`)
+    expect(whole.kind === 'blocks' && whole.blocks.flatMap(({ ids }) => ids)).toHaveLength(BLOCK_TASKS_MAX)
+    expect(parseLiveBlock(`root = Blocks([${lists.join()}, Tasks(["more"])])`)).toEqual(broken(/more than 100 tasks/))
+    expect(parseLiveBlock(`root = Blocks([${Array(3200).fill('t').join()}])\nt = ${list(0)}`)).toEqual(broken(/more than 100 tasks/))
+  })
+
   it('longer than the limit, though it reads', () => {
     const long = GOOD + '\n'.repeat(LIVE_BLOCK_MAX - GOOD.length)
     expect(parseLiveBlock(long)).toEqual(tasks(['item-0001', 'item-0002']))
@@ -88,6 +97,12 @@ describe('a block that is broken', () => {
     expect(parseLiveBlock(`root = ${'['.repeat(deep)}${']'.repeat(deep)}`)).toEqual(broken(/too deep/))
     const chain = Array.from({ length: 2_000 }, (_, at) => `n${at} = n${at + 1}`).join('\n')
     expect(parseLiveBlock(`root = n0\n${chain}\nn2000 = "1"`)).toEqual(broken(/too deep/))
+  })
+})
+
+describe('a task named in two lists of a block', () => {
+  it('stands in the first one alone, and a list left empty is none', () => {
+    expect(parseLiveBlock('root = Blocks([Tasks(["1", "2"]), Tasks(["2", "1"]), Tasks(["2", "3"])])')).toEqual({ kind: 'blocks', blocks: [{ kind: 'tasks', ids: ['1', '2'] }, { kind: 'tasks', ids: ['3'] }] })
   })
 })
 

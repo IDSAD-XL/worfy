@@ -209,9 +209,12 @@ export function parseRound(text: string): RoundReading {
   return { kind: 'round', questions, intro: text.slice(0, offsets[from]), source, tail: text.slice(tailAt), tailAt }
 }
 
-/** `text` as it is looked through for a copy of a round; null when it names no question of any round, as most texts do. */
+/**
+ * `text` as it is looked through for a copy of a round; null when it names no question of any round, as most texts do.
+ * A tool may answer in JSON, where a quotation mark is `\"` and a line break `\n`.
+ */
 export function lookedThrough(text: string): string | null {
-  return /q\d/i.test(text) ? plain(text).replace(/\b(q\d{1,2}) ?[-–—:.]? ?/g, '$1 ') : null
+  return /q\d/i.test(text) ? plain(text.replace(/\\[nrt]/g, ' ').replaceAll('\\', '')).replace(/\b(q\d{1,2}) ?[-–—:.]? ?/g, '$1 ') : null
 }
 
 const WORD = /[\p{L}\p{N}]/u

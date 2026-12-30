@@ -265,7 +265,9 @@ an old answer is up to date, and what is done on it shows in Waits, and the othe
 
 - A task that is done, dismissed or not shown for another reason is a quiet line with its title: "This no longer waits".
 - A task worfy does not know, or knows no more, has no line. When none of them is known, the answer says "These tasks are
-  not here any more".
+  not here any more". So it is with every older answer after the Assistant moved to the other Machine of a pair: the tasks have new
+  ids there. Ask again for the list.
+- One list of an answer shows a task once, and at most 100 tasks.
 - An answer about one task is text, and so is one about how worfy works. An item of a Linked machine with an Assistant of its own has no card
   in the chat: the Assistant names it in the text.
 - A list worfy cannot read stays a code block, with "worfy could not draw this" under it.
@@ -276,14 +278,17 @@ message, and the chat draws them as a poll, the one a Session's chat has ([Sessi
 
 - **New chat** folds the polls above its line, "A new chat began below", and they cannot be answered any more; what was
   filled in stays to read. One answered before stays answered.
-- While the Assistant is off, or its Machine cannot be asked or lets this one only look, the buttons of a poll do nothing and the poll
-  says why.
+- While the Assistant is off, or its Machine lets this one only look, the buttons of a poll do nothing and the poll
+  says why. While its Machine cannot be asked, the section shows that in place of the whole chat, polls and all.
 - While another answer is under way, the answers wait as any message does. × takes them back, and the poll is open again
   with them.
+- When the answers did not reach the Assistant (a Limit is used up, there is no connection, worfy was closed before the
+  answer came), the chat says so and the poll is open again with what was picked and typed: "Send answers" sends it once more.
+  Written in words instead, the questions count as "Answered in the chat"; "Open again" brings back what was picked.
 
 Cards and polls stand only in answers to the user, not in what the Assistant writes by itself. A list or a round of questions
 that the Assistant quotes from an issue, a message or a file is text: it is told to put it into a code block. worfy also compares the
-questions with what the Assistant read in this conversation, and draws no poll when one stands there word for word; what
+questions with what the Assistant read in this conversation, or its agents reported to it, and draws no poll when one stands there word for word; what
 it read past the first 20 000 characters of one result is not compared, nor is a translation.
 
 The chat and the Assistant's own wakes do not wait for each other: a long answer holds no wake back.

@@ -1136,7 +1136,8 @@
 .w-asst-md .w-md > :last-child {
   margin-bottom: 0;
 }
-.w-asst-bubble .w-asst-rate {
+/* The thumbs of the answer alone: a card in it has its own, which stand as in Waits. */
+.w-asst-bubble > .w-asst-rate {
   float: right;
   margin: 2px -6px -6px 0;
 }

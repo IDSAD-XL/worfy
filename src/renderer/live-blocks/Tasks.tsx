@@ -5,10 +5,11 @@
 //
 // A task that waits no longer is a quiet line with its title. An id nothing knows has no line: the model made it up, or the
 // core has dropped the item since. A block that cannot be read stays the code block it is, and says so.
-import { useContext, useMemo, type ReactElement, type ReactNode } from 'react'
+import { useContext, useId, useMemo, type ReactElement, type ReactNode } from 'react'
 import { parseLiveBlock } from '../../shared/live-blocks/parse'
 import { GoneCard, ItemCard } from '../assistant/parts'
 import { useAssistant } from '../assistant/useAssistant'
+import { useKeptFocus } from '../theme/kept-focus'
 import { TasksContext, type KnownTasks } from './tasks-context'
 import './live-blocks.css'
 
@@ -38,6 +39,10 @@ export function LiveBlock({ source, code }: { source: string; code: ReactNode })
 
 function Tasks({ ids, known }: { ids: readonly string[]; known: KnownTasks }): ReactElement {
   const gone = useAssistant((state) => state.gone)
+  // The next card of this list, as in Waits: the same task may stand in another answer too. After the last one the chat says where.
+  const id = useId()
+  const list = `[data-live-tasks="${id}"]`
+  useKeptFocus({ in: list, rows: `${list} [data-next-row]`, or: () => null })
   const listed = [...known.items, ...known.snoozed]
   const rows = ids.flatMap((ref) => {
     const item = listed.find((each) => each.ref === ref)
@@ -54,7 +59,7 @@ function Tasks({ ids, known }: { ids: readonly string[]; known: KnownTasks }): R
     ]
   })
   return (
-    <div className="w-live__tasks" data-testid="live-tasks">
+    <div className="w-live__tasks" data-live-tasks={id} data-testid="live-tasks">
       {rows.length > 0 ? (
         rows
       ) : (

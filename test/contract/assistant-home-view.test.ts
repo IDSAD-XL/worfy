@@ -911,8 +911,11 @@ describe('Masking on the way', () => {
   it('a task a list in the chat names: its card has the id of the list, and once it is gone its title comes masked (worfy-live-blocks 08)', async () => {
     const { link, mac, pc, until } = await pair()
     const item = mac.core.ingest(question('other', SHOP, { text: `Push with ${TOKEN}` }))!
-    const ref = publicItemId(item.id)
-    const list = `First:\n\n\`\`\`worfy-ui\nroot = Blocks([t])\nt = Tasks(["${ref}"])\n\`\`\``
+    // Its line was cut in the middle of the secret, where no detector knows it.
+    const whole = `${'x'.repeat(ITEM_LINE_MAX - 12)} ${TOKEN} end`
+    const cut = mac.core.ingest(question('cut', SHOP, { text: `${whole.slice(0, ITEM_LINE_MAX - 1)}…`, whole }))!
+    const [ref, cutRef] = [publicItemId(item.id), publicItemId(cut.id)]
+    const list = `First:\n\n\`\`\`worfy-ui\nroot = Blocks([t])\nt = Tasks(["${ref}", "${cutRef}"])\n\`\`\``
     mac.chat.answer = Promise.resolve({ outcome: 'answered', text: list, trouble: null } as AssistantRunLike)
     await pc.window.ask('assistant.send', { text: 'What waits?' })
     // The list itself comes as it was written: an id is no secret.
@@ -920,6 +923,9 @@ describe('Masking on the way', () => {
     expect(itemIn(pc.window.view(), idOn(MAC, digestOf(item.id)))?.ref).toBe(ref)
     await pc.window.ask('assistant.item', { itemId: idOn(MAC, digestOf(item.id)), op: 'dismiss' })
     await until(() => expect(pc.window.view().past).toEqual([{ ref, title: expect.stringMatching(/^Push with ‹[A-Z_]+_\d+›$/u) as unknown }]))
+    await pc.window.ask('assistant.item', { itemId: idOn(MAC, digestOf(cut.id)), op: 'dismiss' })
+    await until(() => expect(pc.window.view().past?.map((each) => each.ref).toSorted()).toEqual([ref, cutRef].toSorted()))
+    expect(pc.window.view().past!.find((each) => each.ref === cutRef)!.title).not.toContain(TOKEN.slice(0, 6))
     expect(leaks([pc.window.view(), await link.call('mac', 'assistantHome.open'), link.heard.pc])).toEqual([])
   })
 

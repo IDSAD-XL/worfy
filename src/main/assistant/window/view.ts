@@ -76,6 +76,7 @@ import { digestOf, isForeign, projectOfDuty } from '../home/ids'
 import { publicItemId } from '../public-id'
 import type { MessageFollower } from '../session/chat'
 import type { StepEvent } from '../session/chat-steps'
+import { chatWorkStarted } from '../session/chat-work'
 import type { AssistantRun } from '../session/runner'
 import { noAnswerText, stuckText } from './no-answer'
 import { AnswerSteps, memoryChatSteps, type StepsStore } from './steps'
@@ -1327,10 +1328,14 @@ export class AssistantWindow {
       onNew: ({ lost, doesMore }) => (doesMore === true ? this.doesMore(id) : this.startedAnew(id, lost)),
     })
     if (run === null) return void settle({ outcome: 'stopped', text: null })
-    void run.then(settle, (error: unknown) => {
-      this.deps.log?.('[assistant] a message of the user got no answer', error)
-      return settle({ outcome: 'failed', text: null })
-    })
+    // Its own work ends with the run: until the answer is written, a quit or a restart would lose it.
+    const workOver = chatWorkStarted()
+    void run
+      .then(settle, (error: unknown) => {
+        this.deps.log?.('[assistant] a message of the user got no answer', error)
+        return settle({ outcome: 'failed', text: null })
+      })
+      .finally(workOver)
   }
 
   /** The turn of the message `id` came: its answer is on its way, under it. */
