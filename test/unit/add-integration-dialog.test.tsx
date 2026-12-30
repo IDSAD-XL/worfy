@@ -511,9 +511,20 @@ describe('the form of a service', () => {
       expect(asked('integrations.add')).toMatchObject([{ transport: { command: 'npx', args: ['-y', '@example/server', '/srv/my files', '--read-only'] } }])
     })
 
-    it('leaves a path with spaces whole, and a line the person keeps as they wrote it', async () => {
+    it('moves a command of several lines from a README without the breaks', async () => {
+      // As the field has it after a paste: a space for each line break.
+      stdio('docker run -i --rm \\   -e TOKEN \\   example/server')
+      fireEvent.click(within(form()).getByRole('button', { name: 'Move to Arguments' }))
+      await save()
+      expect(asked('integrations.add')).toMatchObject([{ transport: { command: 'docker', args: ['run', '-i', '--rm', '-e', 'TOKEN', 'example/server'] } }])
+    })
+
+    it('leaves a path with spaces whole, also while its quote is not closed, and a line the person keeps as they wrote it', async () => {
       stdio('/opt/my tools/server')
       expect(screen.queryByTestId('add-integration-whole-line')).toBeNull()
+      typeIn('Command', '"/opt/my tools/ser')
+      expect(screen.queryByTestId('add-integration-whole-line')).toBeNull()
+      expect(within(form()).getByText('Separated by spaces. One with a space in it goes in quotes.')).toBeTruthy()
       typeIn('Command', 'npx -y server')
       await save()
       expect(asked('integrations.add')).toMatchObject([{ transport: { command: 'npx -y server', args: [] } }])
