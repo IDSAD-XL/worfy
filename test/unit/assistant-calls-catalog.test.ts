@@ -66,6 +66,12 @@ describe('worfy_find', () => {
     expect((await catalog.find('integrations.setSecret')).results[0]).toMatchObject({ closed: expect.stringContaining('token') as unknown, input: null })
   })
 
+  it('does not name what is for the developer of worfy alone', async () => {
+    expect(closedReason('insights.week.setKey')).toContain('developer')
+    expect((await catalog.find('insights.week.has')).results.map(({ channel }) => channel)).not.toContain('insights.week.has')
+    expect((await names('weekly analytics week key of the developer', 500)).filter((name) => name.startsWith('insights.week'))).toEqual([])
+  })
+
   it('reads the comment above a definition and drops the notes to maintainers', () => {
     const source = "/**\n * Pauses it (worfy-schedules ticket 08): by you.\n */\nexport const a = invokeChannel('a.b', x)\n\nexport const c = invokeChannel(\n  'c.d',\n)"
     expect(commentsIn(source)).toEqual(new Map([['a.b', 'Pauses it: by you.']]))

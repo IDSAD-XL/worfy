@@ -10,7 +10,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import console from 'node:console'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { DATA, PROJECT } from './data.mjs'
 
@@ -24,7 +24,8 @@ function stop(reason) {
 
 /** The program of the copy; refuses the Stable copy itself and anything inside it. */
 function programOf(app) {
-  const program = join(app ?? '', 'Contents', 'MacOS', 'worfy')
+  // A whole path: the copy starts in the folder of its data, not here.
+  const program = resolve(app ?? '', 'Contents', 'MacOS', 'worfy')
   if (app === undefined || !existsSync(program)) stop('--app names no copy of worfy: there is no Contents/MacOS/worfy in it')
   const stable = join(homedir(), 'Applications', 'worfy-stable.app')
   if (existsSync(stable) && realpathSync(program).startsWith(`${realpathSync(stable)}/`)) stop('--app is the Stable copy: copy the folder first')

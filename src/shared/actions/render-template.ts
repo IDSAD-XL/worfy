@@ -262,6 +262,19 @@ export function ownerCheckState(input: { template: string; decision: OwnerCheckD
 }
 
 /**
+ * Many checks in one message (worfy-polish ticket 602): the skill's list form with the file that holds them
+ * (src/main/acceptance/list-file.ts), which checks they are, by number alone, and the owner's words as in the form with
+ * one. The texts of the items stand in the file only. Null for a template of the owner's own: only the skill
+ * owner-check knows the list.
+ */
+export function ownerCheckListText(input: { template: string; file: string; items: readonly Pick<OwnerCheckDecision, 'epic' | 'num' | 'item'>[]; words: string }): string | null {
+  const { template, file, items, words } = input
+  if (template.trim() !== PLUGIN_HARNESS_TEMPLATES.ownerCheck) return null
+  const named = items.map(({ epic, num, item }) => `${epic} ${ticketNumber(num)} item ${item}`).join(', ')
+  return `/worfy:owner-check list ${file}\n\nThe list has ${items.length} checks: ${named}.\n\n${ownerWordsParagraph(words)}`
+}
+
+/**
  * "Fix checks", "Resolve conflicts" or "Address comments" on one pull request (worfy-pr-follow ticket 01): the
  * Project's template with {repo}, {pr} and {sha} — the head of `row` — trimmed. Refused, with the reason, when the
  * PR may not be followed or the action's reason is gone (prFollowBlock: `row` undefined is a PR that is closed or

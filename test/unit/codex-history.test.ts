@@ -164,7 +164,7 @@ describe('a thread of thread/read as transcript entries', () => {
       { uuid: 'c1', timestamp: at, sidechain: false, event: { type: 'tool_result', toolUseId: 'c1', content: '1 problem\n', isError: true, parentToolUseId: null } },
       { uuid: 'm1', timestamp: at, sidechain: false, event: { type: 'text', text: 'The build is fixed.', messageId: 'm1', parentToolUseId: null, synthetic: false } },
       { uuid: 'cc1', timestamp: at, sidechain: false, event: { type: 'notice', kind: 'notification', text: 'Context compacted' } },
-      { uuid: 'u2', sidechain: false, event: { type: 'notice', kind: 'user', text: '$triage' } },
+      { uuid: 'u2', sidechain: false, event: { type: 'notice', kind: 'user', text: '$triage', skills: ['triage'] } },
     ])
   })
 })
@@ -223,6 +223,82 @@ describe('how a turn of thread/read ended (worfy-polish ticket 529)', () => {
       expect(read(inner, { ...open, items: [review] }).filter(({ type }) => type === 'tool_result' || type === 'result')).toEqual([])
       const over = { ...open, status: 'completed', completedAt: 1793682900, items: [review] }
       expect(read(inner, over).filter(({ type }) => type === 'tool_result' || type === 'result')).toMatchObject([{ type: 'tool_result', cutOff: true }])
+    })
+
+    // A command killed with worfy read as one that runs, until the next turn (worfy-polish ticket 601).
+    describe('in a thread of worfy, whose Codex ends with worfy', () => {
+      const LAST_SIGN = command.startedAtMs
+      const ours = (startedAt: number | undefined, fields: Partial<Thread> = {}, turns: object[] = [{ ...open, items: [message, command] }]) =>
+        codexTranscript(thread({ id: 'thr_1', cwd: '/p', originator: 'worfy', turns: turns as unknown as Thread['turns'], ...fields }), startedAt)
+      const kinds = (entries: ReturnType<typeof ours>) => entries.map(({ event }) => event.type)
+
+      it('the last turn with no sign since worfy started is over: its command was cut off, at the time of its last sign', () => {
+        const entries = ours(LAST_SIGN + 1)
+        expect(entries.map(({ event }) => event)).toMatchObject([{ type: 'notice' }, { type: 'tool_use' }, { type: 'tool_result', cutOff: true }, { type: 'result', interrupted: true }])
+        expect(entries.at(-1)?.timestamp).toBe(new Date(LAST_SIGN).toISOString())
+      })
+
+      it('a sign since then, an unknown start of worfy, another program\'s thread and a turn with no time may run', () => {
+        const runs = ['notice', 'tool_use']
+        expect(kinds(ours(LAST_SIGN))).toEqual(runs)
+        expect(kinds(ours(undefined))).toEqual(runs)
+        expect(kinds(ours(LAST_SIGN + 1, { originator: 'codex_cli' }))).toEqual(runs)
+        expect(kinds(ours(LAST_SIGN + 1, {}, [{ ...open, startedAt: null, items: [{ ...command, startedAtMs: undefined }] }]))).toEqual(['tool_use'])
+      })
+
+      it('the time Codex last touched the thread is no sign: a resume after the restart moves it', () => {
+        expect(kinds(ours(LAST_SIGN + 1, { updatedAt: LAST_SIGN }))).toEqual(['notice', 'tool_use', 'tool_result', 'result'])
+      })
+
+      it('its old turn says so too: the call has no result and the turn an end', () => {
+        const read = thread({ id: 'thr_1', cwd: '/p', originator: 'worfy', turns: [{ ...open, items: [message, command] }] as unknown as Thread['turns'] })
+        const sections = (startedAt?: number) => codexOldTurn(read, { uuid: message.id }, startedAt).turn?.sections[0]
+        expect(sections()?.calls[0]).toMatchObject({ end: null })
+        expect(sections(LAST_SIGN + 1)?.calls[0]).toMatchObject({ isError: true, end: expect.any(Number) })
+      })
+    })
+
+    describe('a Subagent still open in it', () => {
+      const activity = (kind: string, ms: number) => ({ type: 'subAgentActivity', model: null, reasoningEffort: null, id: `act_${kind}`, kind, agentThreadId: 'thr_a', agentPath: '/root/parser', startedAtMs: ms, completedAtMs: ms })
+      const lanes = (turns: object[], startedAt?: number) =>
+        codexTranscript(thread({ id: 'thr_1', cwd: '/p', originator: 'worfy', turns: turns as unknown as Thread['turns'] }), startedAt)
+          .flatMap(({ event, timestamp }) => (event.type === 'subagent' ? [[event.phase, event.status, timestamp]] : event.type === 'result' ? [['result', null, timestamp]] : []))
+      const started = activity('started', 1793682813000)
+      const at = new Date(1793682813000).toISOString()
+
+      it('ends with an interrupted turn, before its result, and with the last turn of a dead thread', () => {
+        const stopped = [['started', null, at], ['finished', 'stopped', at], ['result', null, at]]
+        const cut = { ...open, items: [message, started] }
+        expect(lanes([cut, { ...open, id: 'turn_2', rootTurnId: 'turn_2', status: 'completed', completedAt: 1793682900, items: [] }])).toEqual(stopped)
+        expect(lanes([cut], 1793682813001)).toEqual(stopped)
+        expect(lanes([cut])).toEqual(stopped.slice(0, 1))
+      })
+
+      it('works on after a turn that completed, until a later end, or for good in a dead thread', () => {
+        const done = { ...open, status: 'completed', completedAt: 1793682820, items: [message, started] }
+        expect(lanes([done])).toEqual([['started', null, at]])
+        expect(lanes([done, { ...done, id: 'turn_2', rootTurnId: 'turn_2', items: [activity('completed', 1793682900000)] }], 1793682999000)).toEqual([
+          ['started', null, at],
+          ['finished', 'completed', new Date(1793682900000).toISOString()],
+        ])
+        expect(lanes([done], 1793682999000)).toEqual([['started', null, at], ['finished', 'stopped', new Date(1793682820000).toISOString()]])
+      })
+
+      // A message after the restart made the whole thread alive again, and with it a Subagent of the app-server that died.
+      it('ends with the last turn before worfy started, though the thread went on since; one started since works on', () => {
+        const done = { ...open, status: 'completed', completedAt: 1793682820, items: [message, started] }
+        const quiet = { ...done, id: 'turn_2', rootTurnId: 'turn_2', startedAt: 1793682830, completedAt: 1793682840, items: [] }
+        const since = { ...done, id: 'turn_3', rootTurnId: 'turn_3', startedAt: 1793683000, completedAt: 1793683010, items: [] }
+        const RESTART = 1793682999000
+        const stopped = [['started', null, at], ['finished', 'stopped', new Date(1793682840000).toISOString()]]
+        expect(lanes([done, quiet, since], RESTART)).toEqual(stopped)
+        expect(lanes([done, quiet, since, { ...since, id: 'turn_4', rootTurnId: 'turn_4' }], RESTART)).toEqual(stopped)
+        // The same Subagent set working again since, and what it ends with then.
+        const again = 1793683005000
+        expect(lanes([done, quiet, { ...since, items: [activity('started', again)] }], RESTART)).toEqual([...stopped, ['started', null, new Date(again).toISOString()]])
+        // Without the start of worfy nothing says that it died.
+        expect(lanes([done, quiet, since])).toEqual(stopped.slice(0, 1))
+      })
     })
   })
 

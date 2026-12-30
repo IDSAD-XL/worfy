@@ -419,6 +419,8 @@ export function agentTurns(events: readonly AgentEvent[], options: TurnOptions =
         // Set working again (a Codex send_message to an agent that ended).
         known.subagent.end = null
         known.subagent.status = null
+        // The call that spawned it may name no name, which its next event does.
+        known.subagent.description ??= event.description
         return
       }
       const turn = currentTurn(at)

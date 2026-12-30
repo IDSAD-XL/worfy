@@ -76,7 +76,8 @@ covers nothing, otherwise the one that covers least. A pinned selection always g
   the tooltips "This cannot be pinned" and "This cannot be tagged"; in a mixed selection they take the other Nodes.
 - What main refuses of Delete, Pin or a tag shows in the toolbar while the same Nodes stay selected. Any other
   gesture main refuses says so in an error toast with the reason, one at a time: `Could not move the Node: …`, `Could not hide
-  the Session: …`, `Could not save the change: …`. An added image and the text of a Note say it in their own places.
+  the Session: …`, `Could not save the change: …`. The toast goes when the same gesture is done later. An added image and the text of a
+  Note say it in their own places.
 - **Show family.** With one selected Node that has a Family, the camera fits the Family without zooming in. It skips
   members hidden by a tag filter and also works on a read-only screen.
 
@@ -367,11 +368,19 @@ selects its text and takes the selection again.
 | --- | --- |
 | title | An Epic's name and title; the title of a Node, or else the first non-empty line of its text, up to 120 characters |
 | ticket | A Ticket's `epic/NN` and title |
-| transcript | Assistant text, user text and notices of the Sessions open in this window, streaming text included |
+| transcript | Assistant text, user text and notices of the Sessions this window has the text of, streaming text included (the others: below) |
 | HANDOFF | The document, once, for the first shown HANDOFF Node, when it has been read |
 | card | The visible text of Cards with a running page, 250 ms after the Canvas moves, with a retry at 1500 ms |
 
 Hidden and archived Nodes are not found. A Card that does not answer keeps its last text.
+
+**Sessions not searched.** The window does not have the text of a Session that ended before the window was opened, or
+before the last change of Project. Of one that was resumed, or that ran while the window was loaded anew, it has only the
+newest part. A line under the bar says how many of them the search left out: "12 Sessions not
+searched", with **Search them too**. The button reads their transcripts whole, one after another ("Reading 4 of 12
+Sessions…"), and the search goes over them, and what they say later, until the bar is closed. A Session is counted while worfy does not
+know that the window has its whole text: also when another program writes on in it. Those that could not be read are counted, with
+**Try again**. worfy does not read them by itself: dozens of long transcripts take seconds.
 
 **The query.** It ignores case, trims, and collapses whitespace. Two characters are the minimum. The count reads "No
 matches", "N matches" or "k of N", with "1000+" at the limit of 1000. Every occurrence counts. If Nodes were selected at
@@ -414,6 +423,7 @@ a shell are the shell's.
 | --- | --- |
 | `src/renderer/find/CanvasFind.tsx` | The bar, its keys, the outlines, the sources it gathers and the wait for a Node |
 | `src/renderer/find/search-index.ts` | The index, the normalized query, the limit, reading order and the snippet |
+| `src/renderer/find/unread-sessions.ts` | The Sessions whose text the window does not have, and reading them on a press |
 | `src/renderer/find/canvas-requests.ts` | Requests from the palette |
 | `src/renderer/find/node-rect.ts` | Where a match is on the plane, with the chip of an Epic on the Done shelf |
 | `src/renderer/canvas/centre-on.ts` | Centring by the size the Canvas has now, for Find, Go to, and an Epic or a Session of the sidebar |
@@ -425,6 +435,7 @@ a shell are the shell's.
 **Main tests:**
 
 - `test/unit/search-index.test.ts`: the index, the query and the order.
+- `test/unit/canvas-find-transcripts.test.tsx`: the text of the Sessions, and those not searched.
 - `test/e2e/palette-find.spec.ts`: Find and Go to on a real window.
 
 ## Inserting images

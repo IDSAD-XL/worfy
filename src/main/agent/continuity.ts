@@ -76,6 +76,7 @@ import { baseName, type Attachment } from '../../shared/agent/attachments'
 import { restartText, waveContinueText, type RestartCause, type RestartSubagent } from '../../shared/agent/continue-plan'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
+import type { NoticeTime } from '../../shared/agent/quoting-notices'
 import { unknownSideEffects, type InterruptedSubagent, type UnknownSideEffects } from '../../shared/agent/unknown-side-effects'
 import { resolveBinding } from '../../shared/binding/resolve'
 import { emptySignalState, extendSignals } from '../../shared/binding/signals'
@@ -271,12 +272,14 @@ export interface RestartDelivery {
   /** The `notice` lines before the message (why it was not continued by itself), and after it. */
   before: string[]
   after: string[]
+  /** The time `after` names: when worfy started again. */
+  time?: NoticeTime
 }
 
 /** The live Session that goes on: the parts continuity uses. */
 export interface ContinuedSession {
   send(text: string, attached?: readonly Attachment[], options?: SendOptions): unknown
-  notice(text: string): void
+  notice(text: string, time?: NoticeTime): void
   adoptQueue(taken: TakenQueue): void
   /** Names Masking leaves as they are in the Session's messages (Session.keepUnmasked, worfy-prompt-privacy 03). */
   keepUnmasked?(names: readonly string[]): void
@@ -292,9 +295,9 @@ export const queueAlone = (delivery: RestartDelivery, before: string[]): Restart
  * which the Session may have got.
  */
 export function deliverRestart(session: ContinuedSession, delivery: RestartDelivery): { reason: string; rest: RestartDelivery } | null {
-  const tell = (line: string): void => {
+  const tell = (line: string, time?: NoticeTime): void => {
     try {
-      session.notice(line)
+      session.notice(line, time)
     } catch (error) {
       console.warn(`[continuity] could not show "${line}"`, error)
     }
@@ -309,7 +312,7 @@ export function deliverRestart(session: ContinuedSession, delivery: RestartDeliv
     const reason = messageOf(error)
     return { reason, rest: queueAlone(delivery, [`worfy: not given after the restart: ${reason}`]) }
   }
-  for (const line of delivery.after) tell(line)
+  for (const line of delivery.after) tell(line, delivery.time)
   if (queue.lostImages > 0) tell(lostImagesLine(queue.lostImages))
   return null
 }
@@ -392,7 +395,7 @@ export interface ContinuityDeps {
   /** When the last Update's restart record was written (`update/restart.json`); null without one. */
   updatedAt(): Promise<number | null>
   now(): number
-  /** `at` as the person reads it (clockText of orchestrator-continue.ts). */
+  /** `at` in the time zone of this Machine (clockText, src/shared/clock-text.ts); a notice carries the number too (NoticeTime). */
   clock(at: number, now: number): string
   log?(line: string): void
   exitWaitMs?: number
@@ -1094,7 +1097,7 @@ export class Continuity {
           // Gone, and only now: it went past the queue, straight to the agent (waveStops).
           sent = true
           wave.release?.(projectId)
-          session.notice(`worfy: ${restart.failed === true ? 'not updated' : 'updated'} to ${restart.version} at ${at} (Wave boundary), sent "continue ${epic}"`)
+          session.notice(`worfy: ${restart.failed === true ? 'not updated' : 'updated'} to ${restart.version} at ${at} (Wave boundary), sent "continue ${epic}"`, { at: startedAt, words: at })
           return waveOutcome(projectId, 'continued', null)
         }
       } finally {
@@ -1132,12 +1135,13 @@ export class Continuity {
     const queue = queueEntries(record.queue)
     const at = this.deps.clock(startedAt, startedAt)
     const cause = restartCause(updatedAt, record.lastEventAt, startedAt)
+    const time: NoticeTime = { at: startedAt, words: at }
     const said = cause === 'update' ? `worfy: restarted at ${at} (update)` : `worfy: restarted at ${at}`
     /** The queue of `from` as it waits for its Orchestrator; null without one. */
     const waitingOf = (from: LiveSession): WaitingQueue | null =>
       from.kind !== 'orchestrator' || entriesOf(from) === 0
         ? null
-        : { project, record: from, delivery: { text: null, queue: { ...queueEntries(from.queue), paused: true }, before: [], after: [`${said}; the queue is back, held`] } }
+        : { project, record: from, delivery: { text: null, queue: { ...queueEntries(from.queue), paused: true }, before: [], after: [`${said}; the queue is back, held`], time } }
     /** An Orchestrator that did not open at a start, or refused its queue, keeps it waiting (at a lift: resume()). */
     const keepWaiting = (): void => {
       const back = waitingOf(record)
@@ -1218,7 +1222,7 @@ export class Continuity {
     /** The Session Node keeps the chip, and its Continue gives the message and the queue as they were. */
     const chip = (why: string): void => {
       if (record.kind !== 'session-node') return
-      const delivery: RestartDelivery = { text, queue, before: [`worfy: not continued: ${why}`], after }
+      const delivery: RestartDelivery = { text, queue, before: [`worfy: not continued: ${why}`], after, time }
       this.deps.interrupted(project.id, record.nodeId, { at: startedAt, reason: why, sessionId, delivery })
     }
     if (reason !== null) {
@@ -1264,7 +1268,7 @@ export class Continuity {
         return done('interrupted', why)
       }
       // A Node the pause held keeps its delivery (interrupted), and its start has just given it.
-      const refused = lifted ? null : deliverRestart(session, { text, queue, before: [], after })
+      const refused = lifted ? null : deliverRestart(session, { text, queue, before: [], after, time })
       if (refused === null) {
         // At once, before the record is written with the same queue twice; at a lift resume() does it.
         if (!lifted) this.deps.release?.(project.id, record.nodeId)
@@ -1294,7 +1298,7 @@ export class Continuity {
       if (back !== null) await this.giveBack(back)
       return done('interrupted', REPLACED_REASON)
     }
-    const refused = deliverRestart(session, { text, queue, before: [], after })
+    const refused = deliverRestart(session, { text, queue, before: [], after, time })
     if (refused !== null) {
       this.log(`worfy: the Orchestrator of ${project.id} was opened but not continued: ${refused.reason}`)
       if (!lifted) keepWaiting()

@@ -79,6 +79,14 @@ S="$W/state.json"; state "$S" null 1 2 3
 grep -q "a.txt\|c.txt" "$GATE_DIR/log" && grep -q "c.txt" "$GATE_DIR/log" && ok "conflict: the gate ran on 1 + 3" || bad "conflict: gate log $(cat "$GATE_DIR/log")"
 [ ! -e "$(TMPW_OF)" ] && ok "conflict: the temporary worktree is removed" || bad "conflict: worktree left"
 
+# a file name outside ASCII is said as it is, not as git quotes it
+name="$(printf '\320\270\320\274\321\217').txt"
+new_world dirty-name "1:$name=one" "2:$name=two"
+S="$W/state.json"; state "$S" null 1 2
+"$WG" check "$S" >"$W/out" 2>&1; rc=$?
+[ "$rc" -eq 0 ] && grep -qF "PR #2 conflicts with the set ($name): out of the set, DIRTY" "$W/out" && [ "$(q "$S" 's.excluded[0].detail')" = "$name" ] \
+    && ok "conflict: a file name outside ASCII is said as it is" || bad "conflict, name: exit $rc: $(tail -5 "$W/out")"
+
 # --- platform and needs-mac-gate: out of the set, not merged, not run ---------------------
 new_world plat 1:a.txt 2:b.txt 3:c.txt 4:d.txt
 S="$W/state.json"; state "$S" null 1 2,platform 3,label=needs-mac-gate 4

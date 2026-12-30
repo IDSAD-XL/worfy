@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { hasExited } from '../../src/main/agent/session/process'
 import { codexAskStarter, type StartCodex } from '../../src/main/vendors/codex/account'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
-import { codexHistoryPart } from '../../src/main/vendors/codex/history'
+import { codexHistoryPart, codexTurnReader } from '../../src/main/vendors/codex/history'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 
@@ -62,6 +62,8 @@ interface FakeOptions {
   askTimeoutMs?: number
   /** A Codex folder listed before the home folder (worfy-polish ticket 234): the Machine lists ~/.codex first. */
   before?: string
+  /** When the worfy that asks started (CodexHistoryOptions.startedAt); this process by default. */
+  startedAt?: number | undefined
 }
 
 /**
@@ -100,7 +102,8 @@ function fake(script: string, options: FakeOptions = {}) {
     }
   }
   const sent = (): Record<string, unknown>[] => readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
-  return { history: codexHistoryPart({ start, codexHomes: async () => (options.before === undefined ? [codexHome] : [options.before, codexHome]) }), sent, started, timeouts, cwd, codexHome }
+  const parts = { start, codexHomes: async () => (options.before === undefined ? [codexHome] : [options.before, codexHome]), ...(options.startedAt === undefined ? {} : { startedAt: options.startedAt }) }
+  return { history: codexHistoryPart(parts), turns: codexTurnReader(parts), sent, started, timeouts, cwd, codexHome }
 }
 
 const exited = (child: ChildProcess): Promise<void> => (hasExited(child) ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve())))
@@ -169,6 +172,16 @@ describe('the past Sessions of a Project folder (thread/list)', () => {
 })
 
 describe('the transcript of a past Session (thread/read)', () => {
+  // worfy-polish ticket 601: the command read as running until the next turn of the thread.
+  it('a command killed with the worfy that ran it was cut off, in the chat and in its old turn; while that worfy may still run it runs', async () => {
+    const chat = async (startedAt?: number) => (await fake('thread-read-killed', { startedAt }).history.read('thr_worfy_1', '/')).map(({ event }) => (event.type === 'tool_result' ? { cutOff: event.cutOff } : event.type))
+    expect(await chat()).toEqual(['notice', 'tool_use', { cutOff: true }, 'result'])
+    expect(await chat(1793000000000)).toEqual(['notice', 'tool_use'])
+    const call = async (startedAt?: number) => (await fake('thread-read-killed', { startedAt }).turns.turn('thr_worfy_1', { at: 1793000000000 })).turn?.sections[0]?.calls[0]
+    expect(await call()).toMatchObject({ isError: true, end: expect.any(Number) as number })
+    expect(await call(1793000000000)).toMatchObject({ isError: null, end: null })
+  })
+
   it('reads the thread by its id with its turns: the messages, the thinking, the commands and their output', async () => {
     const at = fake('thread-read')
     const entries = await at.history.read('thr_worfy_1', '/somewhere/else')
@@ -179,7 +192,7 @@ describe('the transcript of a past Session (thread/read)', () => {
       { type: 'tool_use', id: 'cmd_1', name: 'commandExecution', input: { command: 'pnpm lint', cwd: '/fake/project' }, parentToolUseId: null },
       { type: 'tool_result', toolUseId: 'cmd_1', content: 'no problems\n', isError: false, parentToolUseId: null },
       { type: 'text', text: 'The build is fixed.', messageId: 'msg_1', parentToolUseId: null, synthetic: false },
-      { type: 'notice', kind: 'user', text: '$release-notes for 1.2' },
+      { type: 'notice', kind: 'user', text: '$release-notes for 1.2', skills: ['release-notes'] },
       { type: 'text', text: 'Notes are ready.', messageId: 'msg_2', parentToolUseId: null, synthetic: false },
     ])
     expect(entries[0]).toMatchObject({ uuid: 'user_1', timestamp: new Date(1793000000 * 1000).toISOString(), sidechain: false })

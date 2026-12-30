@@ -371,9 +371,10 @@ export const agentEvent = z.discriminatedUnion('type', [
   /**
    * A tool call. `messageId`: the answer of the model it came in, as `text` and `thinking` carry it — several calls
    * of one answer share it, which says nothing of whether they ran at the same time (worfy-agent-turn ticket 01).
-   * Absent when the Vendor names no answer (Codex).
+   * Absent when the Vendor names no answer (Codex). `skills`: the skills whose instructions the call reads, where the
+   * Vendor has no tool that calls a skill (Codex, src/main/vendors/codex/items.ts); absent when it reads none.
    */
-  timed({ type: z.literal('tool_use'), id: z.string(), name: z.string(), input: z.unknown(), parentToolUseId: nullableString, messageId: z.string().optional() }),
+  timed({ type: z.literal('tool_use'), id: z.string(), name: z.string(), input: z.unknown(), parentToolUseId: nullableString, messageId: z.string().optional(), skills: z.array(z.string()).optional() }),
   /**
    * The end of a tool call. `cutOff`: the call was cut off and its Vendor's history has no result of it (Codex,
    * src/main/vendors/codex/history.ts): it does not run any more, but nobody knows what it did, so it counts as a call
@@ -421,6 +422,13 @@ export const agentEvent = z.discriminatedUnion('type', [
      * out (src/shared/agent/quoting-notices.ts). A build that does not know the field drops it.
      */
     quotes: z.literal(true).optional(),
+    /** On `user`, from the history of a Codex Session: the skills the message calls. A live chat has the `/name` the person typed. */
+    skills: z.array(z.string()).optional(),
+    /**
+     * The time `text` names, in ms, and its words there, by the clock of the Machine the Session runs on: a window writes
+     * it by its own (shownNotice). A build that does not know the field shows the words.
+     */
+    time: z.object({ at: z.number(), words: z.string().min(1) }).optional(),
   }),
   /**
    * A task of the Session started (task_started: a subagent of the Agent tool, a Bash or a workflow

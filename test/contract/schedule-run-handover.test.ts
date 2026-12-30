@@ -1,7 +1,7 @@
 // What a scheduled run does with work and words that outlive its first turn (worfy-polish ticket 316; ADR-0118, item 8;
 // ADR-0029), over the real Layout store, Session registry, Node Sessions and Vendor drivers on the fake agents:
-// - live background tasks (Claude Code; Codex tells worfy of none) hold the run past its `result`, until the turn their
-//   end starts, or until no turn comes; a task that never ends runs into the limit of 2 hours;
+// - live background tasks hold the run past its `result`, until the turn their end starts, or until no turn comes; on Codex,
+//   where they are Subagents and start none, until the last one ends; a task that never ends runs into the limit of 2 hours;
 // - an Interrupt of a person gives them the Session at once, on both Vendors, and the next date is free;
 // - a message a person wrote is answered in the Session, which is theirs from then on: attended, before the message goes;
 // - the run's own message is no person's: an agent that dies before its first turn ends a run, new or continued after a
@@ -378,6 +378,30 @@ describe('a scheduled run whose agent left background tasks', () => {
     world.releases.release('tasks')
     expect((await world.ended).outcome).toEqual({ kind: 'done' })
     expect(world.removed).toEqual([worktree])
+  })
+
+  it('on Codex, which starts no turn with the end of a task, it ends with the last one at once (worfy-polish ticket 601)', async () => {
+    // One of the two Subagents works on after the turn. The wait for a turn is the real one: two minutes.
+    const world = await startRun('codex', 'subagents-turn')
+    await resultsCome(world, 1)
+    await settle()
+    expect(world.runs.running(SCHEDULE_ID)).toBe(true)
+    // The fake ends the Subagent after this request.
+    await world.session().commands()
+    expect((await world.ended).outcome).toEqual({ kind: 'done' })
+    expect(world.results()).toHaveLength(1)
+    expect(world.removed).toEqual([worktree])
+  })
+
+  it('on Codex, an agent that dies with its task after the turn is an Error, not the end of its last turn', async () => {
+    // The end of the task and that of the Session come one right after the other.
+    const lines = linesUpTo(CODEX_SCRIPTS, 'subagents-turn', '"id":"turn_1","items":[],"status":"completed"')
+    const world = await startRun('codex', 'died-after-turn', { lines: [...lines, '{"expect":"skills/list","result":{"data":[]}}', '{"exit":1}'] })
+    await resultsCome(world, 1)
+    await settle()
+    expect(world.runs.running(SCHEDULE_ID)).toBe(true)
+    void world.session().commands().catch(() => undefined)
+    expect((await world.ended).outcome).toMatchObject({ kind: 'error' })
   })
 
   it('waits for the turn that a task starts by its end inside the turn before it', async () => {

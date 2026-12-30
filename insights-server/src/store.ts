@@ -308,7 +308,7 @@ export function dayBefore(day: string, days: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10)
 }
 
-/** Deletes what is older than its term, a portion at a time. */
+/** Deletes what is older than its term, a portion at a time, and the jobs nobody would take. */
 export async function clean(db: Database, today: string): Promise<void> {
   for (const { table, key, days } of KEPT) {
     for (let portion = 0; portion < CLEAN_PORTIONS; portion += 1) {
@@ -319,6 +319,9 @@ export async function clean(db: Database, today: string): Promise<void> {
       if (meta.changes < CLEAN_ROWS) break
     }
   }
+  // takeJob passes over a job of an error without an issue that no known installation has any more: the owner removed the issue by
+  // hand after its days were deleted. The next Report of the error asks for an issue anew.
+  await db.prepare(`DELETE FROM issue_jobs WHERE times = 0 AND fingerprint <> '${READING}' AND NOT EXISTS (SELECT 1 FROM issues WHERE issues.fingerprint = issue_jobs.fingerprint)`).all()
 }
 
 // ---- the issues at GitHub (ticket 07) ----

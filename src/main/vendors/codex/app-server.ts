@@ -78,7 +78,7 @@ export class CodexAppServer {
     this.process = child
     // One that close() has not ended by the exit of worfy goes with it: one that hangs would not end at the end of its
     // stdin, and keep an Update from replacing the copy its program lies in (worfy-polish ticket 575).
-    const release = endOnExit(child)
+    const release = endOnExit(child, { ofCopy: true })
     child.once('exit', release)
     this.rpc = new CodexRpc({
       write: (line) => {

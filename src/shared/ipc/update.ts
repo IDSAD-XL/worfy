@@ -129,6 +129,11 @@ export const updateStateSchema = z.object({
    */
   buildProcess: z.object({ pid: z.number().int().positive(), at: z.iso.datetime() }).optional().catch(undefined),
   /**
+   * The commands worfy runs now from its own copy, `codex` and `claude`, each as `buildProcess` (worfy-polish ticket 604;
+   * src/main/update/left-commands.ts). Those that stand here at a start were left by a worfy that fell over, and are stopped.
+   */
+  commands: z.array(z.object({ pid: z.number().int().positive(), at: z.iso.datetime() })).optional().catch(undefined),
+  /**
    * "Install updates at a Wave boundary" (worfy-dev-speed ticket 07; src/main/update/wave-boundary.ts): the built
    * Update the Orchestrators were told to finish their Wave for, when (`at`), and the Projects told with the Epic each
    * one runs. `expired`: the wait is over — nothing was quiet within WAVE_BOUNDARY_LIMIT_MS of `at` (the owner is told),

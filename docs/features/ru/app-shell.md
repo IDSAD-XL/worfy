@@ -312,7 +312,7 @@ Alt+← и Alt+→, а на rail Alt+↑ и Alt+↓ двигают кнопку.
 
 ### How it works
 
-Один registry хранит одиннадцать видов main area, среди них восемь с кнопкой; Code story, Changes Ticket-а и Epic overview
+Один registry хранит виды main area, среди них восемь с кнопкой; Code story, Changes Ticket-а и Epic overview
 открываются из того, что они показывают. Имя каждого вида, tooltip, иконка, badge, нужен
 ли ему Project и что открывает нажатие записаны там один раз, и из него же строятся строки View в Command palette. Badge
 читает тот источник, который уже читает его вид: каждый вид остаётся смонтированным, поэтому badge ничего нового не

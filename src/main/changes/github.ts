@@ -167,6 +167,8 @@ const commitSchema = z
   })
   .loose()
 
+const aheadSchema = z.object({ ahead_by: z.number().int().nonnegative() })
+
 const json = (text: string, what: string): unknown => {
   try {
     return JSON.parse(text) as unknown
@@ -219,17 +221,22 @@ export class PrDiffs {
           const read = await pages(get, `${base}/commits/${scope.sha}`, GITHUB_FILES_MAX, filesOf)
           return listing(read.items, read.full ? GITHUB_FILES_MAX : null)
         })
-      case 'compare': {
-        if (!SHA.test(scope.ref)) return Promise.reject(new Error(`Since my review takes a commit of ${pr.repo}, not ${scope.ref}`))
-        return this.keep(reader, pr, `compare ${scope.ref}`, async () => {
-          const path = `${base}/compare/${scope.ref}...${pr.headOid}`
-          const files = filesOf(json(await get(path), path))
-          return listing(files, files.length >= COMPARE_FILES_MAX ? COMPARE_FILES_MAX : null)
-        })
-      }
+      case 'compare':
+        return this.since(reader, pr, scope.ref)
       case 'uncommitted':
         return Promise.reject(new Error(`A pull request has nothing uncommitted`))
     }
+  }
+
+  /** What came after the commit `ref`: the files, and how many commits, as `git rev-list --count <ref>..<head>`; null when GitHub does not say. */
+  since(reader: GhReader, pr: ChangesPrRef, ref: string): Promise<PrListing & { commits: number | null }> {
+    if (!SHA.test(ref)) return Promise.reject(new Error(`Since my review takes a commit of ${pr.repo}, not ${ref}`))
+    return this.keep(reader, pr, `compare ${ref}`, async () => {
+      const path = `repos/${pr.repo}/compare/${ref}...${pr.headOid}`
+      const answer = json(await reader.get(path), path)
+      const files = filesOf(answer)
+      return { ...listing(files, files.length >= COMPARE_FILES_MAX ? COMPARE_FILES_MAX : null), commits: aheadSchema.safeParse(answer).data?.ahead_by ?? null }
+    })
   }
 
   /** The commits of the PR, newest first, as `git log` lists a Ticket's. */

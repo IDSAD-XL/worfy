@@ -469,5 +469,25 @@ describe('Keep, Hide and Remove main refuses (worfy-polish ticket 536)', () => {
       // One toast: the next refusal takes its place.
       expect(toasts.getState().toasts.filter(({ testId }) => testId === 'layout-refused').map(({ kind, text }) => [kind, text])).toEqual([['error', `Could not ${words}: the disk is full`]])
     }
+    // It goes once main does the same, and with nothing else that goes well (ticket 605).
+    refusal = undefined
+    const press = async (name: string): Promise<string[]> => {
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name })))
+      return toasts.getState().toasts.flatMap(({ testId, text }) => (testId === 'layout-refused' ? [text] : []))
+    }
+    expect(await press('Keep')).toEqual(['Could not remove the Session: the disk is full'])
+    expect(await press('Remove')).toEqual([])
+  })
+
+  it('data main saved takes away what it said of the same field, and not of another one (worfy-polish ticket 605)', async () => {
+    const { sayRefused, settleRefused } = await import('../../src/renderer/canvas/said-refusal')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    const patch = (data: Record<string, unknown>) => ({ op: 'patchData' as const, id: 'browser', data })
+    const said = (): number => toasts.getState().toasts.filter(({ testId }) => testId === 'layout-refused').length
+    act(() => sayRefused(undefined, patch({ profile: 'work' }), 'the disk is full'))
+    act(() => settleRefused(undefined, patch({ url: 'https://example.com' })))
+    expect(said()).toBe(1)
+    act(() => settleRefused(undefined, patch({ profile: 'home' })))
+    expect(said()).toBe(0)
   })
 })

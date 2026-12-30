@@ -23,8 +23,10 @@ const items = collectExtensions(import.meta.glob('./toolbar/*.tsx', { eager: tru
  * `story` — a Code story (stories/StoryView.tsx) — has no button: openStory (stories/open.ts) opens it, Esc leaves it.
  * `changes` — the Changes of a Ticket (changes/ChangesView.tsx) — has no button either: without a Ticket it has nothing
  * to show; openChanges (changes/open.ts) opens it, its button back and Esc leave it.
+ * `week` — the weekly analytics (insights/week/WeekView.tsx, worfy-insights ticket 12) — is there only with the key of worfy's
+ * developer: its button has a fixed place (ViewZone.tsx) and no part in the layout of the View buttons.
  */
-export type ShellView = 'canvas' | 'session' | 'pipeline' | 'history' | 'pull-requests' | 'jira' | 'acceptance' | 'schedules' | 'story' | 'changes' | 'epic-overview'
+export type ShellView = 'canvas' | 'session' | 'pipeline' | 'history' | 'pull-requests' | 'jira' | 'acceptance' | 'schedules' | 'story' | 'changes' | 'epic-overview' | 'week'
 
 /** The Project the window shows. Until Projects exist (ticket 04) the toolbar shows none. */
 export interface ToolbarProject {

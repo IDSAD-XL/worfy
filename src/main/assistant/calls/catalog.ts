@@ -10,7 +10,7 @@
 // that is a function's exact name answers that function alone with its whole schema.
 import { z } from 'zod'
 import type { InvokeChannel } from '../../../shared/ipc/channels'
-import { closedReason } from './closed'
+import { closedReason, isUnnamed } from './closed'
 import { schemaWithoutYes } from './yes'
 import { effectOf, type Effect } from './effects'
 
@@ -134,7 +134,7 @@ export class FunctionCatalog {
 
   private index(): Promise<readonly Indexed[]> {
     this.indexed ??= Promise.all([this.channels(), this.commentsOf()]).then(([channels, about]) =>
-      channels.map((channel) => {
+      channels.filter(({ name }) => !isUnnamed(name)).map((channel) => {
         const text = about.get(channel.name) ?? ''
         return { channel, about: text, name: new Set(wordsOf(channel.name)), text: new Set(wordsOf(text)), schema: new Set(schemaWords(inputSchemaOf(channel))) }
       }),

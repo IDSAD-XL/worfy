@@ -39,7 +39,8 @@
 // 4. The records: each Run writes `run-suspended` with the cause — `quit`, `update` or `shutdown` — and, after a
 //    shutdown, which skips the halt, a stopped Run that still waited for its background tasks journals them as
 //    killed (Autopilot.recordQuit). Then the
-//    coordinator lets the quit go: the app quits again, and every `before-quit` and `will-quit` handler runs.
+//    coordinator lets the quit go: on the next turn of the event loop (nextTurn) the app quits again, and every
+//    `before-quit` and `will-quit` handler runs.
 //
 // A shutdown of the system (followShutdown: powerMonitor's `shutdown` on macOS and Linux, a window's `session-end`
 // on Windows) does not wait: the system will not. It departs and writes the records, with no grace and no halt;
@@ -83,6 +84,14 @@ const WALL_CLOCK: QuitClock = {
   setTimeout: (fire, delay) => setTimeout(fire, delay),
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 }
+
+/**
+ * The next turn of the event loop, where the app may quit again. Electron runs the microtasks of a `before-quit` it
+ * dispatches before it stores whether the app is quitting: a quit from one of them closes the windows, and the outer
+ * quit, which was held, then stores "not quitting" over it. No `will-quit` comes, and worfy lives on without a window
+ * (worfy-polish ticket 608). Always the real timer, never the clock of the grace.
+ */
+const nextTurn = (): Promise<void> => new Promise((done) => setTimeout(done, 0))
 
 /** A call of a Session's own that may act outside the machine and has no result yet. */
 export interface OpenCall {
@@ -303,7 +312,8 @@ export class QuitGrace {
     void asked.then((lose) => {
       if (!lose || this.released !== null) return
       this.lossAgreed = true
-      // As a new quit: the other listeners of `before-quit` stood back while the question was asked.
+      // As a new quit: the other listeners of `before-quit` stood back while the question was asked. It needs no
+      // nextTurn, as it is held here again: only the quit of the last step goes through.
       this.deps.quit()
     })
   }
@@ -461,6 +471,7 @@ export class QuitGrace {
       console.error('[quit] could not write the records of the quit', error)
     }
     if (this.viewValue !== null) this.setView(null)
+    await nextTurn()
     this.stage = 'released'
     this.deps.quit()
   }

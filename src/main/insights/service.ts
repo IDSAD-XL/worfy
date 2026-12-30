@@ -26,7 +26,7 @@ import { basename, join } from 'node:path'
 import { z } from 'zod'
 import type { InsightsState } from '../../shared/ipc/insights'
 import { CAUSES_GROUP, NOTICE_GROUPS } from '../../shared/insights/notice'
-import { readJsonFile } from '../storage/json-file'
+import { readAgain, readJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
 import { openBuilds, reasonOf } from './collect'
 import { pickFixed, type FixedBatch } from './fixed/pick'
@@ -107,6 +107,15 @@ function reasonNotDeleted(file: string): string | null {
   }
 }
 
+/** What `read` gives, or `otherwise` while the system refuses its file: the windows are told the rest all the same. */
+function orElse<T>(read: () => T, otherwise: T): T {
+  try {
+    return read()
+  } catch {
+    return otherwise
+  }
+}
+
 export class Insights {
   private readonly warn: (message: string) => void
   private readonly sender: Sender
@@ -132,7 +141,7 @@ export class Insights {
       this.written = false
       this.warn(`the reports are off in this run, for ${NOTICE_FILE} could not be read: ${reasonOf(error)}`)
     }
-    this.answers = readAnswers(options.folder)
+    this.answers = this.lastAnswer()
   }
 
   start(): void {
@@ -162,9 +171,22 @@ export class Insights {
       toTell: this.toTell(),
       causesHere: this.causesHere(),
       lastSent: this.answers?.at ?? null,
-      withoutTexts: this.sender.withoutTexts(),
-      refused: this.sender.refused(),
-      install: readInstall(this.options.folder)?.id ?? null,
+      withoutTexts: orElse(() => this.sender.withoutTexts(), false),
+      refused: orElse(() => this.sender.refused(), null),
+      install: orElse(() => readInstall(this.options.folder)?.id ?? null, null),
+    }
+  }
+
+  /**
+   * What answers.json says. While the system refuses the file, what is known already holds. At the start that is nothing, so a
+   * `stop` of the server may be asked for once more: the Report that goes then brings an answer, and a new file with it.
+   */
+  private lastAnswer(): Answers | undefined {
+    try {
+      return readAgain(() => readAnswers(this.options.folder))
+    } catch (error) {
+      this.warn(`the last answer of the server could not be read: ${reasonOf(error)}`)
+      return this.answers
     }
   }
 
@@ -278,7 +300,7 @@ export class Insights {
         this.sending = null
         if (abort.signal.aborted) return
         const before = this.answers?.at
-        this.answers = readAnswers(this.options.folder)
+        this.answers = this.lastAnswer()
         this.update()
         if (this.answers?.at !== before) this.options.fixedChanged()
       })

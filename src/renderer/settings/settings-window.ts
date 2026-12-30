@@ -29,8 +29,11 @@ export interface SettingsSearchState {
    * It stays, whole, until the next query or section.
    */
   kept: string | null
-  /** Where the focus goes on opening: the chosen section, or the search field ("Search settings" of the palette). */
-  startAt: 'section' | 'search'
+  /**
+   * Where the focus goes on opening: the chosen section, the search field ("Search settings" of the palette), or the field
+   * of the section that carries `data-start-field` (openSettingsField).
+   */
+  startAt: 'section' | 'search' | 'field'
 }
 
 const NO_SEARCH = { query: '', kept: null } as const
@@ -102,6 +105,12 @@ export function openSettings(sectionId?: string): void {
 export function openSettingsSearch(): void {
   openSettings()
   useSettingsSearch.setState({ startAt: 'search' })
+}
+
+/** Opens the window on section `sectionId` with the focus in the field that carries `data-start-field`, else as openSettings does. */
+export function openSettingsField(sectionId: string): void {
+  openSettings(sectionId)
+  useSettingsSearch.setState({ startAt: 'field' })
 }
 
 /**

@@ -52,6 +52,20 @@ describe('markdownLinks', () => {
   })
 })
 
+describe('a link with a place in the file (worfy-polish ticket 605)', () => {
+  it('names the file; an address keeps its port', () => {
+    const targets = ['notes.md:42', '../notes.md:42:7', 'store.ts:42-50', '<a note.md:3>', '../Makefile:12', 'notes.md:x', 'https://example.com:8080', 'https://example.com/a.md:42', 'localhost:5173', 'tel:42']
+    expect(markdownLinks(targets.map((target) => `[a](${target})`).join('\n')).map(({ target }) => target)).toEqual([
+      ...['notes.md', '../notes.md', 'store.ts', 'a note.md', '../Makefile', 'notes.md:x', 'https://example.com:8080', 'https://example.com/a.md:42', 'localhost:5173', 'tel:42'],
+    ])
+  })
+
+  it('is one material with the plain link to that file', () => {
+    const materials = plan(FULL, [spec(FULL, '# demo-shop\n\n[a](notes.md:42) and [b](notes.md)')])
+    expect(materials).toMatchObject([{ path: '/repo/.scratch/demo-shop/notes.md', refs: ['notes.md'], inside: true }])
+  })
+})
+
 describe('adrNumbers', () => {
   it('reads each ADR-NNNN once, outside fenced code, and not a number of other digits', () => {
     expect(adrNumbers('ADR-0107 and `ADR-0005`, ADR-0107 again, ADR-12345, ADR-12\n```\nADR-0999\n```\n')).toStrictEqual(['0107', '0005'])

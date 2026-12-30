@@ -121,7 +121,7 @@ function marked(target: EventTarget | null): HTMLElement | null {
 /**
  * The tooltips of the elements marked with `hintProps`, mounted once for the window (main.tsx). It
  * watches the document: the pointer resting on a marked element for TOOLTIP_DELAY_MS, or the keyboard
- * moving the focus onto one, shows its text next to it; leaving it, a press anywhere or Esc hides it.
+ * moving the focus onto one, shows its text next to it; leaving it, a press anywhere, typing or Esc hides it.
  * A focus that a press gave (a click, a dialog that takes the focus after a click) shows nothing, as
  * `:focus-visible` would have it.
  */
@@ -164,6 +164,8 @@ export function HintTooltips() {
     const onKey = () => {
       pressed = false
     }
+    // What is typed can take away what the hint said of a field, as of words that were not in the answer (polls/Poll.tsx).
+    const onInput = () => setShown(null)
     const onFocusIn = (event: FocusEvent) => {
       const anchor = marked(event.target)
       if (anchor !== null && anchor === event.target && !pressed) show(anchor, 'focus')
@@ -176,6 +178,7 @@ export function HintTooltips() {
     document.addEventListener('pointerdown', onPress, true)
     document.addEventListener('mousedown', onPress, true)
     document.addEventListener('keydown', onKey, true)
+    document.addEventListener('input', onInput, true)
     document.addEventListener('focusin', onFocusIn)
     document.addEventListener('focusout', onFocusOut)
     return () => {
@@ -185,6 +188,7 @@ export function HintTooltips() {
       document.removeEventListener('pointerdown', onPress, true)
       document.removeEventListener('mousedown', onPress, true)
       document.removeEventListener('keydown', onKey, true)
+      document.removeEventListener('input', onInput, true)
       document.removeEventListener('focusin', onFocusIn)
       document.removeEventListener('focusout', onFocusOut)
     }

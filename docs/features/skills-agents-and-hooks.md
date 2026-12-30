@@ -20,7 +20,7 @@ plugin carries sixteen skills of worfy's own and twenty copied from Matt Pocock'
 | `gate-queue` | `/worfy:gate-queue`, on the Machine whose Profile serves the queue | See [the cross-machine gate queue](gate-and-github.md) |
 | `max-review` | On request, or for a Ticket marked as risky | Two lenses over a whole branch, optionally on two models, a synthesis and sceptic agents. Edits and merges nothing |
 | `qmd` | Before planning, or for "why was it decided so" | The rules of searching decisions and lessons |
-| `owner-check` | `/worfy:owner-check <epic> <NN> <item> <pass\|fail> <platform> <copy> <sha\|-> [hash]`, worfy's action "Record owner check", or the owner saying in the conversation that a manual item passed or failed | Writes the owner's decision on one manual item as an `owner-check` Evidence line: Pass ticks the item, and the last one closes a Ticket with no PR of its own; Fail files a rework Ticket in the same Epic |
+| `owner-check` | `/worfy:owner-check <epic> <NN> <item> <pass\|fail> <platform> <copy> <sha\|-> [hash]`, worfy's action "Record owner check", `/worfy:owner-check list <file>` of worfy's "Accept by use", or the owner saying in the conversation that a manual item passed or failed | Writes the owner's decision on one manual item as an `owner-check` Evidence line: Pass ticks the item, and the last one closes a Ticket with no PR of its own; Fail files a rework Ticket in the same Epic. A list records many Passes in one turn |
 | `orchestrator-rules` | The model, as the orchestrator: to mark a Ticket, before a phase or a long output, at Session end or for the state file | The orchestrator rules a main Session needs at one moment: Quota, Long output, Ticket status, State file, State file vs ADR |
 | `continuous-audit` | "audit", or a scheduled run | An audit Epic of findings. A finding stays a claim until a second agent has reproduced it. In Full mode it ends with its branch pushed and a PR a person merges |
 | `overnight-fix-loop` | `/worfy:overnight-fix-loop <modules>`, by hand only | A worktree and an implementer for each module, merged into a night branch. Nothing goes into the main branch at night: a PR into the night branch merges without `land`, and the guard's always-refused rules (`--admin`, `--auto`, the API merges, a push into the main branch, a force push) still hold. In the morning, with `workflow.ci` `pr`, a person merges the night's PR on GitHub: it has no Ticket and so no `review` mark. With `batch` the Session merges it after the person's "yes" |
@@ -576,9 +576,10 @@ Harness lets them run one after another, over all Sessions and Projects of the c
   for how long, and how many wait before it. The oldest goes first. A check is named by its program and script, such as
   `pnpm lint`, never by a folder, a value of an option or a variable.
 - **A place is free** once the process that took it and its check are gone, however they ended, so nobody cleans up after a
-  kill. After 30 minutes a check no longer counts, so one that hangs keeps nobody out. Known limit on Windows, where cmd.exe
-  stands between the two: when the process that took the place is killed hard, the place is expected to be free at once, though
-  the check itself may run on. This was not tried there.
+  kill. After 30 minutes a check no longer counts, so one that hangs keeps nobody out. On Windows cmd.exe stands
+  between the two and ends with a process that is killed hard, while the check runs on. The next check that looks at the queue then
+  asks Windows once, through PowerShell, for the process cmd.exe left behind, and the place stays taken until that one ends. When
+  Windows gives no answer within 10 seconds, the place is free.
 - **The exit code** is the check's own. Without a place in 9 minutes (`--wait <seconds>` sets another limit) the check does
   not run and the code is 75; the same line started again within 5 minutes goes on from its place in the queue. Of several
   that gave up with the same line, each takes one of their places, the oldest first.

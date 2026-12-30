@@ -37,6 +37,7 @@ import type { OpenRequestEvent } from '../../shared/agent/events'
 import type { LiveSession } from '../../shared/agent/live-sessions'
 import type { SessionSettings } from '../../shared/agent/settings'
 import { whoWaits } from '../../shared/asks/who-waits'
+import { clockText } from '../../shared/clock-text'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
 import type { AutopilotPrepareAnswer } from '../../shared/ipc/autopilot-prepare'
 import { ORCHESTRATOR_KIND, orchestratorChanged, readOrchestratorData, type OrchestratorView } from '../../shared/ipc/orchestrator'
@@ -81,7 +82,7 @@ import { appAccountLimits } from './limits'
 import { refreshAppUsage } from './limits-usage'
 import { appNextConversation } from './next-conversation'
 import { Orchestrators } from './orchestrator'
-import { clockText, OrchestratorContinue } from './orchestrator-continue'
+import { OrchestratorContinue } from './orchestrator-continue'
 import { readTranscriptFacts, type TranscriptFacts } from './orchestrator-transcript'
 import type { PromptMarks } from './queue'
 import { SessionSettingsStore } from './session-settings'
@@ -216,9 +217,11 @@ const NO_FACTS: TranscriptFacts = { model: null, statusBlock: null }
 export function claudeTranscriptFacts(claude: ClaudeHomeRegistry): (projectRoot: string, sessionId: string) => Promise<TranscriptFacts | null> {
   return async (projectRoot, sessionId) => {
     // A caller of this Machine: a saved Session whose cwd is unknown is still found (RegistryRoot).
+    // Asked first: a shell that answers meanwhile does not make the folders that were looked in all there are.
+    const known = await homesKnown()
     const path = await claude.transcriptPath({ path: projectRoot, local: true }, sessionId)
     if (path !== null) return readTranscriptFacts(path)
-    if (!(await homesKnown())) throw new Error('the Claude Code folders of the Machine are not all known: the login shell environment was not read')
+    if (!known) throw new Error('the Claude Code folders of the Machine are not all known: the login shell environment was not read')
     return null
   }
 }

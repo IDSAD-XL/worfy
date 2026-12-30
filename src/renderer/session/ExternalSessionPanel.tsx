@@ -219,12 +219,12 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
     }
   }
 
-  // A round of questions of a Session of Claude Code is a poll here too, one that says where to answer it (../polls/Poll.tsx).
+  // A round of questions is a poll here too, one that says where to answer it (../polls/Poll.tsx).
   const polls = usePolls({
     events: transcript.events,
     whole: transcript.loaded && transcript.earlier === 0 && transcript.first <= 0,
     // What was filled in while it ran is under its Node, whichever way the view was opened.
-    session: agentId === undefined && maskedVendor === UNNAMED_VENDOR ? knownSession(projectId, sessionId, quoteKey(projectId, liveNodeId ?? nodeId, sessionId)) : null,
+    session: agentId === undefined ? knownSession(projectId, sessionId, quoteKey(projectId, liveNodeId ?? nodeId, sessionId)) : null,
     sessionId: null,
     refusal: readOnly ?? (line.action === 'resume' ? 'Resume this Session to answer' : line.action === 'open' ? 'Open this Session to answer' : line.text),
   })

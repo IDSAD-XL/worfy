@@ -272,7 +272,7 @@ describe('the initial marks', () => {
   // worfy-insights ticket 05: a window on a Project of a Linked machine speaks of the reports of its own Machine.
   it('the daily Reports: every insights channel and event is `local`', () => {
     const insights = channels.filter((channel) => channel.name.startsWith('insights.'))
-    expect(insights.map((channel) => channel.name).sort()).toEqual(['changed', 'fixed', 'fixedChanged', 'fixedShown', 'lastDiagnosis', 'lastReport', 'state', 'tell', 'told', 'turn'].map((name) => `insights.${name}`))
+    expect(insights.map((channel) => channel.name).sort()).toEqual(['changed', 'fixed', 'fixedChanged', 'fixedShown', 'lastDiagnosis', 'lastReport', 'state', 'tell', 'told', 'turn', 'week.changed', 'week.has', 'week.read', 'week.setKey'].map((name) => `insights.${name}`))
     for (const channel of insights) expect([channel.access, channel.use], channel.name).toEqual(['local', null])
   })
 

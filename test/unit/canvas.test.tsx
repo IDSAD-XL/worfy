@@ -363,7 +363,7 @@ type LayoutNodeInput = ReturnType<typeof node>
 /**
  * The Canvas over a fake main: `layout.apply` answers with the Layout the operation makes, corrected
  * the way main corrects it (src/main/layout/store.ts: the shared freePlace and stopResize, ADR-0038).
- * Returns every operation the renderer sent; `refuse(op)` makes main refuse every later operation of that kind.
+ * Returns every operation the renderer sent; `refuse(op)` makes main refuse every later operation of that kind, `take(op)` do them again.
  * `answers` holds what main answers on other channels; `calls` every call on them.
  */
 async function renderCanvas(projectId: string, nodes: LayoutNodeInput[], zoom = 1, answers: Readonly<Record<string, unknown>> = {}) {
@@ -455,6 +455,7 @@ async function renderCanvas(projectId: string, nodes: LayoutNodeInput[], zoom = 
     view,
     layout: () => layout.layout,
     refuse: (op: string) => void refused.add(op),
+    take: (op: string) => void refused.delete(op),
     cleanup() {
       view.unmount()
       for (const undo of restore) undo()
@@ -569,7 +570,9 @@ describe('dragging a Node on the Canvas (worfy-week ticket 06)', () => {
 
   it("a move main refuses puts the Node back at main's place, through the Canvas's first gesture", async () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    const canvas = await renderCanvas('snap-refused-0000', [node('n', 'note', 0, { text: '' })])
+    // Its own each time: the window keeps the layout of a Project, and the last move here stays.
+    const project = `snap-refused-${crypto.randomUUID()}`
+    const canvas = await renderCanvas(project, [node('n', 'note', 0, { text: '' })])
     try {
       canvas.refuse('move')
       await drag('n', { x: 0, y: 0 }, { x: 13, y: 21 })
@@ -578,7 +581,11 @@ describe('dragging a Node on the Canvas (worfy-week ticket 06)', () => {
       await waitFor(() => expect(flowNode('n').style.transform).toBe('translate(0px,0px)'))
       // And says why (worfy-polish ticket 542).
       const { toasts } = await import('../../src/renderer/toast/toasts')
-      await waitFor(() => expect(toasts.getState().toasts.filter(({ projectId }) => projectId === 'snap-refused-0000').map(({ kind, text }) => [kind, text])).toEqual([['error', 'Could not move the Node: main refuses move of “Note”']]))
+      await waitFor(() => expect(toasts.getState().toasts.filter(({ projectId }) => projectId === project).map(({ kind, text }) => [kind, text])).toEqual([['error', 'Could not move the Node: main refuses move of “Note”']]))
+      // Until the same Node is moved, wherever to (ticket 605).
+      canvas.take('move')
+      await drag('n', { x: 0, y: 0 }, { x: 45, y: 21 })
+      await waitFor(() => expect(toasts.getState().toasts.filter(({ projectId }) => projectId === project)).toEqual([]), { timeout: ms(10_000) })
     } finally {
       canvas.cleanup()
       quiet.mockRestore()

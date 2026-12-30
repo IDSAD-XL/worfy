@@ -247,7 +247,7 @@ function runClaude(binary: string, args: readonly string[], env: Readonly<Record
       }, limits.timeoutMs),
     )
     // The limits above end with worfy, and the binary lies in the copy an Update replaces (worfy-polish ticket 575).
-    const release = endOnExit(child)
+    const release = endOnExit(child, { ofCopy: true })
     child.once('exit', release)
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       if (stdout.length < CLAUDE_AI_OUTPUT_LIMIT) stdout += chunk

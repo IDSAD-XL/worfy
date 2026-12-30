@@ -82,7 +82,7 @@ const step = (...args) => {
     return r.out
 }
 // `git add` would take a conflict for resolved, its marks in the file.
-const conflicts = [...new Set(step("ls-files", "-u").split("\n").map((line) => line.split("\t")[1]).filter(Boolean))]
+const conflicts = [...new Set(step("ls-files", "-u", "-z").split("\0").filter(Boolean).map((line) => line.slice(line.indexOf("\t") + 1)))]
 if (conflicts.length) die(1, `the Workflow folder ${folder} has unresolved conflicts (${conflicts.join(", ")}): resolve them first, nothing committed`)
 step("add", "-A", ".")
 // What is staged decides, not the status: that also names an edit inside a repository in the folder, which nothing stages.

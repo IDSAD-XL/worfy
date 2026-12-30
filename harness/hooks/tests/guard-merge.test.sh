@@ -525,6 +525,8 @@ while read -r c; do
 done <<'EOF'
 env -u X gh pr merge 1 --admin
 env -C /tmp gh pr merge 1 --admin
+env A-B=x gh pr merge 1 --admin
+env -u X C=1 a.b=x gh pr merge 1 --admin
 timeout -s KILL 60 gh pr merge 1 --admin
 xargs -I {} gh pr merge {} --admin
 xargs -0I {} gh pr merge {} --admin

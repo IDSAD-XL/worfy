@@ -53,8 +53,9 @@ function Card({ card, onWrong, onAnswered }: { card: ByUseCard; onWrong: (item: 
     const result = await invoke('acceptance.byUseAccept', { projectId, epic, items: picked })
     setSending(false)
     if (!result.ok) onAnswered(false)
+    // The toast shows three lines, so what became of the click stands in the first.
     if (!result.ok) showToast({ kind: 'error', text: `Nothing was accepted: ${readableReason(result.error)}` })
-    else if (result.value.refused !== null) showToast({ kind: 'error', text: `${result.value.sent} of ${checks(result.value.total)} of ${epic} went to the Orchestrator, the rest did not: ${result.value.refused}` })
+    else if (result.value.refused !== null) showToast({ kind: 'error', text: `Only ${result.value.sent} of ${checks(result.value.total)} sent: ${result.value.refused}` })
     else showToast({ kind: 'success', text: `${checks(result.value.sent)} of ${epic} went to the Orchestrator as accepted by use` })
   }
   const notYet = async (): Promise<void> => {

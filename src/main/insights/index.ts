@@ -1,7 +1,7 @@
 // The daily Report of worfy's own errors (worfy-insights; ADR-0130): what is taken, how it is cleaned and where it lies is
 // in collect.ts, clean.ts, names.ts and outbox.ts; which Features were used and how many lines were merged is in usage/
 // (ticket 03). Whether they are counted and sent, and the notice before it, is in service.ts; the sending in send.ts, the only
-// file that sends anything (ticket 05). Which of the errors of this computer are fixed is in fixed/ (ticket 11). diagnose/ asks
+// file that sends anything (ticket 05). The numbers of a week for the developer are read in week/ (ticket 12). Which of the errors of this computer are fixed is in fixed/ (ticket 11). diagnose/ asks
 // Claude Code here for the cause of an error, and downloads the public sources of worfy for it, only where the server asks this
 // very computer for that (ticket 06).
 //
@@ -181,9 +181,15 @@ export function onFixedChange(listener: () => void): () => void {
   return () => void fixedListeners.delete(listener)
 }
 
+/** The version of this build. */
+export const versionHere = (): string => bundledHarnessVersion() ?? app.getVersion()
+
+/** The address of the server for this build; null without one. */
+export const addressHere = (): URL | null | Promise<URL | null> => findAddress({ packaged: app.isPackaged, version: versionHere() }, process.env, async () => (await agentEnv()).env)
+
 /** Starts the count and the sending of worfy's errors when there is an address to send them to; answers their end. */
 export function startInsights(): () => void {
-  const version = bundledHarnessVersion() ?? app.getVersion()
+  const version = versionHere()
   let end = (): void => undefined
   let ended = false
 
@@ -230,7 +236,7 @@ export function startInsights(): () => void {
     insights.start()
   }
 
-  const address = findAddress({ packaged: app.isPackaged, version }, process.env, async () => (await agentEnv()).env)
+  const address = addressHere()
   if (address instanceof Promise) address.then(begin).catch((error: unknown) => console.error('[insights] the count of errors did not start', error))
   else begin(address)
   return () => {

@@ -198,10 +198,12 @@ echo z >"$SW/new.md"; got="$(wfc env GIT_DIR="$OP/.git" GIT_WORK_TREE="$OP")"; r
 cp "$T/config.one" "$SHH/gate/config.json"
 # A merge a person has not finished stays theirs.
 swgit() { "${SENV[@]}" git -C "$SW" "$@"; }
-swgit switch -q -c side; echo a >"$SW/both.md"; swgit add both.md; swgit commit -q -m side
-swgit switch -q main; echo b >"$SW/both.md"; swgit add both.md; swgit commit -q -m main; swgit merge -q side >/dev/null 2>&1
+# (with a tab in the name too, which Windows takes in none)
+both="$(printf 'both-\320\270')"; command -v cygpath >/dev/null 2>&1 || both="$(printf 'both-\320\270\tand')"
+swgit switch -q -c side; echo a >"$SW/both.md"; echo a >"$SW/$both"; swgit add both.md "$both"; swgit commit -q -m side
+swgit switch -q main; echo b >"$SW/both.md"; echo b >"$SW/$both"; swgit add both.md "$both"; swgit commit -q -m main; swgit merge -q side >/dev/null 2>&1
 head="$(git -C "$SW" rev-parse HEAD)"; got="$(wfc env)"; rc=$?
-[ "$rc" = 1 ] && [[ "$got" == *"has unresolved conflicts"*"both.md"* ]] && [ "$(git -C "$SW" rev-parse HEAD)" = "$head" ] && [ -n "$(git -C "$SW" ls-files -u)" ] \
+[ "$rc" = 1 ] && [[ "$got" == *"has unresolved conflicts ($both, both.md)"* ]] && [ "$(git -C "$SW" rev-parse HEAD)" = "$head" ] && [ -n "$(git -C "$SW" ls-files -u)" ] \
     && ok "workflow-commit: unresolved conflicts -> exit 1, nothing committed or staged" || bad "workflow-commit conflict: exit $rc [$got]"
 swgit merge --abort
 echo y >"$SW/new.md"; : >"$SW/.git/index.lock"; got="$(wfc env)"; rc=$?; rm -f "$SW/.git/index.lock"

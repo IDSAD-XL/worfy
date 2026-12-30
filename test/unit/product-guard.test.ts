@@ -317,6 +317,10 @@ describe('the shell of a Product Session', () => {
     ['env -u X git push', 'git push'],
     ['env -C d git commit -m x', 'git commit'],
     ['env -i --unset X FOO=1 git push', 'git push'],
+    // env takes any name before the `=`, a shell does not.
+    ['env A-B=x git push', 'git push'],
+    ['env -u X C=1 a.b=x git push', 'git push'],
+    ['/usr/bin/env A-B=x git push', 'git push'],
     ['env -S "git push origin"', 'git push'],
     ['env -S git push', 'git push'],
     ['timeout -s KILL 5 git push', 'git push'],
@@ -433,6 +437,8 @@ describe('the shell of a Product Session', () => {
     'grep -c x <<< "git push"',
     // The reading forms of commands that also write (audit-2026-12-21 ticket 02).
     'env -u X git status',
+    'env A-B=x git status',
+    'nohup A-B=x git push',
     'timeout -s KILL 5 git log',
     'xargs -I {} git show {}',
     'env -S "git log -1"',

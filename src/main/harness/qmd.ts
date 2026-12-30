@@ -27,13 +27,14 @@
 //   (src/main/workflow/profile.ts, runHarnessScript): the three collections of a Project in the
 //   global index and their names in its Profile.
 import { spawn } from 'node:child_process'
-import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { agentEnv, getVar } from '../agent/env'
 import { installCommand, toolStart, windowsProgram } from '../first-run/tools'
 import { endOnExit, killTree, runHarnessScript, type SpawnProcess } from '../workflow/profile'
 import { parseJsonText } from '../storage/json-text'
+import { moveWhenFree } from '../storage/move'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -185,7 +186,7 @@ function writeModelsAnswer(harnessHome: string, answer: ModelsAnswer, models: re
   const file = join(harnessHome, MODELS_ANSWER_FILE)
   const tmp = `${file}.tmp-${process.pid}`
   writeFileSync(tmp, [answer, ...models, ''].join('\n'))
-  renameSync(tmp, file)
+  moveWhenFree(tmp, file)
 }
 
 interface RunResult {

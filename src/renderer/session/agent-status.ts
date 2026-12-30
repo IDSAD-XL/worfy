@@ -335,7 +335,12 @@ export function nextAgentStatus(status: AgentStatus, event: AgentEvent, index: n
     case 'subagent': {
       const id = event.toolUseId
       if (id === null) return status
-      if (event.phase === 'started') return event.isBackgrounded === true ? { ...status, background: new Set([...status.background, id]) } : status
+      if (event.phase === 'started') {
+        // One set working again under the id it had (a Codex Subagent, its thread) has its line again.
+        const ended = status.ended.has(id) ? new Set([...status.ended].filter((each) => each !== id)) : status.ended
+        const background = event.isBackgrounded === true ? new Set([...status.background, id]) : status.background
+        return ended === status.ended && background === status.background ? status : { ...status, background, ended }
+      }
       const background = new Set(status.background)
       background.delete(id)
       // Its steps may outlive its call in the window (KEEP_EVENTS): its line ends all the same.

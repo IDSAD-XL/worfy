@@ -20,6 +20,7 @@ import {
   type TerminalSink,
 } from '../../src/main/terminal/pty'
 import { alive, folderLine, harness, home, IGNORE_HANGUP, needsWindowsPowerShellOffRunner, NODE, PROJECT, root, say, SAY_THE_FOLDER, sayTheSize, SHELL_NAME, SYSTEM_ROOT, useTerminalScratch, WINDOWS, windowsEnv, type OpenResult, type Window } from './terminal-harness'
+import { ElectronQuit } from '../electron-quit'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { on: vi.fn() }, BrowserWindow: { getAllWindows: () => [] } }))
@@ -994,6 +995,23 @@ describe('wireRegistry: the shells follow the Layout, the Projects and quitting'
     warn.mockRestore()
   })
 
+  it('shells that need no wait still let worfy quit: app.quit() does not come inside the will-quit dispatch, where Electron ignores it (worfy-polish ticket 608)', async () => {
+    const app = new ElectronQuit()
+    let size = 1
+    const closing = {
+      get size() {
+        return size
+      },
+      closeAll: () => {
+        size = 0
+        return Promise.resolve()
+      },
+    } as unknown as TerminalRegistry
+    wireRegistry(closing, { ...wiring([]), app, quitWaitMs: 5000 })
+    app.quit()
+    await vi.waitFor(() => expect(app.exited).toBe(true), { timeout: ms(2000) })
+  })
+
   it('the wait of a quit is longer than what closing a Terminal may take: 3 s, and on Windows 6 s, a second past the bound of a close there', async () => {
     expect({ QUIT_WAIT_MS, WINDOWS_QUIT_WAIT_MS, WINDOWS_CLOSE_BOUND_MS }).toEqual({ QUIT_WAIT_MS: 3000, WINDOWS_QUIT_WAIT_MS: 6000, WINDOWS_CLOSE_BOUND_MS: 5000 })
     vi.useFakeTimers()
@@ -1009,7 +1027,8 @@ describe('wireRegistry: the shells follow the Layout, the Projects and quitting'
         w.quit.mockImplementation(() => (waits[platform] = Date.now() - started))
         await vi.advanceTimersByTimeAsync(10_000)
       }
-      expect(waits).toEqual({ win32: 6000, darwin: 3000, linux: 3000 })
+      // And the timer turn the quit comes on, one millisecond of the fake clock.
+      expect(waits).toEqual({ win32: 6001, darwin: 3001, linux: 3001 })
     } finally {
       vi.useRealTimers()
       vi.restoreAllMocks()

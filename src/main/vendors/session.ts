@@ -295,6 +295,11 @@ export interface SessionHandle {
    * that is not among its background tasks (Claude Code).
    */
   waitsForSubagents?(): boolean
+  /**
+   * The Vendor starts no turn with the end of a background task: its agent waits for the task itself (Codex), so nobody
+   * waits for such a turn (worfy-polish ticket 601). Absent: a Vendor that starts one with the task's report (Claude Code).
+   */
+  readonly noReportTurn?: true
   /** Ends the process: its events end, and a permission request it still has open is withdrawn. */
   close(): void
   /** null: the Vendor's default model (for Claude, the user's own model from settings.json). */

@@ -8,6 +8,8 @@ import { EpicOverviewScreen } from '../epic-overview/EpicOverview'
 import { setFocusSlot } from '../focus/focus-state'
 import { GettingStartedPanel } from '../getting-started/GettingStartedPanel'
 import { GuideHost } from '../guide/GuideHost'
+import { useWeekly } from '../insights/week/store'
+import { WeekView } from '../insights/week/WeekView'
 import { JiraView } from '../jira/JiraView'
 import { MachineDialogs } from '../machines/MachineDialogs'
 import { PullRequestsView } from '../pr-inbox/PrInboxView'
@@ -130,6 +132,8 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
   const layout = useAppSettings((settings) => settings.viewButtons) ?? DEFAULT_VIEW_BUTTONS
   const views: ViewSwitch = { layout, view, project, onViewChange: setView }
   const canvasUnshown = view !== 'canvas' && !canvasLaidOut
+  // The weekly analytics, for who has the key of worfy's developer (worfy-insights ticket 12): without it there is no such view.
+  const weekly = useWeekly()
 
   return (
     <div ref={shell} className="w-shell" data-testid="app-shell" data-sidebar={sidebar}>
@@ -217,6 +221,13 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
                 <EpicOverviewScreen activeProjectId={project?.id} />
               </ErrorBoundary>
             </div>
+            {weekly ? (
+              <div className="w-shell__view" data-view="week" hidden={view !== 'week'}>
+                <ErrorBoundary scope="view" name="week">
+                  <WeekView shown={view === 'week'} />
+                </ErrorBoundary>
+              </div>
+            ) : null}
           </main>
         </div>
       </div>

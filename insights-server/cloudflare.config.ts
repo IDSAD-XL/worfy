@@ -3,7 +3,7 @@ import * as entrypoint from './src/worker.ts' with { type: 'cf-worker' }
 
 // The number of the D1 database, the `uuid` that `cf d1 create` prints. It is not a secret. The zeros
 // stand for a database that is not made yet: enough for `cf dev` and `cf deploy --dry-run`.
-const DATABASE_ID = '00000000-0000-4000-8000-000000000000' // <- put the number of your database here
+const DATABASE_ID = '644fa671-bb1c-4052-a1df-50b32c4321cb'
 
 export default defineConfig({
   worker: {

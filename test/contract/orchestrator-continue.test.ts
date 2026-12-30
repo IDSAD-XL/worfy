@@ -209,7 +209,7 @@ function harness(options: HarnessOptions) {
       const live = registry.get(sessionId)
       return {
         send: (...args: Parameters<typeof live.send>) => live.send(...args),
-        notice: (text: string) => live.notice(text),
+        notice: (text, time) => live.notice(text, time),
         get state() {
           return forceState ?? live.state
         },
@@ -275,6 +275,8 @@ function harness(options: HarnessOptions) {
   /** worfy's lines in the transcript of the Project's Orchestrator: its `notice` events of kind `notification`. */
   const notices = (projectId?: string) =>
     events.flatMap(({ sessionId: id, event }) => (event.type === 'notice' && event.kind === 'notification' && (projectId === undefined || id === sessionId(projectId)) ? [event.text] : []))
+  /** The time each of those lines names, as the event carries it for the window (worfy-polish ticket 603). */
+  const times = () => events.flatMap(({ event }) => (event.type === 'notice' && event.kind === 'notification' ? [event.time] : []))
   /** The ends of the Project's turns so far: true for a turn that ended with an error. */
   const results = (projectId?: string) =>
     events.flatMap(({ sessionId: id, event }) => (event.type === 'result' && (projectId === undefined || id === sessionId(projectId)) ? [event.isError] : []))
@@ -305,7 +307,7 @@ function harness(options: HarnessOptions) {
     else paused.delete(projectId)
     for (const listener of pauseListeners) listener()
   }
-  return { registry, tracker, orchestrators, continuer, setPaused, open, write, session, sessionId, messages, notices, results, timers: moduleTimers, setOn, setOnSilently, touchSettings, setUnattended, setState, emitState, releases, windowEvents, dataRoot }
+  return { registry, tracker, orchestrators, continuer, setPaused, open, write, session, sessionId, messages, notices, times, results, timers: moduleTimers, setOn, setOnSilently, touchSettings, setUnattended, setState, emitState, releases, windowEvents, dataRoot }
 }
 
 /** The local clock time of `at`, as the lines in the transcript show it. */
@@ -327,6 +329,7 @@ describe('Auto-continue of a manual turn of the Orchestrator (worfy-retry ticket
     expect(h.timers.live().map((timer) => timer.at)).toEqual([at])
     expect(h.continuer.wait(PROJECT)).toEqual({ kind: 'retry', attempt: 1, of: MAX_RETRIES, error: 'overloaded', until: at })
     expect(h.notices()).toEqual([`worfy: API error 529, retry 1 of ${MAX_RETRIES} at ${hhmm(at)}`])
+    expect(h.times()).toEqual([{ at, words: hhmm(at) }])
     await tick()
     expect(h.messages()).toEqual([PERSON])
     // The windows get the line below the error row it tells of.
@@ -445,6 +448,7 @@ describe('Auto-continue of a manual turn of the Orchestrator (worfy-retry ticket
     expect(h.timers.live().map((timer) => timer.at)).toEqual([at])
     expect(h.continuer.wait(PROJECT)).toEqual({ kind: 'limits', window: 'seven_day', until: at })
     expect(h.notices()).toEqual([`worfy: waiting for the Limits, resumes ${hhmm(at)}`])
+    expect(h.times()).toEqual([{ at, words: hhmm(at) }])
     await tick()
     expect(h.messages()).toEqual([PERSON])
 
@@ -459,6 +463,19 @@ describe('Auto-continue of a manual turn of the Orchestrator (worfy-retry ticket
     expect(h.results()).toEqual([true, false])
     expect(h.continuer.wait(PROJECT)).toBeNull()
     expect(h.timers.live()).toEqual([])
+  })
+
+  // worfy-polish ticket 603: the fake Session is on Opus.
+  it.each([
+    ['the refused week of another model is not waited for: a try in 30 minutes', 'seven_day_sonnet', { window: null, until: START_MS + RECHECK_MS }],
+    ['the refused week of its own model is waited for', 'seven_day_opus', { window: 'seven_day_opus', until: START_MS + 96 * 3_600_000 + RESUME_MARGIN_MS }],
+  ])('%s', async (_name, window, wait) => {
+    const h = harness({ script: 'orchestrator-continue-limits-text' })
+    h.tracker.record([{ window, state: { utilization: 1, resetsAt: START_MS / 1000 + 96 * 3600, status: 'rejected', receivedAt: START_MS - 1000, source: 'sdk' } }])
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.continuer.wait(PROJECT) !== null, 'the wait for the Limits')
+    expect(h.continuer.wait(PROJECT)).toEqual({ kind: 'limits', ...wait })
   })
 
   it('the Masking settings cannot be read when the wait is over (worfy-polish ticket 427): the continuation does not go, and the chat says why', async () => {

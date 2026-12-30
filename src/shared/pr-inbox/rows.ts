@@ -55,7 +55,8 @@ export type PrLines = Parameters<typeof repoFactsOf>[0]
  * The Ticket whose `PR:` line names a PR. A `PR:` line with a repository (`PR: lib#41`) names that repository's PR; a
  * bare `PR: #N` names PR N of the Ticket's `Repo:` repository, or of any repository when it has none (a Project of one
  * repository). Of a Ticket over several repositories a bare one names none: two of them may have a PR N, and `ticket pr`
- * writes no such line (harness/bin/TICKETS.md, "Header"). One written by hand is still read more widely by `wave-brief`.
+ * writes no such line (harness/bin/TICKETS.md, "Header"). `wave-brief` and `workflow_read` (src/main/mcp/app-reads.ts)
+ * read it by the same rule.
  */
 export const ticketNaming = <T extends PrLines>(row: Pick<PrInboxRow, 'repo' | 'number' | 'inProject'>, tickets: readonly T[]): T | undefined =>
   tickets.find((ticket) => {

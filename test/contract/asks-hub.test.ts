@@ -13,6 +13,7 @@ import { EventEmitter } from 'node:events'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { acceptanceQueue } from '../../src/shared/acceptance/queue'
+import type { AgentEvent } from '../../src/shared/agent/events'
 import { askListSchema, type AskList, type AskSourceSession } from '../../src/shared/asks/asks'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import type { AcceptanceState } from '../../src/shared/ipc/acceptance'
@@ -629,7 +630,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       tasks: [] as { taskId: string; taskType: string | null; description: string | null }[],
       /** The messages in the queue of Session s1. */
       queue: [] as { id: string; text: string; own?: true; run?: string }[],
-      /** The Sessions of another Vendor, whose chat shows no polls. */
+      /** The Sessions that have no history to read. */
       others: new Set<string>(),
       /** The transcript of each Session is `<id>.jsonl` here; how often one was asked for. */
       transcripts: scratch,
@@ -1410,7 +1411,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect(rounds(window).map((ask) => [ask.text, ask.since])).toEqual([['2 questions: Price, Retries', T0 + HOUR]])
   })
 
-  it('no Ask for a round copied from a file, one asked without the skill, or one of a Vendor without polls', async () => {
+  it('no Ask for a round copied from a file, one asked without the skill, or one of a Session that has no history to read', async () => {
     const h = standIns()
     const { window } = await start(h)
     writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, { type: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-read', content: `# Notes\n\n${ROUND}` }] }))
@@ -1430,6 +1431,46 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     h.session('p1', done(T0 + SECOND))
     await settle()
     expect(rounds(window)).toEqual([])
+  })
+
+  it('a Codex Session with a round gives an Ask, which goes with the answer; not for a round its shell showed (worfy-live-blocks ticket 07)', async () => {
+    const h = standIns()
+    const history: object[] = []
+    let reads = 0
+    // What Codex gives of its thread: events, no file.
+    h.parts.pollHistory = () => ({
+      restMs: 60 * SECOND,
+      transcript: () => {
+        reads += 1
+        return Promise.resolve([...history] as AgentEvent[])
+      },
+    })
+    const tell = (event: object): void => {
+      history.push(event)
+      h.session('s1', event)
+    }
+    const shell = (id: string, output: string, more: object = {}): void => {
+      tell({ type: 'tool_use', id, name: 'commandExecution', input: { command: 'cat it', cwd: '/repo' }, parentToolUseId: null, ...more })
+      tell({ type: 'tool_result', toolUseId: id, content: output, isError: false, parentToolUseId: null })
+    }
+    const { window } = await start(h)
+    shell('exec-1', 'The instructions', { skills: ['grilling'] })
+    tell(text(ROUND, 'msg-1'))
+    h.session('s1', done(T0 + 5 * SECOND))
+    await settle()
+    expect(rounds(window)).toMatchObject([{ id: 'session:s1:poll', kind: 'session-question', text: '2 questions: Storage, Retries', since: T0 + 5 * SECOND }])
+    const answer = answerText([{ n: 1, title: 'Storage', given: { kind: 'yes' } }, { n: 2, title: 'Retries', given: { kind: 'yes' } }])
+    history.push({ type: 'notice', kind: 'user', text: answer })
+    h.session('s1', { type: 'prompt', text: answer })
+    await settle()
+    expect(rounds(window)).toEqual([])
+    const before = reads
+    shell('exec-2', `# Notes\n\n${NEXT}`)
+    tell(text(NEXT, 'msg-2'))
+    h.session('s1', done(T0 + 9 * SECOND))
+    await settle()
+    expect(rounds(window)).toEqual([])
+    expect(reads).toBe(before + 1)
   })
 
   it('a round a Session asked before worfy heard it, as a resumed one, is found in its transcript, once', async () => {

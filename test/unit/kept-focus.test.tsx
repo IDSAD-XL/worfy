@@ -143,6 +143,22 @@ describe('the focus is not taken from the person', () => {
     expect(where()).toBe('row c')
   })
 
+  it('but in a place that asks for it, a press with the mouse moves it too', () => {
+    const Asks = ({ rows }: { rows: string[] }) => {
+      useKeptFocus({ in: '.row', rows: '.row', or: () => null, afterClick: true })
+      return rows.map((name) => (
+        <div key={name} className="row" data-testid={name}>
+          <button type="button">Dismiss</button>
+        </div>
+      ))
+    }
+    const { rerender } = render(<Asks rows={['a', 'b']} />)
+    fireEvent.pointerDown(dismiss('a'))
+    focus(dismiss('a'))
+    rerender(<Asks rows={['b']} />)
+    expect(where()).toBe('row b')
+  })
+
   it('who went on after it was lost behind the back of the place', () => {
     start('a', 'b')
     const lost = dismiss('a')

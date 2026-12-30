@@ -86,7 +86,8 @@ its own read of these fields: the menu shows the toast above, and the form refus
   A call that reaches outside and has no result (a `git push` cut off) is not retried. Each turn is judged by its own
   calls and its own Limits status, a turn a background task's notification starts too.
 - A refusal by the Limits waits for the reset of the window the Vendor reported, plus 2 minutes, however far away;
-  without a reset time it tries again every 30 minutes, for 24 hours at most. Then it sends the continuation a run sends
+  without a reset time it tries again every 30 minutes, for 24 hours at most; which window it waits for when the refusal
+  names none is the same as [in a run](autopilot-faults.md#waiting-for-the-limits). Then it sends the continuation a run sends
   after the Limits. On Codex the windows are read again first, as a run reads them (free, no model tokens): while one
   is still used up, nothing goes, and the wait goes on until that window's new reset. A turn the person interrupted is
   never continued. After a passing 429 of the API ("not your usage limit") it tries again every 30 minutes too, and
@@ -102,7 +103,8 @@ its own read of these fields: the menu shows the toast above, and the form refus
   Limits, resumes 14:20` (without a reset time `…, no reset time reported, next try at 14:20`), `worfy: sent "continue"
   after the Limits wait`, `worfy: API error (rate limited), next try at 14:20` and `worfy: sent "continue" after the wait:
   API error (rate limited)` after a passing 429, `worfy: not continued: …` (a quota, or no reset time for 24 hours), `worfy: Auto-continue is
-  off; nothing was sent` and `worfy: a turn is under way; nothing was sent, its end decides`. Times are local; a time on
+  off; nothing was sent` and `worfy: a turn is under way; nothing was sent, its end decides`. Times are by the clock of
+  the computer that shows the chat, also for an Orchestrator on a Linked machine; a time on
   another day carries its date. These lines live only while the app runs: worfy does not write them into the transcript
   file, so after a restart they are gone.
 - A message of the person during the wait takes the continuation's place; a message queued during the turn goes

@@ -550,7 +550,7 @@ function refusedSimple(words, shell, depth, walk, input = []) {
     if (LEADING_VALUE_OPTIONS[leading]?.test(word) === true) at++;
     else if (leading === "function" || leading === "coproc" && words[at + 1] === "{") leading = "";
     else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word);
-    else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith("-") && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break;
+    else if (!(leading === "env" ? /^[^-=][^=]*=/ : /^[A-Za-z_][A-Za-z0-9_]*=/).test(word) && !word.startsWith("-") && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break;
   }
   if (at >= words.length) return null;
   const program = programOf(words[at] ?? "");

@@ -157,11 +157,19 @@ export const digestSchema = z.object({
 })
 export type Digest = z.infer<typeof digestSchema>
 
+/** A repository of GitHub, `owner/name`, in the characters GitHub allows. */
+const repo = z.string().regex(/^[\w-]{1,39}\/(?!\.\.?$)[\w.-]{1,100}$/)
+
 /** What `GET /v1/week` answers. */
 export const weekSchema = digestSchema.extend({
+  /** The private repository the issues are in, `owner/name`. Absent when the server has none, and anything that is no such name counts as absent. */
+  repo: repo.optional().catch(undefined),
   /** The week that is not over yet. It can be asked for, and is counted anew at most every ten minutes. */
   running: week,
   /** The weeks the schedule has counted, the newest first; the running one is not among them. A week that is missing here means the schedule did not run. */
   weeks: z.array(week),
 })
 export type Week = z.infer<typeof weekSchema>
+
+/** The page of an issue: worfy makes the address itself, from the name alone. */
+export const issueUrl = (name: string, issue: number): string => `https://github.com/${name}/issues/${issue}`

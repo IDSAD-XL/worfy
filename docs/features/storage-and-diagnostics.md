@@ -169,8 +169,9 @@ the later tries are one call each. When the app quits, the write of each `layout
 Projects together, and so does the write before a quit or a restart asks whether changes may be lost ([Canvas](canvas.md)), with a
 second of its own. A state file written through `json-file.ts` waits in the same steps, half a second at most for a write,
 unless its store says otherwise, and so does the set-aside of an unreadable one. After that the write fails and the old
-file stays. `viewports.json`, which is tried again by itself, the files of the `insights` folder, and a file with a writer
-of its own, such as `window-state.json`, are renamed in one call. On macOS each of these moves is one call.
+file stays. The files of the `insights` folder and those with a writer of their own, such as `window-state.json` and the secrets of the
+link, wait in the same steps. `viewports.json`, which is tried again by itself, is renamed in one call, and so are the few files listed with
+their reason in `test/unit/busy-file-moves.test.ts`. On macOS each of these moves is one call.
 
 ### Implementation
 
@@ -261,6 +262,7 @@ The subfolder of a Project:
 | `hidden-subagents.json` | The Subagent entries the user hid, by Session | `src/main/claude-home/hidden-subagents.ts` |
 | `browser-profiles.json` | The Browser profiles; their sign-ins are in the `persist:` partitions | `src/main/browser/profiles.ts` |
 | `acceptance-sent.json` | The decisions sent from the Acceptance view that no Ticket records yet: ids, the verdict and the time, never the words | `src/main/acceptance/sent-store.ts` |
+| `owner-checks` (folder) | The checks of one click on **Accept N checks by use**, a file per message to the Orchestrator, for the skill `owner-check` to read: the text of each check, the machine, the commit, the words «accepted by use» and the day. A file older than 30 days goes with the next click, and one whose message could not be sent goes at once | `src/main/acceptance/list-file.ts` |
 | `asks.json` | The answers to Tickets that the Ticket does not show yet, and the failed Runs whose request the user dismissed | `src/main/asks/store.ts` |
 | `habits.json` | The Habits of this Project | `src/main/habits/store.ts` |
 | `epic-edits.json` | The unsaved edits of the Epic overview, and the versions Undo puts back | `src/main/storage/epic-edits.ts` |
@@ -519,7 +521,7 @@ came, which features were used on two or more days, and how many lines were merg
 Report and no installation ID is in them. A computer that is not marked as known is counted in one number and nowhere else. The server counts a week on
 Monday and once more a week later, for the Reports that come late. When a new feature comes with a promise, how many computers will
 use it or how rare an error will become, the numbers of its first 14 days stand beside it with a proposal: keep, rework or remove. The
-developer decides; the server switches nothing off. A page for these numbers in worfy does not exist yet.
+developer decides; the server switches nothing off.
 
 #### A failed start
 
@@ -671,11 +673,11 @@ Each time worfy's main process runs JavaScript for more than 200 ms without a br
 from it for that long. Each such block becomes one line of `diagnostics/main-thread.log` in the data folder:
 
 ```text
-2026-12-01T10:00:00.150Z 250 claudeHome.subagents
+2026-12-01T10:00:00.150Z 250 claudeHome.subagents 3522
 ```
 
-The line holds the time the block began, its length in ms and the label of the task that held the thread. The label of
-an IPC call is its channel. The timers and the file watcher that read the most also name themselves:
+The line holds the time the block began, its length in ms, the label of the task that held the thread and the build
+(`-` for a build without a number; a line of an older build has none). The label of an IPC call is its channel. The timers and the file watcher that read the most also name themselves:
 `timer:flightRecorder.recompute`, `timer:stages.refresh`, `timer:archive.tick`, `timer:registry.poll` and `watch:docs`.
 The label follows the task across `await`, so a block that begins in a file callback the task waited for still carries
 the task's label. A block that no labelled task held is `unknown`. When the file would grow past 1 MiB it becomes
@@ -698,7 +700,7 @@ it takes about 2 ms, and 7 ms the first time.
 #### Long frames of a window
 
 Each frame of a window that takes 100 ms or more becomes one line of `diagnostics/renderer-frames.log`, in the same
-format, rotation and size limit as `main-thread.log`. The window watches its frames with the browser's
+format but for the build, with the same rotation and size limit as `main-thread.log`. The window watches its frames with the browser's
 `PerformanceObserver`: `long-animation-frame` entries, or `longtask` entries where those are not supported. The label
 is the script that took most of the frame, as the browser attributes it: what called it and the name of its function,
 for example `TimerHandler:setInterval>tick` or `BUTTON#send.onclick>onSend`. A frame with no script long enough to be

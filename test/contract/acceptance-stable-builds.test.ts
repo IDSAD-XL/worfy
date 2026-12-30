@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { KEEP_DAYS, NEAR_DAYS, countedBuilds, readStableBuilds, recordUse, stableBuildsPath, useRecorder, type UseRecorder } from '../../src/main/acceptance/stable-builds'
+import { KEEP_DAYS, NEAR_DAYS, countedBuilds, followUse, readStableBuilds, recordUse, stableBuildsPath, useRecorder, type UseRecorder, type UseWindows } from '../../src/main/acceptance/stable-builds'
 import { removeTestTree } from '../remove'
 
 const A = 'a'.repeat(40)
@@ -22,6 +22,75 @@ afterEach(() => {
 })
 
 const recorder = (over: Partial<UseRecorder> = {}) => useRecorder({ stable: () => true, commit: async () => A, dataDir: () => dir, now: () => at('2026-12-28'), ...over })
+
+/** worfy's windows: `focus()` as a window gets the focus, `input()` as something is done in window `at`. */
+function fakeWindows() {
+  const focused: (() => void)[] = []
+  const created: ((event: unknown, window: never) => void)[] = []
+  const inputs: ((event: unknown, input: { type: string }) => void)[] = []
+  const windows = { on: (event: string, listener: never) => void (event === 'browser-window-focus' ? focused : created).push(listener) } as unknown as UseWindows
+  return {
+    windows,
+    open: () => created.forEach((each) => each({}, { webContents: { on: (_event: string, listener: never) => void inputs.push(listener) } } as never)),
+    focus: () => focused.forEach((each) => each()),
+    input: (type: string, at = 0) => inputs[at]!({}, { type }),
+  }
+}
+
+describe('a person at worfy (worfy-polish ticket 602)', () => {
+  let now: number
+  function started() {
+    const fake = fakeWindows()
+    now = at('2026-12-28')
+    const use = recorder({ now: () => now })!
+    const uses: Promise<void>[] = []
+    followUse(fake.windows, () => void uses.push(use()), () => now)
+    fake.open()
+    return { ...fake, days: async () => (await Promise.all(uses), readStableBuilds(dir).flatMap((build) => build.days)) }
+  }
+
+  it('the focus of the start is no use, and what moves without a hand is none either', async () => {
+    const worfy = started()
+    worfy.focus()
+    for (const type of ['mouseMove', 'mouseEnter', 'mouseLeave', 'keyUp', 'char']) worfy.input(type)
+    expect(await worfy.days()).toEqual([])
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  it.each(['mouseDown', 'mouseWheel', 'rawKeyDown', 'keyDown'])('after it the first %s counts the day', async (type) => {
+    const worfy = started()
+    worfy.focus()
+    worfy.input(type)
+    expect(await worfy.days()).toEqual(['2026-12-28'])
+  })
+
+  it('a window that gets the focus later counts, without a key or a click', async () => {
+    const worfy = started()
+    worfy.focus()
+    worfy.focus()
+    expect(await worfy.days()).toEqual(['2026-12-28'])
+  })
+
+  it('a window that keeps the focus over midnight counts the next day by what is done in it, also in a second window', async () => {
+    const worfy = started()
+    worfy.focus()
+    worfy.input('mouseDown')
+    now = at('2026-12-29')
+    expect(await worfy.days()).toEqual(['2026-12-28'])
+    worfy.open()
+    worfy.input('keyDown', 1)
+    expect(await worfy.days()).toEqual(['2026-12-28', '2026-12-29'])
+  })
+
+  it('asks for the day once, however much is done in it', () => {
+    const { windows, open, input } = fakeWindows()
+    const use = vi.fn()
+    followUse(windows, use, () => at('2026-12-28'))
+    open()
+    for (let each = 0; each < 50; each++) input('keyDown')
+    expect(use).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('the days of a build', () => {
   it('a day is written once, however often a window gets the focus', async () => {

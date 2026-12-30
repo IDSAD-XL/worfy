@@ -89,6 +89,86 @@ describe('what the events of a Session leave of a round', () => {
   })
 })
 
+describe('a history that could not be read, as when Codex gives no answer (worfy-live-blocks ticket 07)', () => {
+  const REST = 60_000
+  beforeEach(() => void vi.useFakeTimers({ now: T0 }))
+  afterEach(() => void vi.useRealTimers())
+
+  /** The rounds of Sessions over a history that is refused until `heals`; a change looks at once, as the build of the hub does. */
+  function refusing() {
+    let id = 's'
+    let gives: AgentEvent[] | null = null
+    const counted = { reads: 0, changes: 0 }
+    const polls = new SessionPolls({
+      history: () => ({ restMs: REST, transcript: () => ((counted.reads += 1), gives === null ? Promise.reject(new Error('no answer')) : Promise.resolve(gives)) }),
+      changed: () => {
+        counted.changes += 1
+        polls.see(id, false)
+      },
+      now: () => Date.now(),
+      log: () => undefined,
+    })
+    const pass = (by: number): Promise<unknown> => vi.advanceTimersByTimeAsync(by)
+    const see = async (): Promise<number> => {
+      polls.see(id, false)
+      await pass(0)
+      return counted.reads
+    }
+    return { polls, counted, pass, see, heals: (events: AgentEvent[]) => (gives = events), renamed: (to: string) => polls.hear((id = to), { type: 'renamed', from: 's' } as AgentEvent) }
+  }
+
+  it('is left alone for its rest, then looked at once more by itself, and after that only with the next event', async () => {
+    const h = refusing()
+    expect(await h.see()).toBe(1)
+    await h.pass(REST - 1)
+    expect(await h.see()).toBe(1)
+    await h.pass(1)
+    expect(h.counted).toEqual({ reads: 2, changes: 1 })
+    await h.pass(10 * REST)
+    expect(h.counted).toEqual({ reads: 2, changes: 1 })
+    expect(await h.see()).toBe(3)
+  })
+
+  it('gives its round to that look; the next refusal has one of its own', async () => {
+    const h = refusing()
+    await h.see()
+    h.heals([SKILL, says(SKILL_ROUND)])
+    await h.pass(REST)
+    expect(h.polls.of('s', [])?.questions).toEqual(QUESTIONS)
+    const lost = refusing()
+    lost.polls.hear('s', SKILL)
+    for (const [n, text] of [SKILL_ROUND, NEXT].entries()) {
+      const { reads } = lost.counted
+      lost.polls.hear('s', says(text, `m${n}`))
+      await lost.pass(REST - 1)
+      expect(lost.counted.reads).toBe(reads + 1)
+      await lost.pass(1)
+      expect(lost.counted.reads).toBe(reads + 2)
+    }
+  })
+
+  it('is looked at under the new id of its Session', async () => {
+    const h = refusing()
+    await h.see()
+    h.renamed('t')
+    expect(await h.see()).toBe(1)
+    h.heals([SKILL, says(SKILL_ROUND)])
+    await h.pass(REST)
+    expect(h.polls.of('t', [])?.questions).toEqual(QUESTIONS)
+  })
+
+  it.each<[string, (polls: SessionPolls) => unknown]>([
+    ['the Session ended', (polls) => polls.hear('s', { type: 'state', state: 'closed', error: null } as unknown as AgentEvent)],
+    ['nobody listens any more', (polls) => polls.clear()],
+  ])('is not looked at once %s; the rest is forgotten too', async (_what, ends) => {
+    const h = refusing()
+    await h.see()
+    ends(h.polls)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(await h.see()).toBe(2)
+  })
+})
+
 // The histories are random and the same in every run: the seed is the number of the history.
 describe('the round of a Session and the open poll of its chat', () => {
   let dir: string
@@ -96,6 +176,27 @@ describe('the round of a Session and the open poll of its chat', () => {
     dir = mkdtempSync(join(tmpdir(), 'worfy-session-polls-'))
   })
   afterEach(() => removeTestTree(dir))
+
+  it('a late answer to an earlier round, heard before the transcript was looked at, leaves the newer round of it (worfy-polish ticket 605)', async () => {
+    const path = join(dir, 'late.jsonl')
+    const line = (n: number, type: 'user' | 'assistant', message: object): string => `${JSON.stringify({ type, uuid: `u${n}`, isSidechain: false, timestamp: new Date(T0 + n * 1000).toISOString(), message: { role: type, ...message } })}\n`
+    const asked = (n: number, text: string): string => line(n, 'assistant', { id: `m${n}`, content: [{ type: 'text', text }] })
+    const NEWER = answerText([{ n: 3, title: 'Price', given: { kind: 'yes' } }, { n: 4, title: 'Retries', given: { kind: 'yes' } }])
+    writeFileSync(path, [line(1, 'assistant', { id: 'm0', content: [{ type: 'tool_use', id: 't1', name: 'Skill', input: { skill: 'worfy:grilling' } }] }), asked(2, SKILL_ROUND), asked(3, NEXT)].join(''))
+    const left = async (said: string): Promise<string[] | undefined> => {
+      const changed = vi.fn()
+      const session = new SessionPolls({ history: () => ({ transcript: async () => path }), changed, now: () => T0, log: (message, error) => expect.unreachable(`${message}: ${String(error)}`) })
+      session.hear('s', prompt(said))
+      session.see('s', true)
+      // Words settle every round there is, so nothing is looked at.
+      if (said !== 'In my own words') await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: ms(10_000) })
+      return session.of('s', [])?.questions.map(({ title }) => title)
+    }
+    expect(await left(ANSWER)).toEqual(['Price', 'Retries'])
+    // The file does not have the answer yet: it counts all the same.
+    expect(await left(NEWER)).toBeUndefined()
+    expect(await left('In my own words')).toBeUndefined()
+  })
 
   it('are one, whatever is asked, answered and read, before worfy hears the Session and while its transcript is read', async () => {
     let opens = 0
@@ -280,5 +381,30 @@ describe('what the transcript of a Session says of a round', () => {
     expect(await told(1_000)).toEqual(['Storage, Retries'])
     expect(await told(60_000)).toEqual([])
     expect(await found(skill(), wrote(SKILL_ROUND), sent)).toEqual([])
+  })
+
+  it('a history that comes as events, as that of Codex, says what the same history in a file does (worfy-live-blocks ticket 07)', async () => {
+    const word = 'worfy updated to 2.0.0; continue photos.'
+    const histories = [
+      [skill(), wrote(SKILL_ROUND), wrote('Answer in any form.')],
+      [skill(), wrote(SKILL_ROUND), person('/compact'), wrote('It is short now.', 'm2')],
+      [skill(), wrote(SKILL_ROUND), person('S3'), wrote(NEXT, 'm2')],
+      [skill(), wrote(SKILL_ROUND), person(word), wrote('On it.', 'm2')],
+      [skill(), read(`# Notes\n\n${SKILL_ROUND}`), wrote(SKILL_ROUND)],
+      [wrote(SKILL_ROUND)],
+    ]
+    const counts: number[] = []
+    for (const lines of histories) {
+      const events = mainThreadEvents(parseTranscriptLines(lines.map((each) => each.trimEnd())))
+      const own = [{ text: word, at: NOW }, { text: word, at: T0 }]
+      for (const turnGoesOn of [false, true]) {
+        const rounds = await roundsAsked(events, NOW, turnGoesOn, own)
+        expect(rounds).toEqual(await roundsAsked(write(...lines), NOW, turnGoesOn, own))
+        counts.push(titles({ asked: rounds, called: true }).length)
+      }
+      const last = events.findLast((event) => event.type === 'text') as Text
+      expect(await showsPoll(events, last, false)).toBe(await showsPoll(write(...lines), last, false))
+    }
+    expect(counts).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0])
   })
 })

@@ -6,6 +6,7 @@ import { bindingWorkflowOf } from '../shared/binding/resolve'
 import { quitGraceChanged } from '../shared/ipc/quit-grace'
 import { updateChanged } from '../shared/ipc/update'
 import { prInboxNotifyOf, sessionArchiveOf } from '../shared/settings/app-settings'
+import { followUse } from './acceptance/stable-builds'
 import { sharedOrchestratorContinue, startOrchestrators } from './agent/app-orchestrators'
 import { madeRegistry, sharedLiveSessions, sharedRegistry } from './agent/app-registry'
 import { installLimitsRefresh } from './agent/limits-usage'
@@ -27,6 +28,7 @@ import { registerJiraCheck } from './assistant/sources/jira'
 import { toEveryWindow } from './broadcast'
 import { stopLiveBrowsers } from './browser/live'
 import { browserProfilePartitions } from './browser/profiles'
+import { buildLabel } from './build-number'
 import { installCardRuntime } from './cards/protocol'
 import { cardStore } from './cards/store'
 import { mainClock, setAppClock } from './clock'
@@ -81,6 +83,7 @@ import { claudeHomes } from './storage/vendor-homes'
 import { updateGitHub } from './update/github'
 import { installHarnessAfterUpdate } from './update/harness-after-update'
 import { HarnessLagChecks } from './update/harness-lag'
+import { followCopyCommands } from './update/left-commands'
 import { updateEnabled } from './update/stable-copy'
 import { updateDir, updateStateFile } from './update/state'
 import { appCodexBindingSignals } from './vendors/codex/binding'
@@ -162,7 +165,11 @@ function start(): void {
 
   // The main-thread watchdog (worfy-perf ticket 03): early, so a block during the start is logged too. Each block over
   // 200 ms becomes a line of <data folder>/diagnostics/main-thread.log, which stays on this computer.
-  app.on('will-quit', startAppWatchdog(diagnosticsDir()))
+  app.on('will-quit', startAppWatchdog(diagnosticsDir(), buildLabel()))
+
+  // The commands of this copy a worfy that fell over left at work: stopped, for an Update could not replace the copy
+  // (worfy-polish ticket 604). Before the first command of this one. Not a startup step: worfy runs without it.
+  if (updateEnabled({ packaged: app.isPackaged, execPath: process.execPath, env: process.env })) void followCopyCommands(updateStateFile())
 
   // True once the startup below has created the first window.
   let started = false
@@ -243,7 +250,7 @@ function start(): void {
       app.on('browser-window-focus', () => workflowHub.focus())
       // The days the Stable copy is used on, for "Accept by use" (worfy-guided-acceptance ticket 08).
       const stableUse = appStableUse()
-      if (stableUse !== null) app.on('browser-window-focus', () => void stableUse())
+      if (stableUse !== null) followUse(app, () => void stableUse())
       inStep('installCardRuntime', () => installCardRuntime((host) => cardStore().locate(host)))
       // The copies of sent images (worfy-ui ticket 28) and the images on each Project's Canvas
       // (worfy-canvas ticket 23, src/main/layout/images.ts).
