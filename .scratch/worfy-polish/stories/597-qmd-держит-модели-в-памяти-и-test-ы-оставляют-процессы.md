@@ -4,7 +4,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 597 · PR: - · Language: ru
 
 ## 1. Что было не так
 
-На Mac нашлось 13 процессов `check.cjs` без родителя, старше суток: их оставили test-ы очереди тяжёлых проверок. `guard-silent.test.sh` шёл одним файлом больше трёх минут, и gate дважды обрывал его на 360 секундах. Ещё ticket спрашивает о памяти сервера qmd: её измеряет Orchestrator, в коде qmd здесь ничего не изменено.
+На Mac нашлось 13 процессов `check.cjs` без родителя, старше суток: их оставили test-ы очереди тяжёлых проверок. `guard-silent.test.sh` шёл одним файлом больше трёх минут, и gate дважды обрывал его на 360 секундах. Сервер qmd одной Session после запроса занимал больше 5 GB, а каждая Session запускает свой.
 
 - Требование: [Что случилось](../issues/597-qmd-держит-модели-в-памяти-и-test-ы-оставляют-процессы.md#что-случилось)
 
@@ -91,11 +91,38 @@ finish() {
 - Требование: [Что делаем, пункт 4](../issues/597-qmd-держит-модели-в-памяти-и-test-ы-оставляют-процессы.md#что-делаем)
 - Риски и пробелы test-ов: часть обязана кончаться вызовом `finish`; без него красная проверка не дала бы exit code 1. Сейчас так кончаются все шесть. Секунды частей для Windows — оценка.
 
-## 5. Что сознательно не меняли
+## 5. Сервер qmd берёт втрое меньше памяти
 
-`harness/bin/qmd-mcp`. По коду qmd выгрузка моделей после пяти минут покоя для `qmd mcp` включена, и из чтения не следует, что память не возвращается. Закрывать сервер или нет, решит измерение.
+Code: `harness/bin/qmd-mcp:72-83` · key lines: 78
 
-## 6. Как проверено
+```js
+// The lock exists for `qmd update` (git checkout in the shared copy); `qmd embed` has its own lock.
+if (process.env.QMD_MCP_NO_REFRESH !== "1" && q.takeLock()) q.startUpdate(qmd, "", false, env)
+
+// The server opens one context of a model at a time. By default qmd opens as many as the memory takes: 5.4 GB at the
+// peak against 1.8 GB, and the queries were as fast (measured on a real server). Set after the update has its
+// environment: `qmd embed` works through many documents and keeps qmd's own number.
+if (!process.env.QMD_EMBED_PARALLELISM?.trim()) env.QMD_EMBED_PARALLELISM = "1"
+
+// node has no exec: the server is a child on this stdio, and this process ends with it. The client
+// closes stdin to end the server, and qmd ends on that by itself.
+const [command, args] = q.qmdCommand(qmd, ["mcp"])
+const server = spawn(command, args, { stdio: "inherit", env, windowsHide: true })
+```
+
+- Что делает: сервер открывает по одному context-у модели. Число, которое задал пользователь, остаётся; пустая строка — не задано.
+- Почему здесь: ticket называет этот файл, и сервер на всех системах запускается только отсюда. Строка стоит после запуска обновления индекса, поэтому `qmd embed` настройку не получает.
+- Без него: после запроса сервер занимал бы 5,4 GB вместо 1,8 GB.
+- Требование: [Итог, пункт 1](../issues/597-qmd-держит-модели-в-памяти-и-test-ы-оставляют-процессы.md#итог)
+- Риски и пробелы test-ов: test-ы идут на подставном qmd и видят только переменную. Память и время запросов измерены один раз, на загруженном Mac; на Windows не измерялись.
+
+## 6. Что сознательно не меняли
+
+Сервер после покоя не перезапускается. Измерено, что примерно через пять минут без запросов он сам отдаёт память: 5,3 GB становятся 0,6 GB.
+
+## 7. Как проверено
+
+- `harness-qmd.test.ts`: exit code 0, новые случаи и с `--repeats 9`; три из четырёх красные до изменения, четвёртый проверяет, что число пользователя остаётся. `qmd.test.sh` — exit code 0.
 
 - `harness-heavy-queue.test.ts`: exit code 0; оба новых test-а красные со старой проверкой. Run, убитый посередине тремя способами, не оставил ни одной проверки.
 - Каждая часть `guard-silent` в одиночку: exit code 0, от 13 до 62 секунд. Строки `ok` сверены с прежним файлом: те же 620 и ещё пять сверок домашней папки.
@@ -110,3 +137,7 @@ finish() {
 ### 2. Чем опасна часть, в конце которой забыли `finish`?
 Ответ: `bad` только считает неудачи, exit code 1 даёт последняя строка `finish`. Без неё часть с красной проверкой кончилась бы кодом последней команды, скорее всего 0.
 Строки: `harness/hooks/tests/guard-silent-world.sh:78-86`
+
+### 3. Что изменится, если поставить `QMD_EMBED_PARALLELISM` строкой выше, до `startUpdate`?
+Ответ: Обновление индекса получит то же окружение, и `qmd embed` пойдёт по документам в один context. Его скорость с такой настройкой не измеряли, поэтому настройка дана только серверу.
+Строки: `harness/bin/qmd-mcp:72-78`
