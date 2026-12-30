@@ -11,7 +11,7 @@ import type { AppToolArgs } from '../../shared/assistant/app-tools'
 import type { AppReadAnswer, AppReadName, OutsideText } from '../../shared/assistant/app-reads'
 import type { JournalEvent } from '../../shared/autopilot/journal'
 import type { PrInboxComment, PrInboxSnapshot } from '../../shared/ipc/pr-inbox'
-import type { WorkflowModel } from '../../shared/workflow/types'
+import { repoFactsOf, type WorkflowModel } from '../../shared/workflow/types'
 
 export const outsideText = (text: string, source: string, author: string | null = null): OutsideText => ({ kind: 'outside-text', source, author, text })
 
@@ -99,7 +99,8 @@ const READS: Reads = {
           num: ticket.num,
           title: outsideText(text(ticket.title), 'workflow'),
           state: ticket.state,
-          pr: ticket.pr ?? null,
+          // Of a Ticket over several repositories a bare number names no PR (src/shared/pr-inbox/rows.ts, ticketNaming).
+          pr: repoFactsOf(ticket).repos.length > 1 ? null : (ticket.pr ?? null),
           blockedBy: ticket.blockedNums,
           blockedReason: block(ticket.blockedReason),
           waits: block(ticket.waits),

@@ -290,7 +290,8 @@ const prsOf = (t) => {
     return list.map((q) => ({ repo: q.repo ?? only, number: q.number }))
 }
 // The keys: (repo, branch) and (repo, N). A PR read in a project of one repository has no repo (null) and
-// matches by branch or number alone, as before; a ticket that names no repository matches a PR of any.
+// matches by branch or number alone, as before; a ticket that names no repository matches a PR of any. A bare #N of a
+// ticket over several repositories matches none of them: two of them may have a PR N (TICKETS.md, "Header").
 // The last ticket with a key wins, as the maps of one key did.
 const lastOf = (pred) => {
     for (let i = tickets.length - 1; i >= 0; i--) if (pred(tickets[i])) return tickets[i]
@@ -298,7 +299,7 @@ const lastOf = (pred) => {
 }
 const inRepo = (t, repo) => repo === null || reposOf(t).length === 0 || reposOf(t).includes(repo)
 const byBranch = (p) => lastOf((t) => t.branch && t.branch === p.headRefName && inRepo(t, p.repo))
-const byPr = (p) => lastOf((t) => prsOf(t).some((q) => q.number === p.number && (p.repo === null || q.repo === null || q.repo === p.repo)))
+const byPr = (p) => lastOf((t) => prsOf(t).some((q) => q.number === p.number && (p.repo === null || q.repo === p.repo || (q.repo === null && reposOf(t).length === 0))))
 // A PR as the brief names it: #N in a project of one repository, <repo>#N in one of several.
 const prName = (p) => `${p.repo ?? ""}#${p.number}`
 const ticketOf = (p) => {

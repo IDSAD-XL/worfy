@@ -42,6 +42,9 @@ export const SCHEDULED_WRITES: readonly (readonly [command: string, name: string
   ['gh pr -R acme/shop comment 7 -b y', 'gh pr comment'],
   ['/opt/homebrew/bin/gh pr comment 7 -b y', 'gh pr comment'],
   ['GH_TOKEN=x gh pr comment 7 -b y', 'gh pr comment'],
+  // env takes any name before the `=`.
+  ['env A-B=x git push', 'git push'],
+  ['env A-B=x gh pr create --fill', 'gh pr create'],
   // `--help` as the text of a comment is no help.
   ['gh pr comment 7 --body --help', 'gh pr comment'],
   // gh api: a body posts, whatever the method option says and wherever it stands.

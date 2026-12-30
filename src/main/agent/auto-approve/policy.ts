@@ -537,7 +537,9 @@ function pastRunners(words: readonly string[]): readonly string[] {
     const valued = Object.hasOwn(RUNNERS, runner) ? RUNNERS[runner] : undefined
     if (valued === undefined) return rest
     rest = rest.slice(1)
-    while (rest[0] !== undefined && (rest[0].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0]) || /^\d+(\.\d+)?[smhd]?$/.test(rest[0]))) rest = rest.slice(valued.test(rest[0]) ? 2 : 1)
+    // env takes any name before the `=` (`env A-B=x sudo`), a shell does not.
+    const assigns = runner === 'env' ? /^[^-=][^=]*=/ : /^[A-Za-z_][A-Za-z0-9_]*=/
+    while (rest[0] !== undefined && (rest[0].startsWith('-') || assigns.test(rest[0]) || /^\d+(\.\d+)?[smhd]?$/.test(rest[0]))) rest = rest.slice(valued.test(rest[0]) ? 2 : 1)
   }
 }
 
