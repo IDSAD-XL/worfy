@@ -8,6 +8,7 @@
 // when connected, else on its next connection); linking it again takes a new code. Nothing is
 // called before the user confirms.
 import { useEffect, useRef, useState } from 'react'
+import { isPhone } from '../../shared/ipc/link'
 import { useFocusAfterWindow } from '../shell/sidebar-visibility'
 import { Button } from '../theme/Button'
 import { ChangeAddressDialog, MachineDialogFrame } from './ChangeAddressDialog'
@@ -17,13 +18,15 @@ import { revokeMachine, useMachines } from './useMachines'
 
 export interface RemoveMachineDialogProps {
   machine: { id: string; name: string }
+  /** It is a phone (worfy-mobile ticket 02). */
+  phone: boolean
   /** It is the only Linked machine: removed, this computer soon stops listening for links (service.ts, REFUSE_REMOVED_MS). */
   last: boolean
   onClose: () => void
 }
 
 /** "Remove <name>?": Cancel calls nothing; Remove calls `link.revoke` and shows a refusal in the window. */
-export function RemoveMachineDialog({ machine, last, onClose }: RemoveMachineDialogProps) {
+export function RemoveMachineDialog({ machine, phone, last, onClose }: RemoveMachineDialogProps) {
   const [error, setError] = useState<string>()
   const [removing, setRemoving] = useState(false)
   const cancel = useRef<HTMLButtonElement>(null)
@@ -54,10 +57,14 @@ export function RemoveMachineDialog({ machine, last, onClose }: RemoveMachineDia
       initialFocus={() => cancel.current}
     >
       <p style={dialogStyles.text}>
-        {`${machine.name} will be forgotten here now, and on ${machine.name} the next time it connects to this computer.`}
-        {last
-          ? ` It is the last linked machine, so this computer stops listening for links within two minutes. If ${machine.name} does not connect before that, it shows this computer as Offline until you remove it there too, or open Link a machine here.`
-          : ''}
+        {phone
+          ? `${machine.name} will be forgotten here now. The iPhone learns it the next time worfy is open on it and connects to this computer.`
+          : `${machine.name} will be forgotten here now, and on ${machine.name} the next time it connects to this computer.`}
+        {!last
+          ? ''
+          : phone
+            ? ' It is the last linked machine, so this computer stops listening for links within two minutes. Open worfy on the iPhone before that, or remove this computer there too.'
+            : ` It is the last linked machine, so this computer stops listening for links within two minutes. If ${machine.name} does not connect before that, it shows this computer as Offline until you remove it there too, or open Link a machine here.`}
         {' To link it again, use Link a machine with a new code.'}
       </p>
       {error ? (
@@ -97,7 +104,7 @@ export function MachineDialogs() {
   if (about === undefined || machine === undefined) return null
   const target = { id: machine.id, name: machine.name }
   return about.kind === 'remove' ? (
-    <RemoveMachineDialog key={`remove:${machine.id}`} machine={target} last={(state?.linked.length ?? 0) === 1} onClose={closeMachineDialog} />
+    <RemoveMachineDialog key={`remove:${machine.id}`} machine={target} phone={isPhone(machine.platform)} last={(state?.linked.length ?? 0) === 1} onClose={closeMachineDialog} />
   ) : (
     <ChangeAddressDialog key={`address:${machine.id}`} machine={target} onClose={closeMachineDialog} />
   )

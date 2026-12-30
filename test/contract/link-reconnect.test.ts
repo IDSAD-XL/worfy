@@ -407,6 +407,10 @@ class DialCounter extends EventEmitter {
   linkedMachines(): { id: string; address: string; port: number }[] {
     return [{ id: this.id, address: '192.168.1.30', port: 53000 }]
   }
+
+  linkedComputers(): { id: string }[] {
+    return this.linkedMachines()
+  }
 }
 
 describe('link.reconnect and the count of failures', () => {
@@ -774,6 +778,26 @@ describe('the Linked machine row of Health check (worfy-auth-check ticket 08)', 
     const c = await bench.machine('c')
     await bench.link(a, c)
     expect(rows(reports)).toEqual([])
+  })
+
+  it('the step after a lost secrets file speaks to a phone in its own words, beside those for a computer (worfy-mobile ticket 02)', async () => {
+    const ON_PHONE = 'On the iPhone first remove this computer in worfy. Then link it again with the code Link a machine… shows here'
+    const reports = new HealthReports()
+    const a = await bench.machine('a')
+    const phone = await bench.machine('phone', { platform: 'ios' })
+    await bench.link(phone, a)
+    const loseSecrets = async (): Promise<string | undefined> => {
+      await a.service.stop()
+      writeFileSync(join(a.dataDir, 'link', 'secrets.json'), '{"version":1,')
+      await restartWith(a, { health: reports })
+      return rows(reports)[0]?.hint
+    }
+    expect(await loseSecrets()).toBe(ON_PHONE)
+
+    const b = await bench.machine('b')
+    await bench.link(a, b)
+    expect(rows(reports)).toEqual([])
+    expect(await loseSecrets()).toBe(`On each Linked machine first remove this one: Machines in its sidebar, the row of this Machine, Remove. Then link it again by code: open Link a machine… on both computers. ${ON_PHONE}`)
   })
 
   it('the step after a lost secrets file links the two again, to the letter; without its first part B refuses', async () => {

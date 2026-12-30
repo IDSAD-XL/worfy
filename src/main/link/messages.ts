@@ -9,7 +9,8 @@
 // Machine whose `hello` names it in `accepts` (LinkService.accepts). Service messages are not IPC channels
 // and are not in the list of channels open to Linked machines (ipc-adapter.ts).
 import { z } from 'zod'
-import { OWNER_CHECK_PLATFORMS, type OwnerCheckPlatform } from '../../shared/projects/action-templates'
+import { LINK_PLATFORMS } from '../../shared/ipc/link'
+import type { OwnerCheckPlatform } from '../../shared/projects/action-templates'
 
 /**
  * The version of the link protocol; a peer that speaks another one is refused before the handshake.
@@ -63,17 +64,16 @@ export function defineLinkMessage<S extends z.ZodType>(name: string, schema: S):
   return { name, schema }
 }
 
-/** The platforms `hello` names: the words of the owner-check line (src/shared/projects/action-templates.ts). */
-export const LINK_PLATFORMS = OWNER_CHECK_PLATFORMS
-export type LinkPlatform = OwnerCheckPlatform
-
-/** The platform `hello` names for a Node.js `process.platform`. */
-export function linkPlatform(platform: NodeJS.Platform = process.platform): LinkPlatform {
+/** The platform `hello` names for a Node.js `process.platform`: worfy itself runs on a computer alone. */
+export function linkPlatform(platform: NodeJS.Platform = process.platform): OwnerCheckPlatform {
   return platform === 'darwin' ? 'mac' : platform === 'win32' ? 'windows' : 'linux'
 }
 
 /** The most names `accepts` of `hello` carries (ADR-0079, point 1). */
 export const MAX_ACCEPTS = 200
+
+/** The most addresses `addresses` of `hello` carries: a computer with every adapter and virtual switch has fewer. */
+export const MAX_ADDRESSES = 50
 
 /**
  * The push subscriptions, by their `watch…` channel, whose changes this build takes as patches (src/shared/push.ts,
@@ -100,7 +100,8 @@ export const helloMessage = defineLinkMessage(
     /**
      * The platform this Machine runs on (worfy-acceptance ticket 07): the Acceptance view of a Mac shows the build of
      * the PC for an item checked on Windows. Absent from a build before it; a build before it drops the field. A value
-     * this build does not know is dropped too, so the rest of the `hello` still counts.
+     * this build does not know is dropped too, so the rest of the `hello` still counts. `ios` is a phone (worfy-mobile
+     * ticket 02); a build before that ticket drops it and takes the phone for a computer.
      */
     platform: z.enum(LINK_PLATFORMS).optional().catch(undefined),
     /**
@@ -114,6 +115,12 @@ export const helloMessage = defineLinkMessage(
      * before it drops the field. A list it cannot read counts as none.
      */
     patches: z.array(z.string().min(1).max(200)).max(MAX_ACCEPTS).optional().catch(undefined),
+    /**
+     * Where this Machine answers, `host:port` each (LinkService.addresses): in the local network and through Tailscale
+     * (worfy-mobile ticket 02). Only a phone is told them, over its own connection: nobody dials it, so it has to find
+     * the computer by itself, at home and away. Never in a log.
+     */
+    addresses: z.array(z.string().min(1).max(300)).max(MAX_ADDRESSES).optional().catch(undefined),
   }),
 )
 

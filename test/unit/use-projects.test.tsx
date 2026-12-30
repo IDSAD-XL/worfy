@@ -240,6 +240,23 @@ describe('the Projects of Linked machines', () => {
     expect(screen.queryByTestId('machine-group')).toBeNull()
   })
 
+  it('a phone has no Projects: alone it groups nothing and is not asked for a list, beside a computer it is no group (worfy-mobile ticket 02)', async () => {
+    const phone = { ...linkState([{ id: Z, name: 'Pocket' }]).linked[0]!, platform: 'ios' as const }
+    const link: LinkState = { ...linkState([]), linked: [phone] }
+    const linked = linkedState([{ id: Z, sharing: 'unknown' }])
+    const { projects, calls } = await loadModules({ link, linked })
+    const { default: ProjectsSection } = await import('../../src/renderer/shell/sidebar/ProjectsSection')
+    render(<ProjectsSection />)
+    await waitFor(() => expect(screen.getAllByTestId('project-row')).toHaveLength(2))
+    expect(screen.queryByTestId('machine-group')).toBeNull()
+    expect(calls.filter(([channel]) => channel === 'linked.invoke')).toEqual([])
+    // "Add project" goes to the folder at once: there is no Machine to choose.
+    fireEvent.click(screen.getByRole('button', { name: 'Add project' }))
+    await waitFor(() => expect(calls.map(([channel]) => channel)).toContain('projects.pickFolder'))
+    const both = { ...link, linked: [phone, ...linkState([{ id: M, name: 'Mini' }]).linked] }
+    expect(projects.groupProjects({ windowMachine: null, windowState: listOf('studio'), link: both, linked, lists: {} })?.map((group) => group.name)).toEqual(['Studio', 'Mini'])
+  })
+
   it('with one Linked machine the Projects are grouped by Machine, this one first, the Linked ones by name', async () => {
     const link = linkState([
       { id: Z, name: 'Zeta' },

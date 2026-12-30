@@ -225,7 +225,7 @@ While a run goes on:
 - The Session uses only the Browser profiles marked "Available to Autopilot", must name a Ticket of the Epic when it opens
   a Browser, and never signs in. The [Browser page](browser.md) covers this.
 - worfy asks the system to keep the display on, from the start of the run to its end, also during the waits ([Autopilot faults and recovery](autopilot-faults.md)).
-- With Linked machines, a chip "on <Machine>" under the button says which Machine runs it. A Linked machine with full
+- With a linked computer, a chip "on <Machine>" under the button says which Machine runs it. A Linked machine with full
   access can start and stop the run. With read-only access it sees the state and its buttons are inactive. The run always
   executes on the Machine of the Project.
 - While a run holds a Ticket back because a background task of the Orchestrator's Session may work on it, a chip under the

@@ -10,7 +10,8 @@
 //
 // A Linked machine that is not connected, or does not answer within ASK_RUNS_TIMEOUT_MS, counts as
 // not asked: it does not block the start (question 1), and the start names it. An answer is taken
-// only from the Machine it was asked of, and only once.
+// only from the Machine it was asked of, and only once. A phone runs no Autopilot (worfy-mobile ticket
+// 02): it is not asked, and no start names it.
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { LinkedRuns, RunKey } from '../autopilot/run'
@@ -32,7 +33,7 @@ export const autopilotRunsAnswer = defineLinkMessage('autopilot-runs', z.object(
 export interface RunsLinkService {
   registerMessage<S extends z.ZodType>(message: LinkMessage<S>, handle: MessageHandler<S>): void
   sendMessage<S extends z.ZodType>(machineId: string, message: LinkMessage<S>, payload: z.input<S>): void
-  linkedMachines(): readonly { id: string; name: string }[]
+  linkedComputers(): readonly { id: string; name: string }[]
 }
 
 export interface AutopilotRunsOptions {
@@ -73,9 +74,9 @@ export class AutopilotRunsLink {
     })
   }
 
-  /** Asks every Linked machine at once; each answer is its runs, or null when it could not be asked. */
+  /** Asks every Linked machine but the phones at once; each answer is its runs, or null when it could not be asked. */
   ask(): Promise<LinkedRuns[]> {
-    return Promise.all(this.service.linkedMachines().map((machine) => this.askOne(machine)))
+    return Promise.all(this.service.linkedComputers().map((machine) => this.askOne(machine)))
   }
 
   private askOne(machine: { id: string; name: string }): Promise<LinkedRuns> {

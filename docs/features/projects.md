@@ -367,7 +367,7 @@ the same sign.
 
 #### On a Linked machine
 
-With Linked machines, "Add project" first asks for the Machine: this one, then the Linked machines by name. A Machine that
+With a linked computer, "Add project" first asks for the Machine: this one, then the linked computers by name. A Machine that
 is asleep, not online, without access, read-only or with a changed certificate cannot be chosen, and says why.
 
 The system picker opens only on its own Machine, so a Linked machine's folder is chosen in a browser inside worfy. It
@@ -829,7 +829,7 @@ Project that is not in the list reads as no active Project.
 
 #### On a Linked machine
 
-With a Linked machine the list is grouped by Machine: this one first, then the Linked machines by name.
+With a linked computer the list is grouped by Machine: this one first, then the linked computers by name.
 
 | State of the Machine | What its group shows |
 |---|---|

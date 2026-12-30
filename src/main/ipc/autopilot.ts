@@ -274,10 +274,10 @@ export function sharedAutopilot(): Autopilot {
     prs: sharedPrTracker(),
     origin: (root) => readOriginKey(root),
     linkedRuns: async () => (await runsLink()?.ask()) ?? [],
-    // Named only while this Machine has Linked machines: alone, which Machine runs it says nothing.
+    // Named only while another computer is linked: alone, or with a phone, which Machine runs it says nothing.
     machine: () => {
       const service = appLinkService()
-      return service !== undefined && service.linkedMachines().length > 0 ? service.machine : null
+      return service !== undefined && service.linkedComputers().length > 0 ? service.machine : null
     },
     onChange: (state: AutopilotState) => {
       // Which Run owns the Project's Orchestrator, for live-sessions.json (worfy-continuity ticket 03).

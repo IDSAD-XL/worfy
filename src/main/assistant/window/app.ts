@@ -61,8 +61,8 @@ let sharedLinked: LinkedWaits | null = null
 let sharedTold: ToldHere | null = null
 
 /**
- * What waits on the Linked machines in the running app: every Linked machine of the link service, online while
- * RemoteCalls has a connection to it; none while the link has not started.
+ * What waits on the Linked machines in the running app: every one of the link service that is a computer (nothing waits
+ * on a phone, worfy-mobile ticket 02), online while RemoteCalls has a connection to it; none while the link has not started.
  */
 export function appLinkedWaits(): LinkedWaits {
   sharedLinked ??= new LinkedWaits({
@@ -71,7 +71,7 @@ export function appLinkedWaits(): LinkedWaits {
       const calls = appRemoteCalls()
       if (service === undefined || calls === undefined) return []
       const online = new Map(calls.machines().map((machine) => [machine.id, machine.online]))
-      return service.linkedMachines().map((machine) => ({ id: machine.id, name: machine.name, online: online.get(machine.id) ?? false }))
+      return service.linkedComputers().map((machine) => ({ id: machine.id, name: machine.name, online: online.get(machine.id) ?? false }))
     },
     partner: () => appAssistantHome().record()?.partner ?? null,
     call: (machine) => callOn(machine, assistantWaiting.name),

@@ -432,6 +432,7 @@ same, by the Project's settings.
 Masked there too, each by the table of the Session it is about, else by the Project's categories and own words:
 
 - the Assistant's items;
+- the title of a Session in the list of what waits for the person, cut to fit only after that;
 - why an Autopilot run stopped, its background tasks and its calls that brought no result;
 - the name of a live Session of a terminal, in the Sessions of a Project and in the list of Projects of the sidebar;
 - the name of a Session started outside worfy, which its Node on the Canvas keeps; when it was cut to fit, its last word

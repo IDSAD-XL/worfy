@@ -1,9 +1,10 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import type { LinkedMachineView } from '../../../shared/ipc/link'
+import { isPhone, type LinkedMachineView } from '../../../shared/ipc/link'
+import { useNow } from '../../limits/useLimits'
 import { askRemoveMachine, openChangeAddress, openLinkMachine } from '../../machines/machine-dialogs'
 import { machinesDot } from '../../machines/machines-dot'
 import '../../machines/machines.css'
-import { machineAccessLines, reconnectMachine, useMachines } from '../../machines/useMachines'
+import { machineAccessLines, phoneLine, reconnectMachine, useMachines } from '../../machines/useMachines'
 import { useLinked } from '../../projects/useProjects'
 import { ContextMenu } from '../../theme/kit/ContextMenu'
 import { MenuItem } from '../../theme/kit/Menu'
@@ -68,6 +69,13 @@ const machineIcon = (
   </svg>
 )
 
+const phoneIcon = (
+  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="4.5" y="1.5" width="7" height="13" rx="1.5" />
+    <path d="M7.25 12.2h1.5" />
+  </svg>
+)
+
 /**
  * A Machine name whose trailing "(…)" — "(dev)" of a development build — stays visible when the
  * row is too narrow: the name before it is cut with an ellipsis instead. Two worfy on one Mac
@@ -107,11 +115,13 @@ const rowTitle = (machine: LinkedMachineView): string =>
     ? `${machine.name} answered with another certificate. Remove it, then link it again with Link a machine`
     : machine.state === 'online'
       ? `${machine.name} is connected`
-      : machine.state === 'sleeping'
-        ? `${machine.name} went to sleep; worfy reconnects when it wakes`
-        : `${machine.name} is offline; worfy keeps trying`
+      : isPhone(machine.platform)
+        ? `${machine.name} is offline; it connects by itself when worfy is open on it`
+        : machine.state === 'sleeping'
+          ? `${machine.name} went to sleep; worfy reconnects when it wakes`
+          : `${machine.name} is offline; worfy keeps trying`
 
-/** Not connected, whatever the reason: the row offers Reconnect, Change address… and Remove. */
+/** Not connected, whatever the reason: the row offers Reconnect, Change address… and Remove; of a phone, which worfy does not dial, Remove alone. */
 const offline = (machine: LinkedMachineView): boolean => machine.certificateChanged || machine.state !== 'online'
 
 interface MenuProps {
@@ -127,19 +137,22 @@ interface MenuProps {
 /**
  * The context menu of a Machine row: the kit's ContextMenu (theme/kit/ContextMenu.tsx, worfy-ui-kit
  * ticket 12). Escape, a choice, a click elsewhere or leaving the window closes it, and the focus goes
- * back to where it was. Reconnect is inactive while worfy dials the Machine.
+ * back to where it was. Reconnect is inactive while worfy dials the Machine. A phone has Remove alone.
  */
 function MachineMenu({ machine, x, y, onReconnect, onChangeAddress, onRemove, onClose }: MenuProps) {
+  const dialled = !isPhone(machine.platform)
   return (
     <ContextMenu at={{ x, y }} onClose={onClose} label={`Machine ${machine.name}`}>
-      {offline(machine) ? (
+      {dialled && offline(machine) ? (
         <MenuItem className="w-row" disabled={machine.dialing === true} onClick={onReconnect}>
           {machine.dialing === true ? 'Connecting…' : 'Reconnect'}
         </MenuItem>
       ) : null}
-      <MenuItem className="w-row" onClick={onChangeAddress}>
-        Change address…
-      </MenuItem>
+      {dialled ? (
+        <MenuItem className="w-row" onClick={onChangeAddress}>
+          Change address…
+        </MenuItem>
+      ) : null}
       <MenuItem className="w-row" onClick={onRemove}>
         Remove
       </MenuItem>
@@ -150,12 +163,19 @@ function MachineMenu({ machine, x, y, onReconnect, onChangeAddress, onRemove, on
 /**
  * The details under a Machine's row (worfy-link ticket 37): the access both ways, the hint main gives
  * (another version of worfy, or the Windows firewall), and for a Machine without a connection the
- * buttons Reconnect, Change address… and Remove. Reconnect is inactive while worfy dials it.
+ * buttons Reconnect, Change address… and Remove. Reconnect is inactive while worfy dials it. A phone's say that it is an
+ * iPhone and when it was last connected, and have Remove alone (worfy-mobile ticket 02).
  */
 function MachineDetails({ machine, access, onReconnect }: { machine: LinkedMachineView; access: string[]; onReconnect: () => void }) {
   const dialing = machine.dialing === true
+  const phone = phoneLine(machine, useNow())
   return (
     <div style={styles.details}>
+      {phone === null ? null : (
+        <p style={styles.access} data-testid="machine-phone-line">
+          {phone}
+        </p>
+      )}
       {access.map((line) => (
         <p key={line} style={styles.access} data-testid="machine-access-line">
           {line}
@@ -168,20 +188,24 @@ function MachineDetails({ machine, access, onReconnect }: { machine: LinkedMachi
       ) : null}
       {offline(machine) ? (
         <div style={styles.actions}>
-          <button
-            type="button"
-            style={styles.action}
-            data-testid="machine-reconnect"
-            disabled={dialing}
-            aria-label={`Reconnect ${machine.name}`}
-            title={dialing ? `worfy is connecting to ${machine.name}` : `Connect to ${machine.name} now`}
-            onClick={onReconnect}
-          >
-            {dialing ? 'Connecting…' : 'Reconnect'}
-          </button>
-          <button type="button" style={styles.action} data-testid="machine-change-address" aria-label={`Change address of ${machine.name}`} onClick={() => openChangeAddress(machine.id)}>
-            Change address…
-          </button>
+          {phone === null ? (
+            <>
+              <button
+                type="button"
+                style={styles.action}
+                data-testid="machine-reconnect"
+                disabled={dialing}
+                aria-label={`Reconnect ${machine.name}`}
+                title={dialing ? `worfy is connecting to ${machine.name}` : `Connect to ${machine.name} now`}
+                onClick={onReconnect}
+              >
+                {dialing ? 'Connecting…' : 'Reconnect'}
+              </button>
+              <button type="button" style={styles.action} data-testid="machine-change-address" aria-label={`Change address of ${machine.name}`} onClick={() => openChangeAddress(machine.id)}>
+                Change address…
+              </button>
+            </>
+          ) : null}
           <button type="button" style={styles.action} data-testid="machine-remove" aria-label={`Remove ${machine.name}`} onClick={() => askRemoveMachine(machine.id)}>
             Remove
           </button>
@@ -269,7 +293,7 @@ export default function MachinesSection() {
               setMenu({ machine, x: event.clientX, y: event.clientY })
             }}
           >
-            <ListRow label={<MachineName name={machine.name} />} icon={machineIcon} trailing={<MachineState machine={machine} />} />
+            <ListRow label={<MachineName name={machine.name} />} icon={isPhone(machine.platform) ? phoneIcon : machineIcon} trailing={<MachineState machine={machine} />} />
             <MachineDetails
               machine={machine}
               access={machineAccessLines(machine, state?.projectsAccess ?? false, linked?.machines.find((each) => each.id === machine.id)?.sharing)}

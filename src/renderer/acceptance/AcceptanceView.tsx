@@ -224,7 +224,8 @@ function DecisionRow({ row, root }: { row: AcceptanceItemRow; root: string | und
   // The platform of the window's Machine: on a Linked machine, the one its `hello` names; one whose build names none
   // (before worfy-acceptance ticket 07) — the item's `needs:` platform, else this Machine's.
   const needed = OWNER_CHECK_PLATFORMS.find((each) => each === row.item.needs?.platform)
-  const windowPlatform = shownOn === null ? currentPlatform() : (machines.find((machine) => machine.id === shownOn)?.platform ?? needed ?? currentPlatform())
+  const said = machines.find((machine) => machine.id === shownOn)?.platform
+  const windowPlatform = shownOn === null ? currentPlatform() : (OWNER_CHECK_PLATFORMS.find((each) => each === said) ?? needed ?? currentPlatform())
   const [chosen, setPlatform] = useState<OwnerCheckPlatform | null>(null)
   const platform = chosen ?? windowPlatform
   const [copy, setCopy] = useState<OwnerCheckCopy>(() => firstCopy(row))

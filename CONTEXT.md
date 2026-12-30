@@ -508,7 +508,7 @@ _Avoid_: фриз, лаг, зависание, hang (hang — это отчёт 
 ## Machines
 
 **Machine**:
-Компьютер пользователя, на котором стоит worfy. Точнее, Machine привязана к папке данных worfy: две установки worfy с разными папками данных на одном компьютере — например, dev-сборка и Stable copy — две Machine ([ADR-0023](docs/adr/0023-separate-data-roots-packaged-and-dev.md), [ADR-0052](docs/adr/0052-machines-and-linking.md)). Project живёт на одной Machine: там лежит его папка и работают его Session-ы, worktree и Gate. Одна и та же Machine в разных соединениях бывает и host, и client: это роли соединения, а не виды Machine ([ADR-0052](docs/adr/0052-machines-and-linking.md)).
+Компьютер пользователя, на котором стоит worfy, или iPhone с приложением worfy; iPhone бывает только client-ом и Project-ов не держит ([ADR-0133](docs/adr/0133-a-phone-as-a-linked-machine.md)). Точнее, компьютер — Machine по своей папке данных worfy: две установки worfy с разными папками данных на одном компьютере — например, dev-сборка и Stable copy — две Machine ([ADR-0023](docs/adr/0023-separate-data-roots-packaged-and-dev.md), [ADR-0052](docs/adr/0052-machines-and-linking.md)). Project живёт на одной Machine: там лежит его папка и работают его Session-ы, worktree и Gate. Один и тот же компьютер в разных соединениях бывает и host, и client: это роли соединения, а не виды Machine ([ADR-0052](docs/adr/0052-machines-and-linking.md)).
 _Avoid_: инстанс, машина (как термин), host и client (как виды устройств)
 
 **Linked machine**:

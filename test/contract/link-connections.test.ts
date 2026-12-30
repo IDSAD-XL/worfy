@@ -365,6 +365,10 @@ class DialCounter extends EventEmitter {
   linkedMachines(): { id: string }[] {
     return this.linked ? [{ id: this.id }] : []
   }
+
+  linkedComputers(): { id: string }[] {
+    return this.linkedMachines()
+  }
 }
 
 function counted(): { service: DialCounter; keeper: LinkConnections } {

@@ -63,6 +63,8 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
   /** The channels of the events that did not fit, each told of once. */
   private readonly tooLarge = new Set<string>()
   private readonly warn: (message: string) => void
+  /** When the other side last answered or said something, by `now`: a pong or any message. Its end may be noticed much later, after a sleep of this computer. */
+  heardAt: number
 
   constructor(
     private readonly ws: WebSocket,
@@ -70,11 +72,14 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
     readonly machineId: string,
     /** Which side opened it: 'out' — this Machine connected, 'in' — the other one did. */
     readonly direction: 'in' | 'out',
-    options: { pingIntervalMs?: number; warn: (message: string) => void },
+    options: { pingIntervalMs?: number; now?: () => number; warn: (message: string) => void },
   ) {
     super()
     this.warn = options.warn
+    const now = options.now ?? Date.now
+    this.heardAt = now()
     ws.on('message', (data) => {
+      this.heardAt = now()
       // Once either side started closing (a revoke, linking again), nothing more is acted on.
       if (ws.readyState !== ws.OPEN) return
       let frame: Frame
@@ -100,6 +105,7 @@ export class LinkConnection extends EventEmitter<LinkConnectionEvents> {
     ws.on('pong', () => {
       this.alive = true
       this.pongs += 1
+      this.heardAt = now()
     })
     ws.on('close', (code) => this.finish(code))
     ws.on('error', (error) => {

@@ -80,6 +80,9 @@ export const ASK_VERB_OF: Readonly<Record<AskKind, AskVerb>> = {
 /** The longest text an Ask carries. */
 export const ASK_TEXT_MAX = 300
 
+/** The longest title of a Session in an Ask: the length the Canvas shows (oneLineTitle, src/main/claude-home/registry.ts). */
+export const ASK_TITLE_MAX = 200
+
 /** How long a sent answer to a Ticket reads «Sent» before it reads «Not recorded yet», as Pass and Fail in Acceptance. */
 export const ANSWER_RECORD_MS = 24 * 60 * 60 * 1000
 
@@ -194,6 +197,7 @@ export interface ProductTurn {
 
 export interface AskSourceSession {
   id: string
+  /** Its title (askSessionTitle), whole: it may be the first message. A Linked machine gets it masked. */
   title: string
   /** Open requests, any order. */
   requests: readonly AskSourceRequest[]
@@ -331,12 +335,13 @@ export const needYouCount = (asks: readonly Pick<Ask, 'sent'>[]): number => asks
 /**
  * How the text of an Ask is made for one reader (worfy-polish ticket 272). `words` gives the whole text, with what is not
  * worfy's own in it — the agent's, a Ticket's, an error — passed through the function it takes: a Linked machine's list
- * masks that (src/main/asks/linked.ts). The cut to ASK_TEXT_MAX comes after: a value cut in two would not be found.
+ * masks that (src/main/asks/linked.ts). The cut to ASK_TEXT_MAX comes after: a value cut in two would not be found. So it
+ * is with the title of a Session (`title`), cut to ASK_TITLE_MAX: it may be the whole first message.
  */
-export type AskWords = (target: AskTarget, words: (mask: (text: string) => string) => string) => string
+export type AskWords = (target: AskTarget, words: (mask: (text: string) => string) => string, title?: true) => string
 
 /** The text as a window of this Machine shows it: as it is, cut. */
-const plainWords: AskWords = (_target, words) => clip(words((text) => text))
+const plainWords: AskWords = (_target, words, title) => clip(words((text) => text), title === true ? ASK_TITLE_MAX : ASK_TEXT_MAX)
 
 /** How many lines of a Product Session's last message its Ask shows. */
 const PRODUCT_LINES = 3
@@ -350,11 +355,17 @@ export const firstLines = (text: string): string =>
     .slice(0, PRODUCT_LINES)
     .join(' ')
 
-/** A text cut to ASK_TEXT_MAX characters, with «…» when cut. */
-function clip(text: string): string {
+/** A text cut to `max` characters, with «…» when cut. */
+function clip(text: string, max: number = ASK_TEXT_MAX): string {
   const chars = Array.from(text)
-  return chars.length <= ASK_TEXT_MAX ? text : `${chars.slice(0, ASK_TEXT_MAX - 1).join('')}…`
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}…`
 }
+
+/** The name of an Ask of the Orchestrator's own Session. */
+export const ORCHESTRATOR_TITLE = 'Orchestrator'
+
+/** The title of a Session in its Ask (worfy-mobile ticket 02): `name` — of its Node or its history — else the beginning of its id. */
+export const askSessionTitle = (sessionId: string, name: unknown): string => (typeof name === 'string' && name !== '' ? name : `Session ${sessionId.slice(0, 8)}`)
 
 const nn = (num: number): string => String(num).padStart(2, '0')
 
@@ -369,7 +380,8 @@ const plural = (count: number, one: string, many: string): string => `${count} $
 
 /**
  * An Ask before its verb is set and its text made. A text that is a string is worfy's own words and reaches every reader
- * as it is; any other is a function, which passes what others wrote through `mask` (AskWords).
+ * as it is; any other is a function, which passes what others wrote through `mask` (AskWords), as the title of an Ask of
+ * a Session does at the end.
  */
 type Draft = Omit<Ask, 'verb' | 'text'> & { text: string | ((mask: (text: string) => string) => string) }
 
@@ -522,7 +534,12 @@ export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[]
   return drafts
     .map((draft, at) => ({ draft, at }))
     .sort((a, b) => rank(a.draft) - rank(b.draft) || bySince(a.draft, b.draft) || a.at - b.at)
-    .map(({ draft }) => ({ ...draft, verb: ASK_VERB_OF[draft.kind], text: typeof draft.text === 'string' ? clip(draft.text) : words(draft.target, draft.text) }))
+    .map(({ draft }) => ({
+      ...draft,
+      verb: ASK_VERB_OF[draft.kind],
+      title: draft.target.kind === 'session' ? words(draft.target, (mask) => mask(draft.title), true) : draft.title,
+      text: typeof draft.text === 'string' ? clip(draft.text) : words(draft.target, draft.text),
+    }))
 }
 
 /** The place of a kind in the list: the questions and permission requests of Sessions share the first. */

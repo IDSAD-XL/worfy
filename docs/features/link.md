@@ -44,7 +44,7 @@ Settings → Machines. Both are described under [Linked machine](#linked-machine
 - **A Machine belongs to a data folder.** The first check of the link had to work with a dev build and the Stable copy
   on one Mac, so a Machine cannot be recognised by its computer's name, and two worfy cannot share a port
   ([ADR-0052](../adr/0052-machines-and-linking.md), [ADR-0023](../adr/0023-separate-data-roots-packaged-and-dev.md)).
-  The roles host and client belong to one connection. Any Machine plays both.
+  The roles host and client belong to one connection. Any computer plays both; an iPhone is only a client.
 - **Self-signed certificate, no certificate authority.** The certificate is ECDSA P-256, valid for 20 years, and
   starts a day in the past. Trust rests on the fingerprint remembered at linking, so no root certificate is installed
   anywhere.
@@ -141,6 +141,30 @@ Machine has it open. When the last one closes, an attempt in flight is cut off a
 shows the code and on the side that types it, also while the address is still dialled. When the side with the code has
 stored the link by then and the typing side has not, the first one drops it again. If the two were linked before, that
 earlier link then ends on both sides too, because the new one had replaced it. A link both sides have stored stays.
+
+#### An iPhone
+
+An iPhone with the worfy app can be a Linked machine. It has the same code, the same certificate check, the same access
+levels, Off at first, and the same Remove as a computer. It is a screen without Projects: it connects by itself while
+worfy is open on it, and leaves when that is closed.
+
+- **It is linked from the iPhone.** Type there the address and the code that "Link a machine" shows here. The iPhone
+  shows no code and needs no port. The window then says `Linked with <name>. Choose what this iPhone may do in Settings →
+  Machines.`
+- **worfy does not call it.** No dial, no Bonjour search, no question about its Autopilot runs or about what waits on
+  it, no wait for it at the start, and it is not offered as the second computer of the Assistant. Projects
+  in the sidebar has no group for it, "Add project" does not list it, and the Command palette has only "Remove
+  machine…" for it.
+- **Its row in Machines** says `iPhone`, and while it is away `iPhone, last connected 5 min ago`, counted from its
+  last answer. Offline is its usual state and not a fault. It has Remove, without Reconnect and Change address….
+- **It learns the addresses of this computer.** Once connected it gets the local-network addresses and the Tailscale
+  ones, and gets them again when they change, so an iPhone linked at home finds the computer on the road too. No other
+  Linked machine gets that list, and no log has it. "Link through Tailscale" has to be on here for a connection over
+  Tailscale; the iPhone has no such setting. Known limit: when the port of worfy was taken at its start and the system
+  picked another, an iPhone that was away does not know it. It stays Offline until the new address is typed on it, for
+  worfy does not call it.
+
+A Machine says of itself that it is an iPhone. No right depends on it.
 
 #### States of a Linked machine
 
@@ -265,7 +289,7 @@ By default the server takes peers on the local network and loopback only: 127/8,
 Tailscale" adds the user's tailnet, with these rules:
 
 - It is off by default and does not depend on access. It decides who may reach the server at all, linking included.
-- It has to be on on both computers. A dial to a Tailscale address with the setting off is refused with a text that
+- It has to be on on both computers; for [an iPhone](#an-iphone), on this one. A dial to a Tailscale address with the setting off is refused with a text that
   says where to turn it on.
 - A peer in a Tailscale range (100.64.0.0/10, fd7a:115c:a1e0::/48) passes only when the connection arrived on a
   Tailscale address of this machine. 100.64.0.0/10 is also carrier-grade NAT, so a neighbour at the same provider
@@ -293,7 +317,7 @@ of network or a restart of worfy. The Tailscale address works in both cases.
 
 This is what a window on this Machine does with a Project of another one.
 
-**Opening.** With at least one Linked machine, the Projects section groups Projects by Machine: this one first, then
+**Opening.** With at least one linked computer, the Projects section groups Projects by Machine: this one first, then
 the others by name. Each Linked machine has its state: Online or Unavailable, and "Read only" beside Online when it
 shares that way. A Machine with access off shows the line `<name> doesn't share its Projects`. A click on a Project of
 another Machine loads the window again on that Machine. A window shows the Projects of one Machine, and the toolbar
@@ -329,7 +353,7 @@ does: there the Sent mark of the item says that the decision has gone. The line 
 shows for a message sent while the Machine was already known to be unreachable, which did not go. A refusal of the
 Session reads as its own reason.
 
-**Add project.** With Linked machines, "Add project" first asks for the Machine. On this Machine it opens the system
+**Add project.** With a linked computer, "Add project" first asks for the Machine. On this Machine it opens the system
 folder picker. On a Linked machine the folders are browsed inside worfy, up to 2000 per folder, and the Project is
 added over there without changing its active Project. On a Windows machine Up from `C:\` leads to "This PC", the list of
 its drives; a drive that does not answer within 2 seconds is not in it. A draft of the Profile, or a write of it, longer than the 30 seconds
@@ -481,9 +505,14 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   channels, `assistantHome.*` ([Assistant](assistant.md#one-assistant-for-two-machines)): what changes the other Machine
   needs Full access there, what moves with the Assistant and what it asks of the Projects there are read with Read only too, and only the Machine of the pair gets it. `assistantHome.tell`, which asks the other Machine to show the Assistant's one
   notification, goes with Read only too. `hello` also carries the build version and,
-  since worfy-acceptance ticket 07, the platform (`mac`, `windows` or `linux`). Main keeps both for the connection the
-  calls use while it is open, and windows get them with `linked.state`. An older build sends no platform, and its
-  receiver drops the field.
+  since worfy-acceptance ticket 07, the platform (`mac`, `windows` or `linux`; `ios` for a phone, since worfy-mobile
+  ticket 02). Main keeps both for the connection the calls use while it is open, and windows get them with
+  `linked.state`. An older build sends no platform, and its receiver drops the field. The platform is also kept in
+  `linked.json`, so a phone is known without a connection; a Machine without one there is a computer.
+- **`linkedComputers()` beside `linkedMachines()`.** What dials, waits for or offers a Machine asks for the computers;
+  what looks a Machine up, hides its name or tells it something asks for all
+  ([ADR-0133](../adr/0133-a-phone-as-a-linked-machine.md)). A phone without a port is kept with port 9, because an older
+  build would refuse a record without one.
 - **The Subagents of a Session go as changes.** A window that shows the Subagents of a Session on a Linked machine
   gets the whole answer once, then only the Subagents that changed, the others by their place in the answer before, as
   a window of the Machine that runs the Session does. This needs `hello` of the showing Machine to name
@@ -568,7 +597,9 @@ of everything it subscribed to there with a call that has a closing one, such as
   `test/contract/link-connections.test.ts` (keeping the connection, the switches, Bonjour, retry timing, quit),
   `test/contract/link-access.test.ts` (levels and refusals), `test/contract/link-reconnect.test.ts` (dials, names, the
   Windows firewall hint, "Certificate changed" and Health check), `test/contract/link-window-state.test.ts` (new
-  addresses in an open window, the hint of another link protocol), `test/contract/linked-ipc.test.ts`,
+  addresses in an open window, the hint of another link protocol), `test/contract/link-phone.test.ts` and
+  `test/contract/link-phone-app.test.ts` (an iPhone: linked without a port, never dialled, its addresses, older builds),
+  `test/contract/linked-ipc.test.ts`,
   `test/contract/acceptance-linked.test.ts` (the queue and the decision over the link, the build from `hello`),
   `test/contract/schedules-linked.test.ts` (what a Linked machine sees of the Schedules, the pause at each level).
 - Unit: `test/unit/link-checks.test.ts` (address ranges, `Host`), `test/unit/link-discovery.test.ts`,

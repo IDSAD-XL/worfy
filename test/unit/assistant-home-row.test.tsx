@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { useAssistant } from '../../src/renderer/assistant/useAssistant'
+import { acceptLinkState } from '../../src/renderer/machines/useMachines'
 import AssistantSection from '../../src/renderer/settings/AssistantSection'
 import { SettingsShownContext, SHOWN_WHOLE } from '../../src/renderer/settings/search'
 import { acceptAppSettings } from '../../src/renderer/settings/useAppSettings'
@@ -16,6 +17,7 @@ import { toasts } from '../../src/renderer/toast/toasts'
 import type { PairView } from '../../src/shared/assistant/pair'
 import type { AssistantSettingsView, HomeChoice } from '../../src/shared/assistant/settings-view'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { LinkState } from '../../src/shared/ipc/link'
 import { defaultAppSettings, type AppSettings } from '../../src/shared/settings/app-settings'
 
 const usage = { tokens: 0, calls: 0 }
@@ -131,6 +133,15 @@ const dialog = () => screen.getByTestId('assistant-pair-dialog')
 /** The toasts. */
 const said = () => toasts.getState().toasts.map(({ kind, text }) => [kind, text])
 const lines = () => within(dialog()).getAllByRole('listitem').map((line) => line.textContent)
+
+it('a search of Settings finds the row while a computer is linked, not for a phone alone (worfy-mobile ticket 02)', () => {
+  const machine = (platform?: 'ios'): LinkState['linked'][number] => ({ id: platform ?? 'pc', name: 'One', state: 'online', certificateChanged: false, access: 'off', platform })
+  const found = (revision: number, linked: LinkState['linked']): boolean => {
+    act(() => acceptLinkState({ revision, machine: null, problem: null, listening: true, addresses: [], bonjour: false, linking: { open: false, code: null, expiresAt: null, linked: null, failure: null }, linked, discovered: [], projectsAccess: false, keepAwake: true, tailscale: false }))
+    return PAIR_ROW.available()
+  }
+  expect([found(1, []), found(2, [machine('ios')]), found(3, [machine('ios'), machine()]), found(4, [])]).toEqual([false, false, true, false])
+})
 
 describe('the states of the pair', () => {
   it('no Linked machine: the section is as it was', async () => {

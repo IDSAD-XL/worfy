@@ -50,11 +50,12 @@ const reads = new ScopeReads()
 /** Every item of this Machine that can be read. A Snooze of one that cannot is not found again; the move goes on. */
 const ownItems = (): AttentionItem[] => reads.all(core(), [null, ...projectStore().list().map((project) => project.id)])
 
+/** The computers an Assistant can be shared with: it does not work on a phone (worfy-mobile ticket 02). */
 function machines(): MoveLink[] {
   const service = appLinkService()
   if (service === undefined) return []
   const calls = new Map((appRemoteCalls()?.machines() ?? []).map((machine) => [machine.id, machine]))
-  return service.linkedMachines().map(({ id, name }) => ({
+  return service.linkedComputers().map(({ id, name }) => ({
     id,
     name,
     access: accessOfMachine(calls.get(id)),

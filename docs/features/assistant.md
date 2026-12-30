@@ -433,13 +433,13 @@ place of the values Masking hides ([Masking](masking.md)).
 #### One Assistant for two machines
 
 Two Linked machines can share one Assistant ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). It works
-on one Machine of the two, its home, for the Projects of both, and can move to the other one. While a machine is linked,
+on one Machine of the two, its home, for the Projects of both, and can move to the other one. While a computer is linked,
 the top of Settings → Assistant says how things stand:
 
 | State | What is shown |
 |---|---|
-| No Linked machine | nothing new |
-| No pair | for each Linked machine "PC has its own Assistant" and **Use one for both…** |
+| No linked computer | nothing new |
+| No pair | for each linked computer "PC has its own Assistant" and **Use one for both…** |
 | No pair, and the Assistant here was turned off for one that was not made | also "Assistant is off on this PC", why, and **Turn on** |
 | A pair, the Assistant here | "Assistant runs on this Mac, for this Mac and PC", **Move to PC** and **Separate…** |
 | A pair, the Assistant there | "Assistant runs on PC, for this Mac and PC", **Run here** and **Separate…** |

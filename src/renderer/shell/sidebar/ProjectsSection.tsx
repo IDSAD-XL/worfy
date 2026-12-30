@@ -25,7 +25,7 @@ import { AddProjectAccounts } from '../../projects/ProjectAccount'
 import { useGateQueue } from '../../projects/useGateQueue'
 import { pulseOf, pulseParts, useProjectPulse, type PulsePart } from '../../projects/useProjectPulse'
 import { useComingProject } from '../../projects/switch-hold'
-import { acceptMachineProjects, openProject, useProjectGroups, useProjects, type ProjectGroup } from '../../projects/useProjects'
+import { acceptMachineProjects, machinesWithProjects, openProject, useProjectGroups, useProjects, type ProjectGroup } from '../../projects/useProjects'
 import { useAsks } from '../../project-panel/asks-store'
 import { chooseTab } from '../../project-panel/tab'
 import { openOrchestrator } from '../../session/navigation'
@@ -615,13 +615,13 @@ const pickOn = async (machine: string | null, machineName: string, vendorAccount
   await inspect(null, machineName, picked.value.path, vendorAccounts)
 }
 
-/** "Add project". With Linked machines the Machine comes first (worfy-link ticket 11); without them, this Machine's picker. */
+/** "Add project". With linked computers the Machine comes first (worfy-link ticket 11); without them, this Machine's picker. */
 const addProject = async (link: LinkState | undefined): Promise<void> => {
   // The messages of its steps are in the section: it comes into the panel, from Getting started too.
   showSidebarSection('ProjectsSection')
   setMessage(undefined)
   closeAddProject()
-  if ((link?.linked.length ?? 0) > 0) return setPicking({ kind: 'machine' })
+  if (machinesWithProjects(link).length > 0) return setPicking({ kind: 'machine' })
   await chooseAccounts(null, link?.machine?.name ?? 'This Machine')
 }
 

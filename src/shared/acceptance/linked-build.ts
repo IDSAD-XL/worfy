@@ -7,6 +7,7 @@
 //   window's Machine is of a build before this ticket and says no platform;
 // - the commit a decision names when it was checked on a Linked machine: the commit of that Machine's build;
 // - what the view says when the Linked machine's worfy has no channel of the Acceptance view yet.
+import type { LinkPlatform } from '../ipc/link'
 import type { OwnerCheckPlatform } from '../projects/action-templates'
 
 /** A Linked machine as this function reads it: what main knows of it (linked.state) with its name (link.state). */
@@ -16,8 +17,8 @@ export interface BuildMachine {
   online: boolean
   /** Its build version, `<semver>+<SHA>[.dirty]`, from its last `hello`; absent while offline. */
   build?: string | undefined
-  /** Its platform from its last `hello`; absent while offline and from a build before ticket 07. */
-  platform?: OwnerCheckPlatform | undefined
+  /** Its platform from its last `hello`; absent while offline and from a build before ticket 07. A phone's is the one of no item. */
+  platform?: LinkPlatform | undefined
 }
 
 export interface LinkedBuildLine {

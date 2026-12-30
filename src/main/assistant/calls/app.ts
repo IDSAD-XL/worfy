@@ -38,8 +38,12 @@ function appFunctions(): ChatFunctions {
       const calls = appRemoteCalls()
       const service = appLinkService()
       if (calls === undefined || service === undefined) return []
-      const names = new Map(service.linkedMachines().map(({ id, name }) => [id, name]))
-      return calls.machines().map(({ id, online, sharing, readOnly }) => ({ id, name: names.get(id) ?? id, online, sharing, readOnly }))
+      // A phone answers no call: the chat is offered the computers.
+      const known = new Map(calls.machines().map((machine) => [machine.id, machine]))
+      return service.linkedComputers().flatMap(({ id, name }) => {
+        const machine = known.get(id)
+        return machine === undefined ? [] : [{ id, name, online: machine.online, sharing: machine.sharing, readOnly: machine.readOnly }]
+      })
     },
     callOn,
   })

@@ -19,15 +19,34 @@ export type LinkHealthReports = Pick<HealthReports, 'reportFailure' | 'reportOk'
 /** The one key of the secrets problem among the Machine ids. */
 const SECRETS = '\u0000secrets'
 
+/** Of another certificate: only a dial finds one, and nobody dials a phone, so it is always between two computers. */
 export const LINK_AGAIN_STEP = 'Link it again by code: open Link a machine… on both computers'
 
 export const REMOVE_THERE_FIRST_STEP =
   'On each Linked machine first remove this one: Machines in its sidebar, the row of this Machine, Remove. Then link it again by code: open Link a machine… on both computers'
 
+/** The same for a phone (worfy-mobile ticket 02): it shows no code of its own and has no sidebar. */
+export const REMOVE_ON_PHONE_FIRST_STEP = 'On the iPhone first remove this computer in worfy. Then link it again with the code Link a machine… shows here'
+
+/** What there is to do after a lost secrets file, for the Machines that are linked. */
+function removeFirstStep({ computers, phones }: LinkedCount): string {
+  if (phones === 0) return REMOVE_THERE_FIRST_STEP
+  return computers === 0 ? REMOVE_ON_PHONE_FIRST_STEP : `${REMOVE_THERE_FIRST_STEP}. ${REMOVE_ON_PHONE_FIRST_STEP}`
+}
+
+/** How many of the Linked machines are computers, and how many phones. */
+export interface LinkedCount {
+  computers: number
+  phones: number
+}
+
 export class LinkHealth {
   private readonly problems = new Map<string, string>()
 
-  constructor(private readonly reports: LinkHealthReports | undefined) {}
+  constructor(
+    private readonly reports: LinkHealthReports | undefined,
+    private readonly linked: () => LinkedCount,
+  ) {}
 
   /** The secrets file could not be read and was set aside as `name`. */
   secretsSetAside(name: string): void {
@@ -65,6 +84,6 @@ export class LinkHealth {
       this.reports.reportOk('linked-machine', undefined)
       return
     }
-    this.reports.reportFailure('linked-machine', undefined, [...this.problems.values()].join('; '), this.problems.has(SECRETS) ? REMOVE_THERE_FIRST_STEP : LINK_AGAIN_STEP, [{ id: 'link-machine', label: 'Link a machine…' }])
+    this.reports.reportFailure('linked-machine', undefined, [...this.problems.values()].join('; '), this.problems.has(SECRETS) ? removeFirstStep(this.linked()) : LINK_AGAIN_STEP, [{ id: 'link-machine', label: 'Link a machine…' }])
   }
 }
