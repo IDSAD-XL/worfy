@@ -1,7 +1,7 @@
 // Where the daily Reports go (worfy-insights ticket 05; ADR-0130, point 7). While INSIGHTS_URL is empty the address is the
 // one of WORFY_INSIGHTS_URL, else there is none, and without an address nothing is counted, shown or sent.
 
-/** The server of the developer. Empty until its owner has read seven of his own Reports: it comes in a pull request of its own. */
+/** The server of the developer. Empty until its owner has read seven of their own Reports: it comes in a pull request of its own. */
 export const INSIGHTS_URL: string = ''
 
 export interface InsightsBuild {
@@ -27,6 +27,9 @@ export function insightsAddress({ packaged, version }: InsightsBuild, text: stri
   if (address.protocol !== 'https:' && !(address.protocol === 'http:' && here)) return null
   return here || (packaged && OF_A_COMMIT.test(version)) ? address : null
 }
+
+/** The address of `path` at the server. */
+export const endpoint = (address: URL, path: string): string => `${address.origin}${address.pathname.replace(/\/+$/u, '')}${path}`
 
 const fromEnv = (env: Env): string => env.WORFY_INSIGHTS_URL?.trim() ?? ''
 

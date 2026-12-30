@@ -521,7 +521,7 @@ came, which features were used on two or more days, and how many lines were merg
 Report and no installation ID is in them. A computer that is not marked as known is counted in one number and nowhere else. The server counts a week on
 Monday and once more a week later, for the Reports that come late. When a new feature comes with a promise, how many computers will
 use it or how rare an error will become, the numbers of its first 14 days stand beside it with a proposal: keep, rework or remove. The
-developer decides; the server switches nothing off. A page for these numbers in worfy does not exist yet.
+developer decides; the server switches nothing off.
 
 #### A failed start
 

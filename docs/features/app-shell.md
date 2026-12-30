@@ -313,7 +313,7 @@ show, and the tooltip of Schedules says "on the Linked machine", whose Schedules
 
 ### How it works
 
-One registry holds the eleven views of the main area, the eight with a button among them; the Code story, the Changes of a
+One registry holds the views of the main area, the eight with a button among them; the Code story, the Changes of a
 Ticket and the Epic overview open from what they show. Each view's name, tooltip, icon,
 badge, whether it needs a Project and what a press opens are written there once, and the View rows of the Command
 palette are built from it too. A badge reads the source its view already reads: every view stays mounted, so a badge

@@ -64,6 +64,8 @@
 // "Add habit…" (worfy-habits ticket 06) shows the Session view and opens the popover of its chip «Habits · N» with the
 // focus in the new Habit's field (session/HabitsChip.tsx, habits-asks.ts); without a running Session of the Project there is no
 // chip, and the row says so. A window of a Linked machine has no such command: the Habit channels are local.
+// "Show weekly analytics" (worfy-insights ticket 12) opens the view of worfy's developer once this computer has the key.
+// Without one it is found by its whole name alone, and opens the field for the key in Settings (insights/week/store.ts).
 import type { AdrEntry } from '../../shared/ipc/docs'
 import type { ProjectView } from '../../shared/ipc/projects'
 import type { HistorySession } from '../../shared/ipc/claude-home'
@@ -91,6 +93,7 @@ import { openEpicOverview } from '../epic-overview/open'
 import { openGettingStarted } from '../getting-started/store'
 import { shownTopics } from '../guide/registry'
 import { openGuide, useGuide } from '../guide/store'
+import { askForKey } from '../insights/week/store'
 import { invoke, windowMachine } from '../ipc'
 import { askRemoveMachine } from '../machines/machine-dialogs'
 import { linkStateNow, reconnectMachine } from '../machines/useMachines'
@@ -103,7 +106,7 @@ import { startNewSession, type NewSession } from '../session/new-session'
 import { openHealthCheck, openSettings, openSettingsSearch } from '../settings/settings-window'
 import { openFirstRun } from '../shell/first-run-store'
 import type { ShellView } from '../shell/Toolbar'
-import { openView, VIEW_BUTTONS } from '../shell/views'
+import { openView, VIEW_BUTTONS, WEEK_ENTRY, type ViewButtonEntry } from '../shell/views'
 import { label } from '../shortcuts/match'
 import { openShortcuts } from '../shortcuts/shortcuts-window'
 import { checkForUpdateNow, installUpdateTelling, RESTART_LABEL, restartIntoUpdate, updateStep, updateVersionLabel, useUpdateStore } from '../update/store'
@@ -124,6 +127,8 @@ export interface PaletteCommand extends Rankable {
   gate?: CommandGate | undefined
   /** Shown only for a query: the palette opened with an empty field leaves it out (forQuery). */
   queryOnly?: boolean | undefined
+  /** Shown only while the field holds its whole title: nobody else is to come upon it (forQuery). */
+  wholeNameOnly?: true | undefined
   /** Set on a read-only screen for a command that would change the Project: the row is inactive with this hint. */
   readOnly?: string | undefined
   /** Concerns this Machine or this copy of worfy: the same command in every Project, so it runs once over all of them (running.ts). */
@@ -158,6 +163,8 @@ export interface CommandContext {
   linked?: readonly LinkedMachineView[] | undefined
   /** main's Update snapshot (update/store.ts); null — not answered yet; absent — as the window has it now. */
   update?: UpdateSnapshot | null | undefined
+  /** What "Show weekly analytics" does here (useWeekCommand); null or absent: there is no such command. */
+  week?: 'view' | 'key' | null | undefined
 }
 
 const nn = (num: number): string => String(num).padStart(2, '0')
@@ -422,12 +429,12 @@ function workflowActionCommands({ project, model, readOnly, prInbox }: CommandCo
   return commands
 }
 
-function viewCommands({ view, project, projects, layoutNodes, tagFilter }: CommandContext): PaletteCommand[] {
+function viewCommands({ view, project, projects, layoutNodes, tagFilter, week }: CommandContext): PaletteCommand[] {
   // A row per View button of the registry (shell/views.tsx, worfy-layout ticket 01), wherever the button stands; a view
   // that shows the open Project has its row only with one. They only read, so a read-only screen keeps them active.
   // Acceptance is over every Project (worfy-acceptance ticket 06); Open Run history shows Run history even when the
   // Project last chose Work track in the Runs tab (worfy-work-track ticket 13).
-  const commands: PaletteCommand[] = VIEW_BUTTONS.filter(({ button }) => button.needsProject === undefined || project !== undefined).map((entry) => {
+  const row = (entry: ViewButtonEntry): PaletteCommand => {
     const { id, title, detail, keys, open } = entry.button.command
     return {
       id,
@@ -437,7 +444,23 @@ function viewCommands({ view, project, projects, layoutNodes, tagFilter }: Comma
       ...(keys === undefined ? {} : { keys: [...keys] }),
       run: () => (open !== undefined ? open(project) : openView(entry, project)),
     }
-  })
+  }
+  const commands: PaletteCommand[] = VIEW_BUTTONS.filter(({ button }) => button.needsProject === undefined || project !== undefined).map(row)
+  if (week === 'view') commands.push(row(WEEK_ENTRY))
+  if (week === 'key') {
+    const { id, title } = WEEK_ENTRY.button.command
+    commands.push({
+      id,
+      group: 'View',
+      title,
+      detail: 'For the developer of worfy: asks for the key',
+      wholeNameOnly: true,
+      run: () => {
+        askForKey()
+        return undefined
+      },
+    })
+  }
   // Library (worfy-results ticket 06, ADR-0120 point 2): every Result of the open Project, a layer over any view, the
   // Canvas too. A read, so a read-only screen keeps it. The detail is its key, View ▸ Library of the app menu
   // (worfy-polish ticket 224).
@@ -852,9 +875,10 @@ function epicOverviewCommands({ project, model }: CommandContext): PaletteComman
   }))
 }
 
-/** The commands the palette ranks for `query`: with an empty field, those without `queryOnly`. */
+/** The commands the palette ranks for `query`: with an empty field, those without `queryOnly`; one with `wholeNameOnly` for its title alone. */
 export function forQuery(commands: readonly PaletteCommand[], query: string): readonly PaletteCommand[] {
-  return normalizeQuery(query) === '' ? commands.filter((command) => command.queryOnly !== true) : commands
+  const typed = normalizeQuery(query)
+  return commands.filter((command) => (command.wholeNameOnly === true ? typed === normalizeQuery(command.title) : typed !== '' || command.queryOnly !== true))
 }
 
 /**

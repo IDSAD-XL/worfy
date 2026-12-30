@@ -1,9 +1,10 @@
-// The registry of the views of the main area (worfy-layout ticket 01): one list for all eleven ShellView values. The
+// The registry of the views of the main area (worfy-layout ticket 01): one list for all twelve ShellView values. The
 // View buttons of the three zones — header, rail and footer — are drawn from it (ViewZone.tsx, worfy-layout ticket 04),
 // and the View rows of the Command palette are built from it (palette/commands.ts), so a view's name, icon, tooltip and
 // what opens it are written here once.
 // `story` (a Code story) and `changes` (the Changes of a Ticket) have no button: they open from their Ticket; nor has
-// `epic-overview`, which opens from its Epic.
+// `epic-overview`, which opens from its Epic. The button of `week` stands apart (WEEK_ENTRY): it is there only with the key
+// of worfy's developer (worfy-insights ticket 12), and neither the layout of the buttons nor a list of them names it.
 import type { ComponentType, ReactNode } from 'react'
 import { openAcceptance } from '../acceptance/open'
 import type { Ask, AskKind, AskList } from '../../shared/asks/asks'
@@ -140,7 +141,7 @@ function icon(paths: ReactNode): ComponentType {
   return Icon
 }
 
-/** The eleven views, the eight with a button in the order of the toolbar. */
+/** The twelve views, the eight with a button of the layout in the order of the toolbar. */
 export const VIEWS: readonly ViewEntry[] = [
   {
     id: 'canvas',
@@ -326,6 +327,7 @@ export const VIEWS: readonly ViewEntry[] = [
   { id: 'changes', area: 'Changes' },
   // One Epic over the whole main area (worfy-epic-overview ticket 05, epic-overview/open.ts): it opens from its Epic.
   { id: 'epic-overview', area: 'Epic overview' },
+  { id: 'week', area: 'Weekly analytics' },
 ]
 
 /** A view with a View button. */
@@ -337,6 +339,24 @@ export const VIEW_BUTTONS = VIEWS.filter((entry): entry is ViewButtonEntry => en
 /** The View button of view `id`; undefined for a view without one. */
 export function viewButtonOf(id: ShellView): ViewButtonEntry | undefined {
   return VIEW_BUTTONS.find((entry) => entry.id === id)
+}
+
+/** The weekly analytics (insights/week/WeekView.tsx): its button and its row of the palette, for who has the key (insights/week/store.ts). */
+export const WEEK_ENTRY: ViewButtonEntry = {
+  id: 'week',
+  area: 'Weekly analytics',
+  button: {
+    label: 'Analytics',
+    title: 'Weekly analytics: what breaks, and what is used',
+    Icon: icon(<path d="M2.5 13.5h11M4.5 11V8M8 11V3.5M11.5 11V6" />),
+    useBadge: noBadge,
+    command: {
+      id: 'view:week',
+      title: 'Show weekly analytics',
+      detail: 'What breaks, and what is used',
+      keys: ['analytics', 'weekly analytics', 'insights', 'statistics', 'promises'],
+    },
+  },
 }
 
 /** The name of the main area while it shows `view` (its `aria-label`). */

@@ -78,9 +78,20 @@ export const useCanvasLaidOut = create<{ laidOut: boolean }>(() => ({ laidOut: f
 /** Whether the start view is decided: main answered with «Open worfy on», or the person opened a view first. */
 let startDecided = false
 
+/** The views this window does not have now (offerView). */
+const absent = new Set<ShellView>()
+
+/** Shows `view`; the Canvas in the place of one the window does not have any more, whoever remembered it: Esc, a «Back». */
 export function setView(view: ShellView): void {
   startDecided = true
-  useNavigation.setState({ view })
+  useNavigation.setState({ view: absent.has(view) ? 'canvas' : view })
+}
+
+/** Says whether the window has a view that is not there for everybody: without it nothing leads there, and the Canvas shows if it was on screen. */
+export function offerView(view: ShellView, there: boolean): void {
+  if (there) absent.delete(view)
+  else absent.add(view)
+  if (!there && useNavigation.getState().view === view) setView('canvas')
 }
 
 /** Whether the window's start view is decided (startOn); tests read it. */

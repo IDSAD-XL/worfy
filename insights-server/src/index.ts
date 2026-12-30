@@ -157,7 +157,7 @@ async function health(_request: Request, db: Database): Promise<Response> {
   }
 }
 
-/** The numbers of a week for the owner. */
+/** The numbers of a week for the owner, with the repository their issues are in: nobody else is told its name. */
 async function week(request: Request, db: Database, _today: string, env: Env): Promise<Response> {
   await checkOwner(request, env.OWNER_KEY)
   const asked = new URL(request.url).searchParams.get('week')
@@ -165,7 +165,7 @@ async function week(request: Request, db: Database, _today: string, env: Env): P
   if (asked !== null && monday === undefined) throw new Refusal(400, 'week')
   const numbers = await weekFrom(db, monday, Date.now())
   if (!numbers) return new Response(null, { status: 404 })
-  return Response.json(weekSchema.parse(numbers), { headers: { 'cache-control': 'no-store' } })
+  return Response.json(weekSchema.parse({ ...numbers, repo: env.GITHUB_REPO?.trim() }), { headers: { 'cache-control': 'no-store' } })
 }
 
 const ROUTES = new Map<string, (request: Request, db: Database, today: string, env: Env) => Response | Promise<Response>>([
