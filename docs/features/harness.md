@@ -682,6 +682,8 @@ Session and Subagent (see [Hooks](skills-agents-and-hooks.md#hooks)).
 it stops with one line that says why, and agents search with grep over the Profile's `qmd.fallback_grep`. One index serves all Projects, and it may lag behind: agents
 check what it finds against the working tree. Installing qmd and its models is an action of [First run](onboarding.md), and without the app
 the script `qmd-install` does it after the same question.
+Each Session has a server of its own. A search loads the models, and the server then takes about 2 GB of memory; after about five minutes without a
+search it gives most of that back by itself, and the next search loads the models again.
 In Full mode the documents are read from a git copy of the main branch, `~/.cache/qmd/<project>-<branch>`, which stays when the
 Project is removed. When a Project finds a copy there of another repository (a removed Project had the same name, or its origin
 changed), `qmd-collections` and `qmd-sync-main` clone its own repository next to the copy, under the lock of the index update,
