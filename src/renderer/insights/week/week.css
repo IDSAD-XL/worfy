@@ -1,0 +1,358 @@
+/* The weekly analytics (WeekView.tsx, worfy-insights ticket 12) and the field of its key (OwnerKey.tsx). Colours come from
+   tokens.css only, so both themes come for free. The areas follow the width of the view, not of the window: the sidebar
+   takes its part of that. */
+
+.w-shell__content--week {
+  background: var(--bg);
+}
+.w-week {
+  height: 100%;
+  container: w-week / inline-size;
+  overflow: hidden auto;
+}
+/* Narrow: one area under another, and the page scrolls. */
+.w-week__parts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2);
+  box-sizing: border-box;
+  color: var(--text);
+  font-size: var(--text-13);
+  font-variant-numeric: tabular-nums;
+}
+.w-week-area {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+}
+
+/* ── Week ── */
+.w-week-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+.w-week-head__title {
+  margin: 0;
+  font-size: var(--text-20);
+  line-height: 24px;
+  font-weight: 600;
+}
+.w-week-head__weeks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  grid-area: 2 / 1 / auto / -1;
+}
+.w-week-head__again {
+  grid-area: 1 / -2;
+}
+.w-week-head__running {
+  color: var(--text-muted);
+  font-size: var(--text-11);
+}
+.w-week-head__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) 32px;
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.w-week-head__facts > div,
+.w-week-details__numbers > div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.w-week-head__facts dt,
+.w-week-details__numbers dt {
+  color: var(--text-muted);
+  font-size: var(--text-11);
+  line-height: 14px;
+}
+.w-week-head__facts dd {
+  margin: 0;
+  font-size: var(--text-20);
+  line-height: 24px;
+  font-weight: 600;
+}
+.w-week-head__notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  grid-column: 1 / -1;
+}
+.w-week-head__notes:empty {
+  display: none;
+}
+.w-week-head__note,
+.w-week-head__warning {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--text-12);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.w-week-head__warning {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-chip);
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+}
+.w-week-head__warning > .w-button {
+  margin-left: var(--space-2);
+}
+
+/* ── An area with rows ── */
+.w-week-area__head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.w-week-area__name {
+  margin: 0;
+  font-size: var(--text-15);
+  line-height: 24px;
+  font-weight: 600;
+}
+.w-week-area__aside {
+  color: var(--text-muted);
+  font-size: var(--text-11);
+}
+.w-week-area__figures {
+  display: flex;
+  gap: var(--space-3);
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--text-11);
+  line-height: 24px;
+  white-space: nowrap;
+}
+.w-week-area__figures b {
+  color: var(--text);
+  font-size: var(--text-20);
+  font-weight: 600;
+}
+.w-week-area__title,
+.w-week-area__note {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-11);
+  line-height: 16px;
+}
+.w-week-area__title {
+  background: var(--surface-raised);
+  font-weight: 600;
+}
+.w-week-row {
+  display: block;
+  width: 100%;
+  padding: 3px var(--space-3);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 18px;
+  text-align: left;
+}
+.w-week-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.w-week-row[aria-pressed='true'] {
+  background: var(--selected);
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+.w-week-row[aria-pressed='true'] .w-week-row__name {
+  font-weight: 600;
+}
+.w-week-row__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.w-week-row__name {
+  flex: none;
+  max-width: 45%;
+}
+.w-week-row__name--grows {
+  flex: 1;
+  max-width: none;
+}
+.w-week-row__cut {
+  flex: 1;
+}
+.w-week-row__name,
+.w-week-row__cut,
+.w-week-row__meta {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.w-week__template {
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  font-weight: 400;
+}
+.w-week-row__small,
+.w-week-row__meta {
+  color: var(--text-muted);
+  font-size: var(--text-11);
+  line-height: 16px;
+}
+.w-week-row__meta {
+  display: block;
+}
+.w-week-row__small {
+  flex: none;
+}
+.w-week-row__bar {
+  flex: none;
+  width: 120px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-raised);
+}
+.w-week-row__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--text-muted);
+}
+.w-week-row__number {
+  flex: none;
+  min-width: 32px;
+  text-align: right;
+}
+.w-week-row__lines {
+  flex: none;
+  width: 72px;
+  font-size: var(--text-12);
+  text-align: right;
+}
+
+/* ── Details: in sight at the bottom, however far the page is scrolled ── */
+.w-week-details {
+  position: sticky;
+  bottom: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  box-shadow: var(--shadow-node);
+}
+.w-week-details:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.w-week-details__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+.w-week-details__what {
+  flex: none;
+  margin: 2px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.w-week-details__numbers {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-1) 28px;
+  margin: var(--space-2) 0;
+}
+.w-week-details__numbers dd {
+  margin: 0;
+  line-height: 18px;
+  font-weight: 600;
+}
+.w-week-details__text {
+  flex: none;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+  line-height: 18px;
+}
+.w-week-details__text + .w-week-details__text {
+  margin-top: var(--space-1);
+}
+
+/* Wide: all in sight, and each area scrolls by itself. */
+@container w-week (min-width: 640px) {
+  .w-week__parts {
+    height: 100%;
+    min-height: 520px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(120px, 1.18fr) minmax(100px, 1fr) minmax(150px, 23%);
+  }
+  /* Without numbers there is the head alone. */
+  .w-week__parts:has(> :only-child) {
+    height: auto;
+    min-height: 0;
+    grid-template-rows: auto;
+  }
+  .w-week-area--wide {
+    grid-column: 1 / -1;
+  }
+  .w-week-head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .w-week-head__weeks {
+    grid-area: 1 / 2;
+  }
+  .w-week-area__list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .w-week-details {
+    position: static;
+    max-height: none;
+    box-shadow: none;
+  }
+}
+
+/* ── The key, in Settings ── */
+.w-week-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  width: 220px;
+}
+.w-week-key__input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-button);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-12);
+}
+.w-week-key__input[aria-invalid='true'] {
+  border-color: var(--blocked-ring);
+}
