@@ -468,11 +468,15 @@ class World {
     const acts = assistantHomeActsHandlers({
       home: agreement,
       core: () => ({ items: (scope) => machine.items.filter((each) => each.projectId === scope) }),
-      projects: () => projects().filter((project) => !isForeign(project.id)),
+      projects: () => projects().flatMap((project) => (isForeign(project.id) ? [] : [{ ...project, path: machine.dir }])),
       duties,
       setSchedule: (assistantSchedule) => void settings.set({ assistantSchedule }),
       taken: () => undefined,
       closedList: () => null,
+      moving: () => (move.view().pair?.moving ?? null) !== null,
+      mayRead: () => machine.level !== 'off',
+      reads: () => Promise.reject(new Error('nothing is read here')),
+      sessions: () => ({ masking: null }) as never,
     })
     const ipc: LinkIpcAdapter = await createLinkIpc({ modules: { './assistant-home-move.ts': () => Promise.resolve(handlers), './assistant-home-acts.ts': () => Promise.resolve(acts) }, isLinked: () => true })
     const process = {
