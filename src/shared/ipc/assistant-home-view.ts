@@ -93,8 +93,27 @@ export const assistantHomeSteps = invokeChannel('assistantHome.steps', assistant
 /** One operation of the window there: `input` and `value` are those of the channel `assistant.<op>`, whose schemas hold them. */
 export const assistantHomeDo = invokeChannel('assistantHome.do', z.object({ op: z.enum(HOME_OPS), input: z.unknown().optional() }), z.object({ value: z.unknown() }), 'project', 'write')
 
+const toldNoteSchema = z.object({
+  /** The seconds since the person last used the home. */
+  idleSeconds: z.number().nonnegative(),
+  title: z.string().min(1).max(200),
+  body: z.string().max(1_000),
+  itemId: z.string().min(1).max(500),
+})
+export type ToldNote = z.output<typeof toldNoteSchema>
+/** `inFront`: not shown, for worfy is in front there and the person used that Machine later. Neither: the home goes on by its own rules. */
+const toldAnswerSchema = z.object({ shown: z.boolean(), inFront: z.boolean() })
+export type ToldAnswer = z.output<typeof toldAnswerSchema>
+
+/**
+ * A system notification of an urgent item, shown there when the person used that Machine later than the home (ticket 07).
+ * `read`: as the notifications of Sessions, it comes with read-only access too (src/main/link/notes.ts).
+ */
+export const assistantHomeTell = invokeChannel('assistantHome.tell', toldNoteSchema, toldAnswerSchema, 'project', 'read')
+
 declare module './channels' {
   interface IpcContract {
+    'assistantHome.tell': typeof assistantHomeTell
     'assistantHome.open': typeof assistantHomeOpen
     'assistantHome.changed': typeof assistantHomeChanged
     'assistantHome.steps': typeof assistantHomeSteps

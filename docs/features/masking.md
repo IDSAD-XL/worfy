@@ -567,6 +567,10 @@ this version, the table counts as an old one.
 - **The Assistant's chat that may do everything.** With "What the chat may do" on "Everything" Masking does not work in
   the [Assistant's](assistant.md) chat, a Session of no Project: what the person writes there and what the chat reads goes
   to the model as it is.
+- **The chat of one Assistant for two machines.** The other machine of the pair
+  ([Assistant](assistant.md#one-assistant-for-two-machines)) gets the chat, the text of Summary and the rules of the
+  Assistant as they are: they are of no Project, so its categories and own words do not work in them. Only a value that looks like a
+  secret shows as "[redacted]". The items, the Journal, the cards and the system notification have placeholders there.
 - **What the agent reads itself.** A file it opens with a tool, a file named with `@`, a database it queries, the output
   of a command it runs: Masking sees only the text worfy gives the agent.
 - **What the Assistant's chat reads in worfy.** The answers of worfy's functions to it pass only the filter of secrets:

@@ -35,6 +35,9 @@ export const LINK_UNREACHABLE = /^[\w.]+: (.+) is unreachable$/
 export const NOT_KNOWN_THERE = /^[\w.]+: invalid input\n/
 /** Either of the two: the link lost the answer, and what the call asked for may go on there. Not a handler's own failure. */
 export const LINK_LOST_ANSWER = /^[\w.]+: .+ (did not answer in time|is unreachable)$/
+/** What a call answers when the Linked machine's answer does not fit the channel as this Machine declares it: it was done there. */
+export const outsideContract = (channel: string, machineName: string): string => `${channel}: ${machineName} answered outside the contract`
+export const OUTSIDE_CONTRACT = /^[\w.]+: .+ answered outside the contract$/
 
 /** What a field says of a message whose answer the link lost (worfy-polish ticket 319). */
 export const MAY_HAVE_BEEN_SENT = 'May have been sent: check the transcript before sending again'

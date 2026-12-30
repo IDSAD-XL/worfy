@@ -1,5 +1,5 @@
-// Handlers of `assistantHome.open`, `.steps` and `.do` (src/shared/ipc/assistant-home-view.ts; worfy-assistant-home
-// ticket 03; ADR-0129): what the home of the Assistant gives the other Machine of its pair, and what a click there does
+// Handlers of `assistantHome.open`, `.steps`, `.do` and `.tell` (src/shared/ipc/assistant-home-view.ts; worfy-assistant-home
+// tickets 03 and 07; ADR-0129): what the home of the Assistant gives the other Machine of its pair, and what a click there does
 // here. Each asks pairCaller() first, so any other Linked machine is refused; the access level is the link adapter's
 // (`open` and `steps` are `read`, `do` is `write`). The screen is that of the section, masked and named for the way out
 // (../assistant/home/screen.ts).
@@ -10,9 +10,10 @@
 // - `do` runs the handler of the channel `assistant.<op>` itself, on the input its schema passed, so a click there is a
 //   click here. The errors of a handler may quote the chat or a source: through redactSecrets, then by the link adapter
 //   through errorTextForLinked.
+// - `tell` goes the other way: the home asks the Machine where the Assistant does not work to show a notification.
 // - The tab Summary: the caller counts as one window that shows it, until it says it does not, or is gone.
 import { NOT_THIS_MACHINE, type AssistantWindow } from '../assistant/window/view'
-import { assistantHomeChanged, assistantHomeDo, assistantHomeOpen, assistantHomeSteps, type HomeOp, type SentScreen } from '../../shared/ipc/assistant-home-view'
+import { assistantHomeChanged, assistantHomeDo, assistantHomeOpen, assistantHomeSteps, assistantHomeTell, type HomeOp, type SentScreen, type ToldAnswer, type ToldNote } from '../../shared/ipc/assistant-home-view'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, type MaskedSessions } from '../agent/client-events'
@@ -26,7 +27,7 @@ import { homeScreen, turnInput, turnScreen } from '../assistant/home/screen'
 import { hiddenIn, hiddenRefusal } from '../assistant/home/start-there'
 import { appAssistantSummary } from '../assistant/summary/app'
 import type { SummaryTeller } from '../assistant/summary/teller'
-import { appAssistantWindow } from '../assistant/window/app'
+import { appAssistantWindow, appToldHere } from '../assistant/window/app'
 import { bareStrip } from '../assistant/window/steps'
 import type { LinkSender } from '../link/ipc-adapter'
 import assistantModule from './assistant'
@@ -37,6 +38,8 @@ export const SCREEN_SPACING_MS = 1_000
 
 /** The Assistant works on the Machine that asks, or on its way there. */
 export const NOT_HERE = 'The Assistant does not work on this Machine'
+/** The Machine that asks for a notification is not the home. */
+export const NOT_FROM_HOME = 'Only the Machine where the Assistant works tells of its items'
 
 export interface AssistantHomeViewDeps {
   /** This Machine. */
@@ -47,6 +50,8 @@ export interface AssistantHomeViewDeps {
   summary(): Pick<SummaryTeller, 'open' | 'close' | 'again'> | null
   /** The handlers of `assistant.*`. */
   operations(): HandlerModule
+  /** Shows a notification of the home here, or says why not (../assistant/home/tell.ts). */
+  tell(note: ToldNote): Promise<ToldAnswer>
   /** Runs `run` once after `ms`; answers the function that cancels it. A timer that does not hold the process, unless given. */
   later?(run: () => void, ms: number): () => void
 }
@@ -196,6 +201,12 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
       caller(event)
       return { strips: (await deps.section().stepsOf(messageIds, index)).map(bareStrip) }
     }),
+    defineHandler(assistantHomeTell, (note, { event }) => {
+      const record = deps.record()
+      pairCaller(event, record)
+      if (isHomeHere(record!)) throw new Error(NOT_FROM_HOME)
+      return deps.tell(note)
+    }),
     defineHandler(assistantHomeDo, async ({ op, input }, context) => {
       const client = caller(context.event)
       try {
@@ -214,4 +225,5 @@ export default assistantHomeViewHandlers({
   sessions: sharedRegistry,
   summary: appAssistantSummary,
   operations: () => assistantModule,
+  tell: (note) => appToldHere().tell(note),
 }) satisfies HandlerModule

@@ -9,7 +9,10 @@
 //
 // The user may turn them off (Settings → Assistant → System notifications, ticket 25): off, none shows, urgent or not,
 // and an item that came while they were off is not told of once they are on again — it is in the window's list.
-import { ASSISTANT_NOTE_TITLE, type AssistantView } from '../../../shared/assistant/window'
+//
+// Of a pair of Machines with one Assistant, the one the person used last shows it: the other Machine is asked first
+// (../home/tell.ts; worfy-assistant-home ticket 07), before the two rules of this Machine alone, its focus and that switch.
+import { ASSISTANT_NOTE_TITLE, type AssistantView, type WindowItem } from '../../../shared/assistant/window'
 
 /** The longest text of a notification: the lock screen shows little more. */
 const BODY_LIMIT = 160
@@ -24,6 +27,8 @@ export interface AssistantNoticeDeps {
   allowed?(): boolean
   /** The ids of the items told of, or seen in front, before this start; `write` adds to them. Absent: kept in memory only. */
   told?: { read(): readonly string[]; write(ids: readonly string[]): void }
+  /** Asks the other Machine of the pair to show it (tellThere): true when nothing is left to show here; null: nobody is asked. Never rejects. */
+  there?(item: WindowItem): Promise<boolean> | null
 }
 
 export function assistantNoteBody(item: AssistantView['items'][number]): string {
@@ -34,11 +39,14 @@ export function assistantNoteBody(item: AssistantView['items'][number]): string 
 export class AssistantNotices {
   /** The items told of, or seen in front: never told of again. Also what the disk refused to keep. */
   private readonly done = new Set<string>()
+  /** The view it looked at last. */
+  private view: AssistantView | null = null
 
   constructor(private readonly deps: AssistantNoticeDeps) {}
 
   /** Looks at a view: tells of each urgent new item not told of yet, when the rules allow; not of one that may be old. */
   look(view: AssistantView): void {
+    this.view = view
     if (!view.on || !view.workHours) return
     const { done } = this
     // At each look: with the Assistant comes what the other Machine told of (worfy-assistant-home ticket 05).
@@ -51,9 +59,27 @@ export class AssistantNotices {
     } catch (error) {
       console.warn('[assistant] which items a notification told of was not kept: a restart may tell of them again', error)
     }
+    const own = due.filter((item) => {
+      const asked = this.deps.there?.(item) ?? null
+      asked?.then((done) => (done || !this.waits(item.id) ? undefined : this.show([item]))).catch((error: unknown) => console.warn('[assistant] a notification was not shown', error))
+      return asked === null
+    })
+    if (own.length > 0) this.show(own)
+  }
+
+  /**
+   * Whether the item still waits for the user, once the other Machine has answered. One of a Machine that cannot be asked
+   * now does too: it is told of already, and would come no more.
+   */
+  private waits(id: string): boolean {
+    return this.view?.on === true && this.view.items.some((item) => item.id === id && item.urgent && item.state === 'new')
+  }
+
+  /** Tells of `items` on this Machine, when its own rules allow. */
+  private show(items: readonly WindowItem[]): void {
     if (this.deps.allowed?.() === false) return
     const tell = (): void => {
-      for (const item of due) this.deps.show({ title: ASSISTANT_NOTE_TITLE, body: assistantNoteBody(item) }, () => this.deps.reveal())
+      for (const item of items) this.deps.show({ title: ASSISTANT_NOTE_TITLE, body: assistantNoteBody(item) }, () => this.deps.reveal())
     }
     const focused = this.deps.focused()
     if (typeof focused === 'boolean') {

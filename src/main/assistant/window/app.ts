@@ -9,10 +9,12 @@
 //
 // The conversation reaches the Assistant's Session of ticket 10 (src/main/assistant/session/app.ts, appAssistant) while
 // it runs: the switch of Settings → Assistant (ticket 15) starts it; while it is off a message is refused with ASSISTANT_OFF.
+import { powerMonitor } from 'electron'
 import { withLedgerShare, type LimitsShareEstimate } from '../../../shared/assistant/budget'
 import { workHoursOf } from '../../../shared/assistant/schedule/settings'
 import { systemNoticesOf } from '../../../shared/assistant/settings'
 import { assistantReveal, assistantWaiting } from '../../../shared/ipc/assistant'
+import { assistantHomeTell } from '../../../shared/ipc/assistant-home-view'
 import { appLimits } from '../../agent/limits'
 import { sharedNodeSessions } from '../../agent/app-node-sessions'
 import { sharedRegistry } from '../../agent/app-registry'
@@ -32,8 +34,10 @@ import { actionJournalFile, actionJournalPath } from '../actions/journal'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
 import { appAssistantHome, appOffFor } from '../home/app'
-import { appHomeForward, appNodeThere, appStartThere, PREPARED_VENDOR, startHomeForward } from '../home/forward-app'
+import { appHomeForward, appNodeThere, appSelf, appStartThere, PREPARED_VENDOR, startHomeForward } from '../home/forward-app'
 import { appJoinedCore, appJoinedProjects, appNodeOf, appPartnerItems, assistantWorksElsewhere, startPartnerItems } from '../home/joined-app'
+import { isHomeHere } from '../home/record'
+import { noteForOther, reaches, tellThere, ToldHere } from '../home/tell'
 import { appProposals } from '../proposals/book'
 import { applySettingsChange } from '../settings/panel'
 import { appAssistantIntro } from '../intro/app'
@@ -54,6 +58,7 @@ export const WINDOW_LOOK_MS = 60_000
 let shared: AssistantWindow | null = null
 let sharedReveal: AssistantReveal<Client> | null = null
 let sharedLinked: LinkedWaits | null = null
+let sharedTold: ToldHere | null = null
 
 /**
  * What waits on the Linked machines in the running app: every Linked machine of the link service, online while
@@ -169,6 +174,23 @@ function reveal(): void {
   appAssistantReveal().request((client) => emit(client, assistantReveal, {}))
 }
 
+/** The system notifications of this Machine, by its own switch and focus. */
+const noticeParts = {
+  focused: electronWindowNoteDeps.focused,
+  show: electronWindowNoteDeps.show,
+  reveal,
+  allowed: () => systemNoticesOf(appSettingsStore().get()),
+}
+
+/** The seconds since the person last used this computer, whatever app had the input. */
+const idleSeconds = (): number => powerMonitor.getSystemIdleTime()
+
+/** What the other Machine of the pair, where the Assistant works, asks this one to tell of (worfy-assistant-home ticket 07). */
+export function appToldHere(): ToldHere {
+  sharedTold ??= new ToldHere({ ...noticeParts, idleSeconds })
+  return sharedTold
+}
+
 /** Puts the text of each finished wake of the Assistant into the section's conversation; answers the stop. */
 export function followAssistantRuns(window: AssistantWindow): () => void {
   return onAssistantRun((run) => {
@@ -187,11 +209,18 @@ export function followAssistantRuns(window: AssistantWindow): () => void {
 export function startAssistantWindow(): () => void {
   const window = appAssistantWindow()
   const notices = new AssistantNotices({
-    focused: electronWindowNoteDeps.focused,
-    show: electronWindowNoteDeps.show,
-    reveal,
-    allowed: () => systemNoticesOf(appSettingsStore().get()),
+    ...noticeParts,
     told: { read: () => window.noticed(), write: (ids) => window.keepNoticed(ids) },
+    there: tellThere({
+      partner: () => {
+        const record = appAssistantHome().record()
+        return record !== null && isHomeHere(record) ? record.partner : null
+      },
+      idleSeconds,
+      reached: (machine) => reaches(appLinkService(), machine),
+      noteFor: (item) => noteForOther(window, sharedRegistry(), appSelf().id, item),
+      call: (machine, note, goes) => callOn(machine, assistantHomeTell.name, note, { once: goes }),
+    }),
   })
   const look = (): void => {
     try {
