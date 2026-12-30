@@ -28,26 +28,26 @@ Code: `src/shared/asks/asks.ts:415-419` · key lines: 416, 418
 
 ## 3. Раунд стоит, пока человек не ответил
 
-Code: `src/main/asks/session-polls.ts:65-78` · key lines: 69, 74, 77
+Code: `src/main/asks/session-polls.ts:83-96` · key lines: 87, 92, 95
 
 ```ts
 export function pollAfter(fold: PollFold, event: AgentEvent, now: number): PollFold {
   if (!fold.called && callsSkill(event)) return { ...fold, called: true }
   if (isOwnText(event)) {
     const round = roundIn(event)
-    return round === null ? fold : { ...fold, asked: [...fold.asked, round] }
+    return round === null ? fold : { ...fold, asked: [...fold.asked, round].slice(-KEPT_ROUNDS) }
   }
   if (fold.asked.length === 0) return fold
   if (event.type === 'prompt') {
     const said = saidInPrompt(event)
-    return said === null ? fold : { ...fold, asked: leftAfter(fold.asked, said) }
+    return said === null ? fold : { ...fold, asked: settledBy(fold.asked, said) }
   }
   if (!endsTurn(event)) return fold
   return { ...fold, asked: fold.asked.map((round) => (round.turnEndedAt === null ? { ...round, turnEndedAt: event.at ?? now } : round)) }
 }
 ```
 
-- Что делает: события Session сворачиваются в список раундов, на которые не ответили. Слова человека их убирают, конец turn-а даёт время. Всё остальное, что пишет агент, ничего не меняет.
+- Что делает: события Session сворачиваются в список последних раундов. Слова человека отмечают раунд отвеченным, конец turn-а даёт время. Отвеченные остаются в списке: поздний ответ на прежний раунд не убирает строку нового.
 - Почему здесь: Ticket велит хранить не весь текст, а заголовки и время.
 - Без него: main держал бы текст каждой Session либо показывал вопросы, на которые уже ответили.
 - Требование: [Готово, когда](../issues/06-опрос-в-needs-you.md#готово-когда)
@@ -55,7 +55,7 @@ export function pollAfter(fold: PollFold, event: AgentEvent, now: number): PollF
 
 ## 4. Раунд узнаёт тот же код, что в чате
 
-Code: `src/main/asks/session-polls.ts:123-127` · key lines: 126
+Code: `src/main/asks/session-polls.ts:141-145` · key lines: 144
 
 ```ts
 export async function showsPoll(path: string | null, event: TextEvent, called: boolean): Promise<boolean> {
@@ -73,21 +73,25 @@ export async function showsPoll(path: string | null, event: TextEvent, called: b
 
 ## 5. Раунд, который worfy не слышало
 
-Code: `src/main/asks/session-polls.ts:175-179` · key lines: 175, 177
+Code: `src/main/asks/session-polls.ts:193-201` · key lines: 193, 198, 199
 
 ```ts
   const tail = await lastLinesOf(path, (window) => read(window).some(settles), SEARCHED_BYTES, 'stop')
-  // Without the beginning the reader takes a round for a poll sooner, never later: none here is none at all.
-  if (tail === null || ![...pollReader()(read(tail.lines), false).values()].some(({ state }) => state.kind === 'open')) return []
-  const turns = turnsOf(tail.lines)
-  const events = await pollEvents(path, own)
+  if (tail === null) return []
+  // Without the beginning the reader takes a round for a poll sooner, never later: none open here is none at all.
+  let events = read(tail.lines)
+  let polls = [...pollReader()(events, false)]
+  if (polls.some(([, { state }]) => state.kind === 'open')) {
+    events = await pollEvents(path, own)
+    polls = [...pollReader()(events, true)]
+  }
 ```
 
 - Что делает: после Resume или Update ищет раунд в последних мегабайтах transcript-а. Целиком файл читается, только если в конце нашёлся открытый раунд.
 - Почему здесь: transcript Orchestrator-а бывает в сотни мегабайт, и читать его на каждый старт незачем.
 - Без него: после Update, обычного случая, строки не было бы до следующего раунда.
 - Требование: [Готово, когда](../issues/06-опрос-в-needs-you.md#готово-когда)
-- Риски и пробелы test-ов: раунд дальше 4–8 MB от конца не находится. Время измерено на файле в кеше диска.
+- Риски и пробелы test-ов: раунд дальше 4–8 MB от конца не находится. Время измерено на файлах в кеше диска.
 
 ## 6. Ответ, который ждёт в очереди, — тоже ответ
 
@@ -113,7 +117,7 @@ Code: `src/main/asks/sources.ts:330-338` · key lines: 334, 337
 
 ## 7. Нажатие ведёт к открытому опросу, даже далеко вверху
 
-Code: `src/renderer/polls/poll-jump.ts:51-63` · key lines: 52, 58, 61
+Code: `src/renderer/polls/poll-jump.ts:51-64` · key lines: 52, 61, 63
 
 ```ts
   // The agent may have written much since it asked: read on until a poll comes. The last one is the only one that may be open.
@@ -122,16 +126,17 @@ Code: `src/renderer/polls/poll-jump.ts:51-63` · key lines: 52, 58, 61
   useEffect(() => {
     load.current = earlier?.load
   })
+  // Where it was read from last: a read that failed, or brought nothing, is not begun again by the same press.
+  const readFrom = useRef('')
+  const place = `${ask?.seq} ${from}`
   useEffect(() => {
-    if (readsOn) load.current?.()
-  }, [readsOn])
-  if (isAsked) {
-    const anchor = openPoll(polls)
-    // Between the whole numbers: never the `seq` of a jump of the comments, nor of a call (session-mode.ts).
-    if (anchor !== null) setMine({ ask: ask.seq, jump: { seq: ask.seq + 0.5, anchor }, over: otherJump })
+    if (!readsOn || readFrom.current === place) return
+    readFrom.current = place
+    load.current?.()
+  }, [readsOn, place])
 ```
 
-- Что делает: просит Transcript прокрутить к открытому опросу. Опросов в загруженной части нет — читает более ранние сообщения, пока опрос не придёт.
+- Что делает: просит Transcript прокрутить к открытому опросу. Опросов в загруженной части нет — читает более ранние сообщения, пока опрос не придёт. С одного места читает один раз: неудачное чтение то же нажатие не повторяет.
 - Почему здесь: чат открывается на конце истории, а отчёты агентов стоят под вопросами. Просьба живёт до десяти секунд.
 - Без него: чат открывался бы в конце, и опрос человек искал бы сам.
 - Требование: [Переход](../issues/06-опрос-в-needs-you.md#2-переход)
@@ -164,8 +169,9 @@ export function saidIn(event: AgentEvent): string | null {
 ## 10. Как проверено
 
 - Типы и lint изменённых файлов: exit 0. Test-ы, которые называют изменённые файлы: exit 0.
-- 54 правила сломаны по одному; шести не хватало проверки, она добавлена, одно оказалось лишним и убрано.
-- Файл 201 MB читается целиком за 170 ms, main задерживается не дольше 6 ms.
+- 54 правила сломаны по одному; шести не хватало проверки, она добавлена, одно оказалось лишним и убрано. После review ещё 20, все красные.
+- Строка и reader чата сравниваются на 300 случайных историях с постоянным seed.
+- Файл около 200 MB читается целиком за 0,2 s, а если каждый результат в нём называет вопрос, за 2,2 s. main задерживается не дольше 10 ms.
 - Снимки Needs you 320 и 640 px в обеих темах лежат в `evidence/`.
 - E2E написан и не запускался: его гоняет CI.
 
@@ -173,7 +179,7 @@ export function saidIn(event: AgentEvent): string | null {
 
 1. Агент задал раунд, а потом сам прислал ещё три сообщения и запустил Subagent-ов. Что видно в чате и в Needs you?
    - Ответ: опрос открыт, и строка стоит: их убирают слова человека или новый раунд.
-   - Строки: `src/main/asks/session-polls.ts:69`
+   - Строки: `src/main/asks/session-polls.ts:87`
 2. Почему строке не дали собственного вида Ask-а?
    - Ответ: старый worfy на Linked machine не знает его и отверг бы весь список.
    - Строки: `src/shared/asks/asks.ts:415`
