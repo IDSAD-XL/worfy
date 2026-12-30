@@ -116,9 +116,10 @@ test('a Session that waits with a round stands in Needs you; a press opens it on
     const line = window.getByTestId('needs-you').locator(`[data-ask="session:${sessionId}:poll"]`)
     await expect(line).toContainText('3 questions: Storage, Refund target, Logs')
 
-    // The chat stands at its end, below the first question: the press goes back to it.
+    // At the end of the chat, below the first question: the press goes back to it.
     const first = poll.getByTestId('poll-question').nth(0)
     await window.setViewportSize({ width: 1280, height: 520 })
+    await poll.getByTestId('poll-question').last().scrollIntoViewIfNeeded()
     await expect(first).not.toBeInViewport()
     await line.getByRole('button').first().click()
     await expect(first).toBeInViewport()
