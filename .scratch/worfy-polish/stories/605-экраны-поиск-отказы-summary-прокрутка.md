@@ -14,7 +14,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 605 · PR: - · Language: ru
 
 ## 2. Поиск говорит, где не искал, и читает это по нажатию
 
-Code: `src/renderer/find/unread-sessions.ts:52-64` · key lines: 53, 58, 63
+Code: `src/renderer/find/unread-sessions.ts:54-66` · key lines: 55, 60, 65
 
 ```ts
 function hasWhole(log: SessionLog | undefined, read: Read | undefined, entry: HistorySession | undefined): boolean {
@@ -36,25 +36,33 @@ function hasWhole(log: SessionLog | undefined, read: Read | undefined, entry: Hi
 - Почему здесь: ticket просит искать и там, если это недорого, а иначе — строку с числом и кнопку. Замер на 30 выдуманных файлах по 4 MB: 4,2 с, 115 MB через IPC, поэтому поиск читает только по нажатию. Число не может быть меньше настоящего: так решено после review.
 - Без него: Session считалась найденной целиком, как только от неё пришло одно событие, например после Resume. Поиск отвечал «No matches» и молчал о том, где не искал.
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
-- Риски и пробелы test-ов: на Linked machine другие часы, поэтому там текст считается целым только после чтения. У Codex история не говорит, когда thread начался, и его Session тоже посчитана до чтения. Пока Session работает в worfy, позднее время её файла ничего не значит: его двигают Subagents и hooks. Сразу после первого сообщения новая Session посчитана, пока история не обновилась.
+- Риски и пробелы test-ов: на Linked machine другие часы, поэтому там текст считается целым только после чтения. У Codex история не говорит, когда thread начался, и его Session тоже посчитана до чтения. Пока Session работает в worfy, позднее время её файла ничего не значит: его двигают Subagents и hooks. Новая Session посчитана, пока история её не назвала; при открытии поля история для этого читается ещё раз.
 
 ## 3. Прочитанное и новое ищутся вместе
 
-Code: `src/renderer/find/search-index.ts:324-328` · key lines: 327
+Code: `src/renderer/find/search-index.ts:327-339` · key lines: 338
 
 ```ts
-function withRead(read: readonly string[], events: readonly TranscriptEvent[]): string {
-  const known = readCache.get(read) ?? new Set(read)
+function withRead(read: readonly string[], heard: number, events: readonly TranscriptEvent[]): string {
+  const known = readCache.get(read) ?? read.reduce((counts, text) => counts.set(text, (counts.get(text) ?? 0) + 1), new Map<string, number>())
   readCache.set(read, known)
-  return [...read, ...transcriptParts(events).filter((part) => !known.has(part))].join('\n')
+  const parts = transcriptParts(events)
+  const before = events.slice(0, heard).filter(({ type, text }) => (type === 'text' || type === 'notice') && typeof text === 'string').length
+  const met = new Map<string, number>()
+  const isNew = (part: string, at: number): boolean => {
+    if (at >= before) return true
+    met.set(part, (met.get(part) ?? 0) + 1)
+    return met.get(part)! > (known.get(part) ?? 0)
+  }
+  return [...read, ...parts.filter(isNew)].join('\n')
 }
 ```
 
-- Что делает: к текстам файла добавляет то, что окно услышало сверх них. Совпавшие тексты берёт один раз.
+- Что делает: к текстам файла добавляет то, что окно услышало сверх них. Слышанное до конца чтения сверяет с файлом по числу повторов, слышанное позже считает новым.
 - Почему здесь: `findDocs` считает каждое вхождение, а не Session, поэтому один отрывок не должен стоять дважды.
 - Без него: Session продолжила разговор — и слово, только что найденное в прочитанном, пропадало: новые события вставали на место всего текста.
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
-- Риски и пробелы test-ов: если агент слово в слово повторил прежнее сообщение, повтор посчитан один раз. Session при этом находится.
+- Риски и пробелы test-ов: если слова повторились, пока файл читался, и повтора в прочитанном нет, он может быть посчитан один раз. Session при этом находится.
 
 ## 4. Окно Limits ничего не просит
 
@@ -160,7 +168,7 @@ Code: `src/renderer/assistant/AssistantPanel.tsx:545-563` · key lines: 548, 559
     }
 ```
 
-- Что делает: после нажатия или клавиши в чате он секунду стоит на месте. Выросла сама нажатая строка — человек читает то, что открыл, и чат за концом больше не идёт. Выросло что-то другое — через секунду он снова внизу.
+- Что делает: после нажатия или клавиши в чате он секунду стоит на месте. Выросла сама нажатая строка — человек читает то, что открыл, и чат за концом больше не идёт. Выросло что-то другое — через секунду он снова внизу. Своё сообщение снимает эту секунду сразу.
 - Почему здесь: ticket называет `atEnd` в этом файле; раньше его меняло только событие scroll. Чат растёт и без нажатий, за этим следит `ResizeObserver`.
 - Без него: рост уводил конец чата вниз, а нажатие «Change» или «Open again» в опросе уводило вопрос из-под мыши.
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
@@ -229,7 +237,7 @@ export function cleanTarget(raw: string): string {
 
 ## 13. Как проверено
 
-- Каждое правило убрано по одному, и его test краснеет: 25 mutant-ов и ещё 26 после review, список — в «Итоге» ticket-а.
+- Каждое правило убрано по одному, и его test краснеет: 25 mutant-ов и ещё 37 после review, список — в «Итоге» ticket-а.
 - Новые и изменённые test-ы — по десять раз, test-ы тронутых модулей, `pnpm lint` и проверка типов: exit 0.
 - Картинки поиска и поля Assistant-а в обеих темах, широкие и узкие, просмотрены.
 - В окне приложения, на Windows, на второй Machine и на настоящем GitHub не проверялось.
@@ -240,7 +248,7 @@ export function cleanTarget(raw: string): string {
 
 1. Почему поиск сам не читает закрытые Session, а показывает число и кнопку?
    - Ответ: main разбирает каждый файл целиком, и на десятках Session это секунды работы и сотни MB через IPC. Человек решает сам, а прочитанное уходит, когда поиск закрыт.
-   - Строки: `src/renderer/find/unread-sessions.ts:107-116`
+   - Строки: `src/renderer/find/unread-sessions.ts:114-123`
 2. Почему toast закрывается по ключу и по действию, а не по одному ключу?
    - Ответ: ключ один на Project. По нему одному удачный сдвиг одного Node убрал бы отказ о другом.
    - Строки: `src/renderer/toast/toasts.ts:164-166`
