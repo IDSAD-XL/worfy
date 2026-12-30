@@ -35,6 +35,7 @@
 // The first version passes tools only (the spec's decision 4, confirmed by the owner; the spike of ticket 01 found
 // the stub, Claude and Codex need nothing else): text, images and links to resources as the service gave them.
 import type { ChildProcess } from 'node:child_process'
+import { statSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { StreamableHTTPClientTransportOptions } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -279,6 +280,25 @@ export function retryAfterMs(header: string | null, now = Date.now()): number | 
 /** What starts or marks an argument after the program's path, not a folder with a space in its name: an option, a value, an address, a package, a path. */
 const ARGUMENT = /^[-/~]|^[A-Za-z]:|[=@]|:\/\//u
 
+/** How a key looks that has a slash in it, or a folder that is not on this computer: letters and digits, twelve or more. */
+const KEY_WITH_SLASH = /^(?=.*\d)(?=.*[A-Za-z])[\w.~+/=-]{12,}$/u
+
+/**
+ * Whether `word`, with a slash in it, goes on the path `before`, whose folder has a space in its name. The disk says it, for a
+ * key may have a slash too; when neither the program nor the folder is there, a word that looks like a key is none.
+ */
+function goesOn(before: string, word: string): boolean {
+  const is = (path: string): 'file' | 'folder' | null => {
+    try {
+      return statSync(path).isDirectory() ? 'folder' : 'file'
+    } catch {
+      return null
+    }
+  }
+  if (is(`${before} ${word.split(/[\\/]/u)[0]!}`) === 'folder') return true
+  return is(before) !== 'file' && !KEY_WITH_SLASH.test(word)
+}
+
 /**
  * The name of a local server's program, for a person: no folder, and none of the words after it when a whole command
  * line stands there (`npx some-server <key>`), which may hold a key. A name found on the PATH is the first word; a path
@@ -287,7 +307,7 @@ const ARGUMENT = /^[-/~]|^[A-Za-z]:|[=@]|:\/\//u
 function programName(command: string): string {
   const words = command.trim().split(/\s+/u)
   if (!/[\\/]/u.test(words[0]!)) return words[0]!
-  const end = words.findIndex((word, index) => index > 0 && ARGUMENT.test(word))
+  const end = words.findIndex((word, index) => index > 0 && (ARGUMENT.test(word) || (/[\\/]/u.test(word) && !goesOn(words.slice(0, index).join(' '), word))))
   const path = (end === -1 ? words : words.slice(0, end)).join(' ')
   return basename(path.replaceAll('\\', '/')).split(' ')[0]!
 }

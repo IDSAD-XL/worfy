@@ -282,10 +282,24 @@ describe('what the row says to do', () => {
     ['/opt/tools/zz-no-such /Users/user/Desktop', 'zz-no-such'],
     ['C:\\Program Files\\zz tools\\zz-no-such.cmd', 'zz-no-such.cmd'],
     ['C:\\Program Files\\zz tools\\zz-no-such.cmd D:\\work', 'zz-no-such.cmd'],
+    ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q', 'zz-no-such'],
+    ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q/Rs5t --port 80', 'zz-no-such'],
+    ['/opt/my tools/zz-no-such Ab3dEf6h/Jk9mNp2q', 'zz-no-such'],
   ])('a whole command line in the place of the command, %s: the name of the program alone', async (line, name) => {
     const row = await failed(stdio(line))
     expect(row.title).toBe(`Local: the command "${name}" was not found`)
     expect(row.said).toBe(row.title)
+  })
+
+  it('a whole command line with a program that is there: what stands behind it is no part of its path, and a folder with a space is', async () => {
+    const folder = join(scratch, 'my tools')
+    const program = join(folder, 'zz-server')
+    mkdirSync(join(folder, 'v1 b2'), { recursive: true })
+    writeFileSync(program, '')
+    expect((await failed(stdio(`${program} plain/words`))).title).toBe('Local: the command "zz-server" was not found')
+    // As a key looks, but its folder is there.
+    const spaced = { ...stdio(join(folder, 'v1 b2', 'server2026abc')), label: 'Spaced' }
+    expect((await failed(spaced)).title).toBe('Spaced: the command "server2026abc" was not found')
   })
 
   it('a token with a character no header takes: that is said, not the network blamed', async () => {
