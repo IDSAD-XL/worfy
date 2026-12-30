@@ -273,6 +273,35 @@ the pr-review skill», «gh: team members», «worfy: schedules.list»).
 до тех пор о них может рассказать пробуждение. Сообщение, которое ещё ждало при выходе из worfy, после следующего запуска само не уходит, и на
 месте ответа об этом сказано.
 
+**Дела в ответе.** На «что меня ждёт сегодня» и на любой другой вопрос, ответ на который — список дел, Assistant
+отвечает карточками вкладки Waits с теми же кнопками: Open, Prepare, Snooze, Dismiss и оценка. Они стоят в том порядке, в
+каком он советует их брать, и строка-две текста говорят, с чего начать. Assistant только называет дела; название, причину
+и состояние worfy показывает свои и на этот момент, что бы ни говорил текст рядом. Поэтому карточка в старом ответе не
+устаревает, а сделанное на ней видно в Waits, и наоборот.
+
+- Дело сделано, отклонено или не показано по другой причине — вместо карточки тихая строка с его названием: «This no longer
+  waits».
+- У дела, которого worfy не знает или уже не помнит, строки нет. Неизвестны все — в ответе стоит «These tasks are not here
+  any more».
+- Ответ об одном деле — текст, ответ о том, как устроен worfy, — тоже. У пункта Linked machine со своим Assistant-ом карточки в чате
+  нет: Assistant называет его в тексте.
+- Список, который worfy не смог прочитать, остаётся блоком кода, под ним — «worfy could not draw this».
+
+**Вопросы в ответе.** Когда Assistant-у нужно два ответа или больше, чтобы идти дальше, он спрашивает всё одним
+сообщением, и чат рисует его опросом, тем же, что в чате Session ([Sessions](sessions.md), «Polls»): варианты, совет, «Answer
+in your own words», «Yes to all advice». «Send answers» отправляет одно сообщение. Ответить текстом в поле тоже можно.
+
+- **New chat** складывает опросы над своей линией — «A new chat began below», — и ответить на них уже нельзя; что было
+  выбрано, можно прочитать. Отвеченный раньше остаётся отвеченным.
+- Пока Assistant выключен, его Machine не отвечает или разрешает этой только смотреть, кнопки опроса ничего не делают, и
+  опрос говорит почему.
+- Пока идёт другой ответ, ответы на опрос ждут, как любое сообщение. × забирает их обратно, и опрос снова открыт с ними.
+
+Карточки и опросы стоят только в ответах пользователю, а не в том, что Assistant пишет сам. Список дел или вопросы, которые
+он цитирует из issue, сообщения или файла, — текст: ему сказано ставить их в блок кода. worfy к тому же сверяет вопросы с
+тем, что Assistant прочёл в этом разговоре, и не рисует опрос, если вопрос стоит там слово в слово; то, что в одном
+результате дальше первых 20 000 знаков, не сверяется, перевод — тоже.
+
 Чат и собственные пробуждения Assistant-а друг друга не ждут: длинный ответ не задерживает пробуждение.
 
 Это один разговор: Assistant помнит, что в нём сказано, и после перезапуска worfy тоже, и знает, что сам написал там при
@@ -1356,6 +1385,7 @@ Assistant-а: Orchestrator, Session Node-ы, Session-ы Autopilot-а, Product Se
 | Две очереди, предел тишины | `src/main/assistant/session/lane.ts`, `src/main/assistant/session/silence.ts` |
 | Шаги ответа: что считается шагом, где они лежат, полоса над ответом | `src/main/assistant/session/chat-steps.ts`, `src/main/assistant/window/steps.ts`, `src/renderer/assistant/ChatSteps.tsx`, `src/renderer/assistant/useChatStrips.ts`, `src/renderer/work-strip/`, канал `assistant.steps` |
 | Stop и сообщения, которые ждут | `src/main/assistant/window/view.ts`, каналы `assistant.stop` и `assistant.unsend` |
+| Дела и вопросы в ответе: запись, карточки, опрос, инструкция чата для того и другого | `src/shared/live-blocks/parse.ts`, `src/renderer/live-blocks/Tasks.tsx`, `src/renderer/assistant/Answer.tsx`, `src/renderer/assistant/chat-polls.ts`, `src/main/mcp/agent-instructions-chat-blocks.md` |
 | Что Claude Code спрашивает в чате | `src/main/assistant/session/question.ts`, `src/renderer/assistant/ChatQuestion.tsx`, канал `assistant.answer` |
 | `gh` и `git` под аккаунтом Project-а этой папки | `harness/shims/`, `harness/hooks/gh-token-env.mjs` |
 | `@path` в prompt-е остаётся текстом | `src/main/vendors/claude/attachments.ts` |
@@ -1368,6 +1398,7 @@ Assistant-а: Orchestrator, Session Node-ы, Session-ы Autopilot-а, Product Se
 `test/unit/assistant-usage-ledger.test.ts`, `test/unit/assistant-session.test.ts`,
 `test/unit/assistant-session-options.test.ts`, `test/unit/assistant-chat.test.ts`,
 `test/unit/assistant-chat-steps.test.ts`, `test/unit/assistant-chat-strip.test.tsx`,
+`test/unit/live-blocks-parse.test.ts`, `test/unit/assistant-live-blocks.test.tsx`, `test/contract/live-blocks-channels.test.tsx`,
 `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
 `test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; test-ы чата, который может всё:
 `test/unit/assistant-chat-options.test.ts`, `test/unit/assistant-chat-freedom.test.ts`, `test/contract/assistant-chat-facts.test.ts`,

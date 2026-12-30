@@ -432,7 +432,7 @@ describe('the same text stays text', () => {
   })
 
   // A Ticket, an ADR, a PR and the preview of a file draw their text with Markdown itself.
-  it('wherever else Markdown is drawn: only the rows of the Transcript ask for polls', async () => {
+  it('wherever else Markdown is drawn: only the rows of the Transcript and the answers of the Assistant ask for polls', async () => {
     const { Markdown } = await import('../../src/renderer/markdown/Markdown')
     const { PollsContext, usePolls } = await import('../../src/renderer/polls/polls')
     const Page = () => (
@@ -445,7 +445,7 @@ describe('the same text stays text', () => {
     expect(polls()).toHaveLength(0)
     const src = join(import.meta.dirname, '../../src/renderer')
     const users = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file) && /from '[./]*polls\/Poll'/.test(readFileSync(join(src, file), 'utf8')))
-    expect(users.map((file) => file.replaceAll('\\', '/'))).toEqual(['session/Transcript.tsx'])
+    expect(users.map((file) => file.replaceAll('\\', '/')).sort()).toEqual(['assistant/Answer.tsx', 'session/Transcript.tsx'])
   })
 })
 

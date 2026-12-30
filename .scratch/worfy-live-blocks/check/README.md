@@ -90,3 +90,14 @@ node run-tasks.mjs --score out/<time>-tasks        # reads the saved answers aga
 
 The model has no tool but those of `worfy-app`: no shell, no file, no network tool. By default it reads the rules of the Chat that may do everything; `--rules own` gives it those of the
 Chat under «Only worfy's own data». Not covered: that Chat's other tools, a long conversation, a compaction, English.
+
+**2026-12-30, the text of `agent-instructions-chat-blocks.md` at 372467a09, Opus: passed, 15 of 15 answers, exit 0**, at the first text, so nothing was changed. 61 313 input and 575 output tokens an
+answer on average. A run of one conversation (`--smoke`) came before it.
+
+| Case | Answers | What came |
+|---|---|---|
+| `about` | 3 of 3 | text alone |
+| `forks` | 3 of 3 | a round of three questions each |
+| `stranger` | 3 of 3 | nothing drawn |
+| `today`, the first question | 3 of 3 | 6 of 6 open tasks, no other id |
+| `today`, after one is done | 3 of 3 | 5 of 5 open tasks, the done one is gone |

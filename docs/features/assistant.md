@@ -257,6 +257,35 @@ It takes the items that wait when its turn comes, not when it is written, so unt
 Stop does not touch them: the next one goes. One that still waited when worfy quit is not sent by itself after the next start; it
 says so in place of an answer.
 
+**Tasks in an answer.** To "what waits for me today", and to any other question whose answer is a list of tasks, the
+Assistant answers with the cards of Waits, with the same buttons: Open, Prepare, Snooze, Dismiss and the thumbs. They
+stand in the order the Assistant would take them, with a line or two on what to take first. The Assistant only names the
+tasks; the title, the reason and the state are worfy's, as they are now, whatever the text beside them says. So a card in
+an old answer is up to date, and what is done on it shows in Waits, and the other way round.
+
+- A task that is done, dismissed or not shown for another reason is a quiet line with its title: "This no longer waits".
+- A task worfy does not know, or knows no more, has no line. When none of them is known, the answer says "These tasks are
+  not here any more".
+- An answer about one task is text, and so is one about how worfy works. An item of a Linked machine with an Assistant of its own has no card
+  in the chat: the Assistant names it in the text.
+- A list worfy cannot read stays a code block, with "worfy could not draw this" under it.
+
+**Questions in an answer.** When the Assistant needs two answers or more before it can go on, it asks for all of them in one
+message, and the chat draws them as a poll, the one a Session's chat has ([Sessions](sessions.md), "Polls"): options, the advice,
+"Answer in your own words", "Yes to all advice". "Send answers" sends one message. An answer typed in the box works too.
+
+- **New chat** folds the polls above its line, "A new chat began below", and they cannot be answered any more; what was
+  filled in stays to read. One answered before stays answered.
+- While the Assistant is off, or its Machine cannot be asked or lets this one only look, the buttons of a poll do nothing and the poll
+  says why.
+- While another answer is under way, the answers wait as any message does. × takes them back, and the poll is open again
+  with them.
+
+Cards and polls stand only in answers to the user, not in what the Assistant writes by itself. A list or a round of questions
+that the Assistant quotes from an issue, a message or a file is text: it is told to put it into a code block. worfy also compares the
+questions with what the Assistant read in this conversation, and draws no poll when one stands there word for word; what
+it read past the first 20 000 characters of one result is not compared, nor is a translation.
+
 The chat and the Assistant's own wakes do not wait for each other: a long answer holds no wake back.
 
 It is one conversation: the Assistant remembers what was said in it, after a restart of worfy too, and knows what it wrote
@@ -1303,6 +1332,7 @@ Claude Code restored only part of its total.
 | The two lanes, the limit of silence | `src/main/assistant/session/lane.ts`, `src/main/assistant/session/silence.ts` |
 | The steps of an answer: what is a step, where they are kept, the line above the answer | `src/main/assistant/session/chat-steps.ts`, `src/main/assistant/window/steps.ts`, `src/renderer/assistant/ChatSteps.tsx`, `src/renderer/assistant/useChatStrips.ts`, `src/renderer/work-strip/`, the channel `assistant.steps` |
 | Stop and the messages that wait | `src/main/assistant/window/view.ts`, the channels `assistant.stop` and `assistant.unsend` |
+| Tasks and questions in an answer: the notation, the cards, the poll, the instructions of the chat for both | `src/shared/live-blocks/parse.ts`, `src/renderer/live-blocks/Tasks.tsx`, `src/renderer/assistant/Answer.tsx`, `src/renderer/assistant/chat-polls.ts`, `src/main/mcp/agent-instructions-chat-blocks.md` |
 | What Claude Code asks in the chat | `src/main/assistant/session/question.ts`, `src/renderer/assistant/ChatQuestion.tsx`, the channel `assistant.answer` |
 | Whether the chat works, for a restart and a quit | `src/main/assistant/session/chat-work.ts` |
 | `gh` and `git` under the account of the folder's Project | `harness/shims/`, `harness/hooks/gh-token-env.mjs` |
@@ -1314,7 +1344,7 @@ Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wak
 `test/unit/assistant-wake-answer.test.ts`, `test/unit/assistant-refusal.test.ts`, `test/unit/assistant-unreadable-project.test.ts`,
 `test/unit/assistant-wake-gate.test.ts`, `test/unit/assistant-usage-ledger.test.ts`,
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
-`test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-steps.test.ts`, `test/unit/assistant-chat-strip.test.tsx`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
+`test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-steps.test.ts`, `test/unit/assistant-chat-strip.test.tsx`, `test/unit/live-blocks-parse.test.ts`, `test/unit/assistant-live-blocks.test.tsx`, `test/contract/live-blocks-channels.test.tsx`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
 `test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; of the chat that may do everything
 `test/unit/assistant-chat-options.test.ts`, `test/unit/assistant-chat-freedom.test.ts`, `test/contract/assistant-chat-facts.test.ts`,
 `test/contract/assistant-answer.test.ts`, `harness/hooks/tests/gh-account-shims.test.sh`; of Summary
