@@ -30,6 +30,7 @@ Source: остатки worfy-polish 601 и 602 (review)
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/codex-subagents.test.ts test/contract/codex-orchestrator.test.ts test/unit/subagent-trees.test.tsx --repeats 9` exit 0 · mac - · 3bbd2fa7b2e10738aa3a943cf0ef9d11a99d1170
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` on `codex-subagents`, `codex-orchestrator`, `pr-review-agent` and `autopilot-background` of `test/contract`, each alone with `--repeats 9`, exit 0 · mac - · 8c97e1e1e7bb792e2f7b2dce1f5e6f859783b292
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs` on `test/contract/codex-subagents.test.ts`, `test/unit/codex-rpc.test.ts` and `test/contract/codex-session.test.ts`, each alone with `--repeats 9`, exit 0 · mac - · f45c2abb965367c9c8b989dc120598619ae974bd
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
