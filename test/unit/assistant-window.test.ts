@@ -1552,7 +1552,7 @@ describe('the system notifications of the Assistant', () => {
 
   describe('after a restart of worfy (worfy-polish 446)', () => {
     /** One run of worfy over `store`: its section and the notifications it showed. */
-    const run = (store: WindowStateStore, over: { focused?: boolean; allowed?: boolean } = {}, core?: AttentionCore) => {
+    const run = (store: WindowStateStore, over: { focused?: boolean | Promise<boolean>; allowed?: boolean } = {}, core?: AttentionCore) => {
       const w = world({}, { store, ...(core === undefined ? {} : { core: () => core }) })
       w.assistant = { said: [], answer: () => null }
       const shown: string[] = []
@@ -1583,6 +1583,16 @@ describe('the system notifications of the Assistant', () => {
       after.look()
       after.look()
       expect(after.shown).toEqual(['shop-api: The Run of invoice-export stopped on a red gate'])
+    })
+
+    it('worfy ended while Windows was asked which window is in front: the item is told of after the start (worfy-polish 599)', () => {
+      const store = memoryWindowState()
+      const before = run(store, { focused: new Promise<boolean>(() => undefined) })
+      before.w.core.ingest(runStopped())
+      before.look()
+      const after = run(store, {}, before.w.core)
+      after.look()
+      expect([before.shown, after.shown]).toEqual([[], ['shop-api: The Run of invoice-export stopped on a red gate']])
     })
 
     it('what it keeps leaves with the items: no more ids than items the core has', () => {

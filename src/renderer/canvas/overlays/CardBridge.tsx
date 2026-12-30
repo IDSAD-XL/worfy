@@ -12,7 +12,7 @@ import type { IpcResult } from '../../../shared/ipc/channels'
 import { invoke, subscribe } from '../../ipc'
 import { activeProject, readOnlyNow, useProjects } from '../../projects/useProjects'
 import { useWorkflow } from '../../workflow/useWorkflow'
-import { useChecks } from '../badges/use-checks'
+import { useChecks, useProjectRepos } from '../badges/use-checks'
 import { createCardBridge, setCurrentCardBridge, type CardBridge } from '../card-bridge'
 import { watchCardCopies, type CardCopy } from '../card-copies'
 import { reloadCardFrame } from '../nodes/card-frame'
@@ -78,12 +78,14 @@ function refuseOnReadOnly(): void {
 function WorkflowFeed({ root, onSnapshot }: { root: string; onSnapshot: (snapshot: WorkflowSnapshot) => void }) {
   const { model, error, unconfirmed } = useWorkflow(root)
   const checks = useChecks(root)
+  const repos = useProjectRepos(root)
+  const isOnlyRepo = repos !== undefined && repos.repos.length < 2
   const snapshot = useMemo(() => {
     // A Card may act on what it is told: it hears of the Tickets as they are read on this visit.
     if (unconfirmed) return null
-    if (model) return workflowSnapshot(model, checks)
+    if (model) return workflowSnapshot(model, checks, isOnlyRepo)
     return error === undefined ? null : failedSnapshot(error)
-  }, [model, checks, error, unconfirmed])
+  }, [model, checks, isOnlyRepo, error, unconfirmed])
   const last = useRef<string | null>(null)
   useEffect(() => {
     if (snapshot === null) return

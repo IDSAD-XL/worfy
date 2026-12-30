@@ -324,7 +324,8 @@ background task (see [Schedules](schedules.md)). When worfy cannot send the queu
   whether that Session was closed and resumed since. The Orchestrator's field says it the same way. A second Close then puts in only what is not in the field yet, in the order of the queue, also after a restart: the
   order of what came back is kept with the draft. A file that comes with it replaces its "Attached files" line in the text.
   A message that came back with a send whose answer was lost stays there once, and so does its file; the same words with
-  other files, or with none, are a message of their own (two pasted pictures are told apart only once the Close is answered). When you took the file away, the text still does not come twice, and the
+  other files, or with none, are a message of their own (two pasted pictures are told apart only once the Close is answered). On a Linked
+  machine Masking may hide a part of a file's path; worfy still knows the file by the rest of its name, and when it cannot be sure the text stands twice. When you took the file away, the text still does not come twice, and the
   file stays away; only a message of files alone brings it again, as a line of text or a file. You may edit what came
   back: a message of the queue that reads like a part of it still comes, after the ones sent before it that you left as they were.
 - **A change of the Project's Vendor account** stops its Sessions and gives the messages back the same way: those of the

@@ -9,11 +9,13 @@
 import { join } from 'node:path'
 import { BrowserWindow } from 'electron'
 import { prInboxChanged, prInboxDigest, prInboxDiscard, prInboxDrafts, prInboxGet, prInboxMarkSeen, prInboxSaveDraft, prInboxSend } from '../../shared/ipc/pr-inbox'
+import type { RepoInProject } from '../../shared/pr-inbox/rows'
 import { prInboxDigestOf } from '../../shared/settings/app-settings'
 import { agentEnv } from '../agent/env'
 import { toEveryWindow } from '../broadcast'
 import { healthReports } from '../first-run/health-reports'
 import { appGithubHealth } from '../github/github-health'
+import { reposInProject } from '../github/in-project'
 import { PrInbox, remoteHosts, remoteRepos, repoFolder, type PrInboxProject } from '../github/inbox'
 import { PrInboxDigest } from '../github/inbox-digest'
 import { PrReplySender } from '../github/pr-reply-send'
@@ -80,6 +82,9 @@ async function repoFolders(root: string): Promise<string[]> {
   return layout.repos.length > 0 ? layout.repos.map((repo) => repo.path) : [root]
 }
 
+/** What the Tickets of the Project call its repositories (reposInProject). */
+export const projectRepoNames = async (root: string): Promise<Map<string, RepoInProject>> => reposInProject(await projectLayouts().get(root), (folder) => remoteRepos([folder]))
+
 /** The servers of the Project's repositories and their names there, one not on github.com included. */
 export const projectRemotes = async (root: string): Promise<{ host: string; repo: string }[]> => remoteHosts(await repoFolders(root))
 
@@ -137,6 +142,7 @@ export function sharedPrInbox(): PrInbox {
     enabled: (project) => prInboxSetting(project.dataDir),
     account: projectAccount,
     repos: async (root) => remoteRepos(await repoFolders(root)),
+    inProject: projectRepoNames,
     onChange: (projectId) => {
       toEveryWindow((client) => emit(client, prInboxChanged, { projectId }))
       for (const listener of changeListeners) listener(projectId)

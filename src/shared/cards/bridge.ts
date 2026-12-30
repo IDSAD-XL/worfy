@@ -267,13 +267,13 @@ export const workflowSnapshotSchema = z.object({
 })
 export type WorkflowSnapshot = z.output<typeof workflowSnapshotSchema>
 
-/** The snapshot of a Project's workflow model and checks; `checks` may not have arrived yet. */
-export function workflowSnapshot(model: WorkflowModel, checks: ChecksSnapshot | undefined): WorkflowSnapshot {
+/** The snapshot of a Project's workflow model and checks; `checks` may not have arrived yet. `isOnlyRepo`: the Project has one repository, as far as is known. */
+export function workflowSnapshot(model: WorkflowModel, checks: ChecksSnapshot | undefined, isOnlyRepo = false): WorkflowSnapshot {
   const waves = new Map<string, Map<number, number>>()
   for (const { epic } of model.epics) waves.set(epic, waveNumbers(model.tickets, epic))
   const tickets = model.tickets.map((ticket): SnapshotTicket => {
     const worktree = checks ? worktreeOfTicket(checks, ticket, model.tickets) : null
-    const pull = checks?.gh.available ? pullOfTicket(checks, ticket) : null
+    const pull = checks?.gh.available ? pullOfTicket(checks, ticket, isOnlyRepo ? null : undefined) : null
     return {
       epic: ticket.epic,
       num: ticket.num,

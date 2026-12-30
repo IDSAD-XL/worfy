@@ -618,6 +618,7 @@ describe('an answer that quotes two Sessions', () => {
     ['by hand in one, a word and a phone in the other', '+44 20 7946 0958', [null], ['WORD', 'PHONE'], ['+442079460958', '+44 (20) 7946-0958']],
     ['by hand in one, a word and an account in the other', 'GB82 WEST 1234 5698 7654 32', [null], ['WORD', 'IBAN'], ['GB82WEST12345698765432', 'gb82 west 1234 5698 7654 32']],
     ['a word and an account in one, by hand in the other', 'GB82 WEST 1234 5698 7654 32', ['WORD', 'IBAN'], [null], ['GB82WEST12345698765432', 'gb82 west 1234 5698 7654 32']],
+    ['a document and then a secret in one, a word in the other (worfy-polish ticket 599)', 'Zq7W-night', ['DOCUMENT', 'SECRET'], ['WORD'], ['ZQ7W-NIGHT', 'zq7w-night']],
   ])('a value is looked for by every type it has, with Masking off: %s', (_, value, one, other, spellings) => {
     const stand = maskedSessions(root)
     const { store } = stand.sessions.masking!

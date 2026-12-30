@@ -263,20 +263,32 @@ export class PlaceholderTable {
    * Adds the values of `snapshot`, the table of another Session, for an answer that quotes both: a value both have keeps
    * the placeholder it has here, any other gets the next number here. Answers how a placeholder that stands in a text of
    * that Session is called here; one that stands for no value there gets a number of its own.
+   * `kept`: the names given to the placeholders of that Session before, for an answer that goes on while its table grows
+   * (worfy-polish ticket 599): they stay, and a new placeholder keeps its own name while nothing else has it here.
    */
-  join(snapshot: PlaceholderTableSnapshot): (placeholder: string) => string {
+  join(snapshot: PlaceholderTableSnapshot, kept?: Map<string, string>): (placeholder: string) => string {
     const [had, rests] = [new Set(this.values.keys()), new Map(this.rests)]
-    const names = new Map<string, string>()
+    const names = kept ?? new Map<string, string>()
+    // The table of a closed Session is read anew for each answer: what was found in its texts for the last one is no value of it now.
+    for (const [placeholder, name] of names) if (this.values.has(name) && !Object.hasOwn(snapshot.values, placeholder)) names.delete(placeholder)
     const nameOf = (placeholder: string): string => {
       const type = parsePlaceholder(placeholder)?.type
       if (type === undefined) return placeholder
-      const name = names.get(placeholder) ?? this.next(type)
+      const name = names.get(placeholder) ?? (kept !== undefined && !this.values.has(placeholder) ? placeholder : this.next(type))
       names.set(placeholder, name)
+      // No value of a later table takes it.
+      if (!this.values.has(name)) this.foreign.add(name)
       return name
     }
     for (const [placeholder, value] of Object.entries(snapshot.values)) {
-      const type = parsePlaceholder(placeholder)?.type
-      if (type === undefined) continue
+      const parsed = parsePlaceholder(placeholder)
+      if (parsed === null) continue
+      const { type } = parsed
+      if (kept !== undefined && this.known(type, value) === undefined && !this.values.has(placeholder) && !this.foreign.has(placeholder)) {
+        this.byValue.set(valueKey(type, value), placeholder)
+        this.keep(type, placeholder, value)
+        this.counts.set(type, Math.max(this.counts.get(type) ?? 0, parsed.number))
+      }
       const name = this.spelled(type, value)
       names.set(placeholder, name)
       if (parsePlaceholder(name)?.type !== type) this.others.set(name, new Set([...this.alsoAs(name), type]))

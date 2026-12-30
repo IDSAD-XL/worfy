@@ -5,7 +5,9 @@
 //
 // One notification per item. An item seen while worfy is in front never comes later: the window showed it, as the card
 // next to the Assistant's icon. One that came outside work hours waits for them, as long as it waits for the user.
-// Which items these are outlives a restart of worfy (`told`, in the section's own file; worfy-polish 446).
+// Which items these are outlives a restart of worfy (`told`, in the section's own file; worfy-polish 446). It is written once it
+// is known what became of the notification: that file goes to the other Machine with the Assistant, and must not say of an
+// item that it was told of when worfy ended before anybody saw it (worfy-polish 599).
 //
 // The user may turn them off (Settings → Assistant → System notifications, ticket 25): off, none shows, urgent or not,
 // and an item that came while they were off is not told of once they are on again — it is in the window's list.
@@ -37,7 +39,7 @@ export function assistantNoteBody(item: AssistantView['items'][number]): string 
 }
 
 export class AssistantNotices {
-  /** The items told of, or seen in front: never told of again. Also what the disk refused to keep. */
+  /** The items told of, or seen in front, and those being told of now: not told of again. Also what the disk refused to keep. */
   private readonly done = new Set<string>()
   /** The view it looked at last. */
   private view: AssistantView | null = null
@@ -54,22 +56,32 @@ export class AssistantNotices {
     const due = view.items.filter((item) => item.urgent && item.state === 'new' && item.unavailable !== true && !done.has(item.id))
     if (due.length === 0) return
     for (const item of due) done.add(item.id)
-    try {
-      this.deps.told?.write(due.map((item) => item.id))
-    } catch (error) {
-      console.warn('[assistant] which items a notification told of was not kept: a restart may tell of them again', error)
-    }
     const own = due.filter((item) => {
       const asked = this.deps.there?.(item) ?? null
-      asked?.then((done) => (done || !this.waits(item.id) ? undefined : this.show([item]))).catch((error: unknown) => console.warn('[assistant] a notification was not shown', error))
+      asked?.then((shown) => this.answered(item, shown)).catch((error: unknown) => console.warn('[assistant] a notification was not shown', error))
       return asked === null
     })
     if (own.length > 0) this.show(own)
   }
 
+  /** The other Machine showed `item`, or did not (AssistantNoticeDeps.there). One that waits no more was told of nowhere: it counts as new when it does again. */
+  private answered(item: WindowItem, shown: boolean): void {
+    if (shown) this.keep([item])
+    else if (this.waits(item.id)) this.show([item])
+    else this.done.delete(item.id)
+  }
+
+  private keep(items: readonly WindowItem[]): void {
+    try {
+      this.deps.told?.write(items.map((item) => item.id))
+    } catch (error) {
+      console.warn('[assistant] which items a notification told of was not kept: a restart may tell of them again', error)
+    }
+  }
+
   /**
    * Whether the item still waits for the user, once the other Machine has answered. One of a Machine that cannot be asked
-   * now does too: it is told of already, and would come no more.
+   * now does too: look() passes such a one over, and nobody would be told of it.
    */
   private waits(id: string): boolean {
     return this.view?.on === true && this.view.items.some((item) => item.id === id && item.urgent && item.state === 'new')
@@ -77,15 +89,13 @@ export class AssistantNotices {
 
   /** Tells of `items` on this Machine, when its own rules allow. */
   private show(items: readonly WindowItem[]): void {
-    if (this.deps.allowed?.() === false) return
-    const tell = (): void => {
-      for (const item of items) this.deps.show({ title: ASSISTANT_NOTE_TITLE, body: assistantNoteBody(item) }, () => this.deps.reveal())
+    if (this.deps.allowed?.() === false) return this.keep(items)
+    const tell = (focused: boolean): void => {
+      if (!focused) for (const item of items) this.deps.show({ title: ASSISTANT_NOTE_TITLE, body: assistantNoteBody(item) }, () => this.deps.reveal())
+      this.keep(items)
     }
     const focused = this.deps.focused()
-    if (typeof focused === 'boolean') {
-      if (!focused) tell()
-      return
-    }
-    focused.then((yes) => (yes ? undefined : tell())).catch((error: unknown) => console.warn('[assistant] a notification was not shown', error))
+    if (typeof focused === 'boolean') tell(focused)
+    else focused.then(tell).catch((error: unknown) => console.warn('[assistant] a notification was not shown', error))
   }
 }

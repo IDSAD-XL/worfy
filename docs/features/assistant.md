@@ -1402,8 +1402,8 @@ section on that computer.
 - When the two are not connected, or the access given to the other computer is Off, the computer where the Assistant works
   shows it. Read only is enough for the other one to show it.
 - When the other computer sleeps, the one where the Assistant works shows it, after three seconds at most.
-- When the connection breaks off just as the notification is handed over, it may show on neither. worfy never shows it twice; the item is in
-  the list all the same.
+- When the connection breaks off for a moment, worfy waits for it within those three seconds. When it breaks off just as the notification is
+  handed over and stays away, both may show it: worfy shows a notification twice rather than on neither.
 - The text has placeholders in place of the values Masking hides in the Project of the item. An item of a local-only Project shows only
   where the Assistant works.
 
@@ -1413,19 +1413,19 @@ main decides the system notifications from the same view the window draws; the w
 the user's choice and whether the section is in front. A card or a list on Waits is what counts an item as shown to its
 duty.
 
-**The one notification of a pair.** The home decides what to tell of, as without a pair, and notes the item as told before
-anything else. With input at the home within the last second it asks nobody: none was used later. Else it looks whether the
+**The one notification of a pair.** The home decides what to tell of, as without a pair. It notes the item as told once it is known what became of
+the notification: when worfy ends before that, the item is told of after the next start, there or on the Machine the Assistant moved to. With input at the home within the last second it asks nobody: none was used later. Else it looks whether the
 other Machine answers at all, with `link.ping`, which shows nothing there: a Machine that fell asleep keeps an open
-connection for up to 30 seconds. Without an answer in 3 seconds the home goes on by its own rules. It then calls `assistantHome.tell` on the other Machine with the text and the seconds since the last input at
+connection for up to 30 seconds. Without a connection the home waits for the next one within the same 3 seconds. Without an answer in them it goes on by its own rules. It then calls `assistantHome.tell` on the other Machine with the text and the seconds since the last input at
 the home. This comes before the home's own two rules, its focus and its switch, so neither keeps the other Machine from showing it. The other Machine
 answers whether it showed the notification, or that worfy is in front there; on any other answer the home goes on by its two
-rules, if the item still waits: one snoozed, dismissed or settled meanwhile shows nowhere.
+rules, if the item still waits: one snoozed, dismissed or settled meanwhile shows nowhere, until it waits here again.
 
 - The channel is a `read`, so it goes with Read only too. The other Machine refuses a caller that is not the Machine of its pair, and one the Assistant does not
   work on.
-- Reads are asked again after a short drop; this one is not, for it would show a second notification. Lost after it went, or answered
-  outside the contract, it counts as shown. When it did not go, or was refused, as by a worfy too old for it, the home shows the notification.
-- The other Machine keeps in memory which items it showed. A home that could not write what it told of and asks again after its restart gets no second one; one that was used within that very second does not ask, and shows it again.
+- When the call was lost after it went, or answered outside the contract, the home asks once more, from the `link.ping` on. Without an answer
+  to that either, or when the call did not go or was refused, as by a worfy too old for it, the home shows the notification.
+- The other Machine keeps in memory which items it showed, and answers the second question by that: so a lost answer gives no second notification while the two connect again in time. The same goes for a home that asks again after its restart; one that was used within that very second does not ask, and shows it again.
 - When both were used at the same moment, the home shows it.
 
 ### Implementation

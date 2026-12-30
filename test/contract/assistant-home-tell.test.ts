@@ -44,7 +44,7 @@ const viewOf = (...ids: string[]): AssistantView =>
 
 let bench: LinkBench
 /** `checks`: how often it looked whether the PC answers; `within`: how long it waits for that; `checked`: what happens after a good answer. */
-let mac: Screen & { machine: BenchMachine; calls: RemoteCalls; checks: number; within: number; checked: () => void }
+let mac: Screen & { machine: BenchMachine; calls: RemoteCalls; checks: number; within: number; checked: () => void | Promise<void> }
 /** `asked`: how many calls reached its handler; `step`: what happens as it looks how long it was not used. */
 let pc: Screen & { machine: BenchMachine; record: HomeRecord | null; told: ToldHere; asked: number; step: () => void; knows: boolean }
 /** The ids the home keeps in its file. */
@@ -76,7 +76,7 @@ function notices(): AssistantNotices {
     reached: async (machine) => {
       mac.checks += 1
       const good = await reaches(mac.machine.service, machine, mac.within)
-      if (good) mac.checked()
+      if (good) await mac.checked()
       return good
     },
     noteFor: (item) => (item.id.startsWith('demo') ? null : { itemId: `mac/${item.id}`, body: `masked ${item.id}` }),
@@ -212,6 +212,37 @@ describe('where the one notification shows', () => {
     expect([shown(), pc.asked]).toEqual([expected, 1])
   })
 
+  it('worfy at the home ends while it asks: the item was told of nowhere, so it is after the next start (worfy-polish ticket 599)', async () => {
+    await pair()
+    await connect()
+    await new Promise<void>((reached) => {
+      mac.checked = () => (reached(), new Promise<void>(() => undefined))
+      notices().look(viewOf('run-1'))
+    })
+    expect([shown(), kept]).toEqual([NOWHERE, []])
+    mac.checked = () => undefined
+    asked = []
+    await look()
+    expect([shown(), kept]).toEqual([ON_PC, ['run-1']])
+  })
+
+  it.each<[string, (view: AssistantView) => AssistantView]>([
+    ['was turned off, or moved to the PC', (view) => ({ ...view, on: false })],
+    ['had the item snoozed', (view) => ({ ...view, items: view.items.map((item) => ({ ...item, state: 'snoozed' })) }) as AssistantView],
+  ])('the Assistant %s while the home asked: the item shows once it waits here again', async (_, change) => {
+    await pair()
+    await connect()
+    const on = notices()
+    pc.idle = 61
+    pc.step = () => on.look(change(viewOf('run-1')))
+    await look(['run-1'], on)
+    // What moves to the PC with the Assistant does not say that the item was told of.
+    expect([shown(), kept]).toEqual([NOWHERE, []])
+    pc.step = () => undefined
+    await look(['run-1'], on)
+    expect([shown(), kept]).toEqual([ON_MAC, ['run-1']])
+  })
+
   it('two items at once: each shows once, where it should', async () => {
     await pair()
     await connect()
@@ -231,15 +262,66 @@ describe('where the one notification shows', () => {
 })
 
 describe('the connection', () => {
-  it('there was none: the home shows it itself', async () => {
+  it('there was none, and none comes: the home shows it itself', async () => {
     await pair()
+    mac.within = 50
     await look()
     expect([shown(), pc.asked]).toEqual([ON_MAC, 0])
+  })
+
+  it.each([
+    ['the notifications of both are on', true],
+    ['they are off at the home', false],
+  ])('it is away for a moment as the item comes, and %s: the PC shows it all the same (worfy-polish ticket 599)', async (_, allowed) => {
+    await pair()
+    await connect()
+    mac.allowed = allowed
+    cut()
+    await vi.waitFor(() => expect(mac.calls.machines()).toMatchObject([{ online: false }]), { timeout: ms(10_000) })
+    const looked = look()
+    await connect()
+    await looked
+    expect([shown(), mac.checks, pc.asked]).toEqual([ON_PC, 1, 1])
+  })
+
+  it('it breaks off while the home looks whether the PC answers, and comes back: the PC shows it', async () => {
+    await pair()
+    await connect()
+    const wake = asleep()
+    const looked = look()
+    await vi.waitFor(() => expect(mac.checks).toBe(1), { timeout: ms(10_000) })
+    cut()
+    wake()
+    await vi.waitFor(() => expect(mac.calls.machines()).toMatchObject([{ online: false }]), { timeout: ms(10_000) })
+    await connect()
+    await looked
+    expect([shown(), mac.checks, pc.asked]).toEqual([ON_PC, 1, 1])
+  })
+
+  // Node warns of a leak from eleven listeners of one event on.
+  it.each([
+    ['comes back', true],
+    ['does not', false],
+  ])('twelve items wait for a connection that %s with one listener, and leave none (worfy-polish ticket 599)', async (_, back) => {
+    await pair()
+    await connect()
+    cut()
+    await vi.waitFor(() => expect(mac.calls.machines()).toMatchObject([{ online: false }]), { timeout: ms(10_000) })
+    const { service } = mac.machine
+    const before = service.listenerCount('connected')
+    const answers = Array.from({ length: 12 }, (_each, index) => reaches(service, pc.machine.service.machine.id, back && index > 0 ? ms(10_000) : 50))
+    expect(service.listenerCount('connected')).toBe(before + 1)
+    // The first gives up; the others wait on.
+    expect(await answers[0]).toBe(false)
+    if (back) await connect()
+    expect(await Promise.all(answers)).toEqual(answers.map((_each, index) => back && index > 0))
+    expect(service.listenerCount('connected')).toBe(before)
   })
 
   it('it broke off before the call and does not come back: the home shows it itself', async () => {
     await pair()
     await connect()
+    mac.within = 50
     cut()
     await look()
     expect([shown(), pc.asked]).toEqual([ON_MAC, 0])
@@ -257,6 +339,7 @@ describe('the connection', () => {
     await pair()
     await connect()
     mac.idle = idle
+    mac.within = 300
     const wake = asleep()
     const looked = look()
     // As after a change of network, or once the home woke up itself.
@@ -284,29 +367,63 @@ describe('the connection', () => {
     expect([shown(), pc.asked]).toEqual([ON_MAC, 0])
   })
 
-  it.each([
-    ['as the PC shows it', () => void (pc.showing = cut)],
-    ['before the PC decides', () => void (pc.step = cut)],
-  ])('it breaks off %s, and comes back at once with a new worfy there: no second one, and the PC is asked no more', async (_, at) => {
+  /** The answer of the PC is lost once: the connection breaks off as it shows the note, or before it decides. */
+  const LOST: [string, () => void][] = [
+    ['as the PC shows it', () => void (pc.showing = () => ((pc.showing = () => undefined), cut()))],
+    ['before the PC decides', () => void (pc.step = () => ((pc.step = () => undefined), cut()))],
+  ]
+  const isOffline = (): Promise<void> => vi.waitFor(() => expect(mac.calls.machines()).toMatchObject([{ online: false }]), { timeout: ms(10_000) })
+
+  it.each(LOST)('it breaks off %s, and comes back: the PC is asked once more, and knows that it showed it', async (_, at) => {
     await pair()
     await connect()
     at()
     const looked = look()
-    await vi.waitFor(() => expect(mac.calls.machines()).toMatchObject([{ online: false }]), { timeout: ms(10_000) })
-    pc.told = pcTold()
-    await mac.machine.service.connect(pc.machine.service.machine.id)
-    await online()
+    await isOffline()
+    await connect()
     await looked
-    // Any call that waited for the connection went before this one.
-    await mac.calls.call(pc.machine.service.machine.id, 'assistantHome.steps', { messageIds: [] })
-    expect([shown(), pc.asked]).toEqual([ON_PC, 1])
+    expect([shown(), pc.asked]).toEqual([ON_PC, 2])
   })
 
-  it('an answer outside the contract may be of a notification that was shown: none at the home', async () => {
+  it.each(LOST)('it breaks off %s, and a new worfy there knows nothing of it: rather twice than never', async (_, at) => {
     await pair()
     await connect()
-    const tell = tellThere({ partner: () => 'pc', idleSeconds: () => 60, reached: () => Promise.resolve(true), noteFor: () => ({ itemId: 'a', body: 'b' }), call: (_machine, _input, goes) => (goes(), Promise.resolve({ ok: false, error: 'assistantHome.tell: PC answered outside the contract' })) })
-    expect(await tell(viewOf('a').items[0]!)).toBe(true)
+    at()
+    const looked = look()
+    await isOffline()
+    pc.told = pcTold()
+    await connect()
+    await looked
+    expect([shown(), pc.asked]).toEqual([{ mac: [], pc: ['masked run-1', 'masked run-1'] }, 2])
+  })
+
+  it.each(LOST)('it breaks off %s, and does not come back: the home shows it too', async (_, at) => {
+    await pair()
+    await connect()
+    mac.within = 300
+    at()
+    await look()
+    expect([shown(), pc.asked]).toEqual([{ ...ON_PC, ...{ mac: ON_MAC.mac } }, 1])
+  })
+
+  it('the PC ends before it shows it: the home does (worfy-polish ticket 599)', async () => {
+    await pair()
+    await connect()
+    mac.within = 300
+    pc.step = () => {
+      cut()
+      throw new Error('worfy ended')
+    }
+    await look()
+    expect([shown(), pc.asked]).toEqual([ON_MAC, 1])
+  })
+
+  it('answers outside the contract do not say that it was shown: the home shows it', async () => {
+    await pair()
+    const calls = vi.fn((_machine: string, _input: unknown, goes: () => void) => (goes(), Promise.resolve({ ok: false as const, error: 'assistantHome.tell: PC answered outside the contract' })))
+    const tell = tellThere({ partner: () => 'pc', idleSeconds: () => 60, reached: () => Promise.resolve(true), noteFor: () => ({ itemId: 'a', body: 'b' }), call: calls })
+    expect(await tell(viewOf('a').items[0]!)).toBe(false)
+    expect(calls).toHaveBeenCalledTimes(2)
   })
 
   it('a worfy there that does not know the channel yet: the home shows it itself, as without a connection', async () => {

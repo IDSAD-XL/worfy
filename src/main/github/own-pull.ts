@@ -46,6 +46,17 @@ export const isOwnFork = (owner: string | null | undefined, login: string | null
 /** Which account gh runs as; without a name - none was ever known, and why gh does not say. */
 export type LoginAnswer = { name: string } | { name: null; refused: string }
 
+/** gh's reason when GitHub refused for its rate limit, the primary or the secondary one. */
+export const RATE_LIMIT = /\brate limit|\bHTTP 429\b|\babuse detection|\bsubmitted too quickly/iu
+
+/**
+ * Whether a refusal of `gh api user` stays as long as the account does: the token of a GitHub App has no user, a token may
+ * lack the right to ask, and gh, which has just listed the PRs, may be signed in to another server only. By GitHub's and gh's own
+ * words: any other refusal may pass, as a rate limit, an expired token, the sign-in or the address an organization wants, or
+ * a 403 of a proxy.
+ */
+export const isLastingRefusal = (reason: string): boolean => /\bResource not accessible by\b|\bTo get started with GitHub CLI\b/iu.test(reason)
+
 /** The accounts gh runs as, by Project root: each asked again LOGIN_INTERVAL_MS after its last answer. */
 export class AccountLogins {
   private readonly known = new Map<string, { name: string; at: number }>()
