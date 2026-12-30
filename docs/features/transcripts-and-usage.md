@@ -225,7 +225,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | ---- | ----- |
 | Parsing records | `src/shared/transcript/parse.ts` |
 | Reading a file from a cursor | `src/main/claude-home/tail.ts` |
-| Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
+| Fold, rows, drawn window | `src/shared/chat/fold.ts`, `src/renderer/session/row-window.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Tables | `src/renderer/markdown/DataTable.tsx`, `src/renderer/markdown/data-tables.ts`, `src/renderer/markdown/data-table.css`, `src/shared/markdown/table-number.ts` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Compact and Detailed | `src/renderer/session/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |

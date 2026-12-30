@@ -293,7 +293,7 @@ checkout-а, если сообщение, чей скрипт запущен, е
 | `src/renderer/session/ProductRailPanels.tsx` | Панели Critic, Idea generator и Drafts полосы |
 | `src/renderer/session/product-session.ts` | `shownInProductChat`: какие строки показывает чат; какие пункты строки ввода убраны; `chatQueue`: очередь, как её рисует чат |
 | `src/renderer/session/Transcript.tsx`, `src/renderer/session/session.css` | Чат пузырями |
-| `src/renderer/session/advisor-status.ts`, `src/renderer/session/agent-status.ts`, `src/renderer/session/AdvisorStatus.tsx`, `src/renderer/session/window-clock.ts` | Строка статуса: строка главного потока модуля статуса агента, по одному событию за раз, и её время по одному общему таймеру окна |
+| `src/renderer/session/advisor-status.ts`, `src/shared/chat/agent-status.ts`, `src/renderer/session/AdvisorStatus.tsx`, `src/renderer/session/window-clock.ts` | Строка статуса: строка главного потока модуля статуса агента, по одному событию за раз, и её время по одному общему таймеру окна |
 | `src/main/agent/narrator.ts`, `src/main/agent/app-narrator.ts`, `src/main/vendors/claude/narrator.ts` | Live summary: когда просить, сжатая запись хода, переключатель, который читается перед каждым запросом, и запрос к Haiku |
 | `src/renderer/session/Narration.tsx`, `src/renderer/settings/SessionsSection.tsx` | Live summary под строкой статуса и его переключатель |
 | `src/renderer/session/QueuedMessages.tsx` | Сообщения очереди в конце чата, «Send queued» и «×» |
