@@ -635,7 +635,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 - `harness/hooks/worktree-create.sh` is a draft, and `harness/hooks/hooks.json` does not run it.
 
 Main tests, all shell tests: `harness/hooks/tests/rules-hooks.test.sh`, `harness/hooks/tests/session-hooks.test.sh`,
-`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
+`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh` and its parts `harness/hooks/tests/guard-silent-*.test.sh`,
 `harness/hooks/tests/guard-pipe.test.sh` and
 `harness/bin/tests/harness-home.test.sh`. The eval `harness/evals/status-block/` checks by behaviour that a main Session
 follows the rules. `harness/evals/guard-after-refusal/` checks that after the guard refuses `git reset --hard` over an

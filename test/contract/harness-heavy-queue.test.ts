@@ -45,27 +45,35 @@ const { availableOfVmStat, availableOfMeminfo, readMemory, GB } = require(join(H
 let root: string
 let queue: string
 const started: ChildProcess[] = []
-/** The pids of the checks themselves: a killed holder may leave one behind. */
-const checks: number[] = []
+
+/**
+ * A check: it writes its pid to <name>.started and ends with <code> once <name>.go is there. It ends as well when `owner`,
+ * the process of the tests, or its folder is gone: a run of the tests that is stopped kills nothing it started.
+ */
+const checkScript = (owner: number): string => `const fs = require('fs'), path = require('path')
+const [name, code] = process.argv.slice(2)
+fs.writeFileSync(path.join(__dirname, name + '.tmp'), String(process.pid))
+fs.renameSync(path.join(__dirname, name + '.tmp'), path.join(__dirname, name + '.started'))
+setInterval(() => {
+  if (fs.existsSync(path.join(__dirname, name + '.go'))) process.exit(Number(code))
+  if (!fs.existsSync(__dirname)) process.exit(1)
+  try { process.kill(${owner}, 0) } catch (e) { if (e.code === 'ESRCH') process.exit(1) }
+}, 20)
+`
 
 beforeEach(() => {
   root = realpathSync.native(mkdtempSync(join(realpathSync(tmpdir()), 'worfy-heavy-')))
   queue = join(root, 'queue')
-  writeFileSync(
-    join(root, 'check.cjs'),
-    `const fs = require('fs'), path = require('path')
-const [name, code] = process.argv.slice(2)
-fs.writeFileSync(path.join(__dirname, name + '.tmp'), String(process.pid))
-fs.renameSync(path.join(__dirname, name + '.tmp'), path.join(__dirname, name + '.started'))
-setInterval(() => { if (fs.existsSync(path.join(__dirname, name + '.go'))) process.exit(Number(code)) }, 20)
-`,
-  )
+  writeFileSync(join(root, 'check.cjs'), checkScript(process.pid))
 })
 afterEach(() => {
   for (const child of started.splice(0)) child.kill('SIGKILL')
-  for (const pid of checks.splice(0)) kill(pid)
+  // The checks themselves, also one the test did not wait for: a killed holder leaves its check behind.
+  for (const name of readdirSync(root).filter((each) => each.endsWith('.started'))) kill(pidOf(name))
   removeTestTree(root)
 })
+
+const pidOf = (file: string): number => Number(readFileSync(join(root, file), 'utf8'))
 
 function kill(pid: number): void {
   try {
@@ -102,9 +110,16 @@ const runs = (name: string): boolean => existsSync(join(root, `${name}.started`)
 const go = (name: string): void => writeFileSync(join(root, `${name}.go`), '')
 async function begun(name: string): Promise<number> {
   await vi.waitFor(() => expect(runs(name)).toBe(true), WAIT)
-  const pid = Number(readFileSync(join(root, `${name}.started`), 'utf8'))
-  checks.push(pid)
-  return pid
+  return pidOf(`${name}.started`)
+}
+/** Whether process `pid` runs. */
+function lives(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
 }
 const files = (kind: 'h' | 'w'): string[] => readdirSync(queue).filter((name) => name.startsWith(`${kind}-`))
 
@@ -180,6 +195,35 @@ describe('the memory of the computer', () => {
     expect(memory!.total).toBeGreaterThan(GB / 2)
     expect(memory!.available).toBeGreaterThan(0)
     expect(memory!.available).toBeLessThanOrEqual(memory!.total)
+  })
+})
+
+// On a Mac 13 checks of stopped runs were found, a day old, their folders long gone (worfy-polish ticket 597).
+describe('a check of these tests ends by itself', () => {
+  it('when the process of the tests was killed, and with it the holder: no afterEach runs then', async () => {
+    const owner = spawn(NODE, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+    started.push(owner)
+    writeFileSync(join(root, 'check.cjs'), checkScript(owner.pid!))
+    const run = check('a', FOUR)
+    const pid = await begun('a')
+    run.child.kill('SIGKILL')
+    await vi.waitFor(() => expect(run.code()).toBeNull(), WAIT)
+    // It outlives its holder, as a check does.
+    expect(lives(pid)).toBe(true)
+    owner.kill('SIGKILL')
+    await vi.waitFor(() => expect(lives(pid)).toBe(false), WAIT)
+  })
+
+  // Windows removes no folder that is the current one of a process.
+  it.skipIf(process.platform === 'win32')('when its folder is gone', async () => {
+    const run = check('a', FOUR)
+    const pid = await begun('a')
+    run.child.kill('SIGKILL')
+    removeTestTree(root)
+    await vi.waitFor(() => expect(lives(pid)).toBe(false), WAIT).finally(() => {
+      kill(pid)
+      mkdirSync(root)
+    })
   })
 })
 

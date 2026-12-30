@@ -44,8 +44,17 @@ ALLOWED=(
     # Silent mode guard) feed them such numbers.
     'bin/tests/silent-mode.test.sh|ADR-0042'
     'hooks/tests/guard-silent.test.sh|ADR-0042'
+    'hooks/tests/guard-silent-api.test.sh|ADR-0042'
+    'hooks/tests/guard-silent-full.test.sh|ADR-0042'
+    'hooks/tests/guard-silent-world.sh|ADR-0042'
     'bin/tests/silent-mode.test.sh|Ticket 05'
     'hooks/tests/guard-silent.test.sh|Ticket 05'
+    'hooks/tests/guard-silent-api.test.sh|Ticket 05'
+    'hooks/tests/guard-silent-check.test.sh|Ticket 05'
+    'hooks/tests/guard-silent-file.test.sh|Ticket 05'
+    'hooks/tests/guard-silent-folder.test.sh|Ticket 05'
+    'hooks/tests/guard-silent-full.test.sh|Ticket 05'
+    'hooks/tests/guard-silent-world.sh|Ticket 05'
     # Generic examples in the text agents read: a phrase the rules forbid, the form of the wave
     # command, a line epic-status prints.
     'hooks/rules/writing.md|ticket 04 from'

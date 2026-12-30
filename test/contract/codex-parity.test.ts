@@ -113,8 +113,8 @@ const GUARANTEES: Guarantee[] = [
     readme: 'The Bash guard',
     codex: 'the commands the Claude test refuses (`git reset --hard`, a pipe that loses the exit code) are denied, of the main agent and of a reviewer; the same pipe under `set -o pipefail` runs',
     claude: [
-      { file: 'harness/hooks/tests/guard-silent.test.sh', check: `expect "full: git reset --hard is still refused" deny "$FR" 'git reset --hard' 'reset --hard'` },
-      { file: 'harness/hooks/tests/guard-silent.test.sh', check: `expect "full: a pipe that eats the exit code is still refused" deny "$FR" 'pnpm test | tail -5' 'pipe eats the exit code'` },
+      { file: 'harness/hooks/tests/guard-silent-full.test.sh', check: `expect "full: git reset --hard is still refused" deny "$FR" 'git reset --hard' 'reset --hard'` },
+      { file: 'harness/hooks/tests/guard-silent-full.test.sh', check: `expect "full: a pipe that eats the exit code is still refused" deny "$FR" 'pnpm test | tail -5' 'pipe eats the exit code'` },
     ],
   },
   {
@@ -240,7 +240,7 @@ const scriptSteps = (name: string): ScriptStep[] =>
 
 /** The commands row 4's Claude test refuses, each with the words its refusal must say: [command, words]. */
 function refusedByClaude(): [string, string][] {
-  const text = readFileSync(join(REPO, 'harness', 'hooks', 'tests', 'guard-silent.test.sh'), 'utf8')
+  const text = readFileSync(join(REPO, 'harness', 'hooks', 'tests', 'guard-silent-full.test.sh'), 'utf8')
   return GUARANTEES[3]!.claude.map((proof) => {
     expect(text).toContain(proof.check)
     const quoted = [...proof.check.matchAll(/'([^']*)'/g)].map((match) => match[1] as string)

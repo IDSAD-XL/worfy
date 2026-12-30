@@ -606,6 +606,36 @@ describe('the qmd scripts of the Harness, as Claude Code starts them', () => {
     expect(callLines()).toEqual([`mcp gen=unset emb=${EMBED}`])
   })
 
+  /** The stand-in qmd writes down its command and what it got for the number of contexts it opens at once. */
+  const noteParallelism = (): void =>
+    writeFileSync(join(tools, 'qmd'), `#!/usr/bin/env node\nrequire("fs").appendFileSync(process.env.CALLS, process.argv[2] + " at once=" + (process.env.QMD_EMBED_PARALLELISM ?? "unset") + "\\n")\n`, { mode: 0o755 })
+
+  // Measured on a real server: a third of the memory at its peak, the queries as fast (worfy-polish ticket 597).
+  it.for<[string, Record<string, string>, string]>([
+    ['nothing set', {}, '1'],
+    ['an empty value', { QMD_EMBED_PARALLELISM: '' }, '1'],
+    ['a value of the user', { QMD_EMBED_PARALLELISM: '4' }, '4'],
+  ])('qmd-mcp with %s: the server opens that many contexts at once', ([, vars, want]) => {
+    answer('downloaded\n')
+    noteParallelism()
+    const run = qmdMcp(vars)
+    expect(run.status, run.stderr).toBe(0)
+    expect(callLines()).toEqual([`mcp at once=${want}`])
+  })
+
+  it('the index update qmd-mcp starts in the background keeps as many contexts as qmd takes', async () => {
+    answer('downloaded\n')
+    noteParallelism()
+    const run = qmdMcp({ QMD_MCP_NO_REFRESH: '' })
+    expect(run.status, run.stderr).toBe(0)
+    // The update lets go of its lock last.
+    await vi.waitFor(() => {
+      expect(callLines()).toHaveLength(3)
+      expect(existsSync(join(home, '.cache', 'qmd', 'refresh.lock'))).toBe(false)
+    }, { timeout: ms(20_000), interval: 25 })
+    expect(callLines().sort()).toEqual(['embed at once=unset', 'mcp at once=1', 'update at once=unset'])
+  })
+
   it('qmd-mcp on node 22.13: exit code 3, one line that says why, and qmd does not start, because it would die without a word', () => {
     answer('downloaded\n')
     const run = qmdMcp({ QMD_NODE_VERSION: '22.13.1' })
