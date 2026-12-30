@@ -197,8 +197,8 @@ describe('a round of questions of a Codex Session', () => {
     expect(h.asks.of(THREAD, [])?.turnEndedAt).not.toBeNull()
     expect(h.asks.of(THREAD, [ANSWER])).toBeNull()
     await h.turn(ANSWER)
-    // Read once more, for the round of the file.
-    await vi.waitFor(() => expect(h.reads()).toBe(2), { timeout: ANSWER_MS })
+    // Read twice more: for the answer, which may be to an earlier round (worfy-polish 605), and for the round of the file.
+    await vi.waitFor(() => expect(h.reads()).toBe(3), { timeout: ANSWER_MS })
     await vi.waitFor(() => expect(children.slice(1).every(hasExited)).toBe(true), { timeout: ANSWER_MS })
     expect(h.asks.of(THREAD, [])).toBeNull()
     expect(h.failures).toEqual([])
