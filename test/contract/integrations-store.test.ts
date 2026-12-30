@@ -19,15 +19,18 @@ import { removeTestTree } from '../remove'
 // The module's default export subscribes to the app's quit (ticket 06): Electron's app, which a test has not.
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
 
-/** The writes of secrets.json that reached its place, and how many of the next ones the system refuses. */
-const disk = vi.hoisted(() => ({ writes: 0, refuse: 0 }))
+/** The writes of secrets.json that reached its place, how many of the next ones the system refuses, and the file of the last refused one. */
+const disk = vi.hoisted(() => ({ writes: 0, refuse: 0, refused: '' }))
 vi.mock('node:fs', async (importOriginal) => {
   // The real file system; a secrets.json another program holds (an antivirus on Windows) is played by `disk.refuse`.
   const actual = await importOriginal<typeof import('node:fs')>()
   const renameSync = ((from, to) => {
     if (!String(to).endsWith('secrets.json')) return actual.renameSync(from, to)
-    if (disk.refuse > 0) {
-      disk.refuse -= 1
+    // On Windows one write tries its move several times (src/main/storage/move.ts): a refused write is refused each time.
+    const again = String(from) === disk.refused
+    if (again || disk.refuse > 0) {
+      if (!again) disk.refuse -= 1
+      disk.refused = String(from)
       throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
     }
     actual.renameSync(from, to)
@@ -54,7 +57,7 @@ function snapshot(dir: string): Record<string, string> {
 let root: string
 
 beforeEach(() => {
-  Object.assign(disk, { writes: 0, refuse: 0 })
+  Object.assign(disk, { writes: 0, refuse: 0, refused: '' })
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-integrations-')))
 })
 
