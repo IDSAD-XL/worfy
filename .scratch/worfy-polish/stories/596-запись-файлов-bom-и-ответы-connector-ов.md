@@ -65,7 +65,7 @@ Code: `src/main/integrations/proxy.ts:770-774` · key lines: 773, 774
 
 ## 5. Повторная отправка отвечает сама за себя
 
-Code: `src/main/integrations/cut-answers.ts:137-140` · key lines: 138
+Code: `src/main/integrations/cut-answers.ts:136-139` · key lines: 137
 
 ```ts
           // The SDK sends the request again through this same place once it has signed in: that one's failure is its own.
@@ -100,13 +100,13 @@ export const parseJsonText = (text: string): unknown => JSON.parse(withoutBom(te
 
 ## 7. Повтор rename, который не затирает чужую правку
 
-Code: `harness/lib/rename-busy.cjs:18-26` · key lines: 20
+Code: `harness/lib/rename-busy.cjs:19-27` · key lines: 22
 
 ```js
 function renameBusy(from, to, still = () => true) {
     for (let attempt = 1; ; attempt++) {
-        if (!still()) return false
         try {
+            if (!still()) return false
             fs.renameSync(from, to)
             return true
         } catch (e) {
@@ -114,7 +114,7 @@ function renameBusy(from, to, still = () => true) {
             Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, PAUSE_MS)
 ```
 
-- Что делает: повторяет rename занятого файла и перед каждой попыткой спрашивает, можно ли ещё писать.
+- Что делает: повторяет rename занятого файла и перед каждой попыткой спрашивает, можно ли ещё писать. Файл, который нельзя прочитать для ответа, тоже считается занятым: rename в этой попытке нет.
 - Почему здесь: ticket запрещает второй helper; этот появился в ticket-е 546.
 - Без него: пока черновик ответов занят, человек правит его в worfy, а `pr-reply-draft` пишет поверх.
 - Требование: [Решения](../issues/596-запись-файлов-bom-и-ответы-connector-ов.md#решения)
@@ -126,7 +126,7 @@ function renameBusy(from, to, still = () => true) {
 
 ## 9. Как проверено
 
-Каждый новый test был красным на прежнем коде. Затем test-ы изменённых модулей и Harness-а, `types.sh`, eslint по изменённым файлам,
+Каждый новый test был красным на прежнем коде, кроме одного: локальный сервер, который завершился посреди вызова, держит прежнее поведение. Затем test-ы изменённых модулей и Harness-а, `types.sh`, eslint по изменённым файлам,
 `check-feature-docs` и `pnpm install --frozen-lockfile` — exit 0. Настоящие сервисы, Windows, e2e и gate fast не запускались.
 
 ## Проверить себя
@@ -136,7 +136,7 @@ function renameBusy(from, to, still = () => true) {
    - Строки: `src/main/integrations/proxy.ts:786-787`
 2. Сервис ответил 401, вход обновился, вызов ушёл снова и оборвался. Почему агенту скажут, что он мог выполниться?
    - Ответ: отметка «после отказа» ставится только ошибке последней отправки, а на последнюю отказа не было.
-   - Строки: `src/main/integrations/cut-answers.ts:137-140`
+   - Строки: `src/main/integrations/cut-answers.ts:136-139`
 3. Черновик ответов занят, и человек правит его в этот момент. Почему правка не пропадёт?
    - Ответ: перед каждой попыткой helper спрашивает `still`; файл изменился, и записи не будет, слияние начнётся заново.
-   - Строки: `harness/lib/rename-busy.cjs:18-26`
+   - Строки: `harness/lib/rename-busy.cjs:19-27`
