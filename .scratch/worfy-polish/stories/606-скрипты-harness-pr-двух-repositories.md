@@ -22,43 +22,45 @@ const byPr = (p) => lastOf((t) => prsOf(t).some((q) => q.number === p.number && 
 - Требование: [Что строить](../issues/606-скрипты-harness-pr-двух-repositories.md#что-строить)
 - Риски и пробелы test-ов: `workflow_read` Assistant-а получил то же правило, но не знает, один ли repository в Project-е: при двух строках `Repo:` номера не будет и там.
 
-## 3. Commit документов идёт без hook-ов
+## 3. Commit документов и его push идут без hook-ов
 
-Code: `harness/bin/land:1926-1929` · key lines: 1928
+Code: `harness/bin/land:1926-1931` · key lines: 1930, 1931
 
 ```js
         // Without the hooks of the project: this new worktree has none of the files its install step makes, and a hook that
         // reads one (husky 8: .husky/_/husky.sh) would stop a commit of the tickets root alone, which land has checked above.
-        git(["-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", title], tree)
-        git(["push", "-q", "-f", remote, `HEAD:refs/heads/${d.branch}`], tree)
+        // The push goes without them too, but for a commit with a file of git-lfs: its pre-push hook sends the objects.
+        const noHooks = ["-c", "core.hooksPath=/dev/null"]
+        git([...noHooks, "commit", "-q", "-m", title], tree)
+        git([...(throughLfs(tree) ? [] : noHooks), "push", "-q", "-f", remote, `HEAD:refs/heads/${d.branch}`], tree)
 ```
 
-- Что делает: `land` делает commit в новом worktree и отключает для него все hook-и сразу.
-- Почему здесь: ticket просит отключить их только у этого commit-а, если test на настоящем hook-е покажет отказ. Он показал: `.husky/_/husky.sh: No such file or directory`.
+- Что делает: `land` делает commit в новом worktree и отключает все hook-и у него и у его push-а. `throughLfs` спрашивает `git check-attr filter` о файлах этого commit-а: если хоть один идёт через git-lfs, push запускает hook-и.
+- Почему здесь: ticket просит отключить их, если test на настоящем hook-е покажет отказ. Он показал: `.husky/_/husky.sh: No such file or directory`, у `pre-push` тоже. Про push решил Orchestrator после review.
 - Без него: PR документов не открывается, и Ticket-ы влитых PR остаются открытыми.
 - Требование: [Что строить](../issues/606-скрипты-harness-pr-двух-repositories.md#что-строить)
-- Риски и пробелы test-ов: `pre-push` того же вида по-прежнему останавливает push документов; ticket ограничил правку commit-ом.
+- Риски и пробелы test-ов: в сообщении commit-а нет того, что добавил бы hook, например `Signed-off-by`. Документ через git-lfs вместе с husky 8 по-прежнему останавливает push.
 
 ## 4. Проверка, которая осталась без cmd.exe
 
-Code: `harness/lib/heavy-queue.cjs:180-191` · key lines: 182
+Code: `harness/lib/heavy-queue.cjs:193-204` · key lines: 193, 202
 
 ```js
-        let holds = age < HOLDS_MS && (record === null || runs(record.pid) || runs(record.child) || runs(record.check))
-        if (!holds && age < HOLDS_MS) {
-            const check = leftBehind(record.child, since)
-            holds = check !== null
+    const checks = leftBehind(orphans)
+    orphans.forEach(({ file, age, record }, k) => {
+        if (checks[k] !== null)
             try {
-                if (holds) fs.writeFileSync(file, JSON.stringify({ check, label: record.label }))
+                fs.writeFileSync(file, JSON.stringify({ check: checks[k], label: record.label }))
             } catch {
                 /* the file is busy: the next look asks again */
             }
-        }
-        if (holds) holders.push({ age, label: record?.label ?? "a check" })
-        else drop(file)
+        // Read again: another waiter may have got the answer this one did not.
+        else if (!fs.existsSync(file) || !inUse(recordOf(file))) return drop(file)
+        holders.push({ age, label: record.label ?? "a check" })
+    })
 ```
 
-- Что делает: когда нет ни держателя места, ни его `cmd.exe`, `leftBehind` один раз спрашивает Windows о процессе, чей родитель — этот `cmd.exe`, и записывает его в файл места. Дальше хватает обычной проверки pid.
+- Что делает: места, у которых нет ни держателя, ни его `cmd.exe`, собираются в `orphans`. `leftBehind` одним вопросом узнаёт у Windows процессы, чьи родители — эти `cmd.exe`, и найденный записывается в файл места. Дальше хватает обычной проверки pid. Без ответа файл читается снова: другая ждущая проверка могла записать свой.
 - Почему здесь: ticket называет этот файл. Раньше предел был записан в его заголовке: момент, когда спрашивать, никто не сообщает. Здесь этот момент — первый взгляд на осиротевшее место.
 - Без него: после жёсткой остановки `heavy` рядом с идущей проверкой запускается следующая, и памяти может не хватить.
 - Требование: [Что строить](../issues/606-скрипты-harness-pr-двух-repositories.md#что-строить)
@@ -66,7 +68,7 @@ Code: `harness/lib/heavy-queue.cjs:180-191` · key lines: 182
 
 ## 5. После env имя может быть любым
 
-Code: `harness/hooks/guard.mjs:466-470` · key lines: 466
+Code: `harness/hooks/guard.mjs:456-460` · key lines: 456
 
 ```js
         const assigns = programName(w[0]) === "env" ? ENV_ASSIGNMENT : ASSIGNMENT
@@ -77,10 +79,10 @@ Code: `harness/hooks/guard.mjs:466-470` · key lines: 466
 ```
 
 - Что делает: после `env` пропускается любое слово с `=`, кроме опций; после других обёрток — только имя, которое принимает shell.
-- Почему здесь: ticket называет эту функцию. Через неё guard читает и команды merge, поэтому исправлен и запрет `gh pr merge --admin`.
+- Почему здесь: ticket называет эту функцию. Через неё guard читает и команды merge, поэтому исправлен и запрет `gh pr merge --admin`. Запрет интерактивного shell на Codex и первое слово команды теперь читаются ею же.
 - Без него: `env A-B=x tsc` идёт мимо очереди, а `env A-B=x gh pr merge 1 --admin` — мимо запрета.
 - Требование: [Что строить](../issues/606-скрипты-harness-pr-двух-repositories.md#что-строить)
-- Риски и пробелы test-ов: тот же образец в `src/main/agent/product-guard.ts` остался: файл вне Ticket-а.
+- Риски и пробелы test-ов: то же правило стоит в `src/main/agent/product-guard.ts` и `src/main/agent/auto-approve/policy.ts` своими словами: общего файла у Harness и приложения нет, и менять его надо в трёх местах.
 
 ## 6. Что сознательно не меняли
 
@@ -88,7 +90,7 @@ Code: `harness/hooks/guard.mjs:466-470` · key lines: 466
 
 ## 7. Как проверено
 
-Shell test-ы Harness, которые называют изменённый файл, — 55 файлов, exit code 0. Vitest: 252 файла, которые называют изменённый файл или сканируют репозиторий, exit code 0 с `WORFY_TEST_TIMEOUT_SCALE=6`. Проверка типов и eslint изменённых файлов — exit code 0. Новые test-ы на прежнем коде красные, кроме закрепляющего test-а для `preflight`; 13 mutant-ов красные. Windows, e2e, платный eval, весь `pnpm test` и `gate fast` не запускались.
+Shell test-ы Harness, которые называют изменённый файл, — 55 файлов, exit code 0. Vitest: 254 файла, которые называют изменённый файл или сканируют репозиторий, exit code 0 с `WORFY_TEST_TIMEOUT_SCALE=6`. Проверка типов и eslint изменённых файлов — exit code 0. Новые test-ы на прежнем коде красные, кроме закрепляющего test-а для `preflight`; 22 mutant-а красные. Windows, e2e, платный eval, весь `pnpm test` и `gate fast` не запускались.
 
 - Требование: [Готово, когда](../issues/606-скрипты-harness-pr-двух-repositories.md#готово-когда)
 
@@ -96,7 +98,7 @@ Shell test-ы Harness, которые называют изменённый фа
 
 1. Почему для commit-а документов не хватило `--no-verify`?
    - Ответ: он отключает `pre-commit` и `commit-msg`, но не `prepare-commit-msg`, а тот в новом worktree падает так же. `core.hooksPath` отключает все.
-   - Строки: `harness/bin/land:1928`
+   - Строки: `harness/bin/land:1929-1930`
 2. Почему Windows спрашивают об осиротевшем месте один раз, а не при каждом взгляде?
    - Ответ: найденный pid записывается в файл места, и дальше его видит обычная проверка `runs`. Когда он закончится, в записи уже нет `child`, и спрашивать не о чем.
-   - Строки: `harness/lib/heavy-queue.cjs:180-185`
+   - Строки: `harness/lib/heavy-queue.cjs:193-197`

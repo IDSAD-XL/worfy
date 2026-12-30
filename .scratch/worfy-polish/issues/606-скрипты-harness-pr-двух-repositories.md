@@ -30,10 +30,13 @@ Source: остатки worfy-polish 550, 585, 594, 598, 599, проверены 
 
 - [ ] Каждый `*.test.sh`, который называет изменённый файл, зелёный: список и exit code — в «Итог».
   - evidence: test-run pass · 57 .test.sh files that name a changed file, plugin-neutral and start-context among them: exit 0 · mac - · c2c9190bf5cedd1873bfdd431febb16b4f166fed
+  - evidence: test-run pass · after the review: 55 .test.sh files that name a changed file, plugin-neutral and start-context among them: exit 0 · mac - · 48ecadd3f2bd4b03fc6161cfc850d80e65417abb
 - [ ] Файлы Harness не называют Ticket-ы и пути worfy.
   - evidence: test-run pass · `bash harness/bin/tests/plugin-neutral.test.sh` exit 0 · mac - · c2c9190bf5cedd1873bfdd431febb16b4f166fed
+  - evidence: test-run pass · after the review: `bash harness/bin/tests/plugin-neutral.test.sh` exit 0 · mac - · 48ecadd3f2bd4b03fc6161cfc850d80e65417abb
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · new cases red on the old code: wave-brief, skill-blocks, wave-gate, land-docs-queue 1 each, guard-merge 2, guard-pipe 2, five in vitest; 13 mutants red; point 2 not true for preflight · mac - · c2c9190bf5cedd1873bfdd431febb16b4f166fed
+  - evidence: test-run pass · after the review: new cases red before the fix in skill-blocks, land-docs-queue, guard-pipe and 13 in vitest; 9 more mutants red · mac - · 48ecadd3f2bd4b03fc6161cfc850d80e65417abb
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -44,22 +47,28 @@ Source: остатки worfy-polish 550, 585, 594, 598, 599, проверены 
   repository мало, чтобы прочитать PR. Отличие от приложения: `workflow_read` не знает, один ли repository в Project-е, поэтому и там при двух строках `Repo:` номера не будет.
 - **2. Имена файлов без `-z`.** Для `preflight` пункт неверен: git берёт в кавычки весь путь, но номер стоит сразу после последней косой черты, и он читается. Новый test (ADR 0120 и 0131 с нелатинским именем, на main
   и в ветке) зелёный на прежнем коде, код не менялся. Остальные чтения в `harness/bin` и `harness/lib` просмотрены: почти все уже с `-z`; в `land` (`changedFiles`, `filesOf`) сравниваются два имени, оба в кавычках одинаково;
-  `project-connect` смотрит только, пуст ли ответ. Неверны были два сообщения человеку: `wave-gate` о конфликте PR и `workflow-commit` о неразрешённых файлах писали `"\320\270…"`. Теперь имя как есть.
+  `project-connect` смотрит только, пуст ли ответ. Неверны были два сообщения человеку: `wave-gate` о конфликте PR и `workflow-commit` о неразрешённых файлах писали `"\320\270…"`. Теперь имя как есть, и с tab внутри тоже.
 - **3. Commit документов в `land`.** Подтвердилось на настоящих hook-ах husky 8: `.husky/pre-commit` читает `.husky/_/husky.sh`, которого в новом worktree нет, и PR документов не открывался. Решение: у этого commit-а
   `core.hooksPath=/dev/null`. Одного `--no-verify` мало: `prepare-commit-msg` он не отключает. Проверки `land` (`docs_check`, `evidence-check`, `story-check`) идут до commit-а, как и раньше.
+  После review по решению Orchestrator-а так же идёт и push документов: `pre-push` husky 8 останавливал его по той же причине. Исключение — commit, в котором хоть один файл идёт через git-lfs (`git check-attr filter` отвечает `lfs`): тогда push
+  запускает hook-и, потому что сами файлы отправляет `pre-push`.
 - **4. Очередь на Windows.** В очереди по-прежнему записан `cmd.exe`: pid самой проверки в момент запуска никто не сообщает. Но когда нет ни держателя, ни `cmd.exe`, тот, кто смотрит в очередь, один раз спрашивает Windows через
-  PowerShell, какой процесс остался после этого `cmd.exe`, и записывает его. Место занято, пока он идёт. При обычном конце файл удаляется и ничего не спрашивается.
-- **5. `env A-B=x tsc`.** Подтвердилось. После `env` имя переменной может быть любым; то же исправлено во всех трёх местах guard-а, где пропускается `env`. Заодно `env A-B=x gh pr merge --admin` больше не проходит мимо запрета
+  PowerShell, какой процесс остался после этого `cmd.exe`, и записывает его. Место занято, пока он идёт. При обычном конце файл удаляется и ничего не спрашивается. После review: на все такие места один вопрос, поэтому ждущая
+  проверка молчит не дольше 10 секунд; перед удалением файл читается снова, и ответ, который успела записать другая ждущая проверка, остаётся.
+- **5. `env A-B=x tsc`.** Подтвердилось. После `env` имя переменной может быть любым; все три места guard-а, где пропускается `env`, теперь читают команду одной функцией (`pastWrappers`), поэтому `env -u X A-B=x bash`, `/usr/bin/env A-B=x bash` и
+  `timeout 60 bash` на Codex тоже отвергаются, а `command -v bash` по-прежнему разрешён. То же правило после review есть в приложении: `product-guard.ts` (из него собран `scheduled-run-command.mjs`) и `auto-approve/policy.ts`. В запуске по
+  расписанию `env A-B=x git push` отвергается. Заодно `env A-B=x gh pr merge --admin` больше не проходит мимо запрета
   merge, `env A-B=x bash` на Codex — мимо запрета интерактивного shell, а `env A-B=x grep vitest f | head` больше не считается проверкой.
-- **Mutant-ы, все 13 красные.** `wave-brief`: голый номер подходит любому repository; в Project-е одного repository требуется имя. `workflow_read`: номер всегда; номера нет и при одном repository. `land`: `--no-verify` вместо
+- **Mutant-ы, все 22 красные.** После review девять: очередь не читает файл снова; не смотрит на время процесса, на его родителя, на `conhost.exe`; `land` запускает hook-и при любом `filter`; не запускает их и для git-lfs; guard отвергает `command -v bash`;
+  в `product-guard.ts` и в `policy.ts` любое имя после любой обёртки. До review тринадцать. `wave-brief`: голый номер подходит любому repository; в Project-е одного repository требуется имя. `workflow_read`: номер всегда; номера нет и при одном repository. `land`: `--no-verify` вместо
   `core.hooksPath`. Очередь: не спрашивает; не записывает найденное; не смотрит на exit code PowerShell; не смотрит на записанную проверку. guard: `env` как прежде — в каждом из трёх мест; любое имя после любой обёртки.
   Для `wave-gate` и `workflow-commit` вместо mutant-а — test-ы, красные на прежнем коде.
 - **Shell test-ы, exit 0:** 55 файлов, все `*.test.sh`, которые называют изменённый файл, и `plugin-neutral`, `start-context`: `agents-text`, `calls`, `decision-log`, `epic-status`, `epic-wave-ship-ticket`, `eval-env`, `gate-scope`, `gate-shim`, `gate-verdict-signals`, `gh-override`, `gh-token-env`, `guard-areas`, `guard-cache`, `guard-marks`, `guard-merge`, `guard-pipe`, `guard-private-folder`, `guard-silent`, `guard-silent-api`, `guard-silent-check`, `guard-silent-file`, `guard-silent-folder`, `guard-silent-full`, `guard-skill-commands`, `harness-home`, `land`, `land-base`, `land-carry-review`, `land-check`, `land-docs-hold`, `land-docs-queue`, `land-epic-story`, `land-moved`, `land-stage`, `land-story`, `plugin-neutral`, `preflight`, `profile`, `profile-attribution`, `profile-set`, `qmd`, `rules-hooks`, `session-hooks`, `silent-mode`, `skill-blocks`, `skill-commands`, `start-context`, `story-check`, `to-spec-waves`, `wave-brief`, `wave-gate`, `wave-gate-lock`, `wave-gate-lock-killed`, `wave-gate-merge`, `wave-gate-screen`.
-- **Vitest:** 252 файла, которые называют изменённый файл или сканируют репозиторий, exit 0 с `WORFY_TEST_TIMEOUT_SCALE=6`. Проверка типов и eslint изменённых файлов — exit 0.
+- **Vitest:** 254 файла, которые называют изменённый файл или сканируют репозиторий, exit 0 с `WORFY_TEST_TIMEOUT_SCALE=6`; шесть файлов с новыми test-ами — ещё и с `--repeats 9`, exit 0. Проверка типов и eslint изменённых файлов — exit 0.
 
 Известные пределы:
 - Windows: PowerShell в test-е на Mac заменён программой, которая отвечает вместо него; сам запрос на Windows не выполнялся. Test «keeps the place of a killed holder» теперь проверяет то же на настоящей Windows в CI.
 - Если PowerShell не ответил за 10 секунд, место свободно, как раньше. Пока он отвечает, ждущая проверка стоит.
-- `git push` документов по-прежнему запускает `pre-push` Project-а, и такой же hook husky 8 его останавливает (проверено). Ticket просил отключить hooks только у commit-а, поэтому это не менялось.
-- Тот же образец имени переменной есть в приложении: `src/main/agent/product-guard.ts:552` (из него собран `harness/lib/scheduled-run-command.mjs`) и `src/main/agent/auto-approve/policy.ts:540`. Проверено: в запуске по расписанию на Codex
-  `env A-B=x gh pr create` и `env A-B=x git push` не отвергаются. Этих файлов нет в «Где в коде», они не менялись.
+- На Windows тот же test ждёт настоящий PowerShell; если тот не уложится в 10 секунд, test будет красным. Правкой это не закрыто.
+- В сообщении commit-а документов нет того, что добавил бы hook, например `Signed-off-by`. Это сказано в `docs/features/harness.md` и в русской странице.
+- Если документ идёт через git-lfs, а `pre-push` Project-а — от husky 8, push по-прежнему останавливается.
