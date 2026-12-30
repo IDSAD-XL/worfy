@@ -25,6 +25,10 @@ export const worksOn = (home: HomeView | undefined): string | null => (home === 
 /** Why every button that changes something does nothing; null: they work. */
 export const heldHint = (home: HomeView | undefined): string | null => (home !== undefined && !home.here && home.access === 'read' ? readOnlyHint(home.machine.name) : null)
 
+/** Why nothing can be written to the Assistant now: its Machine cannot be asked, it is off, or this Machine may only look; null: it can. */
+export const sendHeld = (on: boolean, home: HomeView | undefined): string | null =>
+  home?.trouble !== undefined ? `${home.machine.name} cannot be asked now` : on ? heldHint(home) : `Assistant is off on ${worksOn(home) ?? 'this machine'}`
+
 type ButtonProps = WriteActionProps<unknown> & { 'data-busy'?: '' }
 
 /**

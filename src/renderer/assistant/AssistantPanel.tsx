@@ -14,6 +14,7 @@ import { offForNote } from '../../shared/assistant/pair'
 import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type HomeView, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
 import { tokensFine } from '../../shared/usage/tokens-text'
 import { windowMachine } from '../ipc'
+import { TasksContext } from '../live-blocks/Tasks'
 import { writeAction } from '../projects/read-only'
 import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft, withReturned } from '../session/drafts'
 import { useGrowingField } from '../session/growing-field'
@@ -27,15 +28,17 @@ import { GearIcon } from '../theme/GearIcon'
 import { useKeptFocus } from '../theme/kept-focus'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { Tooltip } from '../theme/kit/Tooltip'
+import { Answer } from './Answer'
 import { ChangeCards } from './ChangeCards'
+import { useChatPolls } from './chat-polls'
 import { AskedThere, ChatQuestions } from './ChatQuestion'
 import { ChatSteps } from './ChatSteps'
 import { shortTime } from './format'
-import { canvasOf, heldHint, HomeContext, troubleText, useActs, worksOn } from './home'
+import { canvasOf, heldHint, HomeContext, sendHeld, troubleText, useActs, worksOn } from './home'
 import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
 import { openItem } from './open'
-import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, OpenStarted, RateButtons, StartedNote } from './parts'
+import { GoneCard, ItemCard, LinkedMachine, MachineChip, OpenStarted, RateButtons, StartedNote } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
 import { applyChange, ASSISTANT_SECTION, canPrepare, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, stopAnswer, turnOnHere, undoChange, unsendMessage, useAssistant, type AssistantTab } from './useAssistant'
@@ -491,6 +494,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
   const stripOf = useChatStrips(view)
+  const polls = useChatPolls(view)
   const count = view.conversation.length
   const changeCards = useCardsOfChat()
   const cardsUnder = cardsByMessage(view.conversation, changeCards)
@@ -518,7 +522,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   useKeptFocus({ in: '.w-asst-body', or: neutralPlace })
   return (
     // A log, as the chat of a Session: a screen reader reads each answer once, whole, and not what was there at opening.
-    <div role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
+    <div className="w-asst-chat" role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
       {view.conversation.map((message) => {
         if (message.line !== undefined) {
@@ -572,7 +576,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
                       <Pending compacting={view.compacting === true} />
                     ) : (
                       <>
-                        <AssistantWords text={message.text} />
+                        <Answer message={message} polls={polls} />
                         <RateButtons target={{ kind: 'message', id: message.id }} rating={message.rating} />
                       </>
                     )}
@@ -651,7 +655,7 @@ function Composer({ on, answering, onWriting }: { on: boolean; answering: string
   const away = home?.trouble === undefined ? null : `${home.machine.name} cannot be asked now`
   const off = on ? null : `Assistant is off on ${worksOn(home) ?? 'this machine'}`
   /** Why nothing can be sent now; null: it can. */
-  const held = away ?? off ?? hint
+  const held = sendHeld(on, home)
   const [draft, setDraft] = useDraft(ASSISTANT_DRAFT)
   useGrowingField(field, draft)
   // A disabled field loses the focus: not for a connection that may be back at once.
@@ -815,7 +819,7 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
         {view.offer.owed ? <OfferCard /> : null}
         {/* A throw in one tab stays in it (worfy-polish 163); the key gives each tab its own boundary. */}
         <ErrorBoundary key={tab} scope="tab" name={`assistant-${tab}`}>
-          {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <Chat view={view} />}
+          {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <TasksContext.Provider value={view}><Chat view={view} /></TasksContext.Provider>}
         </ErrorBoundary>
       </TabPanel>
       <UsageLine view={view} />

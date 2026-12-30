@@ -23,6 +23,7 @@ import { isHomeHere, type HomeRecord } from '../../src/main/assistant/home/recor
 import { MAY_HAVE_BEEN_STARTED, nodeThere, startThere } from '../../src/main/assistant/home/start-there'
 import { noteForOther } from '../../src/main/assistant/home/tell'
 import { ProposalBook } from '../../src/main/assistant/proposals/book'
+import { publicItemId } from '../../src/main/assistant/public-id'
 import type { MessageFollower } from '../../src/main/assistant/session/chat'
 import type { StepEvent } from '../../src/main/assistant/session/chat-steps'
 import { ChatQuestions } from '../../src/main/assistant/session/question'
@@ -905,6 +906,21 @@ describe('Masking on the way', () => {
     const opened = await link.call('mac', 'assistantHome.open')
     expect(opened.ok).toBe(true)
     expect(leaks([view, refused, opened, link.heard.pc])).toEqual([])
+  })
+
+  it('a task a list in the chat names: its card has the id of the list, and once it is gone its title comes masked (worfy-live-blocks 08)', async () => {
+    const { link, mac, pc, until } = await pair()
+    const item = mac.core.ingest(question('other', SHOP, { text: `Push with ${TOKEN}` }))!
+    const ref = publicItemId(item.id)
+    const list = `First:\n\n\`\`\`worfy-ui\nroot = Blocks([t])\nt = Tasks(["${ref}"])\n\`\`\``
+    mac.chat.answer = Promise.resolve({ outcome: 'answered', text: list, trouble: null } as AssistantRunLike)
+    await pc.window.ask('assistant.send', { text: 'What waits?' })
+    // The list itself comes as it was written: an id is no secret.
+    await until(() => expect(pc.window.view().conversation[1]?.text).toBe(list))
+    expect(itemIn(pc.window.view(), idOn(MAC, digestOf(item.id)))?.ref).toBe(ref)
+    await pc.window.ask('assistant.item', { itemId: idOn(MAC, digestOf(item.id)), op: 'dismiss' })
+    await until(() => expect(pc.window.view().past).toEqual([{ ref, title: expect.stringMatching(/^Push with ‹[A-Z_]+_\d+›$/u) as unknown }]))
+    expect(leaks([pc.window.view(), await link.call('mac', 'assistantHome.open'), link.heard.pc])).toEqual([])
   })
 
   it('the text of a system notification for the other Machine: masked, under the name the item has there; none of an item of the Demo project (ticket 07)', async () => {

@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { agentEvent } from '../../../shared/agent/events'
 import type { ChatStrip } from '../../../shared/assistant/window'
 import { redactSecrets, REDACTED } from '../../../shared/terminal-ai/redact'
+import { lookedThrough, standsIn, type Round } from '../../../shared/polls/round'
 import { clipText, TEXT_LIMIT } from '../../../shared/transcript/find'
 import { isStepEvent, type StepEvent } from '../session/chat-steps'
 import { removeFile } from '../../storage/remove'
@@ -238,6 +239,21 @@ export class AnswerSteps {
       if (events.length > 0) strips.push(stripOf(id, events))
     }
     return strips
+  }
+
+  /**
+   * Whether a tool of these answers read a question of `round`: the round is somebody's, as in the chat of a Session
+   * (src/renderer/polls/read-polls.ts). It is told here, for the other Machine of a pair gets no text of a step.
+   */
+  async read(ids: readonly string[], round: Round): Promise<boolean> {
+    // shortcut: past TEXT_LIMIT a result is not kept, so a round there is not known; redo when the chat reads files that long.
+    for (const id of ids) {
+      for (const event of await this.eventsOf(id)) {
+        const seen = event.type === 'tool_result' ? lookedThrough(event.content) : null
+        if (seen !== null && standsIn(round, seen)) return true
+      }
+    }
+    return false
   }
 
   /** The step of answer `id` that began with event `index`, whole; null when it is not kept. */

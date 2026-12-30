@@ -39,7 +39,6 @@
 // - No secrets: every string of every answer passes redactSecrets (src/shared/terminal-ai/redact.ts), and so does the
 //   text of a proposal before it is kept, so the kept text and the answered one are the same.
 // - Nothing goes out: no tool replies to a PR, posts or sends (boundary 4).
-import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { AttentionItem } from '../../shared/assistant/attention'
 import type { LinkedItem } from '../../shared/assistant/linked'
@@ -73,6 +72,7 @@ import { missedReasonWords, pauseReasonText, scheduleFieldsSchema, type Schedule
 import type { ActionJournal } from '../assistant/actions/journal'
 import type { PartnerAccess } from '../assistant/home/access'
 import type { ProposalBook } from '../assistant/proposals/book'
+import { digest, publicItemId } from '../assistant/public-id'
 import { FeaturePageMissing, readFeaturePage, searchFeaturePages, type FeaturePageFile } from '../assistant/help/feature-pages'
 import type { GuideLanguage } from '../../shared/settings/app-settings'
 import type { SessionMemory } from '../assistant/session/memory'
@@ -270,14 +270,7 @@ function redacted(value: unknown): unknown {
 
 const text = (value: unknown, isError = false): McpToolResult => ({ content: [{ type: 'text', text: typeof value === 'string' ? redactSecrets(value) : JSON.stringify(redacted(value)) }], ...(isError ? { isError: true } : {}) })
 
-const digest = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16)
-
-/**
- * The id the agent knows an item by: worfy's own, made from the core's. The core's id holds its subject's id, and the
- * subject of a message of Slack or Jira is the message's id as the Haiku check wrote it — free text (ticket 11). The
- * server finds the item again by making the id of each one (itemOfPublicId); main keeps the core's id.
- */
-export const publicItemId = (id: string): string => `item-${digest(id)}`
+export { publicItemId }
 
 /** The id the agent knows an item of a Linked machine by: its own, so it never names an item of this Machine. */
 export const linkedItemId = (machineId: string, id: string): string => `linked-${digest(`${machineId}\n${id}`)}`

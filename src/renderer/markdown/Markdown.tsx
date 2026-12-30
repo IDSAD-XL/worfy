@@ -13,6 +13,7 @@ import { remarkGithub, textOf, type GithubOptions } from './github'
 import { classifyLink, isFileLink, linkHost, type LinkTarget } from './links'
 import { SnippetMessageContext } from './snippet-run'
 import { FILE_MISSING } from '../../shared/ipc/shell'
+import { LIVE_BLOCK_LANGUAGE } from '../../shared/live-blocks/parse'
 import { remarkSoftBreaks } from '../../shared/markdown/soft-breaks'
 import './markdown.css'
 
@@ -51,6 +52,9 @@ import './markdown.css'
 // lines (StoryCode; the Story view, stories/StoryView.tsx, writes such blocks). The view may mark lines as selected
 // (`storySelected`) and put something after a line (`storyAside`): a question about lines and its answers, worfy-code-stories
 // ticket 12.
+//
+// With the opt-in prop `blocks`, in the Assistant's answers, a ```worfy-ui block is a live block (live-blocks/Tasks.tsx,
+// worfy-live-blocks ticket 08).
 
 export interface MarkdownProps {
   text: string
@@ -70,6 +74,11 @@ export interface MarkdownProps {
   github?: GithubOptions | undefined
   /** Draw a ```story block as the code of a Code story fragment (StoryCode below); off by default. */
   story?: boolean
+  /**
+   * How a ```worfy-ui block at the top level of the text is drawn, from its source and the code block it is else; off by
+   * default. Kept the same between renders by the caller, or the text is parsed again.
+   */
+  blocks?: ((source: string, code: ReactNode) => ReactNode) | undefined
   /** The lines of a ```story block marked as selected, by their numbers; none when absent. */
   storySelected?: { from: number; to: number } | null | undefined
   /** What a ```story block shows after its line `line` (a question and its answers); nothing when it answers null. */
@@ -354,16 +363,23 @@ function EpicLink({ epic, ticket, className, children, open }: { epic: string; t
   )
 }
 
-export function Markdown({ text, projectId, baseDir, sessionDir, breaks = false, github, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins, fileLink, epicLinks }: MarkdownProps) {
+/** Marks the `worfy-ui` blocks at the top level of the text: one in a quote or a list is somebody's words, a code block. */
+const remarkLiveBlocks = () => (tree: { children: { type: string; lang?: string | null; data?: unknown }[] }) => {
+  for (const node of tree.children) if (node.type === 'code' && node.lang === LIVE_BLOCK_LANGUAGE) node.data = { hProperties: { dataLiveBlock: 'true' } }
+}
+
+export function Markdown({ text, projectId, baseDir, sessionDir, breaks = false, github, blocks, story = false, storySelected, storyAside, showLinkHost = false, runId, rehypePlugins, fileLink, epicLinks }: MarkdownProps) {
   const githubRepo = github === undefined ? undefined : github.repo
   const epics = epicLinks?.epics
   const openEpic = epicLinks?.open
+  const withBlocks = blocks !== undefined
   const storyLines = useMemo(() => ({ selected: storySelected, aside: storyAside }), [storySelected, storyAside])
   const plugins = useMemo<NonNullable<Options['remarkPlugins']>>(() => {
     const base = breaks ? PLUGINS_WITH_BREAKS : PLUGINS
     const withGithub: NonNullable<Options['remarkPlugins']> = githubRepo === undefined ? base : [...base, [remarkGithub, { repo: githubRepo }]]
-    return epics === undefined ? withGithub : [...withGithub, [remarkEpicLinks, { epics }]]
-  }, [breaks, githubRepo, epics])
+    const withEpics: NonNullable<Options['remarkPlugins']> = epics === undefined ? withGithub : [...withGithub, [remarkEpicLinks, { epics }]]
+    return withBlocks ? [...withEpics, remarkLiveBlocks] : withEpics
+  }, [breaks, githubRepo, epics, withBlocks])
   const tables = useContext(DataTablesContext)
   const withTables = tables !== null
   const readTables = tables?.streaming === false
@@ -404,7 +420,7 @@ export function Markdown({ text, projectId, baseDir, sessionDir, breaks = false,
           {alt || 'image'}
         </span>
       ),
-      ...(githubRepo === undefined && !story
+      ...(githubRepo === undefined && !story && blocks === undefined
         ? { pre: CodeBlock }
         : {
             pre: ({ node, children }) => {
@@ -417,11 +433,12 @@ export function Markdown({ text, projectId, baseDir, sessionDir, breaks = false,
                 const meta = code?.type === 'element' ? (code.data as { meta?: unknown } | undefined)?.meta : undefined
                 return <StoryCode text={textOf(code)} meta={typeof meta === 'string' ? meta : ''} />
               }
-              return <CodeBlock node={node}>{children}</CodeBlock>
+              const block = <CodeBlock node={node}>{children}</CodeBlock>
+              return blocks !== undefined && code?.type === 'element' && code.properties.dataLiveBlock === 'true' ? blocks(textOf(code), block) : block
             },
           }),
     }),
-    [projectId, baseDir, sessionDir, githubRepo, story, showLinkHost, fileLink, openEpic, withTables],
+    [projectId, baseDir, sessionDir, githubRepo, story, blocks, showLinkHost, fileLink, openEpic, withTables],
   )
   // The same element while nothing it is made of changed: a chat drawn again for one new word does not read its finished
   // messages, with their tables, once more.
