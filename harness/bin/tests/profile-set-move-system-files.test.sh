@@ -2,7 +2,7 @@
 # Tests of `harness/bin/profile-set --move` over a move cut off half-way and the files a system makes by itself, .DS_Store and
 # Thumbs.db, on either side: they stop nothing, unless one stands where a moved file was. And a file where a folder of the
 # moved files was. The world is profile-set-move-world.sh's.
-# Run: bash harness/bin/tests/profile-set-move-system-files.test.sh; exit code 0 — everything passed.
+# Run: bash harness/bin/tests/profile-set-move-system-files.test.sh; exit code 0: everything passed.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/profile-set-move-world.sh"

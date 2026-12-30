@@ -605,9 +605,9 @@ function revertedIn(st, head, sha) {
     return reverted
 }
 const changedFiles = (st, from, to) => readChange(st, ["diff", "--name-only", "--no-renames", from, to, "--"]).split("\n").filter(Boolean)
-// The files the commit sha changed, on the way to head: {names, maybe, replaced}. names — every name they got; maybe — the
+// The files the commit sha changed, on the way to head: {names, maybe, replaced}. names: every name they got; maybe: the
 // files that came in one commit with the removal of one of them, where a file renamed and mostly rewritten reads as one
-// removed and another added; replaced — the names another file took, the one of sha removed or renamed away.
+// removed and another added; replaced: the names another file took, the one of sha removed or renamed away.
 function filesOf(st, sha, head) {
     // One commit as [{status, blob, from, path}]. -B: a file moved away and another written at its place in one commit
     // read as a rename and a rewrite (git does not tell it of a file under 400 bytes).

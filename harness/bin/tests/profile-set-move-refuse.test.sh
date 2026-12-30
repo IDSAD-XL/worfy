@@ -6,7 +6,7 @@
 # (a locked index, a folder without the right to write), where no copy stays, and files git ignores: tickets tracked all
 # the same, and one the receiving side's .gitignore names (moved with `git add -f`, named). The world is
 # profile-set-move-world.sh's.
-# Run: bash harness/bin/tests/profile-set-move-refuse.test.sh; exit code 0 — everything passed.
+# Run: bash harness/bin/tests/profile-set-move-refuse.test.sh; exit code 0: everything passed.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/profile-set-move-world.sh"

@@ -2,7 +2,7 @@
 # Tests of the copies of a `harness/bin/profile-set --move` cut off before their commit: the next move takes them for its
 # own only when they hold the bytes of the originals. A symlink, a file with eol=crlf, a file at another path
 # (docs/product), each as it was copied and changed by a person. The world is profile-set-move-world.sh's.
-# Run: bash harness/bin/tests/profile-set-move-copies.test.sh; exit code 0 — everything passed.
+# Run: bash harness/bin/tests/profile-set-move-copies.test.sh; exit code 0: everything passed.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/profile-set-move-world.sh"

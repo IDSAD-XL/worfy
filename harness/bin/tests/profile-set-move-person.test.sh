@@ -3,7 +3,7 @@
 # way is refused by name, nothing is touched and the marker stays; around any other the files come back first. The side the
 # files came to: a file, an edit, an amended commit, a held index. The side they left: an edit, a file, a rewritten
 # commit. The world is profile-set-move-world.sh's.
-# Run: bash harness/bin/tests/profile-set-move-person.test.sh; exit code 0 — everything passed.
+# Run: bash harness/bin/tests/profile-set-move-person.test.sh; exit code 0: everything passed.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/profile-set-move-world.sh"
