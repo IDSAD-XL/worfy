@@ -1,9 +1,11 @@
 // Does `fetch` of a Worker speak HTTP/2 to Apple? Apple takes nothing else, and the documentation of Cloudflare does not say.
+// On 2026-12-30 it did.
 //
 //   npm run try-apns          (in push-server/, after `cf auth login`; needs no account at Apple)
 //
 // It deploys a small Worker (./try-apns-worker.ts), which asks Apple's sandbox once without a key. The refusal of Apple itself, 403
-// MissingProviderToken, is the good end: the request has arrived. Then it deletes the Worker. Exit code: 0 yes, 1 no.
+// MissingProviderToken, is the good end: the request has arrived. Then it deletes the Worker, also after a deploy that failed and
+// after Ctrl+C; if it cannot, it prints the command that does. Exit code: 0 yes, 1 no, 130 and 143 stopped by SIGINT and SIGTERM.
 //
 // The question has to be asked at Cloudflare: `cf dev` runs a Worker on this computer, where another program makes the connection.
 import { spawnSync } from 'node:child_process'
@@ -16,12 +18,37 @@ const NAME = 'worfy-push-try'
 const TRIES = 30
 const PAUSE_MS = 10_000
 
+/** This program. It ends only when its last line is out: Windows writes to a terminal later than it says. */
+const THIS_PROGRAM = {
+  on: (signal, stop) => process.on(signal, stop),
+  exit: (code) => process.stdout.write('', () => process.exit(code)),
+}
+
 /** @param {import('./try-apns.mjs').Steps} steps */
-export async function tryApns({ cf, fetch, say, wait }) {
+export async function tryApns({ cf, fetch, say, wait, program = THIS_PROGRAM }) {
+  let removed = false
+  const remove = () => {
+    if (removed) return
+    removed = true
+    try {
+      cf('workers', 'delete', NAME, '--force')
+      say(`3. ${NAME} is deleted.`)
+    } catch {
+      say(`3. ${NAME} may still be there. Delete it by hand: cf workers delete ${NAME}`)
+    }
+  }
+  // While `cf` runs, a signal waits for its end: this program stands still until then.
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+    program.on(signal, () => {
+      remove()
+      program.exit(code)
+    })
+  }
+
   say(`1. Deploying ${NAME} to your account at Cloudflare.`)
-  // The mode chooses the small Worker in cloudflare.config.ts.
-  const address = new RegExp(`https://${NAME}\\.[\\w-]+\\.workers\\.dev`).exec(cf('deploy', '--mode', 'try-apns'))?.[0]
   try {
+    // The mode chooses the small Worker in cloudflare.config.ts. A deploy that fails may have left it: `cf` uploads first and turns the address on afterwards.
+    const address = new RegExp(`https://${NAME}\\.[\\w-]+\\.workers\\.dev`).exec(cf('deploy', '--mode', 'try-apns'))?.[0]
     if (address === undefined) {
       say('No answer yet: cf deploy printed no address.')
       return false
@@ -41,12 +68,7 @@ export async function tryApns({ cf, fetch, say, wait }) {
     else say(`No: the answer was ${status} ${reason ?? 'without a reason of Apple'}, not 403 MissingProviderToken.`)
     return false
   } finally {
-    try {
-      cf('workers', 'delete', NAME, '--force')
-      say(`3. ${NAME} is deleted.`)
-    } catch {
-      say(`3. ${NAME} is still there. Delete it by hand: cf workers delete ${NAME}`)
-    }
+    remove()
   }
 }
 

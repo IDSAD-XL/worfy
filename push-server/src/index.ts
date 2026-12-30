@@ -12,7 +12,7 @@ export interface Env extends SenderEnv, AppleEnv {
   DEVICE_LIMIT: { limit(options: { key: string }): Promise<{ success: boolean }> }
 }
 
-const refuse = (status: 401 | 404 | 413 | 500): Response => new Response(null, { status })
+const refuse = (status: 401 | 404 | 408 | 413 | 500): Response => new Response(null, { status })
 const later = (seconds: number): Response => Response.json({ result: 'later' }, { headers: { 'retry-after': String(seconds) } })
 
 const NAME = 'POST /v1/push'
@@ -22,7 +22,7 @@ const log = (what: string): void => console.error(`[push] ${NAME}: ${what}`)
 async function push(request: Request, env: Env): Promise<Response> {
   if (!(await isSender(request, env))) return refuse(401)
   const body = await readBody(request)
-  if (!body) return refuse(413)
+  if (typeof body === 'number') return refuse(body)
   const parsed = pushSchema.safeParse(parseJson(body))
   // The place of the first issue. For a field that does not belong there it is the body: the name is the sender's text.
   if (!parsed.success) return Response.json({ field: parsed.error.issues[0]?.path.join('.') || 'body' }, { status: 400 })

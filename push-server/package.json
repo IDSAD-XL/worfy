@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Hands the push notifications of worfy to Apple: a Cloudflare Worker that stores nothing",
   "engines": {
-    "node": ">=24"
+    "node": ">=24.2"
   },
   "scripts": {
     "dev": "cf dev",

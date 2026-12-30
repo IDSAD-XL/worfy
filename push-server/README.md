@@ -8,13 +8,14 @@ What Apple and Cloudflare see is under "Who sees what".
 
 ## Does it work at all: before you pay Apple
 
-Apple takes a push over HTTP/2 only, and Cloudflare does not say whether a Worker speaks it. One command finds out; it needs no account at Apple.
+Apple takes a push over HTTP/2 only, and Cloudflare does not say whether a Worker speaks it. On 2026-12-30 one did: Apple answered it. One command finds out whether that still holds; it needs no account at Apple.
 
-You need Node.js 24 and an account at Cloudflare (the plan Free is enough). Commands go into Terminal, in the folder `push-server/`.
+You need Node.js 24.2 or newer and an account at Cloudflare (the plan Free is enough). Commands go into Terminal, in the folder `push-server/`.
 
 1. Run `npm install --global cf`, then `npm ci`. You see twice: `added … packages`. Warnings about `allow-scripts` change nothing.
 2. Run `cf auth login`. You see: a page of Cloudflare in the browser. Compare its code with the one in Terminal and approve. The account needs a `workers.dev` subdomain: another Worker of yours has made one, or Workers & Pages in the dashboard asks for its name.
-3. Run `npm run try-apns`. It puts a small Worker into your account, asks Apple through it once without a key, and deletes it. It takes up to five minutes.
+3. Run `npm run try-apns`. It puts a small Worker into your account, asks Apple through it once without a key, and deletes it, also when something fails or you press Ctrl+C. It takes up to five minutes.
+   If it cannot delete it, it prints the command that does. After closing the window in the middle run that yourself: `cf workers delete worfy-push-try`.
 4. You see: `Yes: Apple answered 403 MissingProviderToken`. Apple itself has refused a request without a key, so requests arrive. Go on below.
    `No: …` instead: run it once more. If it stays so, this server is of no use, and the computer has to send the push itself.
 
@@ -41,7 +42,8 @@ You need a paid membership in the Apple Developer Program, as the Account Holder
 **The first deploy**
 
 9. Run `grep -v PRIVATE ~/Downloads/AuthKey_<Key ID>.p8 | tr -d '\n' | pbcopy`. You see: nothing; the key of Apple is on the clipboard, as one line.
-10. In the folder `push-server/` make a file `.dev.vars` with these six lines. Git leaves this file out. The values stand here and not in the code, because the code is public.
+10. In the folder `push-server/` run `touch .dev.vars && chmod 600 .dev.vars && open -e .dev.vars`. You see: an empty file in TextEdit, which only you can read. (`open -e` is of macOS: on another system open the file in any text editor.)
+    Write these six lines into it and save. Git leaves this file out. The values stand here and not in a command, which Terminal would remember, and not in the code, which is public.
 
     ```
     APNS_KEY=<paste: one long line>
@@ -109,7 +111,7 @@ The log is in Workers & Pages → `worfy-push` → **Observability**.
 | Field | What |
 |---|---|
 | `device` | the device token, 64 to 200 hex digits |
-| `text` | the sealed text in base64, at most 3072 characters |
+| `text` | the sealed text in base64, at most 3072 characters. The standard alphabet (`+` and `/`) with `=` at the end, not base64url: with `-`, `_` or a missing `=` the answer is `400 {"field":"text"}` |
 | `kind` | `normal`; or `urgent`, which may come through a Focus when the app has the right to Time Sensitive Notifications |
 | `collapse` | may be missing. At most 64 letters, digits, `-` and `_`. A push with the same mark takes the place of the one before it. Apple sees it: a hash with a key, never a name |
 
@@ -121,10 +123,13 @@ The log is in Workers & Pages → `worfy-push` → **Observability**.
 | `200 {"result":"refused"}` | does not send it again: the server has to be put right |
 | `400 {"field":"text"}` | the name of the field that is wrong, never its value; `body` for a body that is no JSON or has a field too many |
 | `401`, `404`, `413`, `500` without a body | not the right key; another path or method; over 4 KB; a failure here |
+| `408` without a body | sends it again: the body did not arrive whole in 10 seconds, and Apple was not asked |
 
 - The order of the checks: path, key, size, fields, limit, Apple. Nothing of a body is read before the key is right.
+- An account with the plan Free has 100,000 requests a day for all its Workers together, `worfy-insights` among them, and a refused one counts too. Whoever knows the address of one of them can guess the other, because only the first word differs. So the
+  address is no secret and protects nothing: the key of the sender does. A stranger can use up the day's requests, and then neither server answers until the next day; they can neither send nor read a push.
 - The limit is 60 pushes a minute for one device token. Cloudflare counts it without a database, for each of its locations apart and not exactly.
-- `retry-after` is 900 when Apple has a fault of its own (it asks for 15 minutes), 1200 when it has seen too many new signatures, and 60 otherwise.
+- `retry-after` is 900 when Apple has a fault of its own (it asks for 15 minutes), 1200 when it has seen too many new signatures, and 60 otherwise: too many pushes, no answer, or a refusal that passes by itself (an expired signature, a connection that was idle or belongs to another key).
 - The signature for Apple is made once in 50 minutes and kept in the memory of the Worker. Cloudflare may run several at a time, each with a signature of its own.
 - Without an expiration of ours Apple keeps a push for a phone that is off for 30 days at most, and only one for the app, usually the last.
 - Who may send is decided in one place, `src/sender.ts`: one computer owner with one key today.
@@ -139,7 +144,8 @@ The log is in Workers & Pages → `worfy-push` → **Observability**.
 | Apple | the device token, the app, the kind and the mark, the time, the size, the line `worfy: something waits for you`; and that the request comes from a Worker of yours | the text, the IP address of the computer |
 | the locked phone | the opened text, unless iOS is told to show no previews | |
 
-`invocationLogs: false` in `cloudflare.config.ts` stops Cloudflare from logging the headers of requests, which it does by default. Leave that line in. The server cannot tell a sealed text from an open one: to seal it is the computer's part.
+`invocationLogs: false` in `cloudflare.config.ts` stops Cloudflare from logging the headers of requests, which it does by default. Leave that line in. It is about what is kept. Whoever is signed in to your account
+at Cloudflare can still watch requests live, with `cf observability tail` or `wrangler tail`: with their headers, so with the IP address of the computer; the value of `Authorization` is shown as `REDACTED`. The server cannot tell a sealed text from an open one: to seal it is the computer's part.
 
 ## Work on it
 

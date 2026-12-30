@@ -1,8 +1,11 @@
 // The push server (worfy-mobile ticket 09): the handler of the Worker is called as the Workers runtime calls it, with a
 // stand-in for Apple in this process (push-server/test/apple.ts). Nothing here asks the real one.
+import { spawn } from 'node:child_process'
 import { createHash, timingSafeEqual } from 'node:crypto'
+import { EventEmitter, once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { tryApns, type Steps } from '../../push-server/scripts/try-apns.mjs'
 import * as tryEntry from '../../push-server/scripts/try-apns-worker'
@@ -72,6 +75,12 @@ async function told(answer: Promise<Response>): Promise<unknown[]> {
   const text = await response.text()
   return [response.status, response.headers.get('retry-after'), text === '' ? null : JSON.parse(text)]
 }
+/** A promise that the test settles. */
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((settle) => (resolve = settle))
+  return { promise, resolve }
+}
 const logLines = (): string[] => logged.flatMap((spy) => spy.mock.calls.map((call) => call.join(' ')))
 
 describe('a push', () => {
@@ -107,10 +116,18 @@ describe('a push', () => {
     expect(await told(signed(JSON.stringify(largest).padEnd(BODY_BYTES_MAX)))).toEqual([200, null, { result: 'sent' }])
   })
 
-  it('goes to the Apple the setting names', async () => {
-    env.APNS_ENVIRONMENT = 'production'
+  it('goes to the Apple the setting names, with spaces around it or without', async () => {
+    for (const name of ['production', ' production \n']) {
+      env.APNS_ENVIRONMENT = name
+      expect(await told(signed(push))).toEqual([200, null, { result: 'sent' }])
+      expect(apple.asked.at(-1)?.origin).toBe('https://api.push.apple.com')
+    }
+  })
+
+  it('is taken with the key of the sender or its hash in capital letters too', async () => {
+    expect(await told(signed(push, { authorization: `Bearer ${KEY.toUpperCase()}` }))).toEqual([200, null, { result: 'sent' }])
+    env.SENDER_KEY_HASH = ` ${env.SENDER_KEY_HASH?.toUpperCase() ?? ''}\n`
     expect(await told(signed(push))).toEqual([200, null, { result: 'sent' }])
-    expect(apple.asked[0]?.origin).toBe('https://api.push.apple.com')
   })
 })
 
@@ -149,6 +166,45 @@ describe('the signature for Apple', () => {
     expect(await told(signed(push))).toEqual([200, null, { result: 'sent' }])
   })
 
+  it('is made anew after the Key ID or the Team ID was changed: each says whose the signature is', async () => {
+    const said = (part: 0 | 1): unknown => JSON.parse(Buffer.from(apple.tokens.at(-1)?.split('.')[part] ?? '', 'base64url').toString('utf8'))
+    await signed(push)
+    env.APNS_KEY_ID = 'ZYX987WVUT'
+    await signed(push)
+    expect(said(0)).toMatchObject({ kid: 'ZYX987WVUT' })
+    env.APNS_TEAM_ID = 'TUV987WXYZ'
+    await signed(push)
+    expect(said(1)).toMatchObject({ iss: 'TUV987WXYZ' })
+  })
+
+  it('that Apple calls expired is not used again', async () => {
+    apple.instead = () => ({ status: 403, reason: 'ExpiredProviderToken' })
+    expect(await told(signed(push))).toEqual([200, '60', { result: 'later' }])
+    apple.instead = () => undefined
+    expect(await told(signed(push))).toEqual([200, null, { result: 'sent' }])
+    expect(apple.tokens).toHaveLength(2)
+    expect(apple.tokens[1]).not.toBe(apple.tokens[0])
+  })
+
+  it('stays when Apple calls the one before it expired', async () => {
+    const answer = deferred<Response>()
+    const asked = deferred<void>()
+    vi.stubGlobal('fetch', () => {
+      asked.resolve()
+      return answer.promise
+    })
+    const slow = told(signed(push))
+    await asked.promise
+    vi.stubGlobal('fetch', apple.fetch)
+    vi.setSystemTime(START + 50 * MINUTE)
+    await signed(push)
+    answer.resolve(new Response('{"reason":"ExpiredProviderToken"}', { status: 403 }))
+    expect(await slow).toEqual([200, '60', { result: 'later' }])
+    await signed(push)
+    expect(apple.tokens).toHaveLength(2)
+    expect(apple.tokens[1]).toBe(apple.tokens[0])
+  })
+
   it('takes the key as the file has it, and as one line without the first and the last', async () => {
     const oneLine = apple.p8.replace(/-----[^-]+-----/g, '').replace(/\s/g, '')
     for (const key of [apple.p8, apple.p8.replace(/\n/g, '\r\n'), oneLine, ` ${oneLine}\n`]) {
@@ -167,6 +223,12 @@ describe('the answer of Apple', () => {
     ['429 TooManyProviderTokenUpdates', { status: 429, reason: 'TooManyProviderTokenUpdates' }, [200, '1200', { result: 'later' }], 'Apple answered 429'],
     ['500 InternalServerError', { status: 500, reason: 'InternalServerError' }, [200, '900', { result: 'later' }], 'Apple answered 500'],
     ['503 without a body', { status: 503 }, [200, '900', { result: 'later' }], 'Apple answered 503'],
+    ['502 of something in between', { status: 502, body: '<html>AWordOfApple</html>' }, [200, '900', { result: 'later' }], 'Apple answered 502'],
+    ['504 of something in between', { status: 504 }, [200, '900', { result: 'later' }], 'Apple answered 504'],
+    // These three pass by themselves: the signature is made anew, or the connection is another.
+    ['403 ExpiredProviderToken', { status: 403, reason: 'ExpiredProviderToken' }, [200, '60', { result: 'later' }], 'Apple answered 403'],
+    ['403 UnrelatedKeyIdInToken', { status: 403, reason: 'UnrelatedKeyIdInToken' }, [200, '60', { result: 'later' }], 'Apple answered 403'],
+    ['400 IdleTimeout', { status: 400, reason: 'IdleTimeout' }, [200, '60', { result: 'later' }], 'Apple answered 400'],
     ['no answer', 'lost', [200, '60', { result: 'later' }], 'Apple did not answer'],
     ['403 InvalidProviderToken', { status: 403, reason: 'InvalidProviderToken' }, [200, null, { result: 'refused' }], 'Apple refuses the key'],
     ['403 BadEnvironmentKeyIdInToken', { status: 403, reason: 'BadEnvironmentKeyIdInToken' }, [200, null, { result: 'refused' }], 'Apple refuses the key: it belongs to the other environment'],
@@ -258,6 +320,38 @@ describe('a request that is refused', () => {
     }
   })
 
+  it('whose body does not arrive in 10 seconds: 408, and the rest is not waited for', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: START })
+    // One sends nothing, the other a byte every 3 seconds.
+    for (const drip of [false, true]) {
+      const asked = deferred<void>()
+      const cancel = vi.fn()
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            asked.resolve()
+            return new Promise((next) => {
+              if (drip) setTimeout(() => next(controller.enqueue(new Uint8Array(1))), 3000)
+            })
+          },
+          cancel,
+        },
+        { highWaterMark: 0 },
+      )
+      let settled = false
+      const answer = signed(body).finally(() => (settled = true))
+      await asked.promise
+      await vi.advanceTimersByTimeAsync(9999)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await nobody(answer, 408)
+      expect(cancel).toHaveBeenCalledOnce()
+    }
+    vi.clearAllTimers()
+    expect(await told(signed(push))).toEqual([200, null, { result: 'sent' }])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it.each<[string, unknown, string]>([
     ['no JSON', 'my text', 'body'],
     ['no object', '7', 'body'],
@@ -269,6 +363,8 @@ describe('a request that is refused', () => {
     ['a path in the device token', { ...push, device: `${'a'.repeat(64)}/../x` }, 'device'],
     ['no text', { ...push, text: '' }, 'text'],
     ['a text that is not base64', { ...push, text: 'my text' }, 'text'],
+    ['a text in base64url', { ...push, text: '-_-_' }, 'text'],
+    ['a text without the = at its end', { ...push, text: 'dGVzdA' }, 'text'],
     ['a text over 3 KB', { ...push, text: 'A'.repeat(3076) }, 'text'],
     ['another kind', { ...push, kind: 'background' }, 'kind'],
     ['an empty mark', { ...push, collapse: '' }, 'collapse'],
@@ -278,6 +374,12 @@ describe('a request that is refused', () => {
   ])('with %s: 400 that names the field and not the value', async (_name, body, field) => {
     await nobody(signed(body), 400, { field })
     expect(counted).toEqual([])
+  })
+
+  it('with broken UTF-8: it is no JSON, and no field of it is read', async () => {
+    const [before = '', after = ''] = JSON.stringify(push).split(push.collapse)
+    // Read as U+FFFD, the broken byte would make the mark the field that is wrong.
+    await nobody(signed(new Blob([before, new Uint8Array([0xff]), after]).stream()), 400, { field: 'body' })
   })
 
   it('at any other path or with another method: 404 without a body', async () => {
@@ -360,6 +462,15 @@ describe('the folder', () => {
     expect(secrets.sort()).toEqual(Object.keys(env).filter((name) => name !== 'DEVICE_LIMIT').sort())
     for (const name of secrets) expect(file('README.md')).toContain(`${name}=`)
   })
+
+  it('deploys the server, and the trial Worker only when its mode is asked for', () => {
+    const config = file('cloudflare.config.ts')
+    expect(config).toContain("worker: mode === 'try-apns' ? trial : server }")
+    expect(config).toMatch(/const server = defineWorker\(\{\s+name: 'worfy-push',\s+entrypoint,/)
+    expect(config).toMatch(/const trial = defineWorker\(\{\s+name: 'worfy-push-try',\s+entrypoint: trialEntrypoint,/)
+    const { scripts } = JSON.parse(file('package.json')) as { scripts: Record<string, string> }
+    expect(scripts['deploy']).toBe('cf deploy')
+  })
 })
 
 describe('the trial of HTTP/2', () => {
@@ -378,11 +489,17 @@ describe('the trial of HTTP/2', () => {
     },
     say: (line) => said.push(line),
     wait: () => Promise.resolve(),
+    program: { on: (signal, stop) => signals.on(signal, stop), exit: (code) => exits.push(code) },
     ...over,
   })
+  /** The signals this program gets, and the codes it ends with. */
+  let signals: EventEmitter
+  let exits: number[]
   beforeEach(() => {
     ran = []
     said = []
+    signals = new EventEmitter()
+    exits = []
   })
 
   it('asks Apple from a Worker without a key, says yes when Apple itself refuses it, and removes the Worker', async () => {
@@ -430,6 +547,62 @@ describe('the trial of HTTP/2', () => {
       return DEPLOYED
     }
     expect(await tryApns(steps({ cf }))).toBe(true)
-    expect(said.join('\n')).toContain('cf workers delete worfy-push-try')
+    expect(said.at(-1)).toMatch(/Delete it by hand: cf workers delete worfy-push-try$/)
+  })
+
+  it('removes the Worker after a deploy that failed half way, and tells of the failure', async () => {
+    const cf: Steps['cf'] = (...args) => {
+      ran.push(args.join(' '))
+      if (args[0] === 'deploy') throw new Error('the address was not turned on')
+      return ''
+    }
+    await expect(tryApns(steps({ cf }))).rejects.toThrow('the address was not turned on')
+    expect(ran).toEqual(['deploy --mode try-apns', 'workers delete worfy-push-try --force'])
+    expect(apple.asked).toEqual([])
+  })
+
+  it.each([['SIGINT', 130], ['SIGTERM', 143]] as const)('removes the Worker once and ends when %s stops it', async (signal, code) => {
+    const asked = deferred<void>()
+    const answer = deferred<Response>()
+    const ended = tryApns(
+      steps({
+        fetch: () => {
+          asked.resolve()
+          return answer.promise
+        },
+      }),
+    )
+    await asked.promise
+    signals.emit(signal)
+    signals.emit(signal)
+    expect(ran).toEqual(['deploy --mode try-apns', 'workers delete worfy-push-try --force'])
+    expect(exits[0]).toBe(code)
+    // Whatever still comes changes nothing.
+    answer.resolve(await tryWorker.fetch())
+    await ended
+    expect(ran).toHaveLength(2)
+  })
+
+  // On Windows a signal ends another process at once, so there is nothing to see from outside.
+  it.skipIf(process.platform === 'win32').each([['SIGINT', 130], ['SIGTERM', 143]] as const)('as a program of its own ends by %s with the Worker removed', async (signal, code) => {
+    const script = pathToFileURL(join(import.meta.dirname, '../../push-server/scripts/try-apns.mjs')).href
+    const program = `
+      import { setTimeout } from 'node:timers/promises'
+      import { tryApns } from ${JSON.stringify(script)}
+      const say = (line) => process.stdout.write(line + '\\n')
+      await tryApns({
+        cf: (...args) => (say('cf ' + args.join(' ')), '${DEPLOYED}'),
+        fetch: () => Promise.reject(new TypeError('fetch failed')),
+        say,
+        wait: (ms) => (say('waits'), setTimeout(ms)),
+      })`
+    const child = spawn(process.execPath, ['--input-type=module', '-e', program], { stdio: ['ignore', 'pipe', 'inherit'] })
+    let out = ''
+    child.stdout.setEncoding('utf8').on('data', (text: string) => {
+      if (!out.includes('waits') && (out + text).includes('waits')) child.kill(signal)
+      out += text
+    })
+    expect(await once(child, 'close')).toEqual([code, null])
+    expect(out.split('\n').filter((line) => line.startsWith('cf '))).toEqual(['cf deploy --mode try-apns', 'cf workers delete worfy-push-try --force'])
   })
 })

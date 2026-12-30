@@ -26,7 +26,8 @@ const server = defineWorker({
   previewUrls: false,
   observability: {
     // An invocation log keeps the headers of the request: the IP address of the computer and the key it sends with.
-    // It is on by default. Without this line "nothing is kept" is not true.
+    // It is on by default. Without this line "nothing is kept" is not true. It does not touch a live view (`cf observability tail`,
+    // `wrangler tail`): the account's owner sees requests there with their headers, the IP address too and the key as REDACTED.
     logs: { enabled: true, invocationLogs: false },
     traces: { enabled: false },
     issues: { enabled: false },

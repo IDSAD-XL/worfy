@@ -91,6 +91,10 @@ async function signatureFor(settings: Settings, now: number): Promise<string> {
   return token
 }
 
+const EXPIRED = 'ExpiredProviderToken'
+/** Refusals that pass by themselves: the next push has a new signature, or goes over another connection. */
+const PASSING = [EXPIRED, 'UnrelatedKeyIdInToken', 'IdleTimeout']
+
 function outcomeOf(status: number, reason: string): Outcome {
   const why = `Apple answered ${status}`
   if (status === 200) return { result: 'sent' }
@@ -99,6 +103,7 @@ function outcomeOf(status: number, reason: string): Outcome {
   // The times are those of Apple's documentation, but for the minute, which it leaves open.
   if (status === 429) return { result: 'later', after: (reason === 'TooManyProviderTokenUpdates' ? 20 : 1) * MINUTE, why }
   if (status >= 500) return { result: 'later', after: 15 * MINUTE, why }
+  if (PASSING.includes(reason)) return { result: 'later', after: MINUTE, why }
   if (reason === 'BadEnvironmentKeyIdInToken') return { result: 'refused', why: 'Apple refuses the key: it belongs to the other environment' }
   if (status === 403) return { result: 'refused', why: 'Apple refuses the key' }
   if (/Topic/.test(reason)) return { result: 'refused', why: 'Apple refuses the topic' }
@@ -138,6 +143,8 @@ export async function sendToApple(env: AppleEnv, { device, text, kind, collapse 
     })
     const said: unknown = await response.json().catch(() => undefined)
     const reason = said instanceof Object && 'reason' in said ? String(said.reason) : ''
+    // Only the one Apple means: another request may have made a new one since.
+    if (reason === EXPIRED && current?.token === signature) current = undefined
     return outcomeOf(response.status, reason)
   } catch {
     return { result: 'later', after: MINUTE, why: 'Apple did not answer' }
