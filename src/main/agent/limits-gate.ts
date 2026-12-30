@@ -11,6 +11,8 @@
 //   status left from long ago may belong to a window that no longer blocks
 //   (src/main/autopilot/limits-wait.ts says the same of a stale `rejected`).
 // - Unknown Limits let everything through.
+// - Every window of the state counts: a caller that knows the model of the call gives the windows it uses (limitsOfModel),
+//   and one that asks for another Vendor than Claude those of that Vendor (limitsOfWindows; worfy-polish ticket 610).
 import { LIMITS_STATUS_TTL_MS, type LimitWindowState, type LimitsState } from '../../shared/agent/limits'
 
 export { LIMITS_STATUS_TTL_MS } from '../../shared/agent/limits'

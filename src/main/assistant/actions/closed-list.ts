@@ -70,7 +70,10 @@ export interface ClosedListDeps {
   orchestratorOf(projectId: string): string | null
   /** The live Session `sessionId`; null when it is gone. */
   session(sessionId: string): ActionTarget | null
-  /** The Limits of the Claude Code account the Session runs under (worfy-polish ticket 603): its Project may name another one by now. */
+  /**
+   * The Limits the next turn of the Session goes by: of the account it runs under (worfy-polish ticket 603; its Project may
+   * name another one by now), the windows of its own Vendor and model alone (ticket 610). None when they are not known.
+   */
   limits(sessionId: string): LimitsState
   /** Whether Auto-continue of the Project's Orchestrator waits to continue it (OrchestratorContinue.wait): it is not woken then. */
   continuing?(projectId: string): boolean

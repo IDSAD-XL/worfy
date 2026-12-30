@@ -38,8 +38,8 @@ export const terminalAiRequestChanged = eventChannel('terminalAi.request.changed
 export const terminalAiRequestResultSchema = z.discriminatedUnion('ok', [
   /** The command is in the line of the shell; nothing ran. */
   z.object({ ok: z.literal(true) }),
-  /** Nothing was put into the line; `message` says why, for the panel ("Limits reached until 14:20"). */
-  z.object({ ok: z.literal(false), message: z.string() }),
+  /** Nothing was put into the line; `message` says why, for the panel ("Limits reached until 14:20"); `until` (ms): refusalHere. */
+  z.object({ ok: z.literal(false), message: z.string(), until: z.number().optional() }),
 ])
 export type TerminalAiRequestResult = z.output<typeof terminalAiRequestResultSchema>
 

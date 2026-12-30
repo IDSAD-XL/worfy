@@ -91,11 +91,14 @@ export function accountsInUse(projects: readonly { id: string }[], accounts: rea
 export const appAccountsInUse = (): ProbedAccount[] => accountsInUse(projectStore().list(), vendorAccountStore().list(), appProjectAccountOf)
 
 /**
- * The Claude Code account of the Project of `cwd` — where a Session of it runs, a worktree outside its root too
+ * The account for `vendor` of the Project of `cwd` — where a Session of it runs, a worktree outside its root too
  * (projectOfFolder) —; null for a folder of no Project (worfy's own processes, a Session outside every Project), whose
  * Limits are the first account's.
  */
-export function appClaudeAccountOfCwd(cwd: string): string | null {
+export function appAccountOfCwd(cwd: string, vendor: VendorId): string | null {
   const project = projectOfFolder(projectStore().list(), cwd)
-  return project === undefined ? null : appProjectAccountOf(project.id, 'claude')
+  return project === undefined ? null : appProjectAccountOf(project.id, vendor)
 }
+
+/** The Claude Code account of the Project of `cwd` (appAccountOfCwd). */
+export const appClaudeAccountOfCwd = (cwd: string): string | null => appAccountOfCwd(cwd, 'claude')

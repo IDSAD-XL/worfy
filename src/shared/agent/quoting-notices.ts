@@ -6,7 +6,7 @@
 //
 // Also the time a notice of worfy's own names (worfy-polish ticket 603): its text is written on the Machine the Session runs
 // on, and a window on a Linked machine may be in another time zone.
-import { clockText } from '../clock-text'
+import { byClockHere, namedTime } from '../clock-text'
 import { visible } from '../visible'
 import type { AgentEvent } from './events'
 
@@ -16,7 +16,7 @@ type Notice = Extract<AgentEvent, { type: 'notice' }>
 export type NoticeTime = NonNullable<Notice['time']>
 
 /** The time `at` for a notice written at `now`: its text holds the `words`. */
-export const noticeTime = (at: number, now: number): NoticeTime => ({ at, words: clockText(at, now) })
+export const noticeTime = (at: number, now: number): NoticeTime => namedTime(at, now)
 
 /** The event of a notice that quotes: `text` is one of those below. */
 export const quotingNotice = (text: string): Notice => ({ type: 'notice', kind: 'notification', text, quotes: true })
@@ -43,6 +43,5 @@ export const notStartedNotice = (call: string): string =>
  */
 export function shownNotice({ text, quotes, time, at }: Pick<Notice, 'text' | 'quotes' | 'time' | 'at'>): string {
   if (quotes === true) return visible(text)
-  const from = time === undefined ? 0 : text.lastIndexOf(time.words)
-  return time === undefined || from <= 0 ? text : text.slice(0, from) + clockText(time.at, at ?? time.at) + text.slice(from + time.words.length)
+  return time === undefined ? text : byClockHere(text, time, at ?? time.at)
 }

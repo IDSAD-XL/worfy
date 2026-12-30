@@ -1112,6 +1112,22 @@ describe('a wait for the Limits over a restart worfy makes itself (worfy-polish 
     expect(h.messages()).toEqual([continueText(START_MS, AT)])
   })
 
+  // worfy-polish ticket 610: without it a status line, drawn all the time, ended the wait at the first look at the clock.
+  it('the time of the try goes with the record, through the file of the Update state, and out again; an older record has none', async () => {
+    const record = await waited()
+    const { updateStateSchema } = await import('../../src/shared/ipc/update')
+    const h = harness({ script: 'orchestrator' })
+    await h.open()
+    clock = START_MS + 60_000
+    const kept = (waits: unknown[]) => updateStateSchema.parse({ limitsWaits: { at: clock, waits } }).limitsWaits!.waits
+    expect(kept([record])).toEqual([record])
+    expect(kept([{ ...record, triedAt: 'soon' }])).toEqual([record])
+    const tried = { ...record, triedAt: START_MS + 1000 }
+    expect(kept([tried])).toEqual([tried])
+    expect(h.continuer.restoreLimitsWait(kept([tried])[0]!)).toBe(true)
+    expect(h.continuer.limitsWaits()).toEqual([{ ...tried, sessionId: h.sessionId() }])
+  })
+
   it('its time comes before the Session has started: the continuation goes once the Session takes messages', async () => {
     const record = await waited()
     const h = harness({ script: 'orchestrator' })

@@ -1,7 +1,7 @@
 // What the Chat of the Assistant says in place of an answer that did not come (worfy-polish ticket 371): the reason in
 // worfy's own words where worfy knows it (session/trouble.ts), and what the user can do. New chat is named only where
 // another conversation can help: it gives up what was said, and brings back neither the Limits nor a sign-in.
-import { clockText } from '../../../shared/clock-text'
+import { namedTime, type NamedTime } from '../../../shared/clock-text'
 import type { AssistantRun } from '../session/runner'
 import type { Trouble } from '../session/trouble'
 import type { WakeStuck } from '../wake/planner'
@@ -33,9 +33,13 @@ export function noAnswerText(run: Pick<AssistantRun, 'outcome' | 'trouble' | 'ac
   return `${whyNoAnswer(run, now)}${run.acted === true ? STAYS : ''}`
 }
 
+/** The time noAnswerText names: the reset of the Limits; null when it names none. */
+export const noAnswerTime = ({ trouble }: Pick<AssistantRun, 'trouble'>, now: number): NamedTime | null => (trouble?.kind === 'limits' && trouble.until !== null ? namedTime(trouble.until, now) : null)
+
 function whyNoAnswer({ outcome, trouble }: Pick<AssistantRun, 'outcome' | 'trouble'>, now: number): string {
   if (trouble?.kind === 'limits') {
-    const back = trouble.until === null ? 'I do not know when they reset: try again later.' : `They reset at ${clockText(trouble.until, now)}: send your message again after that.`
+    const reset = noAnswerTime({ trouble }, now)
+    const back = reset === null ? 'I do not know when they reset: try again later.' : `They reset at ${reset.words}: send your message again after that.`
     return `I could not answer: the Limits of Claude are used up. ${back}`
   }
   if (trouble != null) return BY_TROUBLE[trouble.kind]

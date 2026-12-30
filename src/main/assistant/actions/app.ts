@@ -8,10 +8,13 @@
 // On the other Machine of a pair with one Assistant it runs without one (`forPair`; worfy-assistant-home ticket 04,
 // ../home/serve.ts): an escalation is then a line of the journal, which the home reads. One runs at a time: when the
 // Assistant moves here, its own takes the place of that one, whichever of the two hears of the move first.
+import { limitsOfModel, limitsOfWindows, type LimitsState } from '../../../shared/agent/limits'
+import { listsWindows } from '../../../shared/autopilot/budget-window'
+import type { VendorId } from '../../../shared/vendors/vendor'
 import { sharedOrchestratorContinue } from '../../agent/app-orchestrators'
 import { sharedRegistry } from '../../agent/app-registry'
 import { appAccountLimits } from '../../agent/limits'
-import { appClaudeAccountOfCwd } from '../../agent/project-limits'
+import { appAccountOfCwd } from '../../agent/project-limits'
 import type { Session } from '../../agent/session'
 import { appNow } from '../../clock'
 import { projectStore } from '../../projects/store'
@@ -68,9 +71,16 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
   }
   const projects = projectStore()
   const registry = sharedRegistry()
-  // The Limits of the account a Session runs under (worfy-polish ticket 583); of its Project's, by the folder it runs in, when it records none or is of another Vendor.
-  const claudeAccountOf = (session: Session): string | null => (registry.vendorOf(session) === 'claude' ? session.account?.account : undefined) ?? appClaudeAccountOfCwd(session.info().cwd)
-  const sessionLimits = (sessionId?: string) => appAccountLimits().of(sessionId === undefined ? null : liveSession(sessionId, claudeAccountOf))
+  const vendorOf = (session: Session): VendorId => registry.vendorOf(session) ?? 'claude'
+  // The Limits of the account a Session runs under (worfy-polish ticket 583); of its Project's, by the folder it runs in, when it records none.
+  const accountOf = (session: Session): string | null => session.account?.account ?? appAccountOfCwd(session.info().cwd, vendorOf(session))
+  const sessionLimits = (sessionId?: string) => appAccountLimits().of(sessionId === undefined ? null : liveSession(sessionId, accountOf))
+  // What the next turn of a Session goes by: the windows of its own Vendor, for Claude those its model uses (worfy-polish ticket 610).
+  const turnLimits = (sessionId: string): LimitsState => {
+    const limits = sessionLimits(sessionId)
+    const { vendor, model } = liveSession(sessionId, (session) => ({ vendor: vendorOf(session), model: session.model })) ?? { vendor: 'claude', model: null }
+    return listsWindows(vendor) ? limitsOfWindows(limits.windowsOf(vendor) ?? []) : limitsOfModel(limits.snapshot(), model)
+  }
   const continuer = sharedOrchestratorContinue()
   const observe = registry.observe.bind(registry)
   // The closed list counts nothing as shown: only what the user saw does (worfy-assistant ticket 14, assistant.shown).
@@ -80,7 +90,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     observe,
     isOrchestrator: (sessionId) => projects.list().some((project) => continuer.sessionOf(project.id) === sessionId),
     session: (sessionId) => liveSession(sessionId, (session) => session),
-    vendor: (sessionId) => liveSession(sessionId, (session) => registry.vendorOf(session) ?? null) ?? 'claude',
+    vendor: (sessionId) => liveSession(sessionId, vendorOf) ?? 'claude',
     limits: (sessionId) => sessionLimits(sessionId).snapshot(),
     now: appNow,
   })
@@ -91,7 +101,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     shown,
     orchestratorOf: (projectId) => continuer.sessionOf(projectId),
     session: (sessionId) => liveSession<ActionTarget>(sessionId, (session) => session),
-    limits: (sessionId) => sessionLimits(sessionId).snapshot(),
+    limits: turnLimits,
     continuing: (projectId) => continuer.wait(projectId) !== null,
     paused: (projectId) => projects.paused(projectId),
     waits,

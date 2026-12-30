@@ -497,7 +497,9 @@ The Session view's header shows the same share in its field **Week** ([Sessions]
   which is a new window. News without a share ends nothing, nor does news of another window. The status line ends nothing
   either: a terminal draws again the numbers of its own last answer, which may be older than the refusal. With terminals
   alone, worfy learns of an early reset from the usage request, within 30 minutes. Until the time the ended refusal would
-  have lasted, the status line does not bring its share back either.
+  have lasted, the status line does not bring its share back either. Nor does it take back what the SDK or the usage request
+  told of a window: `limits.json` keeps when they last told that it has room (`roomToldAt`) under the shares a terminal draws
+  of the same window, so a wait that hears only of such a word hears of it whichever came last.
 - **A clock that was ahead.** Data stamped in the future counts as received now, so newer data replaces it.
 - **A window the plan does not have.** Only the usage request can say so: a window its answer gives as null is one the plan does
   not have, and `limits.json` keeps that in `absent`. A window the answer leaves out says nothing: when the usage endpoint fails,

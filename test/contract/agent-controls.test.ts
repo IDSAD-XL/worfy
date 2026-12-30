@@ -106,6 +106,27 @@ describe('agent.configure', () => {
     expect(h.requests).toHaveLength(1)
   })
 
+  // worfy-polish ticket 610: whose windows of the Limits count for the next turn.
+  it('Session.model: what its last turn ran on, until another one is chosen; the default nobody has seen yet is not known', async () => {
+    const h = await harness('turn')
+    const id = await h.start()
+    const model = () => h.registry.get(id).model
+    const turn = async () => {
+      const before = h.results()
+      await h.ok('agent.send', { sessionId: id, text: 'hello' })
+      await vi.waitFor(() => expect(h.results()).toBe(before + 1), { timeout: ms(10_000) })
+    }
+    expect(model()).toBeNull()
+    await turn()
+    const byDefault = h.ofType('init').at(-1)!.model
+    expect(model()).toBe(byDefault)
+    await h.ok('agent.configure', { sessionId: id, change: { model: 'sonnet' } })
+    expect(model()).toBe('sonnet')
+    await turn()
+    await h.ok('agent.configure', { sessionId: id, change: { model: null } })
+    expect(model()).toBeNull()
+  })
+
   it('calls only the control of what changed; a change to the same value calls nothing', async () => {
     const h = await harness('turn')
     const id = await h.start()

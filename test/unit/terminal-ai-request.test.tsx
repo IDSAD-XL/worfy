@@ -341,9 +341,13 @@ describe('the panel', () => {
     await answer(callsOf(main, 'terminalAi.request')[0], { ok: true, value: { ok: false, message: 'Limits reached until 14:20' } })
     expect(panel()).not.toBeNull()
     expect(screen.getByRole('status').textContent).toBe('Limits reached until 14:20')
+    // The moment beside the words of the Terminal's Machine: this window writes it by its own clock (worfy-polish ticket 610).
+    fireEvent.keyDown(field, { key: 'Enter' })
+    await answer(callsOf(main, 'terminalAi.request')[1], { ok: true, value: { ok: false, message: 'Limits reached until 03:20', until: new Date(2026, 9, 14, 8, 5).getTime() } })
+    expect(screen.getByRole('status').textContent).toBe('Limits reached until Oct 14, 08:05')
     // A failure of the call itself is shown without the channel's name.
     fireEvent.keyDown(field, { key: 'Enter' })
-    await answer(callsOf(main, 'terminalAi.request')[1], { ok: false, error: 'terminalAi.request failed: the Terminal has no zsh connected to Terminal AI' })
+    await answer(callsOf(main, 'terminalAi.request')[2], { ok: false, error: 'terminalAi.request failed: the Terminal has no zsh connected to Terminal AI' })
     expect(screen.getByRole('status').textContent).toBe('the Terminal has no zsh connected to Terminal AI')
   })
 

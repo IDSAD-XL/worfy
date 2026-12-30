@@ -86,6 +86,21 @@ it('a stopped Run of a duty that is off wakes nobody; the duty turned on, it wak
   expect(wakes.map((wake) => [wake.reason, wake.items.map((item) => item.id)])).toEqual([['urgent', [id]]])
 })
 
+it('the week of another model, used up, holds no wake of the Assistant, which is on Opus; the week of Opus does (worfy-polish ticket 610)', async () => {
+  const wakes: AssistantWake[] = []
+  const refused = { utilization: 1, resetsAt: Date.now() / 1000 + 72 * 3600, status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+  app.limits = { windows: { seven_day_opus: refused, seven_day_sonnet: refused } }
+  const loop = startAssistantWake((wake) => void wakes.push(wake), power)!
+  stops.push(() => loop.stop())
+  app.items = [stopped(`run-${day}`)]
+  await vi.advanceTimersByTimeAsync(2 * HOUR)
+  expect(wakes).toEqual([])
+  app.limits = { windows: { seven_day_sonnet: refused } }
+  for (const listener of [...app.changed]) listener()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(wakes.map((wake) => wake.reason)).toEqual(['urgent'])
+})
+
 it('the check of Slack waits for the Limits of the app and goes when they let it, only while its duty is enabled', async () => {
   appSettingsStore().set({ assistant: { on: true }, assistantSchedule: { checks: { slack: { enabled: true, sleepOutsideWorkHours: false } } } })
   appDuties().configure('source:slack', { enabled: true })

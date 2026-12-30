@@ -22,13 +22,13 @@ import { spawnShellPty, TerminalRegistry, type SpawnPty, type TerminalSink } fro
 import { ShellIntegration } from '../../src/main/terminal/shell-integration'
 import { AssistService, type AssistBackend } from '../../src/main/terminal-ai/assist'
 import { fakeAssistBackend, type FakeAnswer, type FakeLogEntry } from '../../src/main/terminal-ai/fake-backend'
-import { clockText } from '../../src/main/terminal-ai/features/command-request'
 import { FailedCommands, runFix, type FixContext } from '../../src/main/terminal-ai/fix'
 import { FIX_ID_FIRST } from '../../src/main/terminal-ai/protocol'
 import { ShellLink } from '../../src/main/terminal-ai/shell-link'
 import { TerminalAiSettingsStore } from '../../src/main/terminal-ai/settings'
 import type { LimitWindowState } from '../../src/shared/agent/limits'
 import { accessOf, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
+import { limitsNote } from '../../src/shared/terminal-ai/limits-note'
 import type { TerminalAiSettingsPatch } from '../../src/shared/terminal-ai/settings'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
@@ -481,7 +481,7 @@ describe('the channels of the Fix button', () => {
     const s = await start(w)
     await s.run(FAILING)
     await vi.waitFor(() => expect(last(s.window)).toMatchObject({ available: true }), WAIT)
-    expect(await s.fix()).toEqual({ ok: true, value: { ok: false, message: `Limits reached until ${clockText(resetsAt * 1000, Date.now())}` } })
+    expect(await s.fix()).toEqual({ ok: true, value: { ok: false, message: limitsNote(resetsAt * 1000, Date.now()), until: resetsAt * 1000 } })
     await sleep(300)
     expect(s.requests()).toEqual([])
     expect(await s.line()).toBe('')

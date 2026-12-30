@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WAKE_ORCHESTRATOR_TEXT } from '../../src/shared/assistant/actions'
 import type { ShownItem } from '../../src/shared/assistant/duties'
+import type { LimitWindow } from '../../src/shared/agent/limits'
+import type { LimitsByAccount } from '../../src/main/agent/limits'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -29,8 +31,9 @@ const stand = vi.hoisted(() => ({
   /** The observers of the Sessions' events, and the account the Session runs under. */
   sinks: [] as ((sessionId: string, event: unknown) => void)[],
   account: null as { account: string } | null,
-  /** The Vendor of every Session. */
+  /** The Vendor of every Session, and the model its next turn runs on. */
   vendor: 'claude',
+  model: null as string | null,
   /** What the duties read a Session's Limits wait with (Duties.useWaits). */
   waitOf: null as ((sessionId: string) => unknown) | null,
 }))
@@ -63,7 +66,7 @@ vi.mock('../../src/main/agent/app-registry', () => ({
     vendorOf: () => stand.vendor,
     get: (id: string) => {
       if (id === PROJECT) throw new Error(`no Session ${id}`)
-      return { account: stand.account, info: () => ({ cwd: '/nowhere' }), state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }
+      return { account: stand.account, model: stand.model, info: () => ({ cwd: '/nowhere' }), state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }
     },
   }),
 }))
@@ -91,6 +94,7 @@ beforeEach(() => {
   stand.sinks = []
   stand.account = null
   stand.vendor = 'claude'
+  stand.model = null
 })
 
 afterEach(() => {
@@ -197,6 +201,60 @@ describe('the Limits a wake of the Orchestrator goes by', () => {
     expect(appClosedList()?.check(request)).toBeNull()
     appAccountLimits().of(null).record([{ window: 'five_hour', state: { ...refused, utilization: 0, status: 'allowed', receivedAt: Date.now() + 1 } }])
     appAccountLimits().stop()
+  })
+
+  // worfy-polish ticket 610.
+  const REQUEST = { action: 'wake-orchestrator', itemId: 'item-1', by: 'main' } as const
+  const inHours = (hours: number): number => Math.floor(Date.now() / 1000) + hours * 3600
+  /** An Orchestrator under an account of its own, on `vendor` and `model`: what holds its wake, over the Limits `known` records. */
+  async function heldBy(vendor: 'claude' | 'codex', model: string | null, known: (limits: LimitsByAccount, account: string) => void) {
+    const { appClosedList, startClosedList } = await import('../../src/main/assistant/actions/app')
+    const { appAccountLimits } = await import('../../src/main/agent/limits')
+    const account = `own-${randomUUID()}`
+    Object.assign(stand, { vendor, model, account: { account } })
+    known(appAccountLimits(), account)
+    stop = startClosedList({ power: { on: () => undefined } as never })
+    const answer = appClosedList()?.check(REQUEST)
+    appAccountLimits().stop()
+    return answer
+  }
+
+  it.each<[string, string | null, string | null]>([
+    ['the week of Opus, on Sonnet', 'claude-sonnet-5-5', null],
+    ['the week of Opus, on Opus', 'claude-opus-5-6', 'limits'],
+    ['the week of Opus, on a model nobody knows yet', null, 'limits'],
+  ])('%s: used up, it holds only who uses it', async (_what, model, refusal) => {
+    const state = { utilization: 1, resetsAt: inHours(72), status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+    expect(await heldBy('claude', model, (limits, account) => limits.of(account).record([{ window: 'seven_day_opus', state }]))).toBe(refusal)
+  })
+
+  it('the week of every model holds an Orchestrator on Sonnet as before', async () => {
+    const state = { utilization: 1, resetsAt: inHours(72), status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+    expect(await heldBy('claude', 'claude-sonnet-5-5', (limits, account) => limits.of(account).record([{ window: 'seven_day', state }]))).toBe('limits')
+  })
+
+  const codex = (usedPercent: number, resetsAt: number | null, receivedAt = Date.now()): LimitWindow => ({ vendor: 'codex', id: 'primary', label: '5h', usedPercent, windowMinutes: 300, resetsAt, state: usedPercent >= 100 ? 'reached' : 'ok', receivedAt, source: 'read' })
+  it.each<[string, LimitWindow[] | null, string | null]>([
+    ['nothing is known of', null, null],
+    ['have room', [codex(99, inHours(1))], null],
+    ['are used up', [codex(100, inHours(1))], 'limits'],
+    ['were used up until a reset that has passed', [codex(100, inHours(-1))], null],
+    ['are used up with no reset time, for an hour after worfy heard of it', [codex(100, null, Date.now() - 59 * 60_000)], 'limits'],
+    ['are used up with no reset time, later than that', [codex(100, null, Date.now() - 61 * 60_000)], null],
+  ])('an Orchestrator on Codex goes by the windows of its own account, which %s; those of Claude are used up', async (_what, windows, refusal) => {
+    const state = { utilization: 1, resetsAt: inHours(3), status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+    const { appAccountLimits } = await import('../../src/main/agent/limits')
+    try {
+      const answer = await heldBy('codex', 'gpt-example', (limits, account) => {
+        for (const claude of [null, account]) limits.of(claude).record([{ window: 'five_hour', state }])
+        limits.of(account).setWindows('codex', windows)
+      })
+      expect(answer).toBe(refusal)
+    } finally {
+      // The first account outlives the test.
+      appAccountLimits().of(null).record([{ window: 'five_hour', state: { ...state, utilization: 0, status: 'allowed', receivedAt: Date.now() + 1 } }])
+      appAccountLimits().stop()
+    }
   })
 })
 

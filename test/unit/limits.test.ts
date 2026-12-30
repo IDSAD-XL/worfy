@@ -14,8 +14,10 @@ import {
   limitsStampedBy,
   limitWindows,
   mergeLimits,
+  roomToldSince,
   vendorLimitBars,
   withoutAnswer,
+  type LimitsState,
   type LimitWindow,
   type LimitWindowState,
 } from '../../src/shared/agent/limits'
@@ -125,7 +127,7 @@ describe('mergeLimits', () => {
       { window: 'seven_day', state: window(0.3, AT) },
     ])
     const second = mergeLimits(first, [{ window: 'five_hour', state: window(0.2, AT + 1000, 'statusline') }])
-    expect(second.windows.five_hour).toEqual(window(0.2, AT + 1000, 'statusline'))
+    expect(second.windows.five_hour).toEqual({ ...window(0.2, AT + 1000, 'statusline'), roomToldAt: AT })
     expect(second.windows.seven_day).toEqual(window(0.3, AT))
   })
 
@@ -164,7 +166,7 @@ describe('mergeLimits', () => {
     const bridge = (resetsAt: number | null, receivedAt = AT + 1000) => limitUpdatesFromStatusline({ seven_day: { used_percentage: 33, resets_at: resetsAt } }, receivedAt)
 
     it('keeps the status while the window is the same: the same reset time, or one an hour apart at most', () => {
-      expect(mergeLimits(warned, bridge(reset)).windows.seven_day).toEqual({ utilization: 0.33, resetsAt: reset, status: 'allowed_warning', receivedAt: AT + 1000, source: 'statusline' })
+      expect(mergeLimits(warned, bridge(reset)).windows.seven_day).toEqual({ utilization: 0.33, resetsAt: reset, status: 'allowed_warning', receivedAt: AT + 1000, source: 'statusline', roomToldAt: AT })
       expect(mergeLimits(warned, bridge(reset + 3600)).windows.seven_day).toMatchObject({ status: 'allowed_warning', resetsAt: reset + 3600 })
       expect(mergeLimits(warned, bridge(reset - 3600)).windows.seven_day).toMatchObject({ status: 'allowed_warning' })
       // Without a reset time of its own the update takes the known one, which is still ahead.
@@ -468,6 +470,42 @@ describe('mergeLimits', () => {
     it('the replaced resets pass the schema of limits.json', () => {
       const moved = mergeLimits(old, at(0.1, earlier, AT + 1000, 'usage'))
       expect(limitsStateSchema.parse(moved).windows.seven_day?.replacedResets).toEqual([reset])
+    })
+  })
+
+  // worfy-polish ticket 610: a terminal draws its numbers anew all the time, over what the agent or the usage request told.
+  describe('the word of a live source that a window has room, and the status line after it', () => {
+    const reset = AT / 1000 + 4 * 3600
+    const at = (utilization: number | null, resetsAt: number | null, receivedAt: number, source = 'statusline', status: string | null = null) => [{ window: 'five_hour', state: { utilization, resetsAt, status, receivedAt, source } }]
+    const told = mergeLimits(emptyLimits(), at(0.4, reset, AT, 'usage'))
+    const roomSince = (state: LimitsState, since: number): boolean => roomToldSince(state.windows.five_hour!, since)
+
+    it('stands while the status line draws the same window, however often, with the time of the word', () => {
+      const drawn = mergeLimits(mergeLimits(told, at(0.4, reset, AT + 1000)), at(0.5, null, AT + 2000))
+      expect(drawn.windows.five_hour).toMatchObject({ utilization: 0.5, receivedAt: AT + 2000, source: 'statusline' })
+      expect([roomSince(drawn, AT), roomSince(drawn, AT + 1)]).toEqual([true, false])
+      expect(roomSince(limitsStateSchema.parse(drawn), AT)).toBe(true)
+      // A newer word takes its place, and stands in its turn.
+      const again = mergeLimits(mergeLimits(drawn, at(0.6, reset, AT + 3000, 'sdk')), at(0.6, reset, AT + 4000))
+      expect([roomSince(again, AT + 3000), roomSince(again, AT + 3001)]).toEqual([true, false])
+    })
+
+    it.each<[string, LimitsState]>([
+      ['a status line alone', mergeLimits(mergeLimits(emptyLimits(), at(0.4, reset, AT)), at(0.4, reset, AT + 1000))],
+      ['a window that began after the word', mergeLimits(told, at(0.02, reset + 5 * 3600, reset * 1000 + 1000))],
+      ['a window without a reset time to tell it by', mergeLimits(mergeLimits(emptyLimits(), at(0.4, null, AT, 'usage')), at(0.4, reset, AT + 1000))],
+      ['a share of 100 % told since, though a terminal draws less again', mergeLimits(mergeLimits(told, at(1, reset, AT + 1000)), at(0.9, reset, AT + 2000))],
+      ['a live source that told of 100 % since', mergeLimits(mergeLimits(told, at(1, reset, AT + 1000, 'usage')), at(0.9, reset, AT + 2000))],
+    ])('is not there for %s', (_what, state) => {
+      expect(roomSince(state, AT)).toBe(false)
+    })
+
+    it('told by a clock that was ahead, comes back with the stamp', () => {
+      const ahead = AT + 10 * 24 * 3_600_000
+      const far = ahead / 1000 + 4 * 3600
+      const drawn = mergeLimits(mergeLimits(emptyLimits(), at(0.4, far, ahead, 'usage')), at(0.4, far, ahead + 1000))
+      const back = limitsStampedBy(drawn, AT)
+      expect([roomSince(back, AT), roomSince(back, AT + 1)]).toEqual([true, false])
     })
   })
 
