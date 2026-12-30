@@ -126,6 +126,7 @@ describe('without a word of the server', () => {
     const made = causes(asks)
     made.take(report(error()), answer(diagnosis, FINGERPRINT))
     made.keep(kept())
+    expect(readdirSync(at())).toEqual(['source'])
     made.drop()
     await made.look()
     expect(asked).toEqual([])

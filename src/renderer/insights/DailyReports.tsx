@@ -59,20 +59,22 @@ function LastReport({ sent: { report, diagnosis }, onClose }: { sent: Sent; onCl
         What was sent
       </h2>
       <div className="w-insights-report__body">
-        <pre className="w-insights-report__text" data-testid="insights-report-text">
-          {spread(report)}
-        </pre>
+        {/* First: a Report may be thousands of lines, and nobody would find it below them. */}
         {diagnosis === null ? null : (
           <>
             <h3 className="w-insights-report__part">The last cause of an error Claude looked for on this computer</h3>
             <pre className="w-insights-report__text" data-testid="insights-diagnosis-text">
               {spread(diagnosis)}
             </pre>
+            <h3 className="w-insights-report__part">The last report</h3>
           </>
         )}
+        <pre className="w-insights-report__text" data-testid="insights-report-text">
+          {spread(report)}
+        </pre>
       </div>
       <div className="w-insights-report__actions">
-        <CopyButton text={diagnosis === null ? report : `${report}\n${diagnosis}`} />
+        <CopyButton text={diagnosis === null ? report : `${diagnosis}\n${report}`} />
         <Button variant="primary" onClick={onClose}>
           Close
         </Button>

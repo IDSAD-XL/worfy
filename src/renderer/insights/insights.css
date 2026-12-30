@@ -70,9 +70,11 @@
 .w-insights-report__part {
   margin: 0;
   padding: var(--space-3) var(--space-4) 0;
-  border-top: 1px solid var(--border);
   font-size: var(--text-13);
   font-weight: 600;
+}
+.w-insights-report__text + .w-insights-report__part {
+  border-top: 1px solid var(--border);
 }
 .w-insights-report__text {
   margin: 0;
