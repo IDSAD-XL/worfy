@@ -59,8 +59,10 @@ Source: [spec.md](../spec.md), раздел 5
   - evidence: commit pass · docs: tickets 600 to 606 of worfy-polish, and the check of polls on the real Codex · - - · 82e746107
 - [ ] Contract test `test/contract/polls-codex.test.ts` на fake app-server, образец — `habits-codex.test.ts`: после `/grill-me` раунд прочитан; раунд из файла, который показал shell, — текст; сообщения к Codex не изменились ни на знак.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/polls-codex.test.ts --repeats 9` exit 0 · mac - · 29f75e0715b1b3b17d3a81514a637ba6d6b8ae54
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/polls-codex.test.ts --repeats 9` exit 0 · mac - · 7d6320c77
 - [ ] Contract test источников: Session Codex с раундом даёт Ask, после ответа он ушёл.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts -t "ticket 07" --repeats 9` exit 0 · mac - · 29f75e0715b1b3b17d3a81514a637ba6d6b8ae54
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts -t "ticket 07" --repeats 9` exit 0 · mac - · 7d6320c77
 - [ ] E2E `test/e2e/codex-session.spec.ts`: раунд Codex нарисован опросом, ответ ушёл одним сообщением.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
@@ -126,6 +128,8 @@ Source: [spec.md](../spec.md), раздел 5
 - `masking-unreadable.test.ts` был красным по делу: он требует образец каждого поля события, а `skills` — новое. Образец добавлен. Test показал, что имя skill-а доходит до Linked machine под той же маской, что и остальной текст.
 - `app-orchestrators-pause.test.ts` и `eval-pilot.test.ts` покраснели под нагрузкой и зелёные отдельно; первый — с `WORFY_TEST_TIMEOUT_SCALE=6`.
 - Пять test-ов `masking-unreadable.test.ts` с девятью повторами: из пяти запусков один красный, при load average около 125, четыре зелёные. Причина красного не выяснена: журнал того запуска не сохранился.
+
+- После правок по review те же файлы запущены ещё раз. Красным был один, `eval-pilot.test.ts`: тот же test не уложился в 45 с, отдельно зелёный. Эта правка его кода не касается.
 
 **Не проверено**
 
