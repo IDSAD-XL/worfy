@@ -20,9 +20,10 @@ export const briefly = (message: string): string => roundWords(message) ?? messa
 
 /**
  * The first word of a text when it is an ordinary one, in small letters to its end: not «iOS», «package.json» or «src/main»,
- * which are written so. Of the scripts whose sentences begin with a capital letter.
+ * which are written so, nor a tool whose name is all small letters: a closed list, of names that are no words of the language.
+ * Of the scripts whose sentences begin with a capital letter.
  */
-const FIRST_WORD = /^([*_]{0,3})((?=[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}])\p{Ll})(?=[\p{Ll}\p{M}'\u2019-]{0,60}[*_]{0,3}[.,;:!?]{0,3}(?:\s|$))/u
+const FIRST_WORD = /^([*_]{0,3})(?!(?:git|npm|npx|pnpm|ssh|curl|grep|bash|zsh|tmux|sudo|eslint|vitest)(?![\p{L}\p{N}]))((?=[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}])\p{Ll})(?=[\p{Ll}\p{M}'\u2019-]{0,60}[*_]{0,3}[.,;:!?]{0,3}(?:\s|$))/u
 
 /**
  * The text of a question as it stands on a line of its own: in the message it goes on after «**title**:», with a small letter
