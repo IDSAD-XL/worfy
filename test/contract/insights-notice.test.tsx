@@ -108,6 +108,7 @@ describe('the notice', () => {
       'With them go the build of worfy, your system, and a random ID of this installation.',
       'Your code and chats are not part of the report. Project names, paths and secrets are removed first.',
       'To find the cause of an error, the cleaned lines about it may also go to Anthropic, the maker of Claude.',
+      "When the server asks this worfy for it, Claude looks for the cause on this computer: up to 200 cleaned lines of worfy's log go to Anthropic, it takes a little of your Claude limits, and worfy sends its developer the answer, with the lines it quotes.",
     ])
     for (const group of NOTICE_GROUPS) expect(NOTICE_TEXT.join('\n'), group).toContain(NOTICE_PHRASES[group])
   })

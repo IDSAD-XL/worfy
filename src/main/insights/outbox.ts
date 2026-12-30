@@ -1,6 +1,7 @@
-// The Reports, and the Diagnoses made here (ticket 06), that wait to be sent (worfy-insights ticket 02; ADR-0005, Amendment 2026-12-28): <data folder>/insights/outbox/,
-// one file `<day>-<id>.json` a day and one `<day>-<id>.diagnosis.json` for each Diagnosis, as it will go to the server but for the id of the installation, which is added when it is
-// sent (./send.ts). Nothing here sends anything. At most OUTBOX_FILES files of the last OUTBOX_DAYS days; the oldest go first.
+// The Reports, and the Diagnoses made here (ticket 06), that wait to be sent (worfy-insights ticket 02; ADR-0005, Amendment
+// 2026-12-28): <data folder>/insights/outbox/, one file `<day>-<id>.json` a day and one `<day>-<id>.diagnosis.json` for each
+// Diagnosis, as it will go to the server but for the id of the installation, which is added when it is sent (./send.ts).
+// Nothing here sends anything. At most OUTBOX_FILES files of the last OUTBOX_DAYS days; the oldest go first.
 import { chmodSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { z } from 'zod'

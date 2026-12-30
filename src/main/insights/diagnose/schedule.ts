@@ -1,17 +1,20 @@
 // When a model on this computer looks for the cause of an error of worfy (worfy-insights ticket 06; ADR-0132, Amendment
-// 2026-12-30). It is asked quietly and on the Limits of the person, so nothing here begins by itself: only an answer of the server with
-// `diagnosis: 'local'`, which it gives to the installation of its owner alone, brings work and starts the clock (../service.ts).
+// 2026-12-30). It is asked quietly and on the Limits of the person, so nothing here begins by itself: only an answer of the
+// server with `diagnosis: 'local'`, which it gives to the installation of its owner alone, brings work and starts the clock
+// (../service.ts).
 //
 // - The work is an error of a Report the server marked with `diagnose: true`. It is asked about once in a build. When nothing
 //   was found and the error comes again, a smaller model is asked, once, and its answer is `weak`.
 // - At most CALLS_A_DAY calls in 24 hours, the second ones among them. The place is taken on the disk before the call, so a
 //   restart in the middle gives none back.
 // - It waits while the Limits are above the threshold of the automatic calls, an Autopilot runs or more than one Session is at
-//   work: once more after 30 minutes, then on the next day by UTC. After three days the error is forgotten, and so it is when nobody is signed in to Claude Code.
+//   work: once more after 30 minutes, then on the next day by UTC. After three days the error is forgotten, and so it is when
+//   nobody is signed in to Claude Code.
 //
 // `insights/diagnose.json` holds the work and the times of the calls. What the packets need lies in `insights/lines.jsonl`
-// (./packet.ts), the sources in `insights/source/` (./source.ts), the folder of a call in `insights/run/<id>/`. When the server asks no
-// more, or the person turns the reports off, all of it is deleted but the times of the calls: the switch gives no new ones.
+// (./packet.ts), the sources in `insights/source/` (./source.ts), the folder of a call in `insights/run/<id>/`. When the server
+// asks no more, or the person turns the reports off, all of it is deleted but the times of the calls: the switch gives no new
+// ones.
 import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'

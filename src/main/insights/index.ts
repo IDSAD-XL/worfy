@@ -1,8 +1,9 @@
 // The daily Report of worfy's own errors (worfy-insights; ADR-0130): what is taken, how it is cleaned and where it lies is
 // in collect.ts, clean.ts, names.ts and outbox.ts; which Features were used and how many lines were merged is in usage/
 // (ticket 03). Whether they are counted and sent, and the notice before it, is in service.ts; the sending in send.ts, the only
-// file with a way to the network (ticket 05). Which of the errors of this computer are fixed is in fixed/ (ticket 11). diagnose/ asks Claude Code here for the
-// cause of an error, and downloads the sources of worfy for it, only where the server asks this very computer for that (ticket 06).
+// file that sends anything (ticket 05). Which of the errors of this computer are fixed is in fixed/ (ticket 11). diagnose/ asks
+// Claude Code here for the cause of an error, and downloads the public sources of worfy for it, only where the server asks this
+// very computer for that (ticket 06).
 //
 // Without the address of a server (address.ts) nothing is taken and no file is made. The address in the code is empty, so
 // on the computers of others this does nothing.
@@ -194,7 +195,8 @@ export function startInsights(): () => void {
     const names = namesHere(about)
     const cleaner = async (): Promise<Cleaner> => new Cleaner(await names.read(), app.getAppPath())
     // The fake agent answers no such question.
-    const causes = process.env.WORFY_AGENT === 'fake' ? null : appCauses({ folder, version, app: () => about, cleaner, written: () => void insights.send() })
+    const written = (): void => void insights.send()
+    const causes = process.env.WORFY_AGENT === 'fake' ? null : appCauses({ folder, version, app: () => about, cleaner, written })
     const insights = new Insights({
       folder,
       address,

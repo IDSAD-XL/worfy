@@ -1,11 +1,11 @@
 // One question to a model on this computer about one error of worfy (worfy-insights ticket 06), and what of its answer is a
-// Diagnosis. The request is a oneShot of Claude Code (src/main/vendors/one-shot.ts) in the folder of the packet: it reads that folder and the
-// sources alone (src/main/vendors/claude/read-guard.ts), and has no shell, no network, no MCP server, no transcript and none of
-// the person's settings.
+// Diagnosis. The request is a oneShot of Claude Code (src/main/vendors/one-shot.ts) in the folder of the packet: it reads that
+// folder and the sources alone (src/main/vendors/claude/read-guard.ts), and has no shell, no network, no MCP server, no
+// transcript and none of the person's settings.
 //
-// A cause whose quotes do not all stand where it says is "not found" (src/shared/insights/quotes.ts). The model read only cleaned texts,
-// and knows where its folders lie, so the cause and the lines of the log are cleaned again. A quote of the source is not: it
-// stands in a public file word for word, and cleaned it would not be found there any more.
+// A cause whose quotes do not all stand where it says is "not found" (src/shared/insights/quotes.ts). The model read only
+// cleaned texts, but it knows where its folders lie, so the cause and the lines of the log are cleaned again. A quote of the
+// source is not: it stands in a public file word for word, and cleaned it would not be found there any more.
 import { randomUUID } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'

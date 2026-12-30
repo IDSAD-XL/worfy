@@ -323,8 +323,8 @@ describe('while something stands against it', () => {
   })
 
   it.each([
-    ['the sources do not come', () => (here.sources = new Error('GitHub answered 503')), () => (here.sources = null), 0],
-    ['the call fails', () => (answers = [new Error('Claude Code gave no answer')]), () => undefined, 1],
+    ['the sources do not come', () => void (here.sources = new Error('GitHub answered 503')), () => void (here.sources = null), 0],
+    ['the call fails', () => void (answers = [new Error('Claude Code gave no answer')]), () => undefined, 1],
   ])('%s: the next day', async (_name, breaks, mends, calls) => {
     const made = causes()
     breaks()
