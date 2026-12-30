@@ -137,7 +137,6 @@ async function openWindow(id: number, lastRestart: LastRestart | null = null, en
       unmount()
     },
     reload: () => {
-      own.close()
       unmount()
       own.reload()
     },

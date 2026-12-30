@@ -114,7 +114,8 @@ export async function insightsFixedMain() {
       }
     },
     window: (id: number) => {
-      const own = { closed: false }
+      /** `left`: its page is gone, so it says nothing more; `closed`: the window is gone too. */
+      const own = { left: false, closed: false }
       let reload = (): void => undefined
       const sender = {
         id,
@@ -127,10 +128,13 @@ export async function insightsFixedMain() {
       }
       return {
         invoke: (channel: string, input: unknown): Promise<IpcResult<unknown>> | undefined =>
-          own.closed ? new Promise(() => undefined) : (listeners.get(IPC_CHANNEL_PREFIX + channel)?.({ sender, senderFrame: { url: 'app://worfy/index.html' } } as unknown as IpcMainInvokeEvent, input) as Promise<IpcResult<unknown>> | undefined),
+          own.left ? new Promise(() => undefined) : (listeners.get(IPC_CHANNEL_PREFIX + channel)?.({ sender, senderFrame: { url: 'app://worfy/index.html' } } as unknown as IpcMainInvokeEvent, input) as Promise<IpcResult<unknown>> | undefined),
         follow: (listener: Heard) => void heard.add(listener),
-        close: () => (own.closed = true),
-        reload: () => reload(),
+        close: () => void Object.assign(own, { left: true, closed: true }),
+        reload: () => {
+          own.left = true
+          reload()
+        },
       }
     },
     stop: () => {

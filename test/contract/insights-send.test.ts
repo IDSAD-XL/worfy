@@ -636,15 +636,15 @@ describe('the switch turned off', () => {
     expect([asked, outbox()]).toEqual([[], []])
   })
 
-  it('and on again: a count that could not be deleted is not gone on with', async () => {
+  it.each(['day.json', 'fixed.json'])('and on again: a count that could not be deleted is not gone on with: %s', async (name) => {
     const found: boolean[] = []
-    const made = insights({ count: () => (found.push(existsSync(at('day.json'))), () => undefined) })
-    const busy = (): void => void mkdirSync(at('day.json'), { recursive: true })
+    const made = insights({ count: () => (found.push(existsSync(at(name))), () => undefined) })
+    const busy = (): void => void mkdirSync(at(name), { recursive: true })
     busy()
     made.turn(false)
     // Free again by the time the switch is pressed.
-    rmdirSync(at('day.json'))
-    writeFileSync(at('day.json'), '{}')
+    rmdirSync(at(name))
+    writeFileSync(at(name), '{}')
     made.turn(true)
     expect(found).toEqual([false, false])
 
@@ -653,7 +653,7 @@ describe('the switch turned off', () => {
     made.turn(false)
     made.turn(true)
     expect(found).toHaveLength(2)
-    rmdirSync(at('day.json'))
+    rmdirSync(at(name))
     await made.send()
     expect(found).toEqual([false, false, false])
   })
