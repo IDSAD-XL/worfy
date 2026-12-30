@@ -305,7 +305,8 @@ export function LinkMachineDialog({ onClose }: LinkMachineDialogProps) {
         Link a machine
       </h2>
       <p style={styles.subtitle}>
-        Open Link a machine on both worfy, then on one of them choose the other and type the code it shows. An iPhone is linked from the iPhone: type the address and the code below in worfy on it.
+        Open Link a machine on both worfy, then on one of them choose the other and type the code it shows.
+        {linked ? '' : ' An iPhone is linked from the iPhone: type the address and the code below in worfy on it.'}
       </p>
 
       {linked ? (

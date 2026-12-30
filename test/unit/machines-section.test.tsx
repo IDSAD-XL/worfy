@@ -871,6 +871,7 @@ describe('a phone among the Linked machines (worfy-mobile ticket 02)', () => {
     expect(screen.getByRole('dialog', { name: 'Link a machine' }).textContent).toContain('An iPhone is linked from the iPhone: type the address and the code below in worfy on it.')
     act(() => main.linkChanged(linkState(2, { linked: [phone({ state: 'online' })], linking: { ...open, linked: { id: MINI, name: 'Pocket' } } })))
     expect(screen.getByTestId('link-success').textContent).toBe('LinkedLinked with Pocket. Choose what this iPhone may do in Settings → Machines.')
+    expect(screen.getByRole('dialog', { name: 'Link a machine' }).textContent).not.toContain('the code below')
     act(() => main.linkChanged(linkState(3, { linked: [machine(ATTIC, 'Attic')], linking: { ...open, linked: { id: ATTIC, name: 'Attic' } } })))
     expect(screen.getByTestId('link-success').textContent).toBe('LinkedLinked with Attic. It is listed under Machines.')
   })
