@@ -98,7 +98,7 @@ a second row under the text, at the right edge, so the text keeps the whole widt
   is shown. When no band holds the stack whole, it is cut to the tallest band of at least 40 pixels and scrolls. When no such band
   exists, it stays under the toolbar and covers the popup, so an error is still seen.
 - Above the toasts, in the same place, stands the notice "worfy now reports its own errors" until it is closed. It is no toast: it
-  has a heading and three paragraphs, and it is not one of the 3 ([The daily Report](storage-and-diagnostics.md#the-daily-report)).
+  has a heading and four paragraphs, and it is not one of the 3 ([The daily Report](storage-and-diagnostics.md#the-daily-report)).
 - The area is a landmark "Notifications". `error` toasts are announced as alerts, the others politely.
 
 ### The morning digest

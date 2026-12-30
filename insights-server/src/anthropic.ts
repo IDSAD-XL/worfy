@@ -101,8 +101,9 @@ export interface Reply {
   answer: ModelAnswer | undefined
 }
 
-/** A model may copy the sign a line starts with here. */
-const unsigned = (quote: string): string => quote.replace(/^\s*\d*\| ?/gm, '')
+/** A model may copy the sign a line starts with here. In a file that is a number and "| "; without the number the sign is the code's own. */
+const unnumbered = (quote: string): string => quote.replace(/^\s*\d+\| ?/gm, '')
+const unsigned = (line: string): string => line.replace(/^\s*\| ?/gm, '')
 
 /** The answer out of the body of a reply; undefined when it is none of the Messages API. */
 export function replyOf(body: unknown): Reply | undefined {
@@ -121,7 +122,7 @@ function answerOf(json = ''): ModelAnswer | undefined {
     return undefined
   }
   const answer = answerSchema.safeParse(value).data
-  return answer && { ...answer, source: answer.source.map((each) => ({ ...each, quote: unsigned(each.quote) })), log: answer.log.map(unsigned) }
+  return answer && { ...answer, source: answer.source.map((each) => ({ ...each, quote: unnumbered(each.quote) })), log: answer.log.map(unsigned) }
 }
 
 /**

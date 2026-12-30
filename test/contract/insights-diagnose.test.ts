@@ -1,6 +1,7 @@
 // The causes the insights server looks for itself (worfy-insights ticket 09): the handlers of the Worker over the stand-in for D1, a small
 // Anthropic with the files of worfy (insights-server/test/anthropic.ts) and a small GitHub, all on 127.0.0.1. No model is asked here.
 import { timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { sourceIndex } from '../../insights-server/scripts/source-index.mjs'
@@ -288,6 +289,73 @@ describe('a cause', () => {
     expect(spent()).toBeNull()
   })
 
+  it.each([
+    ['whose installation the owner has taken out', 'UPDATE installs SET known = 0 WHERE id = ?'],
+    ['whose Report the owner has removed', 'DELETE FROM reports WHERE install = ?'],
+  ])('is looked for with the next Report in place of one %s', async (_, sql) => {
+    const [one, two] = [await friend(), await friend()]
+    says({ answer: CAUSE })
+    await report(one)
+    db.sqlite.prepare(sql).run(one.id)
+    goTo('2027-02-16')
+    await report(one, [])
+    expect((await report(two, [without(errorOf())])).groups).toEqual([expect.objectContaining({ diagnose: true })])
+    await report(two)
+    await runs(2)
+    expect(found()).toEqual([expect.objectContaining({ install: two.id, build: 3490, outcome: 'cause' })])
+    await report(two)
+    await runs(8)
+    expect(models()).toHaveLength(1)
+  })
+
+  it('is looked for again when the owner takes out the installation it was found for', async () => {
+    const [one, two] = [await friend(), await friend()]
+    says({ answer: CAUSE })
+    await report(one)
+    await runs()
+    db.sqlite.prepare('UPDATE installs SET known = 0 WHERE id = ?').run(one.id)
+    for (const day of ['2027-02-16', '2027-02-17']) {
+      goTo(day)
+      await report(two)
+      await runs(3)
+    }
+    expect(found()).toEqual([one, two].map(({ id }) => expect.objectContaining({ install: id })))
+    expect(github.issue(1).body).toContain('**HYPOTHESIS** by Sonnet 5.6, may be wrong\n')
+  })
+
+  it('is looked for by both models in a build without a number, once each', async () => {
+    const one = await friend()
+    for (const day of [TODAY, '2027-02-16', '2027-02-17']) {
+      goTo(day)
+      await report(one, undefined, { app: appOf({ build: null }) })
+      await runs(8)
+    }
+    expect(models()).toEqual(['claude-sonnet-5-6', 'claude-haiku-5-5'])
+  })
+
+  it('that an installation sends while GitHub gets the numbers of the issue comes into it on the next day', async () => {
+    by('local')
+    const one = await friend()
+    await report(one, [errorOf({ label: 'main-uncaught' })])
+    await runs()
+    goTo('2027-02-16')
+    await report(one, [errorOf({ label: 'main-uncaught' })])
+    const answer = globalThis.fetch
+    let came = 0
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      if (init.method === 'PATCH' && ++came === 1) {
+        const sent = { v: 1, id: crypto.randomUUID(), install: one.id, fingerprint: FINGERPRINT, build: 3490, model: 'claude-sonnet-5-6', ...CAUSE, tokens: 1, ms: 1 }
+        expect((await post('/v1/diagnosis', sent, one.token)).status).toBe(204)
+      }
+      return answer(input, init)
+    })
+    await runs(2)
+    expect(came).toBe(1)
+    goTo('2027-02-17')
+    await runs(2)
+    expect(github.issue(1).body).toContain('**HYPOTHESIS** by Sonnet 5.6, may be wrong\n')
+  })
+
   it('waits an hour when the source did not come, three times', async () => {
     await report(await friend())
     anthropic.noFiles = 500
@@ -390,6 +458,47 @@ describe('the money', () => {
     expect(anthropic.asked).toHaveLength(1)
   })
 
+  it.each([
+    ['the calls of the day are gone', 0, () => Array.from({ length: CALLS_PER_DAY }, () => spend(0))],
+    ['the money of the month is gone', 0, () => spend(MONTH_MAX)],
+    ['the sources do not come', 1, () => (anthropic.noFiles = 500)],
+    ['the commit is not there', 1, () => anthropic.files.clear()],
+  ])('is not asked for when %s, and the run goes on to the issues', async (_, read, happens) => {
+    happens()
+    await report(await friend(), [errorOf({ label: 'main-uncaught' })])
+    await runs()
+    expect(github.issues).toHaveLength(1)
+    expect(anthropic.asked).toEqual([])
+    expect(anthropic.read).toHaveLength(read)
+  })
+
+  it('that is left is less than the question may cost: the error waits for the next month, and its tries count on', async () => {
+    says('lost')
+    await report(await friend())
+    await runs()
+    spend(MONTH_MAX - (spent() as number) - 41_000)
+    await runs(12)
+    expect(anthropic.read).toHaveLength(4)
+    goTo('2027-02-28')
+    await runs(12)
+    expect(anthropic.read).toHaveLength(4)
+    expect(anthropic.asked).toHaveLength(1)
+    goTo('2027-03-01', '00:00')
+    await runs(40)
+    expect(anthropic.asked).toHaveLength(3)
+  })
+
+  it('is not taken more often for one error because the calls of a day were gone in between', async () => {
+    says('lost')
+    await report(await friend())
+    await runs()
+    for (let call = 1; call < CALLS_PER_DAY; call += 1) spend(0)
+    await runs(20)
+    goTo('2027-02-16', '00:00')
+    await runs(40)
+    expect(anthropic.asked).toHaveLength(3)
+  })
+
   it('is not spent twice by two runs at the same moment', async () => {
     // Enough for one call, and not for two.
     spend(MONTH_MAX - 80_000)
@@ -397,6 +506,17 @@ describe('the money', () => {
     await Promise.all([run(), run()])
     expect(anthropic.asked).toHaveLength(1)
     expect(spent()).toBeLessThanOrEqual(MONTH_MAX)
+  })
+
+  it('is not spent on more calls than a day has by two runs at the same moment; the other error is asked about on the next day', async () => {
+    for (let call = 1; call < CALLS_PER_DAY; call += 1) spend(0)
+    await report(await friend(), [errorOf(), errorOf({ fingerprint: 'b'.repeat(16) })])
+    await Promise.all([run(), run()])
+    await runs(3)
+    expect(anthropic.asked).toHaveLength(1)
+    goTo('2027-02-16', '00:00')
+    await runs()
+    expect(anthropic.asked).toHaveLength(2)
   })
 
   it('stays taken when the answer was lost; the question is asked again in an hour, three times in all', async () => {
@@ -482,6 +602,38 @@ describe('Anthropic that takes nothing more today', () => {
     goTo('2027-02-18')
     await runs()
     expect(anthropic.asked).toHaveLength(1)
+  })
+
+  it('is asked at once, about the error it refused, when the key is a new one and the line of the README was run', async () => {
+    const readme = readFileSync(join(import.meta.dirname, '../../insights-server/README.md'), 'utf8')
+    const line = /^\| Ask Anthropic again now.*\| `(.*)` \|$/m.exec(readme)![1]!
+    env = { ...env, ANTHROPIC_API_KEY: 'sk-ant-api03-wrong' }
+    says({ answer: CAUSE })
+    await report(await friend())
+    // On more days than a question has tries.
+    for (const day of [TODAY, '2027-02-16', '2027-02-17', '2027-02-18']) {
+      goTo(day)
+      await runs(2)
+    }
+    expect(anthropic.asked).toHaveLength(4)
+    env = { ...env, ANTHROPIC_API_KEY: anthropic.key }
+    db.sqlite.exec(line)
+    await runs()
+    expect(found()).toEqual([expect.objectContaining({ outcome: 'cause' })])
+    expect(await health()).toBe('ok')
+  })
+
+  it('is no matter for the health once nobody looks for causes', async () => {
+    says(refusal(401, 'authentication_error', 'invalid x-api-key'))
+    const [one, stranger] = [await friend(), await register()]
+    await report(one)
+    await runs()
+    expect(await health()).toBe('ok, causes wait')
+    by('off')
+    db.sqlite.prepare("UPDATE installs SET diagnosis = 'server' WHERE id = ?").run(stranger.id)
+    expect(await health()).toBe('ok')
+    db.sqlite.prepare("UPDATE installs SET diagnosis = 'server' WHERE id = ?").run(one.id)
+    expect(await health()).toBe('ok, causes wait')
   })
 
   it('and GitHub that does not either: both are named', async () => {

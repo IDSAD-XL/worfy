@@ -170,7 +170,7 @@ export default {
       await askToRead(env.DB)
       await clean(env.DB, dayOf(controller.scheduledTime))
     }
-    // One job in a run, a cause before an issue: at most 20 a day of the 144 runs.
+    // A run asks a model or does a job of the issues. The model comes first: that is at most 20 of the 144 runs of a day (CALLS_PER_DAY).
     const work = async (): Promise<void> => {
       if (!(await findCause(env, controller.scheduledTime))) await workOff(env, controller.scheduledTime)
     }

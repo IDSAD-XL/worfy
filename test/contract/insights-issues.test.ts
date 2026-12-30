@@ -312,6 +312,23 @@ describe('an issue is made', () => {
     expect(await health()).toBe('ok')
   })
 
+  it('of a frequent error before a rare one until GitHub has refused it three times', async () => {
+    const [often, rare] = ['a', 'b'].map((digit) => ({ fingerprint: digit.repeat(16), label: 'main-uncaught', template: digit }))
+    await report(await friend(), [{ ...often, count: 9 }, { ...rare, count: 1 }])
+    const first = async (tries: number): Promise<string> => {
+      db.sqlite.prepare('UPDATE issue_jobs SET tries = ? WHERE fingerprint = ?').run(tries, often!.fingerprint!)
+      const asked = github.asked.length
+      github.instead = () => ({ status: 503 })
+      await runs()
+      github.instead = () => undefined
+      const { title } = JSON.parse(github.asked.slice(asked).find(({ method }) => method === 'POST')!.body) as { title: string }
+      db.sqlite.exec("DELETE FROM issues; UPDATE issue_jobs SET after = ''")
+      return title
+    }
+    expect(await first(2)).toBe('[main-uncaught] a')
+    expect(await first(3)).toBe('[main-uncaught] b')
+  })
+
   it('without a look at the other errors that wait, however many', async () => {
     const sql: string[] = []
     const prepare = db.prepare.bind(db)

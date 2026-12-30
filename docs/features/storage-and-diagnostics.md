@@ -465,7 +465,7 @@ the last 90 days. When the error comes from that build or a later one, the serve
 
 The server can also look for the cause of an error with a model, with the developer's own key; nobody's Claude subscription is used
 for it. It is off until the developer switches it on. It sends up to five files of worfy, which are public, at the commit of the
-build, and the cleaned lines of the log that a known computer sent for this error, to Anthropic; the notice says so. Every line the answer quotes has to stand in
+build, and the cleaned lines of the log that a known computer sent for this error, to Anthropic; the notice says so, and so does Settings → Diagnostics. Every line the answer quotes has to stand in
 these files or in the log, else it counts as "not found". The cause stands in the issue as a hypothesis with its quotes. One error is asked about
 once in a build; when nothing was found and it comes on another day, a smaller model tries once more, and its answer is marked as
 weak. The server makes at most 20 such calls a day and spends at most 50 dollars a month. A computer with Codex alone is served in the same way. Why the server and
@@ -660,7 +660,7 @@ long, no timer runs.
 
 **Settings → Diagnostics** (group App) begins with the [daily Report](#the-daily-report):
 
-- "Send daily reports", the switch. While worfy has no address to send to, it is off, cannot be pressed and says so.
+- "Send daily reports", the switch, with what goes, and that cleaned lines about an error may also go to Anthropic. While worfy has no address to send to, it is off, cannot be pressed and says so.
 - "Last report": "Last sent: 2026-12-28" or "Nothing sent yet", whether it went without the texts of its errors, and the day of a Report the server refused since. "Show what was sent" opens the last Report with a line for each
   field; "Copy" there gives the very text the server took.
 - "Installation ID", with "Copy": by it the developer finds the Reports of this worfy when you send it to him.

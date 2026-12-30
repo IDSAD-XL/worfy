@@ -52,12 +52,11 @@ function causeOf({ cause, source, log }: ModelAnswer, given: Given): Found | und
 /** The first day of the next month. */
 const nextMonth = (today: string): string => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 1)).toISOString().slice(0, 10)
 
-/** Does one job, if there is one. Whether there was. */
+/** Does one job, if there is one and a call can be paid for. Whether a model was asked: else the run has room for the issues. */
 export async function findCause(env: { DB: Database; ANTHROPIC_API_KEY?: string; SOURCES?: SourceIndex }, time: number): Promise<boolean> {
   const db = env.DB
   const now = new Date(time).toISOString()
   const today = now.slice(0, 10)
-  const tomorrow = dayBefore(today, -1)
   const job = await takeCause(db, now, new Date(time + HOUR_MS).toISOString())
   if (!job) return false
   const { fingerprint, build, install, weak, error, version } = job
@@ -77,11 +76,11 @@ export async function findCause(env: { DB: Database; ANTHROPIC_API_KEY?: string;
   } catch (failure) {
     const status = failure instanceof Error && /^\d{3}$/.test(failure.message) ? failure.message : 'no answer'
     console.error(`[insights] a cause waits, the sources did not come: ${status}`)
-    return true
+    return false
   }
   if (files.size === 0) {
     await end(NOTHING, 'none', 0)
-    return true
+    return false
   }
 
   const request = requestOf(weak ? HAIKU : SONNET, error, piecesOf(files, error))
@@ -89,8 +88,9 @@ export async function findCause(env: { DB: Database; ANTHROPIC_API_KEY?: string;
   const call = { day: today, id: crypto.randomUUID() }
   const full = await reserve(db, { ...call, fingerprint, model, microdollars: reserveOf(request) })
   if (full !== undefined) {
-    await waitWithCause(db, fingerprint, full === 'day' ? tomorrow : nextMonth(today))
-    return true
+    // A run at the same moment took the last call of the day, or this question may cost more than is left of the month.
+    await waitWithCause(db, fingerprint, full === 'day' ? '' : nextMonth(today))
+    return false
   }
   try {
     const { answer, usage } = await ask(env.ANTHROPIC_API_KEY?.trim() ?? '', request)
@@ -105,8 +105,9 @@ export async function findCause(env: { DB: Database; ANTHROPIC_API_KEY?: string;
     // What was lost may have cost money: its reserve stays.
     if (failure.reason !== 'lost') await settle(db, { ...call, microdollars: 0, result: 'refused' })
     if (failure.reason === 'stopped') {
-      await waitWithCause(db, fingerprint, tomorrow)
-      await pauseCauses(db, tomorrow, now)
+      // The pause alone holds the error, so that it is asked about at once when the owner ends the pause.
+      await waitWithCause(db, fingerprint, '')
+      await pauseCauses(db, dayBefore(today, -1), now)
     }
   }
   return true

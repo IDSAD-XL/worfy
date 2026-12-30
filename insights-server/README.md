@@ -133,8 +133,8 @@ on, and it is paid with your key: 1 to 20 cents for an error, at most 20 calls a
 **What happens then.** A worfy that sends an error is asked for the lines of its log around it; they come with its next Report, a day later. Then the server asks Claude Sonnet, once for an error in a build. It found nothing and the error comes on
 another day: it asks Claude Haiku, once, and marks the answer `weak`. A cause whose quotes stand nowhere is thrown away. Errors of the quarantine cost nothing.
 
-**When the money is spent or the key is refused** the errors wait and the Reports are taken as before. `<address>/v1/health` says `ok, causes wait` when Anthropic refuses the key, the account has no money or a limit there is reached;
-the server asks again after midnight UTC. After you have put it right, paste the line "Ask Anthropic again now" of the table below. At the 50 dollars of its own the server waits for the first of the next month.
+**When the money is spent or the key is refused** the errors wait and the Reports are taken as before. `<address>/v1/health` says `ok, causes wait` when Anthropic refuses the key, the account has no money or a limit there is reached, as long as causes are looked for;
+the server asks again after midnight UTC. After you have put it right, paste the line "Ask Anthropic again now" of the table below: the next run asks. At the 50 dollars of its own the server waits for the first of the next month.
 
 **Switch it off:** the line "Look for no causes" of the table below. What waits is not asked about any more.
 
@@ -171,7 +171,7 @@ then puts its own text, builds and days there. An error removed by hand comes ba
 
 | Request | Body | Answer |
 |---|---|---|
-| `GET /v1/health` | | `ok`; `ok, issues wait` while GitHub refuses the token; `ok, causes wait` while Anthropic refuses the key or has no money; both together; 503 `the database does not answer` when it refuses to be read |
+| `GET /v1/health` | | `ok`; `ok, issues wait` while GitHub refuses the token; `ok, causes wait` while causes are looked for and Anthropic refuses the key or has no money; both together; 503 `the database does not answer` when it refuses to be read |
 | `POST /v1/register` | `{ "v": 1, "platform": "darwin" }` | `{ "id", "token" }` |
 | `POST /v1/report` | a Report, with `Authorization: Bearer <token>` | which errors are new, known or fixed, for which one to look for a cause, and whether to stop |
 | `POST /v1/diagnosis` | a Diagnosis, with the same header | 204 |

@@ -196,6 +196,14 @@ describe('the reply', () => {
     expect(replyOf(bodyOf())).toEqual({ usage: { input: 120, output: 7 }, answer: { ...answer, source: [{ file: 'a.ts', line: 3, quote: 'one\ntwo' }], log: ['no branch'] } })
   })
 
+  it('keeps the signs that are the code itself', () => {
+    const quote = "| 'limit'\n| 'sleep'"
+    for (const said of [quote, "7| | 'limit'\n8| | 'sleep'"]) {
+      const source = [{ file: 'a.ts', line: 7, quote: said }]
+      expect(replyOf(bodyOf({ content: [{ type: 'text', text: JSON.stringify({ ...answer, source }) }] }))!.answer!.source).toEqual([{ file: 'a.ts', line: 7, quote }])
+    }
+  })
+
   it.each(['max_tokens', 'refusal', 'schema_enforcement_failed'])('that ended with %s has a price and no answer', (stop_reason) => {
     expect(replyOf(bodyOf({ stop_reason }))).toEqual({ usage: { input: 120, output: 7 }, answer: undefined })
   })
