@@ -313,7 +313,8 @@ Projects" is on. The runs are read on the Machine where they ran. Opening and Re
 enough. Open in Sequence shows no turn there: the turn of a Session is not read over the link
 ([Transcripts and usage](transcripts-and-usage.md)). The words of an agent, a tool or a person in a run show placeholders
 there in place of the values Masking hides ([Masking](masking.md)). A placeholder means one value in the whole open run: when two Sessions
-of it call two values alike, the one that came later has another number there than in its chat.
+of it call two values alike, the one that came later has another number there than in its chat. A placeholder an agent itself wrote,
+in a text whose Session is not known, stays as it is and may be the name of a value of another Session.
 
 ### How it works
 

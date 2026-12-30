@@ -1299,6 +1299,16 @@ describe('Open PR on a Ticket over several repositories (worfy-multi-repo-ticket
     await vi.waitFor(() => expect(button.getAttribute('title')).toBe('https://github.com/o/r/pull/50'))
   })
 
+  it('a PR: line with the name of another repository offers no PR of this one, though GitHub calls this one so (worfy-polish ticket 599)', async () => {
+    reposAnswer = { mode: 'silent', repos: [{ name: 'api', path: API }, { name: 'r', path: WEB }] }
+    tickets = [...tickets, { ...ticket(14, 'work'), branch: 'fix/other', repo: 'api', prs: [{ repo: 'r', number: 50 }] }]
+    snapshotsByRoot = { [API]: snap(API, [{ ...pullOn(50), foreignFork: true }, { ...pullOn(41), branch: 'fix/other' }]), [WEB]: snap(WEB, []) }
+    const { default: OpenPr } = await import('../../src/renderer/canvas/actions/OpenPr')
+    render(<OpenPr subject={ticketSubject(14)} />)
+    const button = await screen.findByRole('button', { name: 'Open PR' })
+    await vi.waitFor(() => expect(button.getAttribute('title')).toBe('https://github.com/o/r/pull/41'))
+  })
+
   it('an item whose address is not GitHub\'s is inactive and says why', async () => {
     snapshotsByRoot = { [API]: snap(API, [pullOn(41, 'https://evil.example/o/r/pull/41')]), [WEB]: snap(WEB, [pullOn(118)]) }
     const { default: OpenPr } = await import('../../src/renderer/canvas/actions/OpenPr')

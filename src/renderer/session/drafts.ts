@@ -527,7 +527,10 @@ function namesFilesOf(text: string, message: ReturnedToField): boolean {
 
 /**
  * Whether `seen`, a path as main names it to a Linked machine, may be `path` with what Masking hides in it as placeholders.
- * Something of the file's own name must be left to tell it by: a message taken for another one is lost.
+ * Something of the file's own name must be left to tell it by: a message taken for another one is lost. The rule rests on where
+ * a file a Linked machine sends lies: in a folder of its own named by a UUID (copyDir of src/main/agent/attachments.ts), so the
+ * paths of two files are never alike but for what is hidden in them. A Project that hides Identifiers hides that folder too:
+ * there two files of one name under one text are taken for the same.
  */
 function isMaskedPath(seen: string, path: string): boolean {
   const own = seen.split(PLACEHOLDER)

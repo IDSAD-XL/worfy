@@ -6,6 +6,8 @@
 //
 // `runs.patched` says what changed by the places in the lists, and each item is masked alone, so a masked patch fits the
 // masked view before it. A value has one name in all of them, and two values have two (LinkedNames, worfy-polish ticket 599).
+// A placeholder the agent itself wrote in a text of no known Session stays as it is, and may be the name of a value of another
+// Session there.
 import type { ListPatch } from '../../shared/flight-recorder/patch'
 import { WORK_KINDS, type BlockMark, type OrchestratorMark, type Span } from '../../shared/flight-recorder/spans'
 import type { RunPatch, RunView } from '../../shared/ipc/runs'

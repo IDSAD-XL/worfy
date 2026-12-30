@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => {
   let entry: { model: unknown; error: string | undefined; unconfirmed?: true } = { model: undefined, error: undefined }
   return {
     invoke: vi.fn(),
+    checks: undefined as unknown,
+    repos: undefined as unknown,
     workflowRoots: [] as string[],
     workflow: {
       get: () => entry,
@@ -44,7 +46,7 @@ vi.mock('../../src/renderer/workflow/useWorkflow', () => ({
     return useSyncExternalStore(mocks.workflow.subscribe, mocks.workflow.get) as WorkflowEntry
   },
 }))
-vi.mock('../../src/renderer/canvas/badges/use-checks', () => ({ useChecks: () => undefined }))
+vi.mock('../../src/renderer/canvas/badges/use-checks', () => ({ useChecks: () => mocks.checks, useProjectRepos: () => mocks.repos }))
 
 const LABEL = '0a1b2c3d'
 const originOf = (cardId: string) => `worfy-card://${cardId}.${LABEL}`
@@ -91,6 +93,7 @@ const events = (frame: FakeFrame) => frame.posted.filter(({ message }) => (messa
 beforeEach(() => {
   mocks.invoke.mockReset()
   mocks.workflowRoots.length = 0
+  mocks.checks = mocks.repos = undefined
   mocks.workflow.set({ model: undefined, error: undefined })
 })
 
@@ -144,6 +147,20 @@ describe('CardBridgeOverlay', () => {
     await waitFor(() => expect(card.posted).toHaveLength(1))
     expect(JSON.stringify(card.posted)).toContain('fresh')
     expect(JSON.stringify(card.posted)).not.toContain('old')
+  })
+
+  it.each([
+    ['of one repository is the Ticket\'s', [{ name: 'app', path: '/repo' }], 30],
+    ['of two is not', [{ name: 'app', path: '/repo' }, { name: 'web', path: '/web' }], undefined],
+  ])('the PR of a fork that a bare PR: line names in a Project %s (worfy-polish ticket 599)', async (_case, repos, pr) => {
+    const card = cardNode('notes', `${originOf('notes')}/index.html`)
+    mocks.repos = { mode: 'full', repos }
+    mocks.checks = { root: '/repo', worktrees: [], pulls: [{ number: 30, url: 'https://github.com/x/y/pull/30', state: 'OPEN', branch: 'patch-1', ci: null, verdict: null, foreignFork: true }], gh: { available: true, error: null, intervalMs: 60_000 } }
+    mocks.workflow.set({ model: { ...model('first'), tickets: [{ epic: 'e', num: 1, title: 'one', state: 'open', blockedNums: [], repo: 'app', pr: 30 }] }, error: undefined })
+    render(<CardBridgeOverlay />)
+    await act(async () => post(card, originOf('notes'), { type: 'worfy.request', requestId: 'c1', op: 'workflow.get' }))
+    await waitFor(() => expect(card.posted).toHaveLength(1))
+    expect((card.posted[0]!.message as { data: { tickets: { pr: { number: number } | null }[] } }).data.tickets.map((each) => each.pr?.number)).toEqual([pr])
   })
 
   it('sends workflow events only to a Card that subscribed, not to one that only read the workflow once', async () => {

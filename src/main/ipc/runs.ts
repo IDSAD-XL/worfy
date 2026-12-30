@@ -11,7 +11,7 @@ import { sharedRegistry } from '../agent/app-registry'
 import type { MaskedSessions } from '../agent/client-events'
 import { ClientHolders, clientOf, type ClientId } from '../clients'
 import { LinkedRun } from '../flight-recorder/linked'
-import type { FlightRecorder, RunProfile } from '../flight-recorder/service'
+import type { FlightRecorder, RunProfile, RunSubscriber } from '../flight-recorder/service'
 import { isRemoteCall } from '../link/caller'
 import { projectStore } from '../projects/store'
 import { defineHandler, emit, type HandlerModule } from './index'
@@ -43,8 +43,10 @@ export function runsHandlers(
       if (client === undefined) throw new Error('runs.open: the call came from no client')
       if (!holders.hold(client)) throw new Error('runs.open: the client is gone')
       const linked = linkedRun(event, projectId, run)
-      if (linked !== null) linkedRuns.set(client.id, (linkedRuns.get(client.id) ?? new Map<string, LinkedRun>()).set(keyOf(projectId, run), linked))
-      const opened = await (await service()).open(projectId, run, {
+      const key = keyOf(projectId, run)
+      const wasOpen = linkedRuns.get(client.id)?.has(key) === true
+      if (linked !== null) linkedRuns.set(client.id, (linkedRuns.get(client.id) ?? new Map<string, LinkedRun>()).set(key, linked))
+      const subscriber: RunSubscriber = {
         id: client.id,
         send: (view) => {
           if (!client.isDestroyed()) emit(client, runsChanged, linked?.view(view) ?? view)
@@ -56,7 +58,14 @@ export function runsHandlers(
               },
             }
           : {}),
-      })
+      }
+      const opened = await service()
+        .then((recorder) => recorder.open(projectId, run, subscriber))
+        .catch((error: unknown) => {
+          // Nobody closes a Run that did not open.
+          if (!wasOpen) linkedRuns.get(client.id)?.delete(key)
+          throw error
+        })
       return linked?.view(opened) ?? opened
     }),
     defineHandler(runsClose, async ({ projectId, run }, { event }) => {

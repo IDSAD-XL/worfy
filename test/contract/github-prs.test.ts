@@ -494,7 +494,7 @@ describe('PrTracker over the gh stub', () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
       const merged = { state: 'MERGED' as const, mergedAt: '2026-12-30T10:00:00Z' }
       let now = 0
-      for (const refusal of ['HTTP 403: Resource not accessible by integration (https://api.github.com/user)', 'gh: Resource not accessible by personal access token (HTTP 403)', 'gh: Not Found (HTTP 404)', 'To get started with GitHub CLI, please run:  gh auth login']) {
+      for (const refusal of ['HTTP 403: Resource not accessible by integration (https://api.github.com/user)', 'gh: Resource not accessible by personal access token (HTTP 403)','To get started with GitHub CLI, please run:  gh auth login']) {
         warn.mockClear()
         const gh = ghOf([pull(12, 'demo/01', { ...fork('stranger'), ...merged }), pull(11, 'demo/02', merged)], null, refusal)
         const tracker = new PrTracker({ run: gh.run, now: () => now })
@@ -511,9 +511,19 @@ describe('PrTracker over the gh stub', () => {
       warn.mockRestore()
     })
 
-    it('a refusal that passes holds the count back, as before: a limit, no network, an expired token', async () => {
+    it('a refusal that passes, or may, holds the count back, as before: a limit, no network, an expired token, a sign-in or an address the organization wants, a proxy', async () => {
       const merged = { state: 'MERGED' as const, mergedAt: '2026-12-30T10:00:00Z' }
-      for (const refusal of ['HTTP 403: You have exceeded a secondary rate limit', 'HTTP 403: API rate limit exceeded', 'error connecting to api.github.com', 'HTTP 502: Bad Gateway', 'HTTP 401: Bad credentials (https://api.github.com/user)']) {
+      for (const refusal of [
+        'HTTP 403: You have exceeded a secondary rate limit',
+        'HTTP 403: API rate limit exceeded',
+        'error connecting to api.github.com',
+        'HTTP 502: Bad Gateway',
+        'HTTP 401: Bad credentials (https://api.github.com/user)\nTry authenticating with:  gh auth login',
+        'gh: Resource protected by organization SAML enforcement. You must grant your Personal Access token access to this organization. (HTTP 403)',
+        'gh: Although you appear to have the correct authorization credentials, the `demo` organization has an IP allow list enabled, and your IP address is not permitted to access this resource. (HTTP 403)',
+        'gh: HTTP 403',
+        'gh: Not Found (HTTP 404)',
+      ]) {
         const gh = ghOf([pull(12, 'demo/01', { ...fork('octo-user'), ...merged }), pull(11, 'demo/02', merged)], null, refusal)
         const tracker = new PrTracker({ run: gh.run, now: () => 0 })
         await tracker.read('/r', ['demo/01'])
@@ -524,12 +534,16 @@ describe('PrTracker over the gh stub', () => {
     it('the names of the repository in its Project: a PR: line by the name of the layout, a bare one in a Project of one', async () => {
       const gh = ghOf([pull(12, 'demo/01', fork('stranger'))])
       const { pulls } = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/01'])
-      const found = (lines: Pick<Partial<Ticket>, 'pr' | 'prs' | 'repo' | 'repos'>, repo?: string | null) => pullOfTicket(snapshotOf(pulls), { epic: 'demo', num: 1, ...lines }, repo)?.number
+      const found = (lines: Pick<Partial<Ticket>, 'pr' | 'prs' | 'repo' | 'repos'>, repo?: string | null, all?: string[]) => pullOfTicket(snapshotOf(pulls), { epic: 'demo', num: 1, ...lines }, repo, all)?.number
       // The PRs here are of o/r, which the layout calls `app`.
       expect(found({ repos: ['app', 'web'], prs: [{ repo: 'app', number: 12 }] }, 'app')).toBe(12)
       expect(found({ repos: ['app', 'web'], prs: [{ repo: 'r', number: 12 }] }, 'app')).toBe(12)
       expect(found({ repos: ['app', 'web'], prs: [{ repo: 'web', number: 12 }] }, 'app')).toBeUndefined()
       expect(found({ repos: ['app', 'web'], prs: [{ repo: null, number: 12 }] }, 'app')).toBeUndefined()
+      // Its name on GitHub, unless the layout calls another repository so.
+      expect(found({ repos: ['app', 'r'], prs: [{ repo: 'r', number: 12 }] }, 'app', ['app', 'web'])).toBe(12)
+      expect(found({ repos: ['app', 'R'], prs: [{ repo: 'R', number: 12 }] }, 'app', ['app', 'R'])).toBeUndefined()
+      expect(found({ repos: ['r', 'app'], prs: [{ repo: 'r', number: 12 }] }, 'r', ['r', 'app'])).toBe(12)
       expect(found({ repo: 'app', pr: 12 }, null)).toBe(12)
       expect(found({ repo: 'app', pr: 12 })).toBeUndefined()
     })

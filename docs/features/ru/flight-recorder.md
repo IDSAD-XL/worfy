@@ -312,6 +312,7 @@ Projects». Run-ы читаются на той Machine, где они шли. �
 ([Transcripts and usage](transcripts-and-usage.md)). В словах агента, tool-а или человека в run-е там стоят
 placeholder-ы вместо значений, которые скрывает Masking ([Masking](masking.md)). Placeholder означает одно значение во всём
 открытом run-е: если две его Session назвали так два разных значения, у пришедшего позже номер там не тот, что в его чате.
+Placeholder, который агент написал сам в тексте неизвестной Session, остаётся как есть и может совпасть с именем значения другой Session.
 
 ### How it works
 

@@ -1,6 +1,6 @@
 import { pullOfTicket, type PullRequest } from '../../../shared/ipc/checks'
 import { invoke } from '../../ipc'
-import { useTicketChecksOf } from '../badges/use-checks'
+import { useProjectRepos, useTicketChecksOf } from '../badges/use-checks'
 import type { SlotProps } from '../badges'
 import { ActionButton } from './action-button'
 import { ActionMenu } from './action-menu'
@@ -30,10 +30,11 @@ async function openPull(pull: PullRequest): Promise<string | undefined> {
 }
 
 function OpenPullRequest({ root, ticket }: Extract<SlotProps['subject'], { kind: 'ticket' }>) {
+  const layoutNames = useProjectRepos(root)?.repos.map((each) => each.name)
   const sources = useTicketChecksOf(root, ticket) ?? []
   // The PR of the Ticket's branch in each place its checks come from, each repository once.
   const pulls = sources.flatMap(({ repo, snapshot }) => {
-    const pull = snapshot?.gh.available ? pullOfTicket(snapshot, ticket, repo?.name ?? null) : null
+    const pull = snapshot?.gh.available ? pullOfTicket(snapshot, ticket, repo?.name ?? null, layoutNames) : null
     return pull ? [{ repo: repo?.name ?? null, pull }] : []
   })
   if (pulls.length === 0) return null

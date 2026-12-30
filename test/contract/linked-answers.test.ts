@@ -570,6 +570,35 @@ describe('a Run of Autopilot', () => {
       // Once closed, nothing is kept of it.
       await calls.there('runs.close', { projectId: PROJECT, run: RUN })
       expect(await again()).toEqual(['for \u2039SECRET_1\u203a', 'for \u2039SECRET_2\u203a'])
+      // Nor when the Linked machine that had it open goes.
+      await calls.there('runs.open', { projectId: PROJECT, run: RUN, patches: true })
+      expect(await again()).toEqual(['for \u2039SECRET_2\u203a', 'for \u2039SECRET_1\u203a'])
+      calls.goneThere()
+      expect(await again()).toEqual(['for \u2039SECRET_1\u203a', 'for \u2039SECRET_2\u203a'])
+    })
+
+    it.each([
+      ['leaves no names behind', false, ['for \u2039SECRET_1\u203a', 'for \u2039SECRET_2\u203a']],
+      ['leaves those of the Run that is open already', true, ['for \u2039SECRET_2\u203a', 'for \u2039SECRET_1\u203a']],
+    ])('an open that fails %s', async (_case, isOpen, names) => {
+      hide(SECOND, OTHER)
+      let fails = false
+      const service = {
+        list: async () => [],
+        open: async (_project: string, _run: string, subscriber: RunSubscriber) => {
+          subscriber.send(viewOf([BOTH[1]!, BOTH[0]!]))
+          if (fails) throw new Error('the Journal does not read')
+          return viewOf([])
+        },
+        close: () => true,
+        drop: () => undefined,
+        retry: async () => viewOf(BOTH),
+      }
+      calls = await callsOf(runsHandlers(async () => service, () => [{ id: PROJECT, path: repo }], () => stand.sessions))
+      if (isOpen) await calls.there('runs.open', { projectId: PROJECT, run: RUN })
+      fails = true
+      await expect(calls.there('runs.open', { projectId: PROJECT, run: RUN })).rejects.toThrow('the Journal does not read')
+      expect(notes((await calls.there('runs.retry', { projectId: PROJECT, run: RUN })) as RunView)).toEqual(names)
     })
 
     const sent = (view: RunView): (string | null)[] => {

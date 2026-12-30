@@ -1912,6 +1912,8 @@ describe('what a Ticket may call a repository of the Project (worfy-polish ticke
     expect(await names(layoutOf('core', 'web'), { '/p/core': ['Demo/Shared-Lib'], '/p/web': ['demo/web'] })).toEqual({ 'demo/shared-lib': { names: ['core', 'Shared-Lib'] }, 'demo/web': { names: ['web'] } })
     // `lib` is the folder of one and the name on GitHub of the other: the layout decides.
     expect(await names(layoutOf('lib', 'core'), { '/p/lib': ['demo/shared'], '/p/core': ['demo/lib'] })).toEqual({ 'demo/shared': { names: ['lib', 'shared'] }, 'demo/lib': { names: ['core'] } })
+    // The same with `lib` on another server, or with no remote at all.
+    expect(await names(layoutOf('Lib', 'core'), { '/p/core': ['demo/lib'] })).toEqual({ 'demo/lib': { names: ['core'] } })
     // Two repositories of one name on GitHub: it is neither's.
     expect(await names(layoutOf('a', 'b'), { '/p/a': ['one/lib'], '/p/b': ['two/lib'] })).toEqual({ 'one/lib': { names: ['a'] }, 'two/lib': { names: ['b'] } })
     // Two folders of one repository.

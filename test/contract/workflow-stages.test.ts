@@ -1198,6 +1198,9 @@ describe('a Ticket over several repositories (worfy-multi-repo-ticket 04, ADR-01
     const forked = { ...tracked(118, ws.head(ws.app), 'OPEN', [check('failure')]), branch: 'patch-1', foreignFork: true as const }
     const pulls = new Map([[ws.app, [forked]]])
     expect(await stageIn(readerOver(ws, pulls, []), ws, [claimed({ repos: ['app'], prs: [{ repo: 'app', number: 118 }] })])).toMatchObject({ stage: 'ci', sub: 'failing' })
+    // `r` is another repository here, though GitHub calls `app` so.
+    const others = { ...profileOf(ws), repos: [{ name: 'app', path: ws.app }, { name: 'r', path: ws.lib }] }
+    expect(await stageIn(readerOver(ws, pulls, [], others), ws, [claimed({ repos: ['app'], prs: [{ repo: 'r', number: 118 }] })])).not.toMatchObject({ sub: 'failing' })
     const single = { ...profileOf(ws), repos: [{ name: 'app', path: ws.app }] }
     const bare = modelOf(ws.app, [claimed({ repos: undefined, prs: undefined, releases: undefined, pr: 118 })])
     expect(ticket(await readerOver(ws, pulls, [], single).read(ws.app, bare), 5)).toMatchObject({ stage: 'ci', sub: 'failing' })

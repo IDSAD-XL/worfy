@@ -227,7 +227,7 @@ export class StageReader {
       const where = inWork(ticket) ? reposOf(ticket) : []
       const read: { name: string; path: string | null; pull: TrackedPull | null; facts: RepoStageFacts }[] = []
       for (const { name, path } of where) {
-        const pull = path === null ? null : this.pullOf(pulls.get(path) ?? [], ticket, several ? name : null)
+        const pull = path === null ? null : this.pullOf(pulls.get(path) ?? [], ticket, several ? name : null, profile.repos.map((repo) => repo.name))
         const open = pull?.state === 'OPEN' ? pull : null
         read.push({
           name,
@@ -288,8 +288,8 @@ export class StageReader {
   }
 
   /** The PR of a Ticket's branch: an open one first, then a merged one, newest first (pullOfTicket). */
-  private pullOf(pulls: readonly TrackedPull[], ticket: Ticket, layoutName: string | null): TrackedPull | null {
-    const found = pullOfTicket({ root: '', worktrees: [], pulls: [...pulls], gh: { available: true, error: null, intervalMs: 1 } }, ticket, layoutName)
+  private pullOf(pulls: readonly TrackedPull[], ticket: Ticket, layoutName: string | null, layoutNames: readonly string[]): TrackedPull | null {
+    const found = pullOfTicket({ root: '', worktrees: [], pulls: [...pulls], gh: { available: true, error: null, intervalMs: 1 } }, ticket, layoutName, layoutNames)
     return found === null ? null : (pulls.find((pull) => pull.number === found.number) ?? null)
   }
 

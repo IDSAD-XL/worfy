@@ -445,6 +445,17 @@ describe('ChecksBadges on a Ticket over several repositories (worfy-multi-repo-t
     expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #50')
   })
 
+  it('a PR: line with the name of another repository of the layout names no PR of this one, though GitHub calls this one so (worfy-polish ticket 599)', async () => {
+    const forked = { ...pullOn(50, 'patch-1', 'passing', null), foreignFork: true as const }
+    repos = { mode: 'silent', repos: [{ name: 'api', path: API }, { name: 'r', path: WEB }] }
+    snapshotsByRoot = { [API]: snap(API, [forked, pullOn(41, 'fix/named', 'passing', null)]), [WEB]: snap(WEB, []) }
+    const named: Ticket = { ...onlyApi, num: 11, branch: 'fix/named', prs: [{ repo: 'r', number: 50 }] }
+    model = { ...model, tickets: [named] }
+    const { default: ChecksBadges } = await load()
+    render(<ChecksBadges subject={subject(named)} />)
+    expect((await screen.findByTestId('checks-pr')).textContent).toBe('PR #41')
+  })
+
   it('a repository the Project does not have is left out; one left gives one row as before', async () => {
     const elsewhere: Ticket = { ...both, num: 10, repos: ['api', 'gone'], repo: 'gone' }
     model = { ...model, tickets: [elsewhere] }

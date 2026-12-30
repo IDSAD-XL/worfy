@@ -905,8 +905,8 @@ the disk runs low.
   Stable copy line of [Acceptance](acceptance.md) say that GitHub did not answer, and the next read asks again. On the
   board, in Run history and in the Stable copy line only a branch with no own PR beside the fork's says so, and the others keep their PRs. The merged lines of Insights are not
   counted meanwhile when a merged PR of a fork is among those read, so that none is passed by for good. An account that may never ask, as
-  the token of a GitHub App (HTTP 403 or 404, not a rate limit), holds nothing back: the lines of the other PRs are counted, those of forks are not, and the log says
-  so once for each Project. All of them follow the one rule of `src/main/github/own-pull.ts`; the runs of [Schedules](schedules.md) have no `PR:` line and go by the fork alone. On a
+  the token of a GitHub App ("Resource not accessible by integration") or gh with no login on github.com, holds nothing back: the lines of the other PRs are counted, those of forks are not, and the log says
+  so once for each Project. Any other refusal may pass, as a 401 or a 403 of an organization's sign-in, and holds the count back. All of them follow the one rule of `src/main/github/own-pull.ts`; the runs of [Schedules](schedules.md) have no `PR:` line and go by the fork alone. On a
   GitHub Enterprise Server your own fork is not recognized: name its PR by a `PR:` line.
 - **What main accepts.** `checks.get` takes a Project root or one of its repositories, and branches that are `<epic>/<NN>` or named by the
   workflow model for that repository's Tickets. Any other refuses the whole call, so the renderer sends only branches that pass. At most 500

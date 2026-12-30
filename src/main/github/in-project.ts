@@ -21,8 +21,9 @@ export async function reposInProject(layout: Pick<ProjectLayout, 'root' | 'repos
   for (const { repo } of known) {
     const names = known.filter((each) => same(each.repo, repo)).map(({ name }) => name)
     const onGithub = repo.slice(repo.indexOf('/') + 1)
-    const isAnothers = known.some((each) => !same(each.repo, repo) && (same(each.name, onGithub) || same(each.repo.slice(each.repo.indexOf('/') + 1), onGithub)))
-    found.set(repo.toLowerCase(), { ...(layout.repos.length === 1 ? { only: true } : {}), names: [...new Set(isAnothers ? names : [...names, onGithub])] })
+    // By every folder of the layout: one without a repository on GitHub has its name too.
+    const isTaken = layout.repos.some(({ name }) => same(name, onGithub)) || known.some((each) => !same(each.repo, repo) && same(each.repo.slice(each.repo.indexOf('/') + 1), onGithub))
+    found.set(repo.toLowerCase(), { ...(layout.repos.length === 1 ? { only: true } : {}), names: isTaken ? names : [...names, onGithub] })
   }
   return found
 }

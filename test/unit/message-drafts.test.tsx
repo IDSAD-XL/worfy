@@ -1140,6 +1140,12 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
           expect((await back(sent, queue, false, ({ drafts, key, file }) => drafts.returnQueue(key, [{ text: 'look at it', chips: [file('quill/plan.txt')] }], false))).text).toBe(`look at it\n\n${queue[0]!.text}`)
         })
 
+        it('beside one with the same file named in full, which takes the place in the field, it is a message of its own', async () => {
+          const masked = `look at it\n\n${line('/data/\u2039WORD_1\u203a/plan.txt')}`
+          const { text } = await back([{ text: 'look at it', files: ['quill/plan.txt'] }], [{ text: 'look at it', files: ['quill/plan.txt'] }, { text: masked }], false)
+          expect(text.split('\n\n').sort()).toEqual([...masked.split('\n\n'), 'look at it'].sort())
+        })
+
         it('with another picture it is a message of its own', async () => {
           const queue = [{ text: `look at it\n\n${line('/data/\u2039WORD_1\u203a/plan.txt')}\n\nAttached images: other.png` }]
           expect((await back([{ text: 'look at it', files: ['quill/plan.txt'] }], queue, true)).text).toBe(`look at it\n\n${queue[0]!.text}`)

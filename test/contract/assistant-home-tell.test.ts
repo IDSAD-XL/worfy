@@ -298,6 +298,26 @@ describe('the connection', () => {
     expect([shown(), mac.checks, pc.asked]).toEqual([ON_PC, 1, 1])
   })
 
+  // Node warns of a leak from eleven listeners of one event on.
+  it.each([
+    ['comes back', true],
+    ['does not', false],
+  ])('twelve items wait for a connection that %s with one listener, and leave none (worfy-polish ticket 599)', async (_, back) => {
+    await pair()
+    await connect()
+    cut()
+    await vi.waitFor(() => expect(mac.calls.machines()).toMatchObject([{ online: false }]), { timeout: ms(10_000) })
+    const { service } = mac.machine
+    const before = service.listenerCount('connected')
+    const answers = Array.from({ length: 12 }, (_each, index) => reaches(service, pc.machine.service.machine.id, back && index > 0 ? ms(10_000) : 50))
+    expect(service.listenerCount('connected')).toBe(before + 1)
+    // The first gives up; the others wait on.
+    expect(await answers[0]).toBe(false)
+    if (back) await connect()
+    expect(await Promise.all(answers)).toEqual(answers.map((_each, index) => back && index > 0))
+    expect(service.listenerCount('connected')).toBe(before)
+  })
+
   it('it broke off before the call and does not come back: the home shows it itself', async () => {
     await pair()
     await connect()

@@ -38,16 +38,31 @@ export async function reaches(service: Pick<LinkService, 'connectionTo' | 'on' |
   return false
 }
 
+/** What waits for the next connection of each service, and the one listener it has there: every item of a look waits at once. */
+const waiting = new WeakMap<object, { readonly each: Set<() => void>; readonly listener: () => void }>()
+
 /** Settles when a connection opens, to whatever Machine, or after `withinMs`. */
 function connected(service: Pick<LinkService, 'on' | 'off'>, withinMs: number): Promise<void> {
+  let waits = waiting.get(service)
+  if (waits === undefined) {
+    const each = new Set<() => void>()
+    waits = { each, listener: () => [...each].forEach((done) => done()) }
+    waiting.set(service, waits)
+    service.on('connected', waits.listener)
+  }
+  const { each, listener } = waits
   return new Promise((resolve) => {
     const done = (): void => {
       clearTimeout(timer)
-      service.off('connected', done)
+      each.delete(done)
+      if (each.size === 0) {
+        waiting.delete(service)
+        service.off('connected', listener)
+      }
       resolve()
     }
     const timer = setTimeout(done, withinMs)
-    service.on('connected', done)
+    each.add(done)
   })
 }
 
