@@ -54,11 +54,10 @@ Code: `src/main/results/result-files.ts:122-130` · key lines: 126, 128
 
 ## 4. main картинку не декодирует
 
-Code: `src/main/images/protocol.ts:412-423` · key lines: 414, 418
+Code: `src/main/images/protocol.ts:414-422` · key lines: 415, 419
 
 ```ts
-export function offMainOnlyResizer(platform: NodeJS.Platform, parts: Pick<PictureResizers, 'thumbnail' | 'temp' | 'offMain'> & { ready: () => Promise<void> }): PictureResizer {
-  const hidden: PictureResizer = async (bytes, width) => {
+  const once = async (bytes: Uint8Array, width: number): Promise<Rendition | null> => {
     await parts.ready()
     try {
       return await withinTimeLimit((signal) => parts.offMain(bytes, width, signal))
@@ -67,34 +66,56 @@ export function offMainOnlyResizer(platform: NodeJS.Platform, parts: Pick<Pictur
       throw error
     }
   }
-  return platform === 'darwin' ? thumbnailResizer({ thumbnail: parts.thumbnail, temp: parts.temp, fallback: hidden }) : hidden
-}
 ```
 
-- Что делает: ждёт, пока скрытый renderer готов, и отдаёт работу ему; на macOS PNG сначала берёт Quick Look. Отказ остаётся отказом.
+- Что делает: ждёт, пока скрытый renderer готов, и отдаёт работу ему с пределом в 2 s. Отказ остаётся отказом, main копию не делает.
 - Почему здесь: рядом живёт код копий для плиток окна, `pictureResizerFor`. Файла нет в списке Ticket-а.
 - Без него: после запуска worfy скрытый renderer ещё не готов, и первые картинки сетки декодирует main.
 - Требование: [Готово, когда](../issues/27-уменьшенная-картинка-result-а.md#готово-когда)
 - Риски и пробелы test-ов: Quick Look и скрытый renderer в test-ах подменены; настоящий Electron не запускался.
 
-## 5. Что сознательно не меняли
+## 5. Упавший renderer не забирает соседние копии
+
+Code: `src/main/images/protocol.ts:424-434` · key lines: 429, 430
+
+```ts
+  let last: Promise<unknown> = Promise.resolve()
+  const hidden: PictureResizer = async (bytes, width) => {
+    try {
+      return await once(bytes, width)
+    } catch (error) {
+      if (!(error instanceof CopyRendererGone)) throw error
+      const again = last.then(() => once(bytes, width))
+      last = again.catch(() => undefined)
+      return again
+    }
+  }
+```
+
+- Что делает: если renderer исчез, пробует копию ещё раз. Вторые попытки идут по одной, поэтому картинка, которая его роняет, во второй раз роняет только себя.
+- Почему здесь: повтор попросило review; здесь видно, что отказ пришёл от исчезнувшего renderer-а, а не от самой картинки.
+- Без него: четыре копии делаются сразу, и три целые картинки получают `no-copy` из-за четвёртой.
+- Требование: [Готово, когда](../issues/27-уменьшенная-картинка-result-а.md#готово-когда)
+- Риски и пробелы test-ов: падение подменено. Другая картинка, которая тоже роняет renderer, может задеть чужую вторую попытку.
+
+## 6. Что сознательно не меняли
 
 - Плитки окна Linked machine по-прежнему берут целый файл: spec говорит «может взять», Ticket этого не просит.
 - Плитки своей Machine по-прежнему получают копию от main, когда больше некому.
 
-## 6. Как проверено
+## 7. Как проверено
 
-- Test-ы новых частей были красными до кода: 13 упавших. После — 98 зелёных в трёх файлах; новые test-ы с `--repeats 9` — exit 0.
-- Сценарий `results-small-pictures` в test-е главного потока: p99 4,2 ms, самая долгая задержка 8,3 ms.
+- Test-ы новых частей были красными до кода: 13 упавших, в круге 1 review ещё 4. После — 103 зелёных в трёх файлах; новые test-ы с `--repeats 9` — exit 0.
+- Сценарий `results-small-pictures` в test-е главного потока, с `WORFY_PERF_BUDGET=full`: p99 4,2 ms, самая долгая задержка 8,3 ms. Без переменной он на Mac пропускается.
 - 1184 картинки из `evidence/` уменьшены script-ом скрытого renderer-а в headless Chrome: медиана 21 KB вместо 144 KB.
-- 9 mutant-ов, все красные. Проверка типов и eslint изменённых файлов — exit 0.
+- 18 mutant-ов за два круга, все красные. Проверка типов и eslint изменённых файлов — exit 0.
 - Не запускались: полный `pnpm test`, gate fast, e2e, Windows, телефон.
 
 ## Проверить себя
 
 1. Скрытый renderer не запустился вовсе. Что получит телефон на Windows и почему не копию от main?
    - Ответ: `no-copy`. Ожидание заканчивается, renderer отказывает, и отказ доходит до ответа. main не декодирует, чтобы сетка его не держала.
-   - Строки: `src/main/images/protocol.ts:412-423`
+   - Строки: `src/main/images/protocol.ts:414-422`
 2. Почему копия, которая больше исходника, не становится ответом `no-copy`?
    - Ответ: картинка цела, и отправить её саму дешевле. `CopyLarger` превращается в `null`, а `null` значит «отдать файл как есть».
-   - Строки: `src/main/images/protocol.ts:417-420`, `src/main/results/result-files.ts:128-128`
+   - Строки: `src/main/images/protocol.ts:418-421`, `src/main/results/result-files.ts:128-128`

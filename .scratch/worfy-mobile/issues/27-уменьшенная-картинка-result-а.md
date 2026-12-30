@@ -18,13 +18,13 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 ## Готово, когда
 
 - [ ] копия делается по запросу и не пишется в репозиторий; снимок уже 600 точек отдаётся как есть;
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts --repeats 9` exit 0 · mac - · caeb291d241f78c30086cb4d0d8418eb673a043e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts --repeats 9` exit 0 · mac - · 4c5c499047129a455b7fd62c18771206135d3b02
 - [ ] светлая и тёмная картинка, клип, Code story, битый файл и файл больше предела — у каждого свой верный ответ;
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts test/contract/image-protocol.test.ts test/contract/copy-renderer.test.ts` exit 0 · mac - · caeb291d241f78c30086cb4d0d8418eb673a043e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts test/contract/image-protocol.test.ts test/contract/copy-renderer.test.ts` exit 0 · mac - · 4c5c499047129a455b7fd62c18771206135d3b02
 - [ ] прежние части отвечают как раньше; размер копии для настоящих снимков из `evidence/` записан;
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts` exit 0; the sizes stand in the result · mac - · caeb291d241f78c30086cb4d0d8418eb673a043e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts` exit 0; the sizes stand in the result · mac - · 4c5c499047129a455b7fd62c18771206135d3b02
 - [ ] сетка из 60 запросов не держит главный поток: test главного потока зелёный.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t results-small-pictures --repeats 9` exit 0 · mac - · caeb291d241f78c30086cb4d0d8418eb673a043e
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t results-small-pictures --repeats 9` exit 0 · mac - · 4c5c499047129a455b7fd62c18771206135d3b02
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
 
 ## Итог
@@ -46,10 +46,13 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 **Старый worfy** не знает этих частей и отказывает: `results.file: invalid input … Invalid option: expected one of "light"|"dark"|"prototype"`. Телефон получает ошибку вызова, а не файл. Ему остаётся показать на плитке значок вида. Сам он целые файлы для сетки просить не должен.
 
-**Кто уменьшает.** Готовый код worfy-polish 227 и 228: на macOS PNG уменьшает Quick Look, остальное — скрытый renderer. Для телефона есть два отличия (`offMainOnlyResizer`):
+**Кто уменьшает.** Готовый код worfy-polish 227 и 228: на macOS PNG уменьшает Quick Look, остальное — скрытый renderer. Для телефона есть три отличия (`offMainOnlyResizer`):
 
 - `nativeImage` в main не запускается никогда. Плитка окна в крайнем случае получает копию от main; здесь вместо этого ответ `no-copy`.
 - Копия ждёт, пока скрытый renderer будет готов. У плитки окна первую копию делает main, и сетка из 60 картинок после запуска досталась бы ему вся.
+- Если скрытый renderer упал, каждую копию, которую он делал, пробуют ещё раз, по одной. Картинка, на которой он падает дважды, получает `no-copy`, а соседние — свои копии.
+
+Когда worfy закрывается, новый скрытый renderer больше не создаётся: копия, которая ждала, получает отказ.
 
 **Замер** (1184 картинки из `evidence/` этого репозитория, script скрытого renderer-а в headless Chrome на этом Mac, ширина 600):
 
@@ -62,7 +65,7 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 - Уменьшены 1156, ещё 28 уже не шире 600 точек, ошибок нет. PNG вышли 116 копий, остальные JPEG. Самый большой ответ — 233 KB: узкая картинка как есть.
 - Одна копия — 8 ms по медиане, 31 ms самая долгая; 60 самых тяжёлых подряд — 1,0 s. Quick Look (`qlmanage`) сделал 60 самых тяжёлых PNG за 1,1 s.
 - **Очередь нужна, cache — нет.** Предел в 2 s считается с начала работы. Если начать 60 картинок сразу, на машине вдвое медленнее последние могут не успеть. Поэтому вместе с чтением файла делаются четыре сразу (`COPIES_AT_ONCE`). Повторная копия дешевле, чем хранить её.
-- Главный поток на 60 картинках по 1 MB: p99 4,2 ms, самая долгая задержка 8,3 ms. Без очереди 9,1 и 13,6 ms. Бюджет — 50 и 200 ms. Это новый сценарий `results-small-pictures`; в нём скрытый renderer подменён.
+- Главный поток на 60 картинках по 1 MB: p99 4,2 ms, самая долгая задержка 8,3 ms. Без очереди 9,1 и 13,6 ms. Бюджет — 50 и 200 ms. Это новый сценарий `results-small-pictures`; в нём скрытый renderer подменён. Вне CI на Linux он идёт только с `WORFY_PERF_BUDGET=full`: без переменной команда даёт exit 0 и пропускает все test-ы.
 
 **Пределы и Masking.** Картинку находит тот же код, что и целую: по id Result-а из списка этой Machine, с проверкой имени и ссылок, до 8 MB, из commit-а своей строки. Поэтому Linked machine не получает ничего, чего не могла прочитать раньше. Masking меняет текст, а картинки и раньше уходили как есть. Копия сделана из тех же точек, их в ней меньше, и метаданных файла в ней нет.
 
@@ -74,12 +77,13 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 **Известные пределы.**
 
+- Если две картинки подряд роняют скрытый renderer, вторая может задеть чужую повторную попытку. Тогда целая картинка тоже получит `no-copy` до следующего запроса.
 - PNG не шире 600 точек отдаётся как есть без проверки содержимого, и битый тоже.
 - У анимации в GIF копия — один кадр.
 - На macOS копию Quick Look в JPEG кодирует main. Это картинка 600 точек шириной, в настоящем Electron время не измерено.
 
-**Test-ы.** Кроме своих: 252 файла, которые называют изменённые файлы или сканируют репозиторий, семью частями; все зелёные с первого раза.
+**Test-ы.** Кроме своих: 252 файла, которые называют изменённые файлы или сканируют репозиторий, семью частями; все зелёные с первого раза. Это было до круга 1 review; после него — 12 файлов вокруг изменённого кода, 329 test-ов, тоже зелёные.
 
-**Mutant-ы:** 9, все красные.
+**Mutant-ы:** 9 в первой версии и 9 в круге 1, все красные. Среди вторых — три, которые нашло review: без предела в 2 s, 60 копий сразу, чтение без проверки, тот ли это файл.
 
 **Не проверено:** настоящий Electron (Quick Look и скрытый renderer внутри worfy), Windows, полный `pnpm test`, gate fast, e2e, телефон.
