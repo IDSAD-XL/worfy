@@ -16,6 +16,7 @@ harness/evals/results/
 scripts/eval-outcome/results/
 # Results of `pnpm eval:pilot`: the runs, their kept folders and the scores stay local until a clean publication.
 scripts/eval-pilot/results/
-# insights-server/: what `cf` builds and its local database, and local secrets.
+# insights-server/: the index of the sources, written before each deploy; what `cf` builds and its local database, and local secrets.
+insights-server/src/source-index.json
 .cloudflare/
 .dev.vars*

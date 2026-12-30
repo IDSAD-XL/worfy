@@ -479,6 +479,14 @@ no installation ID. The server makes at most 5 issues a day, keeps one for each 
 developer writes the build with the fix into the issue, and the server tells it to every worfy that sent this error in
 the last 90 days. When the error comes from that build or a later one, the server opens the issue again.
 
+The server can also look for the cause of an error with a model, with the developer's own key; nobody's Claude subscription is used
+for it. It is off until the developer switches it on. It sends up to five files of worfy, which are public, at the commit of the
+build, and the cleaned lines of the log that a known computer sent for this error, to Anthropic; the notice says so, and so does Settings → Diagnostics. Every line the answer quotes has to stand in
+these files or in the log, else it counts as "not found". The cause stands in the issue as a hypothesis with its quotes. One error is asked about
+once in a build; when nothing was found and it comes on another day, a smaller model tries once more, and its answer is marked as
+weak. The server makes at most 20 such calls a day and spends at most 50 dollars a month. A computer with Codex alone is served in the same way. Why the server and
+not the computer: [ADR-0132](../adr/0132-where-the-diagnosis-runs.md).
+
 #### A failed start
 
 The window is titled "worfy could not start". It has four parts: the step that failed and what that step was doing, the
@@ -668,7 +676,7 @@ long, no timer runs.
 
 **Settings → Diagnostics** (group App) begins with the [daily Report](#the-daily-report):
 
-- "Send daily reports", the switch. While worfy has no address to send to, it is off, cannot be pressed and says so.
+- "Send daily reports", the switch, with what goes, and that cleaned lines about an error may also go to Anthropic. While worfy has no address to send to, it is off, cannot be pressed and says so.
 - "Last report": "Last sent: 2026-12-28" or "Nothing sent yet", whether it went without the texts of its errors, and the day of a Report the server refused since. "Show what was sent" opens the last Report with a line for each
   field; "Copy" there gives the very text the server took.
 - "Installation ID", with "Copy": by it the developer finds the Reports of this worfy when you send it to him.
@@ -768,6 +776,9 @@ neither write a line nor record a profile.
 | `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | The form of a Report, shared with the server, and how an error is recognized. |
 | `insights-server/src/index.ts`, `insights-server/src/store.ts` | The server that takes the Reports: the checks of a request, and its database. |
 | `insights-server/src/queue.ts`, `insights-server/src/issues.ts`, `insights-server/src/github.ts` | The issues of the errors that come again: one job in ten minutes, the text of an issue, the requests to GitHub. |
+| `insights-server/src/diagnose.ts`, `insights-server/src/anthropic.ts`, `insights-server/src/spend.ts` | The search for a cause: one error in a run, the question to the model and its answer, the prices and limits. |
+| `insights-server/src/sources.ts`, `insights-server/scripts/source-index.mjs` | Which files of worfy an error points at and what of them the model gets; the index they are found by, built before each deploy. |
+| `src/shared/insights/quotes.ts` | Whether each quote of a cause stands where the model says. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Where its records come from: the copy of main's console, shared with the link journal, and what main did not catch. |
 | `src/main/storage/rotating-file.ts` | The file that rotates by size, shared with the link journal. |
 | `src/renderer/diagnostics/window-errors.ts` | The errors of a window and their send to main; installed once in `src/renderer/main.tsx`, called by `ErrorBoundary`. |
@@ -812,6 +823,9 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
   told or while the switch is off, each answer of the server, the token in no file but its own, a switch turned off during a request.
 - `test/contract/insights-issues.test.ts`: the server over a small GitHub on this computer: when an issue is made and that it is made once,
   foreign text in it, what a person wrote into it, the way of a fix back to the clients, a token that does not work.
+- `test/contract/insights-diagnose.test.ts`: the server over a small Anthropic: which errors a model is asked about and how often, answers
+  that are thrown away, the limits of money, a key that is refused, orders in a line of the log.
+- `test/unit/insights-sources.test.ts`, `test/unit/insights-quotes.test.ts`: the files of an error, the form of the question and the answer; quotes that stand and that do not.
 - `test/contract/insights-notice.test.tsx`: the notice in several windows and in First run, over main's own code.
 - `test/unit/daily-reports.test.tsx`: the rows of Settings → Diagnostics.
 - `test/unit/insights-count.test.ts`, `test/contract/insights-window.test.tsx`: what counts as the use of a feature, and that the

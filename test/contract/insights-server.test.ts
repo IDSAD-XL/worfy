@@ -516,7 +516,7 @@ describe('the configuration', () => {
     expect(config).toMatch(/^ *traces: \{ enabled: false \},$/m)
   })
 
-  it('cleans every night, works off the queue of the issues every ten minutes and has one address', () => {
+  it('cleans every night, works off the two queues every ten minutes and has one address', () => {
     expect(config).toContain("triggers: [triggers.scheduled({ schedule: '17 3 * * *' }), triggers.scheduled({ schedule: '*/10 * * * *' })],")
     expect(config).toMatch(/^ *previewUrls: false,$/m)
   })
@@ -533,7 +533,7 @@ describe('the SQL of the README', () => {
   }
 
   it('runs, every statement of it', () => {
-    expect(statements).toHaveLength(12)
+    expect(statements).toHaveLength(18)
     for (const sql of statements) db.sqlite.prepare(sql).all()
   })
 

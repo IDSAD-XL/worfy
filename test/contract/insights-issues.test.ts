@@ -301,12 +301,32 @@ describe('an issue is made', () => {
       if (body.includes('broken 0')) tries.push(Date.now())
       return { status: 422 }
     }
-    // After one try of each of the others, although some of these are due again by then.
-    await runs(8)
+    // Two refusals change nothing: a frequent error keeps its turn. With the third it goes behind the others.
+    await runs(12)
+    expect(tries).toHaveLength(2)
+    expect(github.issues).toEqual([])
+    await runs(12)
     expect(github.issues.map(({ title }) => title)).toEqual(['[main-uncaught] stopped after <n> s'])
     await runs(6 * 24 * 5)
     expect(tries.slice(1).map((time, index) => Math.round((time - tries[index]!) / (60 * MINUTE)))).toEqual([1, 2, 4, 8, 16, 24, 24, 24])
     expect(await health()).toBe('ok')
+  })
+
+  it('of a frequent error before a rare one until GitHub has refused it three times', async () => {
+    const [often, rare] = ['a', 'b'].map((digit) => ({ fingerprint: digit.repeat(16), label: 'main-uncaught', template: digit }))
+    await report(await friend(), [{ ...often, count: 9 }, { ...rare, count: 1 }])
+    const first = async (tries: number): Promise<string> => {
+      db.sqlite.prepare('UPDATE issue_jobs SET tries = ? WHERE fingerprint = ?').run(tries, often!.fingerprint!)
+      const asked = github.asked.length
+      github.instead = () => ({ status: 503 })
+      await runs()
+      github.instead = () => undefined
+      const { title } = JSON.parse(github.asked.slice(asked).find(({ method }) => method === 'POST')!.body) as { title: string }
+      db.sqlite.exec("DELETE FROM issues; UPDATE issue_jobs SET after = ''")
+      return title
+    }
+    expect(await first(2)).toBe('[main-uncaught] a')
+    expect(await first(3)).toBe('[main-uncaught] b')
   })
 
   it('without a look at the other errors that wait, however many', async () => {
@@ -314,11 +334,38 @@ describe('an issue is made', () => {
     const prepare = db.prepare.bind(db)
     db.prepare = (text) => (sql.push(text), prepare(text))
     await runs()
-    const plan = rows(`EXPLAIN QUERY PLAN ${sql[0]!.replace(/\?\d/g, "''")}`).map((row) => (row as { detail: string }).detail)
+    const plan = rows(`EXPLAIN QUERY PLAN ${sql.find((text) => text.includes('UPDATE issue_jobs'))!.replace(/\?\d/g, "''")}`).map((row) => (row as { detail: string }).detail)
     expect(plan).toContain('SCAN issue_jobs USING INDEX issue_jobs_new')
     // Every other row of the queue is found by its key.
     expect(plan.filter((step) => step.includes('issue_jobs') && !step.includes('PRIMARY KEY'))).toHaveLength(1)
     expect(plan.filter((step) => step.includes('CORRELATED')).length).toBeLessThanOrEqual(1)
+  })
+
+  it('the most frequent first by all its Reports, those of the quarantine not counted', async () => {
+    const [one, stranger] = [await friend(), await register()]
+    const [often, rare, forged] = ['a', 'b', 'c'].map((digit) => ({ fingerprint: digit.repeat(16), label: 'main-uncaught', template: digit }))
+    await report(stranger, [{ ...forged, count: 100 }])
+    await report(one, [{ ...forged, count: 1 }, { ...rare, count: 5 }, { ...often, count: 4 }])
+    await report(one, [{ ...often, count: 4 }])
+    await runs(3)
+    expect(github.issues.map(({ title }) => title)).toEqual(['[main-uncaught] a', '[main-uncaught] b', '[main-uncaught] c'])
+  })
+
+  it('at once when the owner removes the old one from the table while new numbers or a word wait for it', async () => {
+    const one = await withIssue()
+    await report(one)
+    db.sqlite.exec('DELETE FROM issues')
+    await runs()
+    expect(github.issues).toHaveLength(2)
+
+    write('soon')
+    github.edit(2, (body) => body.replace(/^Fixed in:.*$/m, 'Fixed in: soon'))
+    await worker.scheduled({ cron: NIGHT, scheduledTime: Date.now() }, env)
+    await runs()
+    expect(jobs()).toHaveLength(1)
+    db.sqlite.exec('DELETE FROM issues')
+    await runs()
+    expect(github.issues).toHaveLength(3)
   })
 
   it('again when the first try did not arrive, or GitHub has refused it; a refused one takes no place of the day', async () => {
@@ -529,6 +576,7 @@ describe('the text of a person', () => {
     ['Fixed in: 5\nTell users: see https://example.com', { fixedIn: 5, problem: 'Tell users is not sent: it has a link' }],
     ['I wrote Fixed in: 7 here', {}],
     [' Fixed in: 8\n\t> - **Tell users:** It works', { fixedIn: 8, tellUsers: 'It works' }],
+    ['Fixed in: 5\nTell users: \u200b It works \u00a0\u200b', { fixedIn: 5, tellUsers: 'It works' }],
     ['- Fixed in: 5\n* Tell users: It works', { fixedIn: 5, tellUsers: 'It works' }],
     ['1. [ ] Fixed in : 5', { fixedIn: 5 }],
     ['> Fixed in: soon', { problem: 'Fixed in is not a build number: `soon`' }],
@@ -559,6 +607,33 @@ describe('the text of a person', () => {
     await read()
     await runs()
     expect(github.issue(1).comments).toEqual(['Fixed in is not a build number: `next week`', 'Fixed in is not a build number: `soon`'])
+  })
+
+  it('that is wrong again weeks later is compared with the comments since that day only: GitHub gives 100 of them', async () => {
+    await withIssue()
+    for (const [day, line] of [['2027-02-16', 'soon'], ['2027-03-10', 'later']] as const) {
+      goTo(day)
+      write(line)
+      await read()
+      await runs(3)
+    }
+    expect(github.issue(1).comments).toHaveLength(2)
+    const since = github.asked.filter(({ method, path }) => method === 'GET' && path.includes('/comments')).map(({ path }) => new URL(path, ADDRESS).searchParams.get('since'))
+    expect(since).toEqual(['2027-02-16T00:00:00Z', '2027-03-10T00:00:00Z'])
+  })
+
+  it('gets its numbers, the issue first that waits for them the longest', async () => {
+    const one = await friend()
+    const [first, second] = ['b', 'a'].map((digit) => ({ fingerprint: digit.repeat(16), label: 'main-uncaught' }))
+    await report(one, [first!])
+    await runs()
+    goTo('2027-02-16')
+    await report(one, [second!])
+    await runs()
+    goTo('2027-02-17')
+    await report(one, [second!, first!])
+    await runs()
+    expect(github.calls('PATCH')).toEqual(['/issues/1'])
   })
 })
 
@@ -892,6 +967,61 @@ describe('GitHub that does not work', () => {
     expect(github.issue(1).comments).toHaveLength(1)
   })
 
+  it('with a token for reading only: takes it for a refusal of the token, whatever the issue', async () => {
+    const one = await withIssue()
+    goTo('2027-02-16')
+    await report(one)
+    github.instead = ({ method }) => (method === 'GET' ? undefined : { status: 403, body: '{"message":"Resource not accessible by personal access token"}' })
+    await runs(12)
+    // One issue in two hours, twice, and not the check whether the token answers at all.
+    expect(github.calls('PATCH')).toHaveLength(2)
+    expect(await health()).toBe('ok, issues wait')
+    github.instead = () => undefined
+    await runs(6)
+    expect(github.issue(1).body).toContain(' 9 times')
+    expect(await health()).toBe('ok')
+  })
+
+  it('for an issue that is gone when it has to be told something: asks for it no more', async () => {
+    const one = await withIssue()
+    write('3541')
+    await read()
+    await report(one, [{ lastBuild: 3541 }])
+    github.instead = ({ path }) => (path.includes('/issues/1') ? { status: 410 } : undefined)
+    await runs()
+    github.asked = []
+    goTo('2027-02-16')
+    await read()
+    await runs(3)
+    expect(github.asked.filter(({ path }) => path.includes('/issues/1'))).toEqual([])
+    expect(jobs()).toEqual([])
+  })
+
+  it('counts the refusals of a job anew once it has worked', async () => {
+    const one = await friend()
+    await report(one, [{ label: 'main-uncaught' }])
+    github.instead = () => ({ status: 422 })
+    await runs(8)
+    expect(github.calls('POST')).toHaveLength(2)
+    // A Report that comes while the issue is made keeps the job in the queue.
+    let came = false
+    const answer = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      if (init.method === 'POST' && !came) {
+        came = true
+        await report(one, [{ label: 'main-uncaught' }])
+      }
+      return answer(input, init)
+    })
+    github.instead = () => undefined
+    await runs(12)
+    expect(github.issues).toHaveLength(1)
+    goTo('2027-02-16', '00:00')
+    github.instead = ({ method }) => (method === 'PATCH' ? { status: 422 } : undefined)
+    await runs(8)
+    expect(github.calls('PATCH')).toHaveLength(2)
+  })
+
   it('writes the token and the repository into no answer, no row and no line of the console', async () => {
     const one = await withIssue()
     const answers = [JSON.stringify(await report(one)), await health()]
@@ -903,7 +1033,7 @@ describe('GitHub that does not work', () => {
       answers.push(await health())
     }
     db.broken = new Error(`D1_ERROR: ${github.token}`)
-    await expect(runs()).rejects.toThrow(/^the queue of the issues failed: Error D1_ERROR$/)
+    await expect(runs()).rejects.toThrow(/^the queue failed: Error D1_ERROR$/)
     const lines = JSON.stringify(logged.flatMap((spy) => spy.mock.calls))
     for (const reason of ['token 401', 'other 422', 'lost', 'lost 200']) expect(lines).toContain(`[insights] the issues wait: GitHub: ${reason}`)
     db.broken = undefined

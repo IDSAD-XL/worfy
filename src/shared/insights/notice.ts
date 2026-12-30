@@ -54,11 +54,15 @@ export const NOTICE_PHRASES: Readonly<Record<NoticeGroup, string>> = {
 /** The groups the person is told about, all of them. */
 export const NOTICE_GROUPS = Object.keys(NOTICE_PHRASES) as readonly NoticeGroup[]
 
+/** The row in Settings says it too (src/renderer/insights/report-rows.ts). */
+export const NOTICE_CAUSES = 'To find the cause of an error, the cleaned lines about it may also go to Anthropic, the maker of Claude.'
+
 export const NOTICE_TITLE = 'worfy now reports its own errors'
 export const NOTICE_TEXT: readonly string[] = [
   `Once a day worfy sends its developer: ${NOTICE_PHRASES.errors}, ${NOTICE_PHRASES.usage}, and ${NOTICE_PHRASES.code}.`,
   `With them go ${NOTICE_PHRASES.about}.`,
   'Your code and chats are not part of the report. Project names, paths and secrets are removed first.',
+  NOTICE_CAUSES,
 ]
 
 /** How long the notice stands in a window in front before the person counts as told. */

@@ -55,7 +55,8 @@ export async function workOff(env: { DB: Database; GITHUB_TOKEN?: string; GITHUB
     if (!(error instanceof GitHubError)) throw error
     // The reason and the status, without the repository: its name is nobody's business.
     console.error(`[insights] the issues wait: ${error.message}`)
-    if (error.reason === 'token' || error.reason === 'limit') await pauseGitHub(db, later, error.reason === 'token' ? now : undefined)
+    if (error.reason === 'limit') await pauseGitHub(db, later, undefined)
+    if (error.reason === 'token' || error.reason === 'rights') await pauseGitHub(db, later, now)
     if (error.reason === 'other') await putOff(db, job.fingerprint, timeOf(time + Math.min(HOUR_MS * 2 ** job.tries, DAY_MS)))
   }
 }

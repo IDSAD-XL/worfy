@@ -7,9 +7,11 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "cf dev",
-    "check": "cf workers types && tsc --noEmit",
-    "dry-run": "cf deploy --dry-run",
+    "sources": "node scripts/source-index.mjs",
+    "dev": "npm run sources && cf dev",
+    "check": "npm run sources && cf workers types && tsc --noEmit",
+    "dry-run": "npm run sources && cf deploy --dry-run",
+    "deploy": "npm run sources && cf deploy",
     "test-error": "node scripts/test-error.ts"
   },
   "devDependencies": {

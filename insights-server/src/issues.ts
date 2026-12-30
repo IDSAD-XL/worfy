@@ -135,7 +135,7 @@ export function readLines(body: string): Lines {
   const text = around(body)
   const own = text ? `${text.before}\n${text.behind}` : body
   const build = lineOf(own, 'Fixed in')
-  const tell = lineOf(own, 'Tell users').replace(/[\p{C}\p{Z}]+/gu, ' ')
+  const tell = lineOf(own, 'Tell users').replace(/[\p{C}\p{Z}]+/gu, ' ').trim()
   const fixedIn = /^\d{1,9}$/.test(build) && Number(build) > 0 ? Number(build) : null
   const lines: Lines = { fixedIn, tellUsers: null, problem: null }
   if (fixedIn === null && build !== '') lines.problem = `Fixed in is not a build number: \`${cut(build.replace(/`/g, "'"), 60)}\``
