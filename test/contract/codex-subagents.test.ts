@@ -271,6 +271,10 @@ describe('codexSubagentTree', () => {
       expect(ada(open, { session: withTurn(root, started, 'open'), startedAt: T0 - 60 })).toEqual(['running', null])
       expect(ada(open, { session: withTurn(root, started, 'interrupted') })[0]).toBe('interrupted')
       expect(ada(open, { session: withTurn(root, started, 'open'), startedAt: T0 + 60 })[0]).toBe('interrupted')
+      // One with no time of its own, whose thread cannot be read, goes by the turn of the Session.
+      const timeless = started.map((item) => ({ ...item, startedAtMs: null, completedAtMs: null }) as unknown as ThreadItem)
+      expect(ada(null, { session: withTurn(root, timeless, 'open'), startedAt: T0 + 60 })[0]).toBe('interrupted')
+      expect(ada(null, { session: withTurn(root, timeless, 'open'), startedAt: T0 - 60 })).toEqual(['running', null])
       // A terminal's turn that long gave no sign may still run.
       expect(ada(open, { session: { ...withTurn(root, started, 'open'), originator: 'codex_cli_rs' }, startedAt: T0 + 60 })).toEqual(['running', null])
     })
