@@ -23,6 +23,9 @@ import { TRANSCRIPT_FIND } from '../../shared/ipc/claude-home'
 import { clipText, findNeedle, hookOutput, promptShowsValues, textMatches, toolSummary, type FindText } from '../../shared/transcript/find'
 import { stepMatch } from '../find/search-index'
 import { invoke } from '../ipc'
+import { pollTexts, type PollReveal, type PollText } from '../polls/poll-find'
+import { EMPTY_DRAFT, pollKey, usePollDrafts, type PollDraft } from '../polls/poll-store'
+import type { PollsHere } from '../polls/polls'
 import { matches as matchesShortcut } from '../shortcuts/match'
 import { foldTranscript, rowOrder, type ToolCall } from './fold'
 import { useNavigation } from './navigation'
@@ -59,29 +62,37 @@ export const partId = (row: string, part: string): string => `${row}:${part}`
 
 /**
  * What a match in a part needs opened to be seen: `fold` — the row's closed line (thinking, hook,
- * notice); `step:<key>` — that step of a line of icons (work-rows.ts, WorkPart); null — nothing.
+ * notice); `step:<key>` — that step of a line of icons (work-rows.ts, WorkPart); a folded poll or a question of one
+ * (../polls/poll-find.ts); null — nothing.
  */
-export type Reveal = 'fold' | `step:${string}` | null
+export type Reveal = 'fold' | `step:${string}` | PollReveal
 
 export interface FindPart extends FindText {
   id: string
   reveal: Reveal
 }
 
+/** The texts of a message that is a poll, by its anchor; undefined for any other message. */
+export type PollFinds = (anchor: string) => readonly PollText[] | undefined
+
 /**
  * The parts of a row find looks in, in the order the row draws them, with the text the row shows
  * (src/shared/transcript/find.ts). `partial`: the rows start after the beginning of the file, which
  * main searches; a Subagent row whose Agent call lies there is left out then, as main counts the
- * call and not the Subagent.
+ * call and not the Subagent. `polls`: the messages that are polls, which draw other texts than their Markdown.
  */
-export function findParts(item: TranscriptRow, partial = false): FindPart[] {
+export function findParts(item: TranscriptRow, partial = false, polls?: PollFinds): FindPart[] {
   const part = (name: string, text: string, reveal: Reveal = null, drawn: Pick<FindText, 'markdown' | 'masked'> = {}): FindPart => ({ id: partId(item.key, name), text, reveal, ...drawn })
   const callParts = (call: ToolCall): FindPart[] => [part(`${call.id}:name`, call.name), part(`${call.id}:line`, call.subagent?.description ?? toolSummary(call.input))]
   switch (item.kind) {
     case 'prompt':
       return [part('prompt', item.text, null, { masked: promptShowsValues(item.text) })]
-    case 'text':
+    case 'text': {
+      // As the Transcript asks for a poll (pollAnchor): not while the message is written, nor for Claude Code's own text.
+      const poll = item.streaming || item.synthetic || item.anchor === undefined ? undefined : polls?.(item.anchor)
+      if (poll !== undefined) return poll.map(({ part: name, text, reveal, ...drawn }) => part(name, text, reveal, drawn))
       return [part('text', item.text, null, { markdown: true, masked: true })]
+    }
     case 'thinking':
       return [part('thinking', item.text, 'fold', { masked: true })]
     case 'tools':
@@ -112,11 +123,11 @@ export interface RowMatch {
 }
 
 /** Every match of `needle` (findNeedle) in the rows, oldest first; `partial` as for findParts, `values`: the real values the rows show. */
-export function rowMatches(items: readonly TranscriptRow[], needle: string, partial = false, values: MaskedValues = NO_VALUES): RowMatch[] {
+export function rowMatches(items: readonly TranscriptRow[], needle: string, partial = false, values: MaskedValues = NO_VALUES, polls?: PollFinds): RowMatch[] {
   const found: RowMatch[] = []
   if (needle === '') return found
   for (const item of items) {
-    for (const each of findParts(item, partial)) {
+    for (const each of findParts(item, partial, polls)) {
       const count = textMatches(each, needle, values)
       for (let occurrence = 0; occurrence < count; occurrence += 1) found.push({ row: item.key, part: each.id, occurrence, reveal: each.reveal })
     }
@@ -253,7 +264,11 @@ export interface TranscriptFindOptions {
   source: FindSource | undefined
   /** The Transcript's log (Transcript.tsx, `logRef`): where a new query starts. */
   log: RefObject<HTMLDivElement | null>
+  /** The polls of the chat (../polls/polls.ts); null or absent: it has none. */
+  polls?: PollsHere | null
 }
+
+const NO_DRAFTS: Readonly<Record<string, PollDraft>> = {}
 
 export interface TranscriptFindState {
   open: boolean
@@ -285,7 +300,7 @@ export interface TranscriptFindState {
  * Find in the Session view's transcript: the bar's state, ⌘F (Ctrl+F on Windows and Linux) while
  * the Session view is on screen, the matches of the rows and of the file before them.
  */
-export function useTranscriptFind({ events, firstIndex, compact, product = false, source: given, log }: TranscriptFindOptions): TranscriptFindState {
+export function useTranscriptFind({ events, firstIndex, compact, product = false, source: given, log, polls = null }: TranscriptFindOptions): TranscriptFindState {
   // shortcut: main counts matches in every line of the file before the rows (tool output too), so a Product
   // Session's chat does not ask it and searches only the rows it holds; redo when claudeHome.transcriptFind
   // can be told to look in the conversation only.
@@ -310,13 +325,22 @@ export function useTranscriptFind({ events, firstIndex, compact, product = false
 
   // The rows are folded only while the bar is open.
   const items = useMemo(() => (open ? findItems(events, firstIndex, product, compact) : []), [open, events, firstIndex, product, compact])
-  const found = useMemo(() => rowMatches(items, needle, partial, values), [items, needle, partial, values])
+  // A poll draws its questions or the line it folds into by what is filled in.
+  const drafts = usePollDrafts((all) => (open && polls !== null ? all : NO_DRAFTS))
+  const pollFinds = useMemo((): PollFinds | undefined => {
+    if (polls === null) return undefined
+    return (anchor) => {
+      const shown = polls.polls.get(anchor)
+      return shown && pollTexts(shown, drafts[pollKey(polls.session, anchor)] ?? EMPTY_DRAFT)
+    }
+  }, [polls, drafts])
+  const found = useMemo(() => rowMatches(items, needle, partial, values, pollFinds), [items, needle, partial, values, pollFinds])
 
   // What the handlers and the effects read of the last render: the panel makes a new source each
   // render, so the effects follow its key and read the source here.
-  const latest = useRef({ source, events, firstIndex, compact, product, found, open, query, values })
+  const latest = useRef({ source, events, firstIndex, compact, product, found, open, query, values, pollFinds })
   useLayoutEffect(() => {
-    latest.current = { source, events, firstIndex, compact, product, found, open, query, values }
+    latest.current = { source, events, firstIndex, compact, product, found, open, query, values, pollFinds }
   })
 
   /** Where a query starts: near what the reader looks at (startingMatch). */
@@ -325,7 +349,7 @@ export function useTranscriptFind({ events, firstIndex, compact, product = false
     const wanted = findNeedle(next)
     if (wanted === '') return setCurrent(null)
     const now = latest.current
-    const start = startingMatch(log.current, rowMatches(findItems(now.events, now.firstIndex, now.product, now.compact), wanted, (now.source?.earlier ?? 0) > 0, now.values))
+    const start = startingMatch(log.current, rowMatches(findItems(now.events, now.firstIndex, now.product, now.compact), wanted, (now.source?.earlier ?? 0) > 0, now.values, now.pollFinds))
     setCurrent(start === null ? null : { kind: 'row', match: start })
     },
     [log],
@@ -434,7 +458,10 @@ export function useTranscriptFind({ events, firstIndex, compact, product = false
   }, [target, sourceKey])
 
   const step = (back: boolean) => {
-    const next = stepMatch(at, total, back)
+    // The current match is not on the page any more (its poll was answered and folded): the one nearest before its place.
+    const row = at < 0 && current?.kind === 'row' ? rowOrder(current.match.row) : null
+    const near = row === null ? -1 : found.findLastIndex((match) => rowOrder(match.row) <= row)
+    const next = near < 0 ? stepMatch(at, total, back) : before + near
     if (next < 0) return
     setSeq((seq) => seq + 1)
     if (next >= before) setCurrent({ kind: 'row', match: found[next - before]! })
@@ -480,7 +507,8 @@ interface Painted {
 /** The occurrences of `needle` in the text of `element`, as ranges, case ignored. */
 export function rangesOf(element: Element, needle: string): Range[] {
   const document = element.ownerDocument
-  const walker = document.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */)
+  // The host shown beside a link (Markdown.tsx, showLinkHost) is worfy's word, not the message's: it is not counted either.
+  const walker = document.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */, (node) => (node.parentElement?.className === 'w-md__link-host' ? 2 /* FILTER_REJECT */ : 1 /* FILTER_ACCEPT */))
   const nodes: { node: Text; start: number }[] = []
   let text = ''
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {

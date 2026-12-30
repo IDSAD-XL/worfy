@@ -241,9 +241,15 @@ const letterIndex = (letter: string): number => {
   return LATIN.includes(one) ? LATIN.indexOf(one) : CYRILLIC.indexOf(one)
 }
 
+/** The signs of other scripts as the ones the patterns below know, one for one, so every place in the text stays. */
+const SIGNS: Readonly<Record<string, string>> = { '\uFF1F': '?', '\u061F': '?', '\u3002': '.', '\uFF01': '!', '\u3001': ',', '\uFF0C': ',', '\u060C': ',', '\uFF1A': ':', '\uFF1B': ';' }
+const signs = (text: string): string => text.replace(/[\uFF1F\u061F\u3002\uFF01\u3001\uFF0C\u060C\uFF1A\uFF1B]/g, (sign) => SIGNS[sign]!)
+/** The question mark an option ends with, which may stand apart. */
+const ASKS = /\s*[?\uFF1F\u061F]$/
+
 /** «**Card** - money returns in 3 days» as a label and a note. */
 function optionOf(raw: string, letter: string | null = null): PollOption {
-  const text = raw.replace(/\s+/g, ' ').trim().replace(/[;,.]$/, '').trim()
+  const text = raw.replace(/\s+/g, ' ').trim().replace(/[;,.\u3002\uFF0C\u3001\u060C\uFF1B]$/, '').trim()
   const bold = /^\*\*([^*]+)\*\* ?[-–—:.,]? ?(.*)$/.exec(text)
   if (bold !== null) return { letter, label: withoutMarks(bold[1]!).replace(/[:.]$/, '').trim(), note: withoutMarks(bold[2]!).trim() }
   const cut = /^(.{1,80}?)(?: [-–—] |: )(.+)$/.exec(text)
@@ -258,15 +264,66 @@ const usable = (options: readonly PollOption[]): boolean =>
 const ENDS = /^(?:$| ?[-–—:;,.!(])/
 
 /** What joins the name of one option to the next one: «Card, balance», «(a), then (b)». */
-const JOINER = /^[ ,;]{1,2}(?:(?:and|or|then|\u0438|\u0438\u043b\u0438|\u043b\u0438\u0431\u043e|\u0437\u0430\u0442\u0435\u043c) )?/
+const JOINER = /^[ ,;]{1,2}(?:(?:and|or|then|plus|with|&|\+|\u0438|\u0438\u043b\u0438|\u043b\u0438\u0431\u043e|\u0437\u0430\u0442\u0435\u043c|\u043f\u043b\u044e\u0441) )?/
+
+/**
+ * What follows the letter of the option that is chosen for a reason, for now or over another: «(b) because …», «(b) for now.»,
+ * «(b) instead of (a)». In Russian also "since" and "but not". The last two choose only where they end: «(a) for now is too
+ * expensive» and «(a) instead of (b) makes no sense» advise something else.
+ */
+const CHOSEN =
+  /^(?:(?:because|\u043f\u043e\u0442\u043e\u043c\u0443 \u0447\u0442\u043e|\u0442\u0430\u043a \u043a\u0430\u043a) |(?:for now|\u043f\u043e\u043a\u0430)(?=[,;:.!]|$)|(?:instead of|rather than|and not|\u0432\u043c\u0435\u0441\u0442\u043e|\u0430 \u043d\u0435) \([a-h\u0430-\u0437]\)(?=[,;:.!]|$| (?:because|\u043f\u043e\u0442\u043e\u043c\u0443 \u0447\u0442\u043e|\u0442\u0430\u043a \u043a\u0430\u043a) ))/
+
+/**
+ * The words that choose the option right after them, at the start of the advice: «Go with (b)», «I would take (b)», «Not (a),
+ * but (b)». A closed list: after any other words a letter is no advice, whatever they say of it. The Russian ones are "we
+ * take", "I take", "take", "we choose", "I choose", "I would take", "I would choose", "I am for", "better", "I advise" and
+ * "not (a), but".
+ */
+const CHOOSES = new RegExp(
+  `^(?:${[
+    "(?:(?:i|we)(?: would| will| should|['\\u2019]d|['\\u2019]ll) |let us |let['\\u2019]s )?(?:go (?:with|for)|take|choose|pick)",
+    'i (?:go (?:with|for)|take|choose|pick|recommend|suggest|advise|prefer)',
+    'my (?:pick|choice|advice)(?: is|:)',
+    'better:?',
+    'not \\([a-h]\\),? but',
+    '(?:\\u0434\\u0430\\u0432\\u0430\\u0439\\u0442\\u0435 )?(?:\\u0431\\u0435\\u0440[\\u0435\\u0451]\\u043c|\\u0432\\u043e\\u0437\\u044c\\u043c[\\u0435\\u0451]\\u043c|\\u0432\\u044b\\u0431\\u0438\\u0440\\u0430\\u0435\\u043c|\\u0432\\u044b\\u0431\\u0435\\u0440\\u0435\\u043c)',
+    '(?:\\u044f )?(?:\\u0431\\u0435\\u0440\\u0443|\\u0432\\u044b\\u0431\\u0438\\u0440\\u0430\\u044e|\\u0441\\u043e\\u0432\\u0435\\u0442\\u0443\\u044e|\\u0440\\u0435\\u043a\\u043e\\u043c\\u0435\\u043d\\u0434\\u0443\\u044e|\\u043f\\u0440\\u0435\\u0434\\u043b\\u0430\\u0433\\u0430\\u044e)',
+    '(?:\\u0431\\u0435\\u0440\\u0438|\\u0432\\u043e\\u0437\\u044c\\u043c\\u0438)(?:\\u0442\\u0435)?',
+    '\\u044f (?:\\u0431\\u044b (?:\\u0432\\u0437\\u044f\\u043b|\\u0432\\u044b\\u0431\\u0440\\u0430\\u043b)\\u0430?|\\u0437\\u0430)',
+    '\\u043b\\u0443\\u0447\\u0448\\u0435:?',
+    '\\u043d\\u0435 \\([\\u0430-\\u0437]\\),? \\u0430',
+  ].join('|')}) (?=\\(|option |variant |\\u0432\\u0430\\u0440\\u0438\\u0430\\u043d\\u0442 )`,
+  'u',
+)
+
+/** An advice that answers yes or no, in English or Russian. Not «No difference …». */
+const YES_OR_NO = /^(?:yes|no|\u0434\u0430|\u043d\u0435\u0442)(?= ?(?:[-\u2013\u2014,.:;!(]|$))/
+
+/**
+ * What stands before a letter that the option chosen before it is set against: «(b), not (a)», «(b): faster than (a)». The
+ * Russian words are "not", "without", "except", "than", "instead of", "against" and "unlike". A word missing here takes the
+ * mark away, it never sets a wrong one.
+ */
+const AGAINST =
+  /(?:^|[ ,:;(])(?:not(?! only)|never|without|than|unlike|instead of|against|drop|skip|avoid|except|[a-z]+n['\u2019]t|\u043d\u0435|\u0431\u0435\u0437|\u043a\u0440\u043e\u043c\u0435|\u0447\u0435\u043c|\u0432\u043c\u0435\u0441\u0442\u043e|\u043f\u0440\u043e\u0442\u0438\u0432|\u0432 \u043e\u0442\u043b\u0438\u0447\u0438\u0435 \u043e\u0442)(?: [^ ,:;.]{1,20}){0,2} $/u
+
+/** The options the first sentence of the advice names by a letter in brackets, but for the ones it is set against. */
+function lettersIn(advice: string, options: readonly PollOption[]): number[] {
+  const sentence = signs(plain(advice).split(/[.?!](?=\s|$)|[\u3002\uFF1F\uFF01\u061F]/, 1)[0]!)
+  const named = [...sentence.matchAll(/\(([a-h\u0430-\u0437])\)/gu)].filter((mark) => !AGAINST.test(sentence.slice(0, mark.index)))
+  return named.map((mark) => letterIndex(mark[1]!)).filter((i) => i < options.length)
+}
 
 /**
  * The option the advice begins with, by its place: its letter in brackets («(b): …», «Option b», «(b) to the balance …» with
- * its label's own first word), else its name, else its letter alone («b: …»). null when it names none, or several.
+ * its label's own first word), also right after the words that choose it («Go with (b)»), else its name, else its letter
+ * alone («b: …»). null when it names none, or several: any other letter in brackets in its first sentence that is not set
+ * against it.
  */
 function advised(advice: string, options: readonly PollOption[]): number | null {
-  const said = plain(advice)
-  const names = options.map(({ label }) => plain(label))
+  const said = plain(signs(advice))
+  const names = options.map(({ label }) => plain(signs(label)))
   const named = (text: string): number | null => {
     const hits = names.flatMap((name, i) => (text.startsWith(name) && ENDS.test(text.slice(name.length)) ? [i] : []))
     // Of «Card» and «Card and balance» the longer one is meant.
@@ -282,12 +339,15 @@ function advised(advice: string, options: readonly PollOption[]): number | null 
   }
 
   const lettered = options.every(({ letter }) => letter !== null)
-  const bracket = /^(?:(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) )?(?:\(([a-h\u0430-\u0437])\)|([a-h\u0430-\u0437])\)) ?|^(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) ([a-h\u0430-\u0437])(?=$|[ ,:;.])/u.exec(said)
+  const letters = lettered ? lettersIn(advice, options) : []
+  const chosen = said.slice(CHOOSES.exec(said)?.[0].length ?? 0)
+  const bracket = /^(?:(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) )?(?:\(([a-h\u0430-\u0437])\)|([a-h\u0430-\u0437])\)) ?|^(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) ([a-h\u0430-\u0437])(?=$|[ ,:;.])/u.exec(chosen)
   if (lettered && bracket !== null) {
     const i = letterIndex((bracket[1] ?? bracket[2] ?? bracket[3])!)
-    const rest = said.slice(bracket[0].length)
+    const rest = chosen.slice(bracket[0].length)
     const word = (text: string): string => text.trim().split(/[ ,.:;]/, 1)[0]!
-    return i < options.length && (ENDS.test(rest) || word(rest) === word(names[i]!)) ? alone(i, rest) : null
+    if (letters.some((other) => other !== i)) return null
+    return i < options.length && (ENDS.test(rest) || CHOSEN.test(rest) || word(rest) === word(names[i]!)) ? alone(i, rest) : null
   }
   const name = named(said)
   if (name !== null) return alone(name, said)
@@ -323,7 +383,7 @@ function letterLine(line: string): string | null {
 function withoutJoiner(piece: string): string {
   const cut = (text: string): string => {
     let end = text.length
-    while (end > 0 && /[\s,;]/.test(text[end - 1]!)) end -= 1
+    while (end > 0 && /[\s,;\u3001\uFF0C\u060C\uFF1B]/.test(text[end - 1]!)) end -= 1
     return text.slice(0, end)
   }
   return cut(cut(piece).replace(/(?:^|[\s,;])(?:or|and|\u0438\u043b\u0438|\u0438|\u043b\u0438\u0431\u043e)$/i, '')).trim()
@@ -332,7 +392,7 @@ function withoutJoiner(piece: string): string {
 /** «(a) … (b) …», in one paragraph or one a line. The letters run from the first one without a gap. */
 function lettered(body: string, lines: readonly string[], advice: string): Options | null {
   const text = lines.map((line) => letterLine(line) ?? line).join('\n')
-  const marks = [...text.matchAll(/(?:^|(?<=[\s*]))\(([a-z\u0430-\u044f])\)[ \t]*/gimu)]
+  const marks = [...text.matchAll(/(?:^|(?<=[\s*\u3001\uFF0C\u060C\uFF1A]))\(([a-z\u0430-\u044f])\)[ \t]*/gimu)]
   const last = marks.at(-1)
   if (last === undefined || marks.length < 2 || marks.some((mark, i) => letterIndex(mark[1]!) !== i)) return null
   const lineOf = (mark: RegExpMatchArray): number => text.slice(0, mark.index).split('\n').length - 1
@@ -348,15 +408,18 @@ function lettered(body: string, lines: readonly string[], advice: string): Optio
     const whole = optionOf(withoutJoiner(line), mark[1])
     const alone = mark.index === 0 || text[mark.index! - 1] === '\n'
     if (alone && whole.note !== '' && !/[.?!] /.test(whole.label)) return whole
-    const sentence = line.split(/(?<=[^.\s][.?!])\s+(?=\p{Lu})/u, 1)[0]!
+    const sentence = line.split(/(?<=[^.\s]\s?[.?!])\s+(?=\p{Lu})/u, 1)[0]!
     end = start + sentence.length
-    return optionOf(withoutJoiner(sentence.replace(/\?$/, '')), mark[1])
+    return optionOf(withoutJoiner(sentence.replace(ASKS, '')), mark[1])
   })
   if (!usable(options)) return null
   const recommended = advised(advice, options)
   // «Two risks: (a) …, (b) …. Do we fix both?» asks something else than which one. Asked before them, by the last of them, or
-  // after them by a letter («do we take «a»?») is what makes facts a choice, when the advice names none.
-  const asked = /\?[^.!]*$/.test(text.slice(0, marks[0]!.index)) || /\?\s*$/.test(text.slice(0, end)) || /[(«"“'`][a-h\u0430-\u0437][)»"”'`][^.!?]*\?/iu.test(text.slice(end))
+  // after them by a letter («do we take «a»?») is what makes facts a choice, when the advice chooses none: a letter it only
+  // names is no ground. Advice that says yes or no answers the last question, so one after them counts before the one above.
+  const [before, upTo, after] = [text.slice(0, marks[0]!.index), text.slice(0, end), text.slice(end)].map(signs) as [string, string, string]
+  const answersLast = after.includes('?') && YES_OR_NO.test(plain(signs(advice)))
+  const asked = (!answersLast && /\?[^.!]*$/.test(before)) || /\?\s*$/.test(upTo) || /^\s*\?/.test(after) || /[(«"“'`][a-h\u0430-\u0437][)»"”'`][^.!?]*\?/iu.test(after)
   if (recommended === null && !asked) return null
   const place = inPlace(body, lines, options, (line) => letterLine(line)?.slice('(a) '.length) ?? null)
   return { options, recommended, ...(place ?? { body, after: '', listed: false }) }
@@ -392,7 +455,7 @@ function listed(body: string, lines: readonly string[], advice: string): Options
   while (end < lines.length && INDENTED.test(lines[end]!)) end += 1
   if (lines.slice(first, end).some((line) => line.trim() !== '' && !ITEM.test(line) && !INDENTED.test(line))) return null
   const before = lines.slice(0, first).findLast((line) => line.trim() !== '') ?? ''
-  if (!/[:?]\*{0,2}\s*$/.test(before)) return null
+  if (!/[:?]\*{0,2}\s*$/.test(signs(before))) return null
   const options = at.map((from, i) => optionOf([ITEM.exec(lines[from]!)![3], ...lines.slice(from + 1, at[i + 1] ?? end)].join(' ')))
   const recommended = usable(options) ? advised(advice, options) : null
   if (recommended === null) return null
@@ -419,7 +482,7 @@ function inPlace(body: string, lines: readonly string[], options: readonly PollO
   }
   const same = groups.length === options.length && groups.every((group, i) => {
     const text = group.join(' ')
-    const read = optionOf(withoutJoiner(text).replace(/\?$/, ''))
+    const read = optionOf(withoutJoiner(text).replace(ASKS, ''))
     return !/\]\(|:\/\/|```|~~~/.test(text) && read.label === options[i]!.label && read.note === options[i]!.note
   })
   const whole = body.split('\n')

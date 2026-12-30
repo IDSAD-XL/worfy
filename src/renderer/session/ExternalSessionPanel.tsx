@@ -13,6 +13,7 @@ import { invoke } from '../ipc'
 import { ToOrchestrator } from '../project-panel/ToOrchestrator'
 import { useSessionsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
+import { knownSession } from '../polls/poll-store'
 import { PollsContext, usePolls } from '../polls/polls'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { ariaKeys, label, matches } from '../shortcuts/match'
@@ -22,6 +23,7 @@ import { SUBAGENT_CHIPS } from './format'
 import { openSession, subagentParent, subagentSession, useNavigation, type OpenedSession, type OpenedTurn } from './navigation'
 import { sessionDirOf } from './session-dir'
 import { isRunning, useSessionNodeView, useSessionNodeViews } from './node-sessions'
+import { quoteKey } from './quote-store'
 import type { RailBlock } from './rail/index'
 import { readOnlyLine, worfyNodeOf } from './read-only-line'
 import { sessionSource, useKnownSessions } from './session-source'
@@ -118,16 +120,6 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   const [detailed, setDetailed] = useDetailed(detailedKey({ projectId, nodeId, sessionId, agentId }))
   // ⌘F (worfy-ui ticket 26): over the events read, and in main over the part of the file before them.
   const logRef = useRef<HTMLDivElement>(null)
-  const find = useTranscriptFind({
-    events: transcript.events,
-    firstIndex: transcript.first,
-    compact: !detailed,
-    log: logRef,
-    source:
-      root === undefined
-        ? undefined
-        : { root, sessionId, agentId, earlier: transcript.earlier, opening: transcript.opening, loadEarlier: () => loadEarlierTranscript(root, sessionId, agentId), earlierNow: () => transcriptStateNow(root, sessionId, agentId).earlier },
-  })
   const tree = useSubagentTree(root, agentId === undefined ? null : sessionId)
   const subagent = agentId === undefined ? undefined : flattenSubagents(tree).find((info) => info.agentId === agentId)
   const orchestrator = useOrchestratorView(nodeId)
@@ -230,10 +222,23 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
   // A round of questions of a Session of Claude Code is a poll here too, one that says where to answer it (../polls/Poll.tsx).
   const polls = usePolls({
     events: transcript.events,
-    whole: transcript.loaded && transcript.earlier === 0 && transcript.first === 0,
-    session: agentId === undefined && maskedVendor === UNNAMED_VENDOR ? `${projectId}/${sessionId}` : null,
+    whole: transcript.loaded && transcript.earlier === 0 && transcript.first <= 0,
+    // What was filled in while it ran is under its Node, whichever way the view was opened.
+    session: agentId === undefined && maskedVendor === UNNAMED_VENDOR ? knownSession(projectId, sessionId, quoteKey(projectId, liveNodeId ?? nodeId, sessionId)) : null,
     sessionId: null,
     refusal: readOnly ?? (line.action === 'resume' ? 'Resume this Session to answer' : line.action === 'open' ? 'Open this Session to answer' : line.text),
+  })
+
+  const find = useTranscriptFind({
+    events: transcript.events,
+    firstIndex: transcript.first,
+    compact: !detailed,
+    log: logRef,
+    polls,
+    source:
+      root === undefined
+        ? undefined
+        : { root, sessionId, agentId, earlier: transcript.earlier, opening: transcript.opening, loadEarlier: () => loadEarlierTranscript(root, sessionId, agentId), earlierNow: () => transcriptStateNow(root, sessionId, agentId).earlier },
   })
 
   let empty: string | null = null

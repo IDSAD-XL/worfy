@@ -1,11 +1,12 @@
 // A round of questions as a poll in the chat (src/renderer/polls/Poll.tsx, worfy-live-blocks ticket 02): the answers, the
 // one message they go in, how an answered question folds (ticket 12), and what stands in the poll's place afterwards. The Transcript is the real one, main a bridge.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SnippetRunContext, type SnippetRun } from '../../src/renderer/markdown/snippet-run'
 import { markPlatform } from '../../src/renderer/platform'
-import { usePollDrafts } from '../../src/renderer/polls/poll-store'
+import { flushPolls, forgetPollsInMemory, usePollDrafts } from '../../src/renderer/polls/poll-store'
 import { PollsContext, usePolls } from '../../src/renderer/polls/polls'
+import { pollReader } from '../../src/renderer/polls/read-polls'
 import { Transcript } from '../../src/renderer/session/Transcript'
 import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -28,8 +29,15 @@ const ASKED = [person('/worfy:grill-me'), SKILL, says(ROUND)]
 let sent: { sessionId: string; text: string }[]
 let answer: (input: { text: string }) => { ok: true; value: unknown } | { ok: false; error: string }
 
-function Chat({ events, refusal = null }: { events: AgentEvent[]; refusal?: string | null }) {
-  const polls = usePolls({ events, whole: true, session: 'p/s1', sessionId: 's1', refusal })
+interface ChatProps {
+  events: AgentEvent[]
+  refusal?: string | null
+  latest?: () => AgentEvent[]
+  queued?: string[] | null
+}
+
+function Chat({ events, refusal = null, latest, queued }: ChatProps) {
+  const polls = usePolls({ events, whole: true, session: 'p/n/s1', sessionId: 's1', refusal, queued, ...(latest === undefined ? {} : { latest }) })
   return (
     <PollsContext.Provider value={polls}>
       <Transcript events={events} sessionId="s1" />
@@ -53,7 +61,10 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   usePollDrafts.setState({}, true)
+  flushPolls()
+  localStorage.clear()
   delete document.documentElement.dataset.platform
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
@@ -158,7 +169,7 @@ describe('a poll', () => {
     // Nothing to read without the letter, or it does not begin with one.
     ['(b).', '(b).'],
     ['(b)...', '(b)...'],
-    ['(b)-(c) cost the same.', '(b)-(c) cost the same.'],
+    ['(b)-(d) cost the same.', '(b)-(d) cost the same.'],
     // At the start of a line such a sign is Markdown, not what was said.
     ['(b): > 90 % of them pay so.', '(b): > 90 % of them pay so.'],
     ['(b): + 3 days for each.', '(b): + 3 days for each.'],
@@ -616,6 +627,76 @@ describe('«Send answers»', () => {
     expect(poll().dataset.state).toBe('open')
   })
 
+  it('taken out of the queue after another message, it is open; answered in words after that, it folds', async () => {
+    const { rerender } = render(<Chat events={ASKED} />)
+    fill()
+    await sendAll()
+    act(() => queuedMessageRemoved('s1', MESSAGE))
+    expect(poll().dataset.state).toBe('open')
+    rerender(<Chat events={[...ASKED, person('forget it, do as you like')]} />)
+    expect(poll().dataset.state).toBe('chat')
+  })
+
+  it('has a way back to the answers when the queue does not hold the message, and none while it does', async () => {
+    const { rerender } = render(<Chat events={ASKED} queued={['another one', MESSAGE]} />)
+    fill()
+    await sendAll()
+    expect(poll().dataset.state).toBe('waiting')
+    expect(screen.queryByTestId('poll-back')).toBeNull()
+    // Not known: it may still go.
+    rerender(<Chat events={ASKED} queued={null} />)
+    expect(screen.queryByTestId('poll-back')).toBeNull()
+    // Close, or another window, emptied the queue.
+    rerender(<Chat events={ASKED} queued={['another one']} />)
+    expect(screen.getByTestId('poll-back').title).toBe('This answer is not in the queue of the Session any more: open the poll to send it again')
+    press('Back to the answers')
+    expect(poll().dataset.state).toBe('open')
+    expect([given(1), given(2), given(3)]).toEqual(['Yes, as advised', 'Card', 'forty\nor less'])
+    await sendAll()
+    expect(sent.map(({ text }) => text)).toEqual([MESSAGE, MESSAGE])
+  })
+
+  it('waits still after a restart, and is answered when the chat shows the message', async () => {
+    render(<Chat events={ASKED} queued={[MESSAGE]} />)
+    fill()
+    await sendAll()
+    cleanup()
+    forgetPollsInMemory()
+    const { rerender } = render(<Chat events={ASKED} queued={[MESSAGE]} />)
+    expect(poll().dataset.state).toBe('waiting')
+    rerender(<Chat events={[...ASKED, person(MESSAGE)]} />)
+    expect(poll().dataset.state).toBe('answered')
+    flushPolls()
+    expect(Object.keys(localStorage).filter((name) => name.startsWith('worfy.polls:'))).toEqual([])
+  })
+
+  it('shows nothing as not sent while its message waits in the queue, though another answer came first; the queue gone, the words are in sight', async () => {
+    const { rerender } = render(<Chat events={ASKED} queued={[MESSAGE]} />)
+    fill()
+    await sendAll()
+    const events = [...ASKED, person(MESSAGE.replace('(3 of 4)', '(2 of 4)').replace('(a) Card', 'no answer'))]
+    rerender(<Chat events={events} queued={[MESSAGE]} />)
+    expect(poll().dataset.state).toBe('answered')
+    expect(screen.queryByTestId('poll-unsent')).toBeNull()
+    for (const queued of [[], null]) {
+      rerender(<Chat events={events} queued={queued} />)
+      expect(screen.getAllByTestId('poll-unsent-answer').map((each) => each.textContent)).toEqual(['Q2Refund targetCard'])
+    }
+  })
+
+  it('looks for an answer from elsewhere once more: it is there, so the poll folds and nothing goes', async () => {
+    const elsewhere = person(MESSAGE.replace('(a) Card', '(b) Balance'))
+    let now: AgentEvent[] = ASKED
+    const { rerender } = render(<Chat events={ASKED} latest={() => now} />)
+    fill()
+    now = [...ASKED, elsewhere]
+    await sendAll()
+    expect(sent).toEqual([])
+    rerender(<Chat events={now} latest={() => now} />)
+    expect(poll().dataset.state).toBe('answered')
+    expect(screen.getAllByTestId('poll-unsent-answer').map((each) => each.textContent)).toEqual(['Q2Refund targetCard'])
+  })
+
   it('takes the focus from no control while main answers', async () => {
     let answered = (): void => undefined
     const bridge = (globalThis as unknown as { worfy: { invoke: unknown } }).worfy
@@ -664,6 +745,25 @@ describe('«Send answers»', () => {
     await sendAll()
     rerender(<Chat events={[...ASKED, person(MESSAGE.replace('Storage', '‹NAME_1›'))]} />)
     expect(poll().dataset.state).toBe('answered')
+  })
+
+  it('shows no words as not sent once the chat has its message, though Masking hid them there', async () => {
+    const masked = MESSAGE.replace('forty', '‹SUM_1›')
+    answer = () => ({ ok: true, value: { text: masked } })
+    render(<Chat events={ASKED} />)
+    fill()
+    await sendAll()
+    cleanup()
+    // The first render with the message, before the store lets the answers go.
+    const events = [...ASKED, person(masked)]
+    const polls = pollReader()(events, true)
+    render(
+      <PollsContext.Provider value={{ polls, now: () => polls, session: 'p/n/s1', sessionId: 's1', refusal: null, queued: [] }}>
+        <Transcript events={events} sessionId="s1" />
+      </PollsContext.Provider>,
+    )
+    expect(poll().dataset.state).toBe('answered')
+    expect(screen.queryByTestId('poll-unsent')).toBeNull()
   })
 })
 
@@ -780,5 +880,55 @@ describe('where nothing can be answered', () => {
     expect(yes(1).getAttribute('aria-disabled')).toBe('true')
     expect(usePollDrafts.getState()).toEqual({})
     expect(sent).toEqual([])
+  })
+})
+
+describe('what is filled in and not sent', () => {
+  const ELSEWHERE = person('Answers to your questions (1 of 4):\n\nQ1. Storage: yes, as you advise\nQ2. Refund target: no answer\nQ3. Price: no answer\nQ4. Logs: no answer')
+
+  it('is there after a restart: the same buttons, the same words, the same questions open', () => {
+    render(<Chat events={ASKED} />)
+    click(options(2)[1]!)
+    type(3, 'forty, but')
+    fireEvent.click(yes(4))
+    change(4)
+    cleanup()
+    forgetPollsInMemory()
+    render(<Chat events={ASKED} />)
+    expect([folded(), given(2), given(3)]).toEqual([[2, 3], 'Balance', 'forty, but'])
+    expect(yes(4).getAttribute('aria-pressed')).toBe('true')
+    expect(status()).toContain('3 of 4 answered')
+  })
+
+  it('while an answer came from elsewhere stays in sight, also after a restart', () => {
+    const { rerender } = render(<Chat events={ASKED} />)
+    type(3, 'forty, and less for a second visit')
+    rerender(<Chat events={[...ASKED, ELSEWHERE]} />)
+    expect(poll().dataset.state).toBe('answered')
+    cleanup()
+    forgetPollsInMemory()
+    render(<Chat events={[...ASKED, ELSEWHERE]} />)
+    expect(screen.getByTestId('poll-unsent-answer').textContent).toBe('Q3Priceforty, and less for a second visit')
+  })
+
+  it('is told of when the storage does not take it, open, waiting and folded, and no more once it does', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+    const { rerender } = render(<Chat events={ASKED} />)
+    expect(screen.queryByTestId('poll-unsaved')).toBeNull()
+    type(3, 'forty')
+    act(() => flushPolls())
+    expect(screen.getByTestId('poll-unsaved').textContent).toBe('These answers could not be saved. They stay in this window until it closes: a restart loses them.')
+    rerender(<Chat events={[...ASKED, ELSEWHERE]} />)
+    expect(screen.getByTestId('poll-unsaved')).toBeTruthy()
+    rerender(<Chat events={ASKED} />)
+    await sendAll()
+    expect(poll().dataset.state).toBe('waiting')
+    expect(screen.getByTestId('poll-unsaved')).toBeTruthy()
+    refuse.mockRestore()
+    act(() => flushPolls())
+    expect(screen.queryByTestId('poll-unsaved')).toBeNull()
   })
 })

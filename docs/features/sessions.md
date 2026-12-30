@@ -677,7 +677,7 @@ Nothing is chosen in advance.
 
 An answered question folds into one line: its number, its title, the answer and "Change", which opens it again with the
 answer as it was. A click, Space or Enter folds it at once. The arrows, Home and End only choose; such a question, and one
-answered in words, folds when the person goes on to something else; a dialog or a menu over the chat does not fold it. After
+answered in words, folds when the person goes on to something else; a dialog or a menu over the chat and the find bar do not fold it. After
 a press the focus stands on the next question without an answer, and after the last one on "Send answers"; a person who went
 on is where they went. A screen reader hears which answer was taken. The chat does not move under the pointer: at the bottom
 it stays at the bottom.
@@ -689,13 +689,36 @@ An answer typed in the input field works as before.
 | After that | The poll |
 |---|---|
 | Answered | Folds to its questions and the answers |
-| The agent has not taken the message yet | "Waiting to send"; taken out of the queue in this window, the message opens the poll with the same answers |
+| The agent has not taken the message yet | "Waiting to send"; taken out of the queue in this window, the message opens the poll with the same answers. In a Session that runs and whose queue does not hold it any more (resumed after Close, or taken out in another window), "Back to the answers" does. A Session that does not run has no such button: Continue may still send the message |
 | The person wrote something else | "Answered in the chat", with "Open again" |
 | The agent asked a newer round | Folds and cannot be opened again; what was filled in stays under "Filled in and not sent" |
-| A Session that does not run, a read-only screen | The questions with inactive buttons and the reason |
+| A Session that does not run, an archived Node, a read-only screen | The questions with inactive buttons and the reason: "Resume this Session to answer" |
 
 A click on the line of a folded poll shows the message as the agent wrote it. The history alone tells the state, so another
-window and another Machine show the same. What is filled in and not sent lives in the window until it reloads.
+window and another Machine show the same. Before an answer goes, the poll looks once more whether one has come from
+elsewhere; then it folds and sends nothing. Two answers sent in the same second both go, and the chat shows both.
+
+What is filled in and not sent is kept in this window's storage on this Machine: the buttons, the words and the
+questions left open. It is there after another Session, another Project, Resume and a restart of worfy, and it does not go to
+another Machine. Resume of an older conversation makes a new Node, and the answers move to it.
+It holds what was typed, as the comments on quotes do, not the placeholders of Masking. It goes
+when the history has the answer, and when the Node is removed; an archived Node keeps it. A Node keeps the polls of the three Sessions filled in last;
+what an older one held goes, unless its message still waits to be sent. An answer that came from elsewhere takes away only what it says too: the rest stays under
+"Filled in and not sent", also after a restart. After `/clear` the answers go on with the chat, and the Session before it keeps a
+copy that is not sent; the last three such copies stay, beside the three Sessions. When the storage does not take them, a line under
+the poll says that a restart loses them.
+
+Known limitations of a poll:
+
+- When the window crashes at the moment main takes the answer, the poll opens again with the same answers although the message may
+  be in the queue: look at the queue before sending once more.
+- A comment not sent yet that was put inside a round while the round was text keeps its old place: text after the poll can answer
+  "Overlaps a comment · Open it", or its highlight can stand at the wrong words.
+
+A round before a compaction stays a poll, and so does a round asked in the terminal; an answer typed there folds it. Find (⌘F)
+counts the agent's texts in a poll, not its buttons or the answers on it, and opens the folded question or poll the match is
+in. Copy gives the agent's message as it was written. A selection inside a poll gets no comment; the text before and after
+it does, and the comment keeps its place when the poll folds.
 
 When worfy is not sure that a message is a round, the message stays text. It stays text when a question of it stands word
 for word in what the Session read before (a file, a message of the person), when the skill `grilling` was never called in
@@ -1261,7 +1284,7 @@ for a process also asks the system.
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards; why Claude Code asks, in plain words | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
-| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/renderer/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx` |
+| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/renderer/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; for find `src/renderer/polls/poll-find.ts` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
 | Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1334,7 +1357,8 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
 - `test/contract/agent-side-question.test.ts`, `test/contract/side-question-sdk.test.ts`, `test/unit/side-question.test.ts`,
   `test/unit/session-side-question.test.tsx`: side questions; the second over the real SDK and a stand-in process.
 - `test/unit/poll-round.test.ts`, `test/unit/poll-answer.test.ts`, `test/unit/poll-read.test.ts`, `test/unit/poll.test.tsx`,
-  `test/unit/poll-in-transcript.test.tsx`, `test/e2e/poll.spec.ts`: polls.
+  `test/unit/poll-store.test.tsx`, `test/unit/poll-in-transcript.test.tsx`, `test/unit/session-find.test.tsx`,
+  `test/e2e/poll.spec.ts`, `test/e2e/linked-poll.spec.ts`: polls.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes;
   `test/unit/session-comment-paths.test.tsx`: every way out of a Session and back with a comment not sent.

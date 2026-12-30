@@ -10,6 +10,7 @@ import { readSessionNodeData, readWorfySessionNodeData, SESSION_KIND, worfySessi
 import { claudeHomeNow } from '../claude-home/useClaudeHome'
 import { invoke, showSubscribeError, subscribe } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
+import { dropGonePolls } from '../polls/poll-store'
 import { projectsNow } from '../projects/useProjects'
 import { dropGoneDrafts } from '../session/drafts'
 import { dropGoneQuotes } from '../session/quote-store'
@@ -40,6 +41,8 @@ export function acceptLayoutState(state: LayoutState): void {
   // Terminal gone from it takes the words of its Command request panel (nodes/terminal-request-draft.ts).
   dropGoneDrafts(state.projectId, current?.layout, state.layout)
   dropGoneQuotes(state.projectId, current?.layout, state.layout)
+  // What is filled in of its polls goes with a Node that is gone, not with an archived one (polls/poll-store.ts).
+  dropGonePolls(state.projectId, current?.layout, state.layout)
   dropGoneSideQuestions(state.projectId, current?.layout, state.layout)
   dropGoneRequestDrafts(state.projectId, current?.layout, state.layout)
 }

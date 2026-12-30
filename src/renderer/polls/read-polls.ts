@@ -14,8 +14,8 @@ import { parseQuoted, quoteAnchor } from '../session/quote-comments'
 
 export type PollState =
   | { kind: 'open' }
-  /** A message after it reads as its answer. */
-  | { kind: 'answered'; answers: PollAnswer[] }
+  /** Messages after it read as its answer, `said`; the last one counts. */
+  | { kind: 'answered'; answers: PollAnswer[]; said: readonly string[] }
   /** The person wrote something else, `said`; `last`: no round came after this one, so it can be opened again. */
   | { kind: 'chat'; last: boolean; said: readonly string[] }
   /** The agent asked a newer round, and the person had said nothing in between. */
@@ -55,9 +55,13 @@ function callsSkill(event: AgentEvent): boolean {
   return event.type === 'notice' && event.kind === 'user' && isSkill(COMMAND.exec(event.text)?.[1])
 }
 
-/** What the person says to the agent in `event`; null when it is no such message: a command asks for something else than an answer, and worfy's own word is nobody's. */
+/**
+ * What the person says to the agent in `event`; null when it is no such message: a command asks for something else than an
+ * answer, and worfy's own word is nobody's. An answer to a poll is the person's whoever sends it: after a restart worfy
+ * delivers what waited in the queue as its own (deliverRestart, src/main/agent/continuity.ts).
+ */
 function saidIn(event: AgentEvent): string | null {
-  if (event.type !== 'notice' || event.kind !== 'user' || event.own === true) return null
+  if (event.type !== 'notice' || event.kind !== 'user' || (event.own === true && !isAnswer(event.text))) return null
   return INTERRUPT_NOTICE.test(event.text) || event.text.startsWith(COMPACTED) || COMMAND.test(event.text) ? null : event.text
 }
 
@@ -68,7 +72,7 @@ interface Found {
 }
 
 /** What tells one result from another. Of the messages in the chat the count stands for them: they only come. */
-const signature = (polls: readonly Found[]): string => polls.map(({ anchor, state }) => `${anchor} ${state.kind} ${state.kind === 'chat' ? `${state.last} ${state.said.length}` : state.kind === 'answered' ? JSON.stringify(state.answers) : ''}`).join('\n')
+const signature = (polls: readonly Found[]): string => polls.map(({ anchor, state }) => `${anchor} ${state.kind} ${state.kind === 'chat' ? `${state.last} ${state.said.length}` : state.kind === 'answered' ? `${state.said.length} ${JSON.stringify(state.answers)}` : ''}`).join('\n')
 
 /**
  * A reader of one Session's polls. It is called with every new event, dozens a second while the agent writes, so it keeps
@@ -148,7 +152,7 @@ function hear(found: Found[], said: string): void {
     for (const poll of found.toReversed()) {
       const answers = parseAnswer(said, poll.round.questions)
       if (answers === null) continue
-      poll.state = { kind: 'answered', answers }
+      poll.state = { kind: 'answered', answers, said: [...(poll.state.kind === 'answered' ? poll.state.said : []), said] }
       return
     }
   }
