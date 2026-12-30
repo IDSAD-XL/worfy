@@ -22,7 +22,7 @@
   font-size: var(--text-12);
   overflow: hidden;
   white-space: nowrap;
-  /* The one part of the frame that takes the mouse: see .w-browser-frame__body. */
+  /* It takes the mouse, which the frame itself lets through to the page: see .w-browser-frame__body. */
   pointer-events: all;
 }
 .w-browser-frame__title {

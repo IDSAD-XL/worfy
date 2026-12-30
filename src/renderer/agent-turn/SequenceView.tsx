@@ -378,11 +378,22 @@ function Diagram({ turn, subagents, next, live = false, focus, onFocused, onShow
     }
     setView({ top: element.scrollTop, height: element.clientHeight })
   }
-  useLayoutEffect(() => {
+  const keepBottom = useEffectEvent(() => {
     const element = scroller.current
     if (!live || focus !== null || !atBottom.current || element === null || element.scrollHeight <= element.clientHeight) return
     element.scrollTop = element.scrollHeight
+  })
+  useLayoutEffect(() => {
+    keepBottom()
   }, [live, focus, total])
+  // The height left for the rows changes with no new row too: the strip above takes a second line on a tick of the clock.
+  useEffect(() => {
+    const element = scroller.current
+    if (element === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => keepBottom())
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   let start = 0
   let end = rows.length
   if (rows.length > DRAW_ALL_UP_TO) {
