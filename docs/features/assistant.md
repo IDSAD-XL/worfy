@@ -91,6 +91,12 @@ the section Assistant, whether the Assistant is on or off. Then four tabs, **Wai
 **Chat**, the usage line and the box to write to the Assistant. The texts of the section are in English; the Assistant
 itself speaks the language of the Guide.
 
+**In a narrow sidebar**, up to about 350 pixels and so at its usual 264, the four tabs stand in two rows of two, whole,
+with the counts beside Waits and Chat. What stands side by side in a card of a wide section goes under each other there:
+the time under a long title, the button of a step under its words, before and after of a change under its name, the text of a
+Journal row under its time and thumbs. Nothing is smaller, and nothing goes past the edge at 220 pixels, the least width of
+the sidebar. A code block and a wide table of an answer scroll sideways in their bubble.
+
 **By the keyboard and with a screen reader.** The tabs are one Tab stop: ← and →, Home and End choose among them. Chat is
 a log: a screen reader reads a new message once, whole, and not the messages that were there when the tab opened. A
 button that goes away with its press gives the focus on, to a place where one more Enter decides nothing. Dismiss of an
