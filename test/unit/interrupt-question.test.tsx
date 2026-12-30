@@ -59,9 +59,11 @@ async function accept(...events: AgentEvent[]) {
   })
 }
 
-/** A button that asks before `done`, as each Interrupt of worfy does. */
-async function mount(action: 'Interrupt' | 'Restart' = 'Interrupt') {
+/** A button that asks before `done`, as each Interrupt of worfy does. `vendor`: of the Session's view; null: the window has none. */
+async function mount(action: 'Interrupt' | 'Restart' = 'Interrupt', vendor: 'claude' | 'codex' | 'unnamed' | null = 'claude') {
   const { useInterruptQuestion } = await import('../../src/renderer/session/useInterruptQuestion')
+  const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
+  if (vendor !== null) acceptSessionNodeView({ projectId: 'demo-00000601', nodeId: 'node', ...(vendor === 'unnamed' ? {} : { vendor }), sessionId: SESSION, sdkSessionId: null, state: 'busy', error: null, cwd: '/work/demo', model: null, version: 1 })
   const done = vi.fn()
   function Host({ turn }: { turn: boolean }) {
     const { ask, question } = useInterruptQuestion(SESSION, turn)
@@ -193,7 +195,7 @@ describe('the question before an Interrupt', () => {
       ({ id, agentId: id, toolUseId: null, parentAgentId: null, name: null, subagentType: 'worfy:reviewer', model: null, description, status, background: true, startedAt: 1, durationMs: null, summary: null, verdict: null, depth: 1, transcript: false, children }) satisfies SubagentInfo
     const tree = [agent('t1', 'done', 'Read the spec', [agent('t2', 'running', 'Try the fix')]), agent('t3', 'running', null)]
     useSubagentsStore.setState({ bySession: { [`/work/demo\0${SESSION}`]: { signals: [], files: [], found: true, tree }, '/work/demo\0other': { signals: [], files: [], found: true, tree } } })
-    const { done, press } = await mount()
+    const { done, press } = await mount('Interrupt', 'codex')
     await press()
     expect(said()).toBe('2 agents work in the background. Interrupt may stop them too:')
     // The title promises no more than is known.
@@ -210,7 +212,7 @@ describe('the question before an Interrupt', () => {
     // The tree is asked for once in a while: it has no agent the tasks have only just told of.
     useSubagentsStore.setState({ bySession: { [`/work/demo\0${SESSION}`]: { signals: [], files: [], found: true, tree: [agent('thr_a', 'docs'), agent('thr_b', 'parser')] } } })
     listed = [task('thr_a', 'local_agent', 'docs'), task('thr_c', 'local_agent', 'release')]
-    const { done, press } = await mount()
+    const { done, press } = await mount('Interrupt', 'codex')
     await press()
     expect(said()).toBe('3 agents work in the background. Interrupt may stop them too:')
     expect(names()).toEqual(['docs', 'parser', 'release'])
@@ -222,11 +224,13 @@ describe('the question before an Interrupt', () => {
   it.each([
     ['codex', 'Interrupt may stop it too:', 'Interrupt the turn?'],
     ['claude', 'Interrupt stops it too:', 'Interrupt the turn and the background tasks?'],
+    // A view that names no Vendor is Claude Code's.
+    ['unnamed', 'Interrupt stops it too:', 'Interrupt the turn and the background tasks?'],
+    // A Session of a Project never opened in this window has no view here: whose it is is not known.
+    [null, 'Interrupt may stop it too:', 'Interrupt the turn?'],
   ] as const)('what an Interrupt ends is known by the Vendor, before its tree is read: %s (worfy-polish ticket 601)', async (vendor, stops, title) => {
-    const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
-    acceptSessionNodeView({ projectId: 'demo-00000601', nodeId: 'node', vendor, sessionId: SESSION, sdkSessionId: null, state: 'busy', error: null, cwd: '/work/demo', model: null, version: 1 })
     listed = [task('a')]
-    const { press } = await mount()
+    const { press } = await mount('Interrupt', vendor)
     await press()
     expect(said()).toBe(`1 agent works in the background. ${stops}`)
     expect(screen.getByRole('dialog', { name: title })).toBeTruthy()

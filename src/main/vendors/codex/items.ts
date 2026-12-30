@@ -306,6 +306,8 @@ export class CodexItems {
   private readonly innerTurns = new Map<string, string>()
   /** The turn the last `result` ended. */
   private endedLast: string | null = null
+  /** The turn `turn/started` named last, until its `result`: inside a review the inner one. */
+  private runningTurn: string | null = null
   /** The hook runs shown as running (Stop), by their id: their end closes the row. */
   private readonly runningHooks = new Set<string>()
   /** The turns of this thread and its Subagents' that started while worfy listened: only their usage is a new response. */
@@ -448,6 +450,7 @@ export class CodexItems {
       case 'turn/started': {
         const { id, rootTurnId } = notification.params.turn
         this.startedTurns.add(id)
+        this.runningTurn = id
         if (typeof rootTurnId === 'string' && rootTurnId !== id) {
           this.lastRooted = { id, root: rootTurnId }
           if (rootTurnId === this.review) this.innerTurns.set(id, rootTurnId)
@@ -601,8 +604,9 @@ export class CodexItems {
   private rerouted({ turnId, fromModel, toModel }: ModelReroutedNotification): AgentEvent[] {
     const turn = this.turnOf(turnId)
     // Only while the turn runs: an `init` makes the Session busy, and no result would follow one that came late. A
-    // /review runs in the turn inside it, the only one `turn/started` names.
-    const runs = turn !== this.endedLast && [...this.startedTurns].some((id) => this.turnOf(id) === turn)
+    // /review runs in the turn inside it, the only one `turn/started` names. Not by startedTurns: a turn that ended stays
+    // there, for the usage told after its end.
+    const runs = this.runningTurn !== null && this.turnOf(this.runningTurn) === turn
     const init = runs && this.turnModels.get(turn) !== toModel
     this.turnModels.set(turn, toModel)
     const events = init ? [this.init(turnId)] : []
@@ -676,6 +680,7 @@ export class CodexItems {
     this.answers.delete(turnId)
     this.usages.delete(turnId)
     this.endedLast = turnId
+    if (this.runningTurn !== null && this.turnOf(this.runningTurn) === turnId) this.runningTurn = null
     if (turnId === this.review) this.review = null
     return {
       type: 'result',

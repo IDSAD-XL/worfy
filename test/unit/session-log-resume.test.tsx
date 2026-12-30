@@ -169,6 +169,13 @@ describe('joinPastAndLive', () => {
       for (const length of [1, 2, 3, 4]) expect(joinPastAndLive([...threeTurns, ...written.slice(0, length)], fourth)).toEqual([...threeTurns, ...fourth])
     })
 
+    it('the thread tells a time in whole seconds: a start of the second the live events began in is the live one', () => {
+      const live = fourth.map((event, index) => at(400.9 + index / 100, event))
+      const written = [user('Task 4'), agent('started', 'thr_sub', 'call_3')].map((event) => at(400, event))
+      // The live events begin with the start: the window loaded after the prompt.
+      expect(joinPastAndLive([...threeTurns, ...written], live.slice(1))).toEqual([...threeTurns, written[0], ...live.slice(1)])
+    })
+
     it('the id Claude Code gives a task is of one start: it tells the place, whatever the clocks say', () => {
       const past = [...turn(1), ...turn(2, agent('started', 'a1', 'toolu_1'))]
       const live = [agent('started', 'a1', 'toolu_1'), text('msg_2', 'Answer 2')].map((event, index) => at(260 + index, event))

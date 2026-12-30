@@ -271,6 +271,13 @@ function endWhenLetGo(sessionId: string, ids: readonly string[]): void {
   useHeldEnded.setState(({ bySession }) => ({ bySession: { ...bySession, [sessionId]: new Set([...before, ...ids]) } }))
 }
 
+/** Forgets that the lists `ids` of a held Session go: their Subagent works again (a Codex one, worfy-polish ticket 601). */
+function keepAgain(sessionId: string, ids: readonly (string | null)[]): void {
+  const before = useHeldEnded.getState().bySession[sessionId] ?? NONE_ENDED
+  if (!ids.some((id) => id !== null && before.has(id))) return
+  useHeldEnded.setState(({ bySession }) => ({ bySession: { ...bySession, [sessionId]: new Set([...before].filter((id) => !ids.includes(id))) } }))
+}
+
 /** The Subagents of a held Session whose lists stay only while it is held: their Subagent ended. */
 export function stepsEndedWhileHeld(sessionId: string): ReadonlySet<string> {
   return useHeldEnded.getState().bySession[sessionId] ?? NONE_ENDED
@@ -386,6 +393,7 @@ function stepsAfter(sessionId: string, steps: SubagentSteps | undefined, event: 
     endWhenLetGo(sessionId, Object.keys(steps))
     return steps
   }
+  if (event.type === 'subagent' && event.phase === 'started') keepAgain(sessionId, [event.toolUseId, event.taskId])
   if (event.type !== 'subagent' || event.phase !== 'finished') return steps
   const ids = [event.toolUseId, event.taskId].filter((id): id is string => id !== null && steps[id] !== undefined)
   if (ids.length === 0) return steps

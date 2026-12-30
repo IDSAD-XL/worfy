@@ -377,7 +377,8 @@ The
 rule is the same for the buttons of the header and the input field, in the Orchestrator's chat and a Product Session too, for the Interrupt of a Session
 Node, and for both buttons of a quiet turn. Force stop of Autopilot has a window of its own. In a Codex Session
 worfy asks by its running Subagents, as their tree shows them, with those that work on after an earlier turn, each once. It says that Interrupt
-"may stop" them, because what Codex does with them is not known; worfy itself counts them as stopped once the turn is interrupted. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
+"may stop" them, because what Codex does with them is not known; worfy itself counts them as stopped once the turn is interrupted.
+It says the same of a Session whose Project this window has not opened, as the warning of low memory may name one: which agent runs it is not known there. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
 does not say which tasks live; worfy then goes by the events that came since the window opened, and with none of them Interrupt acts at once.
 An Interrupt that the chat of the Assistant proposes says the number on its card ([Assistant](assistant.md)); on a Linked machine with an older worfy, which does not know that
 question, it goes through without it.

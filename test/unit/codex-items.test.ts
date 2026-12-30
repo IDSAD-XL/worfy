@@ -687,6 +687,30 @@ describe('what Codex 0.166.0 sends that no chat showed (worfy-polish ticket 529)
       expect(models(items.take(to('model-b', 'inner')))).toEqual([])
       items.take(over('r'))
       expect(models(items.take(to('model-c', 'r')))).toEqual([])
+      // Nor later, once another turn ran and ended.
+      items.take(turnStarted('thr_fake_1', 'turn_2'))
+      expect(models(items.take(to('model-d', 'r')))).toEqual([])
+      items.take(over('turn_2'))
+      for (const id of ['r', 'inner', 'turn_2']) expect(models(items.take(to('model-e', id)))).toEqual([])
+    })
+
+    it('a turn that ended before the last one gets no init: nothing would end what it begins', () => {
+      const items = new CodexItems(CONTEXT)
+      for (const id of ['turn_1', 'turn_2']) {
+        items.take(turnStarted('thr_fake_1', id))
+        items.take(over(id))
+      }
+      expect(models(items.take(to('model-b', 'turn_1')))).toEqual([])
+      // The end of a turn worfy no longer follows leaves the running one its init.
+      items.take(turnStarted('thr_fake_1', 'turn_3'))
+      items.take(over('turn_2'))
+      expect(models(items.take(to('model-c', 'turn_3')))).toEqual(['model-c'])
+    })
+
+    it('the usage told after the end of its turn still counts, on the model that ran it', () => {
+      const counts = { input: 100, cached: 0, write: 0, output: 5 }
+      const records = usageOf([turnStarted('thr_main', 'turn_1'), to('model-b', 'turn_1', 'thr_main'), said('turn/completed', { threadId: 'thr_main', turn: { id: 'turn_1', items: [], status: 'completed' } }), tokenUsage('thr_main', 'turn_1', counts, 105)], 'thr_main')
+      expect(records.map((record) => record.model)).toEqual(['model-b'])
     })
 
     it('the usage of the turn is on it, a Subagent\'s own too, and the next turn is on the one asked for', () => {

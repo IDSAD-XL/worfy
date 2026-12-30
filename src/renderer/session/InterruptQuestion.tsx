@@ -1,6 +1,7 @@
 // The window that asks before an Interrupt, or a Restart, that ends what works in the background of the Session
 // (worfy-polish ticket 561). When it opens and what its answers do: useInterruptQuestion.tsx.
 import { useId, useRef, type CSSProperties } from 'react'
+import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import { useOrchestratorViews } from '../canvas/nodes/orchestrator-view'
 import { useVendorSubagentsAtWork } from '../claude-home/subagents'
 import { windowMachine } from '../ipc'
@@ -67,7 +68,9 @@ export function InterruptQuestion({ sessionId, action, silent, onKeep, onConfirm
   const textId = useId()
   const keep = useRef<HTMLButtonElement>(null)
   const views = [...Object.values(useOrchestratorViews()), ...Object.values(useSessionNodeViews())]
-  const work = workOf(useTasksOf(sessionId), useVendorSubagentsAtWork(sessionId), views.find((view) => view.sessionId === sessionId)?.vendor)
+  // None of a Session whose Project this window never opened (a warning of the memory names it): its Vendor is not known here.
+  const view = views.find((each) => each.sessionId === sessionId)
+  const work = workOf(useTasksOf(sessionId), useVendorSubagentsAtWork(sessionId), view === undefined ? null : (view.vendor ?? UNNAMED_VENDOR))
   const turn = useTurnOf(sessionId)
   const { items } = work
   const more = items.length - NAMES_SHOWN
