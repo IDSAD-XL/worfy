@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
-import { formatLinkAddress, isTailscaleHost, parseLinkAddress, type DiscoveredMachineView, type TailscalePeerView } from '../../shared/ipc/link'
+import { formatLinkAddress, isPhone, isTailscaleHost, parseLinkAddress, type DiscoveredMachineView, type TailscalePeerView } from '../../shared/ipc/link'
 import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
@@ -97,6 +97,8 @@ const checkIcon = (
  * While "Link through Tailscale" is on it also lists the machines of the user's tailnet (worfy-link
  * ticket 30), when main finds the Tailscale CLI: picking an online one puts its address in the field,
  * and the port is still typed. An offline one is shown greyed and cannot be picked.
+ *
+ * A phone is linked from the phone alone (worfy-mobile ticket 02): it shows no code and listens on no port.
  */
 export function LinkMachineDialog({ onClose }: LinkMachineDialogProps) {
   const state = useMachines()
@@ -302,14 +304,17 @@ export function LinkMachineDialog({ onClose }: LinkMachineDialogProps) {
       <h2 id={titleId} style={styles.title}>
         Link a machine
       </h2>
-      <p style={styles.subtitle}>Open Link a machine on both worfy, then on one of them choose the other and type the code it shows.</p>
+      <p style={styles.subtitle}>
+        Open Link a machine on both worfy, then on one of them choose the other and type the code it shows. An iPhone is linked from the iPhone: type the address and the code below in worfy on it.
+      </p>
 
       {linked ? (
         <>
           <div style={{ ...styles.panel, display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }} data-testid="link-success" role="status">
             <span className="w-chip w-chip--ready">{checkIcon}Linked</span>
             <span>
-              Linked with <strong>{linked.name}</strong>. It is listed under Machines.
+              Linked with <strong>{linked.name}</strong>.{' '}
+              {isPhone(state?.linked.find((each) => each.id === linked.id)?.platform) ? 'Choose what this iPhone may do in Settings → Machines.' : 'It is listed under Machines.'}
             </span>
           </div>
           <div style={styles.actions}>
@@ -349,7 +354,7 @@ export function LinkMachineDialog({ onClose }: LinkMachineDialogProps) {
                         title={
                           state.tailscale
                             ? 'The address of this Machine in your tailnet: the other worfy can type it, or this Machine\'s MagicDNS name, with this port'
-                            : 'The address of this Machine in your tailnet. To link through it, turn on Link through Tailscale in Settings → Machines on both worfy'
+                            : 'The address of this Machine in your tailnet. To link through it, turn on Link through Tailscale in Settings → Machines on both worfy; for an iPhone, here is enough'
                         }
                       >
                         Tailscale

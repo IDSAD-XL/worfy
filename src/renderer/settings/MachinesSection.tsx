@@ -12,14 +12,16 @@
 // depend on access: it decides who may reach the link server at all, linking included.
 //
 // Each Linked machine's row also says the access both ways and has "Remove" (worfy-link ticket 37),
-// which asks to confirm first (machines/MachineDialogs.tsx); Remove works with access off too.
+// which asks to confirm first (machines/MachineDialogs.tsx); Remove works with access off too. A phone's row says that it
+// is an iPhone, and when it was last connected (worfy-mobile ticket 02).
 import { useRef, useState } from 'react'
 import { ACCESS_HINT, ACCESS_LABEL, ACCESS_LEVEL_HINTS, ACCESS_LEVEL_LABELS, ACCESS_LEVELS, type AccessLevel } from '../../shared/ipc/link'
+import { useNow } from '../limits/useLimits'
 import { askRemoveMachine } from '../machines/machine-dialogs'
 import '../machines/machines.css'
 import { useLinked } from '../projects/useProjects'
 import { Select, type SelectOption } from '../theme/Select'
-import { machineAccessLines, setKeepAwake, setMachineAccess, setProjectsAccess, setTailscale, useMachines } from '../machines/useMachines'
+import { machineAccessLines, phoneLine, setKeepAwake, setMachineAccess, setProjectsAccess, setTailscale, useMachines } from '../machines/useMachines'
 import { SettingRow, SettingSwitch } from './controls'
 import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
@@ -32,11 +34,11 @@ export const icon: SettingsIconName = 'monitor'
 const KEEP_AWAKE_LABEL = 'Keep this computer awake while linked machines are connected'
 const NEEDS_ACCESS = `Turn on "${ACCESS_LABEL}" first`
 const TAILSCALE_LABEL = 'Link through Tailscale'
-const TAILSCALE_HINT = 'Lets a Linked machine reach this computer at its Tailscale address. Turn it on on both computers. Off closes the links that came through Tailscale'
+const TAILSCALE_HINT = 'Lets a Linked machine reach this computer at its Tailscale address. Turn it on on both computers; for an iPhone, here is enough. Off closes the links that came through Tailscale'
 
 /** Whole: the row of a Linked machine depends on the switches around it. */
 export const searchWhole = true
-export const searchWords = 'link linked computer remote access'
+export const searchWords = 'link linked computer remote access iPhone phone'
 export const searchRows = {
   access: { label: ACCESS_LABEL, description: ACCESS_HINT, words: 'off read only full access remove' },
   keepAwake: { label: KEEP_AWAKE_LABEL, words: 'sleep' },
@@ -48,6 +50,7 @@ const LEVEL_OPTIONS: readonly SelectOption<AccessLevel>[] = ACCESS_LEVELS.map((v
 export default function MachinesSection() {
   const state = useMachines()
   const linked = useLinked()
+  const now = useNow()
   const [error, setError] = useState<string>()
   // Answers can come back out of order: the last click decides what the message says. An answer
   // that comes after Settings was closed still reaches the link state (useMachines.ts); only its
@@ -80,7 +83,8 @@ export default function MachinesSection() {
         // Off for everyone shows Off for each; the level kept in main shows again once access is on.
         const level = access ? machine.access : 'off'
         const idle = noMachine || !access
-        const lines = machineAccessLines(machine, access, linked?.machines.find((each) => each.id === machine.id)?.sharing)
+        const phone = phoneLine(machine, now)
+        const lines = [...(phone === null ? [] : [phone]), ...machineAccessLines(machine, access, linked?.machines.find((each) => each.id === machine.id)?.sharing)]
         return (
           <SettingRow
             key={machine.id}

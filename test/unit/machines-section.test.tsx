@@ -823,6 +823,59 @@ describe('"Link a machine" and a Machine already linked (worfy-link ticket 37)',
   })
 })
 
+describe('a phone among the Linked machines (worfy-mobile ticket 02)', () => {
+  const phone = (change: Partial<LinkedMachineView> = {}): LinkedMachineView => ({ ...machine(MINI, 'Pocket', 'unavailable'), platform: 'ios', ...change })
+  const FIVE_MINUTES_AGO = () => Date.now() - 5 * 60_000 - 1_000
+
+  it('its row says iPhone and when it was last connected; it has Remove alone, in its context menu too', async () => {
+    await mountWithDialogs(linkState(1, { linked: [phone({ lastSeen: FIVE_MINUTES_AGO() }), machine(ATTIC, 'Attic', 'unavailable')] }))
+    const row = rowOf(MINI)
+    expect(within(row).getByTestId('machine-phone-line').textContent).toBe('iPhone, last connected 5 min ago')
+    expect(row.getAttribute('title')).toBe('Pocket is offline; it connects by itself when worfy is open on it')
+    // Beside the row itself, a button without a label of its own.
+    const labels = (scope: HTMLElement) => within(scope).getAllByRole('button').flatMap((button) => button.getAttribute('aria-label') ?? [])
+    expect(labels(row)).toEqual(['Remove Pocket'])
+    fireEvent.contextMenu(row)
+    expect(within(await screen.findByRole('menu', { name: 'Machine Pocket' })).getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Remove'])
+    // The computer beside it has all three and no such line.
+    expect(labels(rowOf(ATTIC))).toEqual(['Reconnect Attic', 'Change address of Attic', 'Remove Attic'])
+    expect(within(rowOf(ATTIC)).queryByTestId('machine-phone-line')).toBeNull()
+  })
+
+  it('connected, it says iPhone alone, and nothing of Projects of its own', async () => {
+    await mountWithDialogs(linkState(1, { projectsAccess: true, linked: [phone({ state: 'online', access: 'all', lastSeen: FIVE_MINUTES_AGO() })] }), linkedInfo(MINI, 'no'))
+    expect(within(rowOf(MINI)).getByTestId('machine-phone-line').textContent).toBe('iPhone')
+    expect(accessLines(rowOf(MINI))).toEqual(['Can work with your Projects'])
+    expect(rowOf(MINI).getAttribute('title')).toBe('Pocket is connected')
+  })
+
+  it('Settings → Machines says the same over its access level, which starts at Off as a computer\'s does', async () => {
+    await mountSettingsWithDialogs(linkState(1, { projectsAccess: true, linked: [phone({ lastSeen: FIVE_MINUTES_AGO() })] }))
+    const row = screen.getByTestId(`settings-machines-level-row-${MINI}`)
+    expect(accessLines(row, 'settings-machine-access-line')).toEqual(['iPhone, last connected 5 min ago', "Can't see your Projects"])
+    expect(screen.getByTestId('settings-machines-tailscale-row').textContent).toContain('Turn it on on both computers; for an iPhone, here is enough.')
+  })
+
+  it('Remove says what the iPhone does, not what a computer does', async () => {
+    await mountWithDialogs(linkState(1, { linked: [phone()] }))
+    fireEvent.click(within(rowOf(MINI)).getByRole('button', { name: 'Remove Pocket' }))
+    expect(screen.getByRole('dialog', { name: 'Remove Pocket?' }).textContent).toBe(
+      'Remove Pocket?Pocket will be forgotten here now. The iPhone learns it the next time worfy is open on it and connects to this computer. It is the last linked machine, so this computer stops listening for links within two minutes. Open worfy on the iPhone before that, or remove this computer there too. To link it again, use Link a machine with a new code.CancelRemove',
+    )
+  })
+
+  it('Link a machine says where the code is typed, and after the iPhone is linked where its access is', async () => {
+    const open = { open: true, code: '482913', expiresAt: Date.now() + 60_000, failure: null }
+    await mountWithDialogs(linkState(1, { linking: { ...open, linked: null } }))
+    fireEvent.click(screen.getByTestId('link-machine-button'))
+    expect(screen.getByRole('dialog', { name: 'Link a machine' }).textContent).toContain('An iPhone is linked from the iPhone: type the address and the code below in worfy on it.')
+    act(() => main.linkChanged(linkState(2, { linked: [phone({ state: 'online' })], linking: { ...open, linked: { id: MINI, name: 'Pocket' } } })))
+    expect(screen.getByTestId('link-success').textContent).toBe('LinkedLinked with Pocket. Choose what this iPhone may do in Settings → Machines.')
+    act(() => main.linkChanged(linkState(3, { linked: [machine(ATTIC, 'Attic')], linking: { ...open, linked: { id: ATTIC, name: 'Attic' } } })))
+    expect(screen.getByTestId('link-success').textContent).toBe('LinkedLinked with Attic. It is listed under Machines.')
+  })
+})
+
 describe('worfy-link ticket 37, review round', () => {
   it('Remove of one of several Linked machines does not speak of this computer no longer listening', async () => {
     await mountWithDialogs(linkState(1, { linked: [machine(MINI, 'Mini', 'unavailable'), machine(ATTIC, 'Attic', 'online')] }))

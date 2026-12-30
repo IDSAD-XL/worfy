@@ -7,6 +7,7 @@ import type { DutyAction, DutyActionMode } from '../../shared/assistant/duties'
 import type { PairView } from '../../shared/assistant/pair'
 import type { CheckKind } from '../../shared/assistant/schedule/settings'
 import type { AssistantSettingsView } from '../../shared/assistant/settings-view'
+import { isPhone } from '../../shared/ipc/link'
 import { followAssistant, useAssistant } from '../assistant/useAssistant'
 import { invoke, readableReason } from '../ipc'
 import { linkStateNow, useMachines } from '../machines/useMachines'
@@ -20,7 +21,7 @@ import { useAppSettings } from './useAppSettings'
 export const PAIR_ROW = {
   label: 'One Assistant for two machines',
   words: 'share pair move separate Linked machine computer home run here',
-  available: () => (linkStateNow()?.linked.length ?? 0) > 0,
+  available: () => linkStateNow()?.linked.some((machine) => !isPhone(machine.platform)) === true,
 } satisfies SettingsRow
 
 /** The view of main; null until it has answered once. */
