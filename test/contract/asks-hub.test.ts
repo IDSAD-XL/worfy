@@ -44,7 +44,7 @@ vi.mock('../../src/main/claude-home/tail', async (original) => {
         disk.reads -= 1
       }
     }
-  return { ...tail, readNewLines: counted(tail.readNewLines), readLinesBefore: counted(tail.readLinesBefore) }
+  return { ...tail, readNewLines: counted(tail.readNewLines), lastLinesOf: counted(tail.lastLinesOf) }
 })
 
 type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
@@ -1182,6 +1182,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
 
   // ── a round of questions (worfy-live-blocks ticket 06) ──
   const ROUND = '❓ **Q1** - **Storage**: Where do the photos go?\n\n➡️ S3.\n\n---\n\n❓ **Q2** - **Retries**: How many?\n\n➡️ Three.'
+  const NEXT = ROUND.replace('Q1', 'Q3').replace('Q2', 'Q4').replace('Storage', 'Price')
   const text = (words: string, messageId = 'm-1') => ({ type: 'text', text: words, messageId, parentToolUseId: null, synthetic: false })
   const SKILL = { type: 'tool_use', id: 'tu-skill', name: 'Skill', input: { skill: 'worfy:grilling' }, parentToolUseId: null }
   const done = (at: number, extra: object = {}) => ({ type: 'result', subtype: 'success', isError: false, error: null, text: null, at, ...extra })
@@ -1240,13 +1241,12 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       },
     ],
     [
-      'a Subagent at work',
+      'a newer round, whose turn goes on',
       (h) => {
-        h.tasks = [{ taskId: 'task-1', taskType: 'local_agent', description: 'Read the old flow' }]
-        h.session('s1', { type: 'background_tasks_changed', tasks: [] })
+        h.session('s1', { type: 'state', state: 'busy', error: null })
+        h.session('s1', text(NEXT, 'm-2'))
       },
     ],
-    ['a later message of the agent', (h) => h.session('s1', text('Nothing is open any more.', 'm-2'))],
     [
       'the close of the Session',
       (h) => {
@@ -1273,6 +1273,93 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect(rounds(window)).toEqual([])
   })
 
+  it.each<[string, (h: ReturnType<typeof standIns>) => void]>([
+    [
+      'a Subagent and a command in the background work',
+      (h) => {
+        h.tasks = [{ taskId: 'task-1', taskType: 'local_agent', description: 'Read the old flow' }, { taskId: 'task-2', taskType: 'local_bash', description: 'The tests' }]
+        h.session('s1', { type: 'background_tasks_changed', tasks: [] })
+      },
+    ],
+    [
+      'a later turn goes on, with a message of the agent in it',
+      (h) => {
+        h.sessions[0]!.state = 'busy'
+        h.session('s1', { type: 'state', state: 'busy', error: null })
+        h.session('s1', text('The first agent is done, two more work.', 'm-2'))
+      },
+    ],
+    [
+      'a later turn is stopped',
+      (h) => {
+        h.session('s1', { type: 'state', state: 'busy', error: null })
+        h.session('s1', done(T0 + 8 * SECOND, { interrupted: true }))
+      },
+    ],
+    [
+      'the Session stops with an error',
+      (h) => {
+        h.sessions[0]!.state = 'error'
+        h.session('s1', { type: 'state', state: 'error', error: 'The process went away' })
+      },
+    ],
+    [
+      'the agent shows a round it copied from a file',
+      (h) => {
+        writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, { type: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-read', content: `# Notes\n\n${NEXT}` }] }))
+        h.session('s1', text(NEXT, 'm-2'))
+        h.session('s1', done(T0 + 8 * SECOND))
+      },
+    ],
+  ])('the Ask of a round stands while %s, with the time it was asked', async (_what, act) => {
+    const h = standIns()
+    const { window } = await start(h)
+    askRound(h)
+    await settle()
+    act(h)
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Storage, Retries', since: T0 + 5 * SECOND }])
+  })
+
+  it('a round of a turn that was stopped, or ended with an error, is asked: its poll stands open in the chat', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    h.session('s1', SKILL)
+    h.session('s1', text(ROUND))
+    h.session('s1', done(T0 + SECOND, { interrupted: true }))
+    await settle()
+    expect(rounds(window)).toMatchObject([{ since: T0 + SECOND }])
+    h.session('s1', { type: 'prompt', text: 'S3' })
+    h.session('s1', text(NEXT, 'm-2'))
+    // The process went away: no `result` ends that turn.
+    h.session('s1', { type: 'state', state: 'error', error: 'gone', at: T0 + 9 * SECOND })
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Price, Retries', since: T0 + 9 * SECOND }])
+  })
+
+  it('the answer to a round that a newer one replaced leaves the newer one asked', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    askRound(h)
+    // Given while the agent worked: it waits in the queue, and the agent asks once more before it reads it.
+    const late = answerText([{ n: 1, title: 'Storage', given: { kind: 'yes' } }, { n: 2, title: 'Retries', given: null }])
+    h.queue = [{ id: 'q1', text: late }]
+    h.session('s1', { type: 'queue', items: h.queue, paused: false })
+    await settle()
+    expect(rounds(window)).toEqual([])
+    h.session('s1', text(NEXT, 'm-2'))
+    h.session('s1', done(T0 + 8 * SECOND))
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Price, Retries' }])
+    h.queue = []
+    h.session('s1', { type: 'prompt', text: late })
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Price, Retries' }])
+    h.session('s1', { type: 'prompt', text: late.replace('Q1. Storage', 'Q3. Price').replace('Q2.', 'Q4.') })
+    await settle()
+    expect(rounds(window)).toEqual([])
+  })
+
   it('a round is asked again after the answer to the one before, and what worfy sends itself is no answer', async () => {
     const h = standIns()
     const { window } = await start(h)
@@ -1282,21 +1369,15 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     await settle()
     expect(rounds(window)).toHaveLength(1)
     h.session('s1', { type: 'prompt', text: 'S3' })
-    h.session('s1', text(ROUND.replace('Q1', 'Q3').replace('Q2', 'Q4').replace('Storage', 'Price'), 'm-3'))
+    h.session('s1', text(NEXT, 'm-3'))
     h.session('s1', done(T0 + HOUR))
     await settle()
     expect(rounds(window).map((ask) => [ask.text, ask.since])).toEqual([['2 questions: Price, Retries', T0 + HOUR]])
   })
 
-  it('no Ask for a round of an interrupted turn, one copied from a file, one asked without the skill, or one of a Vendor without polls', async () => {
+  it('no Ask for a round copied from a file, one asked without the skill, or one of a Vendor without polls', async () => {
     const h = standIns()
     const { window } = await start(h)
-    h.session('s1', SKILL)
-    h.session('s1', text(ROUND))
-    h.session('s1', done(T0, { interrupted: true }))
-    await settle()
-    expect(rounds(window)).toEqual([])
-
     writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, { type: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-read', content: `# Notes\n\n${ROUND}` }] }))
     h.session('s1', text(ROUND, 'm-2'))
     h.session('s1', done(T0 + SECOND))
@@ -1333,6 +1414,63 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect(rounds(window)).toEqual([])
   })
 
+  it.each<[string, string]>([
+    ['idle', 'after its turn'],
+    ['busy', 'in a turn worfy started, as after an Update'],
+  ])('a Session found %s, %s: a round far above its last message is asked at once', async (state) => {
+    const h = standIns()
+    writeFileSync(
+      join(scratch, 's1.jsonl'),
+      lines(
+        CALLED,
+        { type: 'assistant', id: 'm-1', content: [{ type: 'text', text: ROUND }] },
+        ...Array.from({ length: 40 }, (_, n) => [
+          { type: 'user' as const, content: `<task-notification><task-id>t-${n}</task-id><summary>Agent ${n} finished</summary></task-notification>` },
+          { type: 'assistant' as const, id: `m-r${n}`, content: [{ type: 'text', text: `Agent ${n} is done. ${'More of it. '.repeat(1000)}` }] },
+        ]).flat(),
+      ),
+    )
+    h.sessions[0]!.state = state as never
+    const { window } = await start(h)
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Storage, Retries', since: T0 - HOUR }])
+  })
+
+  it('what worfy itself writes to a Session after an Update is no answer, though the transcript has it as a message of the person', async () => {
+    const h = standIns()
+    const word = 'worfy updated to 2.0.0; continue photos.'
+    writeFileSync(
+      join(scratch, 's1.jsonl'),
+      // The same words of long ago are the person's: worfy cannot tell, nor can the chat.
+      lines({ type: 'user', content: word }, CALLED, { type: 'assistant', id: 'm-1', content: [{ type: 'text', text: ROUND }] }) + lines({ type: 'user', content: word }, { type: 'assistant', id: 'm-2', content: [{ type: 'text', text: 'On it.' }] }).replaceAll(new Date(T0 - HOUR).toISOString(), new Date(T0).toISOString()),
+    )
+    h.sessions[0]!.state = 'starting'
+    const { window } = await start(h)
+    h.session('s1', { type: 'prompt', text: word, own: true, at: T0 })
+    h.sessions[0]!.state = 'busy'
+    h.session('s1', { type: 'state', state: 'busy', error: null })
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Storage, Retries', since: T0 - HOUR }])
+    // Said before worfy heard it: the chat has it as an answer, and so has the list.
+    h.session('s1', { type: 'state', state: 'closed', error: null })
+    h.sessions[0]!.state = 'idle'
+    h.session('s1', { type: 'state', state: 'idle', error: null })
+    await settle()
+    expect(rounds(window)).toEqual([])
+  })
+
+  it('a round found in the transcript while its own turn goes on waits for the end of it', async () => {
+    const h = standIns()
+    writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, { type: 'assistant', id: 'm-1', content: [{ type: 'text', text: ROUND }] }))
+    h.sessions[0]!.state = 'busy'
+    const { window } = await start(h)
+    await settle()
+    expect(rounds(window)).toEqual([])
+    h.session('s1', done(T0 + 7 * SECOND))
+    await settle()
+    expect(rounds(window)).toMatchObject([{ since: T0 + 7 * SECOND }])
+  })
+
   it('a round answered in the terminal while the Session was closed is no Ask once it is resumed', async () => {
     const h = standIns()
     const { window } = await start(h)
@@ -1348,6 +1486,33 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     h.session('s1', { type: 'state', state: 'idle', error: null })
     await settle()
     expect(rounds(window)).toEqual([])
+  })
+
+  it('a Session that starts is looked at once it runs: before, its transcript is not known', async () => {
+    const h = standIns()
+    h.sessions[0]!.state = 'starting'
+    const { window } = await start(h)
+    await settle()
+    writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, { type: 'assistant', id: 'm-1', content: [{ type: 'text', text: ROUND }] }))
+    h.sessions[0]!.state = 'idle'
+    h.session('s1', { type: 'state', state: 'idle', error: null })
+    await settle()
+    expect(rounds(window)).toHaveLength(1)
+  })
+
+  it('a round gives no line before the reader of the chat has said that it is a poll', async () => {
+    const h = standIns()
+    let go: () => void = () => undefined
+    const read = new Promise<void>((resolve) => (go = resolve))
+    h.parts.pollHistory = () => ({ transcript: async () => (await read, null) })
+    const { window } = await start(h)
+    askRound(h)
+    h.pr(ALPHA)
+    await settle()
+    expect(rounds(window)).toEqual([])
+    go()
+    await settle()
+    expect(rounds(window)).toHaveLength(1)
   })
 
   it('what the person writes while the transcript is read counts', async () => {

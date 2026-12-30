@@ -194,7 +194,7 @@ describe('the Asks of a Project', () => {
   })
 
   it('a round of questions a Session waits with: its titles are the agent\'s words, and a value in one is a name there (worfy-live-blocks ticket 06)', async () => {
-    read = () => ({ ...nothing, sessions: [source(ID, { poll: { titles: [`Key ${TOKEN}`, BY_HAND], turnEndedAt: 1, subagents: 0, background: 0, ownerMessageAt: null, archived: false } })] })
+    read = () => ({ ...nothing, sessions: [source(ID, { poll: { questions: [{ title: `Key ${TOKEN}` }, { title: BY_HAND }], since: 1 } })] })
     const here = await one(WINDOW)
     expect(here).toMatchObject({ kind: 'session-question', answerHere: false, target: { kind: 'session', sessionId: ID }, text: `2 questions: Key ${TOKEN}, ${BY_HAND}` })
     expect(await one(LINKED)).toEqual({ ...here, text: '2 questions: Key ‹API_KEY_1›, ‹SECRET_1›' })

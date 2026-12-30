@@ -28,8 +28,8 @@
 //   pane picks it, worfy-polish ticket 173) — and its live background tasks at the build. Its events and changes of its
 //   background tasks tell.
 // - The round of questions any other Session waits with (worfy-live-blocks ticket 06; session-polls.ts): the titles of the
-//   round its last message asks, where its chat shows that as a poll, until the person says something. Its background tasks
-//   and what the person has in its queue are read at the build. Its other events build nothing.
+//   last round it asked, as long as its chat shows that as an open poll, until the person says something. What the person
+//   has in its queue is read at the build. Its other events build nothing.
 //
 // One source that cannot be read hides nothing of the others (worfy-polish ticket 518): its own Asks are missing, or stay as
 // they were where the source says so above, the log has the reason, and the next build reads it again. So it is with a journal
@@ -39,10 +39,9 @@
 // A Session's request event in main carries no time, so an Ask's time is when the hub first saw the request (or the
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
 import { codexRequestWords, isMcpCallTitle } from '../../shared/agent/codex-request'
-import type { AgentEvent, OpenRequestEvent, SessionState } from '../../shared/agent/events'
+import { personsQueued, type AgentEvent, type OpenRequestEvent, type SessionState } from '../../shared/agent/events'
 import type { AskSourceRequest, AskSourceRun, AskSourceSchedule, AskSourceSession, AskSourceAutopilot } from '../../shared/asks/asks'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
-import { saidIn } from '../../shared/polls/read-polls'
 import { MIND_MAP_TOOL_NAMES, mindMapToolUseName } from '../../shared/product/tools'
 import { AUTOPILOT_STOP_REASONS, type AutopilotStopReason } from '../../shared/autopilot/cycle'
 import type { JournalEvent } from '../../shared/autopilot/journal'
@@ -303,13 +302,6 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     }
   }
 
-  /** The live background tasks of a Session, Subagents apart, at this moment. */
-  const atWork = (sessionId: string): { subagents: number; background: number } => {
-    const tasks = parts.sessions.find(sessionId)?.backgroundTasks() ?? []
-    const subagents = tasks.filter((task) => task.taskType === 'local_agent').length
-    return { subagents, background: tasks.length - subagents }
-  }
-
   /**
    * A Product Session's turn now: what its events told, and its background tasks, Subagents apart, at this moment. Any
    * state but `idle` is a turn that goes on: the one with the report of a Subagent begins without a `prompt`, so the
@@ -317,30 +309,33 @@ export function askSources(parts: AppAskParts): AsksHubSources {
    */
   const turnOf = (projectId: string, node: AskNodeView, state: SessionState): AskSourceSession['product'] => {
     const fold = turns.get(node.sessionId) ?? NO_FOLD
+    const tasks = parts.sessions.find(node.sessionId)?.backgroundTasks() ?? []
+    const subagents = tasks.filter((task) => task.taskType === 'local_agent').length
     return {
       topic: fold.topic ?? NO_TOPIC,
       lastMessage: fold.lastMessage,
       turnEndedAt: state === 'idle' ? fold.turnEndedAt : null,
-      ...atWork(node.sessionId),
+      subagents,
+      background: tasks.length - subagents,
       ownerMessageAt: fold.ownerMessageAt,
       archived: isArchived(projectId, node.nodeId),
     }
   }
 
   /**
-   * The round of questions any other Session waits with; null without one, and while a message of the person waits in its
-   * queue: that is the answer. `ownerMessageAt` is null: a message of the person takes the round away (session-polls.ts).
+   * The round of questions any other Session waits with: the open poll of its chat, whatever the Session does since. A
+   * message of the person in its queue counts as said. Null without one, before the end of the turn that asked it, and
+   * once its Node is archived.
    */
   const pollOf = (projectId: string, sessionId: string, state: SessionState): AskSourceSession['poll'] => {
-    // Read again at the next event when nobody listens: nothing would tell of what is found.
-    if (state === 'idle' && listening) polls.see(sessionId)
-    const round = polls.of(sessionId)
-    if (round === null) return null
-    const queued = parts.sessions.find(sessionId)?.queued().items ?? []
-    if (queued.some(({ text, own, run }) => own !== true && run === undefined && saidIn({ type: 'notice', kind: 'user', text }) !== null)) return null
+    // Read again at the next event when nobody listens: nothing would tell of what is found. A Session that starts has no id
+    // of its transcript yet.
+    if (state !== 'starting' && listening) polls.see(sessionId, state === 'busy' || state === 'needs_permission')
+    const round = polls.of(sessionId, personsQueued(parts.sessions.find(sessionId)?.queued() ?? null).map(({ text }) => text))
+    if (round === null || round.turnEndedAt === null) return null
     // The Orchestrator has no Session Node, and is in no archive.
     const node = parts.nodes?.list(projectId).find((view) => view.sessionId === sessionId)
-    return { titles: round.titles, turnEndedAt: state === 'idle' ? round.turnEndedAt : null, ...atWork(sessionId), ownerMessageAt: null, archived: node !== undefined && isArchived(projectId, node.nodeId) }
+    return node !== undefined && isArchived(projectId, node.nodeId) ? null : { questions: round.questions, since: round.turnEndedAt }
   }
 
   /**

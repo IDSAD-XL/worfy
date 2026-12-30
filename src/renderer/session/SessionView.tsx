@@ -425,7 +425,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // Transcript | Sequence (worfy-agent-turn ticket 05): a Product Session's chat has no switch. Its «Show in
   // Transcript», the quote comments and a press in Needs you all bring a row of the Transcript into view. Opened on a
   // turn (Run history, Work track: ticket 08), it shows that turn in Sequence.
-  const modes = useSessionMode(usePollJump(polls, quotes), product ? undefined : turn)
+  const modes = useSessionMode(usePollJump(polls, quotes, earlier), product ? undefined : turn)
   const sequence = !product && modes.mode === 'sequence'
 
   // ⌘F (worfy-ui ticket 26): the live events and the transcript before them; main searches the part

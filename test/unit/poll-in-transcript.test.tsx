@@ -204,6 +204,60 @@ describe('a press in Needs you (worfy-live-blocks ticket 06)', () => {
     expect(await shownBy()).toEqual([])
   })
 
+  // An Orchestrator writes for hours under its questions, and the chat opens on the end of its transcript.
+  const reports = Array.from({ length: 3 }, (_, n) => file(wrote(`Report ${n} came.`)))
+  const above = file(CALL, wrote(SKILL_ROUND))
+  /** Before which offset of the file `input` asks for a window; the read of its end names none. */
+  const offsetOf = (input: unknown) => (input as { back?: { before?: { offset: number } } }).back?.before?.offset
+  /** The transcript in windows of 1000 bytes, `at` 0 the first of the file: the chat opens on the last. */
+  const inWindows = (...windows: AgentEvent[][]) => {
+    past = windows.at(-1)!
+    answers['claudeHome.transcript'] = (input) => {
+      const at = (offsetOf(input) ?? windows.length * 1_000) / 1_000 - 1
+      return { found: true, reset: false, more: false, cursor: { offset: 9_000, fileId: 'f1' }, events: windows[at]!, offsets: windows[at]!.map(() => at * 1_000), earlier: at * 1_000 }
+    }
+  }
+  const windowsRead = () => asked.filter(({ channel, input }) => channel === 'claudeHome.transcript' && offsetOf(input) !== undefined).length
+
+  it('reads the earlier messages up to the poll, and no further', async () => {
+    inWindows(file(['user', 'Begin']), above, ...reports)
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function () {
+      scrolled.push(this)
+    }
+    try {
+      const { showPoll } = await import('../../src/renderer/polls/poll-jump')
+      act(() => showPoll(SESSION))
+      await live()
+      await waitFor(() => expect(scrolled).toHaveLength(1), { timeout: ms(10_000) })
+      expect(scrolled).toEqual(polls())
+      await settle()
+      expect(windowsRead()).toBe(3)
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+  })
+
+  it('reads none when the messages it opens on have the poll that took the place of all before', async () => {
+    inWindows(above, file(CALL, wrote(SKILL_ROUND), ['user', 'S3, three times']))
+    expect(await shownBy()).toEqual([])
+    await settle()
+    expect(windowsRead()).toBe(0)
+  })
+
+  it('reads none for another Session, nor without a press', async () => {
+    inWindows(above, ...reports)
+    await live()
+    await settle()
+    expect(windowsRead()).toBe(0)
+    cleanup()
+    const { showPoll } = await import('../../src/renderer/polls/poll-jump')
+    act(() => showPoll('another-session'))
+    await live()
+    await settle()
+    expect(windowsRead()).toBe(0)
+  })
+
   it('is of its Session alone', async () => {
     const { showPoll } = await import('../../src/renderer/polls/poll-jump')
     past = [SKILL, says(SKILL_ROUND)]

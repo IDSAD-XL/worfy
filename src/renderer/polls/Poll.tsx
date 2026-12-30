@@ -293,7 +293,7 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
             </Button>
           ) : null}
           {back ? (
-            <Button variant="link" title="This answer is not in the queue of the Session any more: open the poll to send it again" data-testid="poll-back" onClick={() => changePoll(key, { sending: 'no', message: null, reopened: state.kind === 'chat' })}>
+            <Button variant="link" title="This answer no longer waits to be sent: open the poll to send it again" data-testid="poll-back" onClick={() => changePoll(key, { sending: 'no', message: null, reopened: state.kind === 'chat' })}>
               Back to the answers
             </Button>
           ) : null}

@@ -187,14 +187,16 @@ written nothing since — is an Answer line that opens it. While it works there 
 by itself with the report of a Subagent. The Ask goes with your message or when its Node is archived. A
 turn that ended while no window listened for the Project's Asks gives no Answer until its next turn ends.
 
-**A Session that waits with a round of questions** is an Answer line too, the Orchestrator among them: its last message asks
-the round, its turn ended without an error and was not interrupted, none of its Subagents or background tasks is at work,
-and you have said nothing since. The line stands only where the chat of the Session draws the round as a poll, so a round
-copied from a file gives none. A click opens the Session and scrolls to the poll; when the poll is folded or gone, the
-Session opens where it stood. The answers are given there, not in the panel. The Ask goes with the answers, with any other
-message of yours, also from another Machine or one that waits in the queue, with `/clear`, and when the Session is closed or its
-Node archived. A round asked before worfy started is found when the Session is resumed. A Product Session keeps its own line,
-with the round in words, and has no second one; a click on it goes to the poll as well.
+**A Session that waits with a round of questions** is an Answer line too, the Orchestrator among them. The line stands while the chat of
+the Session shows an open poll, from the end of the turn that asked it. What the agent does meanwhile does not take it away:
+later messages and turns, Subagents, background tasks, an interrupted turn, an error. A round the chat does not draw as a
+poll, such as one copied from a file, gives no line. The Ask goes with the answers, with any other message of yours, also
+from another Machine or one that waits in the queue, with `/clear`, and when the Session is closed or its Node archived. A
+newer round takes its place, with a line of its own at the end of that turn. A click opens the Session and scrolls to the
+poll, and reads the earlier messages up to it when the agent has written much since; when the poll is folded or gone, the
+Session opens where it stood. The answers are given there, not in the panel. A round asked before worfy started is found
+when the Session is resumed, unless the agent has written some megabytes since. A Product Session keeps its own line, with
+the round in words, and has no second one; a click on it goes to the poll as well.
 
 **When an Ask goes.** An Ask goes once it is answered anywhere: in the panel, in the Session, in its view or in another
 window. The [Assistant](assistant.md)'s Dismiss does not hide it. While the panel stands open on Work, whole or over the
@@ -318,7 +320,7 @@ Main tests: `test/unit/asks.test.ts` (every row of the table, the order, "Sent" 
 run, a Product Session with and without a working Subagent, Stage → step, who a Ticket waits for);
 `test/contract/asks-hub.test.ts` (a source's change reaches the window, the same list is never sent twice, a Linked
 machine sees only its Projects, the records survive a restart, nothing goes into the repository);
-`test/unit/session-polls.test.ts` (which round a Session waits with, and that only its titles are kept);
+`test/unit/session-polls.test.ts` (which round a Session waits with, how far back it is looked for, and that its text is not kept);
 `test/contract/main-thread-budget.test.ts` (the hub within the budget); `test/unit/project-panel.test.tsx` (tabs, width,
 strip, a narrow window); `test/unit/project-panel-needs-you.test.tsx` and `test/unit/project-panel-resume.test.tsx`
 (answers, one Ask open, the answer to a Ticket during a run, read-only); `test/unit/project-panel-in-work.test.tsx` and

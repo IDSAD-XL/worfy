@@ -686,7 +686,8 @@ describe('«Send answers»', () => {
     expect(screen.queryByTestId('poll-back')).toBeNull()
     // Close, or another window, emptied the queue.
     rerender(<Chat events={ASKED} queued={['another one']} />)
-    expect(screen.getByTestId('poll-back').title).toBe('This answer is not in the queue of the Session any more: open the poll to send it again')
+    // Without the word Session: the chat of the Assistant, which has the same button, is none.
+    expect(screen.getByTestId('poll-back').title).toBe('This answer no longer waits to be sent: open the poll to send it again')
     press('Back to the answers')
     expect(poll().dataset.state).toBe('open')
     expect([given(1), given(2), given(3)]).toEqual(['Yes, as advised', 'Card', 'forty\nor less'])

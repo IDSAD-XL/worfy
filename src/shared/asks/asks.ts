@@ -175,8 +175,12 @@ export interface AskSourceRequest {
   words?: (mask: (text: string) => string) => string
 }
 
-/** What a turn of a Session shows: whether it waits for the owner (Q51). */
-export interface WaitingTurn {
+/** What a Product Session's turn shows: whether it waits for the owner (Q51). */
+export interface ProductTurn {
+  /** The topic of the Session. */
+  topic: string
+  /** Its last message, whole: the Ask shows its first lines (firstLines). */
+  lastMessage: string
   /** When its last turn ended; null while a turn goes on. */
   turnEndedAt: number | null
   /** How many of its Subagents and of its background tasks work now. */
@@ -186,20 +190,6 @@ export interface WaitingTurn {
   ownerMessageAt: number | null
   /** Its Node is archived. */
   archived: boolean
-}
-
-/** The turn of a Product Session, which waits for the owner after each one. */
-export interface ProductTurn extends WaitingTurn {
-  /** The topic of the Session. */
-  topic: string
-  /** Its last message, whole: the Ask shows its first lines (firstLines). */
-  lastMessage: string
-}
-
-/** The turn of any other Session, whose last message asks a round of questions: the poll its chat shows open (src/main/asks/session-polls.ts). */
-export interface PollTurn extends WaitingTurn {
-  /** The titles of its questions. */
-  titles: readonly string[]
 }
 
 export interface AskSourceSession {
@@ -213,8 +203,11 @@ export interface AskSourceSession {
   restart: { reason: string; at: number } | null
   /** Set for a Product Session only. */
   product: ProductTurn | null
-  /** The round of questions it asked last; null when it asked none, and for a Product Session, whose own Ask has its words. */
-  poll: PollTurn | null
+  /**
+   * The round of questions its chat shows as an open poll (src/main/asks/session-polls.ts), and the end of the turn that
+   * asked it; null without one, and for a Product Session, whose own Ask has its words.
+   */
+  poll: { questions: readonly { title: string }[]; since: number } | null
 }
 
 /** The newest Run of the Project, as its journal tells it, so the Ask lives through a restart of worfy. */
@@ -310,11 +303,11 @@ const CUT_OFF_WORDS: Readonly<Record<ContinuedAfter, string>> = {
 export const stopAsks = (reason: AutopilotStopReason): boolean => STOP_OUTCOMES[reason] === 'failed'
 
 /**
- * Whether a Session that asked something waits for the owner (Q51): its turn ended, none of its Subagents and background tasks
+ * Whether a Product Session waits for the owner (Q51): its turn ended, none of its Subagents and background tasks
  * works, the owner wrote nothing after the turn, and its Node is not archived. Without the second condition it would
  * ask while it waits for its own Subagent.
  */
-export function turnWaits(turn: WaitingTurn): boolean {
+export function productWaits(turn: ProductTurn): boolean {
   if (turn.archived || turn.turnEndedAt === null) return false
   if (turn.subagents > 0 || turn.background > 0) return false
   return turn.ownerMessageAt === null || turn.ownerMessageAt < turn.turnEndedAt
@@ -415,14 +408,14 @@ export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[]
     if (restart !== null) {
       push({ id: `session:${session.id}:restart`, kind: 'session-cut-off', title: session.title, text: (mask) => mask(restart.reason), since: restart.at, target: { kind: 'session', sessionId: session.id }, answerHere: true, sent: null })
     }
-    if (product !== null && turnWaits(product)) {
+    if (product !== null && productWaits(product)) {
       const { topic, lastMessage, turnEndedAt } = product
       push({ id: `session:${session.id}:product`, kind: 'product-session', title: session.title, text: (mask) => [mask(topic), firstLines(mask(lastMessage))].filter((part) => part !== '').join(': '), since: turnEndedAt, target: { kind: 'session', sessionId: session.id }, answerHere: false, sent: null })
     }
     // No kind of its own: an older worfy on a Linked machine refuses a whole list with a kind it does not know.
-    if (product === null && poll !== null && turnWaits(poll)) {
-      const words = roundInWords({ questions: poll.titles.map((title) => ({ title })) })
-      push({ id: `session:${session.id}:poll`, kind: 'session-question', title: session.title, text: (mask) => mask(words), since: poll.turnEndedAt, target: { kind: 'session', sessionId: session.id }, answerHere: false, sent: null })
+    if (product === null && poll !== null) {
+      const words = roundInWords(poll)
+      push({ id: `session:${session.id}:poll`, kind: 'session-question', title: session.title, text: (mask) => mask(words), since: poll.since, target: { kind: 'session', sessionId: session.id }, answerHere: false, sent: null })
     }
   }
 

@@ -1,9 +1,9 @@
 // A press in Needs you brings the poll it speaks of into view (worfy-live-blocks ticket 06): the chat of the Session goes to
 // its last poll that is open, by the jump the comments on quotes use (Transcript.tsx). A poll that is folded or gone leaves
 // the chat where it opens.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import type { TranscriptJump } from '../session/Transcript'
+import type { EarlierControl, TranscriptJump } from '../session/Transcript'
 import { isOpen, pollDraft, pollKey } from './poll-store'
 import type { PollsHere } from './polls'
 
@@ -39,12 +39,25 @@ interface Jumps {
   onJump: (row: HTMLElement, jump: TranscriptJump) => void
 }
 
-/** The jumps of a chat, `other`, and the one to its poll; the newer of the two is the one the Transcript gets. */
-export function usePollJump(polls: PollsHere | null, other: Jumps): Jumps {
+/**
+ * The jumps of a chat, `other`, and the one to its poll; the newer of the two is the one the Transcript gets. `earlier`: the
+ * messages before those the chat has.
+ */
+export function usePollJump(polls: PollsHere | null, other: Jumps, earlier: EarlierControl | undefined): Jumps {
   const { jump: otherJump, onJump: onOther } = other
   const ask = usePollAsk((state) => state.ask)
   const [mine, setMine] = useState<{ ask: number; jump: TranscriptJump; over: TranscriptJump | null } | null>(null)
-  if (ask !== null && polls !== null && ask.sessionId === polls.sessionId && ask.seq !== mine?.ask) {
+  const isAsked = ask !== null && polls !== null && ask.sessionId === polls.sessionId && ask.seq !== mine?.ask
+  // The agent may have written much since it asked: read on until a poll comes. The last one is the only one that may be open.
+  const readsOn = isAsked && polls.polls.size === 0 && earlier?.loading === false
+  const load = useRef(earlier?.load)
+  useEffect(() => {
+    load.current = earlier?.load
+  })
+  useEffect(() => {
+    if (readsOn) load.current?.()
+  }, [readsOn])
+  if (isAsked) {
     const anchor = openPoll(polls)
     // Between the whole numbers: never the `seq` of a jump of the comments, nor of a call (session-mode.ts).
     if (anchor !== null) setMine({ ask: ask.seq, jump: { seq: ask.seq + 0.5, anchor }, over: otherJump })
