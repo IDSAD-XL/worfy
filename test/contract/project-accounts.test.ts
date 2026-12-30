@@ -19,6 +19,7 @@ import { ScheduleStore } from '../../src/main/schedules/store'
 import { VendorAccountStore } from '../../src/main/vendors/accounts-store'
 import { defaultProjectSettings, projectVendorAccount } from '../../src/shared/projects/action-templates'
 import { firstVendorAccountId } from '../../src/shared/vendors/account'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
 
@@ -33,6 +34,8 @@ let closed: string[]
 let autopilot: Set<string>
 /** What happens while a confirmed Session stops: a Session or a run that starts meanwhile. */
 let whileClosing: (() => void) | undefined
+/** What happens while a change asks whether a run goes on. */
+let whileAsked: (() => Promise<void> | undefined) | undefined
 /** The messages of a person in the queues of the Sessions, by the Session's id. */
 let queues: Record<string, string[]>
 /** When the processes of the closed Sessions have exited. */
@@ -85,7 +88,10 @@ function accounts(): ProjectAccounts {
         return { returned: taken.map((messages, index) => ({ sessionId: sessionIds[index]!, node: live.find((session) => session.sessionId === sessionIds[index])!.node!, messages })), ended: exits }
       },
     }),
-    autopilotRuns: async (projectId) => autopilot.has(projectId),
+    autopilotRuns: async (projectId) => {
+      await whileAsked?.()
+      return autopilot.has(projectId)
+    },
   })
 }
 
@@ -108,6 +114,7 @@ beforeEach(() => {
   closed = []
   autopilot = new Set()
   whileClosing = undefined
+  whileAsked = undefined
   queues = {}
   exits = Promise.resolve()
   peers = []
@@ -387,6 +394,27 @@ describe('the messages that wait in the queues of the Sessions the change stops'
     expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
     autopilot.clear()
     expect(await change([])).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: work } } })
+  })
+
+  // worfy-polish ticket 603.
+  it('a Session another window stops while the change asks, for the last time, whether a run goes on is waited for too', async () => {
+    let end: () => void = () => undefined
+    exits = new Promise((resolve) => (end = resolve))
+    const late = live[1]!
+    live = []
+    let asked = 0
+    whileAsked = () => {
+      asked += 1
+      if (asked !== 2) return undefined
+      live = [late]
+      return change([late.sessionId]).then((answer) => expect(answer).toMatchObject({ status: 'stopped' }))
+    }
+    const first = change([])
+    await vi.waitFor(() => expect(closed).toEqual([late.sessionId]), { timeout: ms(10_000) })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
+    end()
+    expect(await first).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: work } } })
   })
 
   it('a caller that takes no messages is answered once the stopped Sessions have ended', async () => {
