@@ -200,7 +200,7 @@ stale_is "after the puts of other spellings nothing is stale" ""
 # --- 10a. A map another process has open (Windows: rename answers EPERM for that moment) --------------
 . "$(dirname "$0")/busy-rename.sh"
 printf '%s\n' 'Folder a: put while the map was open.' >"$T/desc"
-busy_rename 5 "/$(basename "$MAP")" "$T/busy.log" node "$CM" put src/a -C "$R" <"$T/desc" >"$T/out" 2>"$T/err"; rc=$?
+busy_rename 5 "$(basename "$MAP")" "$T/busy.log" node "$CM" put src/a -C "$R" <"$T/desc" >"$T/out" 2>"$T/err"; rc=$?
 [ "$rc" -eq 0 ] && [ "$(busy_tries "$T/busy.log")" -eq 6 ] && sec src/a | grep -qxF 'Folder a: put while the map was open.' \
     && ok "put into a map another process has open: five renames refused, the sixth writes" || bad "put into a busy map: exit $rc, $(busy_tries "$T/busy.log") tries; stderr: $(cat "$T/err")"
 

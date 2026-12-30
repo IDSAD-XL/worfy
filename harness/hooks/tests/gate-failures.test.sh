@@ -301,7 +301,7 @@ url="$(node -p 'require("url").pathToFileURL(process.argv[1]).href' "$HOOKS/gate
 node "$T/name.js" "$url" "$T/named"
 machine="$(find "$T/named" -name '*.json')"
 printf '%s\n' "$(node -p 'JSON.stringify({ ...JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")), name: "old" })' "$machine")" >"$machine"
-busy_rename 5 "/$(basename "$machine")" "$T/busy.log" node "$T/name.js" "$url" "$T/named" 2>"$T/busy.err"; rc=$?
+busy_rename 5 "$(basename "$machine")" "$T/busy.log" node "$T/name.js" "$url" "$T/named" 2>"$T/busy.err"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(busy_tries "$T/busy.log")" = 6 ] && grep -q '"desk"' "$machine"; then ok "a file another process has open: five renames refused, the sixth writes"
 else bad "a busy file: rc=$rc, $(busy_tries "$T/busy.log") tries, $(cat "$machine" "$T/busy.err")"; fi
 
