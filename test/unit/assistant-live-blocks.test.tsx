@@ -376,6 +376,24 @@ describe('the place of the chat', () => {
         expect(toEnd()).toHaveLength(1)
       })
 
+      it('what they send in the same second as Open again takes them to its end, and on with the answer', () => {
+        chat(said(round, 'assistant', ROUND), said('m3', 'you', 'In my own words'), said('m4', 'assistant', 'Fine.'))
+        const row = rowOf(screen.getByTestId('poll-reopen'))
+        tall(row, 100)
+        above(0)
+        fireEvent.click(screen.getByTestId('poll-reopen'))
+        tall(row, 400)
+        grows(300)
+        scroll.length = 0
+        act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('m9', 'you', 'And now?'), PENDING('m10')] })))
+        expect(toEnd()).toHaveLength(1)
+        grows(100)
+        expect(toEnd()).toHaveLength(2)
+        later(1000)
+        grows(100)
+        expect(toEnd().length).toBeGreaterThan(2)
+      })
+
       it('of two presses the first keeps what it opened', () => {
         chat(said(round, 'assistant', ROUND), said('m3', 'you', 'In my own words'), said('m4', 'assistant', 'Fine.'))
         const row = rowOf(screen.getByTestId('poll-reopen'))

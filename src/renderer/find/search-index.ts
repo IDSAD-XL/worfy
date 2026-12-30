@@ -317,14 +317,25 @@ export function transcriptText(events: readonly TranscriptEvent[]): string {
   return text
 }
 
-/** The texts read of a file, as a set: made once for each read. */
-const readCache = new WeakMap<readonly string[], ReadonlySet<string>>()
+/** How often the file has each text: counted once for each read. */
+const readCache = new WeakMap<readonly string[], ReadonlyMap<string, number>>()
 
-/** `read`, the texts of the file, and after them those of the window's events that the file did not have: no passage twice. */
-function withRead(read: readonly string[], events: readonly TranscriptEvent[]): string {
-  const known = readCache.get(read) ?? new Set(read)
+/**
+ * `read`, the texts of the file, and after them those of the window's events that the file did not have. Of the first
+ * `heard` events, which came before the read ended, a text is left out as often as the file has it; what came later is new.
+ */
+function withRead(read: readonly string[], heard: number, events: readonly TranscriptEvent[]): string {
+  const known = readCache.get(read) ?? read.reduce((counts, text) => counts.set(text, (counts.get(text) ?? 0) + 1), new Map<string, number>())
   readCache.set(read, known)
-  return [...read, ...transcriptParts(events).filter((part) => !known.has(part))].join('\n')
+  const parts = transcriptParts(events)
+  const before = events.slice(0, heard).filter(({ type, text }) => (type === 'text' || type === 'notice') && typeof text === 'string').length
+  const met = new Map<string, number>()
+  const isNew = (part: string, at: number): boolean => {
+    if (at >= before) return true
+    met.set(part, (met.get(part) ?? 0) + 1)
+    return met.get(part)! > (known.get(part) ?? 0)
+  }
+  return [...read, ...parts.filter(isNew)].join('\n')
 }
 
 /** A Node of the Layout as the search reads it. */
@@ -343,8 +354,8 @@ export interface FindSources {
   /** Epics and Tickets of the workflow model; Tickets are drawn by the Canvas, not kept in the Layout. */
   epics: readonly { epic: string; title: string | null }[]
   tickets: readonly { epic: string; num: number; title: string }[]
-  /** By Session id: the events this window has, and `read`, the texts of the transcript file when it was read (unread-sessions.ts). */
-  transcripts: Readonly<Record<string, { events: readonly TranscriptEvent[]; read?: readonly string[] }>>
+  /** By Session id: the events this window has, and `read`, the texts of the transcript file when it was read (unread-sessions.ts): the first `heard` of the events had come by then. */
+  transcripts: Readonly<Record<string, { events: readonly TranscriptEvent[]; read?: { parts: readonly string[]; heard: number } }>>
   /** HANDOFF.md, when the Project has it and it was read. */
   handoff: string | undefined
   /** The visible text of Cards, by Node id, as far as the Cards answered `card.text`. */
@@ -381,7 +392,7 @@ export function findDocs({ nodes, epics, tickets, transcripts, handoff, cards }:
     const sessionId = node.data.sessionId
     if (typeof sessionId === 'string') {
       const log = transcripts[sessionId]
-      if (log !== undefined) docs.push({ key: `transcript:${node.id}`, nodeId: node.id, field: 'transcript', text: log.read === undefined ? transcriptText(log.events) : withRead(log.read, log.events) })
+      if (log !== undefined) docs.push({ key: `transcript:${node.id}`, nodeId: node.id, field: 'transcript', text: log.read === undefined ? transcriptText(log.events) : withRead(log.read.parts, log.read.heard, log.events) })
     }
     if (node.kind === 'handoff' && handoff !== undefined && !handoffShown) {
       handoffShown = true

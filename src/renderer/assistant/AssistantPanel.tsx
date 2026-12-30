@@ -584,6 +584,8 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
       return
     }
     seen.current = { rows, newest, now: true, mine }
+    // What they send ends the stillness of a press: they go on to the answer.
+    if (before !== null && before.mine !== mine) held.current = null
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
     const news = before === null || before.rows !== rows || (!before.now && before.newest !== newest)
     const follows = before?.now !== true || before.mine !== mine || (atEnd.current && held.current === null && !isTyping())

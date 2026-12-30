@@ -37,12 +37,12 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
   subscribe: () => () => undefined,
 }))
 /** The history of the Project as the window knows it: when the file of each Session begins and ends. */
-const home = vi.hoisted(() => ({ set: (() => undefined) as (history: unknown[], unconfirmed?: true) => void }))
+const home = vi.hoisted(() => ({ set: (() => undefined) as (history: unknown[], unconfirmed?: true) => void, refresh: vi.fn() }))
 vi.mock('../../src/renderer/claude-home/useClaudeHome', async (importOriginal) => {
   const { create } = await import('zustand')
   const store = create(() => ({ entry: { live: [], history: [] as unknown[], error: undefined, unconfirmed: undefined as true | undefined } }))
   home.set = (history, unconfirmed) => store.setState(({ entry }) => ({ entry: { ...entry, history, unconfirmed } }))
-  return { ...(await importOriginal<typeof import('../../src/renderer/claude-home/useClaudeHome')>()), useClaudeHome: () => store((state) => state.entry), claudeHomeNow: () => store.getState().entry }
+  return { ...(await importOriginal<typeof import('../../src/renderer/claude-home/useClaudeHome')>()), useClaudeHome: () => store((state) => state.entry), claudeHomeNow: () => store.getState().entry, refreshClaudeHome: home.refresh }
 })
 vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => {
   const projects = { activeId: 'p1', projects: [{ id: 'p1', name: 'one', path: '/repo/one', branch: 'main' }] }
@@ -161,6 +161,7 @@ describe('⌘F over the live transcripts', () => {
       main.hold = undefined
       main.transcript = (_id, before) => (before === undefined ? window('a quince', 400) : window('a plum', 0))
       home.set([])
+      home.refresh.mockReset()
     })
     afterEach(() => globalThis.history.replaceState(null, '', '/'))
 
@@ -183,14 +184,59 @@ describe('⌘F over the live transcripts', () => {
       expect(shown()).toEqual(['1 of 1', 'node-b'])
       fireEvent.change(input, { target: { value: 'quince' } })
       expect(shown()[0]).toBe('1 match')
-      // The Session goes on: what the window hears of what was read is not found twice, and what was read stays.
+      // The Session goes on: what was read stays, and the same words said again are found again.
       act(() => says('b', 'a quince'))
-      expect(shown()[0]).toBe('1 match')
+      expect(shown()[0]).toBe('2 matches')
       act(() => says('b', 'a grape'))
-      for (const each of ['quince', 'plum', 'grape']) {
+      for (const [each, count] of [['quince', '2 matches'], ['plum', '1 match'], ['grape', '1 match']] as const) {
         fireEvent.change(input, { target: { value: each } })
-        expect([each, shown()[0], line()]).toEqual([each, '1 match', null])
+        expect([each, shown()[0], line()]).toEqual([each, count, null])
       }
+    })
+
+    it('what the window heard before the read is found as often as it was said, also when the window drops it later', async () => {
+      says('a', 'a pear')
+      acceptAgentEvent({ sessionId: 'b', event: { type: 'state', state: 'busy', error: null } })
+      says('b', 'a plum')
+      says('b', 'a plum')
+      says('b', 'a quince')
+      home.set([whole('a'), file('b', -60_000, 0)])
+      // The file has these two plums and one from before the window; the second quince is not in it yet.
+      says('b', 'a quince')
+      main.transcript = (_id, before) => (before === undefined ? window('a quince', 400) : window('a plum', { 400: 200, 200: 100 }[before] ?? 0))
+      const input = find('plum')
+      press('Search it too')
+      await waitFor(() => expect(line()).toBeNull(), { timeout: ms(10_000) })
+      const count = (query: string) => {
+        fireEvent.change(input, { target: { value: query } })
+        return shown()[0]
+      }
+      expect([count('plum'), count('quince')]).toEqual(['3 matches', '2 matches'])
+      act(() => says('b', 'a plum'))
+      expect([count('plum'), count('quince')]).toEqual(['4 matches', '2 matches'])
+      act(() => useSessionLogs.setState(({ logs }) => ({ logs: { ...logs, b: { ...logs.b!, events: logs.b!.events.slice(3), first: 3 } } })))
+      expect([count('plum'), count('quince'), line()]).toEqual(['4 matches', '2 matches', null])
+    })
+
+    it.each<[string, () => HistorySession[], boolean]>([
+      ['the history does not name one that this window has', () => [whole('a')], true],
+      ['it names every one this window has', () => [whole('a'), whole('b')], false],
+    ])('reads the history again when the bar opens and %s', (_, history, isRead) => {
+      says('a', 'a pear')
+      says('b', 'a grape')
+      home.set(history())
+      home.refresh.mockImplementation(() => home.set([whole('a'), whole('b')]))
+      find('grape')
+      expect(home.refresh.mock.calls).toEqual(isRead ? [['/repo/one']] : [])
+      expect(line()).toBeNull()
+    })
+
+    it('does not read the history again for one that this window has nothing of', () => {
+      says('a', 'a pear')
+      home.set([whole('a')])
+      find('pear')
+      expect(line()!.textContent).toBe('1 Session not searchedSearch it too')
+      expect(home.refresh).not.toHaveBeenCalled()
     })
 
     it('one that goes on while it is read is searched whole', async () => {
@@ -200,12 +246,15 @@ describe('⌘F over the live transcripts', () => {
       home.set([whole('a')])
       const input = find('plum')
       press('Search it too')
+      // The file has the quince already, and not the grape.
+      act(() => says('b', 'a quince'))
       act(() => says('b', 'a grape'))
       await act(async () => answer())
       await waitFor(() => expect(line()).toBeNull(), { timeout: ms(10_000) })
-      expect(shown()[0]).toBe('1 match')
-      fireEvent.change(input, { target: { value: 'grape' } })
-      expect(shown()[0]).toBe('1 match')
+      for (const each of ['plum', 'quince', 'grape']) {
+        fireEvent.change(input, { target: { value: each } })
+        expect([each, shown()[0]]).toEqual([each, '1 match'])
+      }
     })
 
     it.each<[string, () => void]>([

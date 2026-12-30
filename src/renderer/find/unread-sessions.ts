@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { TRANSCRIPT_WINDOW_BYTES, type HistorySession } from '../../shared/ipc/claude-home'
 import { shownOnCanvas } from '../../shared/layout/derived'
-import { claudeHomeNow, useClaudeHome } from '../claude-home/useClaudeHome'
+import { claudeHomeNow, refreshClaudeHome, useClaudeHome } from '../claude-home/useClaudeHome'
 import { invoke, windowMachine } from '../ipc'
 import { useSessionLogs, type SessionLog, type SessionLogs } from '../session/store'
 import { transcriptParts, type FindNode, type FindSources } from './search-index'
@@ -19,6 +19,8 @@ interface Read {
   lastAt: string | undefined
   /** How many events the window had had of the Session then: a log that lost later ones has a gap after what was read. */
   upTo: number
+  /** The same when the reading ended: the events after these are not in what was read. */
+  heard: number
 }
 
 /** The file names a time a little after the window heard of the same: the records that close a turn. */
@@ -95,9 +97,14 @@ export function useUnreadSessions(root: string, nodes: readonly FindNode[], logs
     const ids = nodes.flatMap((node) => (shownOnCanvas(node) && scope?.has(node.id) !== false && typeof node.data.sessionId === 'string' ? [node.data.sessionId] : []))
     return [...new Set(ids)].filter((id) => !hasWhole(logs[id], reads[id], entries.get(id)))
   }, [nodes, logs, scope, reads, entries])
+  // A new Session is in the history only once that is read again, and one with a name asks for no such read by itself.
+  const [unnamed] = useState(() => missing.some((id) => logs[id] !== undefined && !entries.has(id)))
+  useEffect(() => {
+    if (unnamed) refreshClaudeHome(root)
+  }, [root, unnamed])
   const texts = useMemo(() => {
     const all: Record<string, UnreadSessions['texts'][string]> = { ...logs }
-    for (const [id, { parts }] of Object.entries(reads)) all[id] = { events: logs[id]?.events ?? NONE, read: parts }
+    for (const [id, { parts, heard }] of Object.entries(reads)) all[id] = { events: logs[id]?.events ?? NONE, read: { parts, heard: Math.max(0, heard - (logs[id]?.first ?? 0)) } }
     return all
   }, [logs, reads])
 
@@ -110,7 +117,7 @@ export function useUnreadSessions(root: string, nodes: readonly FindNode[], logs
       const parts = await wholeText(root, id, () => over.current)
       if (over.current) return
       if (parts === null) lost.add(id)
-      else found[id] = { parts, ...from }
+      else found[id] = { parts, ...from, heard: endOf(useSessionLogs.getState().logs[id]) }
     }
     // All at once: the matches the person steps through change one time.
     setReads((before) => ({ ...before, ...found }))
