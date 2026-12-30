@@ -29,7 +29,7 @@ import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
 import { dropSubagentSteps, useSessionLogs, useSessions, type SessionLog, type SessionLogs } from '../session/store'
-import { dismissToast, settleToast, showToast } from '../toast/toasts'
+import { dismissToast, showToast, toasts } from '../toast/toasts'
 import { useClaudeHome } from './useClaudeHome'
 
 export interface SessionFiles {
@@ -475,11 +475,13 @@ export async function hideSubagents(projectId: string, sessionId: string, ids: r
   if (ids.length === 0) return
   const result = await invoke('claudeHome.hideSubagents', { projectId, sessionId, ids: [...ids] })
   const key = `subagents-hide:${sessionId}`
-  const about = [...ids].sort().join(' ')
   if (result.ok) {
-    settleToast(key, about)
+    // What was refused before is hidden now, also one by one or with others that have finished since.
+    const hidden = new Set(result.value.sessions[sessionId])
+    const refused = toasts.getState().toasts.find(({ id }) => id === key)?.about
+    if (refused?.split('\n').every((id) => hidden.has(id)) === true) dismissToast(key)
     changedHidden(projectId, result.value.sessions)
-  } else showToast({ kind: 'error', key, about, projectId, text: `Could not hide the Subagents: ${shownReason('claudeHome.hideSubagents', result.error)}` })
+  } else showToast({ kind: 'error', key, about: ids.join('\n'), projectId, text: `Could not hide the Subagents: ${shownReason('claudeHome.hideSubagents', result.error)}` })
 }
 
 /** «Show hidden Subagents»: every hidden entry of the Session shows again. */

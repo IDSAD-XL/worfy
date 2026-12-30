@@ -335,8 +335,13 @@ describe('hidden Subagent entries', () => {
   // worfy-polish ticket 611.
   it('each refusal goes once the same was done; another Hide leaves it', async () => {
     let refuses = true
+    const hidden: string[] = []
     ;(globalThis as { worfy?: WorfyBridge }).worfy = {
-      invoke: () => Promise.resolve(refuses ? { ok: false, error: 'The disk is full.' } : { ok: true, value: { sessions: {} } }),
+      invoke: (_channel: string, { ids }: { ids?: string[] }) => {
+        if (refuses) return Promise.resolve({ ok: false, error: 'The disk is full.' })
+        hidden.push(...(ids ?? []))
+        return Promise.resolve({ ok: true, value: { sessions: { [A]: [...hidden] } } })
+      },
       on: () => 1,
       off: () => undefined,
     } as unknown as WorfyBridge
@@ -344,13 +349,14 @@ describe('hidden Subagent entries', () => {
     const { resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
     const said = (): string[] => toasts.getState().toasts.map(({ text }) => text.replace(/:.*/, ''))
     resetToasts()
-    await store.hideSubagents('p-again', A, ['toolu_x'])
+    await store.hideSubagents('p-again', A, ['toolu_x', 'toolu_y'])
     await store.showHiddenSubagents('p-again', A)
     expect(said()).toEqual(['Could not hide the Subagents', 'Could not show the hidden Subagents'])
     refuses = false
     await store.hideSubagents('p-again', A, ['toolu_y'])
     expect(said()).toHaveLength(2)
-    await store.hideSubagents('p-again', A, ['toolu_x'])
+    // «Hide finished» again: one more has finished meanwhile.
+    await store.hideSubagents('p-again', A, ['toolu_x', 'toolu_z'])
     expect(said()).toEqual(['Could not show the hidden Subagents'])
     await store.showHiddenSubagents('p-again', A)
     expect(said()).toEqual([])
