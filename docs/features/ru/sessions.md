@@ -709,13 +709,27 @@ Product Session. Все вопросы раунда видны сразу: но�
 | Потом | Опрос |
 |---|---|
 | Отвечен | Сложен до вопросов и ответов |
-| Агент ещё не взял сообщение | «Waiting to send»; сообщение убрали из очереди в этом окне — опрос открыт с теми же ответами |
+| Агент ещё не взял сообщение | «Waiting to send»; сообщение убрали из очереди в этом окне — опрос открыт с теми же ответами. Если в очереди его больше нет (Close, другое окно), опрос открывает «Back to the answers» |
 | Человек написал другое | «Answered in the chat» и «Open again» |
 | Агент задал новый раунд | Сложен и больше не открывается; заполненное остаётся под строкой «Filled in and not sent» |
-| Session не работает, экран только для чтения | Вопросы с неактивными кнопками и причиной |
+| Session не работает, Node в архиве, экран только для чтения | Вопросы с неактивными кнопками и причиной: «Resume this Session to answer» |
 
 Щелчок по строке сложенного опроса показывает сообщение таким, каким его написал агент. Состояние видно из самой истории,
-поэтому другое окно и другая Machine показывают то же. Заполненное и не отправленное живёт в окне, пока его не перезагрузят.
+поэтому другое окно и другая Machine показывают то же. Перед отправкой опрос ещё раз смотрит, не пришёл ли ответ из другого
+места: пришёл — складывается и ничего не шлёт. Два ответа, отправленные в одну секунду, уходят оба, и в чате видны оба.
+
+Заполненное и не отправленное хранится в storage этого окна на этой Machine: кнопки, слова и открытые вопросы. Оно на месте
+после другой Session, другого Project, Resume и перезапуска worfy, а на другую Machine не переходит. Хранится то,
+что человек набрал, как и в комментариях к цитатам, а не placeholder-ы Masking. Запись уходит, когда ответ есть в истории и когда Node удалили;
+Node в архиве её сохраняет. У Node хранятся опросы трёх Session, заполненных последними; то, что было в более старой, уходит, даже
+если не отправлено. Ответ из другого места убирает только то, что сказано и в нём: остальное видно под «Filled in and not sent», и
+после перезапуска тоже. После `/clear` ответы идут дальше вместе с чатом, а у прежней Session остаётся неотправленная копия. Если storage не принял
+запись, строка под опросом говорит, что перезапуск её не сохранит.
+
+Раунд до compaction остаётся опросом, и раунд, заданный в терминале, — тоже опрос; ответ, набранный там, его складывает.
+Поиск (⌘F) считает в опросе тексты агента, а не кнопки и не ответы на нём, и раскрывает сложенный вопрос или опрос, где стоит
+совпадение. Copy отдаёт сообщение агента таким, каким оно написано. К выделению внутри опроса комментарий не предлагается, к
+тексту до и после него — как обычно, и комментарий находит своё место, когда опрос сложился.
 
 Когда worfy не уверен, что сообщение — раунд, оно остаётся текстом. Текстом остаётся и раунд, вопрос которого стоит слово в
 слово в том, что Session прочитала раньше (файл, сообщение человека), раунд в Session, где skill `grilling` не вызывали, в
@@ -1289,7 +1303,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Store в renderer, соединение прошлых и live-событий | `src/renderer/session/store.ts` |
 | Карточки; почему Claude Code спрашивает, простыми словами | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
-| Опросы: раунд, текст ответа и его обратное чтение; какие сообщения — опросы и их состояние; опрос в чате | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/renderer/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx` |
+| Опросы: раунд, текст ответа и его обратное чтение; какие сообщения — опросы и их состояние; опрос в чате | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/renderer/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; для поиска `src/renderer/polls/poll-find.ts` |
 | Элементы под полем ввода, находятся через glob | `src/renderer/session/composer/` |
 | Masking в поле ввода: щит, его меню, меню замаскированного куска, превью, лист проверки длинной вставки; Send as is, открытый только для driver | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Node | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1366,7 +1380,8 @@ Session, которая закрылась или остановилась с о
 - `test/contract/agent-side-question.test.ts`, `test/contract/side-question-sdk.test.ts`, `test/unit/side-question.test.ts`,
   `test/unit/session-side-question.test.tsx`: побочные вопросы; второй — поверх настоящего SDK и подставного процесса.
 - `test/unit/poll-round.test.ts`, `test/unit/poll-answer.test.ts`, `test/unit/poll-read.test.ts`, `test/unit/poll.test.tsx`,
-  `test/unit/poll-in-transcript.test.tsx`, `test/e2e/poll.spec.ts`: опросы.
+  `test/unit/poll-store.test.tsx`, `test/unit/poll-in-transcript.test.tsx`, `test/unit/session-find.test.tsx`,
+  `test/e2e/poll.spec.ts`, `test/e2e/linked-poll.spec.ts`: опросы.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: комментарии к цитатам;
   `test/unit/session-comment-paths.test.tsx`: каждый путь из Session и обратно с неотправленным комментарием.

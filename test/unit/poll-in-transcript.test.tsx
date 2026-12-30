@@ -7,6 +7,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { LayoutNode } from '../../src/shared/layout/types'
+import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { SKILL_ROUND } from '../poll-samples'
 
 const PROJECT = 'alpha-0000000b'
@@ -34,6 +36,7 @@ let past: AgentEvent[]
 
 beforeEach(() => {
   vi.resetModules()
+  localStorage.clear()
   asked.length = 0
   handlers.clear()
   nodes = [sessionNode({ origin: 'worfy', vendor: 'claude', sessionId: SESSION })]
@@ -67,8 +70,10 @@ beforeEach(() => {
   } as unknown as WorfyBridge
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  // The write that waits for its delay would come into the storage of the next test.
+  ;(await import('../../src/renderer/polls/poll-store')).flushPolls()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
@@ -140,6 +145,148 @@ describe('a round of questions is a poll', () => {
     past = [SKILL, says(SKILL_ROUND), person('1 yes, 2 later')]
     await live()
     expect(polls().map((each) => each.dataset.state)).toEqual(['chat'])
+  })
+})
+
+/** The events of the transcript file Claude Code writes, of these records: `[type, content, more]`. */
+const file = (...records: [type: 'user' | 'assistant' | 'system', content: unknown, more?: object][]): AgentEvent[] =>
+  mainThreadEvents(
+    parseTranscriptLines(
+      records.map(([type, content, more = {}], at) =>
+        JSON.stringify({ type, uuid: `u${at}`, isSidechain: false, timestamp: `2026-12-29T10:00:${String(at).padStart(2, '0')}.000Z`, ...(type === 'system' ? { content } : { message: { role: type, id: `m${at}`, content } }), ...more }),
+      ),
+    ),
+  )
+const wrote = (text: string): ['assistant', unknown] => ['assistant', [{ type: 'text', text }]]
+const CALL: ['assistant', unknown] = ['assistant', [{ type: 'tool_use', id: 'toolu_skill', name: 'Skill', input: { skill: 'grilling' } }]]
+const COMPACTION: [type: 'user' | 'system', content: unknown, more?: object][] = [
+  ['system', 'Conversation compacted', { subtype: 'compact_boundary', compactMetadata: { trigger: 'auto', preTokens: 90_000 } }],
+  ['user', `This session is being continued from a previous conversation that ran out of context. The agent asked:\n${SKILL_ROUND}`, { isCompactSummary: true, isVisibleInTranscriptOnly: true }],
+]
+const ANSWERED = 'Answers to your questions (2 of 2):\n\nQ1. Storage: yes, as you advise\nQ2. Retries: yes, as you advise'
+const states = () => polls().map((each) => each.dataset.state)
+const changeView = (more: Record<string, unknown>) => act(() => handlers.get('sessions.changed')?.forEach((handler) => handler(nodeView(more))))
+const messages = () => asked.filter(({ channel }) => channel === 'agent.send').map(({ input }) => input as { sessionId: string; text: string })
+const answerAll = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Yes to all advice' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Send answers' }))
+  await settle()
+}
+
+describe('a compaction', () => {
+  it('leaves the round before it a poll, and the answer to it goes as always', async () => {
+    past = file(['user', '/grill-me'], CALL, wrote(SKILL_ROUND), ...COMPACTION)
+    await live()
+    expect(states()).toEqual(['open'])
+    await answerAll()
+    expect(messages().map(({ text }) => text)).toEqual([ANSWERED])
+    arrive(person(ANSWERED))
+    expect(states()).toEqual(['answered'])
+  })
+
+  it('does not hide that the skill was called: a round after it is a poll too', async () => {
+    const next = SKILL_ROUND.replaceAll('photos', 'drawings').replace('Do we retry', 'Shall we retry')
+    past = file(['user', '/grill-me'], CALL, wrote(SKILL_ROUND), ['user', '1 yes, 2 later'], ...COMPACTION, wrote(next))
+    await live()
+    expect(states()).toEqual(['chat', 'open'])
+  })
+})
+
+describe('a Session of the terminal', () => {
+  it('has its round as a poll, folded by an answer typed there', async () => {
+    const round = [['user', '<command-name>/grill-me</command-name>\n<command-message>grill-me</command-message>\n<command-args></command-args>'], CALL, wrote(SKILL_ROUND)] as Parameters<typeof file>
+    await stored(file(...round))
+    await waitFor(() => expect(states()).toEqual(['open']))
+    cleanup()
+    vi.resetModules()
+    await stored(file(...round, ['user', '1 yes, 2 only once']))
+    await waitFor(() => expect(states()).toEqual(['chat']))
+    expect(polls()[0]!.textContent).toContain('Answered in the chat')
+  })
+
+  it.each(['in the history', 'in the chat'])('is a poll while the beginning of its history is not loaded, and text once that shows nobody called the skill: %s', async (where) => {
+    past = file(wrote(SKILL_ROUND))
+    const window = { found: true, reset: false, more: false, cursor: { offset: 9_000, fileId: 'f1' } }
+    answers['claudeHome.transcript'] = (input) =>
+      (input as { back?: { before?: unknown } }).back?.before === undefined ? { ...window, events: past, offsets: [4_096], earlier: 4_096 } : { ...window, events: file(['user', 'How does a round look?']), offsets: [0], earlier: 0 }
+    await (where === 'in the chat' ? live() : stored(past))
+    await waitFor(() => expect(states()).toEqual(['open']))
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
+    await waitFor(() => expect(log().textContent).toContain('How does a round look?'))
+    expect(states()).toEqual([])
+    expect(log().textContent).toContain('Q1 - Storage')
+  })
+})
+
+describe('what is filled in and not sent', () => {
+  const answeredIn = () => screen.getAllByTestId('poll-question').map((each) => each.dataset.answered)
+  const inactive = () => screen.getByRole('button', { name: 'Send answers' }).getAttribute('aria-disabled')
+
+  it('is there after Close and after Resume, under the same Session', async () => {
+    past = [SKILL, says(SKILL_ROUND)]
+    await live()
+    fireEvent.click(screen.getAllByTestId('poll-yes')[0]!)
+    changeView({ state: 'closed', version: 2 })
+    await settle()
+    expect([answeredIn(), inactive(), screen.getByTestId('poll-status').textContent]).toEqual([['true', 'false'], 'true', 'Resume this Session to answer'])
+    // A resumed Session has a temporary id until its first turn.
+    changeView({ sessionId: 'pending-1', state: 'idle', version: 3 })
+    await settle()
+    expect([answeredIn(), inactive()]).toEqual([['true', 'false'], null])
+    fireEvent.click(screen.getByRole('button', { name: 'Send answers' }))
+    await settle()
+    expect(messages().map(({ sessionId }) => sessionId)).toEqual(['pending-1'])
+    expect(states()).toEqual(['waiting'])
+  })
+
+  it('is there in the view of the history, with the reason it cannot go', async () => {
+    past = [SKILL, says(SKILL_ROUND)]
+    await live()
+    fireEvent.click(screen.getAllByTestId('poll-yes')[1]!)
+    cleanup()
+    await stored(past)
+    await waitFor(() => expect(answeredIn()).toEqual(['false', 'true']))
+    // The Session runs, on its Node: there it is answered.
+    expect([inactive(), screen.getByTestId('poll-status').textContent]).toEqual(['true', 'Open this Session to answer'])
+  })
+
+  it('stays in an archived Node, whose buttons are inactive with the reason', async () => {
+    past = [SKILL, says(SKILL_ROUND)]
+    await live()
+    fireEvent.click(screen.getAllByTestId('poll-yes')[0]!)
+    cleanup()
+    nodes = [{ ...sessionNode({ origin: 'worfy', vendor: 'claude', sessionId: SESSION }), archived: { at: 1, rule: 'idle', batch: 'b1' } }]
+    const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
+    act(() => acceptLayoutState({ projectId: PROJECT, layout: { nodes: nodes as LayoutNode[], viewport: { x: 0, y: 0, zoom: 1 } }, revision: 2 }))
+    await live()
+    expect([answeredIn(), inactive(), screen.getByTestId('poll-status').textContent]).toEqual([['true', 'false'], 'true', 'Resume this Session to answer'])
+  })
+
+  it('goes with the Session to its new id', async () => {
+    await live(SKILL, says(SKILL_ROUND))
+    fireEvent.click(screen.getAllByTestId('poll-yes')[0]!)
+    const next = '97979797-9797-4979-8979-979797979797'
+    act(() => handlers.get('agent.event')?.forEach((handler) => handler({ sessionId: next, event: { type: 'renamed', from: SESSION, newConversation: false } })))
+    changeView({ sessionId: next, sdkSessionId: next, version: 2 })
+    await settle()
+    expect(answeredIn()).toEqual(['true', 'false'])
+  })
+})
+
+describe('Copy under the message', () => {
+  it('gives the text of the agent as it is', async () => {
+    const copied: string[] = []
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator) as object, { clipboard: { writeText: async (text: string) => void copied.push(text) } }))
+    try {
+      const text = `I read the plan.\n\n${SKILL_ROUND}`
+      await live(SKILL, says(text))
+      expect(polls()).toHaveLength(1)
+      fireEvent.click(screen.getByRole('button', { name: /^Copy/ }))
+      await settle()
+      expect(copied).toEqual([text])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

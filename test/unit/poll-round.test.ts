@@ -293,6 +293,55 @@ describe('options: the rows of the table in spec.md', () => {
     expect(one('How do we remind?\n\n- Phone\n- SMS', 'Phone, SMS: both.').options).toEqual([])
   })
 
+  it('the advice names the option after other words: the options are there, and its letter is marked', () => {
+    const ways = 'What we have:\n\n(a) Phone\n(b) SMS'
+    for (const [advice, place] of [
+      ['Go with (b).', 1],
+      ['Go with (b) because it is cheap.', 1],
+      ['\u0411\u0435\u0440\u0451\u043c (b): \u0431\u044b\u0441\u0442\u0440\u0435\u0435.', 1],
+      ['I would take (b). Unlike (a) it wakes nobody.', 1],
+      ['Drop (a), nobody answers it.', null],
+      ['Not (a): it rings at night.', null],
+      ['We can live without (a).', null],
+      ['Either (a) or (b) will do.', null],
+      ['(b) would cost more than we have.', null],
+    ] as const)
+      expect([advice, labels(one(ways, advice)), one(ways, advice).recommended]).toEqual([advice, ['Phone', 'SMS'], place])
+    expect(one(ways, 'It is cheap either way.').options).toEqual([])
+    expect(one(ways, 'See rule (h).').options).toEqual([])
+    const letters = '\u0427\u0442\u043e \u0435\u0441\u0442\u044c:\n\n\u0430) \u0422\u0435\u043b\u0435\u0444\u043e\u043d\n\u0431) SMS'
+    expect(one(letters, '\u0411\u0435\u0440\u0451\u043c (\u0431): \u0431\u044b\u0441\u0442\u0440\u0435\u0435.').recommended).toBe(1)
+    expect(one(letters, '\u0422\u043e\u043b\u044c\u043a\u043e \u043d\u0435 (\u0431).').recommended).toBeNull()
+  })
+
+  it('another option in the first sentence of the advice: none is marked, but for one it is set against', () => {
+    const ways = 'Which?\n\n(a) Phone\n(b) SMS\n(c) Push'
+    for (const [advice, place] of [
+      ['(a), plus (b).', null],
+      ['(a) as the first step, (c) in a year.', null],
+      ['(a): the first step, (c) in a year.', null],
+      ['(a) & (b).', null],
+      ['Phone, plus SMS.', null],
+      ['Phone with SMS.', null],
+      ['(b), not (a).', 1],
+      ['(b): faster than (a).', 1],
+      ['(b) instead of (a).', 1],
+      ['(b). Then (c) in a year.', 1],
+    ] as const)
+      expect([advice, one(ways, advice).recommended]).toEqual([advice, place])
+  })
+
+  it('a question mark that stands apart asks too, and so do the marks of other scripts', () => {
+    const ways = '\n\n(a) Phone\n(b) SMS'
+    const advice = 'Whatever is cheap.'
+    for (const body of [`Which one ?${ways}`, `Which one\uff1f${ways}`, `Which one\u061f${ways}`, `The ways:${ways} ?`, `The ways:${ways}\n\n?`, `The ways:${ways}\uff1f`, 'Is it (a) Phone or (b) SMS ? Both are there.'])
+      expect([body, labels(one(body, advice))]).toEqual([body, ['Phone', 'SMS']])
+    expect(labels(one('\u9009\u54ea\u4e2a\uff1a\n\n- SMS\n- Push', 'SMS\uff0c\u4fbf\u5b9c\u3002'))).toEqual(['SMS', 'Push'])
+    expect(one('Which?\n\n(a) Phone\n(b) SMS', '(b)\uff1a\u4fbf\u5b9c\u3002').recommended).toBe(1)
+    expect(one('Which?\n\n(a) Phone\n(b) SMS', '(a)\u3001(b)\u3002').recommended).toBeNull()
+    expect(labels(one('Which: (a) Phone\uff0c(b) SMS\u3002', '(a).'))).toEqual(['Phone', 'SMS'])
+  })
+
   it('says no advice where the advice names no option', () => {
     expect(one('Where to: (a) the card or (b) the balance?', 'A refund is rare, decide later.').recommended).toBeNull()
     expect(one('Where to: (a) the card or (b) the balance?', 'Neither.').options).toHaveLength(2)

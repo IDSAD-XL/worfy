@@ -913,6 +913,8 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
   const current = props.find?.current
   // What find's current match opens in this row: its closed line.
   const reveal = current !== undefined && current !== null && current.row === item.key && current.reveal === 'fold' ? `${current.part}#${current.occurrence}#${props.find?.seq ?? 0}` : null
+  // What it opens in a poll (../polls/Poll.tsx).
+  const inPoll = current?.row === item.key && (current.reveal === 'poll' || current.reveal?.startsWith('question:') === true) ? `${current.reveal} ${current.part}#${current.occurrence}#${props.find?.seq ?? 0}` : null
   const find = (part: string): string => partId(item.key, part)
   // A message with comments on quotes draws its quote blocks (worfy-polish ticket 102).
   const quoted = item.kind === 'prompt' ? parseQuoted(item.text) : null
@@ -946,7 +948,7 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
       <Message who="advisor" item={item} number={number} testId="transcript-text">
         <div data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
           <ChatTables streaming={item.streaming} asWritten={props.find !== undefined}>
-            <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
+            <AgentText text={item.text} poll={pollAnchor(item)} find={find} reveal={inPoll} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
           </ChatTables>
         </div>
       </Message>
@@ -978,7 +980,7 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
         <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
             <ChatTables streaming={item.streaming} asWritten={props.find !== undefined}>
-              <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
+              <AgentText text={item.text} poll={pollAnchor(item)} find={find} reveal={inPoll} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
             </ChatTables>
           </div>
           <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />

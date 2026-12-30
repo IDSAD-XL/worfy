@@ -28,6 +28,7 @@ vi.mock('remark-parse', async (original) => {
 const { findItems, FIND_DEBOUNCE_MS, HIGHLIGHT, rowMatches, useTranscriptFind } = await import('../../src/renderer/session/transcript-find')
 const { SessionFind } = await import('../../src/renderer/session/SessionFind')
 const { Transcript } = await import('../../src/renderer/session/Transcript')
+const { PollsContext, usePolls } = await import('../../src/renderer/polls/polls')
 const { setView } = await import('../../src/renderer/session/navigation')
 const { agentText } = await import('../../src/renderer/session/quote-comments')
 const { parseQuoted } = await import('../../src/renderer/session/quote-comments')
@@ -125,6 +126,33 @@ describe('find over masked values', () => {
     expect(count()).toBe('2 of 2')
     expect(painted()).toEqual(['EMAIL_1', 'EMAIL_1'])
     await act(async () => void fireEvent.click(toggle))
+    expect(count()).toBe('No matches')
+  })
+
+  // worfy-live-blocks ticket 04: the titles and options of a poll are plain text with values in it, the rest is Markdown.
+  it('counts and paints them in a poll, in its titles, its options and its advice', async () => {
+    const events: AgentEvent[] = [
+      { type: 'tool_use', id: 'toolu_skill', name: 'Skill', input: { skill: 'worfy:grilling' }, parentToolUseId: null },
+      says(`\u2753 **Q1** - **Mail to ${EMAIL_PH}**: Who gets what **${EMAIL_PH}** gets?\n\n- (a) ${EMAIL_PH} - ${EMAIL_PH} asked\n- (b) nobody\n\n\u27a1\ufe0f (a), ${EMAIL_PH} asked for it.`),
+    ]
+    function Chat() {
+      const log = useRef<HTMLDivElement>(null)
+      const polls = usePolls({ events, whole: true, session: 'p/n/s', sessionId: 's', refusal: null })
+      const find = useTranscriptFind({ events, firstIndex: 0, compact: false, source: undefined, log, polls })
+      return (
+        <PollsContext.Provider value={polls}>
+          <SessionFind find={find} />
+          <Transcript events={events} find={find.transcript} logRef={log} masking={SESSION} onMasking={find.setMasking} />
+        </PollsContext.Provider>
+      )
+    }
+    render(<Chat />)
+    await waitFor(() => expect(screen.queryAllByTestId('masked-value').length).toBeGreaterThan(0))
+    await act(async () => void fireEvent.keyDown(document.body, { key: 'f', code: 'KeyF', metaKey: true }))
+    await type('anna.made-up')
+    expect(count()).toBe('5 of 5')
+    expect(painted()).toHaveLength(5)
+    await type('EMAIL_1')
     expect(count()).toBe('No matches')
   })
 

@@ -102,6 +102,7 @@
         "test/e2e/linked-modes.spec.ts",
         "test/e2e/linked-notify.spec.ts",
         "test/e2e/linked-opening.spec.ts",
+        "test/e2e/linked-poll.spec.ts",
         "test/e2e/linked-read-only.spec.ts",
         "test/e2e/linked-reconnect.spec.ts",
         "test/e2e/linked-sleep.spec.ts",

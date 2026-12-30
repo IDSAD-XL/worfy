@@ -14,8 +14,8 @@ import { parseQuoted, quoteAnchor } from '../session/quote-comments'
 
 export type PollState =
   | { kind: 'open' }
-  /** A message after it reads as its answer. */
-  | { kind: 'answered'; answers: PollAnswer[] }
+  /** Messages after it read as its answer, `said`; the last one counts. */
+  | { kind: 'answered'; answers: PollAnswer[]; said: readonly string[] }
   /** The person wrote something else, `said`; `last`: no round came after this one, so it can be opened again. */
   | { kind: 'chat'; last: boolean; said: readonly string[] }
   /** The agent asked a newer round, and the person had said nothing in between. */
@@ -68,7 +68,7 @@ interface Found {
 }
 
 /** What tells one result from another. Of the messages in the chat the count stands for them: they only come. */
-const signature = (polls: readonly Found[]): string => polls.map(({ anchor, state }) => `${anchor} ${state.kind} ${state.kind === 'chat' ? `${state.last} ${state.said.length}` : state.kind === 'answered' ? JSON.stringify(state.answers) : ''}`).join('\n')
+const signature = (polls: readonly Found[]): string => polls.map(({ anchor, state }) => `${anchor} ${state.kind} ${state.kind === 'chat' ? `${state.last} ${state.said.length}` : state.kind === 'answered' ? `${state.said.length} ${JSON.stringify(state.answers)}` : ''}`).join('\n')
 
 /**
  * A reader of one Session's polls. It is called with every new event, dozens a second while the agent writes, so it keeps
@@ -148,7 +148,7 @@ function hear(found: Found[], said: string): void {
     for (const poll of found.toReversed()) {
       const answers = parseAnswer(said, poll.round.questions)
       if (answers === null) continue
-      poll.state = { kind: 'answered', answers }
+      poll.state = { kind: 'answered', answers, said: [...(poll.state.kind === 'answered' ? poll.state.said : []), said] }
       return
     }
   }

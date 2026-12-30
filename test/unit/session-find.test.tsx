@@ -17,6 +17,8 @@ import { TRANSCRIPT_FIND } from '../../src/shared/ipc/claude-home'
 import { CACHED_CHARS, markdownCacheChars, markdownText, textCache } from '../../src/shared/markdown/visible-text'
 import { eventMatches, findNeedle } from '../../src/shared/transcript/find'
 import { Markdown } from '../../src/renderer/markdown/Markdown'
+import { flushPolls, usePollDrafts } from '../../src/renderer/polls/poll-store'
+import { PollsContext, usePolls } from '../../src/renderer/polls/polls'
 import { foldTranscript } from '../../src/renderer/session/fold'
 import { joinPastAndLive, keepsTurnBeforeResume } from '../../src/renderer/session/store'
 import { setView } from '../../src/renderer/session/navigation'
@@ -729,5 +731,100 @@ describe('where a new query starts while only the rows around the visible part a
     expect(startingMatch(log, [match('e3'), match('e11'), match('e50')])).toStrictEqual(match('e11'))
     // Every match below the reader: the oldest.
     expect(startingMatch(log, [match('e40'), match('e50')])).toStrictEqual(match('e40'))
+  })
+})
+
+// worfy-live-blocks ticket 04: a poll draws the texts of the round one by one, not its Markdown, and folds.
+describe('a poll', () => {
+  const ROUND = [
+    'The zebra plan.\n\n❓ **Q1** - **Zebra home**: Where does the zebra live, by [the zebra page](https://zebra.example/zebra)?\n\n- (a) **Zebra house** - one zebra each\n- (b) A field\n\n➡️ (b), a zebra runs.',
+    '❓ **Q2** - **Food**: What does a `zebra` eat?\n\n➡️ Grass, says the zebra keeper.',
+    'All of it before the zebra comes.',
+  ].join('\n\n---\n\n')
+  const SKILL = toolUse('skill', 'Skill', { skill: 'worfy:grilling' })
+  const asked = (): AgentEvent[] => [SKILL, toolResult('skill'), answerOf(crypto.randomUUID(), ROUND)]
+  const reply = (...lines: string[]): AgentEvent => prompt(['Answers to your questions (2 of 2):', '', ...lines].join('\n'))
+
+  function Chat({ events }: { events: readonly AgentEvent[] }) {
+    const log = useRef<HTMLDivElement>(null)
+    const polls = usePolls({ events, whole: true, session: 'p/n/s', sessionId: 's', refusal: null })
+    const find = useTranscriptFind({ events, firstIndex: 0, compact: false, source: undefined, log, polls })
+    return (
+      <PollsContext.Provider value={polls}>
+        <SessionFind find={find} />
+        <Transcript events={events} find={find.transcript} logRef={log} />
+      </PollsContext.Provider>
+    )
+  }
+  const search = async (text: string) => {
+    await press({ key: 'f', metaKey: true })
+    await type(text)
+  }
+  const total = () => Number(/ of (\d+)$/.exec(count() ?? '')?.[1])
+  const poll = () => screen.getByTestId('poll')
+  const folded = () => screen.queryAllByTestId('poll-question').map((each) => each.dataset.folded)
+  const currentIn = () => (registry.get(HIGHLIGHT.current)!.ranges[0]!.startContainer.parentElement as HTMLElement).closest('[data-find]')!.getAttribute('data-find')!.replace(/^e\d+:/, '')
+
+  afterEach(() => {
+    usePollDrafts.setState({}, true)
+    flushPolls()
+    localStorage.clear()
+  })
+
+  it('open: the matches counted are the ones on the page, in the order it draws them, and its own words are none', async () => {
+    render(<Chat events={asked()} />)
+    await search('zebra')
+    expect(count()).toBe('10 of 10')
+    expect(painted(HIGHLIGHT.all)).toHaveLength(10)
+    const where: string[] = []
+    for (let step = 0; step < 10; step += 1) {
+      await key({ key: 'Enter' })
+      where.push(currentIn())
+    }
+    expect(where).toEqual(['poll:intro', 'poll:1:title', 'poll:1:body', 'poll:1:body', 'poll:1:0:label', 'poll:1:0:note', 'poll:1:advice', 'poll:2:body', 'poll:2:advice', 'poll:tail'])
+    // The host beside the link, the letter the advice begins with, and what worfy writes in a poll.
+    for (const own of ['zebra.example', 'Send answers', 'own words', '(b)']) {
+      await type(own)
+      expect([own, count()]).toEqual([own, 'No matches'])
+    }
+  })
+
+  it('a folded question opens where the match is, and stays as the person folds it after', async () => {
+    render(<Chat events={asked()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Yes to all advice' }))
+    expect(folded()).toEqual(['true', 'true'])
+    await search('one zebra each')
+    expect(count()).toBe('1 of 1')
+    expect(folded()).toEqual(['false', 'true'])
+    expect(painted(HIGHLIGHT.current)).toEqual(['one zebra each'])
+    // A title stands on the folded line too: nothing opens for it.
+    await type('food')
+    expect([count(), folded()[1]]).toEqual(['1 of 1', 'true'])
+    // What the person chose is worfy's line, not the agent's text.
+    await type('keeper')
+    expect([count(), folded()]).toEqual(['1 of 1', [folded()[0], 'false']])
+  })
+
+  it('folded: it opens where the match is, and counts the message as it was written', async () => {
+    render(<Chat events={[...asked(), reply('Q1. Zebra home: (b) A field', 'Q2. Food: «hay»')]} />)
+    expect(screen.getByTestId('poll-fold').getAttribute('aria-expanded')).toBe('false')
+    await search('zebra')
+    // One is in the answer, a message of the person's own.
+    expect(count()).toBe('11 of 11')
+    expect(painted(HIGHLIGHT.all).length).toBeLessThan(11)
+    await key({ key: 'Enter', shiftKey: true })
+    expect(currentIn()).toBe('poll:tail')
+    expect(screen.getByTestId('poll-fold').getAttribute('aria-expanded')).toBe('false')
+    await key({ key: 'Enter', shiftKey: true })
+    expect(currentIn()).toBe('poll:source')
+    expect(screen.getByTestId('poll-fold').getAttribute('aria-expanded')).toBe('true')
+    expect(painted(HIGHLIGHT.all)).toHaveLength(total())
+    // Folded by hand, it stays so until the next step comes into it.
+    fireEvent.click(screen.getByTestId('poll-fold'))
+    expect(screen.getByTestId('poll-fold').getAttribute('aria-expanded')).toBe('false')
+    await key({ key: 'Enter', shiftKey: true })
+    expect(screen.getByTestId('poll-fold').getAttribute('aria-expanded')).toBe('true')
+    await type('hay')
+    expect([count(), poll().dataset.state]).toEqual(['1 of 1', 'answered'])
   })
 })
