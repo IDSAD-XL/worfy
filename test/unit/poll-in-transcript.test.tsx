@@ -4,12 +4,13 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { SKILL_ROUND } from '../poll-samples'
+import { ms } from '../time-scale'
 
 const PROJECT = 'alpha-0000000b'
 const ROOT = '/repo/alpha'
@@ -33,6 +34,13 @@ const asked: { channel: string; input: unknown }[] = []
 const handlers = new Map<string, ((payload: unknown) => void)[]>()
 let nodes: unknown[]
 let past: AgentEvent[]
+
+// The first load of the whole view takes longer than one test may on a busy computer, and a test cut off there leaves its
+// bridge to the next ones.
+beforeAll(async () => {
+  await import('../../src/renderer/session/SessionView')
+  await import('../../src/renderer/session/ExternalSessionPanel')
+}, ms(60_000))
 
 beforeEach(() => {
   vi.resetModules()
