@@ -25,7 +25,8 @@
 //   clients, so the broadcasts of `project` events reach the Linked machine; switching access off
 //   destroys it, and every hub, Terminal and Session that held it lets go (its `destroyed`). Any
 //   change of the level — `read` to `all` or back — destroys it too and makes a new one, so what the
-//   old one subscribed to is gone and the Linked machine subscribes again. A call already running
+//   old one subscribed to or followed (`agent.follow`, src/main/agent/follow.ts) is gone and the Linked machine
+//   subscribes again. A call already running
 //   finishes; the next one is checked by the new level. The connection itself stays.
 // A client sends on only the events of its own mark, looked up by name; a name no loaded module
 // declares is not sent. So `view.changed`, `notify.open`, `limits.changed` or `link.changed` never

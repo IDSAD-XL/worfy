@@ -345,6 +345,21 @@ export const agentMcpAllowAll = invokeChannel(
 export const agentEvent = eventChannel('agent.event', agentEventEnvelope, 'project', 'read')
 
 /**
+ * From now on the calling Linked machine hears `agent.event` of the Sessions `sessions` alone (worfy-mobile ticket 18): a
+ * phone shows one chat. A new call takes the place of the last one. Without a call, and over each new connection or after a
+ * change of its access level, it hears every Session. A window of this Machine hears them all, and is refused.
+ *
+ * The requests that wait for the person, permissions and questions, and what became of them come whole from every Session.
+ * An id a Session had before names it too, and a followed Session stays followed under a new id (its `renamed` event). An id
+ * that no Session has now is no error: it is heard once it runs. The view that opens a chat reads the rest itself:
+ * `claudeHome.transcript`, `agent.requests`, `agent.controls`.
+ *
+ * `brief`: a tool's output, and the texts of its input, cut to 2 000 characters after Masking; a cut event says so in `cut`,
+ * and the rest is read as `claudeHome.transcript` says. A worfy before this refuses the call and sends every event whole.
+ */
+export const agentFollow = invokeChannel('agent.follow', z.object({ sessions: z.array(sessionId).max(100), brief: z.boolean().default(false) }), z.object({}), 'project', 'read')
+
+/**
  * The table "placeholder → value" of a Session's Masking (worfy-prompt-privacy ticket 08): the real values the chat
  * of a window on this Machine shows in place of the placeholders its events carry. The Session is named as the
  * Masking store keys it (src/main/masking/store.ts): its Vendor and the Vendor's id of it. `local`, so a Linked
@@ -431,6 +446,7 @@ declare module './channels' {
     'agent.mcpAction': typeof agentMcpAction
     'agent.mcpAllowAll': typeof agentMcpAllowAll
     'agent.event': typeof agentEvent
+    'agent.follow': typeof agentFollow
     'agent.maskingTable': typeof agentMaskingTable
   }
 }

@@ -65,7 +65,7 @@ export const CLOSED: readonly ClosedGroup[] = [
   },
   {
     reason: 'two Machines of a pair, or a Machine and its link, use it between themselves; name the Machine in `machine` of worfy_call instead',
-    channels: ['assistantHome.', 'linked.invoke', 'linked.open', 'link.ping'],
+    channels: ['agent.follow', 'assistantHome.','linked.invoke', 'linked.open', 'link.ping'],
   },
   {
     reason: 'it stops this chat and moves Assistant to another Machine, or shares it; the user does that in Settings → Assistant',

@@ -150,6 +150,9 @@ const at = z.number().optional()
  */
 const recordUuid = z.string()
 
+/** How many characters of a tool's text were left out for a reader that asked for `brief`; absent: it is whole. */
+const cutBy = z.number().int().positive().optional()
+
 /** The write of a Product Session outside its folder: the file's real path and its folder. */
 const productWriteSchema = z.object({ path: z.string().min(1), folder: z.string().min(1) })
 
@@ -372,15 +375,18 @@ export const agentEvent = z.discriminatedUnion('type', [
    * A tool call. `messageId`: the answer of the model it came in, as `text` and `thinking` carry it — several calls
    * of one answer share it, which says nothing of whether they ran at the same time (worfy-agent-turn ticket 01).
    * Absent when the Vendor names no answer (Codex). `skills`: the skills whose instructions the call reads, where the
-   * Vendor has no tool that calls a skill (Codex, src/main/vendors/codex/items.ts); absent when it reads none.
+   * Vendor has no tool that calls a skill (Codex, src/main/vendors/codex/items.ts); absent when it reads none. `cut`: the
+   * input is not whole, and its JSON lacks so many characters; only a reader that asked for `brief` gets one
+   * (src/main/agent/brief.ts), and claudeHome.transcript says how it reads the rest.
    */
-  timed({ type: z.literal('tool_use'), id: z.string(), name: z.string(), input: z.unknown(), parentToolUseId: nullableString, messageId: z.string().optional(), skills: z.array(z.string()).optional() }),
+  timed({ type: z.literal('tool_use'), id: z.string(), name: z.string(), input: z.unknown(), parentToolUseId: nullableString, messageId: z.string().optional(), skills: z.array(z.string()).optional(), cut: cutBy }),
   /**
    * The end of a tool call. `cutOff`: the call was cut off and its Vendor's history has no result of it (Codex,
    * src/main/vendors/codex/history.ts): it does not run any more, but nobody knows what it did, so it counts as a call
-   * without a result (externalActions of continue-plan.ts). Absent otherwise.
+   * without a result (externalActions of continue-plan.ts). Absent otherwise. `cut`: `content` lacks so many characters at
+   * its end, as in `tool_use`.
    */
-  timed({ type: z.literal('tool_result'), toolUseId: z.string(), content: z.string(), isError: z.boolean(), parentToolUseId: nullableString, cutOff: z.literal(true).optional() }),
+  timed({ type: z.literal('tool_result'), toolUseId: z.string(), content: z.string(), isError: z.boolean(), parentToolUseId: nullableString, cutOff: z.literal(true).optional(), cut: cutBy }),
   /** A hook that said something: a non-zero exit, a failed outcome, or output (e.g. a Stop hook blocking the turn). */
   timed({
     type: z.literal('hook'),

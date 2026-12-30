@@ -14,6 +14,9 @@
 // alone (LinkedBlocks): a Linked machine gets the text by whole lines, masked from the start of the block, the last line
 // held back. The `text` or `thinking` event that ends the block carries all of it.
 //
+// A Linked machine that called `agent.follow` hears the events of the Sessions it named alone (follow.ts), and with
+// `brief` the inputs and the output of tools cut (brief.ts); an event nobody there follows is not masked either.
+//
 // What is told of a Session outside its events goes the same way (worfy-polish ticket 272): an Ask, a notification, the
 // error on a view (textForLinked). Such a text stands in a line beside others, so when its masking fails the line still
 // goes, with NOT_SHOWN in the text's place. An answer made of many such texts — the Assistant's items, a Run's timeline,
@@ -32,6 +35,8 @@ import { UNNAMED_VENDOR, VENDOR_IDS } from '../../shared/vendors/vendor'
 import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
 import { sharedRegistry } from './app-registry'
+import { briefEvent } from './brief'
+import { hears } from './follow'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { EVENT_SHAPE, historyMaskers, newMaskingMemory, NOT_SHOWN, settingsForLinked, type HistoryMasker, type HistoryMasking, type HistoryShape, type MaskText, type SessionMasking } from './session/masking'
 
@@ -507,8 +512,9 @@ export async function serversFromLinked(sessions: MaskedSessions, session: Sessi
 /**
  * Sends one event to every client: `payload` to a window, and what `linked` makes of it to a Linked machine, asked once
  * however many listen. Null: nothing goes to a Linked machine. A failure there is logged, and stops no other client.
+ * `takes`: what one Linked machine takes of that, null when it does not hear the event at all; all of it by default.
  */
-export function sendToClients<C extends IpcContract[EventName]>(clients: Broadcast, channel: C, payload: Parameters<typeof emit<C>>[2], linked: () => typeof payload | null): void {
+export function sendToClients<C extends IpcContract[EventName]>(clients: Broadcast, channel: C, payload: Parameters<typeof emit<C>>[2], linked: () => typeof payload | null, takes: (client: EventTarget) => ((made: typeof payload) => typeof payload) | null = () => (made) => made): void {
   let made: { payload: typeof payload | null } | undefined
   clients((target) => {
     if (!isRemoteCall({ sender: target })) {
@@ -516,12 +522,14 @@ export function sendToClients<C extends IpcContract[EventName]>(clients: Broadca
       return
     }
     try {
+      const taken = takes(target)
+      if (taken === null) return
       if (made === undefined) {
         // Set first: what failed once is not tried again for the next Linked machine.
         made = { payload: null }
         made = { payload: linked() }
       }
-      if (made.payload !== null) emit(target, channel, made.payload)
+      if (made.payload !== null) emit(target, channel, taken(made.payload))
     } catch (error) {
       console.warn(`[masking] an event of ${channel.name} was not sent to a Linked machine`, error)
     }
@@ -625,9 +633,15 @@ export function everyClientSink(clients: Broadcast, sessions: () => MaskedSessio
   }
   return (sessionId, event) => {
     blocks.take(sessionId, event)
-    sendToClients(clients, agentEvent, { sessionId, event }, () => {
+    const made = () => {
       const masked = linked(sessionId, event)
       return masked === null ? null : { sessionId, event: masked }
+    }
+    sendToClients(clients, agentEvent, { sessionId, event }, made, (client) => {
+      const heard = hears(client, sessionId, event, (id) => sessionUnder(sessions(), id))
+      if (heard === 'none') return null
+      // Cut once it is masked: a value cut before would show its first part.
+      return (whole) => (heard === 'brief' ? { sessionId, event: briefEvent(whole.event) } : whole)
     })
   }
 }
