@@ -279,10 +279,14 @@ export function wireRegistry(registry: TerminalRegistry, wiring: RegistryWiring)
     void Promise.race([registry.closeAll(), timeout]).finally(() => {
       clearTimeout(timer)
       if (cut) console.warn(`[terminal] quitting after ${waitMs} ms with ${registry.size} shells still closing: what they started may be left running`)
-      waiting = false
-      // Set only now: a shell that is still closing would otherwise hold back every quit from here on.
-      waited = true
-      wiring.app.quit()
+      // On a later turn of the event loop: Electron ignores app.quit() until its `will-quit` dispatch has returned, and
+      // a close that finds nothing to wait for may settle before that (worfy-polish ticket 608).
+      setTimeout(() => {
+        waiting = false
+        // Set only now: a shell that is still closing would otherwise hold back every quit from here on.
+        waited = true
+        wiring.app.quit()
+      }, 0)
     })
   })
 }

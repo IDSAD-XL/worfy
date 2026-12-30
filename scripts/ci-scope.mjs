@@ -464,6 +464,7 @@ export const MACOS_PATHS = [
   {
     paths: [
       'test/app-url.ts',
+      'test/electron-quit.ts',
       'test/git-bash.ts',
       'test/quarantine.ts',
       'test/remove.ts',

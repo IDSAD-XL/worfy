@@ -31,6 +31,7 @@ it, and it stops when worfy quits. The quit first lets the Sessions' external ca
 `git push` or `gh pr merge`, for 60 seconds at most. Meanwhile every window shows **Quitting worfy** with those calls and
 **Quit now**, and a message sent to a Session waits in its queue. Then each turn is interrupted, and a process that does not
 exit within 7.5 seconds is killed. Restart now of an Update quits the same way; a shutdown of the system does not wait.
+With nothing to wait for, for example no live Session, worfy quits at once.
 A call that waits for your permission has not started, so the quit does not wait for it, a Subagent's or Codex's
 included. Allow it while the quit still waits for another one, and the quit waits for it too. Once the wait is over, an
 Allow starts nothing. The call that started a Subagent has begun itself: the quit waits for it also while
