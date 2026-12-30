@@ -5,7 +5,10 @@
 // branch missing from that list is looked up on its own with `--head <branch> --limit 1`, at most
 // once per 5 minutes per branch. `--head` matches the branch name exactly; a `--search head:<branch>`
 // query would match by prefix (`demo/1` finds `demo/18`), and with `--limit 1` that other branch's PR
-// would hide the one sought. When the list fails (gh not installed, not logged in, no network)
+// would hide the one sought. A PR from the fork of somebody else is given with the mark `foreignFork`: its branch ties it
+// to no Ticket (./own-pull.ts, worfy-polish ticket 593). A lookup that met one asks once more for FORK_LOOKUP_LIMIT PRs of
+// that branch, as the own one may be behind it. While gh never said which account it runs as, `branchErrors` names each
+// asked branch whose only PRs are of such a fork. When the list fails (gh not installed, not logged in, no network)
 // the answer is "gh unavailable" and the interval doubles, up to MAX_INTERVAL_MS; the first
 // success brings it back to the base interval. A failing lookup of one branch does not fail the
 // Project (worfy-polish ticket 68): the PRs of the list are still given, the branch keeps the PRs of its
@@ -20,7 +23,8 @@
 // is never switched. The token lives only in the environment of the gh child processes of that
 // read; it is not kept between reads, logged or put into an answer.
 //
-// Read-only: the only gh commands a read runs are `gh pr list` and `gh auth token -u <account>`;
+// Read-only: the only gh commands a read runs are `gh pr list`, `gh auth token -u <account>` and, when a PR of a
+// fork is met, `gh api user` (at most once a read, and once per 5 minutes while it answers);
 // `gh()` lends the same account to the other read-only calls of the Stage (src/main/github/deployments.ts).
 // Nothing is written to GitHub, to the Project, to the gh config or to the Claude home.
 //
@@ -37,6 +41,7 @@ import { NARROW_TEXT_MAX, type CiState, type GhStatus, type NarrowState, type Pu
 import type { CheckFact } from '../../shared/workflow/pipeline'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import { programStart, windowsProgramPath } from '../program'
+import { AccountLogins, forkOwnerOf, isOwnFork, OWN_PULL_FIELDS, pullHeadShape, type LoginAnswer } from './own-pull'
 
 export const BASE_INTERVAL_MS = 60_000
 export const SEARCH_INTERVAL_MS = 5 * 60_000
@@ -44,8 +49,10 @@ export const MAX_INTERVAL_MS = 32 * 60_000
 export const LIST_LIMIT = 100
 /** Branch searches started in one read, so a Project with many branches does not burst gh. */
 export const SEARCHES_PER_READ = 10
+/** The PRs of one branch asked for when the newest is from the fork of somebody else. */
+export const FORK_LOOKUP_LIMIT = 10
 
-export const FIELDS = 'number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt,baseRefName'
+export const FIELDS = `number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt,baseRefName,${OWN_PULL_FIELDS}`
 
 /** Variables a gh call gets on top of the runner's environment, e.g. GH_TOKEN of the Project's account. */
 export type GhEnv = Readonly<Record<string, string>>
@@ -247,6 +254,7 @@ const ghPullSchema = z
     mergeCommit: z.object({ oid: z.string() }).loose().nullish().catch(null),
     mergedAt: z.string().nullish().catch(null),
     baseRefName: z.string().nullish().catch(null),
+    ...pullHeadShape,
   })
   .loose()
 
@@ -462,17 +470,26 @@ export function checksOf(rollup: readonly GhCheck[] | null | undefined): CheckFa
 const realTime = (time: string | null | undefined): string | null => (time == null || time === '' || time.startsWith('0001-') ? null : time)
 
 /** Parses the JSON of `gh pr list --json …`; entries that are not PRs are dropped one by one. */
-export function parsePrList(stdout: string): TrackedPull[] {
+export const parsePrList = (stdout: string): TrackedPull[] => parsePulls(stdout).map(({ pull }) => pull)
+
+/** A PR and the owner of the fork it comes from (forkOwnerOf). */
+interface FoundPull {
+  pull: TrackedPull
+  owner: string | null | undefined
+}
+
+/** The PRs of `gh pr list --json ...`, each with where it comes from. */
+function parsePulls(stdout: string): FoundPull[] {
   const raw: unknown = JSON.parse(stdout)
   if (!Array.isArray(raw)) throw new Error('gh pr list did not print a list')
-  const result: TrackedPull[] = []
+  const result: FoundPull[] = []
   for (const item of raw) {
     const parsed = ghPullSchema.safeParse(item)
     if (!parsed.success) continue
     const pull = parsed.data
     const narrow = narrowRoundsOf(pull.comments)
     const markStatuses = (pull.statusCheckRollup ?? []).filter(isMarkStatus).map((check) => ({ context: check.context!, state: check.state!, at: check.startedAt ?? null }))
-    result.push({
+    const tracked: TrackedPull = {
       number: pull.number,
       url: pull.url,
       state: pull.state,
@@ -487,7 +504,8 @@ export function parsePrList(stdout: string): TrackedPull[] {
       baseBranch: pull.baseRefName || null,
       checks: checksOf(pull.statusCheckRollup),
       markStatuses,
-    })
+    }
+    result.push({ pull: tracked, owner: forkOwnerOf(pull) })
   }
   return result
 }
@@ -504,7 +522,7 @@ export interface PrTrackerOptions {
   maxIntervalMs?: number
 }
 
-/** A branch whose last `--head <branch>` lookup failed, and gh's reason. */
+/** A branch whose last `--head <branch>` lookup failed, or whose PRs of a fork cannot be told own from foreign, and gh's reason. */
 export interface BranchError {
   branch: string
   error: string
@@ -515,7 +533,7 @@ export interface PrRead {
   gh: GhStatus
   /** When the list failed; every read until the next list gives the same failure again. Absent when it answered. */
   failedAt?: number
-  /** The asked branches whose last lookup failed; absent when there are none or the list itself failed. */
+  /** The asked branches with a BranchError; absent when there are none or the list itself failed. */
   branchErrors?: BranchError[]
 }
 
@@ -523,7 +541,7 @@ interface BranchSearch {
   /** When the branch was last looked up, answered or not. */
   at: number
   /** The PRs of the last lookup that answered; a failure keeps them. */
-  pulls: TrackedPull[]
+  pulls: FoundPull[]
   /** How long after `at` the next lookup waits: the search interval after an answer, doubled after each failure in a row. */
   waitMs: number
   /** gh's reason when the last lookup failed; null when it answered. */
@@ -535,13 +553,19 @@ interface ProjectState {
   listedAt: number
   intervalMs: number
   error: string | null
-  listed: TrackedPull[]
+  listed: FoundPull[]
   /** Results of `--head <branch>` by branch. */
   searched: Map<string, BranchSearch>
+  /** The account gh runs as, as the last read that met a fork had it; null before one did. */
+  login: LoginAnswer | null
   /** No branch lookup runs before this time: set by a rate limit met on a lookup. */
   searchesFrom: number
   running: Promise<PrRead> | null
 }
+
+const isOwn = (state: ProjectState, { owner }: FoundPull): boolean => isOwnFork(owner, state.login?.name ?? null)
+/** A PR as a read gives it: one that is not the Project's own is marked. */
+const given = (state: ProjectState, found: FoundPull): TrackedPull => (isOwn(state, found) ? found.pull : { ...found.pull, foreignFork: true })
 
 /** gh's reason when GitHub refused for its rate limit, the primary or the secondary one. */
 const RATE_LIMIT = /\brate limit|\bHTTP 429\b|\babuse detection|\bsubmitted too quickly/iu
@@ -553,9 +577,11 @@ export class PrTracker {
   private readonly base: number
   private readonly searchEvery: number
   private readonly max: number
+  private readonly logins: AccountLogins
 
   constructor(private readonly options: PrTrackerOptions) {
     this.now = options.now ?? Date.now
+    this.logins = new AccountLogins(this.now)
     this.base = options.baseIntervalMs ?? BASE_INTERVAL_MS
     this.searchEvery = options.searchIntervalMs ?? SEARCH_INTERVAL_MS
     this.max = options.maxIntervalMs ?? MAX_INTERVAL_MS
@@ -565,7 +591,7 @@ export class PrTracker {
   read(root: string, branches: readonly string[]): Promise<PrRead> {
     let state = this.projects.get(root)
     if (!state) {
-      state = { listedAt: -Infinity, intervalMs: this.base, error: null, listed: [], searched: new Map(), searchesFrom: -Infinity, running: null }
+      state = { listedAt: -Infinity, intervalMs: this.base, error: null, listed: [], searched: new Map(), login: null, searchesFrom: -Infinity, running: null }
       this.projects.set(root, state)
     }
     const current = state
@@ -575,11 +601,16 @@ export class PrTracker {
     return current.running
   }
 
-  /** What the reads of `root` found so far, without a read: gh never runs for it. Null before the first answer. */
+  /**
+   * The Project's own PRs the reads of `root` found so far, without a read: gh never runs for it. Null before the first
+   * answer, and while a merged PR of a fork cannot be told own from foreign: the count of Insights would pass it by for good.
+   */
   known(root: string): readonly TrackedPull[] | null {
     const state = this.projects.get(root)
     if (state === undefined || (state.running !== null && state.error === null && state.listed.length === 0)) return null
-    const pulls = [...state.listed, ...[...state.searched.values()].flatMap((search) => search.pulls)]
+    const all = [...state.listed, ...[...state.searched.values()].flatMap((search) => search.pulls)]
+    if ((state.login?.name ?? null) === null && all.some(({ pull, owner }) => pull.state === 'MERGED' && typeof owner === 'string')) return null
+    const pulls = all.filter((found) => isOwn(state, found)).map(({ pull }) => pull)
     return [...new Map(pulls.reverse().map((pull) => [pull.number, pull])).values()]
   }
 
@@ -614,10 +645,17 @@ export class PrTracker {
       access ??= this.options.auth ? this.options.auth(root) : Promise.resolve({})
       return this.options.run(args, root, await access)
     }
+    const login = this.logins.forRead(root, runGh)
+    /** The PRs of one `gh pr list`; one of a fork that somebody has asks gh who it is. */
+    const list = async (args: readonly string[], limit: number): Promise<FoundPull[]> => {
+      const found = parsePulls(await runGh(['pr', 'list', '--state', 'all', ...args, '--limit', String(limit), '--json', FIELDS]))
+      if (found.some(({ owner }) => typeof owner === 'string')) state.login = await login()
+      return found
+    }
     if (now - state.listedAt >= state.intervalMs) {
       state.listedAt = now
       try {
-        state.listed = parsePrList(await runGh(['pr', 'list', '--state', 'all', '--limit', String(LIST_LIMIT), '--json', FIELDS]))
+        state.listed = await list([], LIST_LIMIT)
         state.error = null
         state.intervalMs = this.base
       } catch (error) {
@@ -625,7 +663,7 @@ export class PrTracker {
       }
     }
 
-    const listedBranches = new Set(state.listed.map((pull) => pull.branch))
+    const listedBranches = new Set(state.listed.filter((found) => isOwn(state, found)).map(({ pull }) => pull.branch))
     const missing = [...new Set(branches)].filter((branch) => !listedBranches.has(branch))
     if (state.error === null && now >= state.searchesFrom) {
       let started = 0
@@ -635,8 +673,9 @@ export class PrTracker {
         if (started >= SEARCHES_PER_READ) break
         started += 1
         try {
-          const pulls = parsePrList(await runGh(['pr', 'list', '--state', 'all', '--head', branch, '--limit', '1', '--json', FIELDS]))
-          state.searched.set(branch, { at: now, pulls: pulls.filter((pull) => pull.branch === branch), waitMs: this.searchEvery, error: null })
+          let found = await list(['--head', branch], 1)
+          if (found.some((each) => !isOwn(state, each))) found = await list(['--head', branch], FORK_LOOKUP_LIMIT)
+          state.searched.set(branch, { at: now, pulls: found.filter(({ pull }) => pull.branch === branch), waitMs: this.searchEvery, error: null })
         } catch (error) {
           // This branch only: the list answered, so its PRs stay. A failure of gh as a whole fails the next list.
           const reason = messageOf(error)
@@ -650,17 +689,23 @@ export class PrTracker {
 
     const gh: GhStatus = { available: state.error === null, error: state.error, intervalMs: state.intervalMs }
     if (!gh.available) return { pulls: [], gh, failedAt: state.listedAt }
+    /** Why the PRs of a branch cannot be told own from foreign: gh never said who it is, and all of them are of forks. */
+    const undecided = (branch: string): string | null => {
+      if (state.login === null || state.login.name !== null) return null
+      const all = [...state.listed.filter(({ pull }) => pull.branch === branch), ...(state.searched.get(branch)?.pulls ?? [])]
+      return all.some(({ owner }) => typeof owner === 'string') && !all.some((found) => isOwn(state, found)) ? state.login.refused : null
+    }
     const branchErrors = missing.flatMap((branch): BranchError[] => {
-      const error = state.searched.get(branch)?.error
-      return error == null ? [] : [{ branch, error }]
+      const error = state.searched.get(branch)?.error ?? undecided(branch)
+      return error === null ? [] : [{ branch, error }]
     })
-    const pulls = [...state.listed]
+    const pulls = state.listed.map((found) => given(state, found))
     const seen = new Set(pulls.map((pull) => pull.number))
     for (const branch of new Set(branches)) {
-      for (const pull of state.searched.get(branch)?.pulls ?? []) {
-        if (seen.has(pull.number)) continue
-        seen.add(pull.number)
-        pulls.push(pull)
+      for (const found of state.searched.get(branch)?.pulls ?? []) {
+        if (seen.has(found.pull.number)) continue
+        seen.add(found.pull.number)
+        pulls.push(given(state, found))
       }
     }
     return branchErrors.length > 0 ? { pulls, gh, branchErrors } : { pulls, gh }

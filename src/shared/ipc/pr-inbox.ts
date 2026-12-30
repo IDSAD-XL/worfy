@@ -147,6 +147,11 @@ export const prInboxRowSchema = z.object({
    */
   isCrossRepository: z.boolean().optional(),
   /**
+   * The owner of the repository the PR's branch is in, the fork's for a PR from a fork; null when that fork is deleted.
+   * Absent when it was not read: a run of a Schedule then takes the PR by its branch alone (worfy-polish ticket 593).
+   */
+  headOwner: z.string().nullable().optional(),
+  /**
    * The approvals of the PR against the rules of its base branch (worfy-pr-review ticket 02). Absent in a snapshot of a
    * Project machine that does not read them yet.
    */

@@ -10,6 +10,8 @@
 //   Older or missing is a warning with `claude update`; worfy runs its own copy either way.
 // - git, gh, node 22 or newer, jq: `--version`. Missing is `fail` with `brew install <tool>`; worfy
 //   installs none of them (Q22). One that gave no answer in time is `unknown` (worfy-polish ticket 452).
+//   A git stopped by the license of Xcode fails with the command a person accepts it with; asked of the git
+//   worfy's own readers find too, on macOS (worfy-polish ticket 593). worfy never runs that command.
 // - git identity: `git config --get user.name` and `user.email`, run in the temporary folder, outside
 //   any repository, so a repository's own config (worfy started from a Terminal in one) does not count;
 //   the system and global config and their includes do. A missing value warns with the two
@@ -83,14 +85,17 @@ import { programStart } from '../program'
 import { ghAccounts, isTokenVariable, parseAuthEntries, type AuthEntry } from '../github/auth-text'
 import { environmentEntry, environmentToken, removeVariableCommand, repoAccess, signInWithoutVariables, sourceText, tokenSource, variableHome, type RepoAccess, type TokenSource } from '../github/auth-diagnosis'
 import { readGithubAccounts } from '../github/accounts'
+import { refusedByXcodeLicense } from '../git/xcode-license'
 import { isSignInFailure } from '../github/github-health'
 import { accountAuth, GhExitError, type GhEnv, type GhRunner } from '../github/prs'
 import type { GitRunner } from '../projects/store'
+import { gitEnv } from '../workflow/main-ref'
 import type { GithubAccount } from '../workflow/profile'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { DEFAULT_FIRST_ACCOUNT_LABEL } from '../../shared/vendors/account'
 import type { HarnessStatus } from '../../shared/ipc/harness'
 import { severityOf } from '../../shared/health/severity'
+import { XCODE_LICENSE_COMMAND } from '../../shared/health/xcode-license'
 import { githubLoginSchema, type Check, type CheckGroup, type CheckId, type CheckProject, type FirstRunAction, type FirstRunReport } from '../../shared/ipc/first-run'
 import type { UpdateSnapshot } from '../../shared/ipc/update'
 import { numberedVersion } from '../../shared/version-number'
@@ -118,6 +123,11 @@ export interface ProjectProfile {
 export interface CheckDeps {
   /** The login shell environment (agentEnv()). */
   env: Env
+  /**
+   * worfy's own environment, which its readers run git with: from Finder it has the PATH of the system, so the git there
+   * may be the one of Xcode where the login shell has another (worfy-polish ticket 593). Unset: only the login shell's is asked.
+   */
+  ownEnv?: Env
   /**
    * The program the gh rows run in place of gh: WORFY_GH, which tests point at a stand-in
    * (src/main/program.ts), as the PR badges and the GitHub accounts do. Unset: gh from the PATH of
@@ -433,6 +443,16 @@ const homebrew = (machine: Machine): string => (machine.windows ? '' : '; the co
 /** The git of macOS without the Command Line Tools: a stand-in that names xcode-select or xcrun and exits. */
 const NO_COMMAND_LINE_TOOLS = /\b(?:xcode-select|xcrun)\b/u
 
+/** What the two git rows say while the license of Xcode stops git (worfy-polish ticket 593). */
+const XCODE_LICENSE_STOPS = 'git is stopped by the Xcode license'
+
+/** Whether the license stops the git worfy's own readers find on macOS, where the login shell's PATH has another. */
+async function ownGitRefused(deps: CheckDeps, machine: Machine, timeoutMs: number): Promise<boolean> {
+  if (deps.ownEnv === undefined || machine.system.platform !== 'darwin' || deps.ownEnv.PATH === deps.env.PATH) return false
+  const run = await machine.probes.run('git', ['--version'], deps.ownEnv, timeoutMs)
+  return run.code !== 0 && refusedByXcodeLicense(run.stderr)
+}
+
 async function tool(name: 'git' | 'gh' | 'jq', deps: CheckDeps, machine: Machine, timeoutMs: number): Promise<Row> {
   const run = name === 'gh' ? await runGh(['--version'], deps, machine, timeoutMs) : await machine.probes.run(name, ['--version'], deps.env, timeoutMs)
   const install = installCommand(machine.windows, name)
@@ -440,6 +460,8 @@ async function tool(name: 'git' | 'gh' | 'jq', deps: CheckDeps, machine: Machine
   const optional = machine.windows && name === 'jq'
   if (run.missing) return row(optional ? 'warn' : 'fail', notFound(machine), optional ? JQ_WINDOWS_HINT : `worfy does not install it: run the command in a terminal${homebrew(machine)}`, install)
   if (run.timedOut) return optional ? { ...unanswered(run), status: 'warn', hint: JQ_WINDOWS_HINT } : unanswered(run)
+  if (name === 'git' && ((run.code !== 0 && refusedByXcodeLicense(run.stderr)) || (await ownGitRefused(deps, machine, timeoutMs))))
+    return row('fail', XCODE_LICENSE_STOPS, "Nobody on this Mac has accepted the license of Xcode since it was installed or updated. Run the command in a terminal yourself: it accepts Apple's license", XCODE_LICENSE_COMMAND)
   if (run.code !== 0 && name === 'git' && NO_COMMAND_LINE_TOOLS.test(run.stderr)) return row('fail', 'git needs the Command Line Tools of macOS', 'Run the command in a terminal: macOS opens a window that installs them', 'xcode-select --install')
   if (run.code !== 0) return row(optional ? 'warn' : 'fail', `${name} --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, optional ? `Reinstall it. ${JQ_WINDOWS_HINT}` : 'Reinstall it', install)
   return row('ok', firstLine(run.stdout))
@@ -457,11 +479,13 @@ async function gitIdentity(deps: CheckDeps, machine: Machine, timeoutMs: number)
   // A temporary folder that is gone would make execFile fail with ENOENT, read as "git is not
   // installed": then git is asked in worfy's own folder, where a repository's config may answer.
   const outside = existsSync(tmpdir()) ? tmpdir() : undefined
-  const ask = (key: string): Promise<ToolRun> => machine.probes.run('git', ['config', '--get', key], deps.env, timeoutMs, outside)
+  // A GIT_DIR of the login shell would have the config of that repository answer.
+  const ask = (key: string): Promise<ToolRun> => machine.probes.run('git', ['config', '--get', key], gitEnv(deps.env), timeoutMs, outside)
   const [name, email] = await Promise.all([ask('user.name'), ask('user.email')])
   if (name.missing || email.missing) return row('warn', 'git is not installed', `Install git first (${installCommand(machine.windows, 'git')}), then set the commit author`)
   const value = (run: ToolRun): string | null => (run.code === 0 ? firstLine(run.stdout) || null : null)
   const broken = [name, email].find((run) => run.code !== 0 && run.code !== 1)
+  if (broken !== undefined && refusedByXcodeLicense(broken.stderr)) return row('warn', XCODE_LICENSE_STOPS, 'The row git has the command; the commit author is read once it is accepted')
   if (broken !== undefined) {
     return row('warn', `git config failed: ${lastLine(broken.stderr) || `exit ${String(broken.code)}`}`, 'Check your git config, then set the commit author', GIT_IDENTITY_COMMANDS)
   }
@@ -1145,6 +1169,15 @@ export async function ghAuthCheck(deps: CheckDeps): Promise<Check> {
   const { id, group, title } = CHECKS.find((check) => check.id === 'gh-auth')!
   const [answered, githubProject] = await Promise.all([guarded(() => ghAuth(deps, machineOf(deps), deps.toolTimeoutMs ?? TOOL_TIMEOUT_MS)), anyOnGithub(deps.projects)])
   return { id, group, title, ...answered, severity: severityOf({ id, status: answered.status }, { githubProject }) }
+}
+
+/** The row `git` or `git-identity` alone: checked again as the license of Xcode stops git and lets it go (src/main/first-run/git-row.ts). Never rejects. */
+export async function gitCheck(deps: CheckDeps, id: 'git' | 'git-identity'): Promise<Check> {
+  const { group, title } = CHECKS.find((check) => check.id === id)!
+  const [machine, timeoutMs] = [machineOf(deps), deps.toolTimeoutMs ?? TOOL_TIMEOUT_MS]
+  const answered = await guarded(() => (id === 'git' ? tool('git', deps, machine, timeoutMs) : gitIdentity(deps, machine, timeoutMs)))
+  // The level of neither row depends on a Project on GitHub.
+  return { id, group, title, ...answered, severity: severityOf({ id, status: answered.status }, { githubProject: true }) }
 }
 
 /** Every check, in the screen's order. Writes nothing. */

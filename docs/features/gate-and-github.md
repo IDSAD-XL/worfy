@@ -870,8 +870,8 @@ has the approvals chip of the [PR inbox](pr-inbox.md), `1/2 approvals`, on a lin
 beside «changes requested» the pair would be wider than the card. A Ticket over several repositories shows its first PR short of
 approvals, and the tooltip names it. On the Pipeline board a card on Human review says `Waits: team · 1/2 approvals`.
 
-**Nothing is written.** The badges read. worfy runs no gh command for them but `gh pr list` and `gh auth token -u <account>`, and changes
-nothing on GitHub, in the Project or in the Gate's state.
+**Nothing is written.** The badges read. worfy runs no gh command for them but `gh pr list`, `gh auth token -u <account>` and, when a
+PR of a fork is met, `gh api user`, and changes nothing on GitHub, in the Project or in the Gate's state.
 
 #### On a Linked machine
 
@@ -894,6 +894,18 @@ the disk runs low.
   makes the old verdict disappear by itself ([ADR-0067](../adr/0067-pipeline-in-profile-and-sha-bound-agent-marks.md)). A comment's first line
   `NARROW:` is still read, for Autopilot's journal and not for a chip ([ADR-0046](../adr/0046-autopilot-narrow-round-without-owner.md)).
 - **Lookups match exactly.** `--head <branch>` matches the name exactly, where `--search head:<branch>` would find `demo/18` for `demo/1`.
+- **The PR of somebody else's fork is a Ticket's only by its `PR:` line.** gh finds a PR by the name of its branch, and a stranger may
+  name a branch of their fork the same. A PR is the Project's own when it does not come from a fork, or when the fork belongs to the
+  account the Project runs gh as (`gh api user`): you may work from your own fork. Any other PR of a fork is the Ticket's when a `PR:`
+  line of the Ticket names it, as in the [PR inbox](pr-inbox.md): so a team that works from forks sees its PRs on the cards. What gh
+  does not say of a PR decides nothing, and the PR is taken by its branch; a deleted fork is nobody's.
+- **Which account gh runs as is kept.** It is asked only when a PR of a fork is met, again after 5 minutes, and once for a read of many
+  branches. When gh refuses, the login known before stays. When none was ever known, worfy does not guess: the Pipeline board says
+  "gh could not look up the PR of branch …" with gh's reason, [Run history](flight-recorder.md), [Work track](work-track.md) and the
+  Stable copy line of [Acceptance](acceptance.md) say that GitHub did not answer, and the next read asks again. On the
+  board, in Run history and in the Stable copy line only a branch with no own PR beside the fork's says so, and the others keep their PRs. The merged lines of Insights are not
+  counted meanwhile when a merged PR of a fork is among those read, so that none is passed by for good. All of them follow the one rule of `src/main/github/own-pull.ts`; the runs of [Schedules](schedules.md) have no `PR:` line and go by the fork alone. On a
+  GitHub Enterprise Server your own fork is not recognized: name its PR by a `PR:` line.
 - **What main accepts.** `checks.get` takes a Project root or one of its repositories, and branches that are `<epic>/<NN>` or named by the
   workflow model for that repository's Tickets. Any other refuses the whole call, so the renderer sends only branches that pass. At most 500
   branches of at most 200 characters each go in one call.
@@ -915,6 +927,7 @@ Paths are compared with either separator and without regard to letter case, and 
 | The fingerprint of a worktree, counted without blocking main | `src/main/gate/fingerprint.ts` |
 | Where the Gate's folder is | `src/main/harness/locate.ts` |
 | Reading gh: runner, account, tracker, CI and verdict | `src/main/github/prs.ts` |
+| Whose PR it is: a fork of the account, or of somebody else | `src/main/github/own-pull.ts` |
 | The Project's GitHub account from its Profile | `src/main/workflow/profile.ts` |
 | The chips | `src/renderer/canvas/badges/ChecksBadges.tsx`, `src/renderer/canvas/badges/checks-badges.css` |
 | Review threads, and the room on the card | `src/renderer/canvas/badges/ReviewThreads.tsx`, `src/renderer/canvas/badges/review-threads.css`, `src/renderer/canvas/ticket-card.ts` |

@@ -21,6 +21,7 @@ import * as nativePath from 'node:path'
 import { parseTicketBranch } from '../../shared/workflow/ticket-ref'
 import type { WorkflowSourceView } from '../../shared/workflow/types'
 import { localName } from '../changes/base'
+import { noteGit } from '../git/xcode-license'
 import type { FetchStatus } from './fetch'
 
 /** Runs git in `cwd` with `args` and answers its stdout; rejects when git fails. */
@@ -32,17 +33,20 @@ const TIMEOUT_MS = 60_000
 /** The default git runner: no prompt, no optional locks, and no variable that points git at another repository. */
 export const runGit: RefGitRunner = (cwd, args) =>
   new Promise((resolvePromise, reject) => {
-    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: TIMEOUT_MS, env: gitEnv(process.env) }, (error, stdout) =>
-      error ? reject(error) : resolvePromise(stdout),
-    )
+    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: TIMEOUT_MS, env: gitEnv(process.env) }, (error, stdout) => {
+      noteGit(error)
+      if (error) reject(error)
+      else resolvePromise(stdout)
+    })
   })
 
 /** Variables that would make git read another repository than the one in `cwd`. */
-const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE']
+export const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE']
 
 /**
  * `env` without the variables that point git elsewhere, with no password prompt and no optional lock. Every git worfy
- * runs for the workflow, its releases (release.ts), the Gate and the list of Sessions gets it.
+ * runs for the workflow, its releases (release.ts), the Gate, the list of Sessions, the key of an Autopilot run, Work
+ * track, the runs of Schedules, the build of an Update and the move of the Harness gets it.
  */
 export function gitEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
   const clean = Object.fromEntries(Object.entries(env).filter(([name]) => !GIT_LOCATION_VARS.includes(name.toUpperCase())))

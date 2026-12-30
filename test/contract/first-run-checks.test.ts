@@ -9,7 +9,7 @@ import { arch as osArch, release as osRelease, tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FirstRunActions, type Confirmation } from '../../src/main/first-run/actions'
-import { askAccount, HARNESS_SCRIPT_HINTS, oldHarnessPresent, runChecks, runTool, type AccountQuery, type CheckDeps, type ProjectProfile } from '../../src/main/first-run/checks'
+import { askAccount, gitCheck, HARNESS_SCRIPT_HINTS, oldHarnessPresent, runChecks, runTool, type AccountQuery, type CheckDeps, type Probes, type ProjectProfile, type ToolRun } from '../../src/main/first-run/checks'
 import { HarnessInstaller } from '../../src/main/harness/install'
 import { claudeSignedIn } from '../../src/main/vendors/claude/account'
 import { MODELS_ANSWER_FILE } from '../../src/main/harness/qmd'
@@ -56,6 +56,9 @@ const BUNDLED = '2.1.289'
 const BUNDLED_HARNESS = '1.2.0+abc1234'
 /** The dependency the fixture Harness copy declares (the Harness of this repository declares none since worfy-skills 03). */
 const DEP = 'example-skills@claude-plugins-official'
+
+/** What /usr/bin/git writes while the license of Xcode is not accepted. */
+const XCODE_LICENSE = "You have not agreed to the Xcode license agreements. Please run 'sudo xcodebuild -license' from within a Terminal window to review and agree to the Xcode and Apple SDKs license.\n"
 
 let root: string
 let bin: string
@@ -310,6 +313,41 @@ describe('first-run checks', () => {
       name === 'git' && args[0] === '--version' ? Promise.resolve({ code: 1, stdout: '', stderr, missing: false }) : runTool(name, args, env, limit, options)
     const report = await runChecks(deps(loginEnv(), { probes: { run: (name, args, env, limit, cwd) => run(name, args, env, limit, { cwd }) } }))
     expect(checkOf(report, 'git')).toMatchObject({ status: 'fail', detail: 'git needs the Command Line Tools of macOS', command: 'xcode-select --install' })
+  })
+
+  /** /usr/bin/git of a Mac whose Xcode updated itself: every call answers this with exit code 69 (worfy-polish 593). */
+  const REFUSED: ToolRun = { code: 69, stdout: '', stderr: XCODE_LICENSE, missing: false }
+
+  it('git stopped by the license of Xcode: the cause and the command, what it accepts, and no "Reinstall it" (worfy-polish 593)', async () => {
+    tools(...ALL_TOOLS)
+    const report = await runChecks(deps(loginEnv(), { probes: { run: (name, args, env, limit, cwd) => (name === 'git' ? Promise.resolve(REFUSED) : runTool(name, args, env, limit, { cwd })) } }))
+    const git = checkOf(report, 'git')
+    expect(git).toMatchObject({ status: 'fail', severity: 'critical', detail: 'git is stopped by the Xcode license', command: 'sudo xcodebuild -license accept' })
+    expect(git.hint).toContain("accepts Apple's license")
+    expect(checkOf(report, 'git-identity')).toMatchObject({ status: 'warn', detail: 'git is stopped by the Xcode license', command: null })
+  })
+
+  it('the license stops only the git worfy itself finds, not the one of the login shell: the row says it too (worfy-polish 593)', async () => {
+    tools(...ALL_TOOLS)
+    // worfy opened from Finder has the PATH of the system; a Homebrew git is on the PATH of the login shell alone.
+    const ownEnv = { PATH: '/usr/bin:/bin' }
+    const run: Probes['run'] = (name, args, env, limit, cwd) => (name === 'git' && env === ownEnv ? Promise.resolve(REFUSED) : runTool(name, args, env, limit, { cwd }))
+    const login = loginEnv()
+    expect(checkOf(await runChecks(deps(login, { ownEnv, probes: { run } })), 'git')).toMatchObject({ status: 'fail', command: 'sudo xcodebuild -license accept' })
+    expect(await gitCheck(deps(login, { ownEnv, probes: { run } }), 'git')).toMatchObject({ id: 'git', status: 'fail', severity: 'critical', command: 'sudo xcodebuild -license accept' })
+    expect(await gitCheck(deps(login, { ownEnv: login, probes: { run } }), 'git')).toMatchObject({ status: 'ok' })
+    expect(await gitCheck(deps(login), 'git-identity')).toMatchObject({ id: 'git-identity', status: 'ok' })
+  })
+
+  it('git identity is read without the variables that name a repository (worfy-polish 593)', async () => {
+    tools(...ALL_TOOLS)
+    const seen: (string | undefined)[] = []
+    const run: Probes['run'] = (name, args, env, limit, cwd) => {
+      if (name === 'git' && args[0] === 'config') seen.push(env.GIT_DIR)
+      return runTool(name, args, env, limit, { cwd })
+    }
+    await gitCheck(deps(loginEnv({ GIT_DIR: join(root, 'other', '.git') }), { probes: { run } }), 'git-identity')
+    expect(seen).toEqual([undefined, undefined])
   })
 
   it('with node 22 or newer: node is ok', async () => {
@@ -1977,6 +2015,7 @@ describe('harness/bin/machine-check prints the lines of these checks', () => {
     { name: "GitHub did not answer in time for gh's active account", tools: ALL_TOOLS, scripted: { gh: ghStatus('github.com\n  X Timeout trying to log in to github.com account alice (keyring)\n  - Active account: true\n', 1) } },
     { name: 'jq --version exits 3', tools: ALL_TOOLS, scripted: { jq: { '--version': { stderr: 'jq: error: cannot load its library\n', code: 3 } } } },
     { name: 'git without the Command Line Tools of macOS', tools: ALL_TOOLS, scripted: { git: { '--version': { stderr: 'xcode-select: note: No developer tools were found, requesting install.\n', code: 1 } } } },
+    { name: 'git stopped by the license of Xcode', tools: ALL_TOOLS, scripted: { git: { '--version': { stderr: XCODE_LICENSE, code: 69 } } } },
     { name: 'node --version exits 3', tools: ALL_TOOLS, scripted: { node: { '--version': { stderr: 'node: bad option\n', code: 3 } } } },
     { name: 'claude --version prints no version', tools: ALL_TOOLS, scripted: { claude: { '--version': { stdout: 'Claude Code\n', code: 0 } } } },
     { name: 'claude --version exits 1', tools: ALL_TOOLS, scripted: { claude: { '--version': { stderr: 'claude: cannot start\n', code: 1 } } } },

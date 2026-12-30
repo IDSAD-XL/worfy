@@ -36,6 +36,7 @@ import { installPrInboxDigest } from './pr-inbox/digest'
 import { installFixedToast } from './update/fixed-toast'
 import { installUpdateToasts } from './update/toasts'
 import { installHarnessClaudeToasts } from './shell/harness-claude-toasts'
+import { installXcodeLicenseToast } from './shell/xcode-license-toast'
 import { MemoryPressure } from './memory/MemoryPressure'
 import { followFirstRunReport } from './shell/first-run-store'
 import { InsightsNotice } from './insights/InsightsNotice'
@@ -124,6 +125,8 @@ if (container) {
   // A failed row "Harness on Claude Code" of Health: the Harness does not hold on a Claude Code version
   // (worfy-harness-guarantees ticket 09).
   installHarnessClaudeToasts()
+  // The license of Xcode stops git: one message with the command, gone once git works (worfy-polish ticket 593).
+  installXcodeLicenseToast()
   // The checks shown take the rows that come after a check answered (the same ticket).
   followFirstRunReport()
   // The offer of the team reviewer after a Project is added (worfy-human-review ticket 09), and the

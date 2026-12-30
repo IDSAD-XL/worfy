@@ -175,7 +175,7 @@ tooltip. Заштрихованный участок шире 110 пикселе
 | История Codex | Дорожки Session-ов на Codex | "Codex history did not answer"; "Codex did not give this thread" для одного thread-а, пока его не получит более позднее чтение. Thread-ы Codex в архиве не читаются: дорожка "Codex archived threads", заштрихованная на весь период, стоит вместо них, когда у Project-а есть хоть один thread Codex. |
 | gate log-и (`timings.json`) | Gate runs | Часть периода до более поздней из двух дат — 31 день назад и самая старая запись gate Project-а: "Gate logs are kept 31 days: the records of older gate runs are deleted". |
 | Journal-ы run-ов, маркеры Wave | Autopilot Runs | Источник не удалось прочитать. |
-| GitHub | Строка CI run-ов | "GitHub did not answer: <reason>", от части, которую он не прочитал, до конца периода. |
+| GitHub | Строка CI run-ов | "GitHub did not answer: <reason>", от части, которую он не прочитал, до конца периода; на весь период, когда gh ни разу не сказал, под каким аккаунтом он запущен, а PR или CI run из fork-а этого требует. |
 | git log файлов Ticket-ов | Строка смен статуса Ticket-ов | "git did not answer: <reason>". |
 | Журналы состояний Session | Нет дорожки: только счёт в сводке | "The journals of Session states could not be read: <reason>". У Session без журнала нет ни ожиданий, ни ошибок, ни пробела. |
 
@@ -275,7 +275,9 @@ transcript-а, который только вырос, дочитывается 
 последней строке как `stopped`. Run идёт, пока в его journal нет остановки, он самый новый у Project-а и Autopilot
 работает над его Epic-ом, а для run-а по очереди Epic-ов — над любым Epic-ом очереди.
 
-**Какой Epic.** Run, Wave, а также PR или CI run на ветке `<epic>/<NN>` называют свой Epic. Run по очереди назван по
+**Какой Epic.** Run, Wave, а также PR или CI run на ветке `<epic>/<NN>` называют свой Epic. Такая ветка в
+чужом fork-е не называет никакого ([Gate и GitHub](gate-and-github.md)): PR и его CI видны с Ticket-ом, строка `PR:`
+которого называет этот PR, иначе без Ticket-а. Run по очереди назван по
 её первому Epic-у, а каждая его Wave — по Epic-у, который называет её строка в journal. Turn или Subagent без
 собственного Epic-а берёт Epic того, во что он вложен: Subagent — Wave, в которой он работал, Subagent, запущенный
 Subagent-ом, — Epic того Subagent-а. Turn или Subagent той Session, в которую ушла Wave run-а, начатый внутри этой Wave,

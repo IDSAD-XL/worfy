@@ -10,10 +10,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { gatherChatFacts } from '../../src/main/assistant/session/facts-app'
 import { removeTestTree } from '../remove'
 
-const at = vi.hoisted(() => ({ root: '', projects: [] as { id: string; name: string; path: string }[] }))
+const at = vi.hoisted(() => ({ root: '', projects: [] as { id: string; name: string; path: string }[], env: {} as Record<string, string> }))
 
 vi.mock('electron', () => ({ app: { on: () => undefined, isPackaged: false, getAppPath: () => '/nowhere' } }))
-vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({ PATH: process.env.PATH ?? '' }) }))
+vi.mock('../../src/main/harness/script-env', () => ({ harnessScriptEnv: () => Promise.resolve({ PATH: process.env.PATH ?? '', ...at.env }) }))
 vi.mock('../../src/main/projects/store', () => ({ projectStore: () => ({ list: () => at.projects, dataDir: (id: string) => `/data/${id}` }) }))
 vi.mock('../../src/main/projects/settings', async (original) => ({ ...(await original<object>()), readProjectVendorAccounts: (dir: string) => (dir === '/data/shop' ? { claude: 'account-2' } : {}) }))
 vi.mock('../../src/main/vendors/accounts-store', () => ({ vendorAccountStore: () => ({ list: () => [{ id: 'account-2', label: 'work', token: 'a secret of the account' }] }) }))
@@ -63,6 +63,22 @@ it('names each Project with its folder, repositories, GitHub login and Vendor ac
     { name: 'Notes', folder: notes, repositories: [{ name: 'Notes', folder: notes, remote: null }], githubLogin: null, githubNote: expect.any(String) as unknown, vendorAccounts: { 'Claude Code': 'the only account', Codex: 'the only account' } },
   ])
   expect(JSON.stringify(facts)).not.toMatch(/TESTSENTINEL|a secret of the account/u)
+})
+
+it('reads the origin of the Project when the environment names another repository (worfy-polish 593)', async () => {
+  const [shop, other] = [join(at.root, 'notes'), join(at.root, 'other')]
+  for (const folder of [shop, other]) {
+    mkdirSync(folder)
+    git(folder, 'init', '-q')
+    git(folder, 'remote', 'add', 'origin', `https://github.com/acme/${folder === shop ? 'mine' : 'other'}.git`)
+  }
+  at.projects = [{ id: 'notes', name: 'Notes', path: shop }]
+  at.env = { GIT_DIR: join(other, '.git') }
+  try {
+    expect((await gatherChatFacts('English')).projects[0]?.repositories).toEqual([{ name: 'Notes', folder: shop, remote: 'acme/mine' }])
+  } finally {
+    at.env = {}
+  }
 })
 
 it('names the folder of the skills only a Project has', async () => {

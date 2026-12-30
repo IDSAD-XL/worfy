@@ -4,10 +4,11 @@
 //   writes the line without it; the branch leaves the line only when it went too. A run under way, a line without a
 //   kept worktree, a run that is not there and a Project worfy no longer has are refused, and git is not asked;
 // - notePullRequests: a PR the PR inbox sees for the branch of a line goes on that line, once; a line of another
-//   Project, another branch or with a PR already is left as it is; a URL that is not https is not written.
+//   Project, another branch or with a PR already is left as it is; a URL that is not https is not written, nor a PR
+//   from the fork of somebody else (worfy-polish 593).
 // No git and no GitHub: the store, the Project and the worktrees are stand-ins.
 import { describe, expect, it, vi } from 'vitest'
-import { notePullRequests, removeKeptWorktree, type KeptRunDeps, type KeptWorktrees } from '../../src/main/schedules/run'
+import { notePullRequests, removeKeptWorktree, type KeptRunDeps, type KeptWorktrees, type SeenPull } from '../../src/main/schedules/run'
 import type { Schedule, ScheduledRun } from '../../src/shared/schedules/schedule'
 
 const SHOP = 'shop-0000000a'
@@ -169,6 +170,22 @@ describe('notePullRequests', () => {
     const each = store([schedule(1)], { [uuid(1)]: [mine, line(2)] })
     notePullRequests(each, SHOP, [{ headRefName: mine.branch!, url: PR }])
     expect(each.written).toEqual([{ id: uuid(1), run: { ...mine, pr: PR } }])
+  })
+
+  it('takes no PR of the same branch name from the fork of somebody else (worfy-polish ticket 593)', () => {
+    const noted = (pull: Partial<SeenPull>, viewer?: string | null): string[] => {
+      const mine = line(1)
+      const each = store([schedule(1)], { [uuid(1)]: [mine] })
+      notePullRequests(each, SHOP, [{ headRefName: mine.branch!, url: PR, ...pull }], undefined, viewer)
+      return each.written.map(({ run }) => run.pr!)
+    }
+    expect(noted({ isCrossRepository: true, headOwner: 'stranger' }, 'octo-user')).toEqual([])
+    expect(noted({ isCrossRepository: true, headOwner: null }, 'octo-user')).toEqual([])
+    expect(noted({ isCrossRepository: true, headOwner: 'octo-user' }, null)).toEqual([])
+    expect(noted({ isCrossRepository: true, headOwner: 'Octo-User' }, 'octo-user')).toEqual([PR])
+    expect(noted({ isCrossRepository: false, headOwner: 'example' }, 'octo-user')).toEqual([PR])
+    // A row that does not say whose fork it is: as before.
+    expect(noted({ isCrossRepository: true }, 'octo-user')).toEqual([PR])
   })
 
   it('goes by the Project the run went in, not by the one its Schedule has now (worfy-polish ticket 465)', () => {

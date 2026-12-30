@@ -1321,6 +1321,14 @@ describe('the narrow fix round from the PR comments (worfy-harness ticket 20)', 
     expect(outcomes(s)).toEqual(['started', 'rejected'])
   })
 
+  it('a comment on the PR somebody opened from their own fork, by a branch of the same name: no line (worfy-polish ticket 593)', async () => {
+    const { s, tick } = reading([{ ...pr(6, 'demo/02', [REJECTED]), foreignFork: true }, pr(5, 'demo/02', [STARTED])])
+    await s.autopilot.start(PROJECT, EPIC)
+    await settle()
+    await tick()
+    expect(outcomes(s)).toEqual(['started'])
+  })
+
   it("a Ticket not of the run's Waves, or of another Epic, or a branch that names no Ticket: no line", async () => {
     const { s, tick } = reading([pr(6, 'demo/03', [STARTED]), pr(7, 'other/02', [STARTED]), pr(8, 'feature-narrow', [STARTED])])
     await s.autopilot.start(PROJECT, EPIC)

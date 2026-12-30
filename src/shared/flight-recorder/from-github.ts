@@ -41,11 +41,15 @@ export interface GithubRun extends GhRun {
 
 /** A PR of `gh pr list --json` with the fields the reader asks for (PR_FIELDS of github.ts) and the runs it found. */
 export interface GithubPr extends GhPr {
+  url?: string
   headRefOid?: string | null
   baseRefName?: string
   reviewDecision?: string | null
   reviews?: { state?: string; submittedAt?: string | null }[]
   closedAt?: string | null
+  /** Where it comes from; `login` is the owner of the fork. The reader keeps the Project's own PRs by them, and those a Ticket names. */
+  isCrossRepository?: boolean | null
+  headRepositoryOwner?: { login?: string | null } | null
   commits?: (GhCommit & { oid?: string })[]
   comments?: (GhComment & { author?: { login?: string } | null })[]
   /** The workflow runs of its branch. */
@@ -57,6 +61,8 @@ export interface GithubPr extends GhPr {
 /** What gh answered for a Run. */
 export interface GithubAnswer {
   prs: readonly GithubPr[]
+  /** The PRs of forks on the branches that have no other PR, while gh never said which account it runs as, and gh's reason: own or foreign is not known. */
+  undecided?: { reason: string; prs: readonly GithubPr[] }
 }
 
 /** The Profile's `cross_machine_gate`: the label of a PR that waits for the other machine and the heading of its report. */
@@ -95,7 +101,7 @@ const timed = (text: string | null | undefined): text is Iso => typeof text === 
 const at = (text: Iso): number => time(text) ?? 0
 
 /** The PRs of these Tickets in the Run's window, each with its Ticket. */
-function prsOfRun(answer: GithubAnswer, input: GithubFactsInput): { ticket: string; pr: GithubPr }[] {
+function prsOfRun(answer: Pick<GithubAnswer, 'prs'>, input: GithubFactsInput): { ticket: string; pr: GithubPr }[] {
   const ticketOf = new Map(input.tickets.map(({ ticket, branch }) => [branch, ticket]))
   const start = time(input.window.start)
   const end = input.window.end === null ? null : time(input.window.end)
@@ -322,7 +328,10 @@ function waitsOf(ticket: string, pr: GithubPr, gate: CrossMachineGate, account: 
   return waits
 }
 
-/** The facts of a Run from gh's answer: the PRs of its Tickets' branches in its window. */
+/**
+ * The facts of a Run from gh's answer: the PRs of its Tickets' branches in its window. A Ticket with only `undecided` PRs
+ * has the label "GitHub did not answer" with gh's reason, alone.
+ */
 export function githubFacts(answer: GithubAnswer, input: GithubFactsInput): GithubFacts {
   const facts: GithubFacts = { ticketEvents: [], work: [], waits: [], lost: [] }
   for (const { ticket, pr } of prsOfRun(answer, input)) {
@@ -332,6 +341,10 @@ export function githubFacts(answer: GithubAnswer, input: GithubFactsInput): Gith
     const merged = (pr.mergeRuns ?? []).filter((run) => run && typeof run === 'object' && timed(run.startedAt ?? run.createdAt))
     facts.work.push(...runFacts(ticket, pr, merged, { base: pr.baseRefName ?? 'main' }).map((item) => item.work))
     if (input.crossMachineGate) facts.waits.push(...waitsOf(ticket, pr, input.crossMachineGate, input.account))
+  }
+  const { undecided } = answer
+  if (undecided !== undefined) {
+    for (const ticket of new Set(prsOfRun(undecided, input).map((found) => found.ticket))) facts.lost.push({ ...GITHUB_NO_ANSWER, ticket, note: undecided.reason })
   }
   return facts
 }

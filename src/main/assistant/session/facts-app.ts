@@ -12,6 +12,7 @@ import { projectStore } from '../../projects/store'
 import { claudeHome } from '../../storage/paths'
 import { vendorAccountStore } from '../../vendors/accounts-store'
 import { privateSkillsFolder } from '../../vendors/claude/query'
+import { gitEnv } from '../../workflow/main-ref'
 import { accountUnreadReason, readGithubAccount, readProfileFolder, readResolvedProfile } from '../../workflow/profile'
 import { appJiraSites } from '../sources/jira-sites-app'
 import type { ChatFacts, JiraSiteFacts, ProjectFacts, RepositoryFacts } from './facts'
@@ -23,7 +24,7 @@ const PROJECTS_AT_ONCE = 4
 /** `owner/name` of the `origin` of `folder`, never its address: that may hold a password. */
 function originOf(folder: string, env: HarnessScriptEnv): Promise<string | null> {
   return new Promise((done) => {
-    execFile('git', ['-C', folder, 'remote', 'get-url', 'origin'], { env, timeout: GIT_TIMEOUT_MS, windowsHide: true, encoding: 'utf8' }, (error, stdout) => {
+    execFile('git', ['-C', folder, 'remote', 'get-url', 'origin'], { env: gitEnv(env), timeout: GIT_TIMEOUT_MS, windowsHide: true, encoding: 'utf8' }, (error, stdout) => {
       const remote = error === null ? parseRemote(stdout) : null
       done(remote === null ? null : `${remote.owner}/${remote.repo}`)
     })

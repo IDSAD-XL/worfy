@@ -326,8 +326,8 @@ line says only **merged #N** (or **merged** for a Ticket done without a PR) or *
   last update check saved, which right after a restart into an Update still names the copy before); otherwise, and
   until that commit is known, the one the file next to the copy names (`worfy-stable.json`, written by the install).
   The queue names this commit too (`stableCommit`): the commit of a decision the owner checked in the Stable copy.
-- The merge commit is the one of the Ticket's `PR:` line, else of the merged PR of its branch, asked of gh as the
-  Project's GitHub account. A Ticket that waits for the owner without a PR of its own takes the merges of its blockers
+- The merge commit is the one of the Ticket's `PR:` line, else of the merged PR of its branch (not one from the
+  fork of somebody else, see [Gate and GitHub](gate-and-github.md)), asked of gh as the Project's GitHub account. A Ticket that waits for the owner without a PR of its own takes the merges of its blockers
   that are done. gh is asked once per merged PR, only for the items of Ready to check and Update first, and the answer
   is kept for the rest of the run: a merged PR's merge commit does not change. An answer that may still change (not
   merged yet, not in the checkout, a refusal) is asked again about 5 minutes later.

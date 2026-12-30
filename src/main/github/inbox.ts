@@ -112,7 +112,7 @@ const CONVERSATION = `totalCount pageInfo { hasPreviousPage startCursor } nodes 
 // shortcut: a thread gives its last 10 comments and a PR its 100 latest reviews; the user's own comment further back in a thread of a colleague's PR does not count as taking part in it; page them as the threads when such a PR appears.
 const pullFields = (reviewers: boolean): string =>
   [
-    'number title url state isDraft isCrossRepository createdAt updatedAt baseRefName baseRefOid headRefName headRefOid reviewDecision mergeable mergeStateStatus additions deletions',
+    'number title url state isDraft isCrossRepository headRepositoryOwner { login } createdAt updatedAt baseRefName baseRefOid headRefName headRefOid reviewDecision mergeable mergeStateStatus additions deletions',
     'author { login }',
     'commits(last: 1) { nodes { commit { author { user { login } } statusCheckRollup { state } } } }',
     `baseRef { ${baseRules(reviewers)} }`,
@@ -300,6 +300,7 @@ const pullSchema = z.object({
   state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
   isDraft: z.boolean().catch(false),
   isCrossRepository: z.boolean().catch(false),
+  headRepositoryOwner: z.object({ login: z.string() }).nullish().catch(undefined),
   createdAt: z.string(),
   updatedAt: z.string(),
   headRefName: z.string().catch(''),
@@ -349,11 +350,11 @@ const pullSchema = z.object({
 type RawPull = z.output<typeof pullSchema>
 
 /**
- * A PR as the reader keeps it: InboxPull, and whether it comes from a fork (worfy-pr-follow ticket 01), which only the
+ * A PR as the reader keeps it: InboxPull, and whether it comes from a fork (worfy-pr-follow ticket 01) and whose, which only the
  * row of the snapshot carries on; the groups do not read it. With them its approvals by the rules of its base branch
  * (worfy-pr-review ticket 02), which the groups do not read either: Ready stays on `decisionOf`.
  */
-export type ReadPull = InboxPull & { isCrossRepository?: boolean; approvals?: PrApprovals; baseRefName?: string | null; baseRefOid?: string | null }
+export type ReadPull = InboxPull & { isCrossRepository?: boolean; headOwner?: string | null; approvals?: PrApprovals; baseRefName?: string | null; baseRefOid?: string | null }
 
 /**
  * `reviewers` false — read with the light query: the required reviewers of each PULL_REQUEST rule are unknown, so the
@@ -392,6 +393,7 @@ function toPull(repo: string, raw: RawPull, reviewers: boolean): ReadPull {
     state: raw.state,
     isDraft: raw.isDraft,
     isCrossRepository: raw.isCrossRepository,
+    ...(raw.headRepositoryOwner === undefined ? {} : { headOwner: raw.headRepositoryOwner?.login ?? null }),
     baseRefName: raw.baseRefName ?? null,
     baseRefOid: raw.baseRefOid ?? null,
     author: raw.author,
@@ -1126,6 +1128,7 @@ export function rowOf(pull: ReadPull, viaTeam: boolean, viewer: string | null, s
     url: pull.url,
     isDraft: pull.isDraft,
     isCrossRepository: pull.isCrossRepository ?? false,
+    ...(pull.headOwner === undefined ? {} : { headOwner: pull.headOwner }),
     author: pull.author,
     headRefName: pull.headRefName,
     headRefOid: pull.headRefOid,

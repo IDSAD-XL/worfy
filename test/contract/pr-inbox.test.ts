@@ -797,6 +797,15 @@ describe('a PR from a fork (worfy-pr-follow ticket 01)', () => {
     const forks = Object.fromEntries(inbox.snapshot('p1').groups.flatMap((group) => group.rows.map((row) => [row.number, row.isCrossRepository])))
     expect(forks).toEqual({ 1: true, 2: false, 3: false })
   })
+
+  it('says whose fork it is: null when the fork is deleted, nothing when GitHub does not say (worfy-polish ticket 593)', async () => {
+    const gh = world([quietPull(API, 1, { isCrossRepository: true, headRepositoryOwner: { login: 'stranger' } }), quietPull(API, 2, { isCrossRepository: true, headRepositoryOwner: null }), quietPull(API, 3)])
+    const inbox = reader(gh, [project('p1', [API])])
+    await inbox.tick()
+    for (const args of graphqlCalls(gh).filter((each) => !isSearch(each))) expect(varsOf(args).query).toMatch(/\bheadRepositoryOwner \{ login \}/u)
+    const rows = prInboxSnapshotSchema.parse(inbox.snapshot('p1')).groups.flatMap((group) => group.rows)
+    expect(Object.fromEntries(rows.map((row) => [row.number, row.headOwner]))).toEqual({ 1: 'stranger', 2: null, 3: undefined })
+  })
 })
 
 describe('the list of Projects', () => {

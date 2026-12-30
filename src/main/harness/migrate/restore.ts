@@ -24,6 +24,7 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, lstatSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { GIT_LOCATION_VARS } from '../../workflow/main-ref'
 
 export const RESTORE_SCRIPT = 'restore.mjs'
 export const MANIFEST = 'manifest.json'
@@ -336,8 +337,12 @@ export function treeHash(path) {
   return 'file:' + (stat.mode & 0o777).toString(8) + ':' + createHash('sha256').update(readFileSync(path)).digest('hex')
 }
 
+// git in the environment this script was started with, a terminal's or worfy's own, without the variables that point it at
+// another repository than dir: the revert would land there.
+const LOCATION = ${JSON.stringify(GIT_LOCATION_VARS)}
 function git(dir, args) {
-  return spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !LOCATION.includes(name.toUpperCase())))
+  return spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env })
 }
 
 function revert(dir, sha, log) {

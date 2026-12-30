@@ -834,6 +834,7 @@ export function buildTimeline(facts: RunFacts): Timeline {
         ...(timed ? {} : { segments: owner.segments }),
         links: ticket === null ? { run: runId } : { run: runId, ticket },
         lost: fact.source,
+        ...(fact.note === undefined ? {} : { note: fact.note }),
       }),
     )
   }

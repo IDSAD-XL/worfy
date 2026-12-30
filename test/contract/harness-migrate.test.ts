@@ -673,6 +673,18 @@ describe('restore and refusals', () => {
     expect(existsSync(join(backupDir(), 'after', 'harness-git', '.git', 'HEAD'))).toBe(true)
   })
 
+  it('with GIT_DIR of a Project in the environment the move and restore.mjs still commit in ~/.claude (worfy-polish 593)', async () => {
+    const heads = () => [sandbox.claudeHome, sandbox.repos.bazaar].map((dir) => git(dir, 'rev-list', '--count', 'HEAD').trim())
+    expect(heads()).toEqual(['1', '1'])
+    const foreign = { ...sandbox.env, GIT_DIR: join(sandbox.repos.bazaar, '.git') }
+    const options = applyOptions()
+    expect((await applyMigration(selection(plan()), { ...options, env: foreign })).outcome).toBe('done')
+    expect(heads()).toEqual(['2', '1'])
+    const restored = run(findNode(), [join(backupDir(), 'restore.mjs'), '--keep-plugin'], { env: foreign, cwd: sandbox.root })
+    expect([restored.status, restored.stderr]).toEqual([0, ''])
+    expect(heads()).toEqual(['3', '1'])
+  })
+
   it('restore.mjs without claude in PATH prints the command that disables the plugin and still restores', async () => {
     const before = snapshot()
     expect((await applyMigration(selection(plan()), applyOptions())).outcome).toBe('done')
