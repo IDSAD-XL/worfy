@@ -124,9 +124,13 @@ function codex({ refused = false }: { refused?: boolean } = {}) {
     },
   })
   let clock = 1793000900_000
+  let looks = 0
   const failures: string[] = []
   const asks = new SessionPolls({
-    history: (id) => pollHistoryOf(sessions, id, () => Promise.resolve(history)),
+    history: (id) => {
+      looks += 1
+      return pollHistoryOf(sessions, id, () => Promise.resolve(history))
+    },
     changed: () => undefined,
     now: () => clock,
     log: (message) => failures.push(message),
@@ -141,6 +145,8 @@ function codex({ refused = false }: { refused?: boolean } = {}) {
     history,
     chat,
     reads: () => reads,
+    /** How often the history was asked for: a read begins later than that. */
+    looks: () => looks,
     later: (by: number) => (clock += by),
     turn: async (text: string): Promise<void> => {
       await vi.waitFor(() => expect(session.state).toBe('idle'), { timeout: ANSWER_MS })
@@ -216,7 +222,9 @@ describe('a round of questions of a Codex Session', () => {
 
     await h.turn(`/worfy:grill-me ${PLAN}`)
     await vi.waitFor(() => expect(h.failures).toHaveLength(1), { timeout: ANSWER_MS })
-    for (let n = 0; n < 3; n += 1) h.asks.see(THREAD, false)
+    const looks = h.looks()
+    h.asks.see(THREAD, false)
+    expect(h.looks()).toBe(looks)
     expect(h.reads()).toBe(1)
     h.later(CODEX_REST_MS)
     h.asks.see(THREAD, false)
