@@ -1,5 +1,5 @@
 // Reads a message with comments on quotes back into its parts, and names the text block of the agent a comment is on
-// (worfy-polish ticket 102). The renderer writes such a message (agentText, src/renderer/session/quote-comments.ts) and
+// (worfy-polish ticket 102). The renderer writes such a message (agentText, src/shared/chat/quote-comments.ts) and
 // draws it from here; main reads the polls of a Session with the same functions (src/shared/polls/read-polls.ts).
 import { typedText } from './attachments'
 

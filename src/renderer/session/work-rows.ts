@@ -7,10 +7,10 @@
 // rows, find and the jumps go by that. So a step never moves before a row older than itself but into one that is there
 // already, and the key of a line stays while steps are added at its end.
 import { hookSide } from '../../shared/agent/hook-calls'
+import { rowOrder, type ToolCall, type TranscriptItem } from '../../shared/chat/fold'
 import { hookOutput, toolSummary } from '../../shared/transcript/find'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { toolKind, type StepKind, type WorkStep } from '../work-strip/steps'
-import { rowOrder, type ToolCall, type TranscriptItem } from './fold'
 
 type ItemOf<Kind extends TranscriptItem['kind']> = Extract<TranscriptItem, { kind: Kind }>
 

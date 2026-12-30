@@ -10,7 +10,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Popover as QuotePopover } from '../../src/renderer/session/QuoteCommentParts'
-import type { QuoteComment } from '../../src/renderer/session/quote-comments'
+import type { QuoteComment } from '../../src/shared/chat/quote-comments'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { SessionSettings } from '../../src/shared/agent/settings'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'

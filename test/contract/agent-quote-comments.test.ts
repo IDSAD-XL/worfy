@@ -21,7 +21,7 @@ import { registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import type { Attachment, AttachResult } from '../../src/shared/agent/attachments'
 import type { AgentEvent, AgentEventEnvelope } from '../../src/shared/agent/events'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import { composeRound, parseQuoted, type CommentImage, type MessageComment } from '../../src/renderer/session/quote-comments'
+import { composeRound, parseQuoted, type CommentImage, type MessageComment } from '../../src/shared/chat/quote-comments'
 import { APP_URL } from '../app-url'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: vi.fn() } }))

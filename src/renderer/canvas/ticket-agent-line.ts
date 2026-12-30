@@ -2,7 +2,7 @@
 // in any mode — an Autopilot run, a wave run by hand, a Session the user bound by hand. The agent comes from its
 // Binding, which the Canvas already resolves for its lines (sources/workflow-bindings.ts publishes, per Ticket, the
 // agents bound to it: setTicketAgents); there is no other link between an agent and a Ticket. The line is the one the
-// agent status module (session/agent-status.ts) gives that agent elsewhere: a Session's main thread, as on its Session
+// agent status module (src/shared/chat/agent-status.ts) gives that agent elsewhere: a Session's main thread, as on its Session
 // Node (ticket 03), or a Subagent's, as on its Node (ticket 04, claude-home/subagents.ts).
 //
 // An agent works now when it has a line: a Session worfy runs whose turn runs or waits for the user's answer, a
@@ -12,10 +12,10 @@
 // useTicketsWithAgentLine names, so the layout and the card read the same answer.
 import { useEffect, useMemo, useRef } from 'react'
 import { create } from 'zustand'
+import { EMPTY_AGENT_STATUS, statusTracker, type AgentStatus, type AgentStatusLine } from '../../shared/chat/agent-status'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { subagentLinesOf } from '../claude-home/subagents'
 import { advisorLine } from '../session/advisor-status'
-import { EMPTY_AGENT_STATUS, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
 import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
 import { useSessionLogs, useSessions, type SessionLog, type SessionLogs } from '../session/store'
 

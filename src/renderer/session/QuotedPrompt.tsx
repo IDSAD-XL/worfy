@@ -1,11 +1,11 @@
 import { useContext, useLayoutEffect, useRef, useState } from 'react'
 import type { MessageAttachment } from '../../shared/agent/attachments'
+import { linesLabel, squash, type ParsedCode, type ParsedMessage, type SentQuote } from '../../shared/chat/quote-comments'
 import { branchNamesTicket } from '../../shared/workflow/ticket-ref'
 import { openChangesAtLine, type ChangesSubject } from '../changes/open'
 import { activeProject, useProjects } from '../projects/useProjects'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { MessageAttachments } from './MessageAttachments'
-import { linesLabel, squash, type ParsedCode, type ParsedMessage, type SentQuote } from './quote-comments'
 import { SentQuotesContext } from './sent-quotes'
 import './quote-comments.css'
 

@@ -1,5 +1,5 @@
-import type { AgentEvent } from '../../shared/agent/events'
-import { subagentTypeLabel } from '../../shared/agent/subagent-type'
+import type { AgentEvent } from '../agent/events'
+import { subagentTypeLabel } from '../agent/subagent-type'
 
 // The status line of an agent (worfy-agent-activity ticket 02): what a Session's main thread and each of its
 // Subagents does now, and since when. A Subagent's events carry the id of the call that started it

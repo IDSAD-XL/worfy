@@ -12,7 +12,7 @@
 // to `agent.event`; what the Session view draws is folded from the store (and the transcript file).
 import { act, renderHook } from '@testing-library/react'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { foldTranscript } from '../../src/renderer/session/fold'
+import { foldTranscript } from '../../src/shared/chat/fold'
 import { ensureAgentEvents, joinPastAndLive, useSessionLog, useSessionLogs } from '../../src/renderer/session/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'

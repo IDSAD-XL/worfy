@@ -1,5 +1,5 @@
 import { memo, useState, type CSSProperties } from 'react'
-import type { AgentStatusLine } from './agent-status'
+import type { AgentStatusLine } from '../../shared/chat/agent-status'
 import { stepTime } from './format'
 import { useWindowClock } from './window-clock'
 

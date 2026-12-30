@@ -809,7 +809,7 @@ describe('drawing only the rows around the visible part (worfy-ui ticket 22)', (
   const call = (id: string): AgentEvent => ({ type: 'tool_use', id, name: 'Read', input: { file_path: `/x/${id}` }, parentToolUseId: null })
 
   it('chooses the rows that cover the visible part and OVERSCAN px around it, at most MAX_DRAWN', async () => {
-    const { MAX_DRAWN, OVERSCAN, rowWindow, spanOf, stepOf } = await import('../../src/renderer/session/fold')
+    const { MAX_DRAWN, OVERSCAN, rowWindow, spanOf, stepOf } = await import('../../src/renderer/session/row-window')
     const rows = (count: number, size: number) => Array.from({ length: count }, () => size)
     // A row takes its height and the gap after it; a row that draws nothing takes neither.
     expect(stepOf(100, 8)).toBe(108)
@@ -833,7 +833,8 @@ describe('drawing only the rows around the visible part (worfy-ui ticket 22)', (
 
   it('draws the newest rows first, before anything is measured', async () => {
     const { Transcript } = await import('../../src/renderer/session/Transcript')
-    const { FIRST_DRAWN, OVERSCAN, ROW_ESTIMATE } = await import('../../src/renderer/session/fold')
+    const { FIRST_DRAWN, OVERSCAN } = await import('../../src/renderer/session/row-window')
+    const { ROW_ESTIMATE } = await import('../../src/shared/chat/fold')
     const { renderToStaticMarkup } = await import('react-dom/server')
     // The first frame, before any effect: FIRST_DRAWN rows and the space of the others.
     const first = document.createElement('div')
@@ -852,7 +853,7 @@ describe('drawing only the rows around the visible part (worfy-ui ticket 22)', (
 
   it('draws the rows in sight of a long transcript, the others as space, and keeps the reader’s row where it is', async () => {
     const { Transcript } = await import('../../src/renderer/session/Transcript')
-    const { DRAW_ALL_UP_TO, MAX_DRAWN } = await import('../../src/renderer/session/fold')
+    const { DRAW_ALL_UP_TO, MAX_DRAWN } = await import('../../src/renderer/session/row-window')
     const layout = layOut(() => ROW, GAP)
     try {
       const { rerender } = render(<Transcript events={range(0, 400).map(answer)} />)
@@ -1073,7 +1074,7 @@ describe('the reader’s row and the rows kept drawn, review round 2 (worfy-ui t
   }
 
   it('rowFor: the row that holds a gone row’s event, else the first one', async () => {
-    const { foldTranscript, rowFor } = await import('../../src/renderer/session/fold')
+    const { foldTranscript, rowFor } = await import('../../src/shared/chat/fold')
     const rows = foldTranscript([answer(0), call('A'), call('B'), answer(1)], new Set(), 14)
     expect(rows.map((row) => row.key)).toStrictEqual(['e14', 'e15', 'e17'])
     // e16 (the call B) is in the run that starts at e15.

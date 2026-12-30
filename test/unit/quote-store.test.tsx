@@ -8,7 +8,7 @@
 // 04) are kept in schema `v: 3`; an entry of `v: 2` reads as it is and is written as `v: 3` next time.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Layout, LayoutNode } from '../../src/shared/layout/types'
-import type { CodeComment, CommentImage, MessageComment, PendingRound, QuoteComment } from '../../src/renderer/session/quote-comments'
+import type { CodeComment, CommentImage, MessageComment, PendingRound, QuoteComment } from '../../src/shared/chat/quote-comments'
 
 const STORED = 'worfy.quotes:'
 

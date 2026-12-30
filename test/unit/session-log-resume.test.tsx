@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import type { AgentEvent, AgentEventEnvelope } from '../../src/shared/agent/events'
 import { sdkMessageToEvents } from '../../src/shared/vendors/claude/events'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
-import { foldTranscript } from '../../src/renderer/session/fold'
+import { foldTranscript } from '../../src/shared/chat/fold'
 import { acceptAgentEvent, joinPastAndLive, useSessionLogs } from '../../src/renderer/session/store'
 
 // The turns a resumed Session had before (its transcript file) joined with the live events of the

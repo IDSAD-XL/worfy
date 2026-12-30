@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { machineLabel } from '../../shared/cards/bridge'
+import { clockOf, squash, type CommentImage, type QuoteComment, type SentQuote } from '../../shared/chat/quote-comments'
 import { attachmentImageUrl } from '../../shared/images'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { windowMachine } from '../ipc'
@@ -9,7 +10,6 @@ import { Popover as KitPopover, type AnchorBox, type DismissReason } from '../th
 import { PreviewCard } from '../theme/kit/PreviewCard'
 import { matches as matchesShortcut } from '../shortcuts/match'
 import { pastedImages } from './attach-files'
-import { clockOf, squash, type CommentImage, type QuoteComment, type SentQuote } from './quote-comments'
 import { imageDataOf } from './quote-store'
 import './quote-comments.css'
 
