@@ -275,7 +275,8 @@ transcript-а, который только вырос, дочитывается 
 последней строке как `stopped`. Run идёт, пока в его journal нет остановки, он самый новый у Project-а и Autopilot
 работает над его Epic-ом, а для run-а по очереди Epic-ов — над любым Epic-ом очереди.
 
-**Какой Epic.** Run, Wave, а также PR или CI run на ветке `<epic>/<NN>` называют свой Epic. Run по очереди назван по
+**Какой Epic.** Run, Wave, а также PR или CI run на ветке `<epic>/<NN>` называют свой Epic. Такая ветка в
+чужом fork-е не называет никакого ([Gate и GitHub](gate-and-github.md)): PR и его CI видны без Ticket-а. Run по очереди назван по
 её первому Epic-у, а каждая его Wave — по Epic-у, который называет её строка в journal. Turn или Subagent без
 собственного Epic-а берёт Epic того, во что он вложен: Subagent — Wave, в которой он работал, Subagent, запущенный
 Subagent-ом, — Epic того Subagent-а. Turn или Subagent той Session, в которую ушла Wave run-а, начатый внутри этой Wave,

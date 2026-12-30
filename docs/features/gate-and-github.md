@@ -866,8 +866,8 @@ has the approvals chip of the [PR inbox](pr-inbox.md), `1/2 approvals`, on a lin
 beside «changes requested» the pair would be wider than the card. A Ticket over several repositories shows its first PR short of
 approvals, and the tooltip names it. On the Pipeline board a card on Human review says `Waits: team · 1/2 approvals`.
 
-**Nothing is written.** The badges read. worfy runs no gh command for them but `gh pr list` and `gh auth token -u <account>`, and changes
-nothing on GitHub, in the Project or in the Gate's state.
+**Nothing is written.** The badges read. worfy runs no gh command for them but `gh pr list`, `gh auth token -u <account>` and, when a
+PR of a fork is met, `gh api user`, and changes nothing on GitHub, in the Project or in the Gate's state.
 
 #### On a Linked machine
 
@@ -890,6 +890,13 @@ the disk runs low.
   makes the old verdict disappear by itself ([ADR-0067](../adr/0067-pipeline-in-profile-and-sha-bound-agent-marks.md)). A comment's first line
   `NARROW:` is still read, for Autopilot's journal and not for a chip ([ADR-0046](../adr/0046-autopilot-narrow-round-without-owner.md)).
 - **Lookups match exactly.** `--head <branch>` matches the name exactly, where `--search head:<branch>` would find `demo/18` for `demo/1`.
+- **A PR of somebody else's fork is nobody's Ticket.** gh finds a PR by the name of its branch, and a stranger may name a branch of
+  their fork the same. A PR is the Project's own when it does not come from a fork, or when the fork belongs to the account the
+  Project runs gh as (`gh api user`): you may work from your own fork. What gh does not say decides nothing, and the PR is taken by its
+  branch; the PR of a deleted fork is not, nor that of any fork while gh does not say who it is. The same rule
+  (`src/main/github/own-pull.ts`) holds for the Stable copy line of [Acceptance](acceptance.md), [Run history](flight-recorder.md),
+  [Work track](work-track.md) and the runs of [Schedules](schedules.md). On a GitHub Enterprise Server your own fork is not
+  recognized.
 - **What main accepts.** `checks.get` takes a Project root or one of its repositories, and branches that are `<epic>/<NN>` or named by the
   workflow model for that repository's Tickets. Any other refuses the whole call, so the renderer sends only branches that pass. At most 500
   branches of at most 200 characters each go in one call.
@@ -911,6 +918,7 @@ Paths are compared with either separator and without regard to letter case, and 
 | The fingerprint of a worktree, counted without blocking main | `src/main/gate/fingerprint.ts` |
 | Where the Gate's folder is | `src/main/harness/locate.ts` |
 | Reading gh: runner, account, tracker, CI and verdict | `src/main/github/prs.ts` |
+| Whose PR it is: a fork of the account, or of somebody else | `src/main/github/own-pull.ts` |
 | The Project's GitHub account from its Profile | `src/main/workflow/profile.ts` |
 | The chips | `src/renderer/canvas/badges/ChecksBadges.tsx`, `src/renderer/canvas/badges/checks-badges.css` |
 | Review threads, and the room on the card | `src/renderer/canvas/badges/ReviewThreads.tsx`, `src/renderer/canvas/badges/review-threads.css`, `src/renderer/canvas/ticket-card.ts` |

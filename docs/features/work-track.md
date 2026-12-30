@@ -263,8 +263,9 @@ neither names one: the journal's stays, with its run. A marker with no `wave-fin
 `stopped`. A run goes on while its journal has no stop, it is the Project's newest, and Autopilot works on its Epic, for
 a run over a queue of Epics on any Epic of the queue.
 
-**Which Epic.** A run, a Wave and a PR or CI run on a branch `<epic>/<NN>` name their Epic. A run over a queue is named by
-its first Epic, and each of its Waves by the Epic its journal line names. A turn or a Subagent with no
+**Which Epic.** A run, a Wave and a PR or CI run on a branch `<epic>/<NN>` name their Epic. From the fork of
+somebody else that branch names none ([Gate and GitHub](gate-and-github.md)): the PR and its CI are shown without a
+Ticket. A run over a queue is named by its first Epic, and each of its Waves by the Epic its journal line names. A turn or a Subagent with no
 Epic of its own takes the Epic of what it is nested in: a Subagent the Wave it worked in, a Subagent started by a
 Subagent that one's. A turn or a Subagent of the Session a run's Wave went to, begun inside that Wave, is nested in it.
 The Wave's prompt can reach the transcript just before the journal has the Wave's start, so a turn begun up to 5 seconds

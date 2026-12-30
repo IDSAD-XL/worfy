@@ -281,7 +281,8 @@ screen is the last one. Opening the run again tries anew.
 
 For a Project whose Tickets end with a PR, the PR, CI and merge facts come from GitHub with the account of the
 Profile. When `gh` fails, the line "GitHub did not answer" stands over the summary, the PR and CI bars carry the same
-label, and the timeline is built from the local sources. **Retry** asks GitHub at once. A Project in Silent mode or with
+label, and the timeline is built from the local sources. A PR from the fork of somebody else whose branch has the name of
+a Ticket's is left out, with the CI of its commits ([Gate and GitHub](gate-and-github.md)). **Retry** asks GitHub at once. A Project in Silent mode or with
 `local-green` does not ask GitHub: its verdicts and merges come from the marks file and git.
 
 When the Profile could not be read, its account is not known, and `gh` does not run as another one: the same line stands

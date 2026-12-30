@@ -867,8 +867,8 @@ approvals из [PR inbox](pr-inbox.md), `1/2 approvals`, на отдельной
 requested» пара была бы шире карточки. Ticket над несколькими репозиториями показывает свой первый PR, которому не хватает
 approvals, и tooltip его называет. На доске Pipeline у карточки на Human review написано `Waits: team · 1/2 approvals`.
 
-**Ничего не пишется.** Badges только читают. Для них worfy не запускает никаких команд gh, кроме `gh pr list` и
-`gh auth token -u <account>`, и ничего не меняет на GitHub, в Project-е и в состоянии Gate.
+**Ничего не пишется.** Badges только читают. Для них worfy не запускает никаких команд gh, кроме `gh pr list`,
+`gh auth token -u <account>` и, когда встретился PR из fork-а, `gh api user`, и ничего не меняет на GitHub, в Project-е и в состоянии Gate.
 
 #### On a Linked machine
 
@@ -891,6 +891,12 @@ approvals, и tooltip его называет. На доске Pipeline у ка�
   убирает старый вердикт ([ADR-0067](../../adr/0067-pipeline-in-profile-and-sha-bound-agent-marks.md)). Первая строка комментария
   `NARROW:` по-прежнему читается, для journal-а Autopilot, а не для chip-а ([ADR-0046](../../adr/0046-autopilot-narrow-round-without-owner.md)).
 - **Поиски совпадают точно.** `--head <branch>` совпадает с именем точно, а `--search head:<branch>` нашёл бы `demo/18` для `demo/1`.
+- **PR из чужого fork-а не принадлежит ни одному Ticket-у.** gh находит PR по имени ветки, а посторонний может назвать ветку своего
+  fork-а так же. PR — свой, когда он не из fork-а или когда fork принадлежит аккаунту, под которым Project запускает gh
+  (`gh api user`): можно работать из собственного fork-а. То, чего gh не сказал, ничего не решает, и PR берётся по ветке; PR из
+  удалённого fork-а не берётся, как и PR из любого fork-а, пока gh не говорит, кто он. То же правило
+  (`src/main/github/own-pull.ts`) действует для строки Stable copy в [Acceptance](acceptance.md), [Run history](flight-recorder.md),
+  [Work track](work-track.md) и запусков [Schedules](schedules.md). На GitHub Enterprise Server собственный fork не узнаётся.
 - **Что принимает main.** `checks.get` принимает корень Project-а или один из его репозиториев и ветки вида `<epic>/<NN>` или названные
   моделью workflow для Ticket-ов этого репозитория. Любая другая отклоняет весь вызов, поэтому renderer отправляет только подходящие ветки.
   В одном вызове — не больше 500 веток длиной не больше 200 символов каждая.
@@ -912,6 +918,7 @@ approvals, и tooltip его называет. На доске Pipeline у ка�
 | Отпечаток worktree, посчитанный без блокировки main | `src/main/gate/fingerprint.ts` |
 | Где папка Gate | `src/main/harness/locate.ts` |
 | Чтение gh: runner, аккаунт, tracker, CI и вердикт | `src/main/github/prs.ts` |
+| Чей это PR: из fork-а аккаунта или из чужого | `src/main/github/own-pull.ts` |
 | GitHub-аккаунт Project-а из его Profile-а | `src/main/workflow/profile.ts` |
 | Chip-ы | `src/renderer/canvas/badges/ChecksBadges.tsx`, `src/renderer/canvas/badges/checks-badges.css` |
 | Нити review и место на карточке | `src/renderer/canvas/badges/ReviewThreads.tsx`, `src/renderer/canvas/badges/review-threads.css`, `src/renderer/canvas/ticket-card.ts` |
