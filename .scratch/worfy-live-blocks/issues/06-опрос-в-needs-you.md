@@ -1,7 +1,8 @@
 # 06: Опрос виден в Needs you
 
 Type: task
-Status: open
+Status: done 2026-12-30T12:19Z
+PR: #3674
 Blocked by: 04
 Source: [spec.md](../spec.md), раздел 4, строка «Needs you»
 
@@ -51,20 +52,27 @@ Session, которая прислала раунд вопросов и ждёт
 - [ ] Unit test `asksOf`: раунд даёт один Ask; у Product Session Ask один. Когда он стоит и когда уходит — `test/unit/session-polls.test.ts` и contract test источников: он стоит, пока чат показывает открытый опрос, — под следующими сообщениями и turn-ами агента, при работающих Subagent-ах и задачах в фоне, после прерванного turn-а и ошибки; раунд из прочитанного файла и архив — ни одного. Правило изменил Orchestrator 2026-12-30. Раньше Ask уходил, пока работают Subagent-ы, и после следующего сообщения агента, и у самого Orchestrator-а строки почти никогда не было бы: его агенты работают часами, и каждый их отчёт приносит новое сообщение под вопросами, хотя опрос открыт и ответа ждут.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts --repeats 9` exit 0 · mac - · 46cf1e6c34cd71490a14445f297859ffb8c54e3b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-polls.test.ts --repeats 9` exit 0 · mac - · 768c55736dc08ff020877210029de0481928dfff
+  - evidence: review pass · PR #3671 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Contract test источников: Ask появился после конца turn-а, ушёл после ответа кнопками, после ответа текстом и после ответа с другой Machine.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts --repeats 9` exit 0 · mac - · 768c55736dc08ff020877210029de0481928dfff
+  - evidence: review pass · PR #3671 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Contract test: список с этим Ask-ом проходит схему без изменений `ASK_KINDS`; значение Masking в заголовке вопроса на Linked machine не видно.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts --repeats 9` exit 0 · mac - · 46cf1e6c34cd71490a14445f297859ffb8c54e3b
+  - evidence: review pass · PR #3671 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Unit test: ни одно место из списка пункта 3 не показывает разметку раунда.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/notify.test.ts --repeats 9` exit 0 · mac - · 41f1ec056
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-history-tail.test.tsx --repeats 9` exit 0 · mac - · 41f1ec056
+  - evidence: review pass · PR #3671 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] E2E `test/e2e/poll.spec.ts`: нажатие в Needs you открывает Session на опросе; после ответа строки нет.
+  - evidence: review pass · PR #3671 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Снимки Needs you в обеих темах, широкая и узкая панель.
   - evidence: screenshot pass · `../evidence/06-needs-you-light-320.png` · mac dev · 46cf1e6c34cd71490a14445f297859ffb8c54e3b · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/06-needs-you-light-640.png` · mac dev · 46cf1e6c34cd71490a14445f297859ffb8c54e3b · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/06-needs-you-dark-320.png` · mac dev · 46cf1e6c34cd71490a14445f297859ffb8c54e3b · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/06-needs-you-dark-640.png` · mac dev · 46cf1e6c34cd71490a14445f297859ffb8c54e3b · scrub: 2026-12-30
+  - evidence: review pass · PR #3671 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3671 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 
 ## Итог
 

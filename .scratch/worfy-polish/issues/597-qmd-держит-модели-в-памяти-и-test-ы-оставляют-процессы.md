@@ -1,7 +1,8 @@
 # 597: qmd не держит гигабайты без дела, test-ы не оставляют процессов
 
 Type: task
-Status: open
+Status: done 2026-12-30T12:19Z
+PR: #3674
 Blocked by: None — can start immediately
 Source: просьба владельца от 2026-12-30 «чекни что занимает память»; измерено на его Mac
 
@@ -25,15 +26,21 @@ Source: просьба владельца от 2026-12-30 «чекни что з
 
 - [ ] Измерение из пункта 1 — в «Итог», с решением.
   - evidence: test-run pass · measured by the Orchestrator 2026-12-30 on two real servers, the table in the result: 5374 MB after a query, 617 MB after 6 min idle; with one context at a time 1777 and 527 MB · mac - · af738d63637a16fe9f14ae89d7e2792f844beb7f
+  - evidence: review pass · PR #3668 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Test: если сервер закрывается после покоя, следующий запрос отвечен, а запрос во время закрытия не потерян.
   - evidence: test-run pass · not needed, measured by the Orchestrator 2026-12-30: the server gives its memory back by itself, so nothing closes it; the setting instead: `harness-qmd.test.ts` exit 0, new cases with --repeats 9 exit 0, three red before the change · mac - · af738d63637a16fe9f14ae89d7e2792f844beb7f
+  - evidence: review pass · PR #3668 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] После `harness-heavy-queue.test.ts` и `guard-silent.test.sh`, зелёных и остановленных посередине, процессов `check.cjs` не осталось.
   - evidence: test-run pass · `harness-heavy-queue.test.ts` exit 0, 18 checks seen, 0 left; the run killed by SIGKILL (group, leader) and SIGTERM: 0 left after 5 s; both new cases red with the old check; `guard-silent-check.test.sh` with its guard killed: 0 left · mac - · fc6d829108f09e2a72bb6f388e4e7071c06e854c
+  - evidence: review pass · PR #3668 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Каждая часть `guard-silent` — быстрее 90 секунд на Mac в одиночку; число проверок до и после — в «Итог».
   - evidence: test-run pass · the six guard-silent parts alone, one after another: exit 0, 38, 56, 40, 62, 13 and 49 s; 620 checks before, the same and one more home check in each of the five new parts after · mac - · fc6d829108f09e2a72bb6f388e4e7071c06e854c
+  - evidence: review pass · PR #3668 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Документация Harness-а (en и ru) обновлена, если поведение qmd изменилось.
   - evidence: commit pass · fix(harness): the qmd server opens one context at a time, a third of the memory at its peak · - - · af738d63637a16fe9f14ae89d7e2792f844beb7f
+  - evidence: review pass · PR #3668 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3668 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 
 ## Где в коде
 

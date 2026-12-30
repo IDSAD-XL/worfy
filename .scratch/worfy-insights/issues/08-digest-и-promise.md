@@ -1,7 +1,8 @@
 # 08: Числа недели по ключу владельца и Promise
 
 Type: task
-Status: open
+Status: done 2026-12-30T12:19Z
+PR: #3674
 Blocked by: 07, 09
 Source: [spec.md](../spec.md), «Digest и Promise (Ticket 08)»; «Решено владельцем», «Feature с обещанием»; «Waves», Wave 7 и строка «Ticket 08 идёт после 09»
 
@@ -95,34 +96,45 @@ Source: [spec.md](../spec.md), «Digest и Promise (Ticket 08)»; «Решено
 - [ ] Contract test: ответ по набору данных на 9 установок совпадает с ожидаемым; карантинная установка видна только числом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Contract test: без ключа, с неверным ключом, с token-ом установки и без заданного секрета — одинаковый 401; ключа нет в ответах, базе и `console`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Contract test: второй запуск за неделю заменяет её числа; пустая неделя есть в списке.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Contract test: неделя на границе года — `2026-W53` и `2027-W01` разделены верно.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Unit test: каждая строка таблицы предложений, обе меры; 7 и 8 активных; ровно половина — `REWORK`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Unit test: Feature дважды в один день — не «два дня»; установка на старой сборке не посчитана.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Contract test: `promises.json` с ошибкой — действует прошлый, в digest сказано почему.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Contract test: 60 установок и 400 дней данных — число запросов к базе и прочитанных строк в «Итог»; запросов не больше 20.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Test корня: `promises.json` проходит схему; `feature` — один из 15 ID.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] (вручную) Сделай: `cf d1 migrations apply <номер базы>`, `cf deploy`, задай `OWNER_KEY` и спроси последнюю неделю командой из README → Должно быть: JSON с числами недели.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3667 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 
 ## Итог
 

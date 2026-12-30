@@ -1,7 +1,8 @@
 # 598: Harness: второй заход при занятом файле, откат переименованного файла, долгий test
 
 Type: task
-Status: open
+Status: done 2026-12-30T12:19Z
+PR: #3674
 Blocked by: None — can start immediately
 Source: замечания review Ticket-ов 594 и 596 (batch 67, PR #3666); gate на Mac 2026-12-30
 
@@ -27,12 +28,16 @@ Source: замечания review Ticket-ов 594 и 596 (batch 67, PR #3666); g
 - [ ] На каждый пункт — test, красный без правки; mutant назван в «Итог».
   - evidence: test-run pass · new cases red on the old code: land-base 5, qmd-collections 2, qmd 1, wave-brief 1, profile-set-move-recover 3, skill-blocks 2, guard-skill-commands 2, json-file.test.ts 3, layout-store.test.ts 1; 15 mutants red · mac - · 14047ae79b16aaff510bb8607fd98c23419ca2ff
   - evidence: test-run pass · after the review: seven new cases of land-base and one of viewport-store.test.ts red before the fix; 16 mutants of land red · mac - · 2b67914224deff4491ba01f0ef6d1894b49a67ad
+  - evidence: review pass · PR #3673 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] `profile-set-move-recover` (все части) — каждая быстрее 70 секунд на Mac в одиночку; число проверок до и после — в «Итог».
   - evidence: test-run pass · five parts exit 0: person 59 s, system-files 52 s, refuse 45 s, recover 36 s, copies 30 s; checks 304 before, 311 after · mac - · 14047ae79b16aaff510bb8607fd98c23419ca2ff
+  - evidence: review pass · PR #3673 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Все `*.test.sh`, которые называют изменённый файл, `start-context.test.sh`, `plugin-neutral.test.sh`, `skill-blocks.test.sh` — exit 0.
   - evidence: test-run pass · 48 .test.sh files of the Harness exit 0, start-context, plugin-neutral and skill-blocks among them; every land test again on the last code · mac - · 14047ae79b16aaff510bb8607fd98c23419ca2ff
   - evidence: test-run pass · after the review: every land test, the changed shell tests, start-context, plugin-neutral and skill-blocks exit 0 · mac - · 2b67914224deff4491ba01f0ef6d1894b49a67ad
+  - evidence: review pass · PR #3673 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3673 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 
 ## Где в коде
 

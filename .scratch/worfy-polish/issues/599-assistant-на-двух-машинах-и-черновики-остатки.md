@@ -1,7 +1,8 @@
 # 599: Assistant на двух компьютерах и черновики: остатки review
 
 Type: task
-Status: open
+Status: done 2026-12-30T12:19Z
+PR: #3674
 Blocked by: None — can start immediately
 Source: замечания review Ticket-ов worfy-assistant-home 06 и 07, worfy-polish 592, 593 и 595 (batch 66 и 67)
 
@@ -29,13 +30,17 @@ Source: замечания review Ticket-ов worfy-assistant-home 06 и 07, wor
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/contract/linked-answers.test.ts test/unit/message-drafts.test.tsx test/contract/pr-inbox.test.ts -t "ticket 599" --repeats 9` exit 0 · mac - · 77e68022f51414b241b5292b16c50dd29d302176
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/contract/linked-answers.test.ts test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts test/contract/card-bridge.test.ts test/unit/message-drafts.test.tsx test/unit/checks-badges.test.tsx test/unit/canvas-actions.test.tsx test/unit/card-bridge-overlay.test.tsx -t "ticket 599" --repeats 9` exit 0 · mac - · 929792632a615466f06f08765bec0eb525741f75
+  - evidence: review pass · PR #3672 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] Старая сборка worfy на второй Machine работает как прежде: новых обязательных полей в сообщениях Link нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/unit/pr-inbox-view.test.tsx test/contract/link-short-drop.test.ts` exit 0 · mac - · 77e68022f51414b241b5292b16c50dd29d302176
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/unit/pr-inbox-view.test.tsx test/contract/link-short-drop.test.ts test/contract/masking-unreadable.test.ts test/contract/app-user-model-id.test.ts test/contract/main-ipc-wiring.test.ts test/contract/assistant-home-*.test.ts` exit 0 · mac - · 929792632a615466f06f08765bec0eb525741f75
+  - evidence: review pass · PR #3672 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] `test/contract/masking-unreadable.test.ts`, все test-ы Masking, `assistant-home-*`, `app-user-model-id`, `main-ipc-wiring` — exit 0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-unreadable.test.ts test/contract/app-user-model-id.test.ts test/contract/main-ipc-wiring.test.ts test/contract/assistant-home-*.test.ts` exit 0 · mac - · 77e68022f51414b241b5292b16c50dd29d302176
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/unit/pr-inbox-view.test.tsx test/contract/link-short-drop.test.ts test/contract/masking-unreadable.test.ts test/contract/app-user-model-id.test.ts test/contract/main-ipc-wiring.test.ts test/contract/assistant-home-*.test.ts` exit 0 · mac - · 929792632a615466f06f08765bec0eb525741f75
+  - evidence: review pass · PR #3672 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3672 · - - · fc344de3255ef15ac58a7aab0df8563f10d08c0b
 
 ## Итог
 
