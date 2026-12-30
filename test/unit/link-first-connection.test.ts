@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { linkedMachinesMet, type MeetingLink, type MeetingService } from '../../src/main/link/first-connection'
+import { LinkedMachineStore } from '../../src/main/link/store'
 import { removeTestTree } from '../remove'
 
 const LIMIT = 5000
@@ -14,7 +15,7 @@ class Service extends EventEmitter implements MeetingService {
   constructor(readonly machines: { connected: boolean }[]) {
     super()
   }
-  linkedMachines(): readonly { connected: boolean }[] {
+  linkedComputers(): readonly { connected: boolean }[] {
     return this.machines
   }
   connect(at: number): void {
@@ -105,12 +106,32 @@ describe('linkedMachinesMet', () => {
     expect(await followed(linkedMachinesMet(LIMIT, up.meeting))()).toBe(true)
   })
 
-  it('reads the Linked machines of the app from its data folder: an empty one has none', async () => {
+  it('reads the Linked machines of the app from its data folder: an empty one has none, and a phone is not waited for', async () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'worfy-first-connection-'))
+    const machine = (id: string, platform?: 'ios' | 'windows') => ({
+      id,
+      name: `machine ${id[0]}`,
+      address: '192.0.2.7',
+      port: 9,
+      fingerprint: Array.from({ length: 32 }, () => 'AB').join(':'),
+      incomingTokenHash: 'a'.repeat(64),
+      outgoingTokenKey: `outgoing:${id}`,
+      linkedAt: '2026-10-08T10:00:00.000Z',
+      ...(platform === undefined ? {} : { platform }),
+    })
+    const [PHONE, PC] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
     try {
       vi.stubEnv('WORFY_DATA_DIR', dataDir)
       expect(await followed(linkedMachinesMet(LIMIT))()).toBe(true)
       expect(vi.getTimerCount()).toBe(0)
+      const store = new LinkedMachineStore(join(dataDir, 'link'))
+      store.put(machine(PHONE, 'ios'))
+      expect(await followed(linkedMachinesMet(LIMIT))()).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+      // A computer is, also one of a build that named no platform.
+      store.put(machine(PC))
+      expect(await followed(linkedMachinesMet(LIMIT))()).toBe(false)
+      await vi.advanceTimersByTimeAsync(LIMIT)
     } finally {
       removeTestTree(dataDir)
     }

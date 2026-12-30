@@ -17,8 +17,11 @@ describe('linkedBuildLine', () => {
 
   it("an item for this Machine's own platform has no line: its Stable copy line says enough", () => {
     expect(linkedBuildLine('mac', 'mac', null, [MINI, PC])).toBeNull()
-    // Nor a platform the owner-check line does not know.
+    // Nor a platform the owner-check line does not know, a phone linked or not (worfy-mobile ticket 02).
+    const phone: BuildMachine = { id: 'phone', name: 'Phone', online: true, build: '0.1.0+1234567', platform: 'ios' }
     expect(linkedBuildLine('ios', 'mac', null, [MINI, PC])).toBeNull()
+    expect(linkedBuildLine('ios', 'mac', null, [phone])).toBeNull()
+    expect(linkedBuildLine('windows', 'mac', null, [phone])?.state).toBe('not-connected')
   })
 
   it("in a window on the PC, an item for Windows names the PC itself, even next to another PC; one for this Mac has none", () => {

@@ -617,7 +617,7 @@ export interface AutopilotDeps {
   endReadMs?: number
   /** The key of the origin of the Project's root (origin.ts, readOriginKey), null without one. Without it no start asks. */
   origin?(root: string): Promise<string | null>
-  /** Asks every Linked machine for its runs (src/main/link/autopilot-runs.ts); without it no Linked machine is asked. */
+  /** Asks every Linked machine but a phone for its runs (src/main/link/autopilot-runs.ts); without it none is asked. */
   linkedRuns?(): Promise<readonly LinkedRuns[]>
   /** This Machine as the link knows it, for the state of its runs; null while it has no Linked machines or the link does not run. */
   machine?(): { id: string; name: string } | null

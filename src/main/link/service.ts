@@ -19,6 +19,11 @@
 // Logs (ADR-0052, point 10): no pairing code and no token reaches console.*, an error text, an IPC
 // answer or a worfy journal. Messages name a Machine by its id and name.
 //
+// A Linked machine may be a phone (worfy-mobile ticket 02; ADR-0133): it says so by its platform in `hello`, which the
+// record keeps. It listens nowhere and its worfy runs nothing: it dials, and nobody dials it. Whatever is done to
+// computers alone asks linkedComputers(). It is told the addresses of this Machine, and in everything else — pairing,
+// tokens, access — it is a Linked machine like any other.
+//
 // The app's link (bottom of this file, worfy-link ticket 02) adds what a running worfy needs around
 // the service: the connections kept to every Linked machine (connections.ts), Bonjour
 // (discovery.ts), and (worfy-link ticket 14) "going to sleep" (sleep-notice.ts) and the keep-awake
@@ -35,7 +40,7 @@ import { join } from 'node:path'
 import type { WebSocket } from 'ws'
 import { z } from 'zod'
 import type { IpcResult } from '../../shared/ipc/channels'
-import { formatLinkAddress } from '../../shared/ipc/link'
+import { formatLinkAddress, isPhone, type LinkPlatform } from '../../shared/ipc/link'
 import type { Client } from '../clients'
 import type { ModuleLoader } from '../ipc/index'
 import { healthReports } from '../first-run/health-reports'
@@ -54,13 +59,13 @@ import {
   LINK_PROTOCOL_VERSION,
   linkPlatform,
   MAX_ACCEPTS,
+  MAX_ADDRESSES,
   MessageRegistry,
   PAIR_PATH,
   PATCHED_PUSHES,
   revokedMessage,
   type Frame,
   type LinkMessage,
-  type LinkPlatform,
   type MessageHandler,
 } from './messages'
 import {
@@ -82,7 +87,7 @@ import { startLinkServer, UNAUTHORIZED, type Admission, type LinkServer, type Re
 import { LinkLogFile, teeLinkConsole } from './log-file'
 import { LinkSettings, type LinkSettingsValue } from './settings'
 import { SleepNotice, type PowerEvents } from './sleep-notice'
-import { LinkedMachineStore, outgoingTokenKey, tokenHash, type LinkedMachineRecord } from './store'
+import { LinkedMachineStore, outgoingTokenKey, PORT_OF_NONE, tokenHash, type LinkedMachineRecord } from './store'
 import { readSelfDnsName, TailnetSelfName } from './tailscale'
 
 /** Why the server listens. */
@@ -108,6 +113,10 @@ export interface LinkedMachineInfo {
   connected: boolean
   /** The last connection attempt met another certificate: the Machine must be linked again. */
   certificateChanged: boolean
+  /** The platform it named last, connected or not; absent when it named none, and it is a computer then (isPhone). */
+  platform?: LinkPlatform
+  /** When a phone was last connected, in ms since epoch; a computer has none. */
+  lastSeen?: number
 }
 
 export interface LinkServiceEvents {
@@ -373,11 +382,14 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     super()
     this.linkDir = join(options.dataDir, 'link')
     this.secrets = secrets
-    this.health = new LinkHealth(options.health)
-    // loadIdentity read the store already: a file it found unreadable is told now.
-    if (typeof secrets.setAside === 'string') this.health.secretsSetAside(secrets.setAside)
     this.warn = options.warn ?? ((message) => console.warn(message))
     this.store = new LinkedMachineStore(this.linkDir, this.warn)
+    this.health = new LinkHealth(options.health, () => {
+      const phones = this.store.list().filter(({ platform }) => isPhone(platform)).length
+      return { phones, computers: this.store.list().length - phones }
+    })
+    // loadIdentity read the store already: a file it found unreadable is told now.
+    if (typeof secrets.setAside === 'string') this.health.secretsSetAside(secrets.setAside)
     this.settings = new LinkSettings(this.linkDir, { warn: this.warn, linked: () => this.store.list().map((record) => record.id) })
     this.settings.on('changed', (value) => {
       // Off, or another level: the connection's `project` client is destroyed now, and its
@@ -397,6 +409,10 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     this.addressesOf = options.addressesOf ?? ((socket) => ({ remote: socket.remoteAddress, local: socket.localAddress }))
     this.magicDnsName = options.readMagicDnsName === undefined ? undefined : new TailnetSelfName(options.readMagicDnsName)
     this.pairingWindow = new PairingWindow(options.now ?? Date.now, options.codeTtlMs ?? PAIRING_CODE_TTL_MS, () => this.emit('pairing-code'))
+    // Another network: a phone that is connected learns the new addresses now, for when it dials next.
+    this.on('addresses', () => {
+      for (const record of this.store.list()) if (isPhone(record.platform)) this.helloAgain(record.id)
+    })
     this.messages.register(helloMessage, (hello, from) => this.onHello(hello, from.machineId))
     this.messages.register(revokedMessage, (_payload, from) => this.forget(from.machineId, 'other-machine'))
   }
@@ -437,8 +453,18 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     return this.listenChain
   }
 
+  /** Every Linked machine, phones among them. */
   linkedMachines(): LinkedMachineInfo[] {
     return this.store.list().map((record) => this.info(record))
+  }
+
+  /**
+   * The Linked machines that are computers, all but the phones (worfy-mobile ticket 02): those this side dials and waits
+   * for, asks for their runs of Autopilot and for what waits there, and offers as a home of the Assistant. A phone does
+   * none of it. Never for a right: the platform is what the other side says of itself.
+   */
+  linkedComputers(): LinkedMachineInfo[] {
+    return this.linkedMachines().filter(({ platform }) => !isPhone(platform))
   }
 
   /**
@@ -942,7 +968,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   }
 
   private hello(): Hello {
-    return { ...this.localMachine(), port: this.server?.port ?? this.identity.port }
+    return { ...this.localMachine(), port: this.server?.port ?? this.identity.port, platform: this.options.platform ?? linkPlatform() }
   }
 
   private info(record: LinkedMachineRecord): LinkedMachineInfo {
@@ -954,7 +980,13 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       fingerprint: record.fingerprint,
       connected: this.isConnected(record.id),
       certificateChanged: this.certificateChanged.has(record.id),
+      ...(record.platform === undefined ? {} : { platform: record.platform }),
+      ...(record.lastSeen === undefined || !isPhone(record.platform) ? {} : { lastSeen: record.lastSeen }),
     }
+  }
+
+  private now(): number {
+    return (this.options.now ?? Date.now)()
   }
 
   /** Machine `machineId` showed the remembered certificate, though no token of this side was taken: "certificate changed" goes. */
@@ -1000,7 +1032,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
    */
   private commitLink(result: PairingResult, fingerprint: string, address: string, port: number | null): LinkedMachineRecord {
     this.checkPeerId(result.peer.id, fingerprint)
-    if (port === null) throw new PairingError('the other Machine did not say which port it listens on; nothing was linked')
+    // A phone listens nowhere, and nobody dials it (linkedComputers).
+    if (port === null && !isPhone(result.peer.platform)) throw new PairingError('the other Machine did not say which port it listens on; nothing was linked')
     const key = outgoingTokenKey(result.peer.id)
     const before = this.secrets.get(key)
     this.secrets.set(key, result.outgoingToken)
@@ -1008,11 +1041,12 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       id: result.peer.id,
       name: result.peer.name,
       address,
-      port,
+      port: port ?? PORT_OF_NONE,
       fingerprint,
       incomingTokenHash: tokenHash(result.incomingToken),
       outgoingTokenKey: key,
-      linkedAt: new Date((this.options.now ?? Date.now)()).toISOString(),
+      linkedAt: new Date(this.now()).toISOString(),
+      ...(result.peer.platform === undefined ? {} : { platform: result.peer.platform }),
     }
     try {
       // A new link starts with access off (worfy-link ticket 18), also when the Machine was linked
@@ -1189,19 +1223,24 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       if (current?.size === 0) this.connections.delete(record.id)
       // The other side set an address by hand: the connection it dialled there stays, so no `disconnected` below.
       if (code === CLOSE_REPLACED && !this.replaced.has(connection)) this.logReplaced(record.id, connection, this.openConnection(record.id))
-      const name = this.store.get(record.id)?.name ?? record.name
-      if (!this.isConnected(record.id)) this.emit('disconnected', { id: record.id, name, reason })
+      const now = this.store.get(record.id)
+      const name = now?.name ?? record.name
+      if (this.isConnected(record.id)) return
+      if (isPhone(now?.platform)) this.store.touch(record.id, { lastSeen: this.now() })
+      this.emit('disconnected', { id: record.id, name, reason })
     })
     this.sendHello(connection)
     this.emit('connected', { id: record.id, name: record.name })
     return connection
   }
 
-  /** `hello` of a connection: who this Machine is, the service messages it accepts (ADR-0079) and the stream of its events (event-stream.ts). Pairing's `hello` carries no list. */
+  /** `hello` of a connection: who this Machine is, the service messages it accepts (ADR-0079) and the stream of its events (event-stream.ts); to a phone, also where this Machine answers. Pairing's `hello` carries none of these. */
   private sendHello(connection: LinkConnection): void {
-    const hello: Hello = { ...this.hello(), accepts: this.messages.names().slice(0, MAX_ACCEPTS), platform: this.options.platform ?? linkPlatform(), patches: [...PATCHED_PUSHES] }
+    const hello: Hello = { ...this.hello(), accepts: this.messages.names().slice(0, MAX_ACCEPTS), patches: [...PATCHED_PUSHES] }
     const side = this.sides.get(connection)
     if (side !== undefined) hello.stream = side.stream.id
+    // Whole whatever "Link through Tailscale" says: turned on later, the phone need not come home to learn the address.
+    if (isPhone(this.store.get(connection.machineId)?.platform)) hello.addresses = this.addresses().slice(0, MAX_ADDRESSES)
     connection.send({ t: 'msg', name: helloMessage.name, payload: this.messages.outgoing(helloMessage, hello) })
   }
 
@@ -1258,7 +1297,22 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       for (const connection of this.connections.get(machineId) ?? []) connection.close(CLOSE_UNLINKED, 'wrong machine')
       return
     }
-    this.store.touch(machineId, { name: hello.name, ...(hello.port === null ? {} : { port: hello.port }) })
+    const before = this.store.get(machineId)?.platform
+    // One that names no platform any more, or one unknown here, stays what it was.
+    const platform = hello.platform ?? before
+    this.store.touch(machineId, {
+      name: hello.name,
+      ...(hello.port === null ? {} : { port: hello.port }),
+      ...(platform === undefined ? {} : { platform }),
+      ...(isPhone(platform) ? { lastSeen: this.now() } : {}),
+    })
+    // The `hello` this side sent when the connection opened did not know: it carried no addresses.
+    if (isPhone(platform) && !isPhone(before)) this.helloAgain(machineId)
+  }
+
+  /** Sends `hello` once more over every open connection to Machine `machineId`: something it says is new. */
+  private helloAgain(machineId: string): void {
+    for (const connection of this.connections.get(machineId) ?? []) if (connection.isOpen) this.sendHello(connection)
   }
 
   /** The IPC handlers for calls over the link, registered on first use; a failure stays and answers every call. */

@@ -194,6 +194,7 @@ export interface ProductTurn {
 
 export interface AskSourceSession {
   id: string
+  /** Its name (askSessionTitle). Claude Code often makes it of the first prompt: a Linked machine gets it masked. */
   title: string
   /** Open requests, any order. */
   requests: readonly AskSourceRequest[]
@@ -356,6 +357,12 @@ function clip(text: string): string {
   return chars.length <= ASK_TEXT_MAX ? text : `${chars.slice(0, ASK_TEXT_MAX - 1).join('')}…`
 }
 
+/** The name of an Ask of the Orchestrator's own Session. */
+export const ORCHESTRATOR_TITLE = 'Orchestrator'
+
+/** The name of a Session in its Ask (worfy-mobile ticket 02): the `name` its Node keeps, else the beginning of its id. */
+export const askSessionTitle = (sessionId: string, name: unknown): string => (typeof name === 'string' && name !== '' ? name : `Session ${sessionId.slice(0, 8)}`)
+
 const nn = (num: number): string => String(num).padStart(2, '0')
 
 /** The time of a `Status:` line in ms; null when it does not read. */
@@ -369,7 +376,8 @@ const plural = (count: number, one: string, many: string): string => `${count} $
 
 /**
  * An Ask before its verb is set and its text made. A text that is a string is worfy's own words and reaches every reader
- * as it is; any other is a function, which passes what others wrote through `mask` (AskWords).
+ * as it is; any other is a function, which passes what others wrote through `mask` (AskWords), as the title of an Ask of
+ * a Session does at the end.
  */
 type Draft = Omit<Ask, 'verb' | 'text'> & { text: string | ((mask: (text: string) => string) => string) }
 
@@ -522,7 +530,12 @@ export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[]
   return drafts
     .map((draft, at) => ({ draft, at }))
     .sort((a, b) => rank(a.draft) - rank(b.draft) || bySince(a.draft, b.draft) || a.at - b.at)
-    .map(({ draft }) => ({ ...draft, verb: ASK_VERB_OF[draft.kind], text: typeof draft.text === 'string' ? clip(draft.text) : words(draft.target, draft.text) }))
+    .map(({ draft }) => ({
+      ...draft,
+      verb: ASK_VERB_OF[draft.kind],
+      title: draft.target.kind === 'session' ? words(draft.target, (mask) => mask(draft.title)) : draft.title,
+      text: typeof draft.text === 'string' ? clip(draft.text) : words(draft.target, draft.text),
+    }))
 }
 
 /** The place of a kind in the list: the questions and permission requests of Sessions share the first. */

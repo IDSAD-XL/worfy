@@ -17,6 +17,10 @@
 //   tries the remembered address (with its names, LinkService.connect), then the address Bonjour
 //   sees the Machine at now, when it sees one elsewhere (`seenAt`).
 //
+// A phone is never dialled (worfy-mobile ticket 02; ADR-0133): it listens nowhere, dials by itself and is away most of
+// the day. Each dial goes to one of LinkService.linkedComputers(), and only they count as unavailable. A Machine that
+// says it is a phone only in a `hello` stops being dialled then.
+//
 // Both sides dial: each keeps its own connections, and a Machine counts as online while any
 // connection to it, made by either side, is open (LinkService.isConnected). A refusal for another
 // certificate is shown in the row ("certificate changed") and keeps being retried at the long pause:
@@ -93,7 +97,7 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
     this.log = options.log ?? ((message) => console.log(message))
   }
 
-  /** Dials every Linked machine and follows the service from now on. */
+  /** Dials every Linked machine but the phones, and follows the service from now on. */
   start(): void {
     if (this.started) return
     this.started = true
@@ -106,12 +110,15 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
       this.emit('changed')
     })
     this.listen('disconnected', ({ id }: { id: string }) => {
-      if (this.isLinked(id)) this.schedule(id)
+      if (this.isDialled(id)) this.schedule(id)
       this.emit('changed')
     })
     this.listen('unlinked', ({ id }: { id: string }) => this.drop(id))
+    this.listen('hello', ({ id }: { id: string }) => {
+      if (this.peers.has(id) && !this.isDialled(id)) this.drop(id)
+    })
     this.listen('certificate-changed', () => this.emit('changed'))
-    for (const machine of this.service.linkedMachines()) this.dial(machine.id)
+    for (const machine of this.service.linkedComputers()) this.dial(machine.id)
   }
 
   /** Stops dialling; open connections stay with the service. */
@@ -125,7 +132,7 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
 
   /** Bonjour announced Linked machine `id` at host:port: when it is not connected, one dial there at once. */
   seen(id: string, host: string, port: number): void {
-    if (this.stopped || this.service.isStopped || !this.isLinked(id) || this.service.isConnected(id)) return
+    if (this.stopped || this.service.isStopped || !this.isDialled(id) || this.service.isConnected(id)) return
     if (this.peers.get(id)?.dialing === true) return
     this.dial(id, { host, port })
   }
@@ -136,9 +143,9 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
    */
   reconnect(id?: string): void {
     if (this.stopped || this.service.isStopped) return
-    const ids = id === undefined ? this.service.linkedMachines().map((machine) => machine.id) : [id]
+    const ids = id === undefined ? this.service.linkedComputers().map((machine) => machine.id) : [id]
     for (const each of ids) {
-      if (!this.isLinked(each) || this.service.isConnected(each)) continue
+      if (!this.isDialled(each) || this.service.isConnected(each)) continue
       const peer = this.peer(each)
       peer.failures = 0
       this.clearTimer(peer)
@@ -147,9 +154,9 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
     }
   }
 
-  /** Whether any Linked machine is not connected (Bonjour then keeps searching for it). */
+  /** Whether any Linked machine that is dialled is not connected (Bonjour then keeps searching for it). */
   anyUnavailable(): boolean {
-    return this.service.linkedMachines().some((machine) => !this.service.isConnected(machine.id))
+    return this.service.linkedComputers().some((machine) => !this.service.isConnected(machine.id))
   }
 
   /** Whether a dial to `id` runs now; the row's "Reconnect" waits for it (worfy-link ticket 37). */
@@ -172,8 +179,9 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
     this.subscriptions.push([event, listener])
   }
 
-  private isLinked(id: string): boolean {
-    return this.service.linkedMachines().some((machine) => machine.id === id)
+  /** Whether Machine `id` is linked and is a computer: a phone, and one forgotten, is not dialled. */
+  private isDialled(id: string): boolean {
+    return this.service.linkedComputers().some((machine) => machine.id === id)
   }
 
   private peer(id: string): Peer {
@@ -213,7 +221,7 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
    * elsewhere; or once at `via` (an address from Bonjour).
    */
   private dial(id: string, via?: SeenAddress): void {
-    if (this.stopped || this.service.isStopped || !this.isLinked(id) || this.service.isConnected(id)) return
+    if (this.stopped || this.service.isStopped || !this.isDialled(id) || this.service.isConnected(id)) return
     const peer = this.peer(id)
     if (peer.dialing) return
     this.clearTimer(peer)
@@ -228,13 +236,13 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
         peer.failures = 0
         peer.lastError = null
         // Closed again right after opening: the 'disconnected' came while dialing, schedule now.
-        if (!this.service.isConnected(id) && this.isLinked(id)) this.schedule(id)
+        if (!this.service.isConnected(id) && this.isDialled(id)) this.schedule(id)
         this.emit('changed')
       },
       (error: unknown) => {
         peer.dialing = false
-        // Forgotten meanwhile (a 401 makes the service forget it): no more dials.
-        if (!this.isLinked(id)) {
+        // Forgotten meanwhile (a 401 makes the service forget it), or a phone, as its `hello` said: no more dials.
+        if (!this.isDialled(id)) {
           this.peers.delete(id)
           this.emit('changed')
           return

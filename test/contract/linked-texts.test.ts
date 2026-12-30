@@ -202,6 +202,22 @@ describe('the Asks of a Project', () => {
     expect(ASK_KINDS).toEqual(['session-question', 'permission', 'run-cut-off', 'run-failed', 'session-error', 'session-cut-off', 'side-effects', 'schedule-paused', 'ticket', 'product-session', 'pull-requests', 'schedule-accept', 'checks'])
   })
 
+  it('the name of the Session: masked there, also when the list cut it inside a value (worfy-mobile ticket 02)', async () => {
+    live.get(ID)!.requests = [question('Go on?')]
+    read = () => ({ ...nothing, sessions: [{ ...asking(), title: `rotate ${TOKEN}` }] })
+    expect((await one(WINDOW)).title).toBe(`rotate ${TOKEN}`)
+    expect((await one(LINKED)).title).toBe('rotate ‹API_KEY_1›')
+
+    // As Claude Code names a Session by its first prompt: 200 characters, the last word a piece of a value.
+    const head = `${'word '.repeat(37)}`
+    const cut = `${head}${TOKEN.slice(0, 199 - head.length)}…`
+    expect(cut).toHaveLength(200)
+    read = () => ({ ...nothing, sessions: [{ ...asking(), title: cut }] })
+    changed(PROJECT)
+    await vi.waitFor(() => expect(heard.get(WINDOW)!.at(-1)?.asks[0]?.title).toBe(cut))
+    expect(heard.get(LINKED)!.at(-1)?.asks[0]?.title).toBe(`${head}…`)
+  })
+
   it('masks the name of a tool and its command apart: a command that begins with a table is known as one', async () => {
     live.get(ID)!.requests = [permission({ command: 'password,id\nhunter2-Zq81,1' }, `mcp__${BY_HAND}`)]
     expect((await one(WINDOW)).text).toBe(`mcp__${BY_HAND}: password,id\nhunter2-Zq81,1`)

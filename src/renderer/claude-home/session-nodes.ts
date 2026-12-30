@@ -17,7 +17,7 @@
 import { z } from 'zod'
 import type { SessionState } from '../../shared/agent/events'
 import type { HistorySession, LiveSession } from '../../shared/ipc/claude-home'
-import { SESSION_NODE_KIND, worfySessionNodeDataSchema, type WorfySessionNodeData } from '../../shared/ipc/sessions'
+import { SESSION_NODE_KIND, sessionNodeId, worfySessionNodeDataSchema, type WorfySessionNodeData } from '../../shared/ipc/sessions'
 import { onThePlane } from '../../shared/layout/derived'
 import { freePlace, type Rect } from '../../shared/layout/free-place'
 import { isArchived, type LayoutNode, type LayoutOpInput } from '../../shared/layout/types'
@@ -33,7 +33,7 @@ export const SESSION_HEIGHT = 120
 const GAP = 48
 const STACK_GAP = 16
 
-export const sessionNodeId = (sessionId: string): string => `session:${sessionId}`
+export { sessionNodeId }
 
 /** What a read-only Session Node keeps in `data`. */
 export const sessionNodeDataSchema = z.object({

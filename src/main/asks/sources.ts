@@ -5,7 +5,8 @@
 //
 // - Sessions: the app's SessionRegistry — its open questions and permission requests (Session.openRequests), its state
 //   `error` with the text of the `state` event that set it. Its question, permission, state and rename events tell.
-//   A Session's title is its id: the window names it by its Node.
+//   A Session's title is the name its Node keeps (worfy-mobile ticket 02), as the window of this Machine names it: a
+//   phone has no Layout to look it up in.
 // - Tickets: the workflow model of every Project of the list, followed through the workflow hub as the notifications
 //   of waits do (followWorkflows, src/main/workflow/waits-notify.ts), fields only. While they cannot be read
 //   (`epic-status` failed or timed out) those of the last good read stay (worfy-polish ticket 428): an Ask that went and
@@ -22,7 +23,7 @@
 // - Session Nodes (worfy-project-panel ticket 08): the app's NodeSessions — the closed view of a Node a restart cut off
 //   that worfy did not continue (its `restart`, src/main/agent/continuity.ts), and which live Session is a Product
 //   Session's; whether that Node is archived. A change of what the hub reads of a view (its state, kind, Session id or
-//   `restart` — askNodeChanges; not the text a Session streams), and an archive or a restore of the layout, tell.
+//   `restart` — askNodeChanges; not the text a Session streams), and an archive, a restore or a new name in the layout, tell.
 // - A Product Session's turn (ticket 08; Q51): folded from its events as they come — the owner's messages, its last
 //   answer, the end of its turn, and the topic of its last successful `mind_map_*` call that names one (as its Mind map
 //   pane picks it, worfy-polish ticket 173) — and its live background tasks at the build. Its events and changes of its
@@ -40,7 +41,7 @@
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
 import { codexRequestWords, isMcpCallTitle } from '../../shared/agent/codex-request'
 import { personsQueued, type AgentEvent, type OpenRequestEvent, type SessionState } from '../../shared/agent/events'
-import type { AskSourceRequest, AskSourceRun, AskSourceSchedule, AskSourceSession, AskSourceAutopilot } from '../../shared/asks/asks'
+import { askSessionTitle, productWaits, type AskSourceRequest, type AskSourceRun, type AskSourceSchedule, type AskSourceSession, type AskSourceAutopilot } from '../../shared/asks/asks'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { MIND_MAP_TOOL_NAMES, mindMapToolUseName } from '../../shared/product/tools'
 import { AUTOPILOT_STOP_REASONS, type AutopilotStopReason } from '../../shared/autopilot/cycle'
@@ -115,7 +116,7 @@ function productAfter(fold: ProductFold, event: AgentEvent, now: number): Produc
 }
 
 /** A Session Node's view as the hub reads it (src/main/agent/node-sessions.ts). */
-export type AskNodeView = Pick<SessionNodeView, 'nodeId' | 'kind' | 'sessionId' | 'state' | 'restart'>
+export type AskNodeView = Pick<SessionNodeView, 'nodeId' | 'kind' | 'sessionId' | 'sdkSessionId' | 'state' | 'restart'>
 
 /** What the hub reads of a published view: its Node's Project, and the fields of AskNodeView. */
 export type AskViewChange = AskNodeView & Pick<SessionNodeView, 'projectId'>
@@ -145,7 +146,9 @@ export interface AskNodeParts {
   list(projectId: string): readonly AskNodeView[]
   /** Whether the Node is archived. */
   archived(projectId: string, nodeId: string): boolean
-  /** Calls the listener with the Project of each change of what the hub reads of a view (askNodeChanges) and of each archive or restore; answers the unsubscribe. */
+  /** The name of the Session's Node, or the Orchestrator's; null when neither is there. */
+  name(projectId: string, sessionId: string): string | null
+  /** Calls the listener with the Project of each change of what the hub reads of a view (askNodeChanges) and of each archive, restore or new name; answers the unsubscribe. */
   onChange(listener: (projectId: string) => void): () => void
 }
 
@@ -302,6 +305,17 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     }
   }
 
+  /** The name of a Session in its Ask; by its id when the layout cannot be read. */
+  const titleOf = (projectId: string, sessionId: string): string => {
+    let name: string | null = null
+    try {
+      name = parts.nodes?.name(projectId, sessionId) ?? null
+    } catch (error) {
+      log(`[asks] the layout of ${projectId} could not be read`, error)
+    }
+    return askSessionTitle(sessionId, name)
+  }
+
   /**
    * A Product Session's turn now: what its events told, and its background tasks, Subagents apart, at this moment. Any
    * state but `idle` is a turn that goes on: the one with the report of a Subagent begins without a `prompt`, so the
@@ -344,7 +358,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
    */
   const cutOffOf = (projectId: string, live: ReadonlySet<string>): AskSourceSession[] =>
     (parts.nodes?.list(projectId) ?? []).flatMap((view) =>
-      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) && !isArchived(projectId, view.nodeId) ? [{ id: view.sessionId, title: view.sessionId, requests: [], error: null, restart: view.restart, product: null, poll: null }] : [],
+      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) && !isArchived(projectId, view.nodeId) ? [{ id: view.sessionId, title: titleOf(projectId, view.sessionId), requests: [], error: null, restart: view.restart, product: null, poll: null }] : [],
     )
 
   const projectOf = (cwd: string): string | null => {
@@ -380,7 +394,11 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         errors.set(info.sessionId, error)
       } else errors.delete(info.sessionId)
       const node = productNode(project.id, info.sessionId)
-      return { id: info.sessionId, title: info.sessionId, requests, error, restart: null, product: node === undefined ? null : turnOf(project.id, node, info.state), poll: node === undefined ? pollOf(project.id, info.sessionId, info.state) : null }
+      const product = node === undefined ? null : turnOf(project.id, node, info.state)
+      const poll = node === undefined ? pollOf(project.id, info.sessionId, info.state) : null
+      // The name is looked up for a Session with an Ask only: most have none, and a build comes with each turn.
+      const asks = requests.length > 0 || error !== null || poll !== null || (product !== null && productWaits(product))
+      return { id: info.sessionId, title: asks ? titleOf(project.id, info.sessionId) : info.sessionId, requests, error, restart: null, product, poll }
     })
     return [...live, ...cutOffOf(project.id, new Set(infos.map((info) => info.sessionId)))]
   }

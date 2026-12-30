@@ -626,6 +626,10 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       /** The views of the Session Nodes (src/main/agent/node-sessions.ts), and the Nodes archived. */
       views: [] as Record<string, unknown>[],
       archived: new Set<string>(),
+      /** The names of the Nodes, by Session; how often one was asked for; whether the layout can be read. */
+      names: new Map<string, string>(),
+      nameReads: 0,
+      layoutUnread: false,
       /** The live background tasks of each Session. */
       tasks: [] as { taskId: string; taskType: string | null; description: string | null }[],
       /** The messages in the queue of Session s1. */
@@ -708,6 +712,11 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       nodes: {
         list: (projectId) => h.views.filter((view) => view.projectId === projectId) as never,
         archived: (_projectId, nodeId) => h.archived.has(nodeId),
+        name: (_projectId, sessionId) => {
+          h.nameReads += 1
+          if (h.layoutUnread) throw new Error('layout.json is not JSON')
+          return h.names.get(sessionId) ?? null
+        },
         onChange: listen(nodeListeners),
       },
       pollHistory: (sessionId) =>
@@ -1674,6 +1683,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       list: (projectId) => h.views.filter((view) => view.projectId === projectId) as never,
       onView: listen(viewListeners) as never,
       layout: () => ({ get: () => ({ layout: { nodes: [] } }), onChange: listen(layoutListeners) }) as never,
+      orchestrator: () => null,
     })
     const publish = (view: object) => {
       for (const listener of viewListeners) listener(view as never)
@@ -1715,8 +1725,70 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     await pass(2 * SECOND)
     expect(hub.builds.get(ALPHA)).toBe(builds + 3)
 
+    // A new name of a Node is the title of its Session's Ask: it tells, and so does the Node of a Session that had none.
+    layoutOp({ op: 'patchData', id: 'node-s', data: { text: 'a Note' } })
+    layoutOp({ op: 'create', node: { id: 'note-1', kind: 'note', data: {} } })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 3)
+    layoutOp({ op: 'patchData', id: 'node-s', data: { name: 'fix login' } })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 4)
+    layoutOp({ op: 'create', node: { id: 'session:s3', kind: 'session', data: { sessionId: 's3', name: 'docs' } } })
+    await pass(2 * SECOND)
+    expect(hub.builds.get(ALPHA)).toBe(builds + 5)
+
     hub.close()
     expect([viewListeners.size, layoutListeners.size]).toEqual([0, 0])
+  })
+
+  it("names a Session as the window does: by the Node that names it, the one its view is of, the one a window made for it; the Orchestrator's by its role (worfy-mobile ticket 02)", async () => {
+    const { appAskNodes } = await import('../../src/main/asks/app')
+    const nodes = [
+      { id: 'node-a', kind: 'session', data: { sessionId: 'own', name: 'fix login' } },
+      // Cut off before Claude Code gave it an id: its data names no Session.
+      { id: 'node-b', kind: 'session', data: { name: 'New session' } },
+      { id: 'session:outside', kind: 'session', data: { name: 'in a terminal' } },
+      { id: 'node-o', kind: 'orchestrator', data: { sessionId: 'orch-saved', name: 'Orchestrator of demo' } },
+      { id: 'node-n', kind: 'session', data: { sessionId: 'nameless' } },
+    ]
+    const app = appAskNodes({
+      list: (projectId) => (projectId === ALPHA ? [{ nodeId: 'node-b', sessionId: 'pending-1', sdkSessionId: 'sdk-1', state: 'closed' }] : []) as never,
+      onView: () => () => undefined,
+      layout: () => ({ get: () => ({ layout: { nodes } }), onChange: () => () => undefined }) as never,
+      orchestrator: (projectId) => (projectId === ALPHA ? 'orch-live' : null),
+    })
+    const names = ['own', 'pending-1', 'sdk-1', 'outside', 'orch-saved', 'orch-live', 'nameless', 'nowhere'].map((id) => app.name(ALPHA, id))
+    expect(names).toEqual(['fix login', 'New session', 'New session', 'in a terminal', 'Orchestrator', 'Orchestrator', null, null])
+  })
+
+  it('the title of an Ask of a Session is its name, else the beginning of its id; a new name is a new list; a Session that asks nothing is not looked up (worfy-mobile ticket 02)', async () => {
+    const h = standIns()
+    h.sessions[0] = { ...h.sessions[0]!, state: 'error' }
+    h.views = [{ projectId: ALPHA, nodeId: 'node-cut', sessionId: '0123456789abcdef', sdkSessionId: null, state: 'closed', restart: { reason: 'Cut off', at: T0 } }]
+    h.names.set('s1', 'fix login')
+    const { window } = await start(h)
+    const titles = (list: AskList | undefined) => list?.asks.map((ask) => [ask.kind, ask.title])
+    expect(titles(await asks(window, ALPHA))).toEqual([['session-error', 'fix login'], ['session-cut-off', 'Session 01234567']])
+
+    h.names.set('s1', 'fix the login')
+    h.nodesChanged(ALPHA)
+    await pass(2 * SECOND)
+    expect(titles(window.sent.at(-1))).toEqual([['session-error', 'fix the login'], ['session-cut-off', 'Session 01234567']])
+
+    // A layout that cannot be read hides no Ask.
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    h.layoutUnread = true
+    h.nodesChanged(ALPHA)
+    await pass(2 * SECOND)
+    expect(titles(window.sent.at(-1))).toEqual([['session-error', 'Session s1'], ['session-cut-off', 'Session 01234567']])
+
+    h.sessions[0] = { ...h.sessions[0]!, state: 'idle' }
+    h.views = []
+    h.nodesChanged(ALPHA)
+    const read = h.nameReads
+    await pass(2 * SECOND)
+    expect(window.sent.at(-1)?.asks).toEqual([])
+    expect(h.nameReads).toBe(read)
   })
 
   it('a read with no listener keeps nothing: the next one reads the Schedules again, dates a Session error anew and has no Tickets it cannot read', async () => {

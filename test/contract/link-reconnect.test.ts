@@ -407,6 +407,10 @@ class DialCounter extends EventEmitter {
   linkedMachines(): { id: string; address: string; port: number }[] {
     return [{ id: this.id, address: '192.168.1.30', port: 53000 }]
   }
+
+  linkedComputers(): { id: string }[] {
+    return this.linkedMachines()
+  }
 }
 
 describe('link.reconnect and the count of failures', () => {
