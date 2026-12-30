@@ -89,9 +89,10 @@ export function Dialog(props: DialogProps) {
   // back to the element that had it when the commit began — the window — at its end.
   // Only when the focus is lost — still in this window or fallen to the page (an element taken off the page
   // leaves the focus on <body>): a newer window, or the element an action of the window focused, keeps it
-  // (worfy-polish ticket 140).
+  // (worfy-polish ticket 140). `place`: the window with Base UI's focus guards beside it, one of which has the focus
+  // for a frame when Tab goes round the window (ticket 595).
   const previous = useRef<HTMLElement | null>(null)
-  const shownPopup = useRef<HTMLElement | null>(null)
+  const place = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
     if (open) previous.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
   }, [open])
@@ -99,7 +100,7 @@ export function Dialog(props: DialogProps) {
     if (!open) return
     return () => {
       const back = previous.current
-      const closing = shownPopup.current
+      const closing = place.current
       previous.current = null
       const focused = document.activeElement
       const lost = focused === null || focused === document.body || closing?.contains(focused) === true
@@ -113,7 +114,7 @@ export function Dialog(props: DialogProps) {
     if (!open || popup === null) return
     const shown: OpenDialog = { element: popup, close: () => closeNow(), takeKey: (event) => takeKey(event), layer: LAYERS[layer] }
     openDialogs.push(shown)
-    shownPopup.current = popup
+    place.current = popup.parentElement
     firstFocus(popup).focus()
     return () => {
       openDialogs.splice(openDialogs.indexOf(shown), 1)
@@ -155,6 +156,11 @@ export function Dialog(props: DialogProps) {
             if (event.target !== event.currentTarget) return
             event.preventDefault()
             if (closeOnBackdrop) onClose()
+          }}
+          // The frame after Tab went round the window: Base UI moves the focus into it even when it closed meanwhile and
+          // is about to leave the page. What got the focus back, or a newer window, keeps it.
+          onFocus={({ currentTarget, relatedTarget }) => {
+            if (!open && relatedTarget instanceof HTMLElement && !currentTarget.contains(relatedTarget)) relatedTarget.focus({ preventScroll: true })
           }}
         >
           <BaseDialog.Popup

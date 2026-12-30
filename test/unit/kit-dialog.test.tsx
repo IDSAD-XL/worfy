@@ -4,7 +4,7 @@
 // here a probe window with a field, a Select and a button.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import { KIT_POPUP_ATTRIBUTE } from '../../src/renderer/theme/open-layers'
 import { Select } from '../../src/renderer/theme/Select'
@@ -143,6 +143,32 @@ describe('the modal window of the kit', () => {
     fireEvent.click(opener)
     await flush()
     fireEvent.click(within(probe()!).getByRole('button', { name: 'Close' }))
+    await flush()
+    expect(probe()).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  /** Tab from the last control: the focus stands on Base UI's guard at the end of the window, and goes to the first control a frame later. */
+  function tabOntoTheGuard(window: HTMLElement): void {
+    const guard = window.nextElementSibling as HTMLElement
+    expect(guard.hasAttribute('data-base-ui-focus-guard')).toBe(true)
+    act(() => guard.focus())
+    expect(document.activeElement).toBe(guard)
+  }
+
+  it.each<[string, () => void]>([
+    ['Esc', () => void pressKey(document.activeElement!, { key: 'Escape' })],
+    ['a press on the backdrop', () => pressPointer(screen.getByTestId('probe-backdrop'))],
+  ])('gives the focus back also when Tab has just gone round the window: closed by %s (worfy-polish ticket 595)', async (_how, close) => {
+    // As in a browser, where a closed window stays on the page for a frame more: jsdom has no animations to wait for.
+    const page = HTMLElement.prototype as { getAnimations?: () => Animation[] }
+    onTestFinished(() => void delete page.getAnimations)
+    page.getAnimations = () => []
+    const { opener, window } = await openFromOpener()
+    tabOntoTheGuard(window)
+    close()
+    // At once, and still after the frame in which the guard moves the focus on.
+    expect(document.activeElement).toBe(opener)
     await flush()
     expect(probe()).toBeNull()
     expect(document.activeElement).toBe(opener)
@@ -614,6 +640,16 @@ describe('one kit window replacing another', () => {
     expect(screen.queryByRole('dialog', { name: 'First window' })).toBeNull()
     const second = screen.getByRole('dialog', { name: 'Second window' })
     expect(second.contains(document.activeElement)).toBe(true)
+  })
+
+  it('and also when Tab has just gone round the first one (worfy-polish ticket 595)', async () => {
+    await openFirst()
+    const first = screen.getByRole('dialog', { name: 'First window' })
+    act(() => (first.nextElementSibling as HTMLElement).focus())
+    fireEvent.click(screen.getByRole('button', { name: 'Swap' }))
+    await flush()
+    expect(screen.queryByRole('dialog', { name: 'First window' })).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Second window' }).contains(document.activeElement)).toBe(true)
   })
 
   // Audit finding 142: the Command palette is a kit window, and its command «Getting started» focuses the

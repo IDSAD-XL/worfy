@@ -360,7 +360,8 @@ the pr-review skill», «gh: team members», «worfy: schedules.list»).
   отдельные его значения. Другой Masking для одного сообщения стоит рядом с Masking его Project-а.
 - Карточка, которая включает Auto-approval All, говорит то же, что вопрос в меню Modes: что агенты смогут делать без
   вопроса, в каких Session-ах и что worfy этого не отменит. Её Undo возвращает только режим. Full access у Linked
-  machine, permission mode у Session и все tools у Integration стоят вместе с тем, что они разрешают. Сообщение, которое
+  machine, permission mode у Session и все tools у Integration стоят вместе с тем, что они разрешают. Read only и Full access
+  у Linked machine говорят ещё, что действуют, только пока включено «Linked machines can work with my Projects». Сообщение, которое
   само — команда Autopilot-а, например `/worfy:epic-wave tickets 05, 06 of epic demo`, говорит, что запустит Autopilot и
   до агента не дойдёт.
 - **Dismiss** убирает карточку. **What should be different?** — поле внутри каждой карточки — принимает слова пользователя: они уходят в чат сообщением, а

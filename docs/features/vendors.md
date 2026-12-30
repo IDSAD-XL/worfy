@@ -62,7 +62,8 @@ account off its list and never deletes the folder. When Projects use the account
 Project of the Machine that names none to the Vendor's first account, so adding an account moves no Project. The flow
 that adds an account is built — a label (and a label for the first account, `Default` by
 default), then "New folder" (`~/.claude-<label>`, `~/.codex-<label>`) or "Use existing folder", the Terminal of the
-sign-in, and `<label>: <email> · <organisation>` to confirm — but no button opens it yet: it appears once Sessions run in
+sign-in, and `<label>: <email> · <organisation>` to confirm. What is typed in it is not lost either: until the account is
+added, another section or a close of Settings asks first. But no button opens it yet: it appears once Sessions run in
 an account's folder. "Copy settings from "<first label>"", on by default for a New folder, copies once CLAUDE.md,
 settings.json without its status line, MCP servers, sign-in keys and the tokens and folder variables of its `env`,
 skills, agents, commands and plugins (Codex: AGENTS.md, prompts, skills); never the sign-in, MCP servers, transcripts,

@@ -228,6 +228,12 @@ describe('an inactive Button (F-SPEC, "Read only": dimmed to 50 %)', () => {
     }
   })
 
+  it('an inactive Node action looks so, natively disabled or `aria-disabled` alike: transparent fill, muted text (worfy-polish ticket 595)', () => {
+    const inactive = rules(source('canvas/actions/actions.css')).find((each) => each.selectors.includes(".w-action[aria-disabled='true']"))
+    expect(inactive?.selectors).toEqual(expect.arrayContaining(['.w-action:disabled', '.w-action.w-action--primary:disabled', ".w-action.w-action--primary[aria-disabled='true']"]))
+    expect(inactive?.body).toMatch(/background:\s*transparent;[^}]*color:\s*var\(--text-muted\);/)
+  })
+
   it('no rule of button.css undoes the dimming of a read-only write action', () => {
     for (const rule of rules(css)) expect(rule.body, rule.selectors.join(', ')).not.toMatch(/opacity:\s*(1|1\.0+|100%)\s*;/)
   })

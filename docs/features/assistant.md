@@ -344,7 +344,8 @@ What changes something it does not do: it puts a card into the chat, and nothing
   some of its values. Another Masking for one message stands beside the Masking of its Project.
 - A card that turns on Auto-approval All says the same as the question of the Modes menu: what the agents may then do
   without asking, in which Sessions, and that worfy cannot undo it. Its Undo brings back the mode only. Full access of a
-  Linked machine, a permission mode of a Session and all the tools of an Integration stand with what they allow. A message
+  Linked machine, a permission mode of a Session and all the tools of an Integration stand with what they allow. Read only and
+  Full access of a Linked machine also say that they apply only while "Linked machines can work with my Projects" is on. A message
   that is a command of Autopilot, such as `/worfy:epic-wave tickets 05, 06 of epic demo`, says that it starts Autopilot
   and does not reach the agent.
 - **Dismiss** drops the card. **What should be different?**, a field inside every card, takes the user's words: they go to

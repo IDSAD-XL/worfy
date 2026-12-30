@@ -61,8 +61,8 @@
   padding: 0;
   border: 0;
 }
-/* As the switches and the lists dim themselves. */
-.w-asst-set__held:disabled :is(.w-asst-set__day, .w-asst-set__modes button, .w-action) {
+/* As the switches and the lists dim themselves; a small button (.w-action) has an inactive look of its own. */
+.w-asst-set__held:disabled :is(.w-asst-set__day, .w-asst-set__modes button) {
   opacity: 0.5;
 }
 /* Whose settings the tabs below show. */

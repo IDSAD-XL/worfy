@@ -3,7 +3,7 @@
 // once by a send, dropped with a Node that leaves the Layout or is archived; the Session view's field
 // (MessageInput.tsx) opens with its draft and clears it when the message goes. Its Masking choices (worfy-polish ticket
 // 309) are kept and dropped with it; the field with them: test/unit/masking-input-field.test.tsx.
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { Layout, LayoutNode } from '../../src/shared/layout/types'
@@ -970,6 +970,94 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
       const { drafts, key, shown } = await next(before)
       drafts.returnQueue(key, plain('three'))
       expect(shown(key).text).toBe('one more\n\ntwo\n\nthree\n\ntyped')
+    })
+
+    describe('messages whose send lost its answer, and then the close (worfy-polish ticket 595)', () => {
+      const PATHS = ['notes', 'notes.txt', 'notes, old.txt']
+      /** `sent` is back from sends that lost their answer; then `between`; then a close, lost or of an older worfy, brings each as the queue shows it. */
+      const closed = async (sent: { text: string; files: string[] }[], between: (drafts: Awaited<ReturnType<typeof load>>) => void, lost: boolean, queue = sent) => {
+        const { messageText } = await import('../../src/shared/agent/attachments')
+        const before = await load()
+        sent.forEach(({ text, files }, index) => before.drafts.giveBack({ key: before.key, text: text !== '' }, { text, chips: files.map(before.file), turn: index + 1, lost: true, earlier: undefined }))
+        between(before)
+        const after = await next(before)
+        after.drafts.returnQueue(after.key, plain(...queue.map(({ text, files }) => messageText(text, files.map((name) => after.file(name).attachment)))), lost)
+        return after
+      }
+      const remove = (name: string) => ({ drafts, key }: Awaited<ReturnType<typeof load>>) => {
+        const { result, unmount } = renderHook(() => drafts.useAttachments(key))
+        act(() => result.current.remove(result.current.chips.find((chip) => chip.attachment.name === name)!.key))
+        unmount()
+      }
+
+      it.each([
+        ['the longer path in the second', [{ text: 'first', files: [PATHS[0]!] }, { text: 'second', files: [PATHS[1]!] }]],
+        ['a path with a comma in it', [{ text: 'first', files: [PATHS[0]!] }, { text: 'second', files: [PATHS[2]!] }, { text: 'third', files: [PATHS[1]!, PATHS[0]!] }]],
+        ['files alone', [{ text: '', files: [PATHS[1]!] }, { text: '', files: [PATHS[0]!] }]],
+        ['files alone, with a comma', [{ text: '', files: [PATHS[0]!] }, { text: '', files: [PATHS[2]!] }]],
+        ['a path the text names too', [{ text: 'see /data/notes', files: [PATHS[1]!] }, { text: '', files: [PATHS[0]!] }]],
+      ])('a file whose path begins another one is told from it: %s', async (_case, sent) => {
+        // The last: the record is one of a worfy that did not note the files yet.
+        for (const [lost, noted] of [[true, true], [false, true], [true, false]] as const) {
+          localStorage.clear()
+          vi.resetModules()
+          const { key, shown } = await closed(sent, ({ drafts, key: field }) => {
+            if (noted) return
+            drafts.flushDrafts()
+            const record = `worfy.draftBacks:${field}`
+            const stored = localStorage.getItem(record)
+            if (stored !== null) localStorage.setItem(record, JSON.stringify((JSON.parse(stored) as unknown[][]).map((each) => each.slice(0, 3))))
+          }, lost)
+          expect(shown(key)).toEqual({ text: sent.map(({ text }) => text).filter((text) => text !== '').join('\n\n'), files: sent.flatMap(({ files }) => files) })
+        }
+      })
+
+      it('a file the person took away brings no second copy of its text, and stays away', async () => {
+        const sent = [{ text: 'look at it', files: ['a.txt', 'b.txt'] }]
+        const { key, shown } = await closed(sent, remove('a.txt'), true)
+        expect(shown(key)).toEqual({ text: 'look at it', files: ['b.txt'] })
+      })
+
+      it('also the only one it had', async () => {
+        const { key, shown } = await closed([{ text: 'look at it', files: ['a.txt'] }], remove('a.txt'), true)
+        expect(shown(key)).toEqual({ text: 'look at it', files: [] })
+      })
+
+      it('another message with the same words and another file still comes', async () => {
+        const { key, shown } = await closed([{ text: 'look at it', files: ['a.txt'] }], remove('a.txt'), true, [{ text: 'look at it', files: ['b.txt'] }])
+        expect(shown(key).text).toBe('look at it\n\nlook at it\n\nAttached files: /data/b.txt')
+      })
+
+      it('and one that waited beside the field is still known once it is put back without its file', async () => {
+        const put = (before: Awaited<ReturnType<typeof load>>) => {
+          before.drafts.keepDraft(before.key, '')
+          remove('a.txt')({ ...before, key: `${before.key}#apart-1` })
+          before.drafts.putApartBack(`${before.key}#apart-1`)
+        }
+        const before = await load()
+        before.drafts.keepDraft(before.key, '/compact')
+        before.drafts.returnQueue(before.key, [{ text: 'look at it', chips: [before.file('a.txt')] }], true)
+        expect(before.shown(`${before.key}#apart-1`)).toEqual({ text: 'look at it', files: ['a.txt'] })
+        put(before)
+        const { drafts, key, shown } = await next(before)
+        drafts.returnQueue(key, plain('look at it\n\nAttached files: /data/a.txt'), true)
+        expect(shown(key)).toEqual({ text: 'look at it', files: [] })
+      })
+    })
+
+    it('a message main gave back for certain while it waited beside the field stays so once it is put back: the same words queued since come (worfy-polish ticket 595)', async () => {
+      const before = await load()
+      before.drafts.keepDraft(before.key, 'typed')
+      for (const lost of [true, false]) before.drafts.returnQueue(before.key, plain('/compact'), lost)
+      const apart = `${before.key}#apart-1`
+      expect(before.shown(apart).text).toBe('/compact')
+      before.drafts.keepDraft(before.key, '')
+      before.drafts.putApartBack(apart)
+      expect(before.shown(before.key).text).toBe('/compact')
+      const { drafts, key, shown } = await next(before)
+      drafts.returnQueue(key, plain('/compact'))
+      expect(shown(key).text).toBe('/compact')
+      expect(shown(apart).text).toBe('/compact')
     })
 
     it.each([

@@ -15,7 +15,7 @@
 // Terminal of its sign-in, src/renderer/settings/sign-in-terminal.ts), Rename and Remove, which never deletes the
 // folder. With one account the row stays as it was (owner's decision 5). Add account is built and tested but has no
 // button until Sessions run in an account's folder (worfy-accounts ticket 08; advisor's decision 10).
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AccountSignInState, VendorConnection, VendorEntry } from '../../shared/ipc/vendors'
 import { DEFAULT_FIRST_ACCOUNT_LABEL, firstVendorAccountId, sameAccountLabel, type VendorAccount, type VendorAccountSignIn } from '../../shared/vendors/account'
 import { VENDOR_IDS, vendorLabel, type VendorId } from '../../shared/vendors/vendor'
@@ -305,7 +305,8 @@ export function AddAccountFlow({ vendor, accounts, onChanged, onClose }: { vendo
   const first = accounts.find((account) => account.id === firstVendorAccountId(vendor))
   const firstNeedsLabel = first === undefined || first.label === null
   const [label, setLabel] = useState('')
-  const [firstLabel, setFirstLabel] = useState(first?.label ?? DEFAULT_FIRST_ACCOUNT_LABEL)
+  const [offered] = useState(first?.label ?? DEFAULT_FIRST_ACCOUNT_LABEL)
+  const [firstLabel, setFirstLabel] = useState(offered)
   const [folderKind, setFolderKind] = useState<'new' | 'existing'>('new')
   const [newFolder, setNewFolder] = useState<string | null>(null)
   const [path, setPath] = useState('')
@@ -314,6 +315,9 @@ export function AddAccountFlow({ vendor, accounts, onChanged, onClose }: { vendo
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const name = vendorLabel(vendor)
+  // Typed and not added yet: the Settings window asks before it is lost. An account added is kept, signed in or not.
+  const adding = step.kind === 'label' || step.kind === 'folder'
+  useUnsavedEdits(useMemo(() => (adding && (label.trim() !== '' || firstLabel !== offered || path.trim() !== '') ? { label, firstLabel, path } : null), [adding, label, firstLabel, offered, path]))
 
   const next = (): void => {
     const given = label.trim()
