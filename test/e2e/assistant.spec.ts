@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { publicItemId } from '../../src/main/assistant/public-id'
 import { launchApp, showSidebarSection, type LaunchedApp } from './helpers'
 import { ms } from '../time-scale'
 
@@ -22,7 +23,10 @@ import { ms } from '../time-scale'
 // - the introduction (ticket 16): while the offer stands the section offers the Assistant once; «Turn on and meet» turns
 //   it on in app-settings.json, and it introduces itself in the conversation — who it is, what it does, the work hours
 //   and the claude.ai connectors, without asking for a token — with the card of the first setup, whose Apply writes the
-//   work hours. The fake agent lists the connectors; no model runs.
+//   work hours. The fake agent lists the connectors; no model runs;
+// - a list of tasks in an answer of the chat (worfy-live-blocks ticket 08), kept in <data>/assistant/window.json, stands as
+//   the cards of the section; Dismiss there changes the card, the tab Waits and the file of the core, and the row of the
+//   Journal the item caused says that it no longer waits.
 
 let scratch: string
 let dataDir: string
@@ -179,6 +183,55 @@ test('a card «before → after» changes the settings only on Apply, and Undo p
     await change.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect(change.getByRole('button', { name: 'Apply', exact: true })).toBeVisible()
     await expect.poll(() => appSettingsFile()?.assistantSchedule?.checks?.slack?.intervalMinutes).toBe(10)
+  } finally {
+    await launched.close()
+  }
+})
+
+test('the tasks an answer of the chat lists are the cards of Waits: Dismiss there shows in the chat, in Waits and in the Journal', async () => {
+  const now = Date.now()
+  const list = `Take these first.\n\n\`\`\`worfy-ui\nroot = Blocks([tasks])\ntasks = Tasks(["${publicItemId(JIRA_ITEM)}", "${publicItemId(SLACK_ITEM)}"])\n\`\`\``
+  const message = { state: 'done', reason: 'user', rating: null }
+  mkdirSync(join(dataDir, 'assistant'), { recursive: true })
+  writeFileSync(
+    join(dataDir, 'assistant', 'window.json'),
+    JSON.stringify({
+      snoozes: [],
+      ratings: [],
+      conversation: [
+        { id: 'asked', at: now - 60_000, who: 'you', text: 'What waits for me today?', ...message },
+        { id: 'told', at: now - 50_000, who: 'assistant', text: list, ...message },
+      ],
+    }),
+  )
+  writeFileSync(
+    join(dataDir, 'assistant', 'journal.json'),
+    JSON.stringify({ lines: [{ at: now - 3_000_000, action: 'pr-follow', by: 'assistant', item: SLACK_ITEM, duty: null, projectId: SHOP, itemKind: 'mention', itemText: 'Teammate A asks you to look at the rate-limit change', mode: null, sessionId: null, outcome: 'done' }] }),
+  )
+  const launched = await launch()
+  try {
+    const { window } = launched
+    await showSidebarSection(window, 'Assistant')
+    const tab = (name: string): Locator => section(window).getByRole('tab', { name })
+    await tab('Chat').click()
+    const tasks = section(window).getByTestId('live-tasks')
+    await expect(tasks.getByTestId('assistant-item')).toHaveCount(2)
+    await expect(tasks.getByTestId('assistant-item').first()).toHaveAttribute('data-item-id', JIRA_ITEM)
+    await expect(section(window).getByTestId('assistant-chat')).not.toContainText('worfy-ui')
+
+    await card(window, SLACK_ITEM).getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await expect(card(window, SLACK_ITEM)).toHaveCount(0)
+    await expect(tasks.getByTestId('live-task-gone')).toHaveText('Teammate A asks you to look at the rate-limit change This no longer waits')
+    await expect(card(window, JIRA_ITEM)).toBeVisible()
+    const stateOf = (id: string): string | undefined => (JSON.parse(readFileSync(join(dataDir, SHOP, 'assistant-items.json'), 'utf8')) as { items: { id: string; state: string }[] }).items.find((each) => each.id === id)?.state
+    await expect.poll(() => stateOf(SLACK_ITEM)).toBe('dismissed')
+
+    await tab('Waits').click()
+    await expect(section(window).getByTestId('assistant-item')).toHaveCount(1)
+    await tab('Journal').click()
+    const row = section(window).getByTestId('assistant-journal-row')
+    await expect(row).toHaveCount(1)
+    await expect(row.getByRole('button', { name: 'Teammate A asks you' })).toBeDisabled()
   } finally {
     await launched.close()
   }

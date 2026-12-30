@@ -30,7 +30,9 @@ import { chatStepsFolder, chatStepsPath, memoryChatSteps } from '../../src/main/
 import { memoryWindowState, windowStateFile, windowStatePath, type WindowStateStore } from '../../src/main/assistant/window/store'
 import { ASSISTANT_OFF, AssistantWindow, ITEM_GONE, nextWorkHoursAfter, SETTINGS_UNDO_ACTION, START_MADE, type AssistantRunLike, type AssistantWindowDeps } from '../../src/main/assistant/window/view'
 import { assistantHandlers } from '../../src/main/ipc/assistant'
+import { publicItemId } from '../../src/main/assistant/public-id'
 import { removeTree } from '../../src/main/storage/remove'
+import { ms } from '../time-scale'
 import { BY_HAND, callsOf, leaks, maskedSessions, TABLE, TOKEN, type Calls } from '../masked-sessions'
 
 vi.mock('electron', () => ({
@@ -52,6 +54,16 @@ const WORK = { days: ['mon', 'tue', 'wed', 'thu', 'fri'] as const, windows: [{ f
 const SHOP = 'shop-api-1'
 const MOBILE = 'mobile-app-2'
 const DEMO = 'demo-project-3'
+
+/** How many messages of the person hold a quit back now: the module counts for the whole app, and some answers here never come. */
+const work = vi.hoisted(() => ({ now: 0 }))
+vi.mock('../../src/main/assistant/session/chat-work', async (original) => ({
+  ...(await original<object>()),
+  chatWorkStarted: () => {
+    work.now += 1
+    return () => void (work.now -= 1)
+  },
+}))
 
 interface World {
   clock: { now: number }
@@ -1304,6 +1316,111 @@ describe('an answer while it goes on (worfy-polish ticket 558)', () => {
     chat.runs.get('Look')!.follow.onSteps!([call('t-1')])
     w.window.send('More')
     expect([...files.keys()]).toEqual([w.window.view().conversation[1]!.id])
+  })
+})
+
+describe('the tasks and the questions of an answer (worfy-live-blocks ticket 08)', () => {
+  const block = (...ids: string[]): string => `Take the red one first.\n\n\`\`\`worfy-ui\nroot = Blocks([t])\nt = Tasks(${JSON.stringify(ids)})\n\`\`\``
+  const answers = (w: World, text: string, steps: StepEvent[] = []): Promise<void> => {
+    w.assistant = { said: [], answer: (_text, _onNew, follow) => (steps.length === 0 ? undefined : follow.onSteps?.(steps), Promise.resolve({ outcome: 'answered', text })) }
+    w.window.send('What waits today?')
+    return vi.waitFor(() => expect(w.window.view().conversation.at(-1)).toMatchObject({ text, state: 'done' }))
+  }
+  const refOf = (w: World, title: string): string => publicItemId(w.core.items(null).concat(w.core.items(SHOP), w.core.items(MOBILE)).find((item) => item.text === title)!.id)
+
+  it('an item carries the id the Assistant names it by, waiting or snoozed', () => {
+    const w = world()
+    w.core.ingest(question())
+    w.core.ingest(ciRed())
+    w.window.snooze(byTitle(w.window.view(), ciRed().text)!.id, 'hour')
+    const { items, snoozed } = w.window.view()
+    expect(items.map((item) => item.ref)).toEqual([refOf(w, question().text)])
+    expect(snoozed.map((item) => item.ref)).toEqual([refOf(w, ciRed().text)])
+  })
+
+  it('a listed task that no longer waits is told of with its title; one that waits, or that nothing knows, is not', async () => {
+    const w = world()
+    w.core.ingest(question())
+    w.core.ingest(ciRed())
+    w.core.ingest(runStopped())
+    expect(w.window.view()).not.toHaveProperty('past')
+    await answers(w, block(refOf(w, question().text), refOf(w, ciRed().text), 'item-0000000000000000'))
+    expect(w.window.view()).not.toHaveProperty('past')
+    w.window.snooze(byTitle(w.window.view(), ciRed().text)!.id, 'hour')
+    expect(w.window.view()).not.toHaveProperty('past')
+    const gone = refOf(w, question().text)
+    await w.window.item(byTitle(w.window.view(), question().text)!.id, 'dismiss')
+    // Not listed in the chat: nobody has to be told of it.
+    await w.window.item(byTitle(w.window.view(), runStopped().text)!.id, 'dismiss')
+    expect(w.window.view().past).toEqual([{ ref: gone, title: question().text }])
+  })
+
+  it('names nothing for a list the Assistant wrote by itself', async () => {
+    const w = world()
+    w.core.ingest(question())
+    w.window.noteWakeRun({ reason: 'morning', outcome: 'answered', text: block(refOf(w, question().text)) })
+    await w.window.item(byTitle(w.window.view(), question().text)!.id, 'dismiss')
+    expect(w.window.view()).not.toHaveProperty('past')
+  })
+
+  const round = '❓ **Q1** - **Store**: Which store: (a) SQLite, (b) files?\n\n➡️ (a) SQLite.\n\n---\n\n❓ **Q2** - **Deadline**: By when?\n\n➡️ Friday.'
+  /** The text of a message as items_list hands it over. */
+  const readOf = (content: string): StepEvent[] => [
+    { type: 'tool_use', id: 't-1', name: 'mcp__worfy-app__items_list', input: {}, parentToolUseId: null, at: T0 },
+    { type: 'tool_result', toolUseId: 't-1', content: JSON.stringify([{ id: 'item-1', text: { from: 'slack', text: content } }]), isError: false, parentToolUseId: null, at: T0 },
+  ]
+
+  const quoted = round.replace('**Store**', '**The "main" store**').replace('**Deadline**', '**The "last" day**')
+  const broken = (by: string): string => round.replace(/\*\*(Q\d)\*\* - \*\*(\w+)\*\*: /g, `**$1 - $2**${by}`)
+  it.each<[string, string, StepEvent[]]>([
+    ['the report of a background agent', round, [{ type: 'notice', kind: 'synthetic', text: `It found:\n${round}`, at: T0 }]],
+    ['the summary of an agent', round, [{ type: 'subagent', phase: 'finished', taskId: 'a-1', toolUseId: 't-1', description: null, subagentType: null, status: 'completed', summary: `It found:\n${round}`, at: T0 }]],
+    ['a text in JSON, with quotation marks in each title', quoted, readOf(quoted)],
+    ['a text in JSON, with a line break after each title', broken(' '), readOf(broken('\n'))],
+  ])('a round that came in %s is somebody else’s', async (_, said, steps) => {
+    const w = world()
+    await answers(w, said, steps)
+    expect(w.window.view().conversation.at(-1)).toMatchObject({ copied: true })
+  })
+
+  it('its own round, which the summary of a compaction repeats, is its own', async () => {
+    const w = world()
+    await answers(w, round, [{ type: 'notice', kind: 'synthetic', text: `This session is being continued from a previous conversation.\n${round}`, at: T0 }])
+    expect(w.window.view().conversation.at(-1)).not.toHaveProperty('copied')
+  })
+
+  it('until the round is compared the answer does not show, and the chat works: a quit asks first', async () => {
+    let compared = (): void => undefined
+    const reading = new Promise<void>((done) => (compared = done))
+    const steps = memoryChatSteps()
+    const before = work.now
+    const w = world({}, { steps: { ...steps, read: (id) => reading.then(() => steps.read(id)) } })
+    await answers(w, 'Read.', readOf(round))
+    await vi.waitFor(() => expect(work.now).toBe(before), { timeout: ms(10_000) })
+    w.assistant = { said: [], answer: () => Promise.resolve({ outcome: 'answered', text: round }) }
+    w.window.send('Show it')
+    await new Promise((done) => setImmediate(done))
+    expect(w.window.view().conversation.at(-1)).toMatchObject({ state: 'pending', text: '' })
+    expect(work.now).toBe(before + 1)
+    compared()
+    await vi.waitFor(() => expect(work.now).toBe(before), { timeout: ms(10_000) })
+    expect(w.window.view().conversation.at(-1)).toMatchObject({ state: 'done', copied: true })
+  })
+
+  it('a round the Assistant read is marked as somebody else’s, now and when it shows it later; its own is not', async () => {
+    const own = world()
+    await answers(own, round, readOf('Which store do we take?'))
+    expect(own.window.view().conversation.at(-1)).not.toHaveProperty('copied')
+
+    const w = world()
+    await answers(w, round, readOf(round))
+    expect(w.window.view().conversation.at(-1)).toMatchObject({ copied: true })
+    await answers(w, `Again:\n\n${round}`)
+    expect(w.window.view().conversation.at(-1)).toMatchObject({ copied: true })
+    // What was read above a line is of another conversation.
+    w.window.newChat()
+    await answers(w, `Anew:\n\n${round}`)
+    expect(w.window.view().conversation.at(-1)).not.toHaveProperty('copied')
   })
 })
 

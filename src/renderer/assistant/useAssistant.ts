@@ -270,6 +270,12 @@ export async function sendMessage(text: string): Promise<boolean> {
   return result.ok
 }
 
+/** The answers to a round of questions in the chat, as one message; the poll itself says why one was not taken. */
+export async function sendAnswers(text: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const result = await invoke('assistant.send', { text })
+  return result.ok ? { ok: true } : { ok: false, error: readableReason(result.error) }
+}
+
 /** Stop: the answer `messageId` ends as it is (worfy-polish ticket 558). One that ended meanwhile is no refusal. */
 export async function stopAnswer(messageId: string): Promise<void> {
   const result = await once(messageId, () => invoke('assistant.stop', { messageId }))

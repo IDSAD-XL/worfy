@@ -39,7 +39,6 @@
 // - No secrets: every string of every answer passes redactSecrets (src/shared/terminal-ai/redact.ts), and so does the
 //   text of a proposal before it is kept, so the kept text and the answered one are the same.
 // - Nothing goes out: no tool replies to a PR, posts or sends (boundary 4).
-import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { AttentionItem } from '../../shared/assistant/attention'
 import type { LinkedItem } from '../../shared/assistant/linked'
@@ -73,6 +72,7 @@ import { missedReasonWords, pauseReasonText, scheduleFieldsSchema, type Schedule
 import type { ActionJournal } from '../assistant/actions/journal'
 import type { PartnerAccess } from '../assistant/home/access'
 import type { ProposalBook } from '../assistant/proposals/book'
+import { digest, publicItemId } from '../assistant/public-id'
 import { FeaturePageMissing, readFeaturePage, searchFeaturePages, type FeaturePageFile } from '../assistant/help/feature-pages'
 import type { GuideLanguage } from '../../shared/settings/app-settings'
 import type { SessionMemory } from '../assistant/session/memory'
@@ -80,6 +80,7 @@ import type { AutopilotStarter } from '../autopilot/chat-confirm'
 import { claudeMcpServer, type ClaudeMcpServer } from '../vendors/claude/mcp'
 import type { McpServer, McpToolResult } from '../vendors/mcp'
 import instructions from './agent-instructions-app.md?raw'
+import chatBlocks from './agent-instructions-chat-blocks.md?raw'
 import { instructionsFor } from './app-instructions'
 import { appReadDeps, AS_IT_IS, NoSessionHere, outsideText, readHere, ToolError, type AppReadDeps } from './app-reads'
 
@@ -269,14 +270,7 @@ function redacted(value: unknown): unknown {
 
 const text = (value: unknown, isError = false): McpToolResult => ({ content: [{ type: 'text', text: typeof value === 'string' ? redactSecrets(value) : JSON.stringify(redacted(value)) }], ...(isError ? { isError: true } : {}) })
 
-const digest = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16)
-
-/**
- * The id the agent knows an item by: worfy's own, made from the core's. The core's id holds its subject's id, and the
- * subject of a message of Slack or Jira is the message's id as the Haiku check wrote it — free text (ticket 11). The
- * server finds the item again by making the id of each one (itemOfPublicId); main keeps the core's id.
- */
-export const publicItemId = (id: string): string => `item-${digest(id)}`
+export { publicItemId }
 
 /** The id the agent knows an item of a Linked machine by: its own, so it never names an item of this Machine. */
 export const linkedItemId = (machineId: string, id: string): string => `linked-${digest(`${machineId}\n${id}`)}`
@@ -941,16 +935,19 @@ const LANGUAGE_NAMES: Readonly<Record<GuideLanguage, string>> = { en: 'English',
 /**
  * The agent instructions of `worfy-app`, appended to the Assistant Session's system prompt (ticket 10), and the language
  * the Assistant speaks: the Guide's (ticket 17). A new Session starts on each wake-up, so a change of the Guide's
- * language is heard from the next one.
+ * language is heard from the next one. `chat`: how the Chat writes lists of tasks and rounds of questions, which its window
+ * draws (worfy-live-blocks ticket 08); a wake writes no such thing, for nobody answers it.
  */
-export const worfyAppInstructions = (language: GuideLanguage = 'en', full = false): string =>
-  `${instructionsFor(instructions, full).trimEnd()}\n\n## Language\n\nThe user reads worfy's Guide in ${LANGUAGE_NAMES[language]}. Speak ${LANGUAGE_NAMES[language]} to the user, whatever language the text you read is in; the feature pages come in it too. The names of worfy's actions and views stay as the app shows them, in English.\n`
+export const worfyAppInstructions = (language: GuideLanguage = 'en', full = false, chat = false): string =>
+  `${instructionsFor(instructions, full).trimEnd()}\n\n${chat ? `${chatBlocks.trimEnd()}\n\n` : ''}## Language\n\nThe user reads worfy's Guide in ${LANGUAGE_NAMES[language]}. Speak ${LANGUAGE_NAMES[language]} to the user, whatever language the text you read is in; the feature pages come in it too. The names of worfy's actions and views stay as the app shows them, in English.\n`
 
 export interface WorfyAppRequest {
   /** The Assistant's Session: the one autopilot_start's dialog names. */
   sessionId: string | null
   /** The Chat that may do everything (worfy-polish ticket 556): its instructions name its other tools. */
   full?: boolean
+  /** The Chat, whatever it may do: its answers are drawn with lists of tasks and polls. Absent: a wake. */
+  chat?: boolean
 }
 
 /**
@@ -961,7 +958,7 @@ export async function worfyAppForSession(request: WorfyAppRequest, deps?: WorfyA
   const base = deps ?? (await appWorfyAppDeps())
   // The Session's language, taken once: its rules and its tools' pages stay in it, whatever the Guide switches to.
   const language = base.guideLanguage()
-  return { server: await claudeMcpServer(worfyAppServer({ ...base, sessionId: () => request.sessionId, guideLanguage: () => language })), instructions: worfyAppInstructions(language, request.full) }
+  return { server: await claudeMcpServer(worfyAppServer({ ...base, sessionId: () => request.sessionId, guideLanguage: () => language })), instructions: worfyAppInstructions(language, request.full, request.chat) }
 }
 
 /**

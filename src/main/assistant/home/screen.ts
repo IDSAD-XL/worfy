@@ -14,6 +14,7 @@ import type { HomeOp, HomeScreen } from '../../../shared/ipc/assistant-home-view
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
 import { maskedQuote, type LinkedText } from '../../agent/client-events'
 import { bareStrip } from '../window/steps'
+import { publicItemId } from '../public-id'
 import { journalId, type AssistantWindow } from '../window/view'
 import { digestOf, journalIdWith, type Names } from './ids'
 import { journalItemText, lineOf, sessionOfItem, sessionOfLine, type Hide } from './texts'
@@ -47,9 +48,10 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
   const windowItem = (item: WindowItem): WindowItem => {
     const own = itemOf.get(item.id)
     const hide = hideItem(own)
-    const { subject, outside, snoozedUntil, cardSeen, events, unavailable, started } = item
+    const { ref, subject, outside, snoozedUntil, cardSeen, events, unavailable, started } = item
     return {
       id: item.id,
+      ...(ref === undefined ? {} : { ref }),
       title: lineOf(item.title, own?.whole, hide),
       why: item.why === null ? null : hide(item.why),
       source: item.source,
@@ -116,7 +118,8 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     }
   }
 
-  const { summary, usage, cardBacklog, compacting, questions = [], work } = view
+  const { summary, usage, cardBacklog, compacting, questions = [], work, past } = view
+  const byRef = new Map(past === undefined ? [] : items.map((item) => [publicItemId(item.id), item]))
   const { shown } = summary.text
   return {
     on: view.on,
@@ -127,6 +130,7 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     proposals: view.proposals.map(proposalOf),
     journal: view.journal.map(rowOf),
     conversation: view.conversation.map((message) => ({ ...message, text: redactSecrets(message.text) })),
+    ...(past === undefined ? {} : { past: past.map(({ ref, title }) => ({ ref, title: lineOf(title, byRef.get(ref)?.whole, hideItem(byRef.get(ref))) })) }),
     summary: {
       since: summary.since,
       came: summary.came,

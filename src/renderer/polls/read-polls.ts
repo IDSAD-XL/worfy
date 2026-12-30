@@ -20,6 +20,8 @@ export type PollState =
   | { kind: 'chat'; last: boolean; said: readonly string[] }
   /** The agent asked a newer round, and the person had said nothing in between. */
   | { kind: 'replaced' }
+  /** A new chat began below it: said by a chat that goes on over it, the Assistant's; the reader gives none. */
+  | { kind: 'ended' }
 
 export interface ShownPoll {
   round: Round

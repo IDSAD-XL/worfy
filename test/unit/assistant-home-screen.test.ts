@@ -92,6 +92,14 @@ describe('the names on the screen', () => {
     expect(seen.journal.map((each) => [each.id, each.cause.itemId])).toEqual([[line(NEAR), NEAR], [line(ON_PC), ON_PC], [line('proposal:p-1'), 'proposal:p-1']])
   })
 
+  it('the id the Assistant names a task by is the same on both, and so is what is told of one that is gone (worfy-live-blocks 08)', () => {
+    const [ref, past] = ['item-0123456789abcdef', [{ ref: 'item-fedcba9876543210', title: 'A line' }]]
+    const from = screen()
+    const seen = homeScreenSchema.parse(cross({ ...from, items: from.items.map((each) => ({ ...each, ref })), past }, turnScreen, home.out, pc.in))
+    expect(seen.items.map((each) => each.ref)).toEqual([ref, ref])
+    expect(seen.past).toEqual(past)
+  })
+
   it('an item of the other Machine that is gone there leaves the lists; its line of the journal stays', () => {
     const without = turn({ from: MAC, to: PC, items: [] })
     const seen = cross(screen(), turnScreen, home.out, without)
