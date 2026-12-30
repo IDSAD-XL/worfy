@@ -272,7 +272,7 @@ printf '%s\n' "$out" >"$T/e2e.out"
     && grep -qxF 'ADR: highest 0001 on origin/main, 0098 in origin/feat/a, locally 0001 → next free 0099' "$T/e2e.out" \
     && grep -qxF '! ADR number taken by different files — 0098: origin/feat/a, origin/feat/b' "$T/e2e.out" \
     && ok "e2e ADR: claims of two branches -> next free 0099, the 0098 collision named" || bad "e2e ADR: exit $rc, out: $(cat "$T/e2e.out")"
-# the name of an ADR outside ASCII (git quotes such a one unless it is asked with -z): on the base and in a branch
+# the name of an ADR outside ASCII, on the base and in a branch: git writes it in quotes, and the number is read all the same
 git -C "$E" checkout -q -b adr-names origin/main && : >"$E/docs/adr/0120-$(printf '\320\270\320\274\321\217').md"
 git -C "$E" add -A && git -C "$E" commit -q -m "adr outside ASCII" && git -C "$E" push -q origin adr-names:main
 : >"$E/docs/adr/0131-$(printf '\303\251t\303\251').md"

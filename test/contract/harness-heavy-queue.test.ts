@@ -4,7 +4,7 @@
 // or on what else runs there. The checks are Node scripts that say they started and end when the test says so: no test
 // waits for a length of time.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -279,7 +279,12 @@ describe('heavy <command>', () => {
     mkdirSync(queue)
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
     const windir = process.env.SystemRoot
-    const ask = () => takePlace({ label: 'b', waitMs: 0, say: () => undefined, env: env('16:2') })
+    const ask = async () => {
+      const answered = await takePlace({ label: 'b', waitMs: 0, say: () => undefined, env: env('16:2') })
+      // This process lives on, so what it left in the queue would count as one that waits before the next.
+      for (const name of files('w')) unlinkSync(join(queue, name))
+      return answered
+    }
     const hold = (): void => writeFileSync(place, JSON.stringify({ pid: dead, label: 'pnpm lint', child: dead }))
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
     process.env.SystemRoot = join(root, 'windows')
