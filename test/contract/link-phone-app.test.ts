@@ -60,6 +60,7 @@ it('the Assistant is offered the computer alone as its second home', async () =>
 })
 
 it('the computer alone is asked what waits there', async () => {
+  app.asked.length = 0
   const { appLinkedWaits } = await import('../../src/main/assistant/window/app')
   expect((await appLinkedWaits().refresh()).map(({ name, problem }) => ({ name, problem }))).toEqual([{ name: 'Desk', problem: null }])
   expect(app.asked).toEqual([`${PC} assistant.waiting`])

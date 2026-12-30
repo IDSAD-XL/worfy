@@ -134,13 +134,15 @@ const dialog = () => screen.getByTestId('assistant-pair-dialog')
 const said = () => toasts.getState().toasts.map(({ kind, text }) => [kind, text])
 const lines = () => within(dialog()).getAllByRole('listitem').map((line) => line.textContent)
 
+/** The state of the link last given: an older one is not taken (acceptLinkState). */
+let linkRevision = 0
 it('a search of Settings finds the row while a computer is linked, not for a phone alone (worfy-mobile ticket 02)', () => {
   const machine = (platform?: 'ios'): LinkState['linked'][number] => ({ id: platform ?? 'pc', name: 'One', state: 'online', certificateChanged: false, access: 'off', platform })
-  const found = (revision: number, linked: LinkState['linked']): boolean => {
-    act(() => acceptLinkState({ revision, machine: null, problem: null, listening: true, addresses: [], bonjour: false, linking: { open: false, code: null, expiresAt: null, linked: null, failure: null }, linked, discovered: [], projectsAccess: false, keepAwake: true, tailscale: false }))
+  const found = (linked: LinkState['linked']): boolean => {
+    act(() => acceptLinkState({ revision: ++linkRevision, machine: null, problem: null, listening: true, addresses: [], bonjour: false, linking: { open: false, code: null, expiresAt: null, linked: null, failure: null }, linked, discovered: [], projectsAccess: false, keepAwake: true, tailscale: false }))
     return PAIR_ROW.available()
   }
-  expect([found(1, []), found(2, [machine('ios')]), found(3, [machine('ios'), machine()]), found(4, [])]).toEqual([false, false, true, false])
+  expect([found([]), found([machine('ios')]), found([machine('ios'), machine()]), found([])]).toEqual([false, false, true, false])
 })
 
 describe('the states of the pair', () => {
