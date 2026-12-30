@@ -30,11 +30,13 @@ git остановлен лицензией — worfy говорит это пр
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-git-row.test.ts test/unit/xcode-license-toast.test.tsx test/contract/first-run-checks.test.ts test/contract/git-environment.test.ts test/contract/harness-migrate.test.ts test/contract/github-prs.test.ts test/unit/acceptance-stable-line.test.ts test/contract/flight-recorder-github.test.ts test/contract/work-track-github.test.ts test/unit/schedule-run-lines.test.ts test/contract/pr-inbox.test.ts` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
   - evidence: test-run pass · `bash harness/bin/tests/machine-check.test.sh` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <file> --repeats 9`, each alone: test/contract/github-prs.test.ts, flight-recorder-github, flight-recorder-service, health-git-row, ticket-path-reader, work-track-github, test/unit/acceptance-stable-line.test.ts, autopilot-run exit 0 · mac - · 70e4c32dcc16224ca3ec766d2422d57059b28c10
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <file> --repeats 3`, each alone: test/contract/flight-recorder-github.test.ts, flight-recorder-service, ticket-path-reader, github-prs, test/unit/acceptance-stable-line.test.ts exit 0 · mac - · 183034b645e6d101f29737035a81bf67b289140d
 - [ ] Проверено поиском, что других вызовов git с окружением worfy целиком не осталось, или они названы в «Итог» с причиной.
   - evidence: commit pass · worfy-polish/593: git of worfy never goes to the repository a GIT_DIR of the shell names · - - · 07ac64059
 - [ ] Страницы `docs/features` и русские верны.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 70e4c32dcc16224ca3ec766d2422d57059b28c10
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 183034b645e6d101f29737035a81bf67b289140d
 - [ ] CI PR-а зелёный.
 
 ## Итог
