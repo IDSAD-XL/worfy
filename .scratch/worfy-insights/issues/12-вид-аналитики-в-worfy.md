@@ -40,8 +40,12 @@ Orchestrator до начала Ticket-а; выбранное записывае�
 ## Готово, когда
 
 - [ ] Unit test: без ключа вида нет в трёх местах; ключ добавлен — есть; удалён — нет, и файлов недели тоже.
+  - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/contract/insights-week-read.test.ts test/unit/insights-week-view.test.tsx test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · 86dd6cf1d56fe90ca2fbbe8fa7aab53d68eff750
 - [ ] Contract test: 401, нет сети, ответ новее схемы, пустая неделя; ключа нет в log-е, Report-е и ответах каналов.
+  - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/contract/insights-week-read.test.ts test/unit/insights-week-view.test.tsx test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · 86dd6cf1d56fe90ca2fbbe8fa7aab53d68eff750
 - [ ] Contract test: канал закрыт для Linked machine и Assistant-а.
+  - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/contract/insights-week-read.test.ts test/unit/insights-week-view.test.tsx test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · 86dd6cf1d56fe90ca2fbbe8fa7aab53d68eff750
+  - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/unit/assistant-calls-catalog.test.ts` exit 0 · mac - · 86dd6cf1d56fe90ca2fbbe8fa7aab53d68eff750
 - [ ] Снимки 900 и 1440 px в обеих темах: полная неделя, пустая, без сети.
 - [ ] (вручную) Сделай: вставь ключ и открой вид → Должно быть: числа последней недели, те же, что отдаёт сервер.
   - needs: mac stable
@@ -81,4 +85,6 @@ Orchestrator до начала Ticket-а; выбранное записывае�
 **Снимки** смотрел сам: полная неделя, пустая и без сети — 900 и 1440 px, обе темы, все двенадцать; ключ не подошёл, Settings без ключа и с ключом — по одному или два. Это HTML настоящего `AppShell` с настоящими стилями в
 Chrome и выдуманными числами, не снимок приложения. По ним исправлены рамки строк, полоса под Details в узком окне и теснота у поля ключа. В репозиторий не положены: их ещё не смотрел человек.
 
-**Не проверено.** Полный `pnpm test`, e2e и Windows — их запускает CI. С настоящим сервером и в настоящем приложении вид не открывали.
+**Проверено перед PR:** gate fast зелёный — это полные `pnpm lint`, `pnpm typecheck` и `pnpm test`.
+
+**Не проверено.** e2e, Windows и `ci-ok`: их запускает CI. С настоящим сервером и в настоящем приложении вид не открывали.
