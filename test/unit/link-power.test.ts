@@ -336,6 +336,9 @@ describe('keep-awake for a phone', () => {
     expect(again.held).toBe(false)
     desk.service.settings.set({ phoneAwake: true })
     expect(again.held).toBe(true)
+    // Turned on, the switch leaves the file: the "off" of before may not come back as a key of a newer build.
+    await bench.restart(desk)
+    expect(desk.service.settings.get().phoneAwake).toBeUndefined()
   })
 
   it('Full access taken away releases it at once, given back takes it again: Read only, Off, and access off for everyone', async () => {

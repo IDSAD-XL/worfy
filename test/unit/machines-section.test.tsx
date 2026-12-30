@@ -870,8 +870,12 @@ describe('a phone among the Linked machines (worfy-mobile ticket 02)', () => {
   it('Settings → Machines has the switch for the iPhone only while one is linked', async () => {
     await mountSettings(linkState(1, { projectsAccess: true, linked: [machine(MINI, 'Mini', 'online', false, 'all')] }))
     expect(screen.queryByRole('switch', { name: PHONE_AWAKE })).toBeNull()
+    // A search in Settings finds the switch only while it is there.
+    const { searchRows } = await import('../../src/renderer/settings/MachinesSection')
+    expect(searchRows.phoneAwake.available()).toBe(false)
     act(() => main.linkChanged(linkState(2, withPhone('awake'))))
     expect(phoneAwake().getAttribute('aria-checked')).toBe('true')
+    expect(searchRows.phoneAwake.available()).toBe(true)
     act(() => main.linkChanged(linkState(3, { projectsAccess: true })))
     expect(screen.queryByRole('switch', { name: PHONE_AWAKE })).toBeNull()
   })
@@ -903,6 +907,7 @@ describe('a phone among the Linked machines (worfy-mobile ticket 02)', () => {
     expect(phoneAwake().disabled).toBe(true)
     expect(phoneAwake().getAttribute('aria-checked')).toBe('false')
     expect(phoneAwakeLines()).toEqual(['Works for an iPhone with Full access'])
+    expect(phoneAwake().title).toBe('Works for an iPhone with Full access')
     expect(screen.getByTestId('settings-machines-phone-awake-row').hasAttribute('data-disabled')).toBe(true)
     fireEvent.click(phoneAwake())
     expect(linkCalls()).toEqual([])

@@ -164,7 +164,7 @@ export default function MachinesSection() {
             testId="link-phone-awake-switch"
             checked={phoneAwake.on && !phoneAwakeIdle}
             disabled={phoneAwakeIdle}
-            title={!access ? NEEDS_ACCESS : undefined}
+            title={!access ? NEEDS_ACCESS : phoneAwakeIdle ? PHONE_AWAKE_LINES['no-access'][0] : undefined}
             onChange={(on) => run(setPhoneAwake(on))}
           />
         </SettingRow>
