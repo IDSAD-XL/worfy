@@ -1,7 +1,8 @@
 # 614: Guard видит push за именем переменной с дефисом
 
 Type: task
-Status: open
+Status: done 2026-12-30T21:58Z
+PR: #3700
 Blocked by: None — can start immediately
 Source: остаток worfy-polish 606 (review)
 
@@ -29,7 +30,9 @@ Schedule и Autopilot не отправят commit-ы в обход правил
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · the final tests on the old code: 103 cases red in vitest, 8 in guard-merge.test.sh, 4 in land-docs-queue.test.sh; 45 mutants red · mac - · 9b009226e781b51dcdc847c4a7aea7d00af7dac4
   - evidence: test-run pass · 37 .test.sh files that name a changed file, plugin-neutral, start-context and hook-cost among them, and 49 vitest files: exit 0 · mac - · 9b009226e781b51dcdc847c4a7aea7d00af7dac4
+  - evidence: review pass · PR #3694 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3694 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 
 ## Итог
 

@@ -1,7 +1,8 @@
 # 24: Общий код worfy читается движком телефона
 
 Type: task
-Status: open
+Status: done 2026-12-30T21:58Z
+PR: #3700
 Blocked by: None — can start immediately
 Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
@@ -21,13 +22,18 @@ Script стоит в `scripts/`, а не в `mobile/`: проверяет он `
 - [ ] script красный на `(?i:…)` в литерале и в строке `new RegExp` (сегодня на main он находит три таких выражения из 93 созданных при загрузке), после правки зелёный;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/hermes-check.test.ts` exit 0 · mac - · 7239c4d8d1d22be95c8a614b316660eada606e36
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/hermes-check.test.ts --repeats 9` exit 0 · mac - · f273b0eceef5edfd3c01a178bf540fde83c1d402
+  - evidence: review pass · PR #3697 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] Masking даёт прежний ответ на всех своих fixture-ах, и новый test держит большие и маленькие буквы в обоих местах;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <38 test files of Masking>` exit 0 · mac - · 7239c4d8d1d22be95c8a614b316660eada606e36
+  - evidence: review pass · PR #3697 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] в шапке script-а сказано, чего он не видит: выражений, которые создаёт функция при вызове;
   - evidence: commit pass · worfy-mobile/24: Masking without inline flags, a check of the shared expressions by the compiler of Hermes · - - · 7239c4d8d1d22be95c8a614b316660eada606e36
+  - evidence: review pass · PR #3697 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] job идёт на pull request с `src/shared/`, её время записано в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/ci-workflow.test.ts` exit 0 · mac - · 7239c4d8d1d22be95c8a614b316660eada606e36
+  - evidence: review pass · PR #3697 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+  - evidence: review pass · PR #3697 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 
 ## Итог
 

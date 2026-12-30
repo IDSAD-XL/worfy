@@ -1,7 +1,8 @@
 # 27: Уменьшенная картинка Result-а
 
 Type: task
-Status: open
+Status: done 2026-12-30T21:57Z
+PR: #3700
 Blocked by: None — can start immediately
 Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
@@ -19,13 +20,18 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 - [ ] копия делается по запросу и не пишется в репозиторий; снимок уже 600 точек отдаётся как есть;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts --repeats 9` exit 0 · mac - · 4c5c499047129a455b7fd62c18771206135d3b02
+  - evidence: review pass · PR #3698 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] светлая и тёмная картинка, клип, Code story, битый файл и файл больше предела — у каждого свой верный ответ;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts test/contract/image-protocol.test.ts test/contract/copy-renderer.test.ts` exit 0 · mac - · 4c5c499047129a455b7fd62c18771206135d3b02
+  - evidence: review pass · PR #3698 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] прежние части отвечают как раньше; размер копии для настоящих снимков из `evidence/` записан;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/results-file.test.ts` exit 0; the sizes stand in the result · mac - · 4c5c499047129a455b7fd62c18771206135d3b02
+  - evidence: review pass · PR #3698 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] сетка из 60 запросов не держит главный поток: test главного потока зелёный.
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t results-small-pictures --repeats 9` exit 0 · mac - · 4c5c499047129a455b7fd62c18771206135d3b02
+  - evidence: review pass · PR #3698 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+  - evidence: review pass · PR #3698 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 
 ## Итог
 

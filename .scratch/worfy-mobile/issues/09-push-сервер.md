@@ -1,7 +1,8 @@
 # 09: Маленький сервер для push
 
 Type: task
-Status: open
+Status: done 2026-12-30T21:57Z
+PR: #3700
 Blocked by: None — can start immediately
 Source: [spec.md](../spec.md), «Push»; вопрос 1 («да», владелец 2026-12-30)
 
@@ -38,10 +39,13 @@ Source: [spec.md](../spec.md), «Push»; вопрос 1 («да», владел�
 - [ ] Contract test с настоящим Worker-ом и подменой Apple: подпись JWT верна и берётся из памяти, все четыре ответа, отказ без ключа, слишком большое тело, чужой путь.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-server.test.ts --repeats 9` exit 0 · mac - · 3fc71f2adee9204a792fdd1b99706115af4b5c7e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-server.test.ts --repeats 9` exit 0 · mac - · e5a0ef71ff4b872bb7e91031d4c0f96afc27a8d4
+  - evidence: review pass · PR #3689 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] Test: в ответах и log-е нет token-а, ключа и текста Apple.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-server.test.ts --repeats 9` exit 0 · mac - · 3fc71f2adee9204a792fdd1b99706115af4b5c7e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-server.test.ts --repeats 9` exit 0 · mac - · e5a0ef71ff4b872bb7e91031d4c0f96afc27a8d4
+  - evidence: review pass · PR #3689 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3689 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 
 ## Итог
 

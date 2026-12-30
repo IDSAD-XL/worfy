@@ -1,7 +1,8 @@
 # 02: worfy знает, что связан телефон
 
 Type: task
-Status: open
+Status: done 2026-12-30T21:57Z
+PR: #3700
 Blocked by: None — can start immediately
 Source: [spec.md](../spec.md), «Что добавить в worfy», пункты 1, 2, 3, 4 и 7; «Ticket-ы по порядку»
 
@@ -40,16 +41,21 @@ Assistant на телефоне (07), push (09, 10), сон компьютера
 - [ ] Contract test на настоящем Link-е (`test/contract/link-bench.ts`): телефон связан, назвался `ios`, ушёл и вернулся; компьютер ему не звонил; адреса получил только он.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts` exit 0 · mac - · aa9adcd32a9ca5f9e285062230b499cffcecbd9f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts` exit 0 · mac - · e8f65a014e07c852a370f24b6d159587cce17cd2
+  - evidence: review pass · PR #3695 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] Unit test-ы: Autopilot, старт worfy, выбор дома Assistant-а и «что ждёт» телефон не трогают, а компьютер — как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts test/contract/link-phone-app.test.ts test/unit/link-first-connection.test.ts` exit 0 · mac - · f473e99ff41bd5d570de40afda8049dd583e1258
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts test/contract/link-phone-app.test.ts test/unit/link-first-connection.test.ts` exit 0 · mac - · e8f65a014e07c852a370f24b6d159587cce17cd2
+  - evidence: review pass · PR #3695 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] Старая сторона с новой в обе стороны: HELLO без новых полей и с незнакомыми.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts` exit 0 · mac - · aa9adcd32a9ca5f9e285062230b499cffcecbd9f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts` exit 0 · mac - · e8f65a014e07c852a370f24b6d159587cce17cd2
+  - evidence: review pass · PR #3695 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] Картинки Machines и окна связи с телефоном в обеих темах просмотрены.
   - evidence: screenshot pass · `../evidence/02-machines-light.png` · mac dev · aa9adcd32a9ca5f9e285062230b499cffcecbd9f · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/02-link-a-machine-dark.png` · mac dev · aa9adcd32a9ca5f9e285062230b499cffcecbd9f · scrub: 2026-12-30
+  - evidence: review pass · PR #3695 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3695 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 
 ## Итог
 

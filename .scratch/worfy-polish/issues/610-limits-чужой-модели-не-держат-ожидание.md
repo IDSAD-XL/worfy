@@ -1,7 +1,8 @@
 # 610: Limits другой модели или другого Vendor-а не держат Session
 
 Type: task
-Status: open
+Status: done 2026-12-30T21:57Z
+PR: #3700
 Blocked by: None — can start immediately
 Source: остатки worfy-polish 603 и 601 (review)
 
@@ -33,7 +34,9 @@ Orchestrator просыпается и продолжает работу, ког
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · `vitest: the 14 changed test files, --repeats 9; 13 mutants, each red` exit 0 · mac - · 4fdc76a2109454037c795eac4fbcb6edf41e0995
   - evidence: test-run pass · vitest: the 5 changed test files of round 1, --repeats 9; 9 more mutants, each red · mac - · 2ab539668968eb528bdd0679a475da2132eb9f3f
+  - evidence: review pass · PR #3693 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3693 · - - · 98bce1f6428a0cc0d966bd4b5a6da9fbcbaa3090
 
 ## Итог
 
