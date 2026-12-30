@@ -5,7 +5,7 @@
 // schedule on Monday, once more a week later, and in between when the owner asks.
 import { FEATURE_IDS } from '../../src/shared/insights/schema'
 import { mondayOf, weekOf, type Digest, type PromiseRow, type Week } from '../../src/shared/insights/week'
-import { ACTIVE_DAYS, ACTIVE_MIN, proposalOf, REPEAT_DAYS, WINDOW_DAYS, type Promised } from './promises'
+import { ACTIVE_DAYS, proposalOf,REPEAT_DAYS, WINDOW_DAYS, type Promised } from './promises'
 import { MONTH_MAX } from './spend'
 import { bestDiagnosis, dayBefore, monthOf, spentIn, whatWaits, type Database, type Result, type Statement } from './store'
 
@@ -107,13 +107,12 @@ const after = (day: string, days: number): string => `date(${day}, '+${days} day
 interface PromiseSums {
   promise: string
   active: number
-  /** The active ones as they were when the week began. */
-  activeBefore: number
   got: number
 }
 /**
  * The promises that may stand in the week. The days of an installation start with its first Report of the build, on the day of the release at the
- * earliest; nothing it did before them counts, nor what it did behind them. `until`: the last day that is over.
+ * earliest; nothing it did before them counts, nor what it did behind them. An error of the build before counts neither: on the day of an update
+ * both may have had some. `until`: the last day that is over.
  */
 const promises = (db: Database, { from, to }: Days, until: string): Statement => {
   const window = (table: string): string => `${table}.day BETWEEN begun.day AND min(${after('begun.day', WINDOW_DAYS - 1)}, ?3)`
@@ -126,11 +125,9 @@ const promises = (db: Database, { from, to }: Days, until: string): Statement =>
          SELECT key, install, min(day) AS day FROM promise CROSS JOIN installs CROSS JOIN code_days ON code_days.install = installs.id AND day BETWEEN released AND ?3
          WHERE known = 1 AND code_days.build >= promise.build GROUP BY key, install),
        reported AS (
-         SELECT key, count(*) AS days, sum(code_days.day < ?1) AS before FROM begun CROSS JOIN code_days ON code_days.install = begun.install AND ${window('code_days')}
-         GROUP BY key, begun.install)
+         SELECT key, count(*) AS days FROM begun CROSS JOIN code_days ON code_days.install = begun.install AND ${window('code_days')} GROUP BY key, begun.install)
        SELECT value AS promise,
          (SELECT count(*) FROM reported WHERE key = promise.key AND days >= ${ACTIVE_DAYS}) AS active,
-         (SELECT count(*) FROM reported WHERE key = promise.key AND before >= ${ACTIVE_DAYS}) AS activeBefore,
          CASE value ->> 'measure' WHEN 'feature' THEN
            (SELECT count(*) FROM (SELECT 1 FROM begun CROSS JOIN usage_days
               ON usage_days.feature = value ->> 'feature' AND usage_days.install = begun.install AND ${window('usage_days')}
@@ -138,21 +135,34 @@ const promises = (db: Database, { from, to }: Days, until: string): Statement =>
          ELSE
            (SELECT coalesce(sum(count), 0) FROM begun CROSS JOIN group_days
               ON group_days.fingerprint = value ->> 'fingerprint' AND group_days.install = begun.install AND ${window('group_days')}
-            WHERE begun.key = promise.key)
+            WHERE begun.key = promise.key AND group_days.build >= promise.build)
          END AS got
        FROM promise ORDER BY key`,
     )
     .bind(from, to, until)
 }
 
+interface Proposed {
+  week: string
+  id: string
+}
+/** The promises that have their proposal in an earlier week, as the owner could read it there. One that is looked at has its last day in the two weeks before. */
+const proposed = (db: Database, from: string): Statement =>
+  db
+    .prepare(
+      `SELECT week, value ->> 'id' AS id FROM weeks CROSS JOIN json_each(weeks.json, '$.promises.list')
+       WHERE week >= ?1 AND week < ?2 AND value ->> 'proposal' <> 'NOT ENOUGH DATA'`,
+    )
+    .bind(weekOf(dayBefore(from, REPEAT_DAYS - WINDOW_DAYS)), weekOf(from))
+
 const daysFrom = (first: string, last: string): number => Math.round((Date.parse(last) - Date.parse(first)) / 86_400_000) + 1
 
-/** The row of a promise; undefined when it has had its proposal in an earlier week. */
-function promiseRow({ promise, active, activeBefore, got }: PromiseSums, from: string, today: string, until: string): PromiseRow | undefined {
+/** The row of a promise; undefined when it has its proposal in an earlier week. One before its last day was about an earlier release under the same id. */
+function promiseRow({ promise, active, got }: PromiseSums, earlier: Proposed[], today: string, until: string): PromiseRow | undefined {
   const promised = JSON.parse(promise) as Promised
   const last = dayBefore(promised.released, 1 - WINDOW_DAYS)
   const over = last <= until
-  if (over && last < from && activeBefore >= ACTIVE_MIN) return undefined
+  if (earlier.some(({ week, id }) => id === promised.id && week >= weekOf(last))) return undefined
   return {
     id: promised.id,
     measure: promised.measure,
@@ -173,13 +183,14 @@ async function count(db: Database, from: string, time: number): Promise<Digest> 
   const today = now < days.to ? now : days.to
   const until = now <= days.to ? dayBefore(now, 1) : days.to
   const month = monthOf(today)
-  const [first, second, top, used, promised] = (await db.batch<unknown>([
+  const [first, second, top, used, promised, earlier] = (await db.batch<unknown>([
     installsAndCode(db, days),
     sums(db, days, month),
     topErrors(db, days),
     features(db, days),
     promises(db, { from, to: today }, until),
-  ])) as [Result<Installs & Code>, Result<Sums>, Result<Top>, Result<Used>, Result<PromiseSums>]
+    proposed(db, from),
+  ])) as [Result<Installs & Code>, Result<Sums>, Result<Top>, Result<Used>, Result<PromiseSums>, Result<Proposed>]
   const { sent, before, quarantined, newestBuild, onNewest, ...code } = first.results[0]!
   const { total, new: fresh, back, fixed, diagnoses, rejected, right, wrong, spent, problem } = second.results[0]!
   return {
@@ -196,7 +207,7 @@ async function count(db: Database, from: string, time: number): Promise<Digest> 
     },
     promises: {
       problem: problem === null ? null : `promises.json was not read: ${problem}`,
-      list: promised.results.map((row) => promiseRow(row, from, today, until)).filter((row) => row !== undefined),
+      list: promised.results.map((row) => promiseRow(row, earlier.results, today, until)).filter((row) => row !== undefined),
     },
     diagnoses: { total: diagnoses, rejected, right, wrong },
     server: { month, spent, limit: MONTH_MAX, waits: await whatWaits(db) },

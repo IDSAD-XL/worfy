@@ -136,13 +136,16 @@ export const digestSchema = z.object({
     total: count,
     /** Answers to the server that quoted what stands nowhere: they count as "not found". */
     rejected: count,
-    /** Causes the owner marked in this week, by the labels `cause-right` and `cause-wrong` of the issue. */
+    /**
+     * Causes marked as right, by the label `cause-right` of the issue, in the week the server read it: the night after the owner put it on, at 03:20 UTC.
+     * So one of a Sunday evening counts in the next week. `wrong`: the same with `cause-wrong`.
+     */
     right: count,
     wrong: count,
   }),
   /** The server itself, when the week was counted. */
   server: z.object({
-    /** The month `spent` is about, `2027-02`: the one the week ends in. */
+    /** The month `spent` is about, `2027-02`: the one the week ends in, and for the week that goes on the one of today. */
     month: z.string(),
     /** What the search for causes cost in this month, in microdollars: 1 000 000 are one dollar. */
     spent: count,

@@ -648,7 +648,7 @@ describe('Fixed in', () => {
     const [near, far, other] = [await friend(), await friend(), await friend()]
     await withIssue(near)
     db.sqlite.exec('DELETE FROM group_days')
-    for (const [install, days] of [[near, 60], [far, 91]] as const) db.sqlite.prepare('INSERT INTO group_days VALUES (?, ?, ?, 1)').run(FINGERPRINT, install.id, dayBefore(TODAY, days))
+    for (const [install, days] of [[near, 60], [far, 91]] as const) db.sqlite.prepare('INSERT INTO group_days VALUES (?, ?, ?, 1, 3490)').run(FINGERPRINT, install.id, dayBefore(TODAY, days))
     await fix()
     expect((await report(near, [{ fingerprint: 'c'.repeat(16) }])).groups).toEqual([{ fingerprint: 'c'.repeat(16), state: 'new' }, FIXED])
     expect((await report(near, [])).groups).toEqual([FIXED])
@@ -662,7 +662,7 @@ describe('Fixed in', () => {
     const one = await friend()
     const fingerprints = Array.from({ length: 60 }, (_, index) => index.toString(16).padStart(16, '0'))
     for (const [index, fingerprint] of fingerprints.entries()) {
-      db.sqlite.prepare('INSERT INTO group_days VALUES (?, ?, ?, 1)').run(fingerprint, one.id, TODAY)
+      db.sqlite.prepare('INSERT INTO group_days VALUES (?, ?, ?, 1, 3490)').run(fingerprint, one.id, TODAY)
       db.sqlite.prepare("INSERT INTO issues (fingerprint, number, created, fixed_in, fixed_day) VALUES (?, ?, '2027-01-01', 5000, ?)").run(fingerprint, index + 1, dayBefore(TODAY, index))
     }
     expect((await report(one, [])).groups.map(({ fingerprint }) => fingerprint)).toEqual(fingerprints.slice(0, 50))

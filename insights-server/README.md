@@ -162,7 +162,7 @@ to you alone, by a key you make up. Later worfy shows it on a page of its own.
 
 - **When it is counted.** On Monday at 06:07 UTC, and once more a week later: a computer that was off sends its Reports late. In between, and for the week that goes on, whenever you ask, every ten minutes at most.
 - **`weeks`** has the weeks the schedule has counted. An empty week is there too, so one that is missing means: the schedule did not run. You can still ask for it, up to 12 weeks back.
-- **What each number means** stands beside it in `src/shared/insights/week.ts`. A label `cause-right` or `cause-wrong` counts in the week you put it on; the server reads the labels at 03:20 UTC, and both together say nothing.
+- **What each number means** stands beside it in `src/shared/insights/week.ts`. A label `cause-right` or `cause-wrong` counts in the week the server reads it, at 03:20 UTC of the night after you put it on: one of a Sunday evening is in the next week. Both together say nothing.
 
 ### Promise
 
@@ -176,7 +176,7 @@ An Epic that brings something new says what it is to change, and the numbers of 
 { "id": "worfy-sleep", "measure": "error", "fingerprint": "a1b2c3d4e5f60718", "atMost": 2, "released": "2027-01-11", "build": 3600 }
 ```
 
-`feature`: so many installations use it on two different days. Take a Feature of `FEATURE_IDS` in `src/shared/insights/schema.ts`; a new one is counted there first. `error`: it comes at most so often, on all together.
+`feature`: so many installations use it on two different days. Take a Feature of `FEATURE_IDS` in `src/shared/insights/schema.ts`; a new one is counted there first. `error`: it comes at most so often in that build or a newer one, on all together.
 The 14 days start with the release, for each installation with its first Report of that build. Then the week says `KEEP` (kept), `REWORK` (half or more; an error up to twice as often) or `REMOVE`. With fewer
 than 8 installations that sent a Report on 7 of their days it says `NOT ENOUGH DATA`, up to 28 days after the release. You decide; the server switches nothing off. It reads the file from `main` once a night,
 so no deploy is needed. A file it cannot read changes nothing, and the week says why. No promise is made up for an Epic of the past.

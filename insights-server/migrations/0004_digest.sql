@@ -17,6 +17,13 @@ ALTER TABLE code_days ADD COLUMN build INTEGER;
 UPDATE code_days SET build = sent.build FROM (SELECT install, day, max(json ->> '$.app.build') AS build FROM reports GROUP BY install, day) AS sent
   WHERE sent.install = code_days.install AND sent.day = code_days.day;
 
+-- The last build that had the error on the day, of all Reports about it. On the day of an update the build before it is not blamed on the new one.
+ALTER TABLE group_days ADD COLUMN build INTEGER;
+UPDATE group_days SET build = sent.build FROM (
+    SELECT install, day, error.value ->> 'fingerprint' AS fingerprint, max(error.value ->> 'lastBuild') AS build
+    FROM reports CROSS JOIN json_each(reports.json, '$.errors') AS error GROUP BY 1, 2, 3) AS sent
+  WHERE sent.fingerprint = group_days.fingerprint AND sent.install = group_days.install AND sent.day = group_days.day;
+
 -- The day the server saw a fixed error again; it stays when the issue was told.
 ALTER TABLE issues ADD COLUMN back_day TEXT;
 -- Whether the cause in the issue is right, by its labels, and the day this was read.

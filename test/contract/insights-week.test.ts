@@ -274,12 +274,15 @@ describe('the numbers of a week', () => {
     expect((await week('2027-W08')).diagnoses).toMatchObject({ right: 1, wrong: 0 })
   })
 
-  it('say what waits, and the money of the month the week ends in', async () => {
+  it('say what waits, and the money of the month the week ends in, or of this month while it goes on', async () => {
     db.sqlite.exec(`INSERT INTO settings (name, value) VALUES ('github_failed', '2027-02-22T00:00:00Z');
       INSERT INTO spend VALUES ('2027-02-28', '1', 'f', 'm', 5, 'cause'); INSERT INTO spend VALUES ('2027-03-01', '2', 'f', 'm', 70, 'cause')`)
     goTo('2027-03-01')
     expect((await week('2027-W08')).server).toEqual({ month: '2027-02', spent: 5, limit: MONTH_MAX, waits: ['issues'] })
     expect((await week('2027-W09')).server).toMatchObject({ month: '2027-03', spent: 70 })
+    // The week that goes on ends in April.
+    goTo('2027-03-30')
+    expect((await week('2027-W13')).server).toMatchObject({ month: '2027-03', spent: 70 })
   })
 })
 
@@ -414,8 +417,10 @@ describe('a promise', () => {
   }
   /** Reports of a build about these days, the first `used` of them with jira. */
   const use = async (install: Install, on: string[], { build = 3500, used = 0, errors = 0 } = {}): Promise<void> => {
-    for (const [index, day] of on.entries()) await report(install, day, { build, usage: index < used ? { jira: 1 } : {}, errors: errors > 0 ? [errorOf(SLEEP, errors)] : [] })
+    const found = errors > 0 ? [errorOf(SLEEP, errors, { lastBuild: build })] : []
+    for (const [index, day] of on.entries()) await report(install, day, { build, usage: index < used ? { jira: 1 } : {}, errors: found })
   }
+  const proposalIn = async (name: string): Promise<unknown> => (await week(name)).promises.list.map(({ proposal }) => proposal)
 
   it('has its proposal in the week its 14 days end in, and stands there with the day before that', async () => {
     const all = await friends(8)
@@ -439,6 +444,73 @@ describe('a promise', () => {
     expect((await week('2027-W08')).promises.list).toMatchObject([{ day: 14, proposal: null }])
     goTo('2027-02-24')
     expect((await week('2027-W08')).promises.list).toMatchObject([{ day: 14, proposal: 'NOT ENOUGH DATA' }])
+    // The last day is the Sunday of the week, and today.
+    await promise({ ...jira, released: '2027-02-15' })
+    goTo('2027-02-28')
+    expect((await week('2027-W08')).promises.list).toMatchObject([{ day: 14, proposal: null }])
+    goTo('2027-03-01')
+    expect((await week('2027-W08')).promises.list).toMatchObject([{ day: 14, proposal: 'NOT ENOUGH DATA' }])
+  })
+
+  it.each([
+    ['a Report that came nine days late', '2027-02-14'],
+    ['an installation that was taken out of the quarantine', undefined],
+  ])('shows its proposal in a later week when the week it was due in had not enough data: %s', async (_, lateDay) => {
+    const all = await friends(8)
+    for (const one of all.slice(0, 7)) await use(one, days('2027-02-08', 7), { used: 2 })
+    const eighth = all[7]!
+    await use(eighth, days('2027-02-08', lateDay === undefined ? 7 : 6), { used: 2 })
+    const known = db.sqlite.prepare('UPDATE installs SET known = ? WHERE id = ?')
+    if (lateDay === undefined) known.run(0, eighth.id)
+    // The second one is of a build nobody has.
+    await promise(jira, { ...jira, id: 'other', build: 9999 })
+    await schedule()
+    goTo('2027-03-01')
+    await schedule('2027-03-01')
+    const none = 'NOT ENOUGH DATA'
+    expect([await proposalIn('2027-W07'), await proposalIn('2027-W08')]).toEqual([[none, none], [none, none]])
+
+    if (lateDay === undefined) known.run(1, eighth.id)
+    else await use(eighth, [lateDay])
+    goTo('2027-03-08')
+    await schedule('2027-03-08')
+    // The week it was due in stands as the owner read it; the one before the last is counted once more.
+    expect([await proposalIn('2027-W07'), await proposalIn('2027-W08'), await proposalIn('2027-W09')]).toEqual([[none, none], ['KEEP', none], [none]])
+  })
+
+  it('keeps its row when its week is counted once more, and has a new one when it is promised once more', async () => {
+    for (const one of await friends(8)) await use(one, days('2027-02-08', 7), { used: 2 })
+    await promise(jira)
+    expect(await proposalIn('2027-W07')).toEqual(['KEEP'])
+    goTo(MONDAY, '12:10')
+    expect(await week('2027-W07')).toMatchObject({ counted: `${MONDAY}T12:10:00.000Z`, promises: { list: [{ proposal: 'KEEP' }] } })
+    // The same id with a later release: the proposal before it was about other days.
+    await promise({ ...jira, released: '2027-02-09' })
+    goTo('2027-03-01')
+    expect(await proposalIn('2027-W08')).toEqual(['NOT ENOUGH DATA'])
+  })
+
+  it('whose last day is a Monday has its proposal in the week that begins with it', async () => {
+    for (const one of await friends(8)) await use(one, days('2027-02-09', 7), { used: 2 })
+    await promise({ ...jira, released: '2027-02-09' })
+    // The 28 days end on the Monday of 2027-W10.
+    goTo('2027-03-15')
+    const proposals: unknown[] = []
+    for (const name of ['2027-W07', '2027-W08', '2027-W09', '2027-W10']) proposals.push(await proposalIn(name))
+    expect(proposals).toEqual([[null], ['KEEP'], [], []])
+  })
+
+  it.each([
+    ['of the old build does not count', 3499, 0, 'KEEP'],
+    ['without a build does not count', null, 0, 'KEEP'],
+    ['of the new build counts', 3500, 8, 'REMOVE'],
+  ])('about an error: a case on the day of the update %s', async (_, lastBuild, got, proposal) => {
+    for (const one of await friends(8)) {
+      await report(one, '2027-02-08', { build: 3500, errors: [errorOf(SLEEP, 1, { lastBuild })] })
+      await use(one, days('2027-02-09', 6))
+    }
+    await promise(sleep)
+    expect((await week('2027-W07')).promises.list).toMatchObject([{ got, active: 8, proposal }])
   })
 
   it('counts a Feature on two days, not twice on one, and nothing of an older build', async () => {
@@ -531,7 +603,7 @@ describe('400 days of 60 installations', () => {
       INSERT INTO code_days SELECT id, day, 10, 5, 1, 2, 1, 0, 1, 1, 3500 + 10 - i / 40 FROM installs, days;
       INSERT INTO usage_days SELECT value, installs.id, day, 1 FROM installs, days, json_each('${JSON.stringify(FEATURE_IDS.slice(0, 8))}');
       INSERT INTO groups SELECT 'f' || i, 1, 'log', 'autopilot', 'x', 1, 1, '2026-01-01', '2027-02-21', 'r', 1 FROM days;
-      INSERT INTO group_days SELECT 'f' || ((i + length(id)) % 400), id, day, 1 FROM installs, days`)
+      INSERT INTO group_days SELECT 'f' || ((i + length(id)) % 400), id, day, 1, 3500 FROM installs, days`)
     promisesFile = () => new Response(JSON.stringify([{ id: 'p', measure: 'feature', feature: 'session', target: 5, released: '2027-02-08', build: 3500 }] satisfies Promised[]))
     await night()
     await schedule('2027-02-15')
@@ -555,25 +627,37 @@ describe('400 days of 60 installations', () => {
   })
 })
 
-describe('the new column', () => {
-  it('gets the builds of the Reports that are there already, the newest of a day', () => {
+describe('the new columns', () => {
+  it('get the builds of the Reports that are there already, the newest of a day', () => {
     const folder = join(import.meta.dirname, '../../insights-server/migrations')
     const old = new DatabaseSync(':memory:')
     for (const file of ['0001_start.sql', '0002_issues.sql', '0003_diagnose.sql']) old.exec(readFileSync(join(folder, file), 'utf8'))
-    const sent = old.prepare("INSERT INTO reports VALUES (?, ?, ?, json_object('app', json_object('build', ?)))")
-    sent.run('a', '1', '2027-02-15', 3490)
-    sent.run('a', '2', '2027-02-15', 3522)
-    sent.run('a', '3', '2027-02-16', null)
-    sent.run('b', '1', '2027-02-15', 3400)
+    const send = (install: string, id: string, day: string, build: number | null, ...errors: [fingerprint: string, lastBuild: number | null][]): void => {
+      const json = JSON.stringify({ app: { build }, errors: errors.map(([fingerprint, lastBuild]) => ({ fingerprint, lastBuild })) })
+      old.prepare('INSERT INTO reports VALUES (?, ?, ?, ?)').run(install, id, day, json)
+    }
+    send('a', '1', '2027-02-15', 3490, [SLEEP, 3490], [DISK, 3490])
+    send('a', '2', '2027-02-15', 3522, [SLEEP, 3500], [DISK, 3400])
+    send('a', '3', '2027-02-16', null, [SLEEP, null])
+    send('b', '1', '2027-02-15', 3400, [SLEEP, 3399])
     for (const [install, day] of [['a', '2027-02-15'], ['a', '2027-02-16'], ['b', '2027-02-15'], ['b', '2026-02-15']]) {
       old.prepare('INSERT INTO code_days VALUES (?, ?, 1, 1, 1, 1, 1, 1, 1, 1)').run(install!, day!)
+      old.prepare('INSERT INTO group_days VALUES (?, ?, ?, 1)').run(SLEEP, install!, day!)
     }
+    old.prepare('INSERT INTO group_days VALUES (?, ?, ?, 2)').run(DISK, 'a', '2027-02-15')
     old.exec(readFileSync(join(folder, '0004_digest.sql'), 'utf8'))
     expect(old.prepare('SELECT install, day, build FROM code_days').all().map((row) => ({ ...row }))).toEqual([
       { install: 'a', day: '2027-02-15', build: 3522 },
       { install: 'a', day: '2027-02-16', build: null },
       { install: 'b', day: '2026-02-15', build: null },
       { install: 'b', day: '2027-02-15', build: 3400 },
+    ])
+    expect(old.prepare('SELECT fingerprint, install, day, count, build FROM group_days ORDER BY fingerprint, install, day').all().map((row) => ({ ...row }))).toEqual([
+      { fingerprint: SLEEP, install: 'a', day: '2027-02-15', count: 1, build: 3500 },
+      { fingerprint: SLEEP, install: 'a', day: '2027-02-16', count: 1, build: null },
+      { fingerprint: SLEEP, install: 'b', day: '2026-02-15', count: 1, build: null },
+      { fingerprint: SLEEP, install: 'b', day: '2027-02-15', count: 1, build: 3399 },
+      { fingerprint: DISK, install: 'a', day: '2027-02-15', count: 2, build: 3490 },
     ])
   })
 })

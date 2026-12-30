@@ -140,9 +140,10 @@ export async function addReport(db: Database, report: Report, today: string): Pr
       .bind(errors, day, id, install),
     db
       .prepare(
-        `INSERT INTO group_days (fingerprint, install, day, count)
-         SELECT value ->> 'fingerprint', ?2, ?3, value ->> 'times' FROM json_each(?1) WHERE true
-         ON CONFLICT (fingerprint, install, day) DO UPDATE SET count = count + excluded.count`,
+        `INSERT INTO group_days (fingerprint, install, day, count, build)
+         SELECT value ->> 'fingerprint', ?2, ?3, value ->> 'times', value ->> 'lastBuild' FROM json_each(?1) WHERE true
+         ON CONFLICT (fingerprint, install, day) DO UPDATE SET count = count + excluded.count,
+           build = max(coalesce(build, excluded.build), coalesce(excluded.build, build))`,
       )
       .bind(errors, install, day),
     // A Feature that was not used gives no row.

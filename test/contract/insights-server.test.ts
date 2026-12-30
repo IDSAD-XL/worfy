@@ -119,7 +119,7 @@ describe('a Report', () => {
     expect(answer).toEqual({ groups: [{ fingerprint: FINGERPRINT, state: 'new' }], diagnosis: 'off' })
 
     const before = stored()
-    expect(before['group_days']).toEqual([{ fingerprint: FINGERPRINT, install: install.id, day: report.day, count: 3 }])
+    expect(before['group_days']).toEqual([{ fingerprint: FINGERPRINT, install: install.id, day: report.day, count: 3, build: 3490 }])
     expect(before['usage_days']).toEqual([
       { feature: 'session', install: install.id, day: report.day, count: 4 },
       { feature: 'terminal', install: install.id, day: report.day, count: 1 },
@@ -178,8 +178,8 @@ describe('a Report', () => {
 
     vi.setSystemTime(new Date('2027-02-16T09:00:00Z'))
     const code = { added: { code: 1, tests: 2, docs: 3 }, deleted: { code: 4, tests: 5, docs: 6 }, branches: 7, tickets: 8 }
-    await signed('/v1/report', install, reportOf(install, { app: { ...first.app, build: 3500 }, errors: [errorGroup({ count: 4 })], usage: { session: 5, habits: 1 }, code }))
-    expect(stored()['group_days']).toEqual([{ fingerprint: FINGERPRINT, install: install.id, day: first.day, count: 7 }])
+    await signed('/v1/report', install, reportOf(install, { app: { ...first.app, build: 3500 }, errors: [errorGroup({ count: 4, lastBuild: 3499 })], usage: { session: 5, habits: 1 }, code }))
+    expect(stored()['group_days']).toEqual([{ fingerprint: FINGERPRINT, install: install.id, day: first.day, count: 7, build: 3499 }])
     expect(stored()['usage_days']).toEqual([
       { feature: 'habits', install: install.id, day: first.day, count: 1 },
       { feature: 'session', install: install.id, day: first.day, count: 9 },
@@ -191,9 +191,14 @@ describe('a Report', () => {
     expect(installRow()).toEqual({ created: TODAY, last_seen: '2027-02-16', last_build: 3500 })
 
     // An older build, and one without a number, take nothing back.
-    for (const build of [3400, null]) await signed('/v1/report', install, reportOf(install, { app: { ...first.app, build } }))
+    const older = (lastBuild: number | null): ErrorGroup[] => [errorGroup({ firstBuild: lastBuild, lastBuild }), errorGroup({ fingerprint: 'f'.repeat(16), firstBuild: null, lastBuild: null })]
+    for (const build of [3400, null]) await signed('/v1/report', install, reportOf(install, { app: { ...first.app, build }, errors: older(build) }))
     expect(installRow()).toMatchObject({ last_build: 3500 })
     expect(stored()['code_days']).toMatchObject([{ build: 3500 }])
+    expect(stored()['group_days']).toMatchObject([{ build: 3499 }, { fingerprint: 'f'.repeat(16), build: null }])
+    // And one with a number gives it to a day that had none.
+    await signed('/v1/report', install, reportOf(install, { errors: [errorGroup({ fingerprint: 'f'.repeat(16), firstBuild: 3300, lastBuild: 3300 })] }))
+    expect(stored()['group_days']).toMatchObject([{ build: 3499 }, { build: 3300 }])
   })
 
   it('that could not be stored whole is not stored at all, and counts in full when it comes again', async () => {
@@ -568,7 +573,7 @@ describe('the cleaning', () => {
   it.each([
     ['reports', 90, "INSERT INTO reports VALUES ('i', $id, $day, '{}')"],
     ['diagnoses', 90, "INSERT INTO diagnoses VALUES ('i', $id, $day, 'f', '{}')"],
-    ['group_days', 400, 'INSERT INTO group_days VALUES ($id, $id, $day, 1)'],
+    ['group_days', 400, 'INSERT INTO group_days VALUES ($id, $id, $day, 1, 1)'],
     ['usage_days', 400, 'INSERT INTO usage_days VALUES ($id, $id, $day, 1)'],
     ['code_days', 400, 'INSERT INTO code_days VALUES ($id, $day, 1, 1, 1, 1, 1, 1, 1, 1, 1)'],
     ['limits', 7, 'INSERT INTO limits VALUES ($id, $day, 1, 1)'],
