@@ -59,11 +59,17 @@ async function accept(...events: AgentEvent[]) {
   })
 }
 
-/** A button that asks before `done`, as each Interrupt of worfy does. `vendor`: of the Session's view; null: the window has none. */
+/**
+ * A button that asks before `done`, as each Interrupt of worfy does. `vendor`: of the Session Node's view; `unnamed`: the
+ * Session is an Orchestrator whose view names none; null: the window has no view of the Session.
+ */
 async function mount(action: 'Interrupt' | 'Restart' = 'Interrupt', vendor: 'claude' | 'codex' | 'unnamed' | null = 'claude') {
   const { useInterruptQuestion } = await import('../../src/renderer/session/useInterruptQuestion')
   const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
-  if (vendor !== null) acceptSessionNodeView({ projectId: 'demo-00000601', nodeId: 'node', ...(vendor === 'unnamed' ? {} : { vendor }), sessionId: SESSION, sdkSessionId: null, state: 'busy', error: null, cwd: '/work/demo', model: null, version: 1 })
+  const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
+  const session = { projectId: 'demo-00000601', nodeId: 'node', sessionId: SESSION, state: 'busy' as const, error: null, model: null, version: 1 }
+  if (vendor === 'unnamed') acceptOrchestratorView({ ...session, costUsd: 0, statusBlock: null })
+  else if (vendor !== null) acceptSessionNodeView({ ...session, vendor, sdkSessionId: null, cwd: '/work/demo' })
   const done = vi.fn()
   function Host({ turn }: { turn: boolean }) {
     const { ask, question } = useInterruptQuestion(SESSION, turn)
