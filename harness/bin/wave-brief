@@ -48,6 +48,7 @@ const path = require("path")
 const { spawnSync } = require("child_process")
 // The git to start and the Harness state folder, with the variables of an eval run.
 const { git: GIT, harnessHome } = require("../hooks/eval-env.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 const MAX_LINES = 25
 const MAX_TEXT = 160
@@ -511,7 +512,7 @@ else {
     const tmp = `${saveFile}.${process.pid}.tmp`
     try {
         fs.writeFileSync(tmp, text, { flag: "wx" })
-        fs.renameSync(tmp, saveFile)
+        renameBusy(tmp, saveFile)
     } catch (e) {
         try {
             fs.unlinkSync(tmp)

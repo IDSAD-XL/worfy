@@ -272,6 +272,16 @@ printf 'old\n' >"$D1/wave-brief.txt"
 brief d --save "$(tn "$D1")"; rc=$?
 [ "$rc" = 0 ] && grep -q '^# Wave brief: d ' "$D1/wave-brief.txt" && ! grep -qx 'old' "$D1/wave-brief.txt" \
     && ok "--save: a second save replaces the brief" || bad "--save, again: exit $rc: $(cat "$T/out" "$T/err")"
+# another process has the saved brief open (Windows: rename answers EPERM): for a moment, and for longer
+. "$(dirname "$0")/busy-rename.sh"
+printf 'old\n' >"$D1/wave-brief.txt"
+busy_rename 5 wave-brief.txt "$T/busy.log" brief d --save "$(tn "$D1")"; rc=$?
+[ "$rc" = 0 ] && [ "$(busy_tries "$T/busy.log")" = 6 ] && grep -q '^# Wave brief: d ' "$D1/wave-brief.txt" \
+    && ok "--save: a busy brief is written at the sixth try" || bad "--save, a busy brief: exit $rc, $(busy_tries "$T/busy.log") tries: $(cat "$T/out" "$T/err")"
+printf 'old\n' >"$D1/wave-brief.txt"
+busy_rename 1000 wave-brief.txt "$T/busy.log" brief d --save "$(tn "$D1")"; rc=$?
+[ "$rc" = 1 ] && grep -q '^wave-brief: cannot write ' "$T/err" && [ "$(cat "$D1/wave-brief.txt")" = old ] && [ -z "$(find "$D1" -name '*.tmp')" ] \
+    && ok "--save: a brief that stays busy -> exit 1, the old one stays, no temporary file" || bad "--save, a brief held: exit $rc: $(cat "$T/out" "$T/err")"
 printf 'mine\n' >"$T/outside.txt"; rm -f "$D1/wave-brief.txt"
 if ln -s "$T/outside.txt" "$D1/wave-brief.txt" 2>/dev/null && [ -L "$D1/wave-brief.txt" ]; then
     brief d --save "$(tn "$D1")"; rc=$?

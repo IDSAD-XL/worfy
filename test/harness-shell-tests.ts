@@ -72,13 +72,14 @@ export const UNMEASURED_SECONDS = 20
  * land and land-stage (split 2026-11-30, after the macOS push run 46370066782 cut land.test.sh off at 360 s) are one run
  * each on the Mac, alone: 60 and 54 s, where the whole file took 115 s. Windows is an estimate: the 656 s the whole file
  * took there, shared in the same proportion.
+ * The five profile-set-move-* files (split 2026-12-30, one file before: 137 and 63 s) are estimates on both: those seconds
+ * shared by the processor time each took on the Mac, with the project each of them builds for itself on top.
  */
 export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
   windows: {
     'bin/tests/land.test.sh': 345,
     'bin/tests/land-stage.test.sh': 311,
     'hooks/tests/guard-silent.test.sh': 198,
-    'bin/tests/profile-set-move-recover.test.sh': 137,
     'bin/tests/profile-schema2.test.sh': 131,
     'bin/tests/wave-gate-merge.test.sh': 114,
     'bin/tests/wave-gate.test.sh': 113,
@@ -102,6 +103,11 @@ export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
     'bin/tests/harness-home.test.sh': 48,
     'bin/tests/eval-env.test.sh': 45,
     'bin/tests/profile-set-move.test.sh': 43,
+    'bin/tests/profile-set-move-person.test.sh': 42,
+    'bin/tests/profile-set-move-refuse.test.sh': 37,
+    'bin/tests/profile-set-move-system-files.test.sh': 34,
+    'bin/tests/profile-set-move-recover.test.sh': 33,
+    'bin/tests/profile-set-move-copies.test.sh': 21,
     'bin/tests/ticket-header.test.sh': 43,
     'bin/tests/qmd-collections.test.sh': 41,
     'bin/tests/start-context.test.sh': 38,
@@ -145,7 +151,6 @@ export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
   },
   other: {
     'hooks/tests/guard-silent.test.sh': 97,
-    'bin/tests/profile-set-move-recover.test.sh': 63,
     'bin/tests/land.test.sh': 60,
     'bin/tests/land-stage.test.sh': 54,
     'bin/tests/wave-gate-lock.test.sh': 46,
@@ -173,7 +178,12 @@ export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
     'bin/tests/epic-wave-ship-ticket.test.sh': 13,
     'hooks/tests/gate-verdict.test.sh': 13,
     'bin/tests/harness-home.test.sh': 12,
+    'bin/tests/profile-set-move-person.test.sh': 19,
+    'bin/tests/profile-set-move-refuse.test.sh': 17,
+    'bin/tests/profile-set-move-system-files.test.sh': 16,
+    'bin/tests/profile-set-move-recover.test.sh': 15,
     'bin/tests/profile-set-move.test.sh': 12,
+    'bin/tests/profile-set-move-copies.test.sh': 10,
     'bin/tests/qmd.test.sh': 12,
     'bin/tests/eval-env.test.sh': 11,
     'bin/tests/evidence-check.test.sh': 11,

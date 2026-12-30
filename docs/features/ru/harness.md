@@ -299,7 +299,7 @@ in Codex" говорит, что делать: запустить Codex этой
 повторяются.
 
 Скрипты и hook-и, которые сохраняют Ticket-ы, Profile, карты кода, registry worktree-ев, историю review, черновики ответов,
-журнал вызовов, cache hook-ов и записи о падениях gate-а, повторяют rename файла, который держит другая программа
+индекс qmd и файл ответа о нём, бриф Wave, marker перехода между Full mode и Silent mode, журнал вызовов, cache hook-ов и записи о падениях gate-а, повторяют rename файла, который держит другая программа
 (антивирус, сам worfy), около полусекунды (`harness/lib/rename-busy.cjs`).
 
 `profile.json` или `settings.json`, сохранённый с byte order mark, как пишут Notepad и Windows PowerShell 5, читается как

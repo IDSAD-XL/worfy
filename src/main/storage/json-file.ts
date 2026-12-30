@@ -6,7 +6,8 @@
 //   files a newer build may have written keep them and write them back (getting-started.json,
 //   limits.json, link/settings.json; worfy-polish ticket 63);
 // - a write goes to a temporary file in the same directory and is renamed over the target, so a
-//   crash mid-write leaves either the old file or the new one, never half of one;
+//   crash mid-write leaves either the old file or the new one, never half of one. On Windows a
+//   target another program holds open is waited for, half a second at most;
 // - a file that cannot be parsed or does not match its schema is not overwritten: it is renamed to
 //   `<name>.unreadable-<time>` and the caller starts from an empty state. The user keeps the data
 //   to inspect or restore by hand, and the app still starts.
@@ -17,10 +18,11 @@
 // The calls are synchronous on purpose: the files are small, the main process reads them on
 // startup and on user actions, and a window position has to be saved inside a 'close' handler.
 // A synchronous read-modify-write also cannot interleave with another one in the same process.
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
 import { parseJsonText } from './json-text'
+import { moveWhenFree } from './move'
 import { removeFile, sleep } from './remove'
 
 export interface ReadOptions {
@@ -34,7 +36,7 @@ export interface WriteOptions {
    * deeply nested value would take hundreds of times its size on disk. Without it the file is indented by two spaces.
    */
   compact?: boolean
-  /** Moves the temporary file over the target; renameSync by default. moveWhenFree (move.ts) waits out a target busy on Windows. */
+  /** Moves the temporary file over the target; by default moveWhenFree (move.ts), which waits out a target busy on Windows. */
   rename?: (from: string, to: string) => void
 }
 
@@ -107,7 +109,7 @@ function asideName(file: string, now: Date): string {
 /** Renames an unreadable file next to itself; returns its new name. */
 function setAside(file: string, now: Date): string {
   const target = asideName(file, now)
-  renameSync(file, target)
+  moveWhenFree(file, target)
   return target
 }
 
@@ -174,7 +176,7 @@ export function writeJsonFile<S extends z.ZodType>(file: string, schema: S, valu
   const temporary = join(directory, `.${basename(file)}.${process.pid}.${temporaryCounter++}.tmp`)
   try {
     writeFileSync(temporary, `${JSON.stringify(parsed.data, null, options.compact ? undefined : 2)}\n`)
-    const rename = options.rename ?? renameSync
+    const rename = options.rename ?? moveWhenFree
     rename(temporary, file)
   } catch (error) {
     removeFile(temporary)

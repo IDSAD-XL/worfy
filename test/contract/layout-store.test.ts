@@ -1135,8 +1135,12 @@ describe('layout store: a Layout that cannot be written', () => {
       expect(JSON.stringify(savings())).not.toContain('worfy-layout-')
       expect(await call('layout.unsaved')).toEqual({ ok: true, value: [expect.objectContaining({ projectId: PROJECT, name: 'demo' })] })
 
+      // A try after a failed save does not go through the move that waits: main would stand still for it.
+      const { moveWhenFree } = await import('../../src/main/storage/move')
+      vi.mocked(moveWhenFree).mockClear()
       removeTestTree(layoutFile())
       vi.advanceTimersByTime(SAVE_RETRY_MS)
+      expect(moveWhenFree).not.toHaveBeenCalled()
       expect(nodeOf(onDisk(), 'n1')).toBeDefined()
       expect(savings().at(-1)).toEqual({ projectId: PROJECT, state: 'saved', name: 'demo' })
       expect(await call('layout.unsaved')).toEqual({ ok: true, value: [] })

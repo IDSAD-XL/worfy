@@ -267,7 +267,9 @@ describe('trash: a Card and its data', () => {
     vi.mocked(moveWhenFree).mockClear()
 
     await put('c1')
-    expect(vi.mocked(moveWhenFree).mock.calls.map(([from]) => from)).toEqual([cardDir('c1'), cardDataFile('c1')])
+    // The state files are written with the same move, each from its temporary file.
+    const moved = vi.mocked(moveWhenFree).mock.calls.map(([from]) => from)
+    expect(moved.filter((from) => !from.endsWith('.tmp'))).toEqual([cardDir('c1'), cardDataFile('c1')])
   })
 
   it('a put whose second move fails moves the Card folder back with the same move and leaves no entry', () => {

@@ -340,11 +340,13 @@ documents PR keeps the same rule.
 A PR already merged into the branch of another PR closes its Ticket once that other PR is merged into the main branch
 with it, in a stack of any depth: `land` squashes, so it looks for the commit in the head of the merged PR, by the change
 itself when the branch was rebased. A change that was reverted there before that merge, or whose files the other PR did
-not bring, does not count; a revert of the revert brings it back. A file renamed on the way is the same file. A revert is known by a line
+not bring, does not count; a revert of the revert brings it back. A file renamed on the way is the same file. Another file that took its old name, after
+it was renamed or removed, is not; the same file written again, whole or up to half changed, is. A revert is known by a line
 that starts with the words of `git revert`, `This reverts commit <SHA>`, or of GitHub's Revert button, `Reverts <repository>#<N>`; the
 same words inside a line are a quotation. When the commit it names cannot be read, its own change backwards tells what it took
 back. When that does not tell either and the revert changes the same files, the PR waits unverified, and the reason says to look at the
-main branch and close the Ticket by hand. A PR merged with a merge commit into a branch rebased
+main branch and close the Ticket by hand. A file renamed and mostly rewritten in one commit may be any file that commit added, so a
+revert of one of those counts too. A PR merged with a merge commit into a branch rebased
 afterwards is not found: close its Ticket by hand. While the other PR is open the first one waits and names it. Merged into a branch
 that no PR brings to the main branch, it is `LAND=red`. When the main branch or the commit of the merged PR cannot
 be fetched, or `gh` does not list the PRs, it is unverified, never red.

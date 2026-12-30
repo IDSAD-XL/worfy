@@ -182,6 +182,11 @@ commands_of "$SKILLS/epic-wave/step-4-order-deploy-and-documents.md" "$T/step4"
 COMMIT="$(cat "$(grep -lF 'bin/workflow-commit"' "$T/step4"/block-* | head -n 1)" 2>/dev/null)"
 [ -n "$COMMIT" ] && ok "the text writes out: workflow-commit" || bad "no block with workflow-commit"
 profile pr silent
+for name in continuous-audit owner-check; do
+    commands_of "$SKILLS/$name/SKILL.md" "$T/silent-$name"
+    TEXT="$(cat "$(grep -lF 'bin/workflow-commit"' "$T/silent-$name"/block-* 2>/dev/null | head -n 1)" 2>/dev/null </dev/null)"
+    if [ -n "$TEXT" ]; then expect "Silent: the commit of $name" allow Bash "$TEXT"; else bad "$name: no block with workflow-commit"; fi
+done
 NUMBERS='05, 06' && MESSAGE="pay: wave of tickets $NUMBERS"
 expect "Silent: the commit a wave ends with" allow Bash "$COMMIT"
 expect "Silent: git commit in a folder the shell finds out, with the message of the wave" deny Bash "W=\$(profile --field _resolved.workflow_folder); git -C \"\$W\" add -A . && git -C \"\$W\" commit -q -m \"$MESSAGE\""

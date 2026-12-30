@@ -888,6 +888,11 @@ rm -f "$IN/hh/qmd-models"
 QMD_PULL_EXIT=4 inst "$IN/p2" --yes; rc=$?
 [ "$rc" -eq 1 ] && grep -qF 'qmd pull exited 4' "$IN/err" && [ ! -e "$IN/hh/qmd-models" ] \
     && ok "qmd-install --yes, qmd pull fails: exit 1, no answer file" || bad "qmd-install, pull fails: rc=$rc err=[$(cat "$IN/err")] answer=[$(cat "$IN/hh/qmd-models" 2>/dev/null)]"
+# The answer file is open in another process for a moment (Windows: rename answers EPERM).
+. "$(dirname "$0")/busy-rename.sh"
+busy_rename 5 hh/qmd-models "$IN/busy.log" inst "$IN/p2" --yes --no-models; rc=$?
+[ "$rc" -eq 0 ] && [ "$(busy_tries "$IN/busy.log")" -eq 6 ] && [ "$(cat "$IN/hh/qmd-models" 2>/dev/null)" = skipped ] \
+    && ok "qmd-install, a busy answer file: five renames refused, the sixth writes" || bad "qmd-install, a busy answer file: rc=$rc, $(busy_tries "$IN/busy.log") tries, err=[$(cat "$IN/err")]"
 # Another qmd version in place: a warning, no reinstall.
 rm -f "$IN/npm.calls"
 QMD_STUB_VERSION=2.9.0 inst "$IN/p2" --yes --no-models; rc=$?
