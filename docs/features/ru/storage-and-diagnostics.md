@@ -465,6 +465,14 @@ ID установки там нет. Сервер создаёт не больш
 пишет в issue номер сборки с исправлением, и сервер сообщает его каждому worfy, который присылал эту ошибку за последние 90
 дней. Если ошибка пришла из этой сборки или новее, сервер открывает issue снова.
 
+Сервер может и искать причину ошибки с помощью модели — ключом самого разработчика; ничья подписка Claude на это не тратится.
+Пока разработчик это не включит, поиск выключен. Модель получает до пяти файлов worfy, они публичные, на commit-е той сборки, и
+очищенные строки log-а, которые прислал для этой ошибки знакомый компьютер. Каждая строка, которую ответ цитирует, должна стоять в этих
+файлах или в log-е, иначе причина считается не найденной. Причина стоит в issue как гипотеза, с цитатами. Об одной ошибке в одной сборке модель спрашивают
+один раз; если она ничего не нашла и ошибка пришла в другой день, один раз пробует модель поменьше, и её ответ помечен как
+слабый. Сервер делает не больше 20 таких вызовов в день и тратит не больше 50 долларов в месяц. Так же он ищет и для компьютера, где стоит только Codex. Почему
+сервер, а не сам компьютер: [ADR-0132](../../adr/0132-where-the-diagnosis-runs.md).
+
 #### Неудачный старт
 
 Заголовок окна — «worfy could not start». В нём четыре части: шаг, который упал, и что этот шаг делал, ошибка, что
@@ -747,6 +755,9 @@ Diagnostics показывает блоки и долгие кадры Machine �
 | `src/shared/insights/schema.ts`, `src/shared/insights/fingerprint.ts` | Форма Report-а, общая с сервером, и как узнаётся ошибка. |
 | `insights-server/src/index.ts`, `insights-server/src/store.ts` | Сервер, который принимает Report-ы: проверки запроса и база данных. |
 | `insights-server/src/queue.ts`, `insights-server/src/issues.ts`, `insights-server/src/github.ts` | Issue повторившихся ошибок: одна работа за десять минут, текст issue, запросы к GitHub. |
+| `insights-server/src/diagnose.ts`, `insights-server/src/anthropic.ts`, `insights-server/src/spend.ts` | Поиск причины: одна ошибка за запуск, вопрос модели и её ответ, цены и пределы. |
+| `insights-server/src/sources.ts`, `insights-server/scripts/source-index.mjs` | На какие файлы worfy указывает ошибка и что из них получает модель; индекс, по которому они ищутся, — он строится перед каждым deploy. |
+| `src/shared/insights/quotes.ts` | Стоит ли каждая цитата причины там, где говорит модель. |
 | `src/main/diagnostics/console-tee.ts`, `src/main/diagnostics/uncaught-log.ts` | Откуда берутся записи: копия консоли main, общая с journal-ом Link, и то, что main не поймал. |
 | `src/main/storage/rotating-file.ts` | Файл с ротацией по размеру, общий с journal-ом Link. |
 | `src/renderer/diagnostics/window-errors.ts` | Ошибки окна и их отправка в main; ставится один раз в `src/renderer/main.tsx`, вызывается из `ErrorBoundary`. |
@@ -790,6 +801,9 @@ Diagnostics показывает блоки и долгие кадры Machine �
   выключенном switch-е, каждый ответ сервера, token только в своём файле, switch, выключенный во время запроса.
 - `test/contract/insights-issues.test.ts`: сервер над маленьким GitHub на этом же компьютере: когда создаётся issue и что он один, чужой
   текст в нём, что написал в нём человек, путь исправления обратно к клиентам, token, который не работает.
+- `test/contract/insights-diagnose.test.ts`: сервер над маленьким Anthropic: о каких ошибках спрашивают модель и сколько раз, ответы,
+  которые отбрасываются, пределы денег, ключ, которому отказано, приказы внутри строки log-а.
+- `test/unit/insights-sources.test.ts`, `test/unit/insights-quotes.test.ts`: файлы ошибки, форма вопроса и ответа; цитаты, которые стоят на месте, и те, что нет.
 - `test/contract/insights-notice.test.tsx`: notice в нескольких окнах и в First run, над настоящим кодом main.
 - `test/unit/daily-reports.test.tsx`: строки Settings → Diagnostics.
 - `test/unit/insights-count.test.ts`, `test/contract/insights-window.test.tsx`: что считается использованием возможности и что

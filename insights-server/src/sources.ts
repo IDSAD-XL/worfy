@@ -82,27 +82,39 @@ export interface Piece {
 /** Lines before and behind a match that go with it. */
 const AROUND = 40
 const LINE_MAX = 500
+/** A word that stands this often in one file leads to no line of it. */
+const OFTEN = 100
 
 const numbered = (line: string, at: number): string => `${at + 1}| ${line.slice(0, LINE_MAX)}`
 
-/** The lines that name something of the error, the best first: a function of the stack, its label or its reason, a word of its template. */
-function matchesIn(text: string, error: ErrorToExplain): number[] {
+/**
+ * The lines that name something of the error, the best first: a function of the stack, its label or its reason, a word of its template.
+ * By indexOf and not by a regular expression: a file may have 300 000 characters, and a run on the Free plan has 10 ms of CPU.
+ */
+function matchesIn(text: string, lines: readonly string[], error: ErrorToExplain): number[] {
   const worth = new Map<string, number>()
   for (const word of wordsOf(error.template)) worth.set(word, 1)
   for (const name of [error.label, reasonOf(error) ?? '']) if (name !== '') for (const sign of [`[${name}]`, `'${name}'`]) worth.set(sign.toLowerCase(), 8)
   for (const name of error.functions.flatMap(namesOf)) worth.set(name.toLowerCase(), 16)
-  // The longest first: of two that begin alike the regular expression takes the one that stands before.
-  const names = [...worth.keys()].sort((a, b) => b.length - a.length).map((name) => name.replace(/[^a-z0-9]/g, '\\$&'))
-  if (names.length === 0) return []
+
+  const lower = text.toLowerCase()
+  const isPart = (at: number): boolean => /[\w$]/.test(lower.charAt(at))
+  const matches: { at: number; points: number }[] = []
+  for (const [name, points] of worth) {
+    const own: typeof matches = []
+    for (let at = lower.indexOf(name); at >= 0 && own.length < OFTEN; at = lower.indexOf(name, at + name.length)) {
+      // A word inside another one is another word.
+      if (!isPart(at - 1) && !isPart(at + name.length)) own.push({ at, points })
+    }
+    if (own.length < OFTEN || points > 1) matches.push(...own)
+  }
+
   const score = new Map<number, number>()
   let line = 0
-  let from = 0
-  for (const { 0: name, index } of text.matchAll(new RegExp(`(?<![\\w$])(?:${names.join('|')})(?![\\w$])`, 'gi'))) {
-    for (let end = text.indexOf('\n', from); end >= 0 && end < index; end = text.indexOf('\n', from)) {
-      line += 1
-      from = end + 1
-    }
-    score.set(line, (score.get(line) ?? 0) + (worth.get(name.toLowerCase()) ?? 0))
+  let end = lines[0]!.length
+  for (const { at, points } of matches.sort((a, b) => a.at - b.at)) {
+    while (end < at && line < lines.length - 1) end += lines[(line += 1)]!.length + 1
+    score.set(line, (score.get(line) ?? 0) + points)
   }
   return [...score].sort(([a, x], [b, y]) => y - x || a - b).map(([at]) => at)
 }
@@ -135,10 +147,9 @@ export function piecesOf(files: ReadonlyMap<string, string>, error: ErrorToExpla
   let left = FILES_CHARS_MAX
   return [...files].flatMap(([file, text]) => {
     const lines = text.split('\n')
-    const whole = lines.map(numbered).join('\n')
-    let shown = whole
-    if (text.length > FILE_CHARS_MAX || whole.length > left) {
-      const kept = linesAround(lines, matchesIn(text, error), Math.min(FILE_CHARS_MAX, left))
+    let shown = text.length > FILE_CHARS_MAX ? undefined : lines.map(numbered).join('\n')
+    if (shown === undefined || shown.length > left) {
+      const kept = linesAround(lines, matchesIn(text, lines, error), Math.min(FILE_CHARS_MAX, left))
       shown = kept.map((at, place) => `${place > 0 && kept[place - 1] !== at - 1 ? '...\n' : ''}${numbered(lines[at]!, at)}`).join('\n')
     }
     left -= shown.length

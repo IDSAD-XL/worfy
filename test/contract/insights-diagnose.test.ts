@@ -203,6 +203,29 @@ describe('a cause', () => {
     expect(rows("SELECT json ->> 'build' AS build FROM diagnoses ORDER BY build")).toEqual([{ build: 3490 }, { build: 3491 }])
   })
 
+  it('of a newer build is looked for as well when its Report comes while the model is asked about the older one', async () => {
+    const one = await friend()
+    anthropic.says = async () => {
+      if (anthropic.asked.length === 1) await report(one, undefined, { app: appOf({ build: 3491 }) })
+      return { answer: CAUSE }
+    }
+    await report(one)
+    await runs(8)
+    expect(rows("SELECT json ->> 'build' AS build FROM diagnoses ORDER BY build")).toEqual([{ build: 3490 }, { build: 3491 }])
+  })
+
+  it('is looked for although a stranger says to have found it, and not again for a Report that is sent twice', async () => {
+    const [one, stranger] = [await friend(), await register()]
+    const sent = { id: crypto.randomUUID() }
+    await report(one, undefined, sent)
+    await post('/v1/diagnosis', { v: 1, id: crypto.randomUUID(), install: stranger.id, fingerprint: FINGERPRINT, build: 3490, model: 'claude-sonnet-5-6', ...CAUSE, tokens: 1, ms: 1 }, stranger.token)
+    await runs()
+    expect(models()).toHaveLength(1)
+    await report(one, undefined, sent)
+    await runs(8)
+    expect(models()).toHaveLength(1)
+  })
+
   it('that was not found is looked for once more on another day, by the smaller model; a third time never', async () => {
     const one = await friend()
     await report(one)
