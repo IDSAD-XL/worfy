@@ -284,7 +284,15 @@ describe('what the row says to do', () => {
     ['C:\\Program Files\\zz tools\\zz-no-such.cmd D:\\work', 'zz-no-such.cmd'],
     ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q', 'zz-no-such'],
     ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q/Rs5t --port 80', 'zz-no-such'],
-    ['/opt/my tools/zz-no-such Ab3dEf6h/Jk9mNp2q', 'zz-no-such'],
+    // Where a key may begin no word but the first is sure to be of the path.
+    ['/opt/my tools/zz-no-such Ab3dEf6h/Jk9mNp2q', 'my'],
+    ['/opt/tools/zz-no-such AbCdEf/SecretTail Ab3dEf6h/Jk9mNp2q', 'zz-no-such'],
+    ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q lib/v1/run2.js', 'zz-no-such'],
+    ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q.js AbCdEf/SecretTail', 'zz-no-such'],
+    // A folder that is not there, with a number in it: a program's file ends the path.
+    ['/Volumes/Work Disk/mcp2/zz-server.js', 'zz-server.js'],
+    ['/Volumes/Work Disk/mcp2/zz-server.js --port 80', 'zz-server.js'],
+    ['C:/Program Files/zzjs20/zz-node.exe', 'zz-node.exe'],
   ])('a whole command line in the place of the command, %s: the name of the program alone', async (line, name) => {
     const row = await failed(stdio(line))
     expect(row.title).toBe(`Local: the command "${name}" was not found`)

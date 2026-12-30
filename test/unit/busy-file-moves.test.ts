@@ -49,20 +49,57 @@ const OWN_MOVES: Readonly<Record<string, readonly [times: number, why: string]>>
   'usage/transcript-index/store.ts': [2, 'a cache'],
 }
 
+const FS = String.raw`["'](?:node:)?fs(?:/promises)?["']`
+const IMPORT_OF_FS = new RegExp(String.raw`^import\s+(?!type\b)([^"']*?)\s+from\s+${FS}`, 'gm')
+/** `const fs = await import('node:fs')`, `const { rename } = require('fs')`. */
+const LOAD_OF_FS = new RegExp(String.raw`\b(?:const|let|var)\s+(\{[^}]*\}|\w+)\s*=\s*(?:await\s+import|require)\(\s*${FS}\s*\)`, 'g')
+/** `(await import('node:fs')).rename`. */
+const MOVE_OF_LOADED = new RegExp(String.raw`\b(?:import|require)\(\s*${FS}\s*\)\)?(?:\.promises)?\.rename(?:Sync)?\b`, 'g')
+
 /** How often `source` uses `rename` or `renameSync` of node:fs, but for its imports and comments. */
 function movesOf(source: string): number {
-  const imports = [...source.matchAll(/^import \{([^}]*)\} from 'node:fs(?:\/promises)?'/gm)].flatMap(([, names]) => names!.split(',').map((name) => name.trim()))
-  const code = source.replace(/^import [^\r\n]*/gm, '').replace(/^\s*(?:\/\/|\/?\*)[^\r\n]*/gm, '')
-  const sync = imports.includes('renameSync') ? (code.match(/(?<![\w.])renameSync\b/g) ?? []) : []
+  const uncommented = source.replace(/^\s*(?:\/\/|\/?\*)[^\r\n]*/gm, '')
+  const clauses = [...uncommented.matchAll(IMPORT_OF_FS), ...uncommented.matchAll(LOAD_OF_FS)].map(([, clause]) => clause!)
+  /** What stands in braces: its name in node:fs, and the one it has here. */
+  const named = clauses
+    .flatMap((clause) => /\{([^}]*)\}/.exec(clause)?.[1]?.split(',') ?? [])
+    .map((each) => each.trim().split(/\s+as\s+|\s*:\s*/))
+    .map(([name, here = name]) => ({ name: name!, here: here! }))
+  const code = uncommented.replace(/^import\s[^"']*["'][^"'\r\n]*["']/gm, '').replace(LOAD_OF_FS, '')
+  const count = (pattern: RegExp): number => (code.match(pattern) ?? []).length
+  const has = (name: string): boolean => named.some((each) => each.name === name && each.here === name)
+  const sync = has('renameSync') ? count(/(?<![\w.])renameSync\b/g) : 0
   // Neither a property nor a method of that name.
-  const later = imports.includes('rename') ? (code.match(/(?<![\w.])rename\b(?!:|\(\w+: )/g) ?? []) : []
-  const whole = /^import (?:\* as )?\w+ from 'node:fs/m.test(source) ? (code.match(/\.rename(?:Sync)?\b/g) ?? []) : []
+  const later = has('rename') ? count(/(?<![\w.])rename\b(?!:|\(\w+: )/g) : 0
   // Under another name each import counts once.
-  const renamed = imports.filter((name) => /^rename(?:Sync)? as /.test(name))
-  return sync.length + later.length + whole.length + renamed.length
+  const renamed = named.filter(({ name, here }) => /^rename(?:Sync)?$/.test(name) && here !== name).length
+  const whole = clauses.flatMap((clause) => /^(?:\*\s+as\s+)?(\w+)/.exec(clause)?.[1] ?? [])
+  const objects = new Set([...whole, ...named.filter(({ name }) => name === 'promises' || name === 'default').map(({ here }) => here)])
+  const ofObjects = [...objects].reduce((sum, name) => sum + count(new RegExp(String.raw`(?<![\w.])${name}(?:\.promises)?\.rename(?:Sync)?\b`, 'g')), 0)
+  return sync + later + renamed + ofObjects + count(MOVE_OF_LOADED)
 }
 
 describe('a move of a file in src/main', () => {
+  it.each([
+    ["import { renameSync } from 'node:fs'\nrenameSync(a, b)", 1],
+    ['import { renameSync } from "fs"\nrenameSync(a, b)', 1],
+    ["import {\n  readFileSync,\n  renameSync,\n} from 'node:fs'\nrenameSync(a, b); renameSync(b, a)", 2],
+    ["import { rename as move } from 'fs/promises'\nmove(a, b)", 1],
+    ["import fs, { existsSync } from 'node:fs'\nfs.renameSync(a, b)", 1],
+    ["import * as fs from 'fs'\nfs.promises.rename(a, b)", 1],
+    ["import { promises } from 'node:fs'\nawait promises.rename(a, b)", 1],
+    ["import { promises as fsp } from 'node:fs'\nawait fsp.rename(a, b)", 1],
+    ["const fs = await import('node:fs')\nfs.renameSync(a, b)", 1],
+    ["const { rename: move } = await import('node:fs/promises')\nawait move(a, b)", 1],
+    ["const { renameSync } = require('fs')\nrenameSync(a, b)", 1],
+    ["await (await import('node:fs/promises')).rename(a, b)", 1],
+    ["import { readFileSync } from 'node:fs'\noptions.rename(a, b); epics.rename(c)", 0],
+    ["import { renameSync } from 'node:fs'\n// renameSync(a, b)", 0],
+    ["import type { rename } from 'node:fs'\nimport { moveWhenFree } from './move'\nmoveWhenFree(a, b)", 0],
+  ])('is seen in %j: %i', (source, times) => {
+    expect(movesOf(source)).toBe(times)
+  })
+
   it('goes through moveWhenFree, but for the places that are listed', () => {
     const found = Object.fromEntries(
       readdirSync(SOURCES, { recursive: true, encoding: 'utf8' })

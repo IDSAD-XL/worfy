@@ -310,6 +310,8 @@ interface Run {
   activity: SessionActivity
   /** deps.unsure as the process that resumes the session was started; undefined while none is. */
   unsure?: Promise<string | null>
+  /** The process that resumes the session has answered its start check. */
+  up?: boolean
 }
 
 interface Entry {
@@ -1056,14 +1058,24 @@ export class Orchestrators {
           if (Object.keys(record).length > 0) this.patch(entry, record)
         }
         break
+      case 'account':
+        run.up = true
+        break
       case 'state':
         next.state = event.state
         next.error = event.error
+        // A Restart: the process that was up ends, and the next one looks in the folder that is known now. An interrupt before the
+        // process is up says `starting` too, and changes nothing.
+        if (event.state === 'starting' && run.up === true) {
+          run.up = false
+          run.unsure = undefined
+        }
         if (inTurn(event.state) && (run.session?.backgroundTasks().length ?? 0) === 0) run.turnSinceTasks = true
         if (event.state === 'error') {
           const asStarted = run.unsure
           // The next message starts another process.
           run.unsure = undefined
+          run.up = false
           if (run.resume !== undefined && !run.initSeen && NO_CONVERSATION.test(event.error ?? '')) {
             const unsure = asStarted ?? this.unsureNow(entry)
             if (unsure === undefined) this.startOver(entry, run)

@@ -5,6 +5,9 @@
 // So each is written down while it runs, its pid and when it was started, in `commands` of the state of Update. What stands
 // there at a start was left by the worfy before. A pid alone does not tell (./left-process.ts): a process is stopped only when it
 // started when the command did. Nothing else is touched, and one whose start the system does not say stays written down.
+//
+// A write holds main, on Windows up to half a second while another program has the file. So only a start is written at once, for
+// worfy may fall over any moment; an end waits for the next write. One that is never written costs a look at the next start.
 import { noteCopyCommands } from '../workflow/profile'
 import { SLACK_MS, startedNow, startOf, type StartedProcess, type StartOf } from './left-process'
 import { changeUpdateState, readUpdateState } from './state'
@@ -12,9 +15,12 @@ import { changeUpdateState, readUpdateState } from './state'
 /** How long a command has to end after SIGTERM before SIGKILL, and how often it is looked at meanwhile. */
 const END_WAIT_MS = 5_000
 const LOOK_MS = 250
+/** How long the end of a command waits for another write to go with. */
+const LATER_MS = 2_000
 
 export interface LeftCommandsOptions {
   waitMs?: number
+  laterMs?: number
   platform?: NodeJS.Platform
   start?: StartOf
 }
@@ -23,9 +29,12 @@ export interface LeftCommandsOptions {
  * Stops the commands an earlier worfy left at work by the state of Update in `file`, and writes down those of this one from now
  * on. Settles when the earlier ones are dealt with; never rejects.
  */
-export async function followCopyCommands(file: string, { waitMs = END_WAIT_MS, platform = process.platform, start = startOf }: LeftCommandsOptions = {}): Promise<void> {
+export async function followCopyCommands(file: string, { waitMs = END_WAIT_MS, laterMs = LATER_MS, platform = process.platform, start = startOf }: LeftCommandsOptions = {}): Promise<void> {
   const commands = new Set<StartedProcess>()
+  let later: NodeJS.Timeout | undefined
   const write = (): void => {
+    clearTimeout(later)
+    later = undefined
     try {
       changeUpdateState((state) => {
         const next = { ...state }
@@ -48,7 +57,8 @@ export async function followCopyCommands(file: string, { waitMs = END_WAIT_MS, p
     commands.add(started)
     write()
     return () => {
-      if (commands.delete(started)) write()
+      // The quit does not wait for it.
+      if (commands.delete(started)) later ??= setTimeout(write, laterMs).unref()
     }
   })
 
@@ -78,7 +88,7 @@ export async function followCopyCommands(file: string, { waitMs = END_WAIT_MS, p
       while (Date.now() < until && (await isIt(each)) === true) await new Promise((resolve) => setTimeout(resolve, LOOK_MS))
     }
     commands.delete(each)
-    write()
   }
   await Promise.all(left.map(stop))
+  if (left.length > 0) write()
 }

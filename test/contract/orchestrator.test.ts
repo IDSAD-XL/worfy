@@ -994,6 +994,51 @@ describe('a saved session that cannot be resumed', () => {
     warn.mockRestore()
   })
 
+  it('that is not found is kept also after an interrupt while the agent was still starting: it is the same process', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    savedNode({ sessionId: 'sdk-saved', costUsd: 2 })
+    const guess = 'The login shell did not answer. Start worfy again'
+    let reason: string | null = guess
+    const refusals: (() => void)[] = []
+    const h = harness({
+      factory: (fake) => (request) => (request.resume === undefined ? fake(request) : new Promise((_, reject) => refusals.push(() => reject(new Error(`No conversation found with session ID: ${request.resume}`))))),
+      unsure: () => Promise.resolve(reason),
+    })
+    await h.orchestrators.open(PROJECT)
+    await vi.waitFor(() => expect(refusals).toHaveLength(1), { timeout: ms(10_000) })
+    const starting = () => h.broadcast.filter(({ event }) => event.type === 'state' && event.state === 'starting').length
+    const before = starting()
+    const session = h.registry.get(h.sessionId())
+    session.send('one')
+    reason = null
+    await session.interrupt()
+    expect(starting()).toBe(before + 1)
+    refusals[0]!()
+    await vi.waitFor(() => expect(h.view()).toMatchObject({ state: 'error', error: expect.stringContaining(guess) as unknown }), { timeout: ms(10_000) })
+    expect(h.data()).toStrictEqual({ sessionId: 'sdk-saved', costUsd: 2 })
+    warn.mockRestore()
+  })
+
+  it('that a Restart does not find, before the agent named its session, is gone when the login shell has answered by then', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    savedNode({ sessionId: 'sdk-saved', costUsd: 2 })
+    let reason: string | null = 'The login shell did not answer. Start worfy again'
+    let starts = 0
+    const h = harness({
+      factory: (fake) => (request) => {
+        starts += 1
+        return starts === 2 ? Promise.reject(new Error(`No conversation found with session ID: ${request.resume}`)) : fake(request)
+      },
+      unsure: () => Promise.resolve(reason),
+    })
+    await h.orchestrators.open(PROJECT)
+    await vi.waitFor(() => expect(h.view().state).toBe('idle'), { timeout: ms(10_000) })
+    reason = null
+    await h.registry.get(h.sessionId()).restart()
+    await vi.waitFor(() => expect(h.requests.map((request) => request.resume)).toEqual(['sdk-saved', 'sdk-saved', undefined]), { timeout: ms(10_000) })
+    warn.mockRestore()
+  })
+
   it('a start that fails for another reason keeps the session: the Node shows the error', async () => {
     savedNode({ sessionId: 'sdk-saved', costUsd: 2 })
     const noSpace = (fake: QueryFactory): QueryFactory => (request) =>

@@ -396,7 +396,8 @@ Orchestrator whose saved conversation the agent does not find any more starts a 
 order, held: they were written for the old conversation, so the person decides whether to send them. When Codex runs in another
 folder than `~/.codex`, a notice in the new Session names the old conversation and where older ones are. When the login shell had
 not answered as the agent started, the agent may have looked in the wrong folder: then the Orchestrator keeps the conversation, and the message fails
-with that reason until worfy is started again.
+with that reason. For Codex this holds until worfy is started again. For Claude Code a later read of the shell that succeeds is enough:
+"Check again" in Settings → Health reads it.
 
 **Closing.** The user cannot close a Session whose turn works: "The Session is in a turn: Interrupt it before closing". That
 is a Session in `busy`, and one in `needs_permission` whose turn works on beside the question of a background Subagent; a

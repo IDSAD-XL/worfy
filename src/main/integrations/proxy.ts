@@ -283,11 +283,15 @@ const ARGUMENT = /^[-/~]|^[A-Za-z]:|[=@]|:\/\//u
 /** How a key looks that has a slash in it, or a folder that is not on this computer: letters and digits, twelve or more. */
 const KEY_WITH_SLASH = /^(?=.*\d)(?=.*[A-Za-z])[\w.~+/=-]{12,}$/u
 
+/** How the file of a program ends. */
+const PROGRAM_FILE = /\.(?:[cm]?[jt]s|py|rb|pl|jar|sh|ps1|exe|cmd|bat)$/iu
+
 /**
- * Whether `word`, with a slash in it, goes on the path `before`, whose folder has a space in its name. The disk says it, for a
- * key may have a slash too; when neither the program nor the folder is there, a word that looks like a key is none.
+ * What `word`, with a slash in it, is after the path `before`: more of the path, whose folder has a space in its name, an argument, or
+ * maybe a key, which may have a slash too. The disk says it. When neither the program nor the folder is there, a word that looks like
+ * a key is taken for one, but for a program's file that is the `last` of the path.
  */
-function goesOn(before: string, word: string): boolean {
+function whatFollows(before: string, word: string, last: boolean): 'path' | 'argument' | 'key' {
   const is = (path: string): 'file' | 'folder' | null => {
     try {
       return statSync(path).isDirectory() ? 'folder' : 'file'
@@ -295,21 +299,30 @@ function goesOn(before: string, word: string): boolean {
       return null
     }
   }
-  if (is(`${before} ${word.split(/[\\/]/u)[0]!}`) === 'folder') return true
-  return is(before) !== 'file' && !KEY_WITH_SLASH.test(word)
+  if (is(`${before} ${word.split(/[\\/]/u)[0]!}`) === 'folder') return 'path'
+  if (is(before) === 'file') return 'argument'
+  return KEY_WITH_SLASH.test(word) && !(last && PROGRAM_FILE.test(word)) ? 'key' : 'path'
 }
 
 /**
  * The name of a local server's program, for a person: no folder, and none of the words after it when a whole command
  * line stands there (`npx some-server <key>`), which may hold a key. A name found on the PATH is the first word; a path
  * may have spaces in its folders, but of the program's own name only the first word is told, since a key may stand next.
+ * Where a word may be a key, the words before it may be keys as well: then only the first word counts.
  */
 function programName(command: string): string {
   const words = command.trim().split(/\s+/u)
   if (!/[\\/]/u.test(words[0]!)) return words[0]!
-  const end = words.findIndex((word, index) => index > 0 && (ARGUMENT.test(word) || (/[\\/]/u.test(word) && !goesOn(words.slice(0, index).join(' '), word))))
-  const path = (end === -1 ? words : words.slice(0, end)).join(' ')
-  return basename(path.replaceAll('\\', '/')).split(' ')[0]!
+  const ofPath = (count: number): string => basename(words.slice(0, count).join(' ').replaceAll('\\', '/')).split(' ')[0]!
+  for (const [index, word] of words.entries()) {
+    if (index === 0) continue
+    if (ARGUMENT.test(word)) return ofPath(index)
+    if (!/[\\/]/u.test(word)) continue
+    const next = words[index + 1]
+    const it = whatFollows(words.slice(0, index).join(' '), word, next === undefined || ARGUMENT.test(next))
+    if (it !== 'path') return ofPath(it === 'key' ? 1 : index)
+  }
+  return ofPath(words.length)
 }
 
 /**

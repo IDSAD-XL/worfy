@@ -680,6 +680,7 @@ describe('an answer', () => {
     'The client-side/server-side split fails in read_file/write_file.',
     'It awaits Promise.all/race under Node.js/Electron, so fs.readFile()/fs.writeFile() race.',
     'The two timers of cycle.ts/stop-watch.ts count the time asleep.',
+    'It takes process.exit()/process.kill for path.join/path.resolve, and Map.get/set for JSON.parse/JSON.stringify.',
   ])('keeps a slash between plain words: %s', async (cause) => {
     expect((await answered({ ...CAUSE, cause })).cause).toBe(cause)
   })
@@ -692,6 +693,11 @@ describe('an answer', () => {
     ['a file of code of a path', 'It reads notes/plan.ts and stops.', 'It reads <path>'],
     ['the files in a folder with a dot', 'It reads notes.old/plan and stops.', 'It reads <path>'],
     ['a host nobody knows by its end', 'It asks git.notes.systems/plan and stops.', 'It asks <path>'],
+    ['a host that ends as a file of code', 'It asks deploy.notes.sh/run.sh and stops.', 'It asks <path>'],
+    ['a file of code with a host in its name', 'It asks my.notes.ts/index.ts and stops.', 'It asks <path>'],
+    ['a name with no method after fs.', 'It reads fs.notes/first-last and stops.', 'It reads <path>'],
+    ['a name with no method after Map.', 'It reads Map.notes/orders and stops.', 'It reads <path>'],
+    ['a name that begins as a method', 'It reads path.joinery/orders and stops.', 'It reads <path>'],
     ['a Project beside a name of code', `It awaits Promise.all/${MAC.project} and stops.`, 'It awaits Promise.all/<project> and stops.'],
     ['the home folder', 'It reads ~/notes and stops.', 'It reads <path>'],
     ['a Project beside a plain word', `It reads ${MAC.project}/notes and stops.`, 'It reads <project>/notes and stops.'],
