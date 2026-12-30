@@ -57,7 +57,9 @@ function movesOf(source: string): number {
   // Neither a property nor a method of that name.
   const later = imports.includes('rename') ? (code.match(/(?<![\w.])rename\b(?!:|\(\w+: )/g) ?? []) : []
   const whole = /^import (?:\* as )?\w+ from 'node:fs/m.test(source) ? (code.match(/\.rename(?:Sync)?\b/g) ?? []) : []
-  return sync.length + later.length + whole.length
+  // Under another name each import counts once.
+  const renamed = imports.filter((name) => /^rename(?:Sync)? as /.test(name))
+  return sync.length + later.length + whole.length + renamed.length
 }
 
 describe('a move of a file in src/main', () => {

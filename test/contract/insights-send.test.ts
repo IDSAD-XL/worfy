@@ -12,12 +12,18 @@ import worker from '../../insights-server/src/index'
 import { LocalD1 } from '../../insights-server/test/d1'
 import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
 import { writePrivate, writeReport } from '../../src/main/insights/outbox'
+import { readAnswers } from '../../src/main/insights/send'
 import { FIRST_SEND_MS, Insights, SEND_EVERY_MS, type InsightsOptions } from '../../src/main/insights/service'
 import { REPORT_BYTES_MAX, reportSchema, TEXT_MAX, type OutboxReport } from '../../src/shared/insights/schema'
 import { z } from 'zod'
 import { linesOf, MAC, secretsOf, WINDOWS } from '../insights-people'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
+
+vi.mock('../../src/main/insights/send', async (original) => {
+  const real = await original<typeof import('../../src/main/insights/send')>()
+  return { ...real, readAnswers: vi.fn(real.readAnswers) }
+})
 
 const NOON = Date.parse('2027-02-15T12:00:00.000Z')
 const DAY = 24 * 60 * 60_000
@@ -340,6 +346,18 @@ describe('the answers of the server', () => {
     writeFileSync(at('answers.json'), answer)
     await made.send()
     expect(made.state().lastSent).toBe((JSON.parse(answer) as { at: string }).at)
+  })
+
+  it('the last answer is held by another program for a moment: it is read all the same', async () => {
+    install()
+    waits()
+    await insights().send()
+    const { at: sentAt } = read('answers.json') as { at: string }
+    vi.mocked(readAnswers).mockImplementationOnce(() => {
+      throw Object.assign(new Error('EBUSY: open'), { code: 'EBUSY' })
+    })
+    expect(insights().state().lastSent).toBe(sentAt)
+    expect(warned).toEqual([])
   })
 
   it('the last answer cannot be read after a sending: that of before holds, and the sending does not reject', async () => {
