@@ -1,7 +1,8 @@
 # 601: Чат Codex: Subagent-ы идущего хода, убитая команда, Interrupt после /compact, сменённая модель
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: None — can start immediately
 Source: остатки worfy-polish 529 и 537, проверены по коду 30 декабря 2026
 
@@ -33,14 +34,18 @@ Sequence идущего хода Codex показывает дорожки ег�
 - [ ] Contract test на fake app-server: ход с двумя Subagent-ами даёт две дорожки, пока он идёт, и те же две после перезапуска, без дублей.
   - evidence: test-run pass · `vitest test/contract/codex-session.test.ts` exit 0: two lanes while the turn runs, the same two after a restart · mac - · 95a552dde51dc7a201361a2ac838e5dfeaa15145
   - evidence: test-run pass · `vitest test/contract/codex-session.test.ts` with --repeats 9 exit 0 on the rework · mac - · 549448e5c3329796741db8c44ab571be59cc5025
+  - evidence: review pass · PR #3680 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Autopilot и Update ждут идущего Subagent-а Codex и не ждут того, чей процесс умер.
   - evidence: test-run pass · `vitest test/contract/codex-orchestrator.test.ts test/contract/codex-session.test.ts` exit 0: the wait for a Subagent, its end, the death of the process · mac - · 95a552dde51dc7a201361a2ac838e5dfeaa15145
   - evidence: test-run pass · `vitest test/contract/codex-orchestrator.test.ts test/contract/codex-session.test.ts` exit 0 on the rework · mac - · 549448e5c3329796741db8c44ab571be59cc5025
+  - evidence: review pass · PR #3680 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · new cases red on the old code: 26 unit, 7 contract, 3 renderer; 17 mutants red · mac - · 95a552dde51dc7a201361a2ac838e5dfeaa15145
   - evidence: test-run pass · after review: 12 new cases red on the first round, 11 more mutants red; 407 test files by name or import exit 0 · mac - · 549448e5c3329796741db8c44ab571be59cc5025
   - evidence: test-run pass · after the second review: the new cases red first, 3 more mutants red; 300 test files by name or import exit 0 · mac - · 285d020aa12185573824b8550efa8233cc3d87b7
+  - evidence: review pass · PR #3680 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3680 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 

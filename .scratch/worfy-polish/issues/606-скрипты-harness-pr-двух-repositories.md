@@ -1,7 +1,8 @@
 # 606: Скрипты Harness: PR двух repositories, ADR с нелатинским именем, commit документов и тяжёлые проверки
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: None — can start immediately
 Source: остатки worfy-polish 550, 585, 594, 598, 599, проверены по коду 30 декабря 2026
 
@@ -31,13 +32,17 @@ Source: остатки worfy-polish 550, 585, 594, 598, 599, проверены 
 - [ ] Каждый `*.test.sh`, который называет изменённый файл, зелёный: список и exit code — в «Итог».
   - evidence: test-run pass · 57 .test.sh files that name a changed file, plugin-neutral and start-context among them: exit 0 · mac - · c2c9190bf5cedd1873bfdd431febb16b4f166fed
   - evidence: test-run pass · after the review: 55 .test.sh files that name a changed file, plugin-neutral and start-context among them: exit 0 · mac - · 48ecadd3f2bd4b03fc6161cfc850d80e65417abb
+  - evidence: review pass · PR #3684 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Файлы Harness не называют Ticket-ы и пути worfy.
   - evidence: test-run pass · `bash harness/bin/tests/plugin-neutral.test.sh` exit 0 · mac - · c2c9190bf5cedd1873bfdd431febb16b4f166fed
   - evidence: test-run pass · after the review: `bash harness/bin/tests/plugin-neutral.test.sh` exit 0 · mac - · 48ecadd3f2bd4b03fc6161cfc850d80e65417abb
+  - evidence: review pass · PR #3684 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · new cases red on the old code: wave-brief, skill-blocks, wave-gate, land-docs-queue 1 each, guard-merge 2, guard-pipe 2, five in vitest; 13 mutants red; point 2 not true for preflight · mac - · c2c9190bf5cedd1873bfdd431febb16b4f166fed
   - evidence: test-run pass · after the review: new cases red before the fix in skill-blocks, land-docs-queue, guard-pipe and 13 in vitest; 9 more mutants red · mac - · 48ecadd3f2bd4b03fc6161cfc850d80e65417abb
+  - evidence: review pass · PR #3684 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3684 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 

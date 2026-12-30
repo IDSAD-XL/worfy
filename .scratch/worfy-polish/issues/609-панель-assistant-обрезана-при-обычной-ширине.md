@@ -1,7 +1,8 @@
 # 609: Панель Assistant обрезана при обычной ширине sidebar
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: None — can start immediately
 Source: проба копии worfy 0.4.0+61b251e с выдуманными данными, 30 декабря 2026 (Orchestrator)
 
@@ -26,9 +27,12 @@ Sidebar обычной ширины (264 px, `src/shared/settings/app-settings.t
 - [ ] Картинки при 220, 264 и 400 px в обеих темах: ничего не обрезано.
   - evidence: screenshot pass · `../evidence/609-panel-light-264.png` · mac dev · 3720a03a044cb691f5f35110a4c118dfa5c5b6de · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/609-panel-dark-220.png` · mac dev · 3720a03a044cb691f5f35110a4c118dfa5c5b6de · scrub: 2026-12-30
+  - evidence: review pass · PR #3678 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Test красный на нынешних стилях.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-narrow.test.ts` exit 0; 11 of 11 red on the styles before the change · mac - · 3720a03a044cb691f5f35110a4c118dfa5c5b6de
+  - evidence: review pass · PR #3678 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3678 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 

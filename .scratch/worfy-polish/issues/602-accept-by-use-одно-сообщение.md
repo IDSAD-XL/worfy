@@ -1,7 +1,8 @@
 # 602: Accept by use: одно сообщение Orchestrator-у вместо двадцати
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: None — can start immediately
 Source: остатки worfy-guided-acceptance 08, проверены по коду 30 декабря 2026
 
@@ -33,15 +34,20 @@ Source: остатки worfy-guided-acceptance 08, проверены по ко�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-by-use.test.ts` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
   - evidence: test-run pass · `bash harness/bin/tests/owner-check.test.sh` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-by-use.test.ts test/contract/actions-owner-check.test.ts test/unit/acceptance-by-use-view.test.tsx --repeats 9` exit 0 · mac - · 18ef8eb16df14ca8ad4255e5af7edcd26541dc9a
+  - evidence: review pass · PR #3683 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Старая форма с одним пунктом проходит те же test-ы, что и до правки.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-by-use.test.ts test/contract/actions-owner-check.test.ts test/unit/action-templates.test.ts` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
+  - evidence: review pass · PR #3683 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Список с опасными словами в тексте пункта (кавычки, backtick, перевод строки) ничего не запускает: слова идут файлом, как сейчас.
   - evidence: test-run pass · `bash harness/bin/tests/owner-check.test.sh` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
   - evidence: test-run pass · `bash harness/bin/tests/owner-check.test.sh` exit 0 · mac - · 18ef8eb16df14ca8ad4255e5af7edcd26541dc9a
+  - evidence: review pass · PR #3683 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-by-use.test.ts test/contract/acceptance-stable-builds.test.ts test/contract/actions-owner-check.test.ts -t "ticket 602" --repeats 9` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
   - evidence: test-run pass · `bash harness/bin/tests/owner-check.test.sh` exit 0 · mac - · 18ef8eb16df14ca8ad4255e5af7edcd26541dc9a
+  - evidence: review pass · PR #3683 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3683 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 

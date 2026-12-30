@@ -1,7 +1,8 @@
 # 608: Выход без живых Session закрывает окно, а worfy продолжает работать
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: None — can start immediately
 Source: проба копии worfy 0.4.0+61b251e с выдуманными данными, 30 декабря 2026 (Orchestrator)
 
@@ -27,9 +28,12 @@ Source: проба копии worfy 0.4.0+61b251e с выдуманными да
 
 - [ ] Test с такой моделью красный на нынешнем коде: выход без живых Session, без ожидания.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/quit-grace.test.ts test/contract/terminal.test.ts -t "worfy-polish ticket 608" --repeats 9` exit 0; six of the tests red on the old code · mac - · 2471db77eeedc738b9ca14d81e5afee5482ed52a
+  - evidence: review pass · PR #3677 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Выход, выключение компьютера и «Restart now» проходят до конца и с живой Session, и без неё.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/quit-grace.test.ts test/contract/update-restart-continuity.test.ts test/contract/update-restart.test.ts test/contract/autopilot-faults-quit.test.ts` exit 0, over a model of Electron · mac - · 2471db77eeedc738b9ca14d81e5afee5482ed52a
+  - evidence: review pass · PR #3677 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3677 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 

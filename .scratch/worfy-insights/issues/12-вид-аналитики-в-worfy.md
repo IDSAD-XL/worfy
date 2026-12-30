@@ -1,7 +1,8 @@
 # 12: Вид с аналитикой недели в самой worfy
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: 08
 Source: [spec.md](../spec.md), «Решено владельцем» 2026-12-29; «Digest и Promise»
 
@@ -42,17 +43,22 @@ Orchestrator до начала Ticket-а; выбранное записывае�
 - [ ] Unit test: без ключа вида нет в трёх местах; ключ добавлен — есть; удалён — нет, и файлов недели тоже.
   - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/contract/insights-week-read.test.ts test/unit/insights-week-view.test.tsx test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · 86dd6cf1d56fe90ca2fbbe8fa7aab53d68eff750
   - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/contract/insights-week-read.test.ts test/unit/insights-week-view.test.tsx test/contract/insights-week.test.ts` exit 0 · mac - · 61664d06ceb1b756968bf5dbf83a9decdb6cfaaa
+  - evidence: review pass · PR #3687 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Contract test: 401, нет сети, ответ новее схемы, пустая неделя; ключа нет в log-е, Report-е и ответах каналов.
   - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/contract/insights-week-read.test.ts test/unit/insights-week-view.test.tsx test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · 86dd6cf1d56fe90ca2fbbe8fa7aab53d68eff750
   - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/contract/insights-week-read.test.ts test/unit/insights-week-view.test.tsx test/contract/insights-week.test.ts` exit 0 · mac - · 61664d06ceb1b756968bf5dbf83a9decdb6cfaaa
+  - evidence: review pass · PR #3687 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Contract test: канал закрыт для Linked machine и Assistant-а.
   - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/contract/insights-week-read.test.ts test/unit/insights-week-view.test.tsx test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · 86dd6cf1d56fe90ca2fbbe8fa7aab53d68eff750
   - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/unit/assistant-calls-catalog.test.ts` exit 0 · mac - · 86dd6cf1d56fe90ca2fbbe8fa7aab53d68eff750
   - evidence: test-run pass · `WORFY_TEST_TIMEOUT_SCALE=6 node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/unit/assistant-calls-catalog.test.ts test/contract/feature-pages-in-build.test.ts` exit 0 · mac - · 61664d06ceb1b756968bf5dbf83a9decdb6cfaaa
+  - evidence: review pass · PR #3687 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Снимки 900 и 1440 px в обеих темах: полная неделя, пустая, без сети.
+  - evidence: review pass · PR #3687 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] (вручную) Сделай: вставь ключ и открой вид → Должно быть: числа последней недели, те же, что отдаёт сервер.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0. `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3687 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 

@@ -1,7 +1,8 @@
 # 607: Sequence: полоса «Where time went» сжата в колонку времени
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: None — can start immediately
 Source: проба копии worfy 0.4.0+61b251e с выдуманными данными, 30 декабря 2026 (Orchestrator)
 
@@ -24,12 +25,15 @@ Source: проба копии worfy 0.4.0+61b251e с выдуманными да
 - [ ] Test красный на нынешних стилях и называет оба имени.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/css-class-once.test.ts` exit 0 · mac - · f1c08cd32e3cf2834324e1b850e166ab876276cc
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/css-class-once.test.ts test/unit/sequence-live.test.tsx --repeats 9` exit 0 · mac - · 9e4f178a6b952b968edea30a52907f6a558c293d
+  - evidence: review pass · PR #3675 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Картинки в обеих темах: полоса над схемой во всю ширину, время строк без черты под ним, обе заметки Assistant-а.
   - evidence: screenshot pass · `../evidence/607-sequence-light.png` · mac dev · f1c08cd32e3cf2834324e1b850e166ab876276cc · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/607-sequence-dark.png` · mac dev · f1c08cd32e3cf2834324e1b850e166ab876276cc · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/607-notes-light.png` · mac dev · f1c08cd32e3cf2834324e1b850e166ab876276cc · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/607-notes-dark.png` · mac dev · f1c08cd32e3cf2834324e1b850e166ab876276cc · scrub: 2026-12-30
+  - evidence: review pass · PR #3675 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3675 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 

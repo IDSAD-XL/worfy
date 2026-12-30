@@ -1,7 +1,8 @@
 # 605: Экраны: поиск, причины отказов, Summary и прокрутка
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: None — can start immediately
 Source: остатки worfy-polish 520, 524, 541, 542, 589 и worfy-live-blocks 04, 06, 08, проверены по коду 30 декабря 2026
 
@@ -38,11 +39,14 @@ Source: остатки worfy-polish 520, 524, 541, 542, 589 и worfy-live-blocks
 - [ ] Картинки изменённых экранов в обеих темах просмотрены.
   - evidence: screenshot pass · `../evidence/605-find.png` · mac dev · 3f7480ec6ed99908d46ac4c631264fe840becbb1 · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/605-narrow-and-assistant.png` · mac dev · 3f7480ec6ed99908d46ac4c631264fe840becbb1 · scrub: 2026-12-30
+  - evidence: review pass · PR #3682 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <the 16 changed test files> --repeats 9 -t "<the names CI picks>"` exit 0 · mac - · 3f7480ec6ed99908d46ac4c631264fe840becbb1
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <the 16 changed test files> --repeats 9 -t "<the names CI picks>"` exit 0 after the review · mac - · 9a8244d2bcdde114380f9572aadcf9ce9754fd5f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-live-blocks.test.tsx test/unit/canvas-find-transcripts.test.tsx --repeats 9 -t "<the names CI picks>"` exit 0 after the second review · mac - · 896f1ee27a282962c368125bdc484798b7907d95
+  - evidence: review pass · PR #3682 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3682 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 

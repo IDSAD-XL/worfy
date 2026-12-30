@@ -1,7 +1,8 @@
 # 604: Занятый файл, нечитаемый файл и чужой хвост в ошибке: мелкая устойчивость main process
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: None — can start immediately
 Source: остатки worfy-polish 575, 586, 598, worfy-insights 05, 06, 08, проверены по коду 30 декабря 2026
 
@@ -33,10 +34,13 @@ Source: остатки worfy-polish 575, 586, 598, worfy-insights 05, 06, 08, п
 
 - [ ] `test/contract/insights-server.test.ts` зелёный, число SQL-команд в README верное.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts test/contract/insights-issues.test.ts` exit 0 · mac - · 9332fb7c17c0d2adb8e7159e566355f7c5fc2eda
+  - evidence: review pass · PR #3681 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/busy-file-moves.test.ts test/unit/update-left-commands.test.ts test/unit/insights-causes.test.ts test/unit/insights-collect.test.ts test/contract/commands-end-with-worfy.test.ts test/contract/insights-send.test.ts test/contract/insights-issues.test.ts test/contract/orchestrator.test.ts test/contract/claude-config-dir.test.ts test/contract/integrations-health.test.ts` exit 0 · mac - · 9332fb7c17c0d2adb8e7159e566355f7c5fc2eda
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/busy-file-moves.test.ts test/unit/insights-causes.test.ts test/unit/update-left-commands.test.ts test/contract/integrations-health.test.ts test/contract/orchestrator.test.ts --repeats 9` exit 0 · mac - · f5f314a4d296e7b88d14242d06652a45e7b0c510
+  - evidence: review pass · PR #3681 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3681 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 

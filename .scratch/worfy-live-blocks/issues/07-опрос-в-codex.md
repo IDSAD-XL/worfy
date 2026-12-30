@@ -1,7 +1,8 @@
 # 07: Опрос в Session Codex
 
 Type: task
-Status: open
+Status: done 2026-12-30T19:33Z
+PR: #3688
 Blocked by: 06
 Source: [spec.md](../spec.md), раздел 5
 
@@ -57,14 +58,19 @@ Source: [spec.md](../spec.md), раздел 5
 
 - [ ] Числа проверки из пункта 1 — в «Итог».
   - evidence: commit pass · docs: tickets 600 to 606 of worfy-polish, and the check of polls on the real Codex · - - · 82e746107
+  - evidence: review pass · PR #3679 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Contract test `test/contract/polls-codex.test.ts` на fake app-server, образец — `habits-codex.test.ts`: после `/grill-me` раунд прочитан; раунд из файла, который показал shell, — текст; сообщения к Codex не изменились ни на знак.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/polls-codex.test.ts --repeats 9` exit 0 · mac - · 29f75e0715b1b3b17d3a81514a637ba6d6b8ae54
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/polls-codex.test.ts --repeats 9` exit 0 · mac - · 7d6320c77
+  - evidence: review pass · PR #3679 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] Contract test источников: Session Codex с раундом даёт Ask, после ответа он ушёл.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts -t "ticket 07" --repeats 9` exit 0 · mac - · 29f75e0715b1b3b17d3a81514a637ba6d6b8ae54
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts -t "ticket 07" --repeats 9` exit 0 · mac - · 7d6320c77
+  - evidence: review pass · PR #3679 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] E2E `test/e2e/codex-session.spec.ts`: раунд Codex нарисован опросом, ответ ушёл одним сообщением.
+  - evidence: review pass · PR #3679 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3679 · - - · 7d806e139e6f2273190005fd9eca0cf2a7c6a9c3
 
 ## Итог
 
