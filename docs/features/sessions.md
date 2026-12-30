@@ -682,7 +682,7 @@ the keyboard, and an edit of them makes them the answer again. "Clear answer" ta
 button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
 points of its own under a point, a code block, facts the question does not choose among. The skill `grilling` tells the agent
 to write each option of a real choice on a line of its own, `(a) …`, `(b) …`, a short name first, and to ask for a yes or a no
-where there is no alternative. The text of a question begins with a capital letter in the poll, also where the agent wrote a small one.
+where there is no alternative. The text of a question that begins with an ordinary word gets a capital letter in the poll; `package.json` or iOS stays.
 Nothing is chosen in advance.
 
 An answered question stays as it was, with all its options and the chosen one marked, and another option is one press away.

@@ -26,7 +26,7 @@ Format a round like so:
 
 The question body may run to several paragraphs. Each question is one of two kinds:
 
-- **A choice**, when there is a real alternative to your recommended answer. Give every option its own line, `(a) …`, `(b) …`: a short name first, then what sets it apart, without the letter of another option. The recommended answer starts with the letter of one option. An alternative tucked into a sentence ("SwiftUI is faster, but…") is an option the user cannot pick.
+- **A choice**, when there is a real alternative to your recommended answer. Give every option its own line, `(a) …`, `(b) …`: a short name first, then what sets it apart, without the letter of another option. The recommended answer starts with the letter of one option and names no other letter in its first sentence. An alternative tucked into a sentence ("SwiftUI is faster, but…") is an option the user cannot pick.
 - **Yes or no**, when there is none. Word it so "yes" accepts your recommended answer and "no" rejects it.
 
 Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.

@@ -87,7 +87,7 @@ const EDITED: Record<string, string> = {
   'domain-modeling/SKILL.md': 'e72c3781764c34f7459f20ed87bb9bf3ab4abf4bbf63662964d1e7864712dd87',
   'grill-me/SKILL.md': '310e9e01d9b18a9bbe949de4d9c238402919c570342de771f2e221af6221d6df',
   'grill-with-docs/SKILL.md': '55287c9fd1f0b72bdb01657d4c25db66911c8e171c90bb42c86d3063d8e01be3',
-  'grilling/SKILL.md': '5219a61b1d9b6c12fc1d7b1feec148fbb0befc7ed26dd59543ec4e391a42e977',
+  'grilling/SKILL.md': 'a784d80284abcbf53df64e18fea6ae3e8db95cf212b2a82d278b070fb8387fde',
   'improve-codebase-architecture/HTML-REPORT.md': '907a9abe4b549e46477384195f0e07cf42dfbb61eaab68f14b025484ea191382',
   'improve-codebase-architecture/SKILL.md': 'dfd0ed01e99c8f6ee282a67543e687a53c8ec5fdb6f9767c717d4290d2930629',
   'research/SKILL.md': '3a5568975de81ac0cd336c0a765e70ee4295ce0be7e3b819b40961d30ef808fe',
