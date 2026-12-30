@@ -83,21 +83,22 @@ describe('what is filled in of a poll', () => {
     vi.advanceTimersByTime(drafts.WRITE_DELAY_MS - 1)
     expect(stored()).toEqual({})
     vi.advanceTimersByTime(1)
-    expect(stored()).toEqual({ [KEY]: { v: 1, at: 7_299, picks: { 2: 1 }, words: { 1: 'on the server' }, reopened: false, message: null } })
+    expect(stored()).toEqual({ [KEY]: { v: 1, at: 7_299, picks: { 2: 1 }, words: { 1: 'on the server' }, editing: {}, reopened: false, message: null } })
     vi.resetModules()
     const next = await store()
     expect(next.pollDraft(KEY)).toEqual({ ...next.EMPTY_DRAFT, at: 7_299, picks: { 2: 1 }, words: { 1: 'on the server' } })
     expect(next.pollDraft(`${SESSION}:another`)).toBe(next.EMPTY_DRAFT)
   })
 
-  it('is read from the entry of an earlier version, which also said what questions were open, and the next write leaves that out (ticket 13)', async () => {
+  it('is read from the entry of an earlier version, which also said what questions were open; the next write names none, and that version reads it after a rollback (ticket 13)', async () => {
     storage.items.set(STORED + KEY, entry({ editing: { 1: true }, message: 'Q1. Storage: «on the server»' }))
     const drafts = await store()
     const kept = { at: 5, picks: { 2: 1 }, words: { 1: 'on the server' } }
     expect(drafts.pollDraft(KEY)).toEqual({ ...drafts.EMPTY_DRAFT, ...kept, message: 'Q1. Storage: «on the server»', sending: 'sent' })
     drafts.changePoll(KEY, { sending: 'no', message: null })
     drafts.flushPolls()
-    expect(stored()).toEqual({ [KEY]: { ...kept, v: 1, at: 7_000, reopened: false, message: null } })
+    // `editing` was required there: an entry without it read as none, and the answers were gone.
+    expect(stored()).toEqual({ [KEY]: { ...kept, v: 1, at: 7_000, editing: {}, reopened: false, message: null } })
   })
 
   it.each(['pagehide', 'beforeunload'])('is written as the page goes, before the delay is over: %s', async (event) => {

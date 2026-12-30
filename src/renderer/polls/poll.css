@@ -208,7 +208,7 @@
   background: var(--surface-raised);
 }
 
-/* For a screen reader alone: which answer was taken, and that the words in the field are not in it. */
+/* For a screen reader alone: which answer was taken. */
 .w-poll__heard {
   position: absolute;
   width: 1px;
@@ -253,12 +253,21 @@
   scroll-margin-bottom: 60px;
 }
 
+/* No answer changes the width of a part of the foot, so it never wraps anew under a press: the send button is bold before the
+   first answer too (an inactive one is not elsewhere, ../theme/button.css), and the count has the room of its longest. */
+.w-poll .w-poll__foot > .w-button--primary {
+  font-weight: 600;
+}
+
 .w-poll__status {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0 10px;
   color: var(--text-secondary);
   font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.w-poll__done {
+  display: inline-block;
+  text-align: right;
 }
 
 .w-poll__problem {

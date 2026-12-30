@@ -671,19 +671,20 @@ that names no option, or belongs to a question without options, stands on a line
 
 A press on an option answers the question. "Yes" takes the advice, and stands only where there are no options. "Answer in
 your own words" opens a field. The last action replaces the one before it. Words typed before a button was pressed stay in
-the field, struck through: they are not in the answer, and an edit of them makes them the answer again. "Clear answer" takes
-a pressed answer back. In a narrow chat the two links read "Own words" and "Clear". An option is a
+the field, struck through: they are not in the answer, as the tooltip of the field says under the pointer and at the focus of
+the keyboard, and an edit of them makes them the answer again. "Clear answer" takes a pressed answer back. In a narrow chat the two links read "Own words" and "Clear". An option is a
 button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
 points of its own under a point, a code block, facts the question does not choose among.
 Nothing is chosen in advance.
 
 An answered question stays as it was, with all its options and the chosen one marked, and another option is one press away.
 A click, Space, Enter, the arrows, Home and End choose; a press on the chosen option changes nothing. The focus stays where
-the answer was given, and an answer does not move the chat. A screen reader hears which answer was taken and how many
+the answer was given, and an answer does not move the chat: neither a question nor the line with "Send answers" gets taller
+or lower by it, at any width. A screen reader hears which answer was taken and how many
 questions have one; words are read once, when the person leaves the field.
 
 "Yes to all advice" fills the questions that have no answer and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
-ordinary message with every question, the ones left out as "no answer". The input field and its comments stay as they are.
+ordinary message with every question, the ones left out as "no answer"; Enter held down sends once. The input field and its comments stay as they are.
 An answer typed in the input field works as before.
 
 | After that | The poll |

@@ -1,5 +1,7 @@
 // A round of questions as a poll in the chat (src/renderer/polls/Poll.tsx, worfy-live-blocks ticket 02): the answers, the
 // one message they go in, how an answered question stays as it is (ticket 13), and what stands in the poll's place afterwards. The Transcript is the real one, main a bridge.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SnippetRunContext, type SnippetRun } from '../../src/renderer/markdown/snippet-run'
@@ -9,6 +11,7 @@ import { Poll } from '../../src/renderer/polls/Poll'
 import { PollsContext, usePolls, type PollsHere } from '../../src/renderer/polls/polls'
 import { pollReader, type PollState } from '../../src/renderer/polls/read-polls'
 import { Transcript } from '../../src/renderer/session/Transcript'
+import { HintTooltips } from '../../src/renderer/theme/kit/Tooltip'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { queuedMessageRemoved } from '../../src/renderer/session/queue-removals'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
@@ -94,6 +97,7 @@ const advised = (n: number) => yes(n).getAttribute('aria-pressed') === 'true'
 /** Every text of the agent in the poll, by its place: an answer changes none of them. */
 const agentTexts = () => [...poll().querySelectorAll<HTMLElement>('[data-find]')].map((each) => [each.dataset.find, each.textContent])
 const focused = () => document.activeElement
+const LEFT_OUT = 'These words are not in the answer: another one is chosen'
 const sendAll = async () => {
   press('Send answers')
   await act(async () => undefined)
@@ -144,7 +148,7 @@ describe('a poll', () => {
     expect(options(2).map((option) => option.textContent)).toEqual(['aCard in 3 days', 'bBalance Advice at once', 'cThe buyer chooses'])
     expect(poll().querySelectorAll('.w-md li')).toHaveLength(0)
     expect([1, 2, 3, 4].flatMap(chosen)).toEqual([])
-    expect(status()).toBe('0 of 4 answered1 question has no advice')
+    expect(status()).toBe('0 of 4 answered')
     expect(inactive('Send answers')).toBe(true)
   })
 
@@ -252,28 +256,42 @@ describe('an answer to a question', () => {
   it('keeps words typed before a button, says they are left out, and takes them back with an edit', async () => {
     render(<Chat events={ASKED} />)
     type(1, 'on the server, in the folder of the shop')
-    expect([question(1).queryByTestId('poll-left-out'), own(1).dataset.leftOut]).toEqual([null, 'false'])
+    const says = () => [own(1).dataset.leftOut, own(1).getAttribute('aria-description')]
+    expect(says()).toEqual(['false', null])
     fireEvent.click(yes(1))
     expect(own(1).value).toBe('on the server, in the folder of the shop')
-    expect(own(1).dataset.leftOut).toBe('true')
-    expect(question(1).getByTestId('poll-left-out').textContent).toBe('These words are not in the answer: another one is chosen')
-    expect(own(1).getAttribute('aria-describedby')).toBe(question(1).getByTestId('poll-left-out').id)
+    expect(says()).toEqual(['true', LEFT_OUT])
     type(1, `${own(1).value}!`)
-    expect([yes(1).getAttribute('aria-pressed'), question(1).queryByTestId('poll-left-out')]).toEqual(['false', null])
+    expect([advised(1), ...says()]).toEqual([false, 'false', null])
     await sendAll()
     expect(sent[0]!.text).toContain('Q1. Storage: «on the server, in the folder of the shop!»')
   })
 
+  it('says why the words are struck through at the focus of the keyboard too, until they are edited', async () => {
+    render(<><Chat events={ASKED} /><HintTooltips /></>)
+    type(1, 'on the server')
+    act(() => yes(1).focus())
+    fireEvent.click(yes(1))
+    fireEvent.keyDown(yes(1), { key: 'Tab' })
+    act(() => own(1).focus())
+    expect((await screen.findByRole('tooltip')).textContent).toBe(LEFT_OUT)
+    // One reason at a time: the browser's own tooltip would stand over it.
+    expect(own(1).hasAttribute('title')).toBe(false)
+    fireEvent.input(own(1), { target: { value: 'on the server!' } })
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+  })
+
   it('is taken back by «Clear answer», and the words typed before count again', () => {
     render(<Chat events={ASKED} />)
+    // Its room is there before the answer: the link of a narrow poll takes a line of its own beside «Yes».
     expect(screen.queryByRole('button', { name: 'Clear answer' })).toBeNull()
+    expect(screen.queryAllByTestId('poll-clear').map((each) => each.style.cssText)).toEqual(Array(4).fill('visibility: hidden;'))
     type(1, 'on the server')
     fireEvent.click(yes(1))
     press('Clear answer')
     // The link is gone with the press: the question has the focus, not a button of it, where one more Enter would answer.
     expect([advised(1), own(1).value, focused() === line(1)]).toEqual([false, 'on the server', true])
-    // Beside a field it only keeps its room.
-    expect([screen.queryByRole('button', { name: 'Clear answer' }), screen.queryAllByTestId('poll-clear')]).toEqual([null, [expect.anything()]])
+    expect(screen.queryByRole('button', { name: 'Clear answer' })).toBeNull()
     expect(status()).toContain('1 of 4 answered')
     click(options(2)[2]!)
     press('Clear answer')
@@ -326,7 +344,7 @@ describe('an answered question', () => {
     render(<Chat events={ASKED} />)
     at(options(2)[2]!)
     at(options(2)[0]!)
-    expect([chosen(2), focused(), status()]).toEqual([[0], options(2)[0], '1 of 4 answered1 question has no advice'])
+    expect([chosen(2), focused(), status()]).toEqual([[0], options(2)[0], '1 of 4 answered'])
     at(options(2)[0]!)
     expect([chosen(2), tell()]).toEqual([[0], ['Question 2, Refund target: The buyer chooses. 1 of 4 answered', 'Question 2, Refund target: Card. 1 of 4 answered']])
     press('Yes to all advice')
@@ -372,7 +390,24 @@ describe('an answered question', () => {
     goTo(options(2)[1]!)
     // Space: the browser makes a click of it.
     fireEvent.click(focused()!)
-    expect([chosen(2), focused(), status()]).toEqual([[1], options(2)[1], '1 of 4 answered1 question has no advice'])
+    expect([chosen(2), focused(), status()]).toEqual([[1], options(2)[1], '1 of 4 answered'])
+  })
+
+  // jsdom lays nothing out: what could change the height of the foot is held here, the height itself in test/e2e/poll.spec.ts.
+  it('leaves the foot as it was: the same parts, the count alone is another, as wide as before', () => {
+    const many = Array.from({ length: 12 }, (_, at) => `❓ **Q${at + 1}** - **Point ${at + 1}**: Which?${at === 2 ? '' : '\n\n➡️ The first.'}`).join('\n\n---\n\n')
+    render(<Chat events={[SKILL, says(many)]} />)
+    const foot = () => screen.getByTestId('poll-send').parentElement!
+    const parts = () => [...foot().querySelectorAll('*')].map((each) => [each.tagName, each.className, each.getAttribute('style')])
+    const before = parts()
+    expect(foot().textContent).toBe('Send answersYes to all advice0 of 12 answered')
+    expect(before).toContainEqual(['SPAN', 'w-poll__done', 'min-width: 2ch;'])
+    type(3, 'the third')
+    press('Yes to all advice')
+    expect([foot().textContent, parts()]).toEqual(['Send answersYes to all advice12 of 12 answered', before])
+    // «Send answers» is bold before the first answer too: a wider button could wrap the foot anew.
+    const css = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'renderer', 'polls', 'poll.css'), 'utf8')
+    expect(css).toMatch(/\.w-poll \.w-poll__foot > \.w-button--primary \{\s*font-weight: 600;/u)
   })
 
   it('chooses nothing by the keys of a link or a code block in the advice: they scroll', async () => {
@@ -394,7 +429,7 @@ describe('an answered question', () => {
     }
     window.removeEventListener('keydown', seen, true)
     expect(reached).toHaveLength(12)
-    expect(question(2).queryByTestId('poll-left-out')).toBeNull()
+    expect(own(2).dataset.leftOut).toBe('false')
     // The options still take them.
     goTo(options(2)[0]!)
     fireEvent.keyDown(options(2)[0]!, { key: 'ArrowDown' })
@@ -442,7 +477,7 @@ describe('«Yes to all advice»', () => {
     type(4, 'a year')
     press('Yes to all advice')
     expect([advised(1), chosen(2), line(3).dataset.answered, advised(4), own(4).value]).toEqual([true, [0], 'false', false, 'a year'])
-    expect(status()).toBe('3 of 4 answered1 question has no advice')
+    expect(status()).toBe('3 of 4 answered')
     expect(sent).toEqual([])
     expect(inactive('Yes to all advice')).toBe(true)
   })
@@ -740,6 +775,23 @@ describe('the keyboard', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('sends once for a press that is held while main refuses, and types nothing into the field the same press opened', async () => {
+    answer = () => ({ ok: false, error: 'The Session is not running' })
+    render(<Chat events={ASKED} />)
+    fireEvent.click(yes(1))
+    const send = button('Send answers')
+    // The browser clicks a button at each Enter that nothing prevented.
+    const enter = (element: HTMLElement, held: object) => fireEvent.keyDown(element, { key: 'Enter', repeat: true, ...held })
+    for (const [element, held] of [[send, {}], [send, { ctrlKey: true }], [own(3), { ctrlKey: true }], [own(3), {}]] as const) {
+      expect(enter(element, held)).toBe(false)
+      await act(async () => undefined)
+    }
+    expect(sent).toEqual([])
+    expect(fireEvent.keyDown(send, { key: 'Enter' })).toBe(true)
+    // Any other key held writes on.
+    expect(fireEvent.keyDown(own(3), { key: 'a', repeat: true })).toBe(true)
+  })
+
   it('sends nothing while no question has an answer', async () => {
     render(<Chat events={ASKED} />)
     type(1, '   ')
@@ -782,7 +834,7 @@ describe('a folded poll', () => {
     click(button('Open again'))
     for (const under of [button('Fold'), options(2)[0]!, yes(1), button('Yes to all advice'), button('Send answers')]) fireEvent.click(under, { detail: 2 })
     await act(async () => undefined)
-    expect([poll().dataset.state, status(), sent]).toEqual(['open', '1 of 4 answered1 question has no advice', []])
+    expect([poll().dataset.state, status(), sent]).toEqual(['open', '1 of 4 answered', []])
   })
 
   it('keeps what was filled in and not sent in sight, when a newer round or an answer from elsewhere folds it', async () => {

@@ -12,6 +12,7 @@ import { MASKING_OFF } from '../session/composer/masking-input'
 import { MaskingContext, maskedText, unmask } from '../session/transcript-view'
 import { label as shortcutLabel, matches as matchesShortcut } from '../shortcuts/match'
 import { Button } from '../theme/Button'
+import { hintProps } from '../theme/kit/hint'
 import { Radio, RadioGroup } from '../theme/kit/RadioGroup'
 import { pollPart } from './poll-find'
 import { answersOf, changePoll, EMPTY_DRAFT, followPoll, givenTo, isOpen, markSent, pollDraft, pollKey, settlePolls, unsentOf, usePollDrafts, useUnsaved, without, yesToAll, type PollDraft, type PollPick } from './poll-store'
@@ -29,8 +30,9 @@ import './poll.css'
 //
 // An answered question stays as it was (ticket 13, the owner's word): its options, its text and the focus are where they
 // were, and another answer is one press away. An answer never scrolls the chat. The words an option replaced stay in their
-// field, struck through, as they are not in the answer. No press makes a question taller: the chat that stands at its end
-// would move it from under the pointer. «Clear answer» goes with its press, so the question takes the focus,
+// field, struck through, as they are not in the answer. No answer changes the height of a question or of the foot, at any
+// width: the chat that stands at its end would move the question from under the pointer. So what comes with an answer has
+// its room before it, and nothing goes from the foot. «Clear answer» goes with its press, so the question takes the focus,
 // not a button of it: one more Enter must not answer (as ../theme/kept-focus.ts).
 // «Yes to all advice» fills the questions that have no answer and sends nothing; «Send answers» (⌘↩) sends all of them as
 // one ordinary message (../../shared/polls/answer.ts), the ones left out as «no answer». The input field and the comments on
@@ -249,7 +251,6 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
   const answered = answersOf(round, draft).filter(({ given }) => given !== null).length
   const total = round.questions.length
   const busy = draft.sending !== 'no'
-  const unadvised = round.questions.filter((question) => question.advice === '' && givenTo(question, draft) === null).length
   const more = Object.keys(yesToAll(round, draft)).length > Object.keys(draft.picks).length
   const keys = shortcutLabel(SHORTCUTS.pollSend)
   return (
@@ -269,6 +270,10 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
       onKeyDownCapture={(event: KeyboardEvent<HTMLElement>) => {
         // The reason stands among the options: the kit would choose one by the arrows of a link in it. Here they scroll.
         if (event.key.startsWith('Arrow') && event.target instanceof Element && event.target.closest('.w-poll__reason') !== null) event.stopPropagation()
+        // One press of Enter does one thing: held, it would send again while main refuses, and write into the field it opened.
+        if (!event.repeat || event.key !== 'Enter') return
+        event.preventDefault()
+        event.stopPropagation()
       }}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         if (event.nativeEvent.isComposing || !matchesShortcut(event.nativeEvent, SHORTCUTS.pollSend)) return
@@ -291,7 +296,7 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
         <Button variant="primary" data-testid="poll-send" {...control(refusal, answered === 0 || busy, () => void send(), `Send the answers as one message (${keys})`)}>
           Send answers
         </Button>
-        {total > 1 && total > unadvised ? (
+        {total > 1 ? (
           <Button data-testid="poll-yes-to-all" {...control(refusal, !more || busy, takeAdvice, 'Take the advice where there is no answer yet. Nothing is sent')}>
             Yes to all advice
           </Button>
@@ -299,8 +304,11 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
         <span className="w-poll__status" data-testid="poll-status">
           {refusal ?? (
             <>
-              <span>{`${answered} of ${total} answered`}</span>
-              {unadvised > 0 && total > 1 ? <span>{unadvised === 1 ? '1 question has no advice' : `${unadvised} questions have no advice`}</span> : null}
+              {/* As wide for 9 of 12 as for 10 of 12. */}
+              <span className="w-poll__done" style={{ minWidth: `${String(total).length}ch` }}>
+                {answered}
+              </span>
+              {` of ${total} answered`}
             </>
           )}
         </span>
@@ -338,13 +346,12 @@ interface QuestionProps {
   text: TextProps
 }
 
-/** Of the person's words once a button was pressed: they are struck through, and this is their tooltip and what a screen reader says. */
+/** Of the person's words once a button was pressed: they are struck through, and this is the tooltip of their field, under the pointer and at the focus of the keyboard, and what a screen reader says. */
 const LEFT_OUT = 'These words are not in the answer: another one is chosen'
 
 function Question({ question, draft, acts, hint, busy, row, text }: QuestionProps) {
   const { shown } = useContext(MaskingContext)
   const titleId = useId()
-  const leftOut = useId()
   const reason = useId()
   const [fieldOpen, setFieldOpen] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
@@ -358,6 +365,7 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
   const idle = pick !== undefined && words.trim() !== ''
   const hasField = fieldOpen || words !== ''
   const inactive = hint !== null || busy
+  const says = idle ? LEFT_OUT : hint
 
   // The link that opened the field is gone with the press: the field takes the focus.
   useLayoutEffect(() => {
@@ -438,9 +446,8 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
             data-testid="poll-own"
             value={words}
             data-left-out={idle}
-            aria-describedby={idle ? leftOut : undefined}
             readOnly={inactive}
-            title={hint ?? (idle ? LEFT_OUT : undefined)}
+            {...(says === null ? {} : hintProps(says))}
             // Emptied again, it stays: the person is in it.
             onFocus={() => setFieldOpen(true)}
             onChange={(event) => {
@@ -459,28 +466,21 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
             </span>
           </Button>
         )}
-        {pick === undefined && !hasField ? null : (
-          <Button
-            variant="link"
-            aria-label="Clear answer"
-            // Its room is kept beside the field: the words must not wrap anew under a press.
-            style={pick === undefined ? { visibility: 'hidden' } : undefined}
-            data-testid="poll-clear"
-            {...control(hint, busy, ({ currentTarget }: MouseEvent<HTMLButtonElement>) => {
-              currentTarget.closest<HTMLElement>('.w-poll__question')?.focus({ preventScroll: true })
-              acts.clear(n)
-            })}
-          >
-            <span>
-              Clear<span className="w-poll__wide"> answer</span>
-            </span>
-          </Button>
-        )}
-        {idle ? (
-          <span className="w-poll__heard" id={leftOut} data-testid="poll-left-out">
-            {LEFT_OUT}
+        <Button
+          variant="link"
+          aria-label="Clear answer"
+          // Its room is kept before the answer: under a press the words must not wrap anew, nor this link take a line of its own.
+          style={pick === undefined ? { visibility: 'hidden' } : undefined}
+          data-testid="poll-clear"
+          {...control(hint, busy, ({ currentTarget }: MouseEvent<HTMLButtonElement>) => {
+            currentTarget.closest<HTMLElement>('.w-poll__question')?.focus({ preventScroll: true })
+            acts.clear(n)
+          })}
+        >
+          <span>
+            Clear<span className="w-poll__wide"> answer</span>
           </span>
-        ) : null}
+        </Button>
       </div>
     </div>
   )

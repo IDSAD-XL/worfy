@@ -54,7 +54,10 @@ export const SESSIONS_KEPT = 3
 
 const VERSION = 1
 const byQuestion = <T extends z.ZodType>(value: T) => z.record(z.string().regex(/^\d{1,2}$/), value)
-/** An entry of worfy before ticket 13 has `editing` too, the questions left open: it is dropped, the answers are read. */
+/**
+ * An entry has `editing` too, the questions left open in worfy before ticket 13: it is not read, and written empty. That
+ * version requires it: after a rollback it would find no answers, and a poll whose message waits open again.
+ */
 const entrySchema = z.object({
   v: z.literal(VERSION),
   at: z.number(),
@@ -121,7 +124,7 @@ export function flushPolls(): void {
     const { at, picks, words, reopened, message, copy } = drafts[key]!
     movedTo.delete(key)
     try {
-      globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ v: VERSION, at, picks, words, reopened, message, ...(copy ? { copy } : {}) }))
+      globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ v: VERSION, at, picks, words, editing: {}, reopened, message, ...(copy ? { copy } : {}) }))
     } catch (error) {
       refused.add(key)
       console.error('[polls] could not keep the answers to a poll', error)
