@@ -4,6 +4,7 @@
 // (src/main/ipc/shell.ts) — and a Code story in its Story view. A Card's details, a screenshot over the window, a clip
 // playing over it and a prototype's viewer (ticket 12) are the panel's own (open-result.tsx).
 // Nothing here writes to the workflow (ADR-0002): only views open.
+import { shownReason } from '../../shared/ipc/channels'
 import type { LayoutNode } from '../../shared/layout/types'
 import { shownOnCanvas } from '../../shared/layout/derived'
 import { showNode } from '../canvas/show-node'
@@ -12,7 +13,7 @@ import { focusCanvasNode } from '../find/canvas-requests'
 import { invoke } from '../ipc'
 import { setView } from '../session/navigation'
 import { openMadeStory, openStoryFile } from '../stories/open'
-import { showToast } from '../toast/toasts'
+import { settleToast, showToast } from '../toast/toasts'
 
 /** What a tile and a Card's details lead to; the section's own by default (resultsActions), a test's in a test. */
 export interface ResultsActions {
@@ -35,9 +36,11 @@ export function cardNodeOf(nodes: readonly LayoutNode[] | undefined, cardId: str
   return showing.find(shownOnCanvas) ?? showing[0]
 }
 
-const failed = (text: string): void => {
-  showToast({ kind: 'error', key: 'result-open', text, testId: 'result-open-failed' })
+/** `what` (a Card, a file, a story) did not open, and why; opened() takes the words away. */
+const failed = (what: string, text: string): void => {
+  showToast({ kind: 'error', key: 'result-open', about: what, text, testId: 'result-open-failed' })
 }
+const opened = (what: string): void => settleToast('result-open', what)
 
 /** The section's own actions in Project `projectId`. */
 export function resultsActions(projectId: string): ResultsActions {
@@ -47,28 +50,36 @@ export function resultsActions(projectId: string): ResultsActions {
       const node = cardNodeOf(currentLayout(projectId)?.nodes, cardId)
       if (node === undefined) return false
       setView('canvas')
-      if (shownOnCanvas(node)) focusCanvasNode(projectId, node.id)
+      const focus = (): void => {
+        opened(cardId)
+        focusCanvasNode(projectId, node.id)
+      }
+      if (shownOnCanvas(node)) focus()
       else
         void showNode(projectId, node).then((refused) => {
-          if (refused === undefined) focusCanvasNode(projectId, node.id)
-          else failed(`The Card could not be shown: ${refused}`)
+          if (refused === undefined) focus()
+          else failed(cardId, `The Card could not be shown: ${refused}`)
         })
       return true
     },
     openPrototype: (path) => {
       void invoke('shell.openInEditor', { projectId, path }).then((result) => {
-        if (!result.ok) failed(`The prototype could not be opened: ${result.error}`)
+        if (result.ok) opened(path)
+        else failed(path, `The prototype could not be opened: ${shownReason('shell.openInEditor', result.error)}`)
       })
     },
     openStoryFile: (path) => {
       void openStoryFile(projectId, path).then((reason) => {
-        if (reason !== undefined) failed(`The Code story could not be opened: ${reason}`)
+        if (reason === undefined) opened(path)
+        else failed(path, `The Code story could not be opened: ${shownReason('stories.read', reason)}`)
       })
     },
     openSavedStory: (key) => {
       void invoke('stories.saved', { projectId, key }).then((result) => {
-        if (result.ok && result.value !== null) openMadeStory(projectId, result.value.story, key)
-        else failed(`The Code story could not be opened: ${result.ok ? 'it is no longer kept' : result.error}`)
+        if (result.ok && result.value !== null) {
+          opened(key)
+          openMadeStory(projectId, result.value.story, key)
+        } else failed(key, `The Code story could not be opened: ${result.ok ? 'it is no longer kept' : shownReason('stories.saved', result.error)}`)
       })
     },
   }

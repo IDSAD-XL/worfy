@@ -475,6 +475,12 @@ describe('a file link of a text of the Epic', () => {
     expect(fileLinkOf(materials, EPIC, 'spec.md')('../notes.md')).toBeNull()
   })
 
+  it('with a place in the file opens the file (worfy-polish ticket 605)', () => {
+    for (const place of [':42', ':42:7', ':42-50', ':42#why']) expect(fileLinkOf(materials, EPIC, 'spec.md')(`notes.md${place}`), place).toBe(at('notes.md'))
+    expect(fileLinkOf(materials, EPIC, 'issues/01-a.md')('../notes.md:42')).toBe(at('notes.md'))
+    expect(fileLinkOf(materials, EPIC, 'spec.md')('notes.md:x')).toBeNull()
+  })
+
   it('holds for the paths of Windows', () => {
     const win = materials.map((each) => ({ ...each, path: each.path === null ? null : `C:${each.path.replaceAll('/', '\\')}` }))
     expect(fileLinkOf(win, EPIC, 'issues/01-a.md')('../notes.md')).toBe(`C:${at('notes.md').replaceAll('/', '\\')}`)

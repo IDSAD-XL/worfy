@@ -466,6 +466,14 @@ describe('a Node main does not bring back (worfy-polish ticket 542)', () => {
     await waitFor(async () => expect(await said()).toHaveLength(1))
     expect((await said())[0]![2]).toMatch(/^Could not show the Session on the Canvas: /)
     expect(useCanvasRequests.getState().focus).toBeNull()
+
+    // Shown at the second press: the words of the first one go, and not with another Node (ticket 605).
+    refusal = null
+    const { showNodeSaid } = await import('../../src/renderer/canvas/show-node')
+    await showNodeSaid(PROJECT_ID, { id: 'node-other', hidden: false })
+    expect(await said()).toHaveLength(1)
+    commands.find((each) => each.id === 'node:node-s')!.run()
+    await waitFor(async () => expect(await said()).toEqual([]))
   })
 
   it('Resume in the Session view: the Session opens there all the same, and a toast says why its Node stays hidden', async () => {

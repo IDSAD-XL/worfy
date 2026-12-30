@@ -177,6 +177,27 @@ describe('the round of a Session and the open poll of its chat', () => {
   })
   afterEach(() => removeTestTree(dir))
 
+  it('a late answer to an earlier round, heard before the transcript was looked at, leaves the newer round of it (worfy-polish ticket 605)', async () => {
+    const path = join(dir, 'late.jsonl')
+    const line = (n: number, type: 'user' | 'assistant', message: object): string => `${JSON.stringify({ type, uuid: `u${n}`, isSidechain: false, timestamp: new Date(T0 + n * 1000).toISOString(), message: { role: type, ...message } })}\n`
+    const asked = (n: number, text: string): string => line(n, 'assistant', { id: `m${n}`, content: [{ type: 'text', text }] })
+    const NEWER = answerText([{ n: 3, title: 'Price', given: { kind: 'yes' } }, { n: 4, title: 'Retries', given: { kind: 'yes' } }])
+    writeFileSync(path, [line(1, 'assistant', { id: 'm0', content: [{ type: 'tool_use', id: 't1', name: 'Skill', input: { skill: 'worfy:grilling' } }] }), asked(2, SKILL_ROUND), asked(3, NEXT)].join(''))
+    const left = async (said: string): Promise<string[] | undefined> => {
+      const changed = vi.fn()
+      const session = new SessionPolls({ history: () => ({ transcript: async () => path }), changed, now: () => T0, log: (message, error) => expect.unreachable(`${message}: ${String(error)}`) })
+      session.hear('s', prompt(said))
+      session.see('s', true)
+      // Words settle every round there is, so nothing is looked at.
+      if (said !== 'In my own words') await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: ms(10_000) })
+      return session.of('s', [])?.questions.map(({ title }) => title)
+    }
+    expect(await left(ANSWER)).toEqual(['Price', 'Retries'])
+    // The file does not have the answer yet: it counts all the same.
+    expect(await left(NEWER)).toBeUndefined()
+    expect(await left('In my own words')).toBeUndefined()
+  })
+
   it('are one, whatever is asked, answered and read, before worfy hears the Session and while its transcript is read', async () => {
     let opens = 0
     for (let seed = 1; seed <= 300; seed += 1) {

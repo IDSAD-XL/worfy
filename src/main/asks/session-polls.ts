@@ -336,7 +336,10 @@ export class SessionPolls {
       this.forget(sessionId)
       return true
     }
-    if (event.type === 'prompt' && saidInPrompt(event) !== null) this.looked.add(sessionId)
+    const said = event.type === 'prompt' ? saidInPrompt(event) : null
+    // Words settle every round there is; an answer may be to one before the last, so the transcript is still to tell.
+    if (said !== null && isAnswer(said)) this.see(sessionId, false)
+    else if (said !== null) this.looked.add(sessionId)
     else if (event.type === 'prompt' && event.own === true && (this.looking.has(sessionId) || !this.looked.has(sessionId)) && this.parts.history(sessionId) !== null) {
       const own = this.own.get(sessionId) ?? []
       own.push({ text: event.text, at: event.at ?? this.parts.now() })

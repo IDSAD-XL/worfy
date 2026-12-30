@@ -68,7 +68,8 @@ and state.
 
 **Materials tab.** Every file the spec and the Tickets link to, the ADRs they name as `ADR-NNNN` and the other files of
 the Epic folder, grouped by kind: Product Session drafts, critic reviews, ADRs, notes, prototypes, images, PDFs, files
-of the Epic folder. A relative link is read from the folder of the file that holds it. A file that is not there, or that
+of the Epic folder. A relative link is read from the folder of the file that holds it; a place in the file after its
+name, as in `notes.md:42`, is no part of the name. A file that is not there, or that
 lies outside the Tickets root and the Workflow folder, shows its path, "not found" and why, and opens nothing. A click
 opens a file in place:
 

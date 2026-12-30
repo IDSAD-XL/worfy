@@ -504,6 +504,13 @@ export async function listCommits(context: ChangesContext): Promise<{ base: Repo
   return { base, commits: parseCommits(read.stdout) }
 }
 
+/** How many commits came after the commit `since`, those of merged branches too: `git rev-list --count`, by the `git log` ADR-0110 allows. */
+export async function countSince({ subject, git }: ChangesContext, since: string): Promise<number> {
+  const read = await git(subject.cwd, ['log', '--format=tformat:.', `${since}..${subject.head}`, '--'])
+  if (read.code !== 0) throw failed('git log', read)
+  return read.stdout.split('\n').filter((line) => line !== '').length
+}
+
 /** The branches Compare against offers: the local ones and those of the remotes, without `<remote>/HEAD`. */
 export async function compareBranches(context: ChangesContext): Promise<string[]> {
   const read = await context.git(context.subject.cwd, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'])

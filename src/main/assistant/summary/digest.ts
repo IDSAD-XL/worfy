@@ -97,8 +97,11 @@ const ANSWERED = 'question the person has already answered'
 const DECLINED = 'the person declined to answer'
 
 /** What an item that asks nothing of the person is (asksNothing): said in the record, so no line of the text says it waits. */
-const idleKind = ({ source, kind }: AttentionItem): string =>
-  source === 'workflow' ? 'blocked ticket that asks nothing of the person' : kind === 'run-finished' ? 'finished autopilot run that asks nothing of the person' : 'autopilot run the person stopped, that asks nothing of the person'
+function idleKind({ source, kind }: AttentionItem): string {
+  if (source === 'limits') return 'state of the Limits that asks nothing of the person'
+  if (source === 'workflow') return 'blocked ticket that asks nothing of the person'
+  return kind === 'run-finished' ? 'finished autopilot run that asks nothing of the person' : 'autopilot run the person stopped, that asks nothing of the person'
+}
 
 /** The item kinds of a Session its own record tells already. */
 const TOLD_BY_SESSION: ReadonlySet<string> = new Set(['question', 'permission', 'waiting', 'turn-end', 'error'])

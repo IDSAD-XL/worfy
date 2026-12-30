@@ -350,7 +350,8 @@ minute»; позже те же тексты публикуются. **Discard** 
 **Новые commit-ы.** Review mode читает PR снова при входе, по **Refresh**, когда окно получает фокус, а последнему
 чтению больше минуты, и каждые 2 минуты, пока он показан и окно в фокусе. Когда head ушёл дальше commit-а черновика,
 плашка пишет «2 new commits since you started · you started on 3f2a9c1, the head is 7d0e4b2. Your comments stay on the
-lines of 3f2a9c1.» («The head moved since you started», когда число новых commit-ов неизвестно.) Комментарии черновика
+lines of 3f2a9c1.» («The head moved since you started», когда число новых commit-ов неизвестно.) В числе все commit-ы
+после того, и те, что пришли с основной веткой, влитой в PR. Комментарии черновика
 тогда перечислены над diff со своими строками.
 Черновик, в котором ничего нет — ни комментария, ни summary в нём или набранного в Finish review, ни Agent review, — сам
 начинается заново на новом head, со своими пометками Viewed, поэтому **+** сразу работает; открытый popover комментария

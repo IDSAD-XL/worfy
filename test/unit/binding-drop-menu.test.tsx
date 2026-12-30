@@ -27,7 +27,7 @@ vi.mock('../../src/renderer/workflow/useWorkflow', async (importOriginal) => ({
   useWorkflow: () => ({ model: undefined, error: undefined, ...(tickets.unconfirmed ? { unconfirmed: true } : {}) }),
 }))
 
-const { removed } = vi.hoisted(() => ({ removed: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)) }))
+const { removed, bound } = vi.hoisted(() => ({ removed: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)), bound: vi.fn((): Promise<string | undefined> => Promise.resolve(undefined)) }))
 
 // Every Session is bound by hand: its Node opens the menu on a right click.
 vi.mock('../../src/renderer/binding/store', async (importOriginal) => ({
@@ -35,6 +35,7 @@ vi.mock('../../src/renderer/binding/store', async (importOriginal) => ({
   useManualBindings: () => [],
   manualOf: () => ({ agent: { sessionId: 's1', agentId: null }, target: { kind: 'ticket', epic: 'demo', num: 1 } }),
   removeManualBinding: removed,
+  bindManually: bound,
 }))
 
 const layoutNode: LayoutNode = { id: 'n1', kind: 'session', x: 0, y: 0, w: 100, h: 100, hidden: false, locked: false, pinned: false, tags: [], data: { sessionId: 's1' } }
@@ -171,6 +172,22 @@ describe('the menu of a Binding made by hand', () => {
     await flush()
     const { toasts } = await import('../../src/renderer/toast/toasts')
     expect(toasts.getState().toasts).toMatchObject([{ kind: 'error', projectId: 'p1', text: 'Could not remove the Binding: The disk is full.', testId: 'binding-refused' }])
+    // Done at the second try, it is no longer said (ticket 605).
+    const { removeBindingSaid } = await import('../../src/renderer/binding/said-refusal')
+    await removeBindingSaid('p1', { sessionId: 's1', agentId: null })
+    expect(toasts.getState().toasts).toEqual([])
+  })
+
+  it('a drop main refused is said until the same Session is bound (worfy-polish ticket 605)', async () => {
+    const { bindSaid } = await import('../../src/renderer/binding/said-refusal')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    const target = { kind: 'ticket', epic: 'demo', num: 1 } as const
+    bound.mockResolvedValueOnce('bindings.set failed: The disk is full.')
+    await bindSaid('p1', { sessionId: 's1', agentId: null }, target)
+    await bindSaid('p1', { sessionId: 's2', agentId: null }, target)
+    expect(toasts.getState().toasts).toMatchObject([{ text: expect.stringMatching(/^Could not bind to .+: The disk is full\.$/) as string }])
+    await bindSaid('p1', { sessionId: 's1', agentId: null }, target)
+    expect(toasts.getState().toasts).toEqual([])
   })
 
   it('"Remove binding" waits while the Tickets are what an earlier visit of the Project left (worfy-polish ticket 506)', async () => {

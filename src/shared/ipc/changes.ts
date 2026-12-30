@@ -202,11 +202,15 @@ export const changesFile = invokeChannel(
   'read',
 )
 
-/** The Ticket's commits in a repository (`git log <merge-base>..HEAD`), for the scope Commit; a PR's, from git or `pulls/{n}/commits`. */
+/**
+ * The Ticket's commits in a repository (`git log <merge-base>..HEAD`), for the scope Commit; a PR's, from git or
+ * `pulls/{n}/commits`. `since`, of a PR only: a commit, and in the answer how many came after it, those of a merged base
+ * too, which the list leaves out; null when they could not be counted, absent from a build that does not count.
+ */
 export const changesCommits = invokeChannel(
   'changes.commits',
-  z.object({ ...subject, repo: z.string().min(1) }),
-  z.object({ base: changesBaseSchema, commits: z.array(changesCommitSchema) }),
+  z.object({ ...subject, repo: z.string().min(1), since: z.string().regex(/^[0-9a-f]{7,64}$/iu).optional() }),
+  z.object({ base: changesBaseSchema, commits: z.array(changesCommitSchema), since: z.number().int().nonnegative().nullable().optional() }),
   'project',
   'read',
 )
