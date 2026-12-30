@@ -1,8 +1,9 @@
 // Records the owner's decision on a manual item of a ticket: the block "owner-check: record the decision" of
 // SKILL.md beside this file runs it with the words that skill names, in their order. A file and not `node -e`: bash
-// on Windows cuts a command off after about 8,000 characters.
+// on Windows cuts a command off after about 8,000 characters. record-list.cjs runs it once per item of a list, with a last
+// word `list`: there a closed item is refused, since nobody looked at it again.
 const fs = require("fs"), path = require("path"), os = require("os"), cp = require("child_process")
-const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, hash, date] = process.argv.slice(2)
+const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, hash, date, mode] = process.argv.slice(2)
 const { parseDoneSection, itemState, itemTextHash, itemByHash } = require(path.join(root, "lib", "evidence.cjs"))
 const privacy = require(path.join(root, "lib", "privacy.cjs"))
 const { harnessHome } = require(path.join(root, "hooks", "eval-env.cjs"))
@@ -45,14 +46,20 @@ const itemOf = (e, n, k, want, count) => {
 }
 // The item a rework ticket reworks: it has the text `want` too, and its number `k` in `Source:` is of the day of the Fail. Of
 // several items with the text it is the one whose last owner-check is a fail, or, when this Pass comes again, the one that has
-// it already: its line ends with `mark`.
-const reworkedItem = (e, n, k, want, mark) => {
+// it already: its line ends with `mark`. `failRef`: the ref of the Fail that filed the rework ticket, when the ticket quotes the
+// owner's words. A single item left with the text may be the twin of the one that failed, whose words were changed since:
+// it counts only with a Fail of its own, and with this very one when another item has that.
+const reworkedItem = (e, n, k, want, mark, failRef) => {
     const file = ticketFile(e, n)
     if (!file) return itemOf(e, n, k, want)
     const items = parseDoneSection(fs.readFileSync(file, "utf8"), opts)
     const same = items.filter((x) => x.manual && itemTextHash(x.text) === want)
-    if (same.length < 2) return itemOf(e, n, k, want)
     const checks = (x) => x.evidence.filter((line) => line.kind === "owner-check")
+    const fails = (x) => checks(x).filter((line) => line.verdict === "fail").map((line) => line.ref)
+    if (same.length === 1 && failRef && !checks(same[0]).some((line) => line.ref.endsWith(mark)) && !fails(same[0]).includes(failRef)
+        && (!fails(same[0]).length || items.some((x) => fails(x).includes(failRef))))
+        return { why: `the one item of ${e} ${n} that has its text now is not the one that failed: that one has other words by now, or is gone` }
+    if (same.length < 2) return itemOf(e, n, k, want)
     const had = same.filter((x) => checks(x).some((line) => line.ref.endsWith(mark)))
     const found = had.length ? had : same.filter((x) => checks(x).at(-1)?.verdict === "fail")
     if (found.length !== 1) return { why: `${same.length} items of ${e} ${n} have its text, and ${found.length} of them wait after a Fail, so nothing tells which it is` }
@@ -93,7 +100,10 @@ for (const f of privacy.findings(words, privacyOptions).reverse()) {
 const left = privacy.findings(words, privacyOptions)
 if (left.length) stop(`the owner words still hold personal data after the stand-ins (${left.map((f) => f.rule).join(", ")}): rewrite them`)
 if (replaced.length) console.log(`owner words: replaced by a stand-in: ${[...new Set(replaced)].join(", ")}`)
-const ref = `${date}: ${words || `${verdict}, no words`}`
+const refOf = (day, said, given) => `${day}: ${said || `${given}, no words`}`
+const ref = refOf(date, words, verdict)
+if (mode === "list" && (first.it.checked || itemState(first.it).state === "verified") && !first.it.evidence.some((x) => x.kind === "owner-check" && x.ref === ref))
+    stop(`item ${itemArg} of ${epic} ${nn} is closed already`)
 // A ticket that is nothing but the owner's checks (an epic's acceptance ticket) has no PR whose merge would close it, so
 // the Pass that ticks its last item does. Only such a ticket: no `PR:`, no `Branch:`, not claimed by anyone, not blocked
 // on something else than the owner, its blockers done, every item of its "done" section ticked. A ticket that only looks
@@ -119,6 +129,8 @@ const closeWhole = (e, n) => {
     }
     console.log(`closed: ${e} ${n}: every item is ticked and no PR closes it`)
 }
+/** What the rework ticket quotes when the owner said nothing. */
+const NO_WORDS = "(no words)"
 const done = new Set()
 // One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing. `read`: the item
 // as itemOf answered it.
@@ -162,11 +174,14 @@ const record = (e, n, read, lineRef) => {
     // A Pass on the item of a rework ticket is a Pass on the item it reworks: its Source line names it.
     const lines = text.split(/\r?\n/)
     const end = lines.findIndex((l) => /^## /.test(l))
-    const src = lines.slice(0, end < 0 ? lines.length : end).map((l) => /^Source: owner-check fail \S+ of (\S+) (\d+), item (\d+)/.exec(l)).find(Boolean)
+    const src = lines.slice(0, end < 0 ? lines.length : end).map((l) => /^Source: owner-check fail (\S+) of (\S+) (\d+), item (\d+)/.exec(l)).find(Boolean)
     if (!src) return
-    const from = reworkedItem(src[1], src[2], Number(src[3]), want, `(rework ${e} ${n})`)
+    const [, day, reworked, num, k2] = src
+    // The words as the Fail put them there (below), the first quote of the ticket.
+    const said = lines.find((l) => l.startsWith("> "))?.slice(2).trim()
+    const from = reworkedItem(reworked, num, Number(k2), want, `(rework ${e} ${n})`, said && refOf(day, said === NO_WORDS ? "" : said, "fail"))
     if (from.why) return console.log(`note: the reworked item is not recorded: ${from.why}`)
-    record(src[1], src[2], from, `${ref} (rework ${e} ${n})`)
+    record(reworked, num, from, `${ref} (rework ${e} ${n})`)
 }
 record(epic, nn, first, ref)
 if (verdict === "fail") {
@@ -187,7 +202,7 @@ if (verdict === "fail") {
         "Type: task", "Status: open", "Blocked by: None — can start immediately",
         `${source} — ${path.basename(first.file)}`, "",
         `**What to build:** the owner checked item ${found.index} of ${epic} ${nnPad} on ${platform} ${copy} and it failed. In the words of the owner:`, "",
-        `> ${words || "(no words)"}`, "",
+        `> ${words || NO_WORDS}`, "",
         heading, "",
         `- [ ] ${it.text}`,
         ...(it.needs ? [`${it.indent}- needs: ${it.needs.platform}${it.needs.copy ? ` ${it.needs.copy}` : ""}`] : []), "",

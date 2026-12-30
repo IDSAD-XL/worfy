@@ -377,12 +377,14 @@ more**, the Epic longest in the copy first. There is no notification for a card 
 - **Something is wrong** at each check: it selects that check in the panes below, with the focus in its comment, where Fail
   asks for the words.
 
-**Accept N checks by use** sends the ticked checks to the Project's Orchestrator, each as "Record owner check" with Pass on
-this Machine's platform, the copy `stable` and its commit. The owner's words are always the same and always in English:
+**Accept N checks by use** sends the ticked checks to the Project's Orchestrator in one message, as "Record owner check" with
+Pass on this Machine's platform, the copy `stable` and its commit. The Orchestrator records them in one turn and one commit,
+and answers for each check whether it was recorded or why not; one that is refused holds back no other. The owner's words are always the same and always in English:
 "accepted by use, not checked: 16 days in the Stable copy, worfy used on 12 of them". So a line written this way is never
 taken for a check somebody made. Main computes the card again at the click and refuses one that no longer holds, a Fail
-that came since for example. It computes it once more before the line that the owner accepted the Epic: with a Fail or
-another check that came while the others were sent, that line does not go. A toast says what went and what did not. After
+that came since for example. It computes it once more right before the message goes, since the Orchestrator may take a while to
+open: with a Fail by then nothing goes, a check that changed or was recorded meanwhile is left out, and with another check
+to make the line that the owner accepted the Epic is left out. A toast says what went and what did not. After
 Accept and **Not yet** the focus goes to the card that takes the place, and to the list when none is left. While Autopilot runs in the Project the button is
 inactive, as Pass is.
 
@@ -398,7 +400,8 @@ begins the count of days again.
 3. No manual item has a `fail` as its last line, a `fail` dated within these days, or one without a date that no `pass`
    followed.
 4. The Stable copy has had the whole Epic for at least 14 days, and worfy was used on at least 7 of them. The first day counts neither as passed nor as used. A day counts once
-   a window of worfy had the focus on it: a night of Autopilot does not.
+   somebody was at worfy on it: a key, a click or a scroll, or a window that got the focus. A night of Autopilot does not
+   count, and neither does the focus a window takes when worfy starts, after an Update at night for example.
 5. At least one check is left that the click may close.
 6. No decision on its checks is on its way, and no "Not yet" is in force.
 
@@ -431,7 +434,7 @@ nor Not yet can be called over the link.
 ### How it works
 
 - worfy keeps the days itself, from the first version with this feature on: `stable-builds.json` in its data folder has, per
-  build of the Stable copy, the local days a window had the focus on. Only the packaged Stable copy writes it, once a day
+  build of the Stable copy, the local days somebody was at worfy on. Only the packaged Stable copy writes it, once a day
   per build; days older than 90 are dropped, once worfy was used in the last 30 days. The history is never filled in
   backwards, so the first card can come two weeks after that version is installed.
 - A wrong clock: a day it wrote later than today, or out of the order of the others, stays in the file and counts for
@@ -444,6 +447,13 @@ nor Not yet can be called over the link.
   A commit that is not in the checkout ends the walk.
 - It runs once an hour per Project, one walk at a time, in the background, and starts no git process while the history is
   shorter than two weeks. What a commit says is kept for the rest of the run.
+- The message names a list: `/worfy:owner-check list <file>`. The file is worfy's own, `owner-checks/<time>-<random>.json` in the
+  Project's data folder: the checks with their texts, the words, the commit and the day of the click, once for all. So no text
+  of a check passes through a command, and the same message sent again, also on a later day, adds no second line. A list
+  older than 30 days goes when the next one is written.
+- One check goes in the form with one item, as Pass does. So does every check, a message each, when the Orchestrator does not
+  know the list: it runs on Codex, which has a Harness of its own version, the old Harness is on the Machine, the
+  "Record owner check" template is your own, or the path of the data folder has a `'`. There a send that fails stops the rest.
 - The "Not yet" answers are in `acceptance-by-use.json` in the Project's data folder: the Epic, the day the card may come back
   and the numbers of the Tickets done then ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
 
@@ -451,7 +461,9 @@ nor Not yet can be called over the link.
 
 - `src/shared/acceptance/by-use.ts`: the rule: which Epic, which checks stay, the words of the line. Pure functions.
   `src/shared/acceptance/epic-line.ts`: the line that the owner accepted the Epic.
-- `src/main/acceptance/stable-builds.ts`: the days of use; `src/main/index.ts` calls it when a window gets the focus.
+- `src/main/acceptance/stable-builds.ts`: the days of use (`followUse`: what counts as somebody at worfy).
+- `src/main/acceptance/list-file.ts`: the list of a click; `ownerCheckList` of `src/main/actions/launch.ts` sends it, and
+  `harness/skills/owner-check/record-list.cjs` records it, item by item, through `record.cjs`.
 - `src/main/acceptance/by-use.ts`: the walk over the builds and the click; `src/main/acceptance/not-yet-store.ts`: the "Not
   yet" answers; `src/main/acceptance/service.ts` puts the cards into the queue it sends.
 - `acceptance.byUseAccept` and `acceptance.byUseNotYet` (`src/shared/ipc/acceptance.ts`), both `local`.
@@ -459,4 +471,5 @@ nor Not yet can be called over the link.
 - Tests: `test/unit/acceptance-by-use.test.ts` (each condition and each row of the table),
   `test/contract/acceptance-by-use.test.ts` (the walk on a real git repository, Accept, Not yet, a Linked machine),
   `test/contract/acceptance-stable-builds.test.ts` (the days), `test/unit/acceptance-by-use-view.test.tsx` (the cards),
-  `harness/bin/tests/owner-check.test.sh` (the last Pass).
+  `test/contract/actions-owner-check.test.ts` (the message with a list), `harness/bin/tests/owner-check.test.sh` (the last
+  Pass, and a list).

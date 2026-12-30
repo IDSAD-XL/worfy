@@ -6,6 +6,7 @@ import { bindingWorkflowOf } from '../shared/binding/resolve'
 import { quitGraceChanged } from '../shared/ipc/quit-grace'
 import { updateChanged } from '../shared/ipc/update'
 import { prInboxNotifyOf, sessionArchiveOf } from '../shared/settings/app-settings'
+import { followUse } from './acceptance/stable-builds'
 import { sharedOrchestratorContinue, startOrchestrators } from './agent/app-orchestrators'
 import { madeRegistry, sharedLiveSessions, sharedRegistry } from './agent/app-registry'
 import { installLimitsRefresh } from './agent/limits-usage'
@@ -243,7 +244,7 @@ function start(): void {
       app.on('browser-window-focus', () => workflowHub.focus())
       // The days the Stable copy is used on, for "Accept by use" (worfy-guided-acceptance ticket 08).
       const stableUse = appStableUse()
-      if (stableUse !== null) app.on('browser-window-focus', () => void stableUse())
+      if (stableUse !== null) followUse(app, () => void stableUse())
       inStep('installCardRuntime', () => installCardRuntime((host) => cardStore().locate(host)))
       // The copies of sent images (worfy-ui ticket 28) and the images on each Project's Canvas
       // (worfy-canvas ticket 23, src/main/layout/images.ts).

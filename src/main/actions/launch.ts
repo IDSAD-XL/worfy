@@ -63,14 +63,15 @@
 //   runs in the Project (spec Q6 (a)): the Orchestrator is the run's then; asked again after the last await, right
 //   before the send. The Acceptance service (src/main/acceptance/service.ts) first checks the item — a manual item
 //   waiting for the owner, its text still the one the owner saw — and refuses otherwise, nothing sent; it keeps the
-//   decision as "Sent" (markSent) only once the text has gone.
+//   decision as "Sent" (markSent) only once the text has gone. "Accept by use" sends all its checks in one message, the
+//   list form of the skill (ownerCheckList, worfy-polish ticket 602).
 //
 // The agent is then bound to what it was launched for, with source `launch` (resolve.ts): once
 // Claude Code has reported the session id that names its transcript, the Binding goes into
 // `<Project data folder>/bindings.json` (src/main/layout/bindings.ts), so it outlives a restart.
 // The Ticket's status is changed by the agent and the `ticket` script inside the skill, never here;
 // worfy sees the change through its watch on `.scratch` (ticket 10).
-import { emptyTemplateHint, OWNER_CHECK_AUTOPILOT_HINT, ownerCheckState, prFollowState, prReplyState, runWaveState, shipTicketState, ticketNumber, type OwnerCheckDecision } from '../../shared/actions/render-template'
+import { emptyTemplateHint, OWNER_CHECK_AUTOPILOT_HINT, ownerCheckListText, ownerCheckState, prFollowState, prReplyState, runWaveState, shipTicketState, ticketNumber, type OwnerCheckDecision } from '../../shared/actions/render-template'
 import type { SkippedTicket } from '../../shared/workflow/waves'
 import { waveWithContinuation } from '../../shared/autopilot/continuation'
 import type { BindingTarget } from '../../shared/binding/resolve'
@@ -98,6 +99,7 @@ import {
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { visible } from '../../shared/visible'
 import type { WorkflowModel } from '../../shared/workflow/types'
+import type { OwnerCheckItem, OwnerCheckShared } from '../acceptance/list-file'
 import { itemTextHash } from '../acceptance/sent-store'
 import type { Session } from '../agent/session'
 import { cutMasked, workflowIdentifiers } from '../agent/session/masking'
@@ -157,6 +159,14 @@ export interface LaunchDeps {
     /** Throws, with the reason, when the item is not a manual item waiting for the owner, its text is not `itemText`, or a decision on it is already sent. */
     check(projectId: string, decision: Pick<SeenOwnerCheck, 'epic' | 'num' | 'item' | 'itemText' | 'verdict'>): void | Promise<void>
     markSent(projectId: string, decision: Pick<OwnerCheckDecision, 'epic' | 'num' | 'item' | 'verdict'>): void | Promise<void>
+  }
+  /**
+   * The list form of "Record owner check" (worfy-polish ticket 602): whether the Harness the Project's Orchestrator runs with
+   * reads a list, and the file of one (src/main/acceptance/list-file.ts). Without it each check goes in a message of its own.
+   */
+  ownerCheckLists?: {
+    readable(projectId: string): boolean | Promise<boolean>
+    write(projectId: string, shared: OwnerCheckShared, items: readonly OwnerCheckItem[]): string
   }
   /** The clock, in ms: the age of a transcript's last record. Date.now by default. */
   now?(): number
@@ -318,6 +328,13 @@ export interface OwnerCheckResult {
   sessionId: string
   text: string
   delivery: 'sent' | 'queued'
+}
+
+export interface OwnerCheckListResult extends OwnerCheckResult {
+  /** The checks that went. */
+  sent: readonly OwnerCheckItem[]
+  /** Why each other one did not. */
+  refused: readonly string[]
 }
 
 export interface GateQueueResult {
@@ -619,6 +636,58 @@ export class ActionLauncher {
     const sent = this.deciding.then(send)
     this.deciding = sent.catch(() => undefined)
     return sent
+  }
+
+  /**
+   * Many Passes in one message (worfy-polish ticket 602): refused as a whole as ownerCheck is, and null, with nothing done,
+   * when the Orchestrator's Harness or the template knows only the form with one check. A check the Acceptance service
+   * does not take is left out, with its reason. `choose` answers which of those it takes go, right before the send: it may
+   * throw, and then nothing goes.
+   */
+  async ownerCheckList(projectId: string, shared: OwnerCheckShared, items: readonly OwnerCheckItem[], choose: (taken: readonly OwnerCheckItem[]) => readonly OwnerCheckItem[]): Promise<OwnerCheckListResult | null> {
+    if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
+    const { acceptance, ownerCheckLists: lists } = this.deps
+    if (acceptance === undefined) throw new Error('The Acceptance queue is not running: the decision has nowhere to be kept')
+    const template = this.deps.settings(projectId).actionTemplates.ownerCheck
+    const textOf = (file: string, named: readonly OwnerCheckItem[]): string | null => ownerCheckListText({ template, file, items: named, words: shared.words })
+    if (lists === undefined || textOf('', items) === null) return null
+    const { sessionId } = await this.deps.orchestrators.open(projectId)
+    if (sessionId === null) throw new Error('The Orchestrator has no Session')
+    // Asked once it is open: the Vendor it runs on is settled then.
+    if (!(await lists.readable(projectId))) return null
+    const send = async (): Promise<OwnerCheckListResult> => {
+      const session = this.deps.registry.get(sessionId)
+      const taken: OwnerCheckItem[] = []
+      const refused: string[] = []
+      for (const each of items) {
+        try {
+          await acceptance.check(projectId, { ...each, verdict: 'pass' })
+          taken.push(each)
+        } catch (error) {
+          refused.push(error instanceof Error ? error.message : String(error))
+        }
+      }
+      if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
+      const sent = choose(taken)
+      if (sent.length === 0) throw new Error(refused[0] ?? 'No check is left to send')
+      const file = lists.write(projectId, shared, sent)
+      const text = textOf(file, sent)!
+      // As in ownerCheck: a masked name or path would match nothing.
+      const epics = [...new Set(sent.map(({ epic }) => epic))]
+      session.keepUnmasked?.([...epics.flatMap((epic) => workflowIdentifiers(epic, this.deps.projectRoot(projectId), sent.filter((each) => each.epic === epic).map(({ num }) => ({ epic, num, slug: '' })))), file])
+      const delivery = session.send(text)
+      for (const { epic, num, item } of sent) {
+        try {
+          await acceptance.markSent(projectId, { epic, num, item, verdict: 'pass' })
+        } catch (error) {
+          console.warn(`[actions] ${projectId}: ${epic} ${ticketNumber(num)} item ${item} sent, but not kept as Sent`, error)
+        }
+      }
+      return { sessionId, text, delivery, sent, refused }
+    }
+    const done = this.deciding.then(send)
+    this.deciding = done.catch(() => undefined)
+    return done
   }
 
   /**

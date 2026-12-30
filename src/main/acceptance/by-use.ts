@@ -13,7 +13,7 @@
 import { BY_USE_DAYS, BY_USE_MAX_DAYS, BY_USE_USED_DAYS, addDays, byUseWords, dayOf, type ByUseOffer, type EpicUse } from '../../shared/acceptance/by-use'
 import type { ByUseItem } from '../../shared/ipc/acceptance'
 import { codeLines } from '../../shared/workflow/evidence'
-import type { SeenOwnerCheck } from '../actions/launch'
+import type { ActionLauncher, SeenOwnerCheck } from '../actions/launch'
 import { catFile, refTree, resolveSource, runGit, type CatFileRunner, type RefGitRunner, type SourceLayout } from '../workflow/main-ref'
 import { countedBuilds, type StableBuild } from './stable-builds'
 
@@ -201,13 +201,17 @@ const same = (a: ByUseItem, b: ByUseItem): boolean => a.num === b.num && a.item 
 const sending = new Set<string>()
 
 /**
- * "Accept N checks by use": every ticked check goes to the Orchestrator as "Record owner check", the line that the owner
+ * "Accept N checks by use": the ticked checks go to the Orchestrator as "Record owner check", the line that the owner
  * accepted the Epic last. The card is computed again first, so a Fail that came since it was drawn refuses the click, and
  * so does a check that is not on the card or has other words now. The Epic's own line goes only with every other check:
- * one the owner left unticked still waits. The sends take their time, so the card is computed once more before that line: a
- * Fail or a new check that came meanwhile holds it back. A send that fails stops the rest; the answer says how many went.
+ * one the owner left unticked still waits.
+ *
+ * They go in one message (worfy-polish ticket 602, ActionLauncher.ownerCheckList); a check that may not go is left out, and
+ * the answer names it. The Orchestrator may take its time to open, so the card is computed once more right before the send:
+ * a Fail that came meanwhile stops the message, a new check holds back the Epic's line. A single check, and an Orchestrator
+ * whose Harness does not know the list, get a message per check: there a send that fails stops the rest.
  */
-export async function acceptByUse(gate: ByUseGate, ownerCheck: (projectId: string, decision: SeenOwnerCheck) => Promise<unknown>, { projectId, epic, items }: ByUseRequest): Promise<ByUseSent> {
+export async function acceptByUse(gate: ByUseGate, launcher: Pick<ActionLauncher, 'ownerCheck' | 'ownerCheckList'>, { projectId, epic, items }: ByUseRequest): Promise<ByUseSent> {
   const key = `${projectId}\n${epic}`
   if (sending.has(key)) throw new Error(`${epic} is being accepted already`)
   const { offer, sha, platform } = gate.byUseOffer(projectId, epic)
@@ -223,15 +227,34 @@ export async function acceptByUse(gate: ByUseGate, ownerCheck: (projectId: strin
   if (checks.length === 0) throw new Error('No check is ticked')
   sending.add(key)
   const words = byUseWords(offer.days, offer.used)
+  const shared = { platform, copy: 'stable', sha, words } as const
+  const notWhole = `${epic} has another check to make by now, so it is not accepted as a whole`
+  /** Whether the Epic's line may still go with, or after, the checks of `went`. */
+  const whole = (went: readonly ByUseItem[]): boolean => {
+    const now = gate.byUseOffer(projectId, epic, checks).offer
+    return line !== null && now.epicLine !== null && same(now.epicLine, line) && now.items.every((each) => went.some((other) => same(other, each)))
+  }
   let sent = 0
   try {
+    if (checks.length > 1) {
+      let held = false
+      const list = await launcher.ownerCheckList(
+        projectId,
+        shared,
+        checks.map(({ num, item, text }) => ({ epic, num, item, itemText: text })),
+        (taken) => {
+          const isLine = ({ num, item }: { num: number; item: number }): boolean => line !== null && num === line.num && item === line.item
+          const may = whole(taken.map(({ num, item, itemText }) => ({ num, item, text: itemText })))
+          held = !may && taken.some(isLine)
+          return may ? taken : taken.filter((each) => !isLine(each))
+        },
+      )
+      if (list !== null) return { sent: list.sent.length, total: checks.length, refused: [...list.refused, ...(held ? [notWhole] : [])].join('; ') || null }
+    }
     for (const check of checks) {
-      if (check === line && sent > 0) {
-        const now = gate.byUseOffer(projectId, epic, checks).offer
-        if (now.epicLine === null || !same(now.epicLine, line) || !now.items.every((each) => checks.some((went) => same(went, each)))) throw new Error(`${epic} has another check to make by now, so it is not accepted as a whole`)
-      }
+      if (check === line && sent > 0 && !whole(checks)) throw new Error(notWhole)
       const { num, item, text } = check
-      await ownerCheck(projectId, { epic, num, item, itemText: text, verdict: 'pass', platform, copy: 'stable', sha, words })
+      await launcher.ownerCheck(projectId, { epic, num, item, itemText: text, verdict: 'pass', ...shared })
       sent += 1
     }
     return { sent, total: checks.length, refused: null }

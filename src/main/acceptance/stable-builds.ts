@@ -3,7 +3,8 @@
 // "Accept by use" asks how long an Epic has been in the copy, so the history is kept from here on. It is never filled in
 // backwards.
 //
-// A day counts once a window of worfy got the focus on it: a night of Autopilot with nobody at the screen is no use. Only
+// A day counts once a person was at worfy on it (followUse): a window got the focus, or took a key or a click. A night of
+// Autopilot with nobody at the screen is no use, and neither is worfy started again by itself, whose window takes the focus. Only
 // the packaged Stable copy writes, and only when it knows its commit. The entries go in the order of time: a copy rolled
 // back to an earlier build begins a new entry with that commit, so a run of builds is never joined over the gap.
 import { join } from 'node:path'
@@ -93,8 +94,41 @@ export interface UseRecorder {
   now: () => number
 }
 
+/** What followUse listens to; Electron's `app` in the app. */
+export interface UseWindows {
+  on(event: 'browser-window-focus', listener: () => void): unknown
+  on(event: 'browser-window-created', listener: (event: unknown, window: { webContents: { on(event: 'input-event', listener: (event: unknown, input: { type: string }) => void): unknown } }) => void): unknown
+}
+
+/** What a person does in a window; a mouse that moves may be a desk that shakes. */
+const BY_HAND: ReadonlySet<string> = new Set(['mouseDown', 'mouseWheel', 'gestureScrollBegin', 'gestureTap', 'touchStart', 'pointerDown', 'rawKeyDown', 'keyDown'])
+
 /**
- * What a window of worfy that gets the focus calls; null in any run that is not the Stable copy, which writes nothing.
+ * Calls `use` when a person is at worfy (worfy-polish ticket 602): at the first key, click or scroll of a day, and whenever a
+ * window gets the focus, but for the first time in this run. That one is the start's own: the window it shows takes the
+ * focus, also after an Update at night. When it was the person's after all, what they do next counts. Called
+ * before the first window is made.
+ */
+export function followUse(windows: UseWindows, use: () => void, now: () => number = Date.now): void {
+  let started = false
+  windows.on('browser-window-focus', () => {
+    if (started) use()
+    started = true
+  })
+  let handled: string | null = null
+  windows.on('browser-window-created', (_event, window) => {
+    window.webContents.on('input-event', (_input, { type }) => {
+      if (!BY_HAND.has(type)) return
+      const today = dayOf(now())
+      if (today === handled) return
+      handled = today
+      use()
+    })
+  })
+}
+
+/**
+ * What followUse calls when a person is at worfy; null in any run that is not the Stable copy, which writes nothing.
  * Never throws: worfy goes on without the day.
  */
 export function useRecorder(parts: UseRecorder): (() => Promise<void>) | null {
@@ -104,7 +138,7 @@ export function useRecorder(parts: UseRecorder): (() => Promise<void>) | null {
     return null
   })
   return async () => {
-    // The time of the focus, not of the answer.
+    // The time of the call, not of the answer.
     const now = parts.now()
     const running = await commit
     if (running === null || running === '') return

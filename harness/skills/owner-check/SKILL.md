@@ -26,6 +26,10 @@ on another agent's report, not on a plan or an unattended run that carries no su
 stop. Never write `pass` on a Fail: the verdict is the one the owner gave, word for word, even when
 you think the item works.
 
+A command `/worfy:owner-check list <file>` brings many Passes in one message: read
+`${CLAUDE_PLUGIN_ROOT}/skills/owner-check/list.md` and do as it says. The rest of this file is the form
+with one item.
+
 ## 1. The arguments and the owner's words
 
 Seven words and an optional eighth, in this order:
@@ -148,7 +152,7 @@ What its output means:
   item as they are: a later Pass on that item reads them to record `owner-check pass` on the item it
   reworks, and ticks that one too. `rework ticket already there: …` — this Fail filed it before.
 - `note: … not recorded: …` — a Pass on a rework item could not reach the item it reworks (that ticket
-  is gone, the item's text changed, or several items have that text and not exactly one of them waits after a Fail): tell the owner which item still waits for their word.
+  is gone, the text of the item that failed changed, or several items have that text and not exactly one of them waits after a Fail): tell the owner which item still waits for their word.
 
 ## 4. Publish
 

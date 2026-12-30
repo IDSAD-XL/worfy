@@ -10,7 +10,7 @@
 // nor in any event after it. The link's own event filter looks at the top of a payload only, so the filter is here.
 //
 // "Accept by use" (worfy-guided-acceptance ticket 08): the cards are of this Machine's Stable copy, so a Linked machine
-// gets none, and its two channels are `local`. A click sends each check through the app's launcher, as Pass does.
+// gets none, and its two channels are `local`. A click sends its checks through the app's launcher, all in one message.
 import { app } from 'electron'
 import { acceptanceByUseAccept, acceptanceByUseNotYet, acceptanceChanged, acceptanceGet, type AcceptanceState } from '../../shared/ipc/acceptance'
 import type { UpdateSnapshot } from '../../shared/ipc/update'
@@ -56,7 +56,7 @@ function without(state: AcceptanceState, hidden: ReadonlySet<string>): Acceptanc
 export function acceptanceHandlers(
   service: () => Pick<AcceptanceService, 'subscribe' | 'unsubscribe' | 'byUseOffer' | 'byUseNotYet'>,
   localOnly: () => ReadonlySet<string> = appLocalOnly,
-  launcher: () => Promise<Pick<ActionLauncher, 'ownerCheck'>> = appLauncher,
+  launcher: () => Promise<Pick<ActionLauncher, 'ownerCheck' | 'ownerCheckList'>> = appLauncher,
 ): HandlerModule {
   /** The client holding each id leaves the service when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => void service().unsubscribe(id))
@@ -72,10 +72,7 @@ export function acceptanceHandlers(
       })
       return shown(state)
     }),
-    defineHandler(acceptanceByUseAccept, async (request) => {
-      const actions = await launcher()
-      return acceptByUse(service(), (projectId, decision) => actions.ownerCheck(projectId, decision), request)
-    }),
+    defineHandler(acceptanceByUseAccept, async (request) => acceptByUse(service(), await launcher(), request)),
     defineHandler(acceptanceByUseNotYet, ({ projectId, epic }) => service().byUseNotYet(projectId, epic)),
   ]
 }
@@ -152,7 +149,7 @@ export function appAcceptance(): AcceptanceService {
 }
 
 /**
- * What the app calls when a window gets the focus: the day is kept for the build that runs (stable-builds.ts). Null in any
+ * What the app calls when a person is at worfy (followUse): the day is kept for the build that runs (stable-builds.ts). Null in any
  * run that is not the packaged Stable copy.
  */
 export function appStableUse(): (() => Promise<void>) | null {

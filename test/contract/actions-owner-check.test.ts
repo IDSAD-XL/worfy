@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { canNameLists, OWNER_CHECKS_DIR, writeOwnerCheckList } from '../../src/main/acceptance/list-file'
 import { AcceptanceService, type AcceptanceHub } from '../../src/main/acceptance/service'
 import { readSentDecisions, sentPath } from '../../src/main/acceptance/sent-store'
 import { ActionLauncher, OWNER_CHECK_AUTOPILOT_HINT } from '../../src/main/actions/launch'
@@ -17,7 +18,7 @@ import { fakeQueryFactory, FakeReleases, type FakeCall } from '../../src/main/ag
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry } from '../../src/main/agent/session'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
-import { actionsHandlers } from '../../src/main/ipc/actions'
+import { actionsHandlers, readsOwnerCheckLists } from '../../src/main/ipc/actions'
 import { appUrlMatcher, registerIpc } from '../../src/main/ipc/index'
 import { LayoutStore } from '../../src/main/layout/store'
 import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
@@ -122,7 +123,7 @@ interface AfterOpen {
  * runs between the Orchestrator's open and the rest of the click, `afterCheck` between the service's check of the item
  * and the send: a Session closing, a Run of Autopilot starting.
  */
-async function harness(options: { template?: string; autopilot?: boolean; afterOpen?: (at: AfterOpen) => void; afterCheck?: (at: AfterOpen) => void; ownWords?: string[] } = {}) {
+async function harness(options: { template?: string; autopilot?: boolean; afterOpen?: (at: AfterOpen) => void; afterCheck?: (at: AfterOpen) => void; ownWords?: string[]; lists?: boolean } = {}) {
   const calls: FakeCall[] = []
   const releases = new FakeReleases()
   // `ownWords`: Masking on in the Project (worfy-prompt-privacy ticket 03), with that own word list.
@@ -176,6 +177,9 @@ async function harness(options: { template?: string; autopilot?: boolean; afterO
       },
       markSent: (projectId, decision) => acceptance.markSent(projectId, decision),
     },
+    ...(options.lists === undefined
+      ? {}
+      : { ownerCheckLists: { readable: async () => options.lists!, write: (_projectId, shared, items) => writeOwnerCheckList(dataDir, shared, items, Date.parse('2026-11-24T09:00:00Z')) } }),
   })
   const autopilot = { now: options.autopilot === true }
   launcher.attachAutopilot({ running: () => autopilot.now })
@@ -194,8 +198,84 @@ async function harness(options: { template?: string; autopilot?: boolean; afterO
     subscriber!.send({} as WorkflowDelta)
     await vi.waitFor(async () => expect((await acceptance.get()).groups.flatMap((group) => group.rows).flatMap((row) => (row.kind === 'item' ? [row.item.text] : []))).toEqual(tickets.flatMap((each) => (each.evidence ?? []).filter((one) => one.manual).map((one) => one.text))))
   }
-  return { invoke, orchestrators, registry, releases, messages, edit }
+  return { invoke, orchestrators, registry, releases, messages, edit, launcher }
 }
+
+describe('a list of checks in one message (worfy-polish ticket 602)', () => {
+  const SHARED = { platform: 'mac', copy: 'stable', sha: '3f2a1b9', words: 'accepted by use' } as const
+  const ITEMS = [{ epic: 'demo', num: 3, item: 2, itemText: 'item 2' }, { epic: 'demo', num: 3, item: 3, itemText: 'item 3' }]
+  const two = (h: Awaited<ReturnType<typeof harness>>): Promise<void> => h.edit([{ ...ticket, evidence: [item(1, false), item(2, true), item(3, true)] }])
+  const listsWritten = (): boolean => existsSync(join(dataDir, OWNER_CHECKS_DIR))
+
+  it('goes to the Orchestrator as one message, and each check is kept as "Sent"', async () => {
+    const h = await harness({ lists: true })
+    await two(h)
+    const result = await h.launcher.ownerCheckList(PROJECT, SHARED, ITEMS, (taken) => taken)
+    expect(result).toMatchObject({ delivery: 'sent', sent: ITEMS, refused: [] })
+    await vi.waitFor(() => expect(h.messages()).toEqual([result!.text]))
+    expect(readSentDecisions(dataDir).map(({ num, item: at, verdict }) => [num, at, verdict])).toEqual([[3, 2, 'pass'], [3, 3, 'pass']])
+    h.releases.release('turn')
+  })
+
+  it('with Masking on, the path of the list and the names of the Epic reach the Orchestrator as they are', async () => {
+    const h = await harness({ lists: true, ownWords: [OWNER_CHECKS_DIR, 'demo'] })
+    await two(h)
+    const result = await h.launcher.ownerCheckList(PROJECT, SHARED, ITEMS, (taken) => taken)
+    await vi.waitFor(() => expect(h.messages()).toHaveLength(1))
+    expect(h.messages()[0]).toBe(result!.text)
+    expect(existsSync(/^\/worfy:owner-check list (.+)$/mu.exec(h.messages()[0]!)![1]!)).toBe(true)
+    h.releases.release('turn')
+  })
+
+  it.each<[string, Parameters<typeof harness>[0]]>([
+    ['a Harness that does not know the list', { lists: false }],
+    ['a template of the owner', { lists: true, template: '/own:check {epic} {NN} {item}' }],
+    ['a launcher without lists', {}],
+  ])('%s: null, nothing sent and nothing written', async (_what, options) => {
+    const h = await harness(options)
+    await two(h)
+    expect(await h.launcher.ownerCheckList(PROJECT, SHARED, ITEMS, (taken) => taken)).toBeNull()
+    expect(h.messages()).toEqual([])
+    expect(listsWritten()).toBe(false)
+  })
+
+  it.each<[string, Parameters<typeof harness>[0]]>([
+    ['runs', { lists: true, autopilot: true }],
+    ['starts while the Orchestrator opens', { lists: true, afterOpen: ({ autopilot }) => (autopilot.now = true) }],
+    ['starts while the checks are read', { lists: true, afterCheck: ({ autopilot }) => (autopilot.now = true) }],
+  ])('refused while Autopilot %s: nothing sent, written or kept', async (_when, options) => {
+    const h = await harness(options)
+    await two(h)
+    await expect(h.launcher.ownerCheckList(PROJECT, SHARED, ITEMS, (taken) => taken)).rejects.toThrow(OWNER_CHECK_AUTOPILOT_HINT)
+    expect(h.messages()).toEqual([])
+    expect(listsWritten()).toBe(false)
+    expect(readSentDecisions(dataDir)).toEqual([])
+  })
+
+  it('a list whose every check is refused does not go', async () => {
+    const h = await harness({ lists: true })
+    await two(h)
+    await expect(h.launcher.ownerCheckList(PROJECT, SHARED, ITEMS.map((each) => ({ ...each, itemText: 'other' })), (taken) => taken)).rejects.toThrow('Item 2 of demo 03 has changed')
+    expect(h.messages()).toEqual([])
+  })
+
+  it('a Claude Code Orchestrator reads lists when the Harness worfy gives it has the script, a Codex one never', () => {
+    const plugin = join(import.meta.dirname, '..', '..', 'harness')
+    expect(readsOwnerCheckLists('claude', () => plugin)).toBe(true)
+    // An older Harness: its owner-check has no list.
+    const older = join(scratch, 'older')
+    mkdirSync(join(older, 'skills', 'owner-check'), { recursive: true })
+    writeFileSync(join(older, 'skills', 'owner-check', 'record.cjs'), '')
+    expect(readsOwnerCheckLists('claude', () => older)).toBe(false)
+    expect(readsOwnerCheckLists('claude', () => null)).toBe(false)
+    expect(readsOwnerCheckLists('codex', () => plugin)).toBe(false)
+  })
+
+  it('a data folder whose path the single quotes of the command cannot hold gets no list', () => {
+    expect(canNameLists("/home/o'user/worfy")).toBe(false)
+    expect(canNameLists('/home/user/Application Support/worfy')).toBe(true)
+  })
+})
 
 describe('actions.ownerCheck (worfy-acceptance ticket 03)', () => {
   it('puts the decision into the queue of the Orchestrator while a turn runs, and keeps it as "Sent"', async () => {
