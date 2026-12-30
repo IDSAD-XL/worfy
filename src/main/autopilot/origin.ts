@@ -12,6 +12,7 @@
 // several repositories) or a repository without remote `origin` — has no key, and its start asks no
 // one (decided without the owner, question 3 of the ticket).
 import { execFile } from 'node:child_process'
+import { gitEnv } from '../workflow/main-ref'
 
 /** The key of a remote URL as git takes it (see the top of the file); null for an empty one. */
 export function originKey(url: string): string | null {
@@ -50,7 +51,7 @@ export function originKey(url: string): string | null {
 /** Runs git in `cwd`; answers its trimmed output, or null when it fails. */
 function git(cwd: string, args: string[]): Promise<string | null> {
   return new Promise((done) => {
-    execFile('git', args, { cwd, encoding: 'utf8', timeout: 5000 }, (error, stdout) => done(error ? null : stdout.trim()))
+    execFile('git', args, { cwd, encoding: 'utf8', timeout: 5000, env: gitEnv(process.env) }, (error, stdout) => done(error ? null : stdout.trim()))
   })
 }
 
@@ -72,7 +73,7 @@ export type GitRun = { ok: true; out: string } | { ok: false; code: number | nul
 /** Runs git in `cwd` with its messages in English (LC_ALL=C), so a failure can be told by its text. */
 export function runGit(cwd: string, args: string[]): Promise<GitRun> {
   return new Promise((done) => {
-    execFile('git', args, { cwd, encoding: 'utf8', timeout: 5000, env: { ...process.env, LC_ALL: 'C' } }, (error, stdout, stderr) => {
+    execFile('git', args, { cwd, encoding: 'utf8', timeout: 5000, env: { ...gitEnv(process.env), LC_ALL: 'C' } }, (error, stdout, stderr) => {
       if (error === null) done({ ok: true, out: stdout.trim() })
       else done({ ok: false, code: typeof error.code === 'number' ? error.code : null, stderr: String(stderr) })
     })

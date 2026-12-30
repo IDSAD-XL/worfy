@@ -107,7 +107,7 @@ import { parseWorktreeList } from '../git/worktree-list'
 import { failedInSubmodule, withAccess, type GitAccountAccess } from '../github/git-access'
 import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_ID_VARIABLE, SCHEDULED_RUN_VARIABLE, type ReviewStarter } from '../vendors/session'
-import { basePlaces, type BasePlace } from '../workflow/main-ref'
+import { basePlaces, gitEnv, type BasePlace } from '../workflow/main-ref'
 import type { ScheduleApproval } from './approval'
 import type { MayStart } from './limits'
 import { reaches, serverFails, ServerFailed } from './reach'
@@ -205,13 +205,13 @@ export function silentGit(args: readonly string[], limitMs: number): string {
 }
 
 /**
- * git with `env`, never waiting for a password typed in a terminal: no one is there to type one. The ssh of a fetch is
+ * git with `env` but for what points it at another repository (gitEnv), never waiting for a password typed in a terminal: no one is there to type one. The ssh of a fetch is
  * set in gitWorktrees, and only where the Project and the Machine set none (GIT_SSH_COMMAND would win over their own
  * core.sshCommand). `access`: the Project's GitHub account for a command that names its remote (worfy-polish ticket 578);
  * without it git goes by its own configuration.
  */
 export function gitRun(env: NodeJS.ProcessEnv, access?: GitAccountAccess): GitRun {
-  const environment: NodeJS.ProcessEnv = { ...env, GIT_TERMINAL_PROMPT: '0' }
+  const environment: NodeJS.ProcessEnv = gitEnv(env)
   const attempt = (cwd: string, args: readonly string[], limitMs: number, each: Readonly<NodeJS.ProcessEnv> = environment): Promise<{ ok: boolean; stopped: boolean; stdout: string; stderr: string; words: (clean?: (text: string) => string) => string }> =>
     new Promise((resolve) => {
       execFile('git', [...args], { cwd, env: each, timeout: limitMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {

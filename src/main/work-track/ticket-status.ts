@@ -23,7 +23,7 @@ import { createInterface } from 'node:readline'
 import type { TicketStatusState } from '../../shared/autopilot/journal'
 import type { WorkFact } from '../../shared/work-track/facts'
 import { parseStatusValue, statusInstant, statusLineValue } from '../../shared/work-track/status-value'
-import { mainBranch } from '../workflow/main-ref'
+import { gitEnv, mainBranch } from '../workflow/main-ref'
 
 /** How far before the period the branches are read: a branch commit precedes its squash by hours or days. */
 export const BRANCH_LOOKBACK_DAYS = 14
@@ -316,7 +316,7 @@ function runGit(options: ReadTicketStatusOptions, args: string[], onLine: (line:
   return new Promise((resolve, reject) => {
     const child = spawn(options.git ?? 'git', args, {
       cwd: options.repo,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0' },
+      env: gitEnv(process.env),
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     })

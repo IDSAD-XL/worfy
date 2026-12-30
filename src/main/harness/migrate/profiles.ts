@@ -12,6 +12,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { ProfileFields } from '../../../shared/ipc/harness-migration'
+import { gitEnv } from '../../workflow/main-ref'
 import { defaultAttribution } from '../attribution'
 
 export interface Homes {
@@ -142,7 +143,7 @@ export function gitTopLevel(dir: string, env: NodeJS.ProcessEnv = process.env): 
     const top = execFileSync('git', ['-C', current, 'rev-parse', '--show-toplevel'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-      env: { ...env, GIT_OPTIONAL_LOCKS: '0' },
+      env: gitEnv(env),
     }).trim()
     return top === '' ? null : top
   } catch {
