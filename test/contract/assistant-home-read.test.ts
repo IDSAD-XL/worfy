@@ -666,9 +666,9 @@ it("the app's own wiring on the Machine of the Project: the access it gives now 
   peer.setAccess('read')
   peers.push(peer)
   const ask = () => adapter.call(peer, 'assistantHome.read', { tool: 'workflow_read', args: { projectId: 'gone-1a2b3c4d' } }, 'PC')
-  mac.gives = (id) => (id === MAC ? 'read' : 'off')
+  mac.gives = (id) => (MAC === id ? 'read' : 'off')
   expect(await ask()).toEqual({ ok: true, value: { ok: false, reason: NOT_SHARED } })
-  mac.gives = (id) => (id === MAC ? 'off' : 'all')
+  mac.gives = (id) => (MAC === id ? 'off' : 'all')
   expect(await ask()).toEqual({ ok: true, value: { ok: false, reason: accessOffRefusal('PC') } })
 })
 
