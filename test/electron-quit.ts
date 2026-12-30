@@ -8,6 +8,8 @@
 // - during `will-quit` does nothing, as the app still counts as quitting.
 // JavaScript cannot run its own microtasks in the middle of a call, so the dispatch of the model lasts until the next
 // timer turn: all microtasks have run by then, and a timer they set comes after it.
+// That is stricter than Electron, where the dispatch is over once quit() returns: a quit of its own event (a key press)
+// that comes before the next timer turn counts as one within the dispatch here.
 type QuitEvent = 'before-quit' | 'will-quit'
 type QuitListener = (event: { preventDefault(): void }) => void
 
