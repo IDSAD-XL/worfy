@@ -81,7 +81,8 @@ type Own = Pick<AttentionItem, 'id' | 'revision'>
 /**
  * What Machine `from` names, as Machine `to` names it: an own `x` of `from` becomes `<from>/x`, and `<to>/x` becomes `x`.
  * `items` are those of `to`: a digest is looked for among them, and what is kept of an item that is not there goes. One may
- * be named more than once, by each revision known of it. Turned back with the items of `from`, everything is as it was.
+ * be named more than once, by each revision known of it, or by its name alone, with an empty one. Turned back with the
+ * items of `from`, everything is as it was.
  * `moved`: the items that go along (a move takes the messages of no Project), which are of `to` from now on and keep their
  * ids.
  */
@@ -141,8 +142,11 @@ export function turn({ from, to, items, moved = new Set() }: { from: string; to:
     if (itemId === null) return []
     const next = { ...kept, itemId, scope: kept.scope === null ? null : project(kept.scope) }
     const turned = revision(kept.itemId, kept.revision)
+    if (turned !== null) return [{ ...next, revision: turned }]
     // The item is not as it was when it was snoozed: due, so that it is never lost behind a Snooze of something else.
-    return [turned === null ? { ...next, until: 0 } : { ...next, revision: turned }]
+    // Of one known by its name alone nobody can say that: the time it was given holds.
+    const byNameAlone = ownItem(kept.itemId)?.revisions.every((each) => each === '') === true
+    return [byNameAlone && kept.until !== null ? next : { ...next, until: 0 }]
   }
 
   const start = (kept: StartedOf): StartedOf[] => {

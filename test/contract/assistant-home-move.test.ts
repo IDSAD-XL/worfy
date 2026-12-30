@@ -1312,6 +1312,22 @@ describe('what is of a Project no Linked machine sees', () => {
     expect(windowOf(mac).snoozes).toEqual([{ ...macFiles.window.snoozes[0], until }])
   })
 
+  it('an item of such a Project that was snoozed only there sleeps to the time it was given', async () => {
+    const { mac, pc } = world
+    // The files here name the item by its card alone: they know no revision of it.
+    world.put(mac, { ...macFiles.window, snoozes: [], starts: [] }, 'assistant', 'window.json')
+    await world.restart(mac)
+    world.connect()
+    await world.quiet()
+    await pair()
+    await world.click(mac, { op: 'move' })
+    await pc.process!.window.snooze(idOn(MAC, digestOf(MAC_RUN)), 'hour')
+    const until = world.now + HOUR
+    mac.project = 'another-1a2b3c4d'
+    await world.click(mac, { op: 'move' })
+    expect(windowOf(mac).snoozes).toMatchObject([{ itemId: MAC_RUN, scope: SHOP, until }])
+  })
+
   it('what is kept of an item that is gone from a Project of the list goes, as before', async () => {
     const { mac } = world
     const gone = `${SHOP}|run|r-1|run-stopped|1`
