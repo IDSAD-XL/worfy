@@ -26,10 +26,52 @@ Source: просьба владельца от 2026-12-30 «чекни что з
 - [ ] Измерение из пункта 1 — в «Итог», с решением.
 - [ ] Test: если сервер закрывается после покоя, следующий запрос отвечен, а запрос во время закрытия не потерян.
 - [ ] После `harness-heavy-queue.test.ts` и `guard-silent.test.sh`, зелёных и остановленных посередине, процессов `check.cjs` не осталось.
+  - evidence: test-run pass · `harness-heavy-queue.test.ts` exit 0, 18 checks seen, 0 left; the run killed by SIGKILL (group, leader) and SIGTERM: 0 left after 5 s; both new cases red with the old check; `guard-silent-check.test.sh` with its guard killed: 0 left · mac - · fc6d829108f09e2a72bb6f388e4e7071c06e854c
 - [ ] Каждая часть `guard-silent` — быстрее 90 секунд на Mac в одиночку; число проверок до и после — в «Итог».
+  - evidence: test-run pass · the six guard-silent parts alone, one after another: exit 0, 38, 56, 40, 62, 13 and 49 s; 620 checks before, the same and one more home check in each of the five new parts after · mac - · fc6d829108f09e2a72bb6f388e4e7071c06e854c
 - [ ] Документация Harness-а (en и ru) обновлена, если поведение qmd изменилось.
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Где в коде
 
 - `harness/bin/qmd-mcp`, `harness/lib/qmd-common.cjs`, `test/contract/harness-heavy-queue.test.ts`, `harness/hooks/tests/guard-silent.test.sh`.
+
+## Итог
+
+Сделаны пункты 3 и 4. Пункт 2 разобран по коду qmd, в `qmd-mcp` ничего не изменено. Измерение пункта 1 делает Orchestrator, и по нему принимается решение.
+
+1. **Измерение.** Ещё не сделано, цифры впишет Orchestrator.
+2. **Что говорит код qmd 2.8.3.**
+   - Выгрузка для `qmd mcp` включена. Сервер берёт `createStore` из `dist/index.js`, а там `inactivityTimeoutMs` — 5 минут и `disposeModelsOnInactivity: true`.
+     Timer ставится заново после каждой работы с моделью и снимает сначала contexts, потом все три модели (`unloadIdleResources` в `dist/llm.js`).
+   - После выгрузки должны остаться runtime llama.cpp, SQLite и сам Node. Гигабайтам там взяться неоткуда, поэтому из чтения не следует, что память не вернётся.
+   - Одно слабое место: у выгрузки нет ни предела времени, ни повтора. Если освобождение первого context-а зависнет или даст ошибку, остальные contexts и модели останутся
+     до следующего запроса. Ошибка видна в stderr сервера: `Error unloading idle resources`; зависание не видно нигде. Случилось ли это у сервера с 5,3 GB, по коду не узнать.
+   - Если память не вернётся, до закрытия сервера есть путь проще: `QMD_EMBED_PARALLELISM=1` в окружении, которое даёт `qmd-mcp`. На GPU qmd открывает до восьми contexts
+     для embedding и до четырёх для rerank, а переменная ограничивает и те и другие. Пик памяти станет ниже, но выгрузку это не чинит. Не проверено на настоящем сервере.
+   - Закрытие сервера (набросок, не построено): `qmd-mcp` сам читает строки JSON-RPC в обе стороны, помнит `initialize` клиента и запросы без ответа, после покоя закрывает stdin сервера,
+     а на следующий запрос поднимает новый и повторяет ему `initialize`.
+3. **Процессы test-ов.** Процессы `check.cjs` оставлял только `harness-heavy-queue.test.ts`: `afterEach` знал лишь те проверки, которых test дождался, а в остановленном run-е не работал вовсе.
+   Теперь проверка кончается сама, когда нет процесса test-ов или её папки, а `afterEach` берёт pid-ы из файлов самих проверок. В `guard-silent` такого процесса нет: похожий
+   `count-check.cjs` кончается сразу. Но подставной `silent-check`, который висит нарочно, жил до двух минут после убитого guard-а; теперь он уходит вместе с guard-ом.
+   Доказано по pid-ам, которые записали сами проверки: зелёный run — 18 проверок, осталось 0; run, убитый посередине (SIGKILL группе, SIGKILL и SIGTERM одному процессу), — 0 через 5 секунд.
+   На Windows между `heavy` и проверкой стоит `cmd.exe`, поэтому проверка смотрит на процесс test-ов, а не на своего родителя.
+4. **`guard-silent.test.sh` — шесть частей** и общий `guard-silent-world.sh`. На Mac, по одной подряд:
+
+   | Часть | О чём | Проверок | Секунд |
+   | --- | --- | --- | --- |
+   | `guard-silent` | commit, ветка, PR, attribution | 103 | 38 |
+   | `guard-silent-folder` | в какой репозиторий пишет команда, все написания | 116 | 56 |
+   | `guard-silent-file` | файл с текстом, `case` | 106 | 40 |
+   | `guard-silent-api` | `gh api` | 83 | 62 |
+   | `guard-silent-full` | Full mode, раздел 1 guard-а | 157 | 13 |
+   | `guard-silent-check` | проверка опаздывает или падает | 60 | 49 |
+
+   До: 620 проверок, 255 секунд одним файлом. После: те же 620 и ещё пять — сверка настоящей домашней папки теперь в каждой части. Строки разрезаны script-ом и сверены с прежним файлом.
+   Секунды частей — в `MEASURED_SECONDS`; для Windows это оценка: прежние 198 секунд, поделённые в той же пропорции. `coverage.json` не менялся: test-ов в нём нет.
+
+Документация: на странице `skills-agents-and-hooks.md` (en и ru) названы части test-а. Поведение qmd не изменилось.
+
+Из qmd: ADR-0043 (qmd — часть Harness-а); о памяти сервера раньше ничего не решали.
+
+Не проверено: Windows, настоящий qmd, `gate fast`, CI.
