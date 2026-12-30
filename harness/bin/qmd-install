@@ -29,6 +29,7 @@ const os = require("node:os")
 const path = require("node:path")
 const { spawnSync } = require("node:child_process")
 const q = require("../lib/qmd-common.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 const BIN = path.dirname(fs.realpathSync(__filename))
 const SELF = `node "${path.join(BIN, "qmd-install")}"`
@@ -124,7 +125,7 @@ function writeAnswer(lines) {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const tmp = `${file}.tmp-${process.pid}`
     fs.writeFileSync(tmp, `${lines.join("\n")}\n`)
-    fs.renameSync(tmp, file)
+    renameBusy(tmp, file)
 }
 if (flags.has("--no-models")) {
     writeAnswer(["skipped"])

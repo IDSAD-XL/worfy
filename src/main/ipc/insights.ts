@@ -2,7 +2,7 @@
 // app (src/main/insights/). Of several windows one shows the notice: the first in front that asks, until it is closed, loads
 // a page anew or goes behind without the person having seen it. The lines of the toast «Fixed: …» (ticket 11) go to one window too:
 // the first that asks, until the person has seen them or the window is closed or loads a page anew.
-import { insightsChanged, insightsFixed, insightsFixedChanged, insightsFixedShown, insightsLastReport, insightsState, insightsTell, insightsTold, insightsTurn } from '../../shared/ipc/insights'
+import { insightsChanged, insightsFixed, insightsFixedChanged, insightsFixedShown, insightsLastDiagnosis, insightsLastReport, insightsState, insightsTell, insightsTold, insightsTurn } from '../../shared/ipc/insights'
 import { toEveryWindow } from '../broadcast'
 import { clientOf, onNewDocument, type Client, type NavigatingClient } from '../clients'
 import { appInsights, onFixedChange, onInsightsChange } from '../insights'
@@ -50,6 +50,7 @@ export function insightsHandlers(insights: () => Insights | null): HandlerModule
       }
     }),
     defineHandler(insightsLastReport, () => insights()?.lastSent() ?? null),
+    defineHandler(insightsLastDiagnosis, () => insights()?.lastDiagnosis() ?? null),
     defineHandler(insightsFixed, (_, { event }) => {
       const client = clientOf(event)
       if (client === undefined || (fixes !== null && fixes.client !== client && !fixes.client.isDestroyed())) return null

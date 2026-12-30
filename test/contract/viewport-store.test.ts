@@ -34,6 +34,12 @@ vi.mock('electron', () => ({
   dialog: { showOpenDialog: vi.fn() },
 }))
 
+// The real move, wrapped so a test can see whether a write waits for a busy file.
+vi.mock('../../src/main/storage/move', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/storage/move')>()
+  return { ...real, moveWhenFree: vi.fn(real.moveWhenFree) }
+})
+
 type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
 
 let scratch: string
@@ -239,6 +245,16 @@ describe('viewport store: writes', () => {
     } finally {
       logged.mockRestore()
     }
+  })
+
+  it('does not wait for a busy file: a failed write is tried again by itself, and main does not stand still for a camera', async () => {
+    const { moveWhenFree } = await import('../../src/main/storage/move')
+    const { viewportStore } = await import('../../src/main/layout/viewports')
+    vi.mocked(moveWhenFree).mockClear()
+    viewportStore().set(ALPHA, { x: 9, y: 9, zoom: 1 })
+    viewportStore().flush()
+    expect(onDisk()).toEqual({ [ALPHA]: { x: 9, y: 9, zoom: 1 } })
+    expect(moveWhenFree).not.toHaveBeenCalled()
   })
 
   it('a write that passes before the next try takes that try back: the next failure starts from the first pause (worfy-polish ticket 464)', async () => {

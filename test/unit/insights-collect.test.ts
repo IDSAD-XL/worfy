@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appLogLines, type AppLogRecord } from '../../src/main/diagnostics/app-log'
 import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
-import { Collector, MERGED_WAIT_MS, ONCE_MAX, WAITING_OF_LABEL_MAX, type CollectorOptions, type MergedLines } from '../../src/main/insights/collect'
+import { Collector, MERGED_WAIT_MS, ONCE_MAX, WAITING_OF_LABEL_MAX, type CollectorOptions, type KeptCase, type MergedLines } from '../../src/main/insights/collect'
 import { fitted, OUTBOX_FILES, outboxFiles, pruneOutbox, writeReport } from '../../src/main/insights/outbox'
 import { blockLine } from '../../src/main/perf/watchdog'
 import { outboxReportSchema, REPORT_BYTES_MAX, type ErrorGroup, type OutboxReport } from '../../src/shared/insights/schema'
@@ -293,6 +293,24 @@ describe('the Report of a day', () => {
     ])
     expect(errors[0]?.examples).toEqual(['the longest took 400 ms'])
     expect(errors[1]).toMatchObject({ firstBuild: 3500, examples: ['GPU: crashed, exit code 5'] })
+  })
+
+  it('tells each case as it was cleaned, with its time, to who keeps them for a model on this computer', async () => {
+    const kept: KeptCase[] = []
+    writeFileSync(join(folder, 'process-gone.jsonl'), JSON.stringify({ time: new Date(NOON + 1_000).toISOString(), process: 'GPU', reason: 'crashed', exitCode: 5, build: '3500' }))
+    writeFileSync(join(folder, 'diagnostics', 'main-thread.log'), [2_100, 2_300].map((ms, index) => blockLine({ at: NOON + (2 + index) * 1_000, label: 'long', ms })).join('\n'))
+    const made = collector(MAC, { keep: (one) => kept.push(one) })
+    made.take(record(`[update] no folder ${MAC.names.folders[0]} Error: x\n    at a (b)`))
+    made.takeStop('turn-hung', NOON + 500)
+    const { errors } = await report(made)
+    expect(kept.map(({ at }) => at - NOON).sort((a, b) => a - b)).toEqual([0, 500, 1_000, 3_000])
+    expect(new Set(kept.map(({ fingerprint }) => fingerprint))).toEqual(new Set(errors.map(({ fingerprint }) => fingerprint)))
+    const lines = kept.flatMap((one) => one.lines)
+    expect(lines).toHaveLength(5)
+    expect(lines).toContain('2026-12-28T12:00:00.500Z 3522 autopilot-stop stopped: turn-hung')
+    expect(lines).toContain('2026-12-28T12:00:01.000Z 3500 process-gone GPU: crashed, exit code 5')
+    expect(lines).toContain('2026-12-28T12:00:03.000Z 3522 main-thread the longest took 2300 ms')
+    for (const secret of secretsOf(MAC)) expect(lines.join('\n').toLowerCase()).not.toContain(secret.toLowerCase())
   })
 
   it('has the number of lines without a label, and none of worfy about the Report itself', async () => {

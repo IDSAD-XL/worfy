@@ -102,6 +102,42 @@ test('a round is answered with two presses, «Yes to all advice» and one messag
   }
 })
 
+test('a Session that waits with a round stands in Needs you; a press opens it on the poll, and the answer takes the line away', async () => {
+  const app = await launchApp({ env: { WORFY_DATA_DIR: join(scratch, 'data'), WORFY_CLAUDE_HOME: join(scratch, 'claude-home'), WORFY_AGENT_SCRIPT: 'poll' } })
+  try {
+    const { window } = app
+    const view = await openOrchestrator(window)
+    const field = view.getByRole('textbox', { name: 'Message Orchestrator' })
+    await field.fill('grill me about the shop')
+    await field.press('Enter')
+    const poll = view.getByTestId('poll')
+    await expect(poll).toHaveCount(1)
+    const sessionId = await orchestratorSessionId(window, PROJECT)
+    const line = window.getByTestId('needs-you').locator(`[data-ask="session:${sessionId}:poll"]`)
+    await expect(line).toContainText('3 questions: Storage, Refund target, Logs')
+
+    // At the end of the chat, below the first question: the press goes back to it.
+    const first = poll.getByTestId('poll-question').nth(0)
+    await window.setViewportSize({ width: 1280, height: 520 })
+    await poll.getByTestId('poll-question').last().scrollIntoViewIfNeeded()
+    await expect(first).not.toBeInViewport()
+    await line.getByRole('button').first().click()
+    await expect(first).toBeInViewport()
+
+    await field.fill('1 yes, 2 the card, 3 later')
+    await field.press('Enter')
+    await expect(poll.nth(0)).toHaveAttribute('data-state', 'chat')
+    // The second round of the script has a line of its own: the first one's is gone.
+    await expect(line).toContainText('2 questions: Owner, Pilot')
+    await field.fill('4 yes, 5 the one by the station')
+    await field.press('Enter')
+    await expect(view.getByText('The plan is settled.')).toBeVisible()
+    await expect(line).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
 test('a poll half filled in is there after a restart, and is finished and sent from there', async () => {
   const dataDir = join(scratch, 'data')
   const claudeHome = join(scratch, 'claude-home')

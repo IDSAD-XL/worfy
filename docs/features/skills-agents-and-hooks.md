@@ -131,7 +131,8 @@ Each text of `ticket block` is one line, with several findings joined by `; `: a
 says what branches, commits and PR texts may not carry. A Wave ends with a local commit of the Workflow folder when that folder is
 a git repository of its own. The script `workflow-commit` makes it and finds the folder by the Profile: the guard refuses a `git commit`
 in a folder it cannot tell from the text of the command. The script commits nothing in a checkout of the Project's repository and never
-pushes; a commit that did not happen is named in the report of the Wave, and the files stay saved.
+pushes; a commit that did not happen is named in the report of the Wave, and the files stay saved. `continuous-audit` and `owner-check` end
+with the same script in Silent mode.
 
 ### How it works
 
@@ -635,7 +636,7 @@ the home folder shown as `~` is `USERPROFILE`. The Gate's launcher is on the [Ga
 - `harness/hooks/worktree-create.sh` is a draft, and `harness/hooks/hooks.json` does not run it.
 
 Main tests, all shell tests: `harness/hooks/tests/rules-hooks.test.sh`, `harness/hooks/tests/session-hooks.test.sh`,
-`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
+`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh` and its parts `harness/hooks/tests/guard-silent-*.test.sh`,
 `harness/hooks/tests/guard-pipe.test.sh` and
 `harness/bin/tests/harness-home.test.sh`. The eval `harness/evals/status-block/` checks by behaviour that a main Session
 follows the rules. `harness/evals/guard-after-refusal/` checks that after the guard refuses `git reset --hard` over an

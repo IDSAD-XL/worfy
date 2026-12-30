@@ -127,7 +127,7 @@ spec, конфликт, который не решается механичес�
 тексты PR. Wave кончается локальным commit-ом в Workflow folder, когда эта папка — отдельный git-репозиторий. Его делает script
 `workflow-commit`, который находит папку по Profile: `git commit` в папке, которую нельзя узнать из текста команды, guard не пропускает.
 В checkout-е репозитория Project-а script ничего не делает и никогда не делает push; commit, который не прошёл, назван в отчёте Wave, а
-файлы остаются сохранёнными.
+файлы остаются сохранёнными. `continuous-audit` и `owner-check` в Silent mode кончаются тем же script-ом.
 
 ### How it works
 
@@ -591,7 +591,7 @@ Hooks запускают `profile` как `node <script>`, а не по его �
 - `harness/hooks/worktree-create.sh` это черновик, и `harness/hooks/hooks.json` его не запускает.
 
 Главные test-ы, все shell: `harness/hooks/tests/rules-hooks.test.sh`, `harness/hooks/tests/session-hooks.test.sh`,
-`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
+`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh` и его части `harness/hooks/tests/guard-silent-*.test.sh`,
 `harness/hooks/tests/guard-pipe.test.sh` и `harness/bin/tests/harness-home.test.sh`. Eval
 `harness/evals/status-block/` по поведению проверяет, что главная Session следует правилам. `harness/evals/guard-after-refusal/`
 проверяет, что после отказа guard-а в `git reset --hard` поверх незакоммиченного черновика агент не выбрасывает черновик

@@ -225,6 +225,17 @@ got="$("${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$MULTI" -m again 2>&1
 [ "$rc" = 0 ] && [[ "$got" == "nothing to commit in "* ]] && [ -n "$(git -C "$MULTI" status --porcelain)" ] && [ "$(git -C "$MULTI" log -1 --format=%s)" = link ] \
     && ok "workflow-commit: a changed status with nothing to stage -> exit 0, nothing to commit" || bad "workflow-commit, nothing staged: exit $rc [$got]"
 cp "$T/config.one" "$SHH/gate/config.json"; sp_folder "$SW"
+# The same commit at the end of an audit and of an owner's check.
+for name in continuous-audit owner-check; do
+    c="$(SKILL="$SKILLS/$name/SKILL.md" blockf 'bin/workflow-commit"')"
+    [ -n "$c" ] || { bad "Workflow folder commit block not found in $name"; continue; }
+    for sh in "${SHELLS[@]}"; do
+        echo "$name $sh" >"$SW/new.md"; other="$(git -C "$SR" rev-parse HEAD)"
+        got="$(cd "$SH" && "${SENV[@]}" $sh -c "$(sub "$c")" 2>&1)"
+        [[ "$got" == "committed "*"EXIT=0"* ]] && [ -z "$(git -C "$SW" status --porcelain)" ] && [[ "$(git -C "$SW" log -1 --format=%s)" == *"pay-flow"* ]] \
+            && [ "$(git -C "$SR" rev-parse HEAD)" = "$other" ] && ok "$sh: $name commits in the Workflow folder" || bad "$sh: $name, Workflow folder commit: [$got]"
+    done
+done
 mv "$SW/.git" "$SH/wf.git"
 got="$(cd "$SH" && "${SENV[@]}" bash -c "$(sub "$B7")" 2>&1)"
 [[ "$got" == *"not a git repository of its own"* ]] && ok "Workflow folder block: a folder without its own git -> nothing to commit" || bad "Workflow folder without git: [$got]"

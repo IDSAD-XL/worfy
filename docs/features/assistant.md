@@ -257,6 +257,40 @@ It takes the items that wait when its turn comes, not when it is written, so unt
 Stop does not touch them: the next one goes. One that still waited when worfy quit is not sent by itself after the next start; it
 says so in place of an answer.
 
+**Tasks in an answer.** To "what waits for me today", and to any other question whose answer is a list of tasks, the
+Assistant answers with the cards of Waits, with the same buttons: Open, Prepare, Snooze, Dismiss and the thumbs. They
+stand in the order the Assistant would take them, with a line or two on what to take first. The Assistant only names the
+tasks; the title, the reason and the state are worfy's, as they are now, whatever the text beside them says. So a card in
+an old answer is up to date, and what is done on it shows in Waits, and the other way round.
+
+- A task that is done, dismissed or not shown for another reason is a quiet line with its title: "This no longer waits".
+- A task worfy does not know, or knows no more, has no line. When none of them is known, the answer says "These tasks are
+  not here any more". So it is with every older answer after the Assistant moved to the other Machine of a pair: the tasks have new
+  ids there. Ask again for the list.
+- One list of an answer shows a task once, and at most 100 tasks.
+- An answer about one task is text, and so is one about how worfy works. An item of a Linked machine with an Assistant of its own has no card
+  in the chat: the Assistant names it in the text.
+- A list worfy cannot read stays a code block, with "worfy could not draw this" under it.
+
+**Questions in an answer.** When the Assistant needs two answers or more before it can go on, it asks for all of them in one
+message, and the chat draws them as a poll, the one a Session's chat has ([Sessions](sessions.md), "Polls"): options, the advice,
+"Answer in your own words", "Yes to all advice". "Send answers" sends one message. An answer typed in the box works too.
+
+- **New chat** folds the polls above its line, "A new chat began below", and they cannot be answered any more; what was
+  filled in stays to read. One answered before stays answered.
+- While the Assistant is off, or its Machine lets this one only look, the buttons of a poll do nothing and the poll
+  says why. While its Machine cannot be asked, the section shows that in place of the whole chat, polls and all.
+- While another answer is under way, the answers wait as any message does. × takes them back, and the poll is open again
+  with them.
+- When the answers did not reach the Assistant (a Limit is used up, there is no connection, worfy was closed before the
+  answer came), the chat says so and the poll is open again with what was picked and typed: "Send answers" sends it once more.
+  Written in words instead, the questions count as "Answered in the chat"; "Open again" brings back what was picked.
+
+Cards and polls stand only in answers to the user, not in what the Assistant writes by itself. A list or a round of questions
+that the Assistant quotes from an issue, a message or a file is text: it is told to put it into a code block. worfy also compares the
+questions with what the Assistant read in this conversation, or its agents reported to it, and draws no poll when one stands there word for word; what
+it read past the first 20 000 characters of one result is not compared, nor is a translation.
+
 The chat and the Assistant's own wakes do not wait for each other: a long answer holds no wake back.
 
 It is one conversation: the Assistant remembers what was said in it, after a restart of worfy too, and knows what it wrote
@@ -1303,6 +1337,7 @@ Claude Code restored only part of its total.
 | The two lanes, the limit of silence | `src/main/assistant/session/lane.ts`, `src/main/assistant/session/silence.ts` |
 | The steps of an answer: what is a step, where they are kept, the line above the answer | `src/main/assistant/session/chat-steps.ts`, `src/main/assistant/window/steps.ts`, `src/renderer/assistant/ChatSteps.tsx`, `src/renderer/assistant/useChatStrips.ts`, `src/renderer/work-strip/`, the channel `assistant.steps` |
 | Stop and the messages that wait | `src/main/assistant/window/view.ts`, the channels `assistant.stop` and `assistant.unsend` |
+| Tasks and questions in an answer: the notation, the cards, the poll, the instructions of the chat for both | `src/shared/live-blocks/parse.ts`, `src/renderer/live-blocks/Tasks.tsx`, `src/renderer/assistant/Answer.tsx`, `src/renderer/assistant/chat-polls.ts`, `src/main/mcp/agent-instructions-chat-blocks.md` |
 | What Claude Code asks in the chat | `src/main/assistant/session/question.ts`, `src/renderer/assistant/ChatQuestion.tsx`, the channel `assistant.answer` |
 | Whether the chat works, for a restart and a quit | `src/main/assistant/session/chat-work.ts` |
 | `gh` and `git` under the account of the folder's Project | `harness/shims/`, `harness/hooks/gh-token-env.mjs` |
@@ -1314,7 +1349,7 @@ Main tests: `test/unit/assistant-wake-planner.test.ts`, `test/unit/assistant-wak
 `test/unit/assistant-wake-answer.test.ts`, `test/unit/assistant-refusal.test.ts`, `test/unit/assistant-unreadable-project.test.ts`,
 `test/unit/assistant-wake-gate.test.ts`, `test/unit/assistant-usage-ledger.test.ts`,
 `test/unit/assistant-session.test.ts`, `test/unit/assistant-session-options.test.ts`,
-`test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-steps.test.ts`, `test/unit/assistant-chat-strip.test.tsx`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
+`test/unit/assistant-chat.test.ts`, `test/unit/assistant-chat-steps.test.ts`, `test/unit/assistant-chat-strip.test.tsx`, `test/unit/live-blocks-parse.test.ts`, `test/unit/assistant-live-blocks.test.tsx`, `test/contract/live-blocks-channels.test.tsx`, `test/unit/assistant-chat-app.test.ts`, `test/unit/assistant-query.test.ts`, `test/unit/own-sessions.test.ts`,
 `test/contract/assistant-session-claude.test.ts`, `test/contract/worfy-app-tools.test.ts`; of the chat that may do everything
 `test/unit/assistant-chat-options.test.ts`, `test/unit/assistant-chat-freedom.test.ts`, `test/contract/assistant-chat-facts.test.ts`,
 `test/contract/assistant-answer.test.ts`, `harness/hooks/tests/gh-account-shims.test.sh`; of Summary
@@ -1367,8 +1402,8 @@ section on that computer.
 - When the two are not connected, or the access given to the other computer is Off, the computer where the Assistant works
   shows it. Read only is enough for the other one to show it.
 - When the other computer sleeps, the one where the Assistant works shows it, after three seconds at most.
-- When the connection breaks off just as the notification is handed over, it may show on neither. worfy never shows it twice; the item is in
-  the list all the same.
+- When the connection breaks off for a moment, worfy waits for it within those three seconds. When it breaks off just as the notification is
+  handed over and stays away, both may show it: worfy shows a notification twice rather than on neither.
 - The text has placeholders in place of the values Masking hides in the Project of the item. An item of a local-only Project shows only
   where the Assistant works.
 
@@ -1378,19 +1413,19 @@ main decides the system notifications from the same view the window draws; the w
 the user's choice and whether the section is in front. A card or a list on Waits is what counts an item as shown to its
 duty.
 
-**The one notification of a pair.** The home decides what to tell of, as without a pair, and notes the item as told before
-anything else. With input at the home within the last second it asks nobody: none was used later. Else it looks whether the
+**The one notification of a pair.** The home decides what to tell of, as without a pair. It notes the item as told once it is known what became of
+the notification: when worfy ends before that, the item is told of after the next start, there or on the Machine the Assistant moved to. With input at the home within the last second it asks nobody: none was used later. Else it looks whether the
 other Machine answers at all, with `link.ping`, which shows nothing there: a Machine that fell asleep keeps an open
-connection for up to 30 seconds. Without an answer in 3 seconds the home goes on by its own rules. It then calls `assistantHome.tell` on the other Machine with the text and the seconds since the last input at
+connection for up to 30 seconds. Without a connection the home waits for the next one within the same 3 seconds. Without an answer in them it goes on by its own rules. It then calls `assistantHome.tell` on the other Machine with the text and the seconds since the last input at
 the home. This comes before the home's own two rules, its focus and its switch, so neither keeps the other Machine from showing it. The other Machine
 answers whether it showed the notification, or that worfy is in front there; on any other answer the home goes on by its two
-rules, if the item still waits: one snoozed, dismissed or settled meanwhile shows nowhere.
+rules, if the item still waits: one snoozed, dismissed or settled meanwhile shows nowhere, until it waits here again.
 
 - The channel is a `read`, so it goes with Read only too. The other Machine refuses a caller that is not the Machine of its pair, and one the Assistant does not
   work on.
-- Reads are asked again after a short drop; this one is not, for it would show a second notification. Lost after it went, or answered
-  outside the contract, it counts as shown. When it did not go, or was refused, as by a worfy too old for it, the home shows the notification.
-- The other Machine keeps in memory which items it showed. A home that could not write what it told of and asks again after its restart gets no second one; one that was used within that very second does not ask, and shows it again.
+- When the call was lost after it went, or answered outside the contract, the home asks once more, from the `link.ping` on. Without an answer
+  to that either, or when the call did not go or was refused, as by a worfy too old for it, the home shows the notification.
+- The other Machine keeps in memory which items it showed, and answers the second question by that: so a lost answer gives no second notification while the two connect again in time. The same goes for a home that asks again after its restart; one that was used within that very second does not ask, and shows it again.
 - When both were used at the same moment, the home shows it.
 
 ### Implementation

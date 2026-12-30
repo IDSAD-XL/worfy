@@ -44,8 +44,8 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   folder) and the older place it still honours. `bin/ticket`, `skills/owner-check/record.cjs` and the worfy app hold it
   from the read of a ticket to its write.
 - `rename-busy.cjs` — the rename of a written temporary file onto the real one, tried again for half a second while Windows
-  refuses it because another process reads the target: `bin/ticket`, `bin/land`, `bin/wave-gate`, `bin/profile-set` and
-  `bin/project-connect` write through it.
+  refuses it because another process reads the target. The scripts that save a file worfy or another process reads write
+  through it, `bin/ticket` and `bin/land` among them.
 - `code-fence.cjs` — the code blocks of a ticket file: `bin/ticket`, the writer of the header, and
   `bin/epic-status`, its reader, skip the same lines as code (`bin/TICKETS.md`, "Header").
 - `json-place.cjs` — the line and column where a text stops being JSON: `bin/pr-reply-draft`, `bin/review-draft-lint` and

@@ -174,7 +174,7 @@ export const claudeAssistantQuery: AssistantQueryStarter = async (spec, prompt) 
   mkdirSync(cwd, { recursive: true })
   const { chat, freedom } = spec
   const full = chat !== undefined && freedom !== undefined ? { chat, freedom } : null
-  const { server, instructions } = await worfyAppForSession({ sessionId: spec.sessionId, ...(full === null ? {} : { full: true }) })
+  const { server, instructions } = await worfyAppForSession({ sessionId: spec.sessionId, ...(chat === undefined ? {} : { chat: true }), ...(full === null ? {} : { full: true }) })
   const input: AssistantSessionOptionsInput = {
     cwd,
     env: (await agentEnv()).env,

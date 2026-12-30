@@ -571,7 +571,6 @@ function takenBack(st, message) {
 // a revert of that revert brings the change in again. A rebase changes the ids but not the names in the messages, so a
 // commit also counts by its patch id. A revert that names a commit nobody can read counts by its own change backwards;
 // when that is no commit known here, it matters only where it changes the same files, and then a person has to look.
-// Known limit: such a revert of a file that was renamed and mostly rewritten in one commit is not seen as one of the same file.
 function revertedIn(st, head, sha) {
     const patchId = (...trees) => readChange(st, ["patch-id", "--stable"], readChange(st, ["diff-tree", "-p", ...trees])).split(" ")[0]
     const keys = (c) => {
@@ -598,28 +597,98 @@ function revertedIn(st, head, sha) {
             known = true
             for (const k of keys(commit)) (reverted ? outside : inside).add(k)
         }
-        if (unknown && (known || changedFiles(st, `${commit}^`, commit).some((f) => filesOf(st, sha, head).has(f))))
+        if (!unknown) continue
+        const { names, maybe } = filesOf(st, sha, head)
+        if (known || changedFiles(st, `${commit}^`, commit).some((f) => names.has(f) || maybe.has(f)))
             throw unread(`whether a change merged into another branch is on ${st.branch} cannot be told: the commit ${short(commit)} reverts ${unknown}, which cannot be read here, and may take the change back — look at ${st.branch}, and when the change is there, close the ticket by hand`)
     }
     return reverted
 }
 const changedFiles = (st, from, to) => readChange(st, ["diff", "--name-only", "--no-renames", from, to, "--"]).split("\n").filter(Boolean)
-// The files the commit sha changed, under every name they got on the way to head.
+// The files the commit sha changed, on the way to head: {names, maybe, replaced}. names: every name they got; maybe: the
+// files that came in one commit with the removal of one of them, where a file renamed and mostly rewritten reads as one
+// removed and another added; replaced: the names another file took, the one of sha removed or renamed away.
 function filesOf(st, sha, head) {
-    const names = new Set(changedFiles(st, `${sha}^`, sha))
-    for (const line of readChange(st, ["log", "--no-show-signature", "--reverse", "--topo-order", "-M", "--diff-filter=R", "--name-status", "--format=", `${sha}..${head}`]).split("\n")) {
-        const [, from, to] = line.split("\t")
-        if (to && names.has(from)) names.add(to)
+    // One commit as [{status, blob, from, path}]. -B: a file moved away and another written at its place in one commit
+    // read as a rename and a rewrite (git does not tell it of a file under 400 bytes).
+    const lines = (text) =>
+        [...text.matchAll(/^:\d+ \d+ \w+ (\w+) (\w+)\t([^\t\n]+)(?:\t([^\t\n]+))?$/gm)].map(([, blob, status, from, to]) => ({ status, blob, from, path: to || from }))
+    const first = lines(readChange(st, ["diff", "--raw", "--no-abbrev", "--no-renames", `${sha}^`, sha, "--"]))
+    const names = new Set(first.map((l) => l.path))
+    const maybe = new Set()
+    const replaced = new Set()
+    // The names the files have now, and the blobs each file had so far by every name of it, those of sha first.
+    let here = new Set(first.filter((l) => l.status !== "D").map((l) => l.path))
+    const had = new Map(first.filter((l) => here.has(l.path)).map((l) => [l.path, new Set([l.blob])]))
+    const read = new Map()
+    const history = readChange(st, ["log", "--no-show-signature", "--reverse", "--topo-order", "-M", "-B", "--raw", "--no-abbrev", "--format=%x00", `${sha}..${head}`])
+    for (const commit of history.split("\0").map(lines)) {
+        const next = new Set(here)
+        const moved = commit.filter((l) => l.from !== l.path && here.has(l.from))
+        const gone = commit.filter((l) => l.status === "D")
+        for (const { from } of [...moved, ...gone]) next.delete(from)
+        for (const { from, path: to, blob } of moved) {
+            const blobs = had.get(from)
+            for (const each of [...(had.get(to) || []), blob]) blobs.add(each)
+            had.set(to, blobs)
+            next.add(to)
+            replaced.delete(to)
+            names.add(to)
+        }
+        for (const l of commit) {
+            if (moved.includes(l) || l.status === "D") continue
+            if (l.from !== l.path) next.delete(l.path)
+            const blobs = had.get(l.path)
+            if (!blobs) continue
+            if (next.has(l.path) || [...blobs].some((each) => keeps(st, read, each, l.blob))) {
+                blobs.add(l.blob)
+                next.add(l.path)
+                replaced.delete(l.path)
+            } else replaced.add(l.path)
+        }
+        if (gone.some((l) => here.has(l.from) || maybe.has(l.from))) for (const l of commit) if (l.status === "A") maybe.add(l.path)
+        for (const l of commit) if (l.from !== l.path && maybe.has(l.from)) maybe.add(l.path)
+        here = next
     }
-    return names
+    return { names, maybe, replaced }
+}
+// Whether at least half of the older blob stands in the newer one, however much the newer one has besides. `read` keeps the
+// pieces of each blob: a file is compared again at every commit that changes it.
+function keeps(st, read, older, newer) {
+    if (older === newer) return true
+    const [one, two] = [older, newer].map((blob) => {
+        if (!read.has(blob)) read.set(blob, piecesOf(st, blob))
+        return read.get(blob)
+    })
+    // The commit of a submodule is no blob to read here: another one at the same place is taken for the same submodule.
+    if (!one || !two) return one === two
+    const count = new Map()
+    for (const piece of two) count.set(piece, (count.get(piece) || 0) + 1)
+    let same = 0
+    let all = 0
+    for (const piece of one) {
+        all += piece.length
+        if (!count.get(piece)) continue
+        count.set(piece, count.get(piece) - 1)
+        same += piece.length
+    }
+    return same > 0 && same * 2 >= all
+}
+// The blob cut as git cuts it to find a rename: lines, a longer one in pieces of 64 bytes, in a text without the CR before a
+// newline. Blank pieces are left out: a file once emptied to a blank line is not every file with such a line. null: not read.
+function piecesOf(st, blob) {
+    const r = run([GIT, []], ["cat-file", "blob", blob], st.repo, undefined, "latin1")
+    if (r.code !== 0) return null
+    const text = r.out.slice(0, 8000).includes("\0") ? r.out : r.out.replace(/\r\n/g, "\n")
+    return (text.match(/[^\n]{0,63}\n|[^\n]{1,64}/g) || []).filter((piece) => piece.trim())
 }
 // Whether the merged PR p brought any file the commit sha changed: a change taken out with no word of a revert leaves none.
 // p is read from its fork point, for its merge may be a squash, a merge commit or a rebase.
 function broughtFiles(st, p, merged, sha) {
     if (!SHA.test(merged || "")) return false
     needCommit(st, merged)
-    const names = filesOf(st, sha, p.headRefOid)
-    return changedFiles(st, readChange(st, ["merge-base", `${merged}^`, p.headRefOid]).trim(), p.headRefOid).some((f) => names.has(f))
+    const { names, replaced } = filesOf(st, sha, p.headRefOid)
+    return changedFiles(st, readChange(st, ["merge-base", `${merged}^`, p.headRefOid]).trim(), p.headRefOid).some((f) => names.has(f) && !replaced.has(f))
 }
 // The commit statuses of a commit, the latest per context: {context: {state, description}}.
 function statuses(st, sha) {

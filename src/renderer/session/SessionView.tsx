@@ -19,6 +19,7 @@ import { ProjectPanel } from '../project-panel/ProjectPanel'
 import type { WorkSection } from '../project-panel/work-sections'
 import { ToOrchestrator } from '../project-panel/ToOrchestrator'
 import { writeAction } from '../projects/read-only'
+import { usePollJump } from '../polls/poll-jump'
 import { PollsContext, usePolls } from '../polls/polls'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
@@ -343,11 +344,6 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     refusal: readOnly,
     prompts,
   })
-  // Transcript | Sequence (worfy-agent-turn ticket 05): a Product Session's chat has no switch. Its «Show in
-  // Transcript» and the quote comments both bring a row of the Transcript into view. Opened on a turn (Run history,
-  // Work track: ticket 08), it shows that turn in Sequence.
-  const modes = useSessionMode(quotes, product ? undefined : turn)
-  const sequence = !product && modes.mode === 'sequence'
   // The files its turns are read from: none before the Vendor named the Session (a `pending-…` id).
   const turnFiles = root === undefined || claudeSessionId === null || claudeSessionId.startsWith('pending-') ? null : { projectRoot: root, sessionId: claudeSessionId, codex: conversationVendor === 'codex' }
 
@@ -426,6 +422,11 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
     refusal: readOnly ?? (sessionId === null || state === 'closed' || (savedNode !== undefined && isArchived(savedNode)) ? 'Resume this Session to answer' : null),
     queued,
   })
+  // Transcript | Sequence (worfy-agent-turn ticket 05): a Product Session's chat has no switch. Its «Show in
+  // Transcript», the quote comments and a press in Needs you all bring a row of the Transcript into view. Opened on a
+  // turn (Run history, Work track: ticket 08), it shows that turn in Sequence.
+  const modes = useSessionMode(usePollJump(polls, quotes, earlier, past), product ? undefined : turn)
+  const sequence = !product && modes.mode === 'sequence'
 
   // ⌘F (worfy-ui ticket 26): the live events and the transcript before them; main searches the part
   // of the file not read yet — only once the window shows a turn from before Resume (pastSettled).

@@ -15,6 +15,8 @@
 //   round asks for the names even with nothing to clean: a Project may leave the list before its name is in the log.
 // - The lines of the log around an error the server asks about are kept as they are cleaned, the last of them in memory and
 //   those of the error with its count. app.log itself is never read: a name in a line of an earlier worfy may be known no more.
+// - Each case of an error is told to `keep`, cleaned, with the time it came: ./diagnose/packet.ts keeps them for a model on this
+//   computer, where the server asked for one (ticket 06).
 // - A day that closes is counted into ./fixed/store.ts too: how often each error came here, for the toast «Fixed: …» (ticket 11).
 // - What cannot be cleaned is left out: its text goes nowhere, and app.log says so without quoting it. An Autopilot stop,
 //   a process that ended and a block of the main thread carry only words of worfy's own and need no cleaning.
@@ -27,7 +29,7 @@ import { autopilotStop, fingerprintOf, FINGERPRINT_RULES, isErrorStop, logError,
 import { CONTEXT_LINES_MAX, errorGroupSchema, ERRORS_MAX, EXAMPLES_MAX, FEATURE_IDS, fingerprintSchema, LABEL_MAX, outboxReportSchema, TEXT_MAX, type FeatureId, type OutboxReport } from '../../shared/insights/schema'
 import type { AppLogRecord } from '../diagnostics/app-log'
 import { parseProcessGoneLine } from '../diagnostics/process-gone'
-import { blockLogFiles, parseBlockLine, runLabelled } from '../perf/watchdog'
+import { blockLogFiles, parseBlockLine, runLabelled, type Block } from '../perf/watchdog'
 import { readJsonFile } from '../storage/json-file'
 import { Cleaner, type PrivateNames } from './clean'
 import { countCases } from './fixed/store'
@@ -121,6 +123,8 @@ export interface CollectorOptions {
   namesNow: () => PrivateNames
   /** The fingerprints the server wants lines of the log for (./service.ts). */
   wantContext?: () => readonly string[]
+  /** Told of each case of an error (./diagnose/packet.ts). */
+  keep?: (kept: KeptCase) => void
   /** Without it a Report has no merged lines. */
   merged?: MergedLines
   now?: () => number
@@ -146,16 +150,23 @@ const WORD_OF_ELECTRON = /^[\w ?.-]{1,80}$/
 /** A file as text; empty when it cannot be read: a log that is not there has no lines. */
 const textOf = (file: string): Promise<string> => readFile(file, 'utf8').catch(() => '')
 
+/** What a label of the main thread's log may be, a name of code: a channel, a timer. */
+export const BLOCK_LABEL = /^[\w:.-]{1,80}$/
+
 /** A record as a Report may show it: its lines, cleaned. */
 interface CleanedRecord {
   at: number
   lines: readonly string[]
 }
+/** A case of an error, with the lines worfy may tell of it. */
+export interface KeptCase extends CleanedRecord {
+  fingerprint: string
+}
 
-/** The lines around `records[place]`: what came before it is worth more than what came after. */
-function linesAround(records: readonly CleanedRecord[], place: number): string[] {
-  const lines = records[place]!.lines.slice(0, CONTEXT_LINES_MAX)
-  const room = CONTEXT_LINES_MAX - lines.length
+/** At most `max` lines around `records[place]`: what came before it is worth more than what came after. */
+export function linesAround(records: readonly CleanedRecord[], place: number, max = CONTEXT_LINES_MAX): string[] {
+  const lines = records[place]!.lines.slice(0, max)
+  const room = max - lines.length
   const after = records.slice(place + 1).flatMap((record) => record.lines).slice(0, Math.floor(room / 4))
   const before = records.slice(0, place).flatMap((record) => record.lines)
   return [...before.slice(Math.max(0, before.length - (room - after.length))), ...lines, ...after]
@@ -246,7 +257,7 @@ export class Collector implements UseCounter {
   takeStop(reason: string, at: number): void {
     if (this.stopped || !isErrorStop(reason)) return
     const { build } = this.options.app()
-    this.add(this.today(at), autopilotStop(reason), { count: 1, firstBuild: build, lastBuild: build, example: `stopped: ${reason}` })
+    this.add(this.today(at), autopilotStop(reason), { count: 1, firstBuild: build, lastBuild: build, example: `stopped: ${reason}` }, at)
     this.plan()
   }
 
@@ -320,10 +331,18 @@ export class Collector implements UseCounter {
     return counted
   }
 
-  private add(day: CountedDay, identity: ErrorIdentity, seen: { count: number; firstBuild: number | null; lastBuild: number | null; example: string }): CountedGroup | undefined {
+  /** `at`: when the last of these cases came, with the `lines` of it when they are more than the example. */
+  private add(
+    day: CountedDay,
+    identity: ErrorIdentity,
+    seen: { count: number; firstBuild: number | null; lastBuild: number | null; example: string },
+    at: number,
+    lines?: readonly string[],
+  ): CountedGroup | undefined {
     this.changed = true
     const fingerprint = fingerprintOf(identity, sha256)
     const example = cut(seen.example)
+    this.options.keep?.({ at, fingerprint, lines: lines ?? [`${new Date(at).toISOString()} ${seen.lastBuild ?? '-'} ${identity.kind} ${example}`] })
     const group = day.groups.find((each) => each.fingerprint === fingerprint)
     if (group === undefined) {
       if (day.groups.length === GROUPS_MAX) return undefined
@@ -369,7 +388,7 @@ export class Collector implements UseCounter {
       this.sayOnce('an error was left out of the report: its text could not be cleaned')
       return
     }
-    const group = this.add(this.today(record.at), error, { count, firstBuild, lastBuild: numberOfBuild(record.build), example })
+    const group = this.add(this.today(record.at), error, { count, firstBuild, lastBuild: numberOfBuild(record.build), example }, record.at, cleaned.lines)
     this.recent.push(cleaned)
     if (group !== undefined && (this.around.get(group)?.at ?? -Infinity) <= record.at) this.around.set(group, cleaned)
   }
@@ -549,21 +568,22 @@ export class Collector implements UseCounter {
       const identity = processGone(gone.process, gone.reason)
       const build = gone.build === undefined ? day.lastBuild : numberOfBuild(gone.build)
       const example = `${gone.process}: ${gone.reason}, exit code ${gone.exitCode ?? 'unknown'}`
-      if (identity !== null) this.add(day, identity, { count: 1, firstBuild: build, lastBuild: build, example })
+      if (identity !== null) this.add(day, identity, { count: 1, firstBuild: build, lastBuild: build, example }, at)
     }
   }
 
   private addBlocks(day: CountedDay, logs: readonly string[]): void {
-    const byLabel = new Map<string, number[]>()
+    const byLabel = new Map<string, Block[]>()
     for (const line of logs.flatMap((log) => log.split(/\r?\n/))) {
       const block = line.startsWith(day.day) ? parseBlockLine(line) : null
-      // A label is a name of code: a channel, a timer. Anything else is no block of worfy's.
-      if (block === null || block.at < day.since || !/^[\w:.-]{1,80}$/.test(block.label)) continue
-      byLabel.set(block.label, [...(byLabel.get(block.label) ?? []), block.ms])
+      // Anything else is no block of worfy's.
+      if (block === null || block.at < day.since || !BLOCK_LABEL.test(block.label)) continue
+      byLabel.set(block.label, [...(byLabel.get(block.label) ?? []), block])
     }
-    for (const [label, lengths] of byLabel) {
+    for (const [label, blocks] of byLabel) {
+      const lengths = blocks.map(({ ms }) => ms)
       const identity = mainThreadBlocks(label, lengths)
-      if (identity !== null) this.add(day, identity, { count: lengths.length, firstBuild: day.firstBuild, lastBuild: day.lastBuild, example: `the longest took ${Math.max(...lengths)} ms` })
+      if (identity !== null) this.add(day, identity, { count: lengths.length, firstBuild: day.firstBuild, lastBuild: day.lastBuild, example: `the longest took ${Math.max(...lengths)} ms` }, Math.max(...blocks.map(({ at }) => at)))
     }
   }
 }

@@ -7,7 +7,7 @@ import type { LinkedMachineWaits } from '../../shared/assistant/linked'
 import type { Rating, SnoozeChoice, StartedView, WindowItem } from '../../shared/assistant/window'
 import type { RatingTarget } from '../../shared/ipc/assistant'
 import { ChatTables } from '../markdown/DataTable'
-import { Markdown } from '../markdown/Markdown'
+import { Markdown, type MarkdownProps } from '../markdown/Markdown'
 import { Menu, MenuItem, MenuSeparator } from '../theme/kit/Menu'
 import { itemIcon, shortTime } from './format'
 import { canvasOf, HomeContext, itemNote, machineNameOf, useActs } from './home'
@@ -23,12 +23,13 @@ import { canPrepare, closeCard, itemAction, prepareItem, rate, snoozeItem, undoD
  * opens beside one whose text names something else — «Approve (evil.example)». Other schemes open nothing. One-line
  * labels — an item's title and reason, the Journal's rows, the speech card's head — stay plain text, and so do the
  * user's messages, as in the Session view. No Project: a file link names no Project's file, so it is inert text.
+ * `blocks`: how the live blocks of an answer are drawn (worfy-live-blocks ticket 08); nowhere else has Markdown them.
  */
-export function AssistantWords({ text }: { text: string }): ReactElement {
+export function AssistantWords({ text, blocks }: { text: string } & Pick<MarkdownProps, 'blocks'>): ReactElement {
   return (
     <div className="w-asst-text w-asst-md">
       <ChatTables>
-        <Markdown text={text} breaks showLinkHost />
+        <Markdown text={text} breaks showLinkHost blocks={blocks} />
       </ChatTables>
     </div>
   )

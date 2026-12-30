@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { agentEvent } from '../../../shared/agent/events'
 import type { ChatStrip } from '../../../shared/assistant/window'
 import { redactSecrets, REDACTED } from '../../../shared/terminal-ai/redact'
+import { lookedThrough, standsIn, type Round } from '../../../shared/polls/round'
 import { clipText, TEXT_LIMIT } from '../../../shared/transcript/find'
 import { isStepEvent, type StepEvent } from '../session/chat-steps'
 import { removeFile } from '../../storage/remove'
@@ -51,6 +52,16 @@ export function keptEvent(event: StepEvent): StepEvent {
     default:
       return { ...event, text: kept(event.text) }
   }
+}
+
+/** What Claude Code writes in the person's name at a compaction: its own summary, which repeats the Assistant's rounds. */
+const COMPACTED = 'This session is being continued from a previous conversation'
+
+/** The texts of a step that came from elsewhere: a result, the report of an agent. */
+function readIn(event: StepEvent): string[] {
+  if (event.type === 'tool_result') return [event.content]
+  if (event.type === 'notice') return event.text.startsWith(COMPACTED) ? [] : [event.text]
+  return event.type === 'subagent' ? [event.summary, event.result].filter((text) => typeof text === 'string') : []
 }
 
 const light = (text: string): string => (text.length > LIGHT_TEXT ? `${text.slice(0, LIGHT_TEXT)}…` : text)
@@ -238,6 +249,21 @@ export class AnswerSteps {
       if (events.length > 0) strips.push(stripOf(id, events))
     }
     return strips
+  }
+
+  /**
+   * Whether a question of `round` came to these answers from elsewhere, by a tool or an agent: the round is somebody's, as in the chat of a Session
+   * (src/renderer/polls/read-polls.ts). It is told here, for the other Machine of a pair gets no text of a step.
+   */
+  async read(ids: readonly string[], round: Round): Promise<boolean> {
+    // shortcut: past TEXT_LIMIT a result is not kept, so a round there is not known; redo when the chat reads files that long.
+    for (const id of ids) {
+      for (const text of (await this.eventsOf(id)).flatMap(readIn)) {
+        const seen = lookedThrough(text)
+        if (seen !== null && standsIn(round, seen)) return true
+      }
+    }
+    return false
   }
 
   /** The step of answer `id` that began with event `index`, whole; null when it is not kept. */

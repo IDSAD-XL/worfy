@@ -249,9 +249,18 @@ const PR_STATE_RANK: Record<PullRequest['state'], number> = { OPEN: 0, MERGED: 1
 /**
  * The pull request of a Ticket's branch: an open one first, then a merged one, newest first. A PR of somebody else's fork
  * is the Ticket's only when a `PR:` line of it names the PR, as in the PR inbox (ticketOfRow of ../pr-inbox/rows.ts).
+ * `layoutName`: what the Project calls the repository of the snapshot; null when it has no other one. `layoutNames`: what it
+ * calls all of them: a name of the layout goes before one on GitHub (reposInProject of src/main/github/in-project.ts).
  */
-export function pullOfTicket(snapshot: ChecksSnapshot, ticket: TicketLike): PullRequest | null {
-  const pulls = snapshot.pulls.filter((pull) => (pull.foreignFork ? ticketNaming({ repo: repoOfPullUrl(pull.url), number: pull.number }, [ticket]) !== undefined : sameTicket(ticket, pull.branch)))
+export function pullOfTicket(snapshot: ChecksSnapshot, ticket: TicketLike, layoutName?: string | null, layoutNames: readonly string[] = []): PullRequest | null {
+  const isNamed = ({ url, number }: PullRequest): boolean => {
+    const repo = repoOfPullUrl(url)
+    const onGithub = repo.slice(repo.indexOf('/') + 1)
+    const isInLayout = layoutNames.some((name) => name.toLowerCase() === onGithub.toLowerCase())
+    const inProject = layoutName === null ? { only: true } : layoutName === undefined ? undefined : { names: isInLayout ? [layoutName] : [layoutName, onGithub] }
+    return ticketNaming({ repo, number, inProject }, [ticket]) !== undefined
+  }
+  const pulls = snapshot.pulls.filter((pull) => (pull.foreignFork ? isNamed(pull) : sameTicket(ticket, pull.branch)))
   pulls.sort((a, b) => PR_STATE_RANK[a.state] - PR_STATE_RANK[b.state] || b.number - a.number)
   return pulls[0] ?? null
 }

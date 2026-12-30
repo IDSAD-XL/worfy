@@ -43,9 +43,12 @@ import { NO_OFFER, type OfferView } from '../../../shared/assistant/intro'
 import type { AssistantProposal } from '../../../shared/assistant/proposals'
 import { changeBefore, changedSince, changeRows, type SettingsChange, type SettingsNow, type SettingsRestore } from '../../../shared/assistant/settings-change'
 import { inWorkHours, nextWorkHoursStart, type WorkHours } from '../../../shared/assistant/schedule/work-hours'
+import { liveBlocksIn, parseLiveBlock } from '../../../shared/live-blocks/parse'
+import { parseRound } from '../../../shared/polls/round'
 import {
   CHAT_DOES_MORE,
   CHAT_LINE_TEXT,
+  isAnswerToUser,
   isUrgentItem,
   sourceLabelOf,
   SUMMARY_HOURS,
@@ -56,6 +59,7 @@ import {
   type ConversationMessage,
   type JournalRow,
   type OpenTarget,
+  type PastTask,
   type PrepareView,
   type Rating,
   type SnoozeChoice,
@@ -69,8 +73,10 @@ import type { RatingTarget } from '../../../shared/ipc/assistant'
 import { cutMasked, NOT_SHOWN } from '../../agent/session/masking'
 import { ScopeReads } from '../core/scope-reads'
 import { digestOf, isForeign, projectOfDuty } from '../home/ids'
+import { publicItemId } from '../public-id'
 import type { MessageFollower } from '../session/chat'
 import type { StepEvent } from '../session/chat-steps'
+import { chatWorkStarted } from '../session/chat-work'
 import type { AssistantRun } from '../session/runner'
 import { noAnswerText, stuckText } from './no-answer'
 import { AnswerSteps, memoryChatSteps, type StepsStore } from './steps'
@@ -647,6 +653,7 @@ export class AssistantWindow {
       const snooze = snoozes.get(item.id)
       return {
         id: item.id,
+        ref: publicItemId(item.id),
         title: item.text,
         why: about?.why ?? null,
         source: item.source,
@@ -724,6 +731,8 @@ export class AssistantWindow {
 
     const conversation = this.load().conversation.map((message) => ({ ...message, rating: this.rating({ kind: 'message', id: message.id }) }))
 
+    const past = this.past(items, new Set([...shownItems, ...snoozed].map((item) => item.id)))
+
     const usage = this.deps.usage()
     const share = (window: string): number | null => {
       const found = usage.shares.find((each) => each.window === window)
@@ -743,6 +752,7 @@ export class AssistantWindow {
       proposals: free,
       journal,
       conversation,
+      ...(past.length === 0 ? {} : { past }),
       summary: this.summary(now, items, shownItems.filter((item) => !idle.has(item.id)), lines, names, shared),
       // The week's share by the Limits ledger once it has an estimate (worfy-limits-ledger ticket 10, Q8 (a)).
       usage: { today: usage.today, week: usage.week, fiveHour: share('five_hour'), sevenDay: share('seven_day'), sevenDayMethod: usage.shares.find((each) => each.window === 'seven_day')?.method ?? null, estimate: true },
@@ -755,6 +765,27 @@ export class AssistantWindow {
       ...(work === null ? {} : { work }),
       ...(offFor === null ? {} : { offFor }),
     }
+  }
+
+  /**
+   * The tasks the answers of the chat list (worfy-live-blocks ticket 08) that are not among `listed`: done, dismissed, or
+   * not shown for another reason. One the core has dropped since is not known any more.
+   */
+  private past(items: readonly AttentionItem[], listed: ReadonlySet<string>): PastTask[] {
+    const named = new Set(
+      this.load()
+        .conversation.filter(isAnswerToUser)
+        .flatMap(({ text }) => liveBlocksIn(text))
+        .flatMap((source) => {
+          const read = parseLiveBlock(source)
+          return read.kind === 'blocks' ? read.blocks.flatMap((block) => block.ids) : []
+        }),
+    )
+    if (named.size === 0) return []
+    return items.flatMap((item) => {
+      const ref = publicItemId(item.id)
+      return named.has(ref) && !listed.has(item.id) ? [{ ref, title: item.text }] : []
+    })
   }
 
   /**
@@ -1279,12 +1310,16 @@ export class AssistantWindow {
     this.steps.keepOnly(new Set(this.load().conversation.slice(-CONVERSATION_KEEP).map((message) => message.id)))
     const stop = new AbortController()
     this.open.set(id, { answer, stop })
-    const settle = (run: AssistantRunLike): void => {
+    const settle = (run: AssistantRunLike): void | Promise<void> => {
       this.open.delete(id)
       // One that was taken back is gone from the chat; any other has an answer, whatever it says.
       this.begin(id, answer)
-      const done = run.outcome === 'answered' && run.text !== null && run.text.trim() !== ''
-      this.answer(answer, done ? { text: run.text ?? '', state: 'done' } : { text: noAnswerText(run, this.deps.now()), state: 'failed' })
+      const said = run.outcome === 'answered' && run.text !== null && run.text.trim() !== '' ? run.text : null
+      if (said === null) return this.answer(answer, { text: noAnswerText(run, this.deps.now()), state: 'failed' })
+      const round = parseRound(said)
+      if (round.kind !== 'round') return this.answer(answer, { text: said, state: 'done' })
+      // Known before the answer shows: no button stands on somebody else's questions, not for a moment.
+      return this.steps.read(this.sinceLine(this.load().conversation).map((message) => message.id), round).then((copied) => this.answer(answer, { text: said, state: 'done', ...(copied ? { copied } : {}) }))
     }
     const run = assistant.userMessage(text, {
       signal: stop.signal,
@@ -1292,11 +1327,15 @@ export class AssistantWindow {
       onSteps: (steps) => this.wentOn(answer, steps),
       onNew: ({ lost, doesMore }) => (doesMore === true ? this.doesMore(id) : this.startedAnew(id, lost)),
     })
-    if (run === null) return settle({ outcome: 'stopped', text: null })
-    run.then(settle, (error: unknown) => {
-      this.deps.log?.('[assistant] a message of the user got no answer', error)
-      settle({ outcome: 'failed', text: null })
-    })
+    if (run === null) return void settle({ outcome: 'stopped', text: null })
+    // Its own work ends with the run: until the answer is written, a quit or a restart would lose it.
+    const workOver = chatWorkStarted()
+    void run
+      .then(settle, (error: unknown) => {
+        this.deps.log?.('[assistant] a message of the user got no answer', error)
+        return settle({ outcome: 'failed', text: null })
+      })
+      .finally(workOver)
   }
 
   /** The turn of the message `id` came: its answer is on its way, under it. */
@@ -1344,7 +1383,7 @@ export class AssistantWindow {
   }
 
   /** The pending answer ends in any case. */
-  private answer(id: string, change: Pick<ConversationMessage, 'text' | 'state'>): void {
+  private answer(id: string, change: Pick<ConversationMessage, 'text' | 'state' | 'copied'>): void {
     this.keep((state) => {
       const message = state.conversation.find((each) => each.id === id)
       if (message !== undefined) Object.assign(message, change, { at: this.deps.now() })

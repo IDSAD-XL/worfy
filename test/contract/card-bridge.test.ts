@@ -850,6 +850,19 @@ describe('workflow snapshot', () => {
     const offline = workflowSnapshot(model, { ...checks, gh: { available: false, error: 'offline', intervalMs: 60_000 } })
     expect(offline.tickets.find((ticket) => ticket.num === 26)).toMatchObject({ gate: 'green', pr: null, ci: null })
   })
+
+  it('in a Project of one repository the PR of a fork is the Ticket\'s by its PR: line, whatever its Repo: line says, as on the badge (worfy-polish ticket 599)', async () => {
+    const read = await fixtureModel()
+    const model = { ...read, tickets: read.tickets.map((ticket) => (ticket.num === 26 ? { ...ticket, repo: 'app', pr: 30 } : ticket)) }
+    const checks: ChecksSnapshot = {
+      root: model.root,
+      worktrees: [],
+      pulls: [{ number: 30, url: 'https://github.com/x/y/pull/30', state: 'OPEN', branch: 'patch-1', ci: 'running', verdict: null, foreignFork: true }],
+      gh: { available: true, error: null, intervalMs: 60_000 },
+    }
+    const pullIn = (isOnlyRepo: boolean) => workflowSnapshot(model, checks, isOnlyRepo).tickets.find((ticket) => ticket.num === 26)!.pr?.number
+    expect([pullIn(true), pullIn(false)]).toEqual([30, undefined])
+  })
 })
 
 // ── the runtime inside a Card ────────────────────────────────────────────────

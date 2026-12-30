@@ -219,9 +219,15 @@ MAIN=$("${CLAUDE_PLUGIN_ROOT}/bin/land" --main-branch) && git add "$T$A" && git 
 How CI treats a PR that contains only ticket files is in the profile's `rules.md`, if it says so there.
 
 In Silent mode there is no commit in the repository and no PR: the epic is already in the Workflow folder.
-When the Workflow folder is a git repository of its own, it gets a local commit, without push:
-`git -C <Workflow folder> add -A . && git -C <Workflow folder> commit -m "audit $A — N tickets"`. The
-"Now" line of the status block then names that commit instead of a PR.
+When that folder is a git repository of its own, it gets a local commit, without push. The script finds the
+folder by the profile (the guard refuses a `git commit` in a folder it cannot tell):
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/bin/workflow-commit" -C <repo> -m "audit <epic> — N tickets"; echo "EXIT=$?"
+```
+
+`EXIT=0` — its line names the commit, or says there is nothing to commit; the "Now" line of the status block
+then names that commit instead of a PR. Any other code — nothing is committed, and the report says why.
 
 ## 5. Waves, report, status
 

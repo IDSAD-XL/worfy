@@ -5,6 +5,7 @@
 // windows open here: the answers go from NeedsYou.tsx and ResumeAsk.tsx.
 import { openAcceptanceOf } from '../acceptance/open'
 import { askStart, startQueue } from '../autopilot/start-modal'
+import { showPoll } from '../polls/poll-jump'
 import { openPrInboxOf } from '../pr-inbox/open'
 import { projectsNow } from '../projects/useProjects'
 import { openSchedules } from '../schedules/open'
@@ -16,6 +17,8 @@ import { inWorkActions } from './in-work-actions'
 export interface NeedsYouActions {
   openTicket: (ticket: { epic: string; num: number }) => void
   openSession: (sessionId: string) => void
+  /** The chat of the Session, as it opens, goes to the poll it waits with. */
+  showPoll: (sessionId: string) => void
   openPullRequests: () => void
   /** On the first check of the Project that waits. */
   openAcceptance: () => void
@@ -49,6 +52,7 @@ export function needsYouActions(projectId: string): NeedsYouActions {
   return {
     openTicket: inWork.openTicket,
     openSession: inWork.openSession,
+    showPoll,
     openPullRequests: () => {
       void openPrInboxOf(projectId, projectsNow()?.activeId ?? undefined).then((refused) => {
         if (refused !== undefined) console.error('The Pull requests view could not be opened:', refused)

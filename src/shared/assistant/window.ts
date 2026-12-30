@@ -56,6 +56,8 @@ export type StartedView = z.output<typeof startedViewSchema>
 export const windowItemSchema = z.object({
   /** The core's id of the item. */
   id: z.string(),
+  /** The id the Assistant names it by in its answers (src/main/assistant/public-id.ts); absent in a view of an older worfy. */
+  ref: z.string().optional(),
   /** The item's one line. */
   title: z.string(),
   /** Why it matters: the «why» of the Assistant's proposal for it; null without one. */
@@ -190,8 +192,16 @@ export const conversationMessageSchema = z.object({
   waiting: z.literal(true).optional().catch(undefined),
   /** The answer has steps: `assistant.steps` has them, and while it is under way the view does (`work`). */
   steps: z.literal(true).optional().catch(undefined),
+  /** The round of questions in the answer is somebody's that the Assistant read (worfy-live-blocks ticket 08): it is drawn as text. */
+  copied: z.literal(true).optional().catch(undefined),
 })
 export type ConversationMessage = z.output<typeof conversationMessageSchema>
+
+/**
+ * An answer of the Assistant to the user, where a list of tasks and a round of questions are drawn with buttons
+ * (worfy-live-blocks ticket 08). Not in what it writes by itself: a wake is told nothing of either.
+ */
+export const isAnswerToUser = ({ who, state, reason, line, note }: ConversationMessage): boolean => who === 'assistant' && state === 'done' && reason === 'user' && line === undefined && note === undefined
 
 /**
  * The steps of one answer in the chat (worfy-polish ticket 558): the events of an ordinary Session, for the one strip of
@@ -304,6 +314,10 @@ export const homeViewSchema = z.object({
 })
 export type HomeView = z.output<typeof homeViewSchema>
 
+/** `ref`: as of a WindowItem. */
+export const pastTaskSchema = z.object({ ref: z.string(), title: z.string() })
+export type PastTask = z.output<typeof pastTaskSchema>
+
 export const assistantViewSchema = z.object({
   /** Whether the Assistant runs on this Machine: off, it neither wakes nor notifies, and the conversation waits. */
   on: z.boolean(),
@@ -318,6 +332,8 @@ export const assistantViewSchema = z.object({
   journal: z.array(journalRowSchema),
   /** Oldest first. */
   conversation: z.array(conversationMessageSchema),
+  /** The tasks that lists in the answers of the chat name (worfy-live-blocks ticket 08) and the section does not show any more. */
+  past: z.array(pastTaskSchema).optional(),
   summary: summaryViewSchema,
   usage: usageViewSchema,
   /** The work hours now: inside them or not. */

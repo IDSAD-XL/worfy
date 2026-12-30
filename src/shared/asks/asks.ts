@@ -7,6 +7,7 @@
 //
 // The 13 rows of the spec's table, in its order — which is also the order of the list:
 //   Answer  a Session's question with options          → that Session
+//   Answer  a round of questions a Session waits with  → that Session, on its poll     (a kind of the row above)
 //   Allow   a permission request                       → that Session          (with the questions, oldest first)
 //   Resume  a Run cut off by a restart                 → Autopilot (Resume, Discard)
 //   Resume  a Run that ended in a failure              → the Start Autopilot window, or Dismiss
@@ -28,7 +29,7 @@ import type { ScheduleView } from '../ipc/schedules'
 import type { ContinuedAfter } from '../autopilot/journal'
 import type { AutopilotStopReason } from '../autopilot/cycle'
 import { STOP_OUTCOMES } from '../flight-recorder/from-journal'
-import { roundWords } from '../polls/text'
+import { briefly, roundInWords } from '../polls/text'
 import { visible, visibleLines } from '../visible'
 import { ticketNumberSchema, type Ticket } from '../workflow/types'
 import { isDone } from '../workflow/waves'
@@ -202,6 +203,11 @@ export interface AskSourceSession {
   restart: { reason: string; at: number } | null
   /** Set for a Product Session only. */
   product: ProductTurn | null
+  /**
+   * The round of questions its chat shows as an open poll (src/main/asks/session-polls.ts), and the end of the turn that
+   * asked it; null without one, and for a Product Session, whose own Ask has its words.
+   */
+  poll: { questions: readonly { title: string }[]; since: number } | null
 }
 
 /** The newest Run of the Project, as its journal tells it, so the Ask lives through a restart of worfy. */
@@ -337,8 +343,7 @@ const PRODUCT_LINES = 3
 
 /** The first lines of a message that hold text, on one line; a round of questions in words: «5 questions: Storage, Retries, …». */
 export const firstLines = (text: string): string =>
-  roundWords(text) ??
-  text
+  briefly(text)
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '')
@@ -396,7 +401,7 @@ export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[]
         sent: null,
       })
     }
-    const { error, restart, product } = session
+    const { error, restart, product, poll } = session
     if (error !== null) {
       push({ id: `session:${session.id}:error`, kind: 'session-error', title: session.title, text: (mask) => mask(error.text), since: error.at, target: { kind: 'session', sessionId: session.id }, answerHere: true, sent: null })
     }
@@ -406,6 +411,11 @@ export function asksOf(sources: AskSources, words: AskWords = plainWords): Ask[]
     if (product !== null && productWaits(product)) {
       const { topic, lastMessage, turnEndedAt } = product
       push({ id: `session:${session.id}:product`, kind: 'product-session', title: session.title, text: (mask) => [mask(topic), firstLines(mask(lastMessage))].filter((part) => part !== '').join(': '), since: turnEndedAt, target: { kind: 'session', sessionId: session.id }, answerHere: false, sent: null })
+    }
+    // No kind of its own: an older worfy on a Linked machine refuses a whole list with a kind it does not know.
+    if (product === null && poll !== null) {
+      const words = roundInWords(poll)
+      push({ id: `session:${session.id}:poll`, kind: 'session-question', title: session.title, text: (mask) => mask(words), since: poll.since, target: { kind: 'session', sessionId: session.id }, answerHere: false, sent: null })
     }
   }
 

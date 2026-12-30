@@ -1,0 +1,61 @@
+{
+  "week": "2027-W07",
+  "counted": "2027-02-22T06:07:00.000Z",
+  "installs": { "sent": 23, "change": 2, "quarantined": 1, "newestBuild": 3646, "onNewest": 19 },
+  "errors": {
+    "total": 14,
+    "new": 3,
+    "back": 1,
+    "fixed": 4,
+    "top": [
+      { "fingerprint": "3f9a1c0b7de24586", "label": "autopilot", "template": "stopped after sleep: heartbeat lost after <n> s", "installs": 4, "times": 11, "cause": "likely", "issue": 41 },
+      { "fingerprint": "b07c55e1a9d3f264", "label": "main-uncaught", "template": "Error: write EPIPE", "installs": 3, "times": 5, "cause": "weak", "issue": 44 },
+      { "fingerprint": "5d18e2f7c40ab693", "label": "update", "template": "build failed: ENOSPC: no space left on device, write", "installs": 2, "times": 2, "cause": "not found", "issue": 43 },
+      { "fingerprint": "e6420b9dcf17a835", "label": "terminal", "template": "resize of a closed terminal <id>", "installs": 1, "times": 63, "cause": "likely", "issue": 38 },
+      { "fingerprint": "91af3d6c0e582b74", "label": "schedules", "template": "run <id> was not continued after a restart", "installs": 1, "times": 4, "cause": "not found", "issue": 45 },
+      { "fingerprint": "0c7be49a2f61d385", "label": "browser", "template": "all <n> live browsers are busy", "installs": 1, "times": 3, "cause": "not looked for", "issue": null },
+      { "fingerprint": "a8d2061f5be37c49", "label": "main-thread", "template": "blocked by transcripts.read for more than 2 s", "installs": 1, "times": 2, "cause": "not found", "issue": 46 },
+      { "fingerprint": "47e5c93b80fa1d26", "label": "assistant", "template": "the answer has <b>no text</b>: the window of the chat was closed before the first token came, the request was given up after <n> tries and the conversation starts anew with the next message of the per", "installs": 1, "times": 1, "cause": "not looked for", "issue": null },
+      { "fingerprint": "c2396ad18e0f5b74", "label": "link", "template": "the machine <id> does not answer", "installs": 1, "times": 1, "cause": "not looked for", "issue": null },
+      { "fingerprint": "d15b70e8f4c29a63", "label": "process-gone", "template": "renderer: oom", "installs": 1, "times": 1, "cause": "not looked for", "issue": null }
+    ]
+  },
+  "features": {
+    "used": [
+      { "feature": "session", "installs": 22 },
+      { "feature": "terminal", "installs": 19 },
+      { "feature": "autopilot", "installs": 14 },
+      { "feature": "assistant", "installs": 12 },
+      { "feature": "browser", "installs": 9 },
+      { "feature": "pr-review", "installs": 7 },
+      { "feature": "acceptance", "installs": 6 },
+      { "feature": "pr-inbox", "installs": 5 },
+      { "feature": "schedules", "installs": 4 },
+      { "feature": "terminal-ai", "installs": 4 },
+      { "feature": "stories", "installs": 3 },
+      { "feature": "epic-edit", "installs": 2 },
+      { "feature": "jira", "installs": 1 },
+      { "feature": "machines", "installs": 0 }
+    ],
+    "nobody": ["habits"]
+  },
+  "code": {
+    "added": { "code": 41200, "tests": 28900, "docs": 9300 },
+    "deleted": { "code": 17650, "tests": 6120, "docs": 2480 },
+    "branches": 212,
+    "tickets": 168
+  },
+  "promises": {
+    "problem": null,
+    "list": [
+      { "id": "worfy-jira", "measure": "feature", "subject": "jira", "promised": 5, "got": 1, "active": 17, "day": 14, "proposal": "REMOVE" },
+      { "id": "worfy-sleep", "measure": "error", "subject": "3f9a1c0b7de24586", "promised": 2, "got": 2, "active": 15, "day": 14, "proposal": "KEEP" },
+      { "id": "worfy-machines", "measure": "feature", "subject": "machines", "promised": 4, "got": 2, "active": 6, "day": 14, "proposal": "NOT ENOUGH DATA" },
+      { "id": "worfy-live-stories", "measure": "feature", "subject": "stories", "promised": 6, "got": 3, "active": 4, "day": 9, "proposal": null }
+    ]
+  },
+  "diagnoses": { "total": 7, "rejected": 1, "right": 3, "wrong": 2 },
+  "server": { "month": "2027-02", "spent": 3840000, "limit": 50000000, "waits": [] },
+  "running": "2027-W08",
+  "weeks": ["2027-W07", "2027-W06", "2027-W05", "2027-W04"]
+}

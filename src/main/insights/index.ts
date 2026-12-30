@@ -1,7 +1,9 @@
 // The daily Report of worfy's own errors (worfy-insights; ADR-0130): what is taken, how it is cleaned and where it lies is
 // in collect.ts, clean.ts, names.ts and outbox.ts; which Features were used and how many lines were merged is in usage/
 // (ticket 03). Whether they are counted and sent, and the notice before it, is in service.ts; the sending in send.ts, the only
-// file with a way to the network (ticket 05). Which of the errors of this computer are fixed is in fixed/ (ticket 11).
+// file that sends anything (ticket 05). Which of the errors of this computer are fixed is in fixed/ (ticket 11). diagnose/ asks
+// Claude Code here for the cause of an error, and downloads the public sources of worfy for it, only where the server asks this
+// very computer for that (ticket 06).
 //
 // Without the address of a server (address.ts) nothing is taken and no file is made. The address in the code is empty, so
 // on the computers of others this does nothing.
@@ -30,6 +32,8 @@ import { heardConnectors } from '../vendors/claude/connector-check'
 import { findAddress } from './address'
 import { Cleaner, withoutConnectorNames, type PrivateNames } from './clean'
 import { Collector, type CollectorOptions } from './collect'
+import { appCauses } from './diagnose/app-causes'
+import type { Causes } from './diagnose/schedule'
 import { KnownNames, readNames, readNamesNow, type NameSources } from './names'
 import { pruneOutbox } from './outbox'
 import { Insights, type EndCount } from './service'
@@ -137,7 +141,7 @@ function namesHere(about: OutboxReport['app']): NamesHere {
 }
 
 /** Counts the errors of this worfy into `folder`, for the server that wants the lines around those `wantContext` names. */
-function countHere(folder: string, about: OutboxReport['app'], names: NamesHere, wantContext: () => readonly string[]): EndCount {
+function countHere(folder: string, about: OutboxReport['app'], names: NamesHere, wantContext: () => readonly string[], causes: Causes | null): EndCount {
   const unfollow = names.follow()
   const stop = collectInsights({
     folder,
@@ -148,6 +152,7 @@ function countHere(folder: string, about: OutboxReport['app'], names: NamesHere,
     names: () => names.read(),
     namesNow: () => names.readNow(),
     wantContext,
+    ...(causes === null ? {} : { keep: (kept) => causes.keep(kept) }),
     merged: appMergedLines(folder, projects),
   })
   return (drop) => {
@@ -188,6 +193,10 @@ export function startInsights(): () => void {
     const about = appOfReport(version)
     const settings = appSettingsStore()
     const names = namesHere(about)
+    const cleaner = async (): Promise<Cleaner> => new Cleaner(await names.read(), app.getAppPath())
+    // The fake agent answers no such question.
+    const written = (): void => void insights.send()
+    const causes = process.env.WORFY_AGENT === 'fake' ? null : appCauses({ folder, version, app: () => about, cleaner, written })
     const insights = new Insights({
       folder,
       address,
@@ -196,10 +205,11 @@ export function startInsights(): () => void {
       build: about.build === null ? version : String(about.build),
       isOn: () => insightsOf(settings.get()),
       setOn: (on) => void settings.set({ insights: on }),
-      cleaner: async () => new Cleaner(await names.read(), app.getAppPath()),
+      cleaner,
+      ...(causes === null ? {} : { causes }),
       // An earlier worfy may have written one into a Report that still waits.
       withoutConnectors: (report) => withoutConnectorNames(report, connectorNames()),
-      count: () => countHere(folder, about, names, () => insights.wantContext()),
+      count: () => countHere(folder, about, names, () => insights.wantContext(), causes),
       changed: () => listeners.forEach((listener) => listener(insights.state())),
       buildNumber: about.build,
       fixedChanged: () => fixedListeners.forEach((listener) => listener()),

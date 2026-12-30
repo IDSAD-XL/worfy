@@ -6,6 +6,7 @@ import { TRANSCRIPT_WINDOW_BYTES } from '../../../shared/ipc/claude-home'
 import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT, QUEUE_MAY_BE_LOST } from '../../../shared/ipc/linked'
 import type { ProjectView } from '../../../shared/ipc/projects'
 import type { WorfySessionNodeData } from '../../../shared/ipc/sessions'
+import { briefly } from '../../../shared/polls/text'
 import { UNNAMED_VENDOR } from '../../../shared/vendors/vendor'
 import {
   isCodexSession,
@@ -920,7 +921,7 @@ function LiveSessionNode({
         ) : null}
         {answer !== null ? (
           <pre className="w-mono nodrag nowheel" style={styles.answer} data-testid="session-node-answer">
-            {answer}
+            {briefly(answer)}
           </pre>
         ) : (
           // Under a line the room stays, empty: the problem line and the badges do not move while the turn runs.

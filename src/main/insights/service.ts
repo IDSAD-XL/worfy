@@ -14,20 +14,25 @@
 // `outbox/`, with what a write left half done and what was set aside as unreadable. The id of the installation stays, and so
 // does the last Report that was sent, for the person to look at.
 //
+// Whether a model may look for the cause of an error on this computer is decided here as well (ticket 06, ./diagnose/): only while
+// all four hold and the last answer of the server says `diagnosis: 'local'`. When either ends, what was kept for it is deleted.
+// The person is told of that search by itself: the first `local` brings the notice with a paragraph about it, on that computer
+// alone, and the search begins after it. Until then the errors of that answer wait, and the count and the Reports go on.
+//
 // Which errors of this computer are fixed is said here too, for the toast «Fixed: …» (ticket 11): the answer of the server over
 // the count in `fixed.json`, which never leaves the computer. So only the switch deletes that file, not the notice of a new group.
 import { readdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
 import type { InsightsState } from '../../shared/ipc/insights'
-import { NOTICE_GROUPS } from '../../shared/insights/notice'
+import { CAUSES_GROUP, NOTICE_GROUPS } from '../../shared/insights/notice'
 import { readJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
 import { openBuilds, reasonOf } from './collect'
 import { pickFixed, type FixedBatch } from './fixed/pick'
 import { markShown, readCases } from './fixed/store'
 import { writePrivate } from './outbox'
-import { LAST_FILE, readAnswers, readInstall, Sender, SENT_FOLDER, type Answers, type SenderOptions } from './send'
+import { LAST_DIAGNOSIS_FILE, LAST_FILE, readAnswers, readInstall, Sender, SENT_FOLDER, type Answers, type SenderOptions } from './send'
 
 /** The first look for a Report to send, after the start, and the looks after it. */
 export const FIRST_SEND_MS = 60_000
@@ -45,7 +50,19 @@ type Notice = z.infer<typeof noticeSchema>
 /** Ends the count; `drop`: its files are to go, and it writes none any more. */
 export type EndCount = (drop: boolean) => void
 
-export interface InsightsOptions extends Omit<SenderOptions, 'now' | 'warn'> {
+/** The search for causes on this computer (./diagnose/schedule.ts). */
+export interface CausesHere {
+  /** The server answered to `report`: takes the errors it wants a cause of. */
+  take: NonNullable<SenderOptions['answered']>
+  start(): void
+  /** The quit: a call that is under way is cut off, and its error waits for the next start. */
+  stop(): void
+  /** The same, and all that was kept is deleted but the number of calls. */
+  drop(): void
+}
+
+export interface InsightsOptions extends Omit<SenderOptions, 'now' | 'warn' | 'answered'> {
+  causes?: CausesHere
   /** What the settings say of the switch. */
   isOn: () => boolean
   /** Writes it into the settings; throws when it was not saved. */
@@ -63,13 +80,13 @@ export interface InsightsOptions extends Omit<SenderOptions, 'now' | 'warn'> {
 }
 
 /** What a window is told while there is no address: no notice, and the switch is off. */
-export const NO_INSIGHTS: InsightsState = { available: false, on: false, stopped: false, toTell: false, lastSent: null, withoutTexts: false, refused: null, install: null }
+export const NO_INSIGHTS: InsightsState = { available: false, on: false, stopped: false, toTell: false, causesHere: false, lastSent: null, withoutTexts: false, refused: null, install: null }
 
 /** What the count of errors and of merged lines leaves in the insights folder, and the Reports in `outbox/`: the file, one half written, one set aside. */
 const COUNTED = /^(?:\.?(?:day|merged)\.json)(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
 /** The same of the count of ./fixed/store.ts. */
 const CASES = /^\.?fixed\.json(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
-const REPORTS = /^\.?\d{4}-\d\d-\d\d-[0-9a-f-]{36}\.json(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
+const REPORTS = /^\.?\d{4}-\d\d-\d\d-[0-9a-f-]{36}(?:\.diagnosis)?\.json(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
 
 /** The files of `folder` with such a name; none when it is not there. */
 function filesOf(folder: string, name: RegExp): string[] {
@@ -106,7 +123,7 @@ export class Insights {
 
   constructor(private readonly options: InsightsOptions) {
     this.warn = options.warn ?? ((message) => console.warn(`[insights] ${message}`))
-    this.sender = new Sender({ ...options, now: options.now ?? Date.now, warn: this.warn })
+    this.sender = new Sender({ ...options, now: options.now ?? Date.now, warn: this.warn, answered: (report, answer) => options.causes?.take(report, answer) })
     try {
       this.notice = readJsonFile(join(options.folder, NOTICE_FILE), noticeSchema) ?? { v: 1, groups: [] }
     } catch (error) {
@@ -138,8 +155,17 @@ export class Insights {
   }
 
   state(): InsightsState {
-    const on = this.isOn()
-    return { available: true, on, stopped: this.stopped(), toTell: on && !this.told(), lastSent: this.answers?.at ?? null, withoutTexts: this.sender.withoutTexts(), refused: this.sender.refused(), install: readInstall(this.options.folder)?.id ?? null }
+    return {
+      available: true,
+      on: this.isOn(),
+      stopped: this.stopped(),
+      toTell: this.toTell(),
+      causesHere: this.causesHere(),
+      lastSent: this.answers?.at ?? null,
+      withoutTexts: this.sender.withoutTexts(),
+      refused: this.sender.refused(),
+      install: readInstall(this.options.folder)?.id ?? null,
+    }
   }
 
   /** The person pressed the switch. Throws when it could not be saved: turned on, it is then off as before. */
@@ -164,8 +190,17 @@ export class Insights {
 
   /** The body of the last Report the server took; null when it took none. */
   lastSent(): string | null {
+    return this.sentText(LAST_FILE)
+  }
+
+  /** The same of the last Diagnosis made on this computer. */
+  lastDiagnosis(): string | null {
+    return this.sentText(LAST_DIAGNOSIS_FILE)
+  }
+
+  private sentText(name: string): string | null {
     try {
-      return readFileSync(join(this.options.folder, SENT_FOLDER, LAST_FILE), 'utf8')
+      return readFileSync(join(this.options.folder, SENT_FOLDER, name), 'utf8')
     } catch {
       return null
     }
@@ -179,10 +214,11 @@ export class Insights {
 
   /** The person has seen the notice, or answered it. Throws when that could not be written: the person is not told then. */
   tell(): void {
-    if (this.told() || !this.isOn()) return
-    // First: what was counted before the notice never goes, however worfy ends here.
-    this.forget()
-    this.write({ v: 1, groups: [...NOTICE_GROUPS] })
+    if (!this.toTell()) return
+    // First: what was counted before the notice never goes, however worfy ends here. When only the search was new, the person
+    // was told of all that was counted.
+    if (!this.told()) this.forget()
+    this.write({ v: 1, groups: [...NOTICE_GROUPS, ...(this.causesHere() || this.toldOfCauses() ? [CAUSES_GROUP] : [])] })
     this.update()
   }
 
@@ -208,6 +244,10 @@ export class Insights {
     // However the settings came to say so: the refusal outlives them.
     if (!this.options.isOn() && this.notice.refused !== true) this.refuse()
     const on = this.isOn()
+    const { causes } = this.options
+    const searches = this.runs() && this.causesHere()
+    // Until the person was told of it, what the server asked about waits: it is neither begun nor deleted.
+    if (searches && this.toldOfCauses()) causes?.start()
     if (this.runs()) {
       // A count that was to go and is still there would be gone on with: the new one waits until it is deleted.
       if (this.endCount === null && !this.stillUndeleted().some((file) => COUNTED.test(basename(file)) || CASES.test(basename(file)))) this.endCount = this.options.count()
@@ -215,9 +255,14 @@ export class Insights {
       this.sending?.abort.abort()
       this.endCount?.(!on)
       this.endCount = null
-      if (this.ended) return
-      if (!on) this.forget(filesOf(this.options.folder, CASES))
     }
+    // After the end of the count, which may have an error for it.
+    if (this.ended) {
+      causes?.stop()
+      return
+    }
+    if (!searches) causes?.drop()
+    if (!on) this.forget(filesOf(this.options.folder, CASES))
     this.announce()
   }
 
@@ -249,8 +294,22 @@ export class Insights {
     return this.notice.refused !== true && this.options.isOn()
   }
 
+  /** Whether the person was told of the Reports. */
   private told(): boolean {
     return NOTICE_GROUPS.every((group) => this.notice.groups.includes(group))
+  }
+
+  /** The same of the search on this computer. */
+  private toldOfCauses(): boolean {
+    return this.notice.groups.includes(CAUSES_GROUP)
+  }
+
+  private causesHere(): boolean {
+    return this.answers?.answer.diagnosis === 'local'
+  }
+
+  private toTell(): boolean {
+    return this.isOn() && (!this.told() || (this.causesHere() && !this.toldOfCauses()))
   }
 
   /** Deletes what could not be deleted before; what still cannot be. */

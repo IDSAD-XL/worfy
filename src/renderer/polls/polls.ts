@@ -19,6 +19,8 @@ export interface PollsHere {
   refusal: string | null
   /** The messages in the queue of the live Session, as main has them; null: not known, or none runs, so a message may still go. */
   queued: readonly string[] | null
+  /** Sends the answers where the poll is no Session's: the chat of the Assistant. Absent: `agent.send`. */
+  send?: (text: string) => Promise<{ ok: true; value: { text: string } } | { ok: false; error: string }>
 }
 
 export const PollsContext = createContext<PollsHere | null>(null)

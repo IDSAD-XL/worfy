@@ -129,7 +129,7 @@ async function harnessProject(root: string): Promise<string | null> {
  */
 export function sharedWorkTrack(): Promise<WorkTrackService> {
   shared ??= (async () => {
-    const [{ app }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexThere }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }, { madeRegistry }, { projectLayouts }, { workflowHub }, signals] = await Promise.all([
+    const [{ app }, { WorkTrackService }, { sharedAutopilot }, { sharedPrTracker }, { projectStore }, { layoutStore }, { harnessHomes }, { claudeHome }, { codexHistory }, { codexThere }, { SESSION_NODE_KIND }, { ORCHESTRATOR_KIND }, { isArchived }, { appTranscriptIndex }, { madeRegistry }, { projectLayouts }, { workflowHub }, { ticketsAtRoot }, signals] = await Promise.all([
       import('electron'),
       import('../work-track/service'),
       import('./autopilot'),
@@ -147,6 +147,7 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
       import('../agent/app-registry'),
       import('../workflow/folder'),
       import('./workflow'),
+      import('../github/in-project'),
       appSignals(),
     ])
     const work = new WorkTrackService({
@@ -169,7 +170,7 @@ export function sharedWorkTrack(): Promise<WorkTrackService> {
           }),
       gh: (root, args) => sharedPrTracker().gh(root, args),
       // The model of a Project the app watches; none is started for this.
-      tickets: async (root) => (await workflowHub.model(root))?.tickets ?? [],
+      tickets: async (root) => ticketsAtRoot((await workflowHub.model(root))?.tickets ?? [], await projectLayouts().get(root)),
       running: (projectId, epic) => {
         const state = sharedAutopilot().state(projectId)
         return state.status !== 'stopped' && state.epic === epic

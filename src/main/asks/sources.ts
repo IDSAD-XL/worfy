@@ -26,7 +26,10 @@
 // - A Product Session's turn (ticket 08; Q51): folded from its events as they come — the owner's messages, its last
 //   answer, the end of its turn, and the topic of its last successful `mind_map_*` call that names one (as its Mind map
 //   pane picks it, worfy-polish ticket 173) — and its live background tasks at the build. Its events and changes of its
-//   background tasks tell; the events of any other Session build nothing.
+//   background tasks tell.
+// - The round of questions any other Session waits with (worfy-live-blocks ticket 06; session-polls.ts): the titles of the
+//   last round it asked, as long as its chat shows that as an open poll, until the person says something. What the person
+//   has in its queue is read at the build. Its other events build nothing.
 //
 // One source that cannot be read hides nothing of the others (worfy-polish ticket 518): its own Asks are missing, or stay as
 // they were where the source says so above, the log has the reason, and the next build reads it again. So it is with a journal
@@ -36,7 +39,7 @@
 // A Session's request event in main carries no time, so an Ask's time is when the hub first saw the request (or the
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
 import { codexRequestWords, isMcpCallTitle } from '../../shared/agent/codex-request'
-import type { AgentEvent, OpenRequestEvent, SessionState } from '../../shared/agent/events'
+import { personsQueued, type AgentEvent, type OpenRequestEvent, type SessionState } from '../../shared/agent/events'
 import type { AskSourceRequest, AskSourceRun, AskSourceSchedule, AskSourceSession, AskSourceAutopilot } from '../../shared/asks/asks'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { MIND_MAP_TOOL_NAMES, mindMapToolUseName } from '../../shared/product/tools'
@@ -54,6 +57,7 @@ import type { ScheduleStore } from '../schedules/store'
 import { followWorkflows, type WaitsHub } from '../workflow/waits-notify'
 import type { WorkflowHub } from '../workflow/watch'
 import type { AsksHubSources, AsksProject, ProjectAskSources } from './hub'
+import { SessionPolls, type PollHistory } from './session-polls'
 
 /** The words of a Session in `error` whose `state` event the hub did not see (it was in error before the hub started). */
 const SESSION_ERROR = 'The Session stopped with an error'
@@ -204,6 +208,8 @@ export interface AppAskParts {
   schedules: Pick<ScheduleStore, 'list' | 'stateOf' | 'history' | 'on' | 'off'>
   /** The app's Session Nodes; absent: no Session cut off by a restart and no Product Session is an Ask. */
   nodes?: AskNodeParts
+  /** Where the history of a live Session is; null for one whose chat shows no polls (another Vendor's). Absent: no round of questions is an Ask. */
+  pollHistory?: (sessionId: string) => PollHistory | null
   now: () => number
   log?: (message: string, error: unknown) => void
 }
@@ -243,6 +249,16 @@ export function askSources(parts: AppAskParts): AsksHubSources {
    */
   const turns = new Map<string, ProductFold>()
   let ready: AcceptanceRow[] = []
+  /** The rounds of questions the other Sessions wait with. */
+  const polls = new SessionPolls({
+    history: (sessionId) => (isProduct(sessionId) ? null : (parts.pollHistory?.(sessionId) ?? null)),
+    changed: (sessionId) => {
+      const projectId = projectOfSession.get(sessionId) ?? projectOfLive(sessionId)
+      if (projectId !== null) tellHub?.(projectId)
+    },
+    now: parts.now,
+    log,
+  })
   /** Whether the sources are listened to: only then does an event clear what a read keeps. */
   let listening = false
   /** What `read` answers; `otherwise` when that source cannot be read, which the log says: the other sources still give their Asks. */
@@ -265,10 +281,16 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     for (const timer of journalAgain.values()) clearTimeout(timer)
     journalAgain.clear()
     turns.clear()
+    polls.clear()
   }
 
   /** The Product Session Node whose live Session is `sessionId`, in Project `projectId`; undefined for any other Session. */
   const productNode = (projectId: string, sessionId: string): AskNodeView | undefined => parts.nodes?.list(projectId).find((view) => view.kind === 'product' && view.sessionId === sessionId)
+
+  const isProduct = (sessionId: string): boolean => {
+    const projectId = projectOfSession.get(sessionId) ?? projectOfLive(sessionId)
+    return projectId !== null && productNode(projectId, sessionId) !== undefined
+  }
 
   /** Whether a Session's Node is archived; not, when the layout cannot be read: a Session is not hidden by a file. */
   const isArchived = (projectId: string, nodeId: string): boolean => {
@@ -301,17 +323,39 @@ export function askSources(parts: AppAskParts): AsksHubSources {
   }
 
   /**
+   * The round of questions any other Session waits with: the open poll of its chat, whatever the Session does since. A
+   * message of the person in its queue counts as said. Null without one, before the end of the turn that asked it, and
+   * once its Node is archived.
+   */
+  const pollOf = (projectId: string, sessionId: string, state: SessionState): AskSourceSession['poll'] => {
+    // Read again at the next event when nobody listens: nothing would tell of what is found. A Session that starts has no id
+    // of its transcript yet.
+    if (state !== 'starting' && listening) polls.see(sessionId, state === 'busy' || state === 'needs_permission')
+    const round = polls.of(sessionId, personsQueued(parts.sessions.find(sessionId)?.queued() ?? null).map(({ text }) => text))
+    if (round === null || round.turnEndedAt === null) return null
+    // The Orchestrator has no Session Node, and is in no archive.
+    const node = parts.nodes?.list(projectId).find((view) => view.sessionId === sessionId)
+    return node !== undefined && isArchived(projectId, node.nodeId) ? null : { questions: round.questions, since: round.turnEndedAt }
+  }
+
+  /**
    * The Session Nodes of the Project a restart cut off and worfy did not continue: closed, with their `restart`. Not one
    * the archive took off the Canvas (worfy-polish ticket 332); one a person hid asks as any other.
    */
   const cutOffOf = (projectId: string, live: ReadonlySet<string>): AskSourceSession[] =>
     (parts.nodes?.list(projectId) ?? []).flatMap((view) =>
-      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) && !isArchived(projectId, view.nodeId) ? [{ id: view.sessionId, title: view.sessionId, requests: [], error: null, restart: view.restart, product: null }] : [],
+      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) && !isArchived(projectId, view.nodeId) ? [{ id: view.sessionId, title: view.sessionId, requests: [], error: null, restart: view.restart, product: null, poll: null }] : [],
     )
 
   const projectOf = (cwd: string): string | null => {
     if (!projectOfCwd.has(cwd)) projectOfCwd.set(cwd, projectOfPath(parts.projects(), cwd))
     return projectOfCwd.get(cwd) ?? null
+  }
+
+  /** The Project of a Session the registry holds, by its cwd; null for one it does not. */
+  const projectOfLive = (sessionId: string): string | null => {
+    const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
+    return info === undefined ? null : projectOf(info.cwd)
   }
 
   const sessionsOf = (project: AsksProject): AskSourceSession[] => {
@@ -336,7 +380,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         errors.set(info.sessionId, error)
       } else errors.delete(info.sessionId)
       const node = productNode(project.id, info.sessionId)
-      return { id: info.sessionId, title: info.sessionId, requests, error, restart: null, product: node === undefined ? null : turnOf(project.id, node, info.state) }
+      return { id: info.sessionId, title: info.sessionId, requests, error, restart: null, product: node === undefined ? null : turnOf(project.id, node, info.state), poll: node === undefined ? pollOf(project.id, info.sessionId, info.state) : null }
     })
     return [...live, ...cutOffOf(project.id, new Set(infos.map((info) => info.sessionId)))]
   }
@@ -436,23 +480,22 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         if (!stopped && projectId !== null) changed(projectId)
       }
       tellHub = tell
-      /** The Project of a Session the registry holds, by its cwd; null for one it does not. */
-      const projectOfInfo = (sessionId: string): string | null => {
-        const info = parts.sessions.list().find((each) => each.sessionId === sessionId)
-        return info === undefined ? null : projectOf(info.cwd)
-      }
-
       const onSession = (sessionId: string, event: Parameters<Parameters<AppAskParts['sessions']['observe']>[0]>[1]): void => {
+        const asked = polls.hear(sessionId, event)
         if (PRODUCT_EVENTS.has(event.type)) {
           // Folded for a Product Session only: the text and calls of every other Session build nothing. Its Node's views,
           // published at each of these events too, tell only a change of its state (askNodeChanges).
-          const projectId = projectOfSession.get(sessionId) ?? projectOfInfo(sessionId)
-          if (projectId === null || productNode(projectId, sessionId) === undefined) return
+          const projectId = projectOfSession.get(sessionId) ?? projectOfLive(sessionId)
+          if (projectId === null) return
+          if (productNode(projectId, sessionId) === undefined) {
+            if (asked) tell(projectId)
+            return
+          }
           turns.set(sessionId, productAfter(turns.get(sessionId) ?? NO_FOLD, event, parts.now()))
           tell(projectId)
           return
         }
-        if (!SESSION_EVENTS.has(event.type)) return
+        if (!SESSION_EVENTS.has(event.type) && !asked) return
         if (event.type === 'state') {
           if (event.state === 'error') errors.set(sessionId, { text: event.error ?? SESSION_ERROR, at: event.at ?? parts.now() })
           else errors.delete(sessionId)

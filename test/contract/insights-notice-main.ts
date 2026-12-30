@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { Cleaner } from '../../src/main/insights/clean'
+import { writeReport } from '../../src/main/insights/outbox'
 import { Insights } from '../../src/main/insights/service'
 import { insightsHandlers } from '../../src/main/ipc/insights'
 import { registerIpc } from '../../src/main/ipc/index'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { InsightsState } from '../../src/shared/ipc/insights'
+import type { Answer, OutboxReport } from '../../src/shared/insights/schema'
 import { removeTestTree } from '../remove'
 
 type Listener = (event: IpcMainInvokeEvent, input: unknown) => unknown
@@ -20,6 +22,8 @@ export async function insightsNoticeMain({ available = true } = {}) {
   const heard = new Set<(state: InsightsState) => void>()
   const setting = { on: true }
   let insights: Insights | null = null
+  /** What the server answers to a Report. */
+  let diagnosis: Answer['diagnosis'] = 'off'
   /** worfy starts, again too. */
   const start = (): void => {
     insights?.stop()
@@ -37,6 +41,7 @@ export async function insightsNoticeMain({ available = true } = {}) {
       changed: () => heard.forEach((listener) => listener(made.state())),
       buildNumber: 1,
       fixedChanged: () => undefined,
+      fetch: () => Promise.resolve(Response.json({ groups: [], diagnosis })),
     })
     insights = made
     made.start()
@@ -76,6 +81,15 @@ export async function insightsNoticeMain({ available = true } = {}) {
     /** As an earlier worfy left it, which knew only `groups`. */
     toldOf: (groups: string[]) => writeFileSync(join(folder, 'notice.json'), JSON.stringify({ v: 1, groups })),
     setOn: (on: boolean) => insights?.turn(on),
+    /** A Report goes, and the server answers it so. */
+    answered: async (by: Answer['diagnosis']) => {
+      diagnosis = by
+      writeFileSync(join(folder, 'install.json'), JSON.stringify({ id: crypto.randomUUID(), token: 'a'.repeat(64) }))
+      const app: OutboxReport['app'] = { build: 1, version: '0.4.0', platform: 'darwin', osMajor: 26, arch: 'arm64', vendors: [] }
+      const code = { code: 0, tests: 0, docs: 0 }
+      writeReport(join(folder, 'outbox'), { v: 1, id: crypto.randomUUID(), day: '2027-02-14', app, errors: [], unlabelled: 0, usage: {}, code: { added: code, deleted: code, branches: 0, tickets: 0 } }, Date.now())
+      await insights?.send()
+    },
     /** The folder takes no new file, as on a full disk. */
     full: (is: boolean) => chmodSync(folder, is ? 0o500 : 0o700),
     stop: () => {

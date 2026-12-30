@@ -698,7 +698,7 @@ export function acceptAgentEvent({ sessionId, event: received }: AgentEventEnvel
         return {
           ...log,
           narration: NO_NARRATION,
-          ...append(log, { type: 'notice', kind: 'user', text: event.text, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.own === true ? { own: true as const } : {}), at: event.at }, isHeld(sessionId)),
+          ...append(log, { type: 'notice', kind: 'user', text: event.text, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.own === true ? { own: true as const } : {}), ...(event.waited === true ? { waited: true as const } : {}), at: event.at }, isHeld(sessionId)),
           echo: event.text,
         }
       default: {

@@ -17,9 +17,12 @@ export default defineConfig({
       GITHUB_REPO: bindings.secret(),
       // The key of Anthropic, whose money the search for causes costs.
       ANTHROPIC_API_KEY: bindings.secret(),
+      // What the owner reads the numbers of a week with.
+      OWNER_KEY: bindings.secret(),
     },
-    // The cleaning at night, and the queues of the causes and the issues. src/index.ts tells them apart by the text of the second.
-    triggers: [triggers.scheduled({ schedule: '17 3 * * *' }), triggers.scheduled({ schedule: '*/10 * * * *' })],
+    // The cleaning at night, the queues of the causes and the issues, and the week that has ended. src/index.ts tells them apart by the text
+    // of the last two. MON and not 1: Cloudflare counts the days of a week from Sunday, so 1 would be the day before the week ends.
+    triggers: [triggers.scheduled({ schedule: '17 3 * * *' }), triggers.scheduled({ schedule: '*/10 * * * *' }), triggers.scheduled({ schedule: '7 6 * * MON' })],
     workersDev: true,
     // One address only: a preview of a version would be a second open door to the same database.
     previewUrls: false,

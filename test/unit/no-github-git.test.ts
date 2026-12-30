@@ -44,8 +44,8 @@ const NETWORK =
 const ALLOWED: Record<string, string> = {
   'test/unit/terminal-ai-context.test.ts': 'the `git push https://…@github.com/…` is a command line the redaction under test reads; nothing runs it',
   'test/unit/terminal-ai-redact.test.ts': 'the `git clone https://…@github.com/…` lines are text the redaction under test reads; nothing runs them',
-  'harness/hooks/tests/guard-silent.test.sh':
-    'the github.com origins only tell the guard whose repository a gh api write goes to; the `git fetch` and `git stash push` lines are command text the guard under test reads, nothing runs them',
+  'harness/hooks/tests/guard-silent-folder.test.sh':
+    'the github.com origins only tell the guard which repository a `gh -R` names; the `git clone . ../w3` line is command text the guard under test reads, nothing runs it',
   'harness/hooks/tests/gh-account-shims.test.sh':
     'gh and the git given a github.com remote are stubs of the test that only log their arguments; the real git runs `credential fill` alone, which goes nowhere',
   'test/e2e/projects-connect.spec.ts':

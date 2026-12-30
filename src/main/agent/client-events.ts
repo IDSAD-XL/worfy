@@ -275,6 +275,100 @@ export function textsOfSeveral(sessions: MaskedSessions, ids: readonly string[],
   }
 }
 
+/** What masks one text of LinkedNames.answer; `of`: the Session whose text it is, null when that is not known. */
+export type NamedText = (words: Words, of: string | null) => string
+
+/**
+ * The names of the masked values in an answer that goes on, as the timeline of an open Run does (worfy-polish ticket 599).
+ * Every table names its values from 1 on, so the values of two Sessions may have one name. The tables are joined into one that
+ * lives as long as this object: what a value is called stays, while the tables grow and Sessions come. A value keeps the name
+ * it has in the chat of its Session, unless one of another Session has it here already.
+ *
+ * A text of a Session is masked by its own masker, which saves what it finds, and its placeholders are then renamed. A text of
+ * no known Session may hold a value of any of them: the joined table masks it, as textsOfSeveral does, and what the detectors find
+ * there is known here alone. A Session whose table cannot be read hides its own texts and these, for its values are not known.
+ */
+export class LinkedNames {
+  private readonly table = new PlaceholderTable()
+  /** What each placeholder of a Session is called here. */
+  private readonly named = new Map<string, Map<string, string>>()
+
+  /** As linkedAnswer, for texts of the Sessions `ids` of the Project at `cwd`. No await inside `make`. */
+  answer<T>(sessions: MaskedSessions, ids: readonly string[], cwd: string | null, make: (textOf: NamedText) => T): T {
+    if (!masks(sessions)) return make((words) => words((text) => text))
+    const failed = (error: unknown): null => {
+      console.warn('[masking] a text was not sent to a Linked machine', error)
+      return null
+    }
+    const maskers = new Map<string, HistoryMasker | null>()
+    /** The masker of a Session; null: none of its texts is shown. */
+    const maskerFor = (id: string): HistoryMasker | null => {
+      let masker = maskers.get(id)
+      if (masker === undefined) {
+        try {
+          masker = maskerOf(sessions, { id, cwd })
+        } catch (error) {
+          masker = failed(error)
+        }
+        maskers.set(id, (masker = masker?.showsNothing === true ? null : masker))
+      }
+      return masker
+    }
+    const joins = new Map<string, { values: Set<string>; nameOf: (placeholder: string) => string }>()
+    /** Joins the table of a Session as it is now. */
+    const join = (id: string, masker: HistoryMasker): ((placeholder: string) => string) => {
+      const names = this.named.get(id) ?? new Map<string, string>()
+      this.named.set(id, names)
+      const snapshot = masker.snapshot()
+      const nameOf = this.table.join(snapshot, names)
+      joins.set(id, { values: new Set(Object.keys(snapshot.values)), nameOf })
+      return nameOf
+    }
+    const own = (id: string, words: Words): string => {
+      const masker = maskerFor(id)
+      if (masker === null) return NOT_SHOWN
+      const text = words((each, name) => masker.text(each, name))
+      // The table grows with what the masker finds: it is joined again when it may have a value the last time did not.
+      return text.replaceAll(PLACEHOLDER, (placeholder) => {
+        const known = joins.get(id)
+        return (known?.values.has(placeholder) === true ? known.nameOf : join(id, masker))(placeholder)
+      })
+    }
+    /** The masker of the joined table; null: no text of no known Session is shown. */
+    let shared: HistoryMasker | null | undefined
+    const sharedMasker = (): HistoryMasker | null => {
+      if (cwd === null) return failed(new Error('the folder of the Project is not known'))
+      for (const id of ids) {
+        const masker = maskerFor(id)
+        if (masker === null) return null
+        join(id, masker)
+      }
+      const memory = newMaskingMemory(Object.keys(this.table.snapshot().values).length > 0)
+      const masker = historyMaskers({ settings: (at) => sessions.masking.settings(at, memory), store: { table: () => this.table, saveTable: () => undefined } }, cwd)({ vendor: UNNAMED_VENDOR, id: '' })
+      return masker.showsNothing ? null : masker
+    }
+    const ofAny = (words: Words): string => {
+      if (shared === undefined) shared = sharedMasker()
+      const masker = shared
+      if (masker === null) return NOT_SHOWN
+      return words((text, name) => {
+        this.table.noteForeign(text)
+        return masker.text(text, name)
+      })
+    }
+    const answer = make((words, of) => {
+      try {
+        const id = of ?? (ids.length === 1 ? ids[0]! : null)
+        return id === null ? ofAny(words) : own(id, words)
+      } catch (error) {
+        return failed(error) ?? NOT_SHOWN
+      }
+    })
+    for (const masker of maskers.values()) masker?.save()
+    return answer
+  }
+}
+
 /**
  * `text` masked, when it was put together before it came here: words of worfy's may stand before what it quotes
  * (`session-error: password,id` and a row under it), and a table is known by its first line. So what follows each `: ` of

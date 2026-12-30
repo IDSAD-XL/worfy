@@ -3,26 +3,28 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { rowFound, wordsOf } from '../../src/renderer/settings/search'
-import { NOTICE_TEXT } from '../../src/shared/insights/notice'
+import { NOTICE_CAUSES_HERE, NOTICE_TEXT } from '../../src/shared/insights/notice'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { InsightsState } from '../../src/shared/ipc/insights'
 import { ms } from '../time-scale'
 
 const INSTALL = '33333333-3333-4333-8333-333333333333'
-const SENT: InsightsState = { available: true, on: true, stopped: false, toTell: false, lastSent: '2026-12-01T12:05:00.000Z', withoutTexts: false, refused: null, install: INSTALL }
+const SENT: InsightsState = { available: true, on: true, stopped: false, toTell: false, causesHere: false, lastSent: '2026-12-01T12:05:00.000Z', withoutTexts: false, refused: null, install: INSTALL }
 /** The bytes as they went: on one line. */
 const REPORT = '{"v":1,"day":"2026-11-30","errors":[]}'
+const DIAGNOSIS = '{"v":1,"outcome":"cause","cause":"The timer is never cleared."}'
 
 let turned: unknown[]
 let copied: string[]
 let tellState: (state: InsightsState) => void
 
-function preload(state: InsightsState, { report = REPORT as string | null, saved = true } = {}): void {
+function preload(state: InsightsState, { report = REPORT as string | null, diagnosis = null as string | null, saved = true } = {}): void {
   turned = []
   ;(globalThis as { worfy?: WorfyBridge }).worfy = {
     invoke: (channel: string, input: unknown) => {
       if (channel === 'insights.state') return Promise.resolve({ ok: true, value: state })
       if (channel === 'insights.lastReport') return Promise.resolve({ ok: true, value: report })
+      if (channel === 'insights.lastDiagnosis') return Promise.resolve({ ok: true, value: diagnosis })
       if (channel === 'insights.turn') {
         turned.push(input)
         if (!saved) return Promise.resolve({ ok: false, error: 'the disk is full' })
@@ -80,9 +82,13 @@ describe('the daily Reports in Settings', () => {
   it('say in the words of the notice who else may get the lines of an error, and the search finds it', async () => {
     preload(SENT)
     await mount()
-    const said = 'To find the cause of an error, the cleaned lines about it may also go to Anthropic, the maker of Claude.'
-    expect(NOTICE_TEXT).toContain(said)
-    expect(text('settings-insights-row')).toContain(said)
+    const causes = NOTICE_TEXT.filter((each) => each.includes('Anthropic'))
+    expect(causes).toHaveLength(1)
+    for (const said of causes) expect(text('settings-insights-row')).toContain(said)
+    // Nobody reads of a search that is not theirs. Where the server asks for it, it stands there too.
+    expect(text('settings-insights-row')).not.toContain('Claude limits')
+    act(() => tellState({ ...SENT, causesHere: true }))
+    expect(text('settings-insights-row')).toContain(NOTICE_CAUSES_HERE)
     const { reportRows } = await import('../../src/renderer/insights/report-rows')
     expect(rowFound({ title: 'Diagnostics', rows: [], words: '', whole: false }, reportRows.reports, wordsOf('cause Anthropic'))).toBe(true)
   })
@@ -106,6 +112,21 @@ describe('the daily Reports in Settings', () => {
     expect(copied).toEqual([REPORT])
     await press('Close')
     expect(screen.queryByTestId('insights-report')).toBeNull()
+  })
+
+  it('shows the last cause Claude looked for here beside the Report, and copies both; without one it names none', async () => {
+    preload(SENT, { diagnosis: DIAGNOSIS })
+    await mount()
+    await press('Show what was sent')
+    expect(text('insights-report-text')).toBe(JSON.stringify(JSON.parse(REPORT), null, 2))
+    expect(screen.getAllByRole('heading').map(({ textContent }) => textContent)).toEqual(['What was sent', 'The last cause of an error Claude looked for on this computer', 'The last report'])
+    expect(text('insights-diagnosis-text')).toBe(JSON.stringify(JSON.parse(DIAGNOSIS), null, 2))
+    await press('Copy')
+    expect(copied).toEqual([`${DIAGNOSIS}\n${REPORT}`])
+    await press('Close')
+    preload(SENT)
+    await press('Show what was sent')
+    expect(text('insights-report')).not.toContain('Claude')
   })
 
   it('says so when the last Report is gone', async () => {

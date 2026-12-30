@@ -472,6 +472,16 @@ describe('the money', () => {
     expect(anthropic.read).toHaveLength(read)
   })
 
+  it('that is left is less than the question may cost: the run goes on to the issues', async () => {
+    spend(MONTH_MAX - 41_000)
+    await report(await friend(), [errorOf({ label: 'main-uncaught' })])
+    await runs()
+    // The sources came, so it was this limit and not the one before them.
+    expect(anthropic.read).toHaveLength(1)
+    expect(anthropic.asked).toEqual([])
+    expect(github.issues).toHaveLength(1)
+  })
+
   it('that is left is less than the question may cost: the error waits for the next month, and its tries count on', async () => {
     says('lost')
     await report(await friend())
@@ -616,6 +626,9 @@ describe('Anthropic that takes nothing more today', () => {
       await runs(2)
     }
     expect(anthropic.asked).toHaveLength(4)
+    // The README says until when the error waits, although it has no time of its own.
+    const waiting = /^\| Which errors wait for a cause.*\| `(.*)` \|$/m.exec(readme)![1]!
+    expect(rows(waiting)).toEqual([{ label: 'autopilot', template: 'stopped after <n> s', step: 'ask', after: '2027-02-19', tries: 0 }])
     env = { ...env, ANTHROPIC_API_KEY: anthropic.key }
     db.sqlite.exec(line)
     await runs()
@@ -634,6 +647,22 @@ describe('Anthropic that takes nothing more today', () => {
     expect(await health()).toBe('ok')
     db.sqlite.prepare("UPDATE installs SET diagnosis = 'server' WHERE id = ?").run(one.id)
     expect(await health()).toBe('ok, causes wait')
+  })
+
+  it('is no matter for the health while each installation looks itself, but for the questions of one with Codex alone', async () => {
+    says(refusal(401, 'authentication_error', 'invalid x-api-key'))
+    const one = await friend()
+    await report(one)
+    await runs()
+    by('local')
+    // The question from before is still the server's.
+    expect(await health()).toBe('ok, causes wait')
+    db.sqlite.exec('DELETE FROM diagnose_jobs')
+    expect(await health()).toBe('ok')
+    await report(one, undefined, { app: appOf({ vendors: ['codex'] }) })
+    expect(await health()).toBe('ok, causes wait')
+    db.sqlite.exec("UPDATE diagnose_jobs SET step = 'ended'")
+    expect(await health()).toBe('ok')
   })
 
   it('and GitHub that does not either: both are named', async () => {

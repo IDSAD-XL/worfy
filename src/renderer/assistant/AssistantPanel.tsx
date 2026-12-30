@@ -14,6 +14,7 @@ import { offForNote } from '../../shared/assistant/pair'
 import { openQuestions, type AssistantView, type ChatQuestion, type HomeTrouble, type HomeView, type JournalRow, type WindowItem, type WindowProposal } from '../../shared/assistant/window'
 import { tokensFine } from '../../shared/usage/tokens-text'
 import { windowMachine } from '../ipc'
+import { TasksContext } from '../live-blocks/tasks-context'
 import { writeAction } from '../projects/read-only'
 import { ASSISTANT_DRAFT, clearDraft, keepDraft, readDraft, useDraft, withReturned } from '../session/drafts'
 import { useGrowingField } from '../session/growing-field'
@@ -27,15 +28,17 @@ import { GearIcon } from '../theme/GearIcon'
 import { useKeptFocus } from '../theme/kept-focus'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { Tooltip } from '../theme/kit/Tooltip'
+import { Answer } from './Answer'
 import { ChangeCards } from './ChangeCards'
+import { useChatPolls } from './chat-polls'
 import { AskedThere, ChatQuestions } from './ChatQuestion'
 import { ChatSteps } from './ChatSteps'
 import { shortTime } from './format'
-import { canvasOf, heldHint, HomeContext, troubleText, useActs, worksOn } from './home'
+import { canvasOf, heldHint, HomeContext, sendHeld, troubleText, useActs, worksOn } from './home'
 import { Icon, Spark } from './icons'
 import { OfferCard } from './Offer'
 import { openItem } from './open'
-import { AssistantWords, GoneCard, ItemCard, LinkedMachine, MachineChip, OpenStarted, RateButtons, StartedNote } from './parts'
+import { GoneCard, ItemCard, LinkedMachine, MachineChip, OpenStarted, RateButtons, StartedNote } from './parts'
 import { ScheduleProposalCard } from './ScheduleProposalCard'
 import { SummaryText } from './SummaryText'
 import { applyChange, ASSISTANT_SECTION, canPrepare, dismissProposal, forgetRule, newChat, prepareItem, sendMessage, stopAnswer, turnOnHere, undoChange, unsendMessage, useAssistant, type AssistantTab } from './useAssistant'
@@ -491,6 +494,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
   const stripOf = useChatStrips(view)
+  const polls = useChatPolls(view)
   const count = view.conversation.length
   const changeCards = useCardsOfChat()
   const cardsUnder = cardsByMessage(view.conversation, changeCards)
@@ -503,22 +507,40 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   // What the conversation was when it was last on the screen. Out of sight, in a collapsed sidebar or behind another
   // section, it cannot be scrolled: what came meanwhile — a message, or the answer in place of its dots — is caught up
   // when it is back; with nothing new the place the person left it at stays.
-  const seen = useRef<{ rows: number; newest: string; now: boolean } | null>(null)
+  const seen = useRef<{ rows: number; newest: string; now: boolean; mine: string | undefined } | null>(null)
+  const mine = view.conversation.findLast((message) => message.who === 'you')?.id
+  // On the screen it follows what comes as the chat of a Session does: while the person is at its end, and to what they
+  // sent. Somebody who types an answer to a poll keeps their place.
+  const atEnd = useRef(true)
+  useEffect(() => {
+    const body = end.current?.closest('.w-asst-body')
+    if (body == null) return
+    const onScroll = (): void => {
+      if (body.clientHeight > 0) atEnd.current = body.scrollHeight - body.scrollTop - body.clientHeight < 24
+    }
+    body.addEventListener('scroll', onScroll, { passive: true })
+    return () => body.removeEventListener('scroll', onScroll)
+  }, [])
   useEffect(() => {
     const before = seen.current
     if (!onScreen) {
       if (before !== null) before.now = false
       return
     }
-    seen.current = { rows, newest, now: true }
+    seen.current = { rows, newest, now: true, mine }
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
-    if (before === null || before.rows !== rows || (!before.now && before.newest !== newest)) end.current?.scrollIntoView?.({ block: 'end' })
-  }, [rows, newest, onScreen])
+    const news = before === null || before.rows !== rows || (!before.now && before.newest !== newest)
+    const typing = document.activeElement instanceof HTMLTextAreaElement && end.current?.parentElement?.contains(document.activeElement) === true
+    const follows = before?.now !== true || before.mine !== mine || (atEnd.current && !typing)
+    if (!news || !follows) return
+    atEnd.current = true
+    end.current?.scrollIntoView?.({ block: 'end' })
+  }, [rows, newest, mine, onScreen])
   // The cards of changes come by a store of their own, which draws the chat anew and not the panel (`Panel` below).
   useKeptFocus({ in: '.w-asst-body', or: neutralPlace })
   return (
     // A log, as the chat of a Session: a screen reader reads each answer once, whole, and not what was there at opening.
-    <div role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
+    <div className="w-asst-chat" role="log" aria-label="Chat with Assistant" data-testid="assistant-chat">
       {count === 0 ? <p className="w-asst-empty">Write to Assistant at any moment: to set it up, or to understand worfy. It answers in the language of the Guide.</p> : null}
       {view.conversation.map((message) => {
         if (message.line !== undefined) {
@@ -572,7 +594,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
                       <Pending compacting={view.compacting === true} />
                     ) : (
                       <>
-                        <AssistantWords text={message.text} />
+                        <Answer message={message} polls={polls} />
                         <RateButtons target={{ kind: 'message', id: message.id }} rating={message.rating} />
                       </>
                     )}
@@ -651,7 +673,7 @@ function Composer({ on, answering, onWriting }: { on: boolean; answering: string
   const away = home?.trouble === undefined ? null : `${home.machine.name} cannot be asked now`
   const off = on ? null : `Assistant is off on ${worksOn(home) ?? 'this machine'}`
   /** Why nothing can be sent now; null: it can. */
-  const held = away ?? off ?? hint
+  const held = sendHeld(on, home)
   const [draft, setDraft] = useDraft(ASSISTANT_DRAFT)
   useGrowingField(field, draft)
   // A disabled field loses the focus: not for a connection that may be back at once.
@@ -792,7 +814,8 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
   const focus = useAssistant((state) => state.focus)
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (focus === null) return
+    // The same task may stand in an answer of the chat, which opens at its end.
+    if (focus === null || tab !== 'waits') return
     body.current?.querySelector(`[data-item-id="${CSS.escape(focus)}"]`)?.scrollIntoView?.({ block: 'center' })
   }, [focus, tab])
   // Dismiss, Dislike and the like take their row away, Accept its card, and New chat turns inactive.
@@ -815,7 +838,7 @@ function Panel({ view }: { view: AssistantView }): ReactElement {
         {view.offer.owed ? <OfferCard /> : null}
         {/* A throw in one tab stays in it (worfy-polish 163); the key gives each tab its own boundary. */}
         <ErrorBoundary key={tab} scope="tab" name={`assistant-${tab}`}>
-          {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <Chat view={view} />}
+          {tab === 'waits' ? <Waits view={view} /> : tab === 'summary' ? <Summary view={view} /> : tab === 'journal' ? <Journal view={view} /> : <TasksContext.Provider value={view}><Chat view={view} /></TasksContext.Provider>}
         </ErrorBoundary>
       </TabPanel>
       <UsageLine view={view} />

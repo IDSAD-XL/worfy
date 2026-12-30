@@ -65,6 +65,8 @@ export interface Calls {
   /** The events of `channel` each heard. */
   heardHere(channel: string): unknown[]
   heardThere(channel: string): unknown[]
+  /** The Linked machine goes: its connection breaks off, or its access is turned off. */
+  goneThere(): void
 }
 
 export async function callsOf(module: HandlerModule): Promise<Calls> {
@@ -72,8 +74,10 @@ export async function callsOf(module: HandlerModule): Promise<Calls> {
   await registerIpc({ handle: (channel, listener) => void listeners.set(channel, listener) }, { modules: { './own.ts': async () => module }, isTrustedSender: () => true })
   const client = (id: number | string) => {
     const heard: { channel: string; payload: unknown }[] = []
-    const sender = { id, isDestroyed: () => false, once: () => undefined, send: (channel: string, payload: unknown) => void heard.push({ channel, payload }) }
+    const gone: (() => void)[] = []
+    const sender = { id, isDestroyed: () => false, once: (_event: string, listener: () => void) => void gone.push(listener), send: (channel: string, payload: unknown) => void heard.push({ channel, payload }) }
     return {
+      gone: () => gone.splice(0).forEach((each) => each()),
       heard: (channel: string) => heard.flatMap((each) => (each.channel === IPC_CHANNEL_PREFIX + channel ? [each.payload] : [])),
       call: async (channel: string, input: unknown): Promise<unknown> => {
         const answer = (await listeners.get(IPC_CHANNEL_PREFIX + channel)!({ senderFrame: { url: 'app://worfy/index.html' }, sender } as unknown as IpcMainInvokeEvent, input)) as IpcResult<unknown>
@@ -83,5 +87,5 @@ export async function callsOf(module: HandlerModule): Promise<Calls> {
     }
   }
   const [window, linked] = [client(1), client('link:alpha/1')]
-  return { here: window.call, there: linked.call, heardHere: window.heard, heardThere: linked.heard }
+  return { here: window.call, there: linked.call, heardHere: window.heard, heardThere: linked.heard, goneThere: linked.gone }
 }

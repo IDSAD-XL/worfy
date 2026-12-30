@@ -305,13 +305,21 @@ describe('the count that is on', () => {
     expect(written).not.toMatch(/Refund|Oduya/)
   })
 
-  it('has nothing to send with: no file but send.ts names a way to the network', () => {
+  it('has nothing to send with: no file but send.ts names a way to the network, and one that only downloads the public sources', () => {
+    // The path that joins the two parts of a name differs on Windows.
+    const download = join('diagnose', 'source.ts')
     for (const folder of ['src/main/insights', 'src/shared/insights']) {
       const names = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'))
       expect(names.length).toBeGreaterThan(1)
       for (const name of names) {
         if (name === 'send.ts') continue
         const code = readFileSync(join(folder, name), 'utf8').replace(/^\s*\/\/.*$/gm, '')
+        if (name === download) {
+          expect(code.match(/https?:[^\r\n]*/g)).toEqual(['https://codeload.github.com/${UPDATE_REPO}/tar.gz/${commit}`, { redirect: \'error\', signal: until })'])
+          expect(code.match(/\bdoFetch\(/g)).toHaveLength(1)
+          expect(code).not.toMatch(/\bfetch\(|method:|body:/)
+          continue
+        }
         expect(code, `${folder}/${name}`).not.toMatch(/\bfetch\b|XMLHttpRequest|WebSocket|sendBeacon|from '(?:node:)?(?:https?|http2|net|tls|dgram|dns)(?:\/promises)?'|\bnet\b[^\n]*from 'electron'|from '(?:undici|ws)'/)
       }
     }

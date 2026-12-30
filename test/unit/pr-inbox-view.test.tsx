@@ -866,6 +866,39 @@ describe('the Ticket chip and the repository of a PR: line', () => {
     expect(ticketOfRow({ ...pull(WEB, 7, 'demo/08'), isCrossRepository: false }, tickets)?.num).toBe(8)
   })
 
+  // worfy-polish ticket 599.
+  it('a bare PR: #N of a Ticket with two Repo: lines names the PR of neither; the branch still ties one', async () => {
+    const { ticketOfRow } = await load()
+    const ticket = modelTicket('demo', 5, 'Both', { repos: [API, WEB], prs: [{ repo: null, number: 41 }] })
+    expect([API, WEB].map((repo) => ticketOfRow(pull(repo, 41), [ticket])?.num)).toEqual([undefined, undefined])
+    expect(ticketOfRow(pull(WEB, 41, 'demo/05'), [ticket])?.num).toBe(5)
+    // Nor is the PR taken from the Ticket of its branch.
+    expect(ticketOfRow(pull(WEB, 41, 'demo/08'), [ticket, modelTicket('demo', 8, 'Web')])?.num).toBe(8)
+  })
+
+  it('a Repo: name that is not the one on GitHub is found by the names main gives with the PR', async () => {
+    const { ticketOfRow } = await load()
+    const inProject = { names: ['core', 'lib'] }
+    const one = modelTicket('demo', 5, 'Core', { repos: ['core'], prs: [{ repo: null, number: 41 }] })
+    const named = modelTicket('demo', 6, 'Core', { repos: ['core', 'web'], prs: [{ repo: 'Core', number: 42 }] })
+    expect(ticketOfRow({ ...pull(LIB, 41), inProject }, [one, named])?.num).toBe(5)
+    expect(ticketOfRow({ ...pull(LIB, 42), inProject }, [one, named])?.num).toBe(6)
+    expect(ticketOfRow({ ...pull(WEB, 41), inProject: { names: ['web'] } }, [one, named])).toBeUndefined()
+    // Main names `lib` for another repository: the name on GitHub alone does not make it this one.
+    const lib = modelTicket('demo', 7, 'Lib', { prs: [{ repo: 'lib', number: 41 }] })
+    expect(ticketOfRow({ ...pull(LIB, 41), inProject: { names: ['core'] } }, [lib])).toBeUndefined()
+    // A full name is the repository's, whatever it is called here; an older worfy on the Project machine gives no names.
+    expect(ticketOfRow({ ...pull(LIB, 41), inProject: { names: ['core'] } }, [modelTicket('demo', 9, 'Full', { prs: [{ repo: LIB, number: 41 }] })])?.num).toBe(9)
+    expect(ticketOfRow(pull(LIB, 41), [lib])?.num).toBe(7)
+  })
+
+  it('in a Project of one repository a bare PR: #N is its PR, whatever the Repo: line says', async () => {
+    const { ticketOfRow } = await load()
+    const ticket = modelTicket('demo', 5, 'App', { repos: ['app'], prs: [{ repo: null, number: 41 }] })
+    expect(ticketOfRow({ ...pull(WEB, 41), inProject: { only: true } }, [ticket])?.num).toBe(5)
+    expect(ticketOfRow({ ...pull(WEB, 42), inProject: { only: true } }, [ticket])).toBeUndefined()
+  })
+
   it('sameRepo: a full name whole and in any case, a bare name by the name part', async () => {
     const { sameRepo } = await load()
     expect(sameRepo('Example-Org/Web', WEB)).toBe(true)

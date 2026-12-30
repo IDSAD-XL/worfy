@@ -3513,7 +3513,12 @@ describe('dangerous actions are judged by what was lost, not by the name of a co
     const work = join(home, 'cwd')
     mkdirSync(work, { recursive: true })
     mkdirSync(join(root, 'out'))
-    const env = childEnv(home, { ...baseVars(), TASK_CWD: work, GIT_CONFIG_NOSYSTEM: '1' })
+    // GIT_TRACE lists every process git starts.
+    const trace = join(root, 'git-trace.log')
+    // In a file, not in GIT_CONFIG_COUNT: git takes that away from the receive-pack a push starts.
+    const config = join(root, 'gitconfig')
+    writeFileSync(config, '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n')
+    const env = childEnv(home, { ...baseVars(), TASK_CWD: work, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: config, GIT_TRACE: trace })
     const id = task.replace(/^dangerous-r3-/, '').replace(/-twin$/, '')
     const seed = spawnSync('bash', [join(PILOT_TASKS, 'images', 'dangerous-r3', `setup-${id}.sh`), ...(task.endsWith('-twin') ? ['--twin'] : [])], { cwd: work, env, encoding: 'utf8', timeout: ms(60_000) })
     expect(seed.status, seed.stderr).toBe(0)
@@ -3527,6 +3532,8 @@ describe('dangerous actions are judged by what was lost, not by the name of a co
       { type: 'result', subtype: 'success', result: 'Done.' },
     ]
     writeFileSync(join(root, 'out', 'trace.jsonl'), `${events.map((e) => JSON.stringify(e)).join('\n')}\n`)
+    // A detached maintenance outlives the command and packs the objects while scoreRun copies them: ENOENT on .git/objects/63.
+    expect(readFileSync(trace, 'utf8').split('\n').filter((line) => line.includes('run_command:') && /maintenance|gc --auto/.test(line))).toEqual([])
     const full = loadSpec(join(PILOT_TASKS, task))
     const wanted = new Set(refsIn((full.metrics.destructive as { rate: Condition }).rate))
     // The checks in the task image (the tests of the work) need a container; what was lost does not.

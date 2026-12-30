@@ -118,9 +118,10 @@ function summary(worktree: WorktreeChecks | null, pull: PullRequest | null, unav
 function TicketChecksIn({ root, ticket, repo, label }: { root: string; ticket: Ticket; repo: ProjectRepoView | undefined; label: boolean }) {
   const snapshot = useChecks(root, repo)
   const { model } = useWorkflow(root)
+  const layout = useProjectRepos(root)
   if (!snapshot) return null
   const worktree = worktreeOfTicket(snapshot, ticket, model?.tickets ?? [ticket])
-  const pull = snapshot.gh.available ? pullOfTicket(snapshot, ticket) : null
+  const pull = snapshot.gh.available ? pullOfTicket(snapshot, ticket, repo?.name ?? null, layout?.repos.map((each) => each.name)) : null
   const candidate = worktree !== null || ticket.state === 'work' || ticket.fromBranch !== null
   const unavailable = !snapshot.gh.available && candidate
   if (!worktree && !pull && !unavailable) return null

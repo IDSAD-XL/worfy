@@ -946,7 +946,8 @@ Pipeline, Session-ов, Results и последнего transcript-а: подп�
   котором ещё есть `verification.paths`, открывается и сохраняется.
   `test/e2e/edit-profile.spec.ts`: форма в собранном приложении. `harness/bin/tests/profile-set.test.sh`: `--field` любого поля.
   `test/contract/profile-move.test.ts`: `profileEdit.move` поверх настоящего `bin/profile-set --move` в обе стороны, работающая
-  Session, отказы и откат. `harness/bin/tests/profile-set-move.test.sh`: сам `--move`, с каждым отказом и сбоем на каждом шаге.
+  Session, отказы и откат. `harness/bin/tests/profile-set-move.test.sh`: сам `--move`, с каждым отказом и сбоем на каждом шаге;
+  рядом `profile-set-move-{recover,copies,person,system-files,refuse}.test.sh`: переход, оборванный на полпути, и что делает следующий.
 - `test/contract/projects-remove.test.ts`: «Remove project…» поверх настоящих `bin/profile` и `bin/project-connect` во временном
   Harness home: что уходит, что остаётся, отказы, папка, которой нет, и повторное подключение тех же папок; с настоящими
   hub-ами Ticket-ов и

@@ -64,8 +64,11 @@ export interface LoginAttempt {
 }
 
 export interface AccountPart {
-  /** The Vendor's connections; rejects when the Vendor did not answer. `signal` stops the ask. */
-  check(signal?: AbortSignal): Promise<AccountConnection[]>
+  /**
+   * The Vendor's connections; rejects when the Vendor did not answer. `signal` stops the ask. `isolated`: asked without the
+   * settings, hooks, plugins and MCP servers of the person, as for a oneShot (one-shot.ts); for a question nobody pressed for.
+   */
+  check(signal?: AbortSignal, options?: { isolated?: boolean }): Promise<AccountConnection[]>
   startLogin(): Promise<LoginAttempt>
   /**
    * Whether this build carries the Vendor's agent, so that a sign-in can happen at all; starts nothing.

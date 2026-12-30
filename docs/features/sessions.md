@@ -324,7 +324,8 @@ background task (see [Schedules](schedules.md)). When worfy cannot send the queu
   whether that Session was closed and resumed since. The Orchestrator's field says it the same way. A second Close then puts in only what is not in the field yet, in the order of the queue, also after a restart: the
   order of what came back is kept with the draft. A file that comes with it replaces its "Attached files" line in the text.
   A message that came back with a send whose answer was lost stays there once, and so does its file; the same words with
-  other files, or with none, are a message of their own (two pasted pictures are told apart only once the Close is answered). When you took the file away, the text still does not come twice, and the
+  other files, or with none, are a message of their own (two pasted pictures are told apart only once the Close is answered). On a Linked
+  machine Masking may hide a part of a file's path; worfy still knows the file by the rest of its name, and when it cannot be sure the text stands twice. When you took the file away, the text still does not come twice, and the
   file stays away; only a message of files alone brings it again, as a line of text or a file. You may edit what came
   back: a message of the queue that reads like a part of it still comes, after the ones sent before it that you left as they were.
 - **A change of the Project's Vendor account** stops its Sessions and gives the messages back the same way: those of the
@@ -689,10 +690,14 @@ An answer typed in the input field works as before.
 | After that | The poll |
 |---|---|
 | Answered | Folds to its questions and the answers |
-| The agent has not taken the message yet | "Waiting to send"; taken out of the queue in this window, the message opens the poll with the same answers. In a Session that runs and whose queue does not hold it any more (resumed after Close, or taken out in another window), "Back to the answers" does. A Session that does not run has no such button: Continue may still send the message |
+| The agent has not taken the message yet | "Waiting to send"; taken out of the queue in this window, the message opens the poll with the same answers. In a Session that runs and whose queue does not hold it any more (resumed after Close, or taken out in another window), "Back to the answers" does. A Session that does not run has no such button, as Continue may still send the message, and says why it waits: "Resume this Session to answer" |
 | The person wrote something else | "Answered in the chat", with "Open again" |
 | The agent asked a newer round | Folds and cannot be opened again; what was filled in stays under "Filled in and not sent" |
 | A Session that does not run, an archived Node, a read-only screen | The questions with inactive buttons and the reason: "Resume this Session to answer" |
+
+A Session that waits with a poll stands in Needs you of the [Project panel](project-panel.md): "Answer · 5 questions:
+Storage, Retries, …", and a click there opens the Session and scrolls to the poll. A system notification and the Session's
+Node on the Canvas say the round in the same words.
 
 A click on the line of a folded poll shows the message as the agent wrote it. The history alone tells the state, so another
 window and another Machine show the same. Before an answer goes, the poll looks once more whether one has come from
@@ -700,7 +705,8 @@ elsewhere; then it folds and sends nothing. Two answers sent in the same second 
 
 What is filled in and not sent is kept in this window's storage on this Machine: the buttons, the words and the
 questions left open. It is there after another Session, another Project, Resume and a restart of worfy, and it does not go to
-another Machine. Resume of an older conversation makes a new Node, and the answers move to it.
+another Machine. Resume of an older conversation makes a new Node, and the answers move to it; where both Nodes had one for a
+question, the later counts.
 It holds what was typed, as the comments on quotes do, not the placeholders of Masking. It goes
 when the history has the answer, and when the Node is removed; an archived Node keeps it. A Node keeps the polls of the three Sessions filled in last;
 what an older one held goes, unless its message still waits to be sent. An answer that came from elsewhere takes away only what it says too: the rest stays under
@@ -1284,7 +1290,7 @@ for a process also asks the system.
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards; why Claude Code asks, in plain words | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
-| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/renderer/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; for find `src/renderer/polls/poll-find.ts` |
+| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; for find `src/renderer/polls/poll-find.ts`, for a click in Needs you `src/renderer/polls/poll-jump.ts` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
 | Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
