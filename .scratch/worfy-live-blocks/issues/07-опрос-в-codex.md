@@ -56,7 +56,66 @@ Source: [spec.md](../spec.md), раздел 5
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
 
 - [ ] Числа проверки из пункта 1 — в «Итог».
+  - evidence: commit pass · docs: tickets 600 to 606 of worfy-polish, and the check of polls on the real Codex · - - · 82e746107
 - [ ] Contract test `test/contract/polls-codex.test.ts` на fake app-server, образец — `habits-codex.test.ts`: после `/grill-me` раунд прочитан; раунд из файла, который показал shell, — текст; сообщения к Codex не изменились ни на знак.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/polls-codex.test.ts --repeats 9` exit 0 · mac - · 29f75e0715b1b3b17d3a81514a637ba6d6b8ae54
 - [ ] Contract test источников: Session Codex с раундом даёт Ask, после ответа он ушёл.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts -t "ticket 07" --repeats 9` exit 0 · mac - · 29f75e0715b1b3b17d3a81514a637ba6d6b8ae54
 - [ ] E2E `test/e2e/codex-session.spec.ts`: раунд Codex нарисован опросом, ответ ушёл одним сообщением.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+`/grill-me`, `/grill-with-docs` и `/wayfinder` в Session Codex показывают раунд тем же опросом, что в Session Claude Code: те же кнопки, ответ одним сообщением, тот же вид после ответа. Такая Session стоит в Needs you: «Answer · 2 questions: Storage, Retries». Codex не получает ничего, кроме сообщений человека.
+
+**Проверка из пункта 1** (30 декабря 2026, Codex 0.166.0, `gpt-6.3-astra`, effort `low`; подробно — раздел «Проверка на настоящем Codex»)
+
+- Прочитано 9 раундов из 9, в каждом от 7 до 11 вопросов, совет есть у каждого, вопросов с вариантами 0.
+- Чужих раундов нарисовано 0 из 3; без сверки с прочитанным был бы 1.
+- Порог выполнен, чтение раунда (`src/shared/polls/round.ts`) не менялось.
+
+**Что сделано**
+
+- «Вызван ли skill» и «не скопирован ли раунд» решает один код для обоих Vendor-ов, `src/shared/polls/read-polls.ts`. Второго нет.
+- Skill, который модель взяла сама: команда, у которой `commandActions` содержит `read` файла `SKILL.md` из папки `skills/grilling`, с `/` или `\` в пути. Путь только в тексте команды признаком не считается. Признак едет в новом необязательном поле `skills` события `tool_use`.
+- Skill, который набрал человек: в живом чате — по `/имени`; в истории Codex — по item-у `skill` во входе хода, поле `skills` у сообщения человека. В истории такое сообщение начинается с `$имени`, и ответом на прежний опрос оно не считается, как и `/имя`.
+- Вывод shell-а участвует в сверке: раунд из файла, который показал `cat`, остаётся текстом.
+- Условие «только Claude» снято в чате (`SessionView.tsx`), в чате закрытой Session (`ExternalSessionPanel.tsx`) и в источнике Ask-ов (`src/main/asks/app.ts`).
+- Needs you читает историю Codex через `thread/read`. Это отдельный короткоживущий процесс, поэтому: один раз на сообщение, похожее на раунд, и один раз после Resume; до первого turn-а — ни разу; после неудачи — минута отдыха (`CODEX_REST_MS`), иначе каждая сборка списка запускала бы Codex снова.
+
+**Решения и отличия от текста Ticket-а**
+
+- Набранные `/grill-me`, `/grill-with-docs` и `/wayfinder` теперь считаются вызовом и у Claude Code: правило одно на двоих. Раньше из набранного считался только `/grilling`, а остальные — по вызову tool-а Skill, который модель делает следом. На экране это меняет одно: раунд сразу после такой команды — опрос, даже если модель tool не вызвала.
+- «Неизвестно», о котором говорит пункт 2, не понадобилось: признак вызова есть.
+- `src/main/vendors/codex/session.ts` не менялся.
+
+**Известные ограничения**
+
+- Session Codex, которая прочитала файл `skills/grilling/SKILL.md` по другой причине, считается вызвавшей skill. Так бывает в repository самого worfy. Раунд из прочитанного файла и тогда остаётся текстом.
+- Если Codex назвал команду чтения не `read`, а `unknown`, виден только набранный skill. На Windows с PowerShell это не проверено.
+- Codex не отдал историю — строки в Needs you у раунда нет, опрос в чате есть.
+
+**Mutant-ы** (каждый ломает одно правило, test после этого красный)
+
+| Mutant | Красный test |
+|---|---|
+| команда не называет прочитанный skill | `codex-items.test.ts`, `polls-codex.test.ts` |
+| признаком считается не только `read` | `codex-items.test.ts` |
+| путь только с `/` | `codex-items.test.ts` |
+| сообщение из истории не называет skill | `codex-history.test.ts`, unit и contract |
+| из набранного считается только `/grilling` | `poll-read.test.ts` |
+| прочитанный `SKILL.md` не считается вызовом | `poll-read.test.ts`, `polls-codex.test.ts`, `asks-hub.test.ts` |
+| `$имя` в истории считается ответом | `poll-read.test.ts` |
+| вывод команды не участвует в сверке | `polls-codex.test.ts`, `asks-hub.test.ts` |
+| у Codex нет истории для Ask-ов | `polls-codex.test.ts` |
+| история читается до первого turn-а | `polls-codex.test.ts` |
+| нет отдыха после неудачи | `polls-codex.test.ts`; в первой версии test этого не видел и исправлен |
+| время конца turn-а из истории событий потеряно | `session-polls.test.ts` |
+| условие «только Claude» вернулось в чат; в чат закрытой Session | `poll-in-transcript.test.tsx` |
+
+**Не проверено**
+
+- E2E `test/e2e/codex-session.spec.ts` написан и сверен с fake app-server по строкам, но здесь не запускался: его первый запуск — в CI.
+- Строка в Needs you в этом e2e не проверяется: сценарий fake-а на `thread/read` отвечает отказом. Её держат contract test-ы.
+
+Поиск `qmd` по теме нашёл ADR-0131, Ticket 02 и решение владельца от 29 декабря; решений против этого нет. Последняя строка ADR-0131 («Опрос рисуется в Session Claude Code. Codex — Ticket 07…») устарела; ADR правит Orchestrator.
