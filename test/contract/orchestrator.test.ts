@@ -969,6 +969,31 @@ describe('a saved session that cannot be resumed', () => {
     warn.mockRestore()
   })
 
+  it('that is not found is kept when the folder was a guess as the agent started, though the login shell has answered since', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    savedNode({ sessionId: 'sdk-saved', costUsd: 2 })
+    const guess = 'The login shell did not answer. Start worfy again'
+    let reason: string | null = guess
+    const refusals: (() => void)[] = []
+    const h = harness({
+      factory: (fake) => (request) => (request.resume === undefined ? fake(request) : new Promise((_, reject) => refusals.push(() => reject(new Error(`No conversation found with session ID: ${request.resume}`))))),
+      unsure: () => Promise.resolve(reason),
+    })
+    await h.orchestrators.open(PROJECT)
+    await vi.waitFor(() => expect(refusals).toHaveLength(1), { timeout: ms(10_000) })
+    reason = null
+    refusals[0]!()
+    await vi.waitFor(() => expect(h.view()).toMatchObject({ state: 'error', error: expect.stringContaining(guess) as unknown }), { timeout: ms(10_000) })
+    expect(h.data()).toStrictEqual({ sessionId: 'sdk-saved', costUsd: 2 })
+
+    // The next message starts the agent in the folder that is known now: what is not there is gone.
+    h.registry.get(h.sessionId()).send('one')
+    await vi.waitFor(() => expect(refusals).toHaveLength(2), { timeout: ms(10_000) })
+    refusals[1]!()
+    await vi.waitFor(() => expect(h.requests.map((request) => request.resume)).toEqual(['sdk-saved', 'sdk-saved', undefined]), { timeout: ms(10_000) })
+    warn.mockRestore()
+  })
+
   it('a start that fails for another reason keeps the session: the Node shows the error', async () => {
     savedNode({ sessionId: 'sdk-saved', costUsd: 2 })
     const noSpace = (fake: QueryFactory): QueryFactory => (request) =>

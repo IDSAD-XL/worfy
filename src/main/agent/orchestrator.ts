@@ -308,6 +308,8 @@ interface Run {
   tasks: readonly BackgroundTask[]
   /** What the Session does when nothing runs in it, for the built status block. */
   activity: SessionActivity
+  /** deps.unsure as the process that resumes the session was started; undefined while none is. */
+  unsure?: Promise<string | null>
 }
 
 interface Entry {
@@ -1059,12 +1061,16 @@ export class Orchestrators {
         next.error = event.error
         if (inTurn(event.state) && (run.session?.backgroundTasks().length ?? 0) === 0) run.turnSinceTasks = true
         if (event.state === 'error') {
+          const asStarted = run.unsure
+          // The next message starts another process.
+          run.unsure = undefined
           if (run.resume !== undefined && !run.initSeen && NO_CONVERSATION.test(event.error ?? '')) {
-            if (this.deps.unsure === undefined) this.startOver(entry, run)
-            else void this.lost(entry, run, sessionId)
+            const unsure = asStarted ?? this.unsureNow(entry)
+            if (unsure === undefined) this.startOver(entry, run)
+            else void this.lost(entry, run, sessionId, unsure)
             return
           }
-        }
+        } else if (run.resume !== undefined && !run.initSeen && event.state !== 'closed') run.unsure ??= this.unsureNow(entry)
         if (event.state === 'closed') {
           if (this.entries.get(entry.projectId) === entry) this.entries.delete(entry.projectId)
           // Whoever closed it wants no Session: the give-back that waited, its grace time included, is off (worfy-polish
@@ -1119,16 +1125,22 @@ export class Orchestrators {
     return { ...project, subagents: [...run.subagents.values()], tasks, activity: run.activity }
   }
 
-  /**
-   * The agent did not find the saved session. It is gone only when the agent looked in the right folder (deps.unsure):
-   * then the Orchestrator starts over. Otherwise it keeps the session, and the message fails with the reason, as at any
-   * other error of a start: the next one tries again.
-   */
-  private async lost(entry: Entry, run: Run, sessionId: string): Promise<void> {
-    const reason = await this.deps.unsure!(entry.savedVendor).catch((error: unknown) => {
+  /** Why the folder the agent looks in now may be the wrong one (deps.unsure); undefined when nobody can say. */
+  private unsureNow(entry: Entry): Promise<string | null> | undefined {
+    return this.deps.unsure?.(entry.savedVendor).catch((error: unknown) => {
       console.warn(`[orchestrator] could not tell whether the conversation of ${entry.projectId} is gone`, error)
       return null
     })
+  }
+
+  /**
+   * The agent did not find the saved session. It is gone only when the agent looked in the right folder (`unsure`, as it
+   * was at the start of the process: the login shell may have answered since): then the Orchestrator starts over.
+   * Otherwise it keeps the session, and the message fails with the reason, as at any other error of a start: the next
+   * one tries again.
+   */
+  private async lost(entry: Entry, run: Run, sessionId: string, unsure: Promise<string | null>): Promise<void> {
+    const reason = await unsure
     if (!run.current || entry.run !== run) return
     if (reason === null) return this.startOver(entry, run)
     console.warn(`[orchestrator] ${run.resume ?? ''} was not found; ${entry.projectId} keeps it: the login shell did not answer`)
