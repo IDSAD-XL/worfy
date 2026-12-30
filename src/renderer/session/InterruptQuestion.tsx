@@ -1,11 +1,14 @@
 // The window that asks before an Interrupt, or a Restart, that ends what works in the background of the Session
 // (worfy-polish ticket 561). When it opens and what its answers do: useInterruptQuestion.tsx.
 import { useId, useRef, type CSSProperties } from 'react'
+import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
+import { useOrchestratorViews } from '../canvas/nodes/orchestrator-view'
 import { useVendorSubagentsAtWork } from '../claude-home/subagents'
 import { windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { counted, workOf, type BackgroundWork } from './background-work'
+import { useSessionNodeViews } from './node-sessions'
 import { useTasksOf, useTurnOf } from './store'
 
 /** How many names the window lists; the others are "and N more". */
@@ -64,9 +67,12 @@ export function InterruptQuestion({ sessionId, action, silent, onKeep, onConfirm
   const titleId = useId()
   const textId = useId()
   const keep = useRef<HTMLButtonElement>(null)
-  const work = workOf(useTasksOf(sessionId), useVendorSubagentsAtWork(sessionId))
+  const views = [...Object.values(useOrchestratorViews()), ...Object.values(useSessionNodeViews())]
+  // None of a Session whose Project this window never opened (a warning of the memory names it): its Vendor is not known here.
+  const view = views.find((each) => each.sessionId === sessionId)
+  const work = workOf(useTasksOf(sessionId), useVendorSubagentsAtWork(sessionId), view === undefined ? null : (view.vendor ?? UNNAMED_VENDOR))
   const turn = useTurnOf(sessionId)
-  const { items, sure } = work
+  const { items } = work
   const more = items.length - NAMES_SHOWN
   return (
     <Dialog
@@ -107,7 +113,7 @@ export function InterruptQuestion({ sessionId, action, silent, onKeep, onConfirm
           Keep working
         </Button>
         {/* Not by the second click of a double click on the button that asked, which may stand right under this one. */}
-        <Button variant="danger" data-testid="interrupt-question-confirm" onClick={(event) => (event.detail > 1 ? undefined : onConfirm(sure ? items.length : 0))}>
+        <Button variant="danger" data-testid="interrupt-question-confirm" onClick={(event) => (event.detail > 1 ? undefined : onConfirm(work.tasks))}>
           {action}
         </Button>
       </div>

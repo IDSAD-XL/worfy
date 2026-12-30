@@ -712,12 +712,14 @@ describe('the restart at a Wave boundary', () => {
 // ── the start after the restart ─────────────────────────────────────────────────────────────────
 
 /** The Orchestrator Session the continuation opens: what it was sent and told. */
-function orchestratorSession(): ContinuedSession & { sent: string[]; own: boolean[]; notices: string[]; queues: { texts: string[]; paused: boolean }[] } {
+function orchestratorSession(): ContinuedSession & { sent: string[]; own: boolean[]; notices: string[]; times: unknown[]; queues: { texts: string[]; paused: boolean }[] } {
   const sent: string[] = []
   const own: boolean[] = []
   const notices: string[] = []
+  /** The time each notice names, as the event carries it for a window in another time zone. */
+  const times: unknown[] = []
   const queues: { texts: string[]; paused: boolean }[] = []
-  return { sent, own, notices, queues, send: (text, _attached, options) => own.push(options?.own === true) && sent.push(text), notice: (text) => notices.push(text), adoptQueue: ({ items, paused }) => queues.push({ texts: items.map((item) => item.text), paused }) }
+  return { sent, own, notices, times, queues, send: (text, _attached, options) => own.push(options?.own === true) && sent.push(text), notice: (text, time?: unknown) => void (notices.push(text), times.push(time)), adoptQueue: ({ items, paused }) => queues.push({ texts: items.map((item) => item.text), paused }) }
 }
 
 /** One start of worfy at `startedAt` over the Update folder: a Project with no live-sessions.json (its Orchestrator was idle). */
@@ -793,6 +795,7 @@ describe('the continuation after the restart at a Wave boundary', () => {
     expect(text).toContain('How to resume a wave')
     expect(text).toContain('Epic      demo-epic: 3/7 done\nNext wave 04, 05')
     expect(start.session.notices).toEqual([`worfy: updated to ${VERSION} at 04:10 (Wave boundary), sent "continue demo-epic"`])
+    expect(start.session.times).toEqual([{ at: now, words: '04:10' }])
 
     // A second start from the same restart (a crash right after) sends nothing again.
     const again = startAfter(dir, stateFile, now + MINUTE)

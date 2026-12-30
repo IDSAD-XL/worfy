@@ -83,7 +83,8 @@ Codex): на live Session Node перед папкой, коротко (`Claude`
 Vendor-а, `claude` или `codex`; у Orchestrator-а остаётся `orch`.
 
 **Чат Session Codex.** Он работает как у Session Claude Code ([Sessions](sessions.md)). Сообщение, отправленное во время хода,
-ждёт в очереди Session и уходит после результата хода. Interrupt отменяет открытые запросы подтверждения и останавливает ход.
+ждёт в очереди Session и уходит после результата хода. Interrupt отменяет открытые запросы подтверждения и останавливает ход;
+сразу после `/compact`, пока Codex не назвал его ход, — как только тот будет назван.
 Конец хода не закрывает запрос подтверждения из thread-а Subagent-а: он кончается вместе с ходом этого thread-а. Закрытие,
 падение и Resume ведут себя как у Claude Code; Resume продолжает тот же thread Codex. Размышления Codex видны в виде
 сводки, которую даёт сам Codex. Ход заканчивается, когда Codex говорит, что он завершён, в любом статусе, или сообщает об ошибке,
@@ -96,8 +97,9 @@ Session в main checkout репозитория, не в linked worktree, нап
 Поиск Codex в сети и его просмотр файла с картинкой — тоже вызовы в чате; у поиска видно, что он искал или какую страницу
 открыл. Вызов, который Codex так и не закончил, например вызов MCP tool, прерванный через Interrupt, кончается вместе со
 своим ходом и говорит `Cut off before it had a result: it may or may not have run.` Команда хода, который завершился, может
-работать в фоне дальше и кончается, когда об этом скажет Codex. Notice говорит, когда Codex ведёт ход на другой модели, чем
-выбрана, когда он не смог принять свою настройку и когда он задал вопрос формой, которую worfy не показывает: Codex
+работать в фоне дальше и кончается, когда об этом скажет Codex. Когда Codex ведёт ход на другой модели, чем выбрана, notice говорит
+об этом один раз на каждую такую модель, а tooltip пикера модели и расход этого хода называют ту модель, которая отвечает; следующий
+ход снова на выбранной. Notice говорит и о том, когда он не смог принять свою настройку и когда он задал вопрос формой, которую worfy не показывает: Codex
 продолжает без ответа, а notice повторяет вопрос. План хода, который ведёт Codex, не показывается.
 
 **Model, effort и permissions Session Codex.** Три пикера под полем ввода предлагают то, что предлагает Codex.
@@ -202,6 +204,15 @@ tooltip говорит, что остальные команды Codex рабо�
 тоже. У Subagent-а Codex нет transcript-а, который читает worfy, поэтому его Node ничего не открывает. Пока один из них
 работает, worfy спрашивает дерево снова каждые 5 секунд, и каждый запрос запускает короткоживущий процесс Codex; два окна на
 одной Session делят эти запросы.
+
+Пока идёт ход Session, его Sequence показывает дорожку каждого Subagent-а, которого запустила сама Session, а transcript —
+строку, как у Claude Code и как их потом показывает история. Subagent, который ещё работает, когда ход кончился, — background
+task этой Session: Autopilot, «Restart when idle», Close и Restart ждут его или спрашивают о нём. Он остаётся таким, пока не
+кончится его собственный ход или thread, пока не прервут следующий ход Session или пока не кончится процесс Codex; того, кто 90
+минут не подаёт признаков жизни, worfy больше не ждёт, поэтому конец, который Codex не прислал, ничего не держит вечно.
+Остальные кончаются вместе с ходом. Конец Subagent-а, который работал дальше после хода, Codex не записывает, поэтому история
+показывает его работающим, а после перезапуска worfy — остановленным, хотя разговор и продолжается. Subagent, которому агент
+дал новую задачу, снова работает в той же строке и на той же дорожке и кончается так, как кончилась эта задача.
 
 **Binding Session Codex.** Session Codex связывается с Ticket-ом по тем же правилам, что Session Claude Code
 ([Workflow, Binding](workflow.md#binding)). Её сигналы берутся из команд её thread-а Codex: последний `ticket claim`, папка
@@ -309,10 +320,10 @@ Sign in. Собственные серверы пользователя пока
   Codex: четыре для команды или правки файлов, до трёх для вызова MCP tool-а, который Codex присылает как elicitation
   (`mcpServer/elicitation/request`). События других thread-ов процесса, то есть Subagent-а, в transcript Session не
   показываются: наружу идут только команды, правки файлов и вызовы MCP этого Subagent-а, как `tool_use` и `tool_result` под
-  id его thread-а, для его строки статуса (Sessions, Subagent). Дерево Subagent-ов читается из
+  id его thread-а, для его строки статуса (Sessions, Subagent), а его начало и конец — как события `subagent` (`subagent-events.ts`). Дерево Subagent-ов читается из
   thread-ов (`thread/list`, `thread/read`) в отдельном короткоживущем процессе. В thread-е, прочитанном из истории, item-ы
   Codex о Subagent-ах становятся событиями `subagent`, поэтому история Session показывает строку на каждого Subagent-а, а
-  упавший или прерванный ход даёт свой `result`, кроме последнего хода, конец которого не записан; ход внутри `/review`, который Codex всегда записывает прерванным, не даёт его.
+  упавший или прерванный ход даёт свой `result`, кроме последнего хода, конец которого не записан, если только thread начал не worfy или признак жизни в нём был уже при этом запуске worfy (`updatedAt` — не такой признак: его может сдвинуть Resume); ход внутри `/review`, который Codex всегда записывает прерванным, не даёт его.
 - **Очередь — у worfy.** Session Codex держит очередь сообщений в main, как Session Claude Code. Своя очередь Codex —
   experimental-метод. Driver умеет направить сообщение в идущий ход (`turn/steer`), но Session отдаёт ему сообщение только
   между ходами.
@@ -364,7 +375,7 @@ Project-а с любым разделителем и без учёта реги�
 | Аккаунты Vendor-а: список, New folder и Copy settings, вход, прочитанный в папке аккаунта, Terminal для входа | `src/main/vendors/accounts-store.ts`, `src/main/vendors/account-folders.ts`, `src/main/vendors/account-sign-in.ts`, `src/main/vendors/claude/account-folder.ts`, `src/renderer/settings/sign-in-terminal.ts` (test-ы: `test/contract/vendor-account-folders.test.ts`, `test/contract/vendors-accounts-ipc.test.ts`, `test/unit/settings-vendor-accounts.test.tsx`, `test/e2e/vendor-accounts.spec.ts`) |
 | Пикеры, карточка подтверждения и slash-меню по capabilities | `src/renderer/session/useCapabilities.ts`, `src/renderer/session/composer/Pickers.tsx`, `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/SlashMenu.tsx` |
 | Session-ы Codex этого Project-а | `src/main/vendors/codex/sessions-on-canvas.ts` |
-| Subagent-ы Session Codex | `src/main/vendors/codex/subagents.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/subagents.ts` |
+| Subagent-ы Session Codex | `src/main/vendors/codex/subagents.ts`, `src/main/vendors/codex/subagent-events.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/subagents.ts` |
 | Сигналы Binding Session Codex | `src/main/vendors/codex/binding.ts`, `src/main/ipc/bindings.ts`, `src/main/layout/archive.ts` |
 | Vendor Orchestrator-а, отказ Run-а на Codex | `src/main/agent/app-orchestrators.ts`, `src/main/agent/orchestrator.ts`, `src/shared/ipc/orchestrator.ts` |
 | Harness в Codex | `src/main/harness/codex-install.ts`, `src/main/harness/codex-agents.ts`, `src/renderer/harness/CodexHooksStep.tsx` |

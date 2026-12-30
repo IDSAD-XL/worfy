@@ -89,7 +89,8 @@ Ticket-а. Если Profile изменили вне worfy после того, �
   выходит наружу и не получил результата (оборванный `git push`), не повторяется. Каждый turn судится по его собственным
   вызовам и его собственному статусу Limits, и turn, который начало уведомление background task-а, тоже.
 - Отказ Limits ждёт сброса окна, которое назвал Vendor, плюс 2 минуты, как бы далеко он ни был; без времени сброса он
-  пробует снова каждые 30 минут, не дольше 24 часов. Потом он шлёт то же продолжение, что run шлёт после Limits. На Codex
+  пробует снова каждые 30 минут, не дольше 24 часов; какого окна он ждёт, когда отказ ни одного не назвал, решается так же,
+  как [в run-е](autopilot-faults.md#ожидание-limits). Потом он шлёт то же продолжение, что run шлёт после Limits. На Codex
   окна сначала читаются заново, как их читает run (бесплатно, без токенов модели): пока какое-то ещё исчерпано, ничего не
   уходит, и ожидание длится до нового сброса этого окна. Turn, который прервал человек, никогда не продолжается.
   После временного 429 от API («not your usage limit») он тоже пробует снова каждые 30 минут и окон не читает
@@ -105,7 +106,8 @@ Ticket-а. Если Profile изменили вне worfy после того, �
   Limits, resumes 14:20` (без времени сброса `…, no reset time reported, next try at 14:20`), `worfy: sent "continue"
   after the Limits wait`, `worfy: API error (rate limited), next try at 14:20` и `worfy: sent "continue" after the wait:
   API error (rate limited)` после временного 429, `worfy: not continued: …` (квота или 24 часа без времени сброса),
-  `worfy: Auto-continue is off; nothing was sent` и `worfy: a turn is under way; nothing was sent, its end decides`. Время местное; время другого
+  `worfy: Auto-continue is off; nothing was sent` и `worfy: a turn is under way; nothing was sent, its end decides`. Время — по часам
+  компьютера, на котором открыт чат, и для Orchestrator-а на Linked machine тоже; время другого
   дня идёт с датой. Эти строки живут, только пока работает приложение: worfy не пишет их в файл transcript-а, и после
   перезапуска их нет.
 - Сообщение человека во время ожидания занимает место продолжения; сообщение, поставленное в очередь во время turn-а,

@@ -16,8 +16,10 @@ import type { AgentEvent } from '../../src/shared/agent/events'
 import { LIVE_SESSIONS_FILE, type LiveSession } from '../../src/shared/agent/live-sessions'
 import type { SuspendCause } from '../../src/shared/autopilot/journal'
 import type { QuitGraceView, QuitQuestion } from '../../src/shared/ipc/quit-grace'
+import { ElectronQuit } from '../electron-quit'
 import { parseLiveSessions } from '../live-sessions'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 /** The test's clock: time moves and timers fire only when the test says so. */
 class TestClock implements QuitClock {
@@ -71,13 +73,14 @@ const result = (): AgentEvent =>
     interrupted: false,
   }) as AgentEvent
 
-/** Lets every settled promise run its callbacks. */
+/** Lets every settled promise run its callbacks, and the quit of the coordinator go: it waits for the next timer turn. */
 const flush = async (): Promise<void> => {
   for (let round = 0; round < 20; round++) await Promise.resolve()
+  await new Promise((done) => setTimeout(done, 0))
 }
 
 /** A coordinator over steps that log what they do, the open calls of `calls`, and the test's clock. */
-function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () => Promise<OpenCall[]>; unsaved?: () => QuitQuestion['canvases']; stillUnsaved?: () => QuitQuestion['canvases']; chatWorks?: () => boolean } = {}) {
+function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () => Promise<OpenCall[]>; unsaved?: () => QuitQuestion['canvases']; stillUnsaved?: () => QuitQuestion['canvases']; chatWorks?: () => boolean; quit?: () => void } = {}) {
   const clock = new TestClock()
   const calls = new OpenCalls()
   const log: string[] = []
@@ -92,7 +95,10 @@ function coordinator(options: { halt?: () => Promise<void>; subagentCalls?: () =
     record: async (cause: SuspendCause) => void log.push(`record ${cause}`),
     calls,
     show: (view) => void views.push(view),
-    quit: () => void log.push('quit'),
+    quit: () => {
+      log.push('quit')
+      options.quit?.()
+    },
     clock,
     ...(options.subagentCalls === undefined ? {} : { subagentCalls: options.subagentCalls }),
     ...(options.unsaved === undefined ? {} : { unsaved: options.unsaved }),
@@ -195,6 +201,53 @@ describe('the quit coordinator', () => {
     await flush()
     await grace.shutdown()
     expect(log).toEqual(['depart', 'record shutdown', 'quit'])
+  })
+})
+
+describe('the quit of Electron goes to its end (worfy-polish ticket 608)', () => {
+  /** Without a live Session every step is over within the microtasks of the first `before-quit`; the halt of one takes time. */
+  const HALTS = { 'no live Session': undefined, 'a live Session': () => new Promise<void>((done) => setTimeout(done, 5)) }
+  const WAYS = {
+    'a quit by the person': { begin: (app: ElectronQuit) => app.quit(), cause: 'quit' },
+    '"Restart now"': { begin: (_app: ElectronQuit, grace: QuitGrace) => void grace.leave('update'), cause: 'update' },
+    '"Restart now" and a quit right after it': {
+      begin: (app: ElectronQuit, grace: QuitGrace) => {
+        void grace.leave('update')
+        app.quit()
+      },
+      cause: 'update',
+    },
+    'a shutdown of the system': { begin: (_app: ElectronQuit, grace: QuitGrace) => void grace.shutdown(), cause: 'shutdown' },
+    'a shutdown of the system that quits worfy too': {
+      begin: (app: ElectronQuit, grace: QuitGrace) => {
+        void grace.shutdown()
+        app.quit()
+      },
+      cause: 'shutdown',
+    },
+  } as const
+  const cases = Object.keys(WAYS).flatMap((way) => Object.keys(HALTS).map((sessions) => [way, sessions] as [keyof typeof WAYS, keyof typeof HALTS]))
+
+  it.each(cases)('%s, with %s', async (way, sessions) => {
+    const app = new ElectronQuit()
+    const halt = HALTS[sessions]
+    const { grace, log } = coordinator({ quit: () => app.quit(), ...(halt === undefined ? {} : { halt }) })
+    app.on('before-quit', (event) => grace.beforeQuit(event))
+    WAYS[way].begin(app, grace)
+    await vi.waitFor(() => expect(app.exited || app.leftWithoutWindows).toBe(true), { timeout: ms(10_000) })
+    expect(app).toMatchObject({ exited: true, leftWithoutWindows: false })
+    expect(log.slice(-2)).toEqual([`record ${WAYS[way].cause}`, 'quit'])
+  })
+
+  it('the quit the person agreed to lose changes for', async () => {
+    const app = new ElectronQuit()
+    const { grace, log } = coordinator({ quit: () => app.quit(), unsaved: () => [{ projectId: 'demo-0a1b2c3d', name: 'demo', reason: 'the disk is full' }] })
+    app.on('before-quit', (event) => grace.beforeQuit(event))
+    app.quit()
+    grace.answer(true)
+    await vi.waitFor(() => expect(app.exited || app.leftWithoutWindows).toBe(true), { timeout: ms(10_000) })
+    expect(app).toMatchObject({ exited: true, leftWithoutWindows: false })
+    expect(log).toEqual(['quit', 'depart', 'halt', 'halted', 'record quit', 'quit'])
   })
 })
 

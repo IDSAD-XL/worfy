@@ -282,18 +282,12 @@ export class FindIndex {
 // ── what the search runs over ───────────────────────────────────────────────
 
 /** The parts of a Session's events that are its transcript's text. */
-type TranscriptEvent = { type: string; text?: unknown; kind?: unknown; quotes?: unknown }
+type TranscriptEvent = { type: string; text?: unknown; kind?: unknown; quotes?: unknown; time?: unknown; at?: unknown }
 
 const transcriptCache = new WeakMap<readonly TranscriptEvent[], string>()
 
-/**
- * The text of a transcript: what Claude wrote, the user's messages and notices. A streamed answer
- * counts while it streams; once its whole `text` event is in, the stream before it is not counted
- * twice. Cached per events array, which the stores replace on every change.
- */
-export function transcriptText(events: readonly TranscriptEvent[]): string {
-  const cached = transcriptCache.get(events)
-  if (cached !== undefined) return cached
+/** The texts of a transcript, one by one: what transcriptText() joins. */
+export function transcriptParts(events: readonly TranscriptEvent[]): string[] {
   const parts: string[] = []
   let streaming: string[] = []
   for (const event of events) {
@@ -303,13 +297,45 @@ export function transcriptText(events: readonly TranscriptEvent[]): string {
     }
     if (event.type === 'text' || event.type === 'notice') {
       streaming = []
-      if (typeof event.text === 'string') parts.push(shownNotice({ text: event.text, ...(event.quotes === true ? { quotes: true } : {}) }))
+      if (typeof event.text === 'string') parts.push(event.type === 'notice' ? shownNotice(event as Parameters<typeof shownNotice>[0]) : event.text)
     }
   }
   if (streaming.length) parts.push(streaming.join(''))
-  const text = parts.join('\n')
+  return parts
+}
+
+/**
+ * The text of a transcript: what Claude wrote, the user's messages and notices. A streamed answer
+ * counts while it streams; once its whole `text` event is in, the stream before it is not counted
+ * twice. Cached per events array, which the stores replace on every change.
+ */
+export function transcriptText(events: readonly TranscriptEvent[]): string {
+  const cached = transcriptCache.get(events)
+  if (cached !== undefined) return cached
+  const text = transcriptParts(events).join('\n')
   transcriptCache.set(events, text)
   return text
+}
+
+/** How often the file has each text: counted once for each read. */
+const readCache = new WeakMap<readonly string[], ReadonlyMap<string, number>>()
+
+/**
+ * `read`, the texts of the file, and after them those of the window's events that the file did not have. Of the first
+ * `heard` events, which came before the read ended, a text is left out as often as the file has it; what came later is new.
+ */
+function withRead(read: readonly string[], heard: number, events: readonly TranscriptEvent[]): string {
+  const known = readCache.get(read) ?? read.reduce((counts, text) => counts.set(text, (counts.get(text) ?? 0) + 1), new Map<string, number>())
+  readCache.set(read, known)
+  const parts = transcriptParts(events)
+  const before = events.slice(0, heard).filter(({ type, text }) => (type === 'text' || type === 'notice') && typeof text === 'string').length
+  const met = new Map<string, number>()
+  const isNew = (part: string, at: number): boolean => {
+    if (at >= before) return true
+    met.set(part, (met.get(part) ?? 0) + 1)
+    return met.get(part)! > (known.get(part) ?? 0)
+  }
+  return [...read, ...parts.filter(isNew)].join('\n')
 }
 
 /** A Node of the Layout as the search reads it. */
@@ -328,8 +354,8 @@ export interface FindSources {
   /** Epics and Tickets of the workflow model; Tickets are drawn by the Canvas, not kept in the Layout. */
   epics: readonly { epic: string; title: string | null }[]
   tickets: readonly { epic: string; num: number; title: string }[]
-  /** Events of the Sessions open in this window, by session id. */
-  transcripts: Readonly<Record<string, { events: readonly TranscriptEvent[] }>>
+  /** By Session id: the events this window has, and `read`, the texts of the transcript file when it was read (unread-sessions.ts): the first `heard` of the events had come by then. */
+  transcripts: Readonly<Record<string, { events: readonly TranscriptEvent[]; read?: { parts: readonly string[]; heard: number } }>>
   /** HANDOFF.md, when the Project has it and it was read. */
   handoff: string | undefined
   /** The visible text of Cards, by Node id, as far as the Cards answered `card.text`. */
@@ -366,7 +392,7 @@ export function findDocs({ nodes, epics, tickets, transcripts, handoff, cards }:
     const sessionId = node.data.sessionId
     if (typeof sessionId === 'string') {
       const log = transcripts[sessionId]
-      if (log !== undefined) docs.push({ key: `transcript:${node.id}`, nodeId: node.id, field: 'transcript', text: transcriptText(log.events) })
+      if (log !== undefined) docs.push({ key: `transcript:${node.id}`, nodeId: node.id, field: 'transcript', text: log.read === undefined ? transcriptText(log.events) : withRead(log.read.parts, log.read.heard, log.events) })
     }
     if (node.kind === 'handoff' && handoff !== undefined && !handoffShown) {
       handoffShown = true

@@ -49,7 +49,7 @@ const { useNavigation } = await import('../../src/renderer/session/navigation')
 const { acceptLayoutState } = await import('../../src/renderer/canvas/useLayout')
 const { useCanvasRequests } = await import('../../src/renderer/find/canvas-requests')
 const { useStoryView } = await import('../../src/renderer/stories/open')
-const { isToastShown } = await import('../../src/renderer/toast/toasts')
+const { isToastShown, resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
 
 // ── fixtures ────────────────────────────────────────────────────────────────────────────────
 
@@ -135,6 +135,8 @@ let list: Result[] = []
 let asks: Ask[] = []
 let asked: { channel: string; input: unknown }[] = []
 let answers: Record<string, (input: unknown) => unknown> = {}
+/** What main says on a channel with no answer. */
+let refused: Record<string, string> = {}
 /** The listeners of main's events, by the id `on` gave; an `off` one has no channel. */
 let events: { channel: string; handler: (payload: unknown) => void }[] = []
 
@@ -150,6 +152,7 @@ beforeEach(() => {
   asks = []
   asked = []
   events = []
+  refused = {}
   answers = {
     'results.get': () => ({ projectId: PROJECT, results: list }),
     'results.close': () => ({ closed: true }),
@@ -162,7 +165,7 @@ beforeEach(() => {
     invoke: (channel: string, input: unknown) => {
       asked.push({ channel, input })
       const answer = answers[channel]
-      return Promise.resolve(answer ? { ok: true, value: answer(input) } : { ok: false, error: `no ${channel}` })
+      return Promise.resolve(answer ? { ok: true, value: answer(input) } : { ok: false, error: refused[channel] ?? `no ${channel}` })
     },
     on: (channel: string, handler: (payload: unknown) => void) => {
       events.push({ channel, handler })
@@ -557,6 +560,39 @@ describe('Results: opening each kind', () => {
     await settle()
     expect(asked.filter((each) => each.channel === 'stories.saved').map((each) => each.input)).toEqual([{ projectId: PROJECT, key: 'pr:demo-cart/04' }])
     expect(useStoryView.getState().story).toBe(made)
+  })
+
+  it('what does not open says why in words, until the same thing opens (worfy-polish ticket 605)', async () => {
+    resetToasts()
+    const disk = "ENOSPC: no space left on device, open '/Users/user/alpha/.lock'"
+    const own = resultsActions(PROJECT)
+    const said = (): string[] => toasts.getState().toasts.map(({ text }) => text)
+    const refuses = (channel: string, words: string): void => {
+      delete answers[channel]
+      refused[channel] = words
+    }
+    refuses('shell.openInEditor', `shell.openInEditor failed: ${disk}`)
+    own.openPrototype('/repo/a.html')
+    await settle()
+    expect(said()).toEqual(["The prototype could not be opened: ENOSPC: no space left on device, open '~/alpha/.lock'"])
+    refuses('stories.read', 'stories.read: Mini is unreachable')
+    own.openStoryFile('demo-cart/story.md')
+    await settle()
+    expect(said()).toEqual(['The Code story could not be opened: Mini is unreachable'])
+    refuses('stories.saved', 'stories.saved failed: Machine 0b0c1d2e-1111-4222-8333-444455556666 is off')
+    own.openSavedStory('pr:demo-cart/04')
+    await settle()
+    expect(said()).toEqual(['The Code story could not be opened: The Machine is off'])
+
+    answers['shell.openInEditor'] = () => ({})
+    own.openPrototype('/repo/a.html')
+    await settle()
+    expect(said()).toHaveLength(1)
+    answers['stories.saved'] = () => ({ story: { title: 'made' } })
+    own.openSavedStory('pr:demo-cart/04')
+    await settle()
+    expect(said()).toEqual([])
+    resetToasts()
   })
 })
 

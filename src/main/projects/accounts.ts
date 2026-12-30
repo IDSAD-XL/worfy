@@ -187,8 +187,12 @@ export class ProjectAccounts {
       await ending
     }
     // Something may have started while they stopped: a run is offered to stop first again, and a Session is named in a
-    // new confirmation; the account never changes under it unasked.
-    if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot' }
+    // new confirmation; the account never changes under it unasked. Another window may have stopped the Sessions while this
+    // call read what goes on: they are waited for here too (worfy-polish ticket 603).
+    do {
+      await this.ending.get(project.id)
+      if (await this.deps.autopilotRuns(project.id)) return { status: 'autopilot' }
+    } while (this.ending.has(project.id))
     const started = this.running(sessions, project, vendor)
     if (started.length > 0) return { status: 'confirm', sessions: started.map(named) }
     writeProjectVendorAccounts(dir, { [vendor]: accountId })

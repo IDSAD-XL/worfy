@@ -42,6 +42,8 @@ interface ToastBase {
   readonly values?: ReadonlyMap<string, string>
   /** One toast per key: the same key replaces the toast. Without one every call adds a toast. */
   readonly key?: string
+  /** What the person did that this tells of, where one key serves several such things: settleToast() closes it by both. */
+  readonly about?: string
   /** Shown only while this Project is active; without one in every Project. */
   readonly projectId?: string
   /** `data-testid` of the toast's element. */
@@ -156,6 +158,11 @@ export function dismissToast(id: string): void {
   if (!list.some((toast) => toast.id === id)) return
   forget(id)
   commit(list.filter((toast) => toast.id !== id))
+}
+
+/** What the person did went well now: closes the toast `key` when it tells that the same, `about`, had failed. */
+export function settleToast(key: string, about: string): void {
+  if (toasts.getState().toasts.some((toast) => toast.id === key && toast.about === about)) dismissToast(key)
 }
 
 /** Runs button `index` of an `action` toast and closes the toast, even when the handler throws. */

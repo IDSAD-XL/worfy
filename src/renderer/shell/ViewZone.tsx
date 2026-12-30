@@ -31,17 +31,22 @@
 // began in its own window and carries a View button. With no rail on screen the line and the rail's buttons at the
 // end of the header are no drop place (owner's decision A): a drop there is refused, as outside a zone. A drag whose
 // button is gone before `dragend` (another window moved it) ends after the next draw.
+//
+// The button of the weekly analytics (worfy-insights ticket 12) stands last on the rail, and with no rail last in the header,
+// for who has the key of worfy's developer. It is no part of the layout, so it is neither moved nor dragged and has no menu:
+// the settings of everybody else, which Assistant reads, do not name it.
 import { useLayoutEffect, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { create } from 'zustand'
 import { defaultViewButtons, isDefault, moveToZone, moveWithin, sameViewButtons, VIEW_ZONES, type ViewButtonId, type ViewButtons, type ViewZone as Zone } from '../../shared/layout/view-buttons'
 import { useFocusState } from '../focus/focus-state'
+import { useWeekly } from '../insights/week/store'
 import { setAppSettings } from '../settings/useAppSettings'
 import { ContextMenu, ContextMenuSeparator, type ContextMenuPoint } from '../theme/kit/ContextMenu'
 import { MenuItem, MenuRadioGroup, MenuRadioItem } from '../theme/kit/Menu'
 import { ToggleGroup } from '../theme/kit/ToggleGroup'
 import type { ShellView, ToolbarProject } from './Toolbar'
 import { ViewButton } from './ViewButton'
-import { openView, viewButtonOf, type ViewButtonEntry } from './views'
+import { openView, viewButtonOf, WEEK_ENTRY, type ViewButtonEntry } from './views'
 
 /** Which View button sits in which zone, in order. */
 export type ViewLayout = Readonly<Record<Zone, readonly ViewButtonId[]>>
@@ -218,7 +223,8 @@ export function ViewZone({ zone, views, withRail = false, sectionNames }: ViewZo
   const drag = useViewDrag((state) => state.drag)
   const own = entriesOf(layout[zone])
   const guests = zone === 'header' && withRail ? entriesOf(layout.rail) : []
-  const placed = [...own, ...guests]
+  const fixed = useWeekly() && (zone === 'rail' || (zone === 'header' && withRail)) ? [WEEK_ENTRY] : []
+  const placed = [...own, ...guests, ...fixed]
   if (placed.length === 0 && drag === null) return null
   const pressed = placed.some((entry) => entry.id === view) ? view : null
   // The gap of this zone the pointer is over while a drag goes, else none.
@@ -323,7 +329,7 @@ export function ViewZone({ zone, views, withRail = false, sectionNames }: ViewZo
         // A press opens the view as its entry says (views.tsx): Runs at the newest Run, the others switch the main area. A
         // press on the pressed button opens its view again, as the View switch did.
         onValueChange={(next) => {
-          const entry = viewButtonOf(next ?? view)
+          const entry = placed.find(({ id }) => id === (next ?? view))
           if (entry !== undefined) void openView(entry, project, onViewChange)
         }}
       >
@@ -333,8 +339,11 @@ export function ViewZone({ zone, views, withRail = false, sectionNames }: ViewZo
             Drop here
           </span>
         ) : null}
-        {own.length > 0 && guests.length > 0 ? <span className="w-view-zone__line" aria-hidden="true" /> : null}
+        {own.length > 0 && guests.length + (zone === 'header' ? fixed.length : 0) > 0 ? <span className="w-view-zone__line" aria-hidden="true" /> : null}
         {guests.map(button('rail'))}
+        {fixed.map((entry) => (
+          <ViewButton key={entry.id} entry={entry} look={zone} inactive={false} badged />
+        ))}
       </ToggleGroup>
       {menu === null ? null : (
         <ContextMenu

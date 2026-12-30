@@ -1,5 +1,5 @@
 // How the chat of a Session hands its polls to the rows of the Transcript (worfy-live-blocks ticket 02). Without this
-// context — a Subagent, a Codex Session, any text outside a chat — a round of questions stays the text it is.
+// context — a Subagent, any text outside a chat — a round of questions stays the text it is.
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { typedText } from '../../shared/agent/attachments'
 import type { AgentEvent } from '../../shared/agent/events'

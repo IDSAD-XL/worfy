@@ -27,7 +27,8 @@
 //   `thread/compact/start`, `/review` → `review/start` inline, a skill → its `$name` and a `skill` item
 //   in the input of the turn. The skills are those of `skills/list`, asked once per process and again
 //   after `skills/changed`.
-// - interrupt: every open approval is answered `cancel`, then `turn/interrupt`.
+// - interrupt: every open approval is answered `cancel`, then `turn/interrupt`; after a `/compact` whose turn Codex
+//   has not named yet, once it is named.
 // - close: open approvals are answered `cancel`, then the process ends (CodexAppServer.close).
 // - presets → approval policy and sandbox (capabilities.ts, codexPresetFor); notifications → events
 //   (items.ts); approvals → permission requests (approvals.ts). An unattended Session (Autopilot) never
@@ -256,6 +257,11 @@ function webPage(url: string): string {
   return url
 }
 
+/** How often a Session looks at the Subagents that work on after its turn, and after how many looks without a sign it gives them up. */
+export const SUBAGENT_LOOK_MS = 60_000
+/** Longer than Autopilot waits for a quiet background task (BACKGROUND_STALL_MS): its own rule, which tells the person, comes first. */
+export const SUBAGENT_LOOKS = 90
+
 /** What a turn runs with: the model and effort (null: Codex's default) and the id of a Codex preset. */
 interface TurnSettings {
   model: string | null
@@ -322,6 +328,13 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private activeTurn: string | null = null
   /** Whether a `turn/start` waits for its answer: a turn that starts meanwhile is that one. */
   private startingTurn = false
+  /** `/compact` was taken and Codex has not named its turn: no answer names it, only `turn/started` (worfy-polish ticket 601). */
+  private compactStarting = false
+  /** An Interrupt that came meanwhile: sent once the turn is named. */
+  private interruptCompact = false
+  /** Looks at the Subagents that work on after the turn (watchSubagents), and the looks since one gave a sign. */
+  private subagentWatch: ReturnType<typeof setInterval> | null = null
+  private quietLooks = 0
   /** The turn that ended last: its `turn/start` answer, if late, does not make it run again. */
   private lastEnded: string | null = null
   /** The sends so far, one after the other; never rejects. */
@@ -521,6 +534,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     return this.sending
   }
 
+  readonly noReportTurn = true
+
   waitsForSubagents(): boolean {
     return this.items.waits(this.threadId)
   }
@@ -528,8 +543,12 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   async interrupt(): Promise<void> {
     this.cancelApprovals()
     await this.sending
-    const turn = this.activeTurn
-    if (turn === null || this.done) return
+    if (this.done) return
+    if (this.activeTurn === null) this.interruptCompact = this.compactStarting
+    else await this.stopTurn(this.activeTurn)
+  }
+
+  private async stopTurn(turn: string): Promise<void> {
     try {
       await this.request('turn/interrupt', { threadId: this.threadId, turnId: turn })
     } catch (error) {
@@ -543,6 +562,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     this.cancelApprovals()
     this.failLogins(new Error('The Session was closed before the sign-in was over'))
     this.done = true
+    this.unwatchSubagents()
     this.out.end()
     void this.server?.close()
   }
@@ -686,9 +706,17 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       return
     }
     if (command.kind === 'compact') {
-      await this.request('thread/compact/start', { threadId: this.threadId })
+      this.interruptCompact = false
+      this.compactStarting = true
+      try {
+        await this.request('thread/compact/start', { threadId: this.threadId })
+      } catch (error) {
+        this.compactStarting = false
+        throw error
+      }
       return
     }
+    this.compactStarting = false
     const answer = await this.request<ReviewStartResponse>('review/start', { threadId: this.threadId, target: command.target, delivery: 'inline' })
     this.items.reviewStarted(answer.turn.id)
     this.activeTurn = answer.turn.id === this.lastEnded ? null : answer.turn.id
@@ -758,6 +786,9 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   }
 
   private async startTurn(input: UserInput[]): Promise<void> {
+    // A turn worfy starts is no compaction: an Interrupt meant for one that never began does not stop it.
+    this.compactStarting = false
+    this.interruptCompact = false
     await this.tellHabits()
     const { params, told, model } = await this.overrides()
     // The turn's `init` may come before the answer to turn/start: it names what the turn runs with already.
@@ -838,7 +869,9 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     // Subagent's calls (items.ts, follow; worfy-agent-activity ticket 04), and its approvals are asked here,
     // which name their item only by id.
     if (typeof threadId === 'string' && this.threadId !== '' && threadId !== this.threadId) {
+      this.quietLooks = 0
       for (const event of this.items.follow(notification)) this.out.push(event)
+      this.watchSubagents()
       if (notification.method === 'turn/completed') this.subagentOver(threadId, notification.params.turn.id)
       if (notification.method === 'thread/closed') this.subagentOver(threadId, null)
       return
@@ -854,7 +887,41 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
       this.out.push(event)
     }
     // The turn a review runs inside its own is the review's: Codex takes requests for that one, and completes it.
-    if (notification.method === 'turn/started') this.activeTurn = this.items.turnOf(notification.params.turn.id)
+    if (notification.method === 'turn/started') {
+      this.activeTurn = this.items.turnOf(notification.params.turn.id)
+      if (this.compactStarting && this.interruptCompact) {
+        this.stopTurn(this.activeTurn).catch((error: unknown) => this.out.push({ type: 'notice', kind: 'notification', text: messageOf(error) }))
+      }
+      this.compactStarting = false
+      this.interruptCompact = false
+    }
+    this.watchSubagents()
+  }
+
+  /**
+   * Ends the Subagents that work on after the turn once none gave a sign for SUBAGENT_LOOKS looks: an end Codex never sends
+   * must not hold Autopilot, an Update or a Close for ever (worfy-polish ticket 601). Looks are counted, not time, so the
+   * sleep of the computer is one of them; one that waits for the person's answer is not quiet.
+   */
+  private watchSubagents(): void {
+    if (this.done || !this.items.subagents.outlive) {
+      this.unwatchSubagents()
+      return
+    }
+    if (this.subagentWatch !== null) return
+    this.quietLooks = 0
+    this.subagentWatch = setInterval(() => {
+      this.quietLooks = this.subagentApprovals.size > 0 ? 0 : this.quietLooks + 1
+      if (this.quietLooks < SUBAGENT_LOOKS) return
+      for (const event of this.items.subagents.endAll()) this.out.push(event)
+      this.unwatchSubagents()
+    }, SUBAGENT_LOOK_MS)
+    this.subagentWatch.unref()
+  }
+
+  private unwatchSubagents(): void {
+    if (this.subagentWatch !== null) clearInterval(this.subagentWatch)
+    this.subagentWatch = null
   }
 
   private turnEnded(turn: string): void {
@@ -1036,6 +1103,7 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
   private finish(error: Error): void {
     if (this.done) return
     this.done = true
+    this.unwatchSubagents()
     for (const { controller } of this.approvals.values()) controller.abort()
     this.approvals.clear()
     this.subagentApprovals.clear()

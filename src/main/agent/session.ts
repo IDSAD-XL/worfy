@@ -82,7 +82,7 @@
 // and the guard of the Harness reads there that no person is present (WORFY_UNATTENDED, WORFY_SCHEDULED_RUN). So the
 // first message of a person after the give-back goes to a new process without them, which resumes the same conversation
 // (renewed(), worfy-polish ticket 442). Live background tasks keep the old process: it answers until they end, and the
-// chat says so once. A task that has just ended has a report, with which the agent starts a turn by itself: the message
+// chat says so once. A task that has just ended has a report, with which Claude Code starts a turn by itself: the message
 // waits in the queue until that turn is over, or REPORT_WAIT_MS when none begins (awaitsReport()); messages held there
 // stay held, and it goes past them. The give-back alone, and a message of worfy's own, replace nothing; one a person let
 // go with "Send queued" is theirs.
@@ -142,6 +142,7 @@ import { messageText, type Attachment } from '../../shared/agent/attachments'
 import { emptyTaskFold, foldTaskEvent, isTaskEvent, liveTasks, sameTasks, tasksWouldEnd, type BackgroundTask, type TaskFold } from '../../shared/agent/background-tasks'
 import type { SlashCommand } from '../../shared/agent/commands'
 import { sameContextUsage, type AgentEvent, type ContextUsage, type OpenRequestEvent, type QueueSnapshot, type SessionState } from '../../shared/agent/events'
+import type { NoticeTime } from '../../shared/agent/quoting-notices'
 import { quietSince, type QuietFacts, type Sleep } from '../../shared/agent/quiet'
 import type { QuestionPick } from '../../shared/agent/questions'
 import { NO_SIDE_QUESTIONS, NOT_RUNNING, SIDE_QUESTION_EMPTY, type SideReply } from '../../shared/agent/side-question'
@@ -482,10 +483,10 @@ export class Session {
    * Shows `text` in the Session's view as a notice of worfy's own (kind `notification`), outside any
    * turn; Claude Code does not see it. A start of Autopilot from a chat that waited for the busy
    * Orchestrator says so when it is refused once the Orchestrator is free (src/main/autopilot/chat-start.ts,
-   * worfy-autopilot-queue ticket 07).
+   * worfy-autopilot-queue ticket 07). `time`: the time `text` names, which each window writes by its own clock.
    */
-  notice(text: string): void {
-    this.emit({ type: 'notice', kind: 'notification', text })
+  notice(text: string, time?: NoticeTime): void {
+    this.emit({ type: 'notice', kind: 'notification', text, ...(time === undefined ? {} : { time }) })
   }
 
   get id(): string {
@@ -1471,6 +1472,11 @@ export class Session {
     return this.liveTaskList.length > 0 || this.permissions.pending > 0
   }
 
+  /** Whether a turn may start with the end of a background task: not with every Vendor (SessionHandle.noReportTurn). */
+  get reportTurn(): boolean {
+    return this.run?.handle?.noReportTurn !== true
+  }
+
   /**
    * Whether `message`, which would replace the process of a run (renewed), waits in the queue for the reports of the
    * background tasks that ended: Claude Code keeps them in a queue of its own and starts a turn with each, which would go
@@ -1509,8 +1515,6 @@ export class Session {
    * for it, and the caller starts the next one, which resumes the same conversation once this one has exited (begin()).
    * Not while background tasks live or a Subagent's request is open (workLives): the
    * message goes there, and the chat says so once. Nor while the process is still being started: consume() replaces it.
-   * shortcut: a Subagent of Codex that works on after the turn is no background task worfy knows (background-tasks.ts), so
-   * it ends with the process, as with a Restart. Redo when Codex names its live Subagents.
    */
   private renewed(run: Run, message: MaskedOutgoing): boolean {
     if (run.handle === null || !this.outlivesItsRun(run, message)) return false
@@ -2014,7 +2018,7 @@ export class Session {
     if (sameTasks(live, this.liveTaskList)) return
     const ended = this.liveTaskList.filter((task) => !live.some((other) => other.taskId === task.taskId)).length
     this.liveTaskList = live
-    if (ended > 0 && this.run !== null) {
+    if (ended > 0 && this.run !== null && this.reportTurn) {
       const report = (this.run.report ??= { due: 0, since: 0, timer: null, told: false })
       report.due += ended
       report.since = Date.now()

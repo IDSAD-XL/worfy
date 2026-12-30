@@ -56,6 +56,7 @@ import { EMPTY_AGENT_SIGNALS } from '../../src/shared/binding/resolve'
 import { agentMaskAlways, agentMaskingInput, agentMaskingTable, agentMaskPaste, agentMaskPiece, agentMaskPreview, agentMaskReview } from '../../src/shared/ipc/agent'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { removeTestTree } from '../remove'
+import { inZone } from '../zone'
 
 const env = await vi.hoisted(async () => {
   // Before any module of main is imported: nothing here may reach worfy's own data folder or the Claude home.
@@ -507,6 +508,15 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       { title: 'Codex wants to call a tool of the MCP server mail', description: 'Send it to \u200B‹WORD_1›?' },
     ])
     gate.cancelAll()
+  })
+
+  it('the time a notice names comes to the Linked machine as a number, which writes it by its own clock (worfy-polish ticket 603)', async () => {
+    const b = await started()
+    const at = Date.UTC(2026, 11, 30, 21, 32)
+    b.sink()(SESSION.id, { type: 'notice', kind: 'notification', text: 'worfy: waiting for the Limits, they reset at 23:32', time: { at, words: '23:32' } })
+    const [event] = eventsOf(b.linkedEvents) as Extract<AgentEvent, { type: 'notice' }>[]
+    expect(event).toMatchObject({ text: 'worfy: waiting for the Limits, they reset at 23:32', time: { at, words: '23:32' } })
+    expect(inZone('America/New_York', () => shownNotice(event!))).toBe('worfy: waiting for the Limits, they reset at 16:32')
   })
 
   it.each([[['Borealis']], [['Borealis', 'worfy', 'MCP']]])('a declined form, a file change and a call that was not started: a word right after a hidden character is masked, and the Linked machine shows what was hidden, with the Own words %j (worfy-polish ticket 511)', async (ownWords) => {

@@ -5,7 +5,9 @@
 //
 // A message that reads as a round (src/shared/polls/round.ts) is still text when the agent only showed one:
 //   - a question of it stands word for word in what the Session read before it: the result of a tool, a message of the person;
-//   - the skill `grilling` was never called before it, and the whole history is here to tell.
+//   - the skill `grilling` was never called before it, and the whole history is here to tell. Claude Code has a tool that
+//     calls it. Codex has none: there the agent reads the skill's SKILL.md with a command (`skills` of the events;
+//     worfy-live-blocks ticket 07). A person who typed a skill that asks in rounds called it too.
 // A Subagent's messages and reads are its own: neither counts.
 import type { AgentEvent } from '../agent/events'
 import { parseQuoted, quoteAnchor } from '../agent/quoted-message'
@@ -33,7 +35,12 @@ export interface ShownPoll {
 export type Polls = ReadonlyMap<string, ShownPoll>
 
 const SKILL = 'grilling'
-const isSkill = (name: unknown): boolean => typeof name === 'string' && name.replace(/^\//, '').split(':').at(-1) === SKILL
+/** The skills a person types to be asked in rounds: each of them has the agent call SKILL. */
+const TYPED: ReadonlySet<string | undefined> = new Set([SKILL, 'grill-me', 'grill-with-docs', 'wayfinder'])
+/** The name of a skill without the slash and its plugin. */
+const bareName = (name: string): string | undefined => name.replace(/^\//, '').split(':').at(-1)
+const isSkill = (name: unknown): boolean => typeof name === 'string' && bareName(name) === SKILL
+const isTypedSkill = (name: string | undefined): boolean => name !== undefined && TYPED.has(bareName(name))
 /** The first word of a typed message is a slash command. A path («/tmp/x is full») is none. */
 const COMMAND = /^\/([\w:-]+)(?=\s|$)/
 /** What Claude Code writes in the person's name at a compaction: its own summary, which repeats the round. */
@@ -54,10 +61,13 @@ function readBy(event: AgentEvent): string | null {
 
 /** Whether the skill that asks in rounds is called here. */
 export function callsSkill(event: AgentEvent): boolean {
-  if (event.type === 'tool_use') return event.parentToolUseId === null && event.name === 'Skill' && isSkill((event.input as { skill?: unknown } | null)?.skill)
-  if (event.type === 'command') return isSkill(event.name)
-  return event.type === 'notice' && event.kind === 'user' && isSkill(COMMAND.exec(event.text)?.[1])
+  if (event.type === 'tool_use') return event.parentToolUseId === null && ((event.name === 'Skill' && isSkill((event.input as { skill?: unknown } | null)?.skill)) || event.skills?.some(isSkill) === true)
+  if (event.type === 'command') return isTypedSkill(event.name)
+  return event.type === 'notice' && event.kind === 'user' && (isTypedSkill(COMMAND.exec(event.text)?.[1]) || event.skills?.some(isTypedSkill) === true)
 }
+
+/** Whether a message of the person is a command. The history of Codex has a skill called by `/name` as `$name`. */
+const isCommand = ({ text, skills = [] }: Extract<AgentEvent, { type: 'notice' }>): boolean => COMMAND.test(text) || skills.some((name) => text.startsWith(`$${name}`))
 
 /**
  * What the person says to the agent in `event`; null when it is no such message: a command asks for something else than an
@@ -66,7 +76,7 @@ export function callsSkill(event: AgentEvent): boolean {
  */
 export function saidIn(event: AgentEvent): string | null {
   if (event.type !== 'notice' || event.kind !== 'user' || (event.own === true && event.waited !== true && !isAnswer(event.text))) return null
-  return INTERRUPT_NOTICE.test(event.text) || event.text.startsWith(COMPACTED) || COMMAND.test(event.text) ? null : event.text
+  return INTERRUPT_NOTICE.test(event.text) || event.text.startsWith(COMPACTED) || isCommand(event) ? null : event.text
 }
 
 /** Whether `event` is a text of the agent itself that a poll can stand in: not a Subagent's, not Claude Code's own, not one still being written. */

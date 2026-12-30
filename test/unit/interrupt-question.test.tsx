@@ -59,9 +59,17 @@ async function accept(...events: AgentEvent[]) {
   })
 }
 
-/** A button that asks before `done`, as each Interrupt of worfy does. */
-async function mount(action: 'Interrupt' | 'Restart' = 'Interrupt') {
+/**
+ * A button that asks before `done`, as each Interrupt of worfy does. `vendor`: of the Session Node's view; `unnamed`: the
+ * Session is an Orchestrator whose view names none; null: the window has no view of the Session.
+ */
+async function mount(action: 'Interrupt' | 'Restart' = 'Interrupt', vendor: 'claude' | 'codex' | 'unnamed' | null = 'claude') {
   const { useInterruptQuestion } = await import('../../src/renderer/session/useInterruptQuestion')
+  const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
+  const { acceptOrchestratorView } = await import('../../src/renderer/canvas/nodes/orchestrator-view')
+  const session = { projectId: 'demo-00000601', nodeId: 'node', sessionId: SESSION, state: 'busy' as const, error: null, model: null, version: 1 }
+  if (vendor === 'unnamed') acceptOrchestratorView({ ...session, costUsd: 0, statusBlock: null })
+  else if (vendor !== null) acceptSessionNodeView({ ...session, vendor, sdkSessionId: null, cwd: '/work/demo' })
   const done = vi.fn()
   function Host({ turn }: { turn: boolean }) {
     const { ask, question } = useInterruptQuestion(SESSION, turn)
@@ -193,7 +201,7 @@ describe('the question before an Interrupt', () => {
       ({ id, agentId: id, toolUseId: null, parentAgentId: null, name: null, subagentType: 'worfy:reviewer', model: null, description, status, background: true, startedAt: 1, durationMs: null, summary: null, verdict: null, depth: 1, transcript: false, children }) satisfies SubagentInfo
     const tree = [agent('t1', 'done', 'Read the spec', [agent('t2', 'running', 'Try the fix')]), agent('t3', 'running', null)]
     useSubagentsStore.setState({ bySession: { [`/work/demo\0${SESSION}`]: { signals: [], files: [], found: true, tree }, '/work/demo\0other': { signals: [], files: [], found: true, tree } } })
-    const { done, press } = await mount()
+    const { done, press } = await mount('Interrupt', 'codex')
     await press()
     expect(said()).toBe('2 agents work in the background. Interrupt may stop them too:')
     // The title promises no more than is known.
@@ -201,6 +209,37 @@ describe('the question before an Interrupt', () => {
     expect(names()).toEqual(['Try the fix', 'reviewer'])
     await answer('interrupt-question-confirm')
     expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 0)
+  })
+
+  it('a Codex Session with a Subagent from the turn before counts each once, and the answer covers its tasks (worfy-polish ticket 601)', async () => {
+    const { useSubagentsStore } = await import('../../src/renderer/claude-home/subagents')
+    const agent = (id: string, description: string) =>
+      ({ id: `agent:${id}`, agentId: id, toolUseId: null, parentAgentId: null, name: null, subagentType: null, model: null, description, status: 'running', background: true, startedAt: 1, durationMs: null, summary: null, verdict: null, depth: 1, transcript: false, children: [] }) satisfies SubagentInfo
+    // The tree is asked for once in a while: it has no agent the tasks have only just told of.
+    useSubagentsStore.setState({ bySession: { [`/work/demo\0${SESSION}`]: { signals: [], files: [], found: true, tree: [agent('thr_a', 'docs'), agent('thr_b', 'parser')] } } })
+    listed = [task('thr_a', 'local_agent', 'docs'), task('thr_c', 'local_agent', 'release')]
+    const { done, press } = await mount('Interrupt', 'codex')
+    await press()
+    expect(said()).toBe('3 agents work in the background. Interrupt may stop them too:')
+    expect(names()).toEqual(['docs', 'parser', 'release'])
+    // Main refuses an Interrupt that ends more tasks than the person agreed to.
+    await answer('interrupt-question-confirm')
+    expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 2)
+  })
+
+  it.each([
+    ['codex', 'Interrupt may stop it too:', 'Interrupt the turn?'],
+    ['claude', 'Interrupt stops it too:', 'Interrupt the turn and the background tasks?'],
+    // A view that names no Vendor is Claude Code's.
+    ['unnamed', 'Interrupt stops it too:', 'Interrupt the turn and the background tasks?'],
+    // A Session of a Project never opened in this window has no view here: whose it is is not known.
+    [null, 'Interrupt may stop it too:', 'Interrupt the turn?'],
+  ] as const)('what an Interrupt ends is known by the Vendor, before its tree is read: %s (worfy-polish ticket 601)', async (vendor, stops, title) => {
+    listed = [task('a')]
+    const { press } = await mount('Interrupt', vendor)
+    await press()
+    expect(said()).toBe(`1 agent works in the background. ${stops}`)
+    expect(screen.getByRole('dialog', { name: title })).toBeTruthy()
   })
 
   it('the title names what stops: the turn, the background tasks, or both, as it is now (worfy-polish ticket 582)', async () => {

@@ -77,7 +77,8 @@ looked" is the tooltip), and the approvals chip.
   line, or `<epic>/<NN>`). The number counts only in its repository: `PR: lib#41` names #41 of the repository
   the Profile calls `lib`, else of the one with that name on GitHub (or `owner/lib`). A bare `PR: #41` names #41 of the
   Ticket's `Repo:` repository, and of any repository when the Ticket has no `Repo:` line; in a Project of one repository it is that one's.
-  With several `Repo:` lines a bare number names no PR, for two repositories may have a #41: write `PR: lib#41`. A PR from a fork gets its Ticket by the `PR:` line alone: its branch is the
+  With several `Repo:` lines a bare number names no PR, for two repositories may have a #41: write `PR: lib#41`.
+  The `wave-brief` of the Harness and the Assistant's `workflow_read` read a bare number of such a Ticket the same way. A PR from a fork gets its Ticket by the `PR:` line alone: its branch is the
   fork's own, whatever its name.
 - **N new since you looked**: comments of others newer than the user's last look at the PR.
 
@@ -330,7 +331,7 @@ worfy.
 read is over a minute old, and every 2 minutes while it is shown and the window has the focus. When the head is past the
 commit of the draft, a strip says "2 new commits since you started · you started on 3f2a9c1, the head is 7d0e4b2. Your
 comments stay on the lines of 3f2a9c1." ("The head moved since you started" when the count of new commits is not
-known.) Its comments are then listed above the diff with their lines.
+known.) The count takes every commit after that one, those of the main branch merged into the PR too. Its comments are then listed above the diff with their lines.
 A draft with nothing in it — no comment, no summary in it or typed in Finish review, no Agent review — starts again on
 the new head by itself, with its Viewed marks, so **+** works at once; an open comment popover or the Finish review
 dialog holds that back until it is closed. When it could not start again, the reason stands above the diff, and

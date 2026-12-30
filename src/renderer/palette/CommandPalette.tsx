@@ -35,6 +35,7 @@ import { useClaudeHome } from '../claude-home/useClaudeHome'
 import { useDocs } from '../docs/useDocs'
 import { useCanvasRequests } from '../find/canvas-requests'
 import { rankItems } from '../find/search-index'
+import { useWeekCommand } from '../insights/week/store'
 import { invoke, readableReason, windowMachine } from '../ipc'
 import { usePrInbox } from '../pr-inbox/usePrInbox'
 import { useGateQueue } from '../projects/useGateQueue'
@@ -420,6 +421,7 @@ function ProjectPalette({ project, projects, onClose }: PanelProps) {
   const { snapshot: prInbox } = usePrInbox(project.id)
   // main's Update snapshot (worfy-update ticket 09): "Update worfy" follows it while the palette is open.
   const update = useUpdate()
+  const week = useWeekCommand()
   const commands = useMemo(
     () =>
       buildCommands({
@@ -436,8 +438,9 @@ function ProjectPalette({ project, projects, onClose }: PanelProps) {
         gateQueue,
         prInbox,
         update,
+        week,
       }),
-    [project, projects, view, model, layout, history, docs, tagFilter, createItems, readOnly, gateQueue, prInbox, update],
+    [project, projects, view, model, layout, history, docs, tagFilter, createItems, readOnly, gateQueue, prInbox, update, week],
   )
   const transcripts = useMemo(() => ({ projectId: project.id, projectRoot: project.path }), [project.id, project.path])
   return <PaletteBody commands={commands} empty="Nothing matches" onClose={onClose} projectId={project.id} transcripts={transcripts} />
@@ -447,9 +450,10 @@ function ProjectPalette({ project, projects, onClose }: PanelProps) {
 function EmptyPalette({ projects, onClose }: Omit<PanelProps, 'project'>) {
   const view = useNavigation((state) => state.view)
   const update = useUpdate()
+  const week = useWeekCommand()
   const commands = useMemo(
-    () => buildCommands({ project: undefined, projects, view, model: undefined, layoutNodes: [], history: [], adrs: [], tagFilter: null, createItems: [], update }),
-    [projects, view, update],
+    () => buildCommands({ project: undefined, projects, view, model: undefined, layoutNodes: [], history: [], adrs: [], tagFilter: null, createItems: [], update, week }),
+    [projects, view, update, week],
   )
   return <PaletteBody commands={commands} empty="Add a project to get its commands" onClose={onClose} />
 }

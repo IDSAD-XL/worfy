@@ -99,6 +99,8 @@ export interface TranscriptState {
    * answered about it then. Absent before the first read.
    */
   opening?: number
+  /** What an earlier visit of the Project left: this one has not read the file yet. */
+  kept?: true
 }
 
 interface ClaudeHomeStore {
@@ -804,7 +806,7 @@ const transcriptCopies = keepCopies({
   keep(key) {
     const state = transcriptNow(key)
     if (transcriptOf(key)[2] !== undefined || !state.found) return false
-    setTranscript(key, { ...state, error: undefined, loadingEarlier: false })
+    setTranscript(key, { ...state, error: undefined, loadingEarlier: false, kept: true })
     return true
   },
   drop: (key) =>

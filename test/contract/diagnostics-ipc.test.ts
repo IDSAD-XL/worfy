@@ -193,7 +193,7 @@ describe('diagnostics.blocks', () => {
   it('counts main and the renderer by day apart, and gives the 10 newest lines of both, the newest first', async () => {
     mkdirSync(dir, { recursive: true })
     const at = (hour: number, minute = 0): number => new Date(2026, 11, 6, hour, minute).getTime()
-    const main = [blockLine({ at: at(9), ms: 250, label: 'claudeHome.subagents' }), blockLine({ at: at(11), ms: 300, label: 'epic-status.parse' })]
+    const main = [blockLine({ at: at(9), ms: 250, label: 'claudeHome.subagents' }), blockLine({ at: at(11), ms: 300, label: 'epic-status.parse', build: '3522' })]
     const renderer = Array.from({ length: 10 }, (_, n) => blockLine({ at: at(10, n), ms: 100 + n, label: n % 2 === 0 ? 'render' : 'TimerHandler:setInterval>tick' }))
     writeFileSync(join(dir, BLOCK_LOG_FILE), `${main.join('\n')}\n`)
     writeFileSync(join(dir, RENDERER_LOG_FILE), `${renderer.join('\n')}\n`)

@@ -50,6 +50,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
 })
 
@@ -186,6 +187,57 @@ describe('the live turn of a Session in the Sequence view', () => {
     fireEvent.scroll(scroller)
     send(5, use('b3', 'Bash', { command: 'git status' }))
     expect(top).toBe(4500)
+  })
+
+  // worfy-polish 607: a tick of the clock may give the strip above a second line, and the diagram gets lower with no new row.
+  it('keeps the last row in view when the diagram gets lower with no new row; a reader who scrolled up or came to a moment is not moved', async () => {
+    const watched = new Map<Element, () => void>()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly seen: Element[] = []
+        constructor(private readonly tell: () => void) {}
+        observe(element: Element) {
+          this.seen.push(element)
+          watched.set(element, this.tell)
+        }
+        disconnect() {
+          for (const element of this.seen) watched.delete(element)
+        }
+      },
+    )
+    const sessionId = newSession()
+    const { send, Live } = await live(sessionId)
+    send(0, busy, prompt('push it'))
+    const view = render(<Live />)
+    send(1, use('b1', 'Bash', { command: 'git push' }), asks('p-1', 'b1'))
+    // jsdom lays nothing out: 5000 px of rows, `height` of them shown.
+    const scroller = screen.getByTestId('sequence-scroll')
+    let height = 500
+    let top = 4500
+    Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => 5000 })
+    Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => height })
+    Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => (top = Math.min(value, 5000 - height)) })
+    fireEvent.scroll(scroller)
+    const lower = (to: number) => {
+      height = to
+      act(() => watched.get(scroller)?.())
+    }
+    lower(479)
+    expect(top).toBe(4521)
+    // The reader scrolled up: nothing moves them.
+    top = 3000
+    fireEvent.scroll(scroller)
+    lower(458)
+    expect(top).toBe(3000)
+    // Back at the bottom, then brought to the turn's first section by Open in Sequence: it stays in view.
+    top = 4542
+    fireEvent.scroll(scroller)
+    view.rerender(<Live aim={{ at: s(1), seq: 1 }} />)
+    lower(437)
+    expect(top).toBe(0)
+    view.unmount()
+    expect(watched.has(scroller)).toBe(false)
   })
 
   it('puts the calls of one answer that run together in a frame `parallel ×3`, their answers out of order', async () => {

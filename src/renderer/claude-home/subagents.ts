@@ -256,7 +256,7 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
     for (const sessionId of ids.split('\n')) noteRunning(root, sessionId, anyRunning(trees.get(sessionId) ?? EMPTY_TREE))
   }, [root, ids, trees])
   // The steps a Session's store keeps of a Subagent its tree says ended go (worfy-agent-activity ticket 05): a live
-  // Codex Session sends no event at a Subagent's end, so only its tree tells.
+  // Codex Session sends no event at the end of a Subagent's own Subagent, so only its tree tells.
   useEffect(() => {
     for (const [sessionId, tree] of trees) {
       const ended = flattenSubagents(tree).flatMap((info) => {
@@ -280,7 +280,8 @@ export function useSubagentTree(root: string | undefined, sessionId: string | nu
 }
 
 /**
- * The Subagents at work in a Session whose Vendor names no background tasks: its tree is built in main (a Codex Session's).
+ * The Subagents at work in a Session whose tree is built in main (a Codex Session's), those of its running turn too, which
+ * are no background tasks.
  * As a view that reads the tree has it, the Canvas and the tabs of the Session view among them; none before one did.
  */
 export function vendorSubagentsAtWork(sessionId: string, { bySession }: SubagentsStore = useSubagentsStore.getState()): readonly SubagentInfo[] {

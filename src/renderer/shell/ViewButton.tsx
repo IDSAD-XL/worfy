@@ -18,8 +18,8 @@ export type ViewButtonLook = ViewZone
 export interface ViewButtonProps {
   entry: ViewButtonEntry
   look: ViewButtonLook
-  /** The zone the layout puts it in: the rail's buttons are drawn in the header while there is no rail. */
-  zone: ViewZone
+  /** The zone the layout puts it in: the rail's buttons are drawn in the header while there is no rail. Without one its place is fixed: it is not dragged. */
+  zone?: ViewZone
   /** Without the open Project a view that shows one has nothing to show: the button is inactive. */
   inactive: boolean
   /**
@@ -103,7 +103,7 @@ export function ViewButton({ entry, look, zone, inactive, badged, onContextMenu,
       data-zone={zone}
       data-testid={button.testId}
       data-drop-marker={marker}
-      draggable
+      draggable={zone !== undefined}
       onContextMenu={onContextMenu}
       onKeyDown={onKeyDown}
       onDragStart={onDragStart}

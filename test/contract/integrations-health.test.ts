@@ -268,7 +268,7 @@ describe('what the row says to do', () => {
     expect(row.hint).toMatch(/^Install the command/u)
   })
 
-  // Names no computer has: cmd.exe takes the first word of such a line for the program, and a real npx would load the package.
+  // Names no computer has: cmd.exe may take the first word of such a line for the program (cross-spawn quotes the whole line since 7.1), and a real npx would load the package.
   it.each([
     ['zz-npx @playwright/mcp@latest', 'zz-npx'],
     ['zz-npx mcp-remote https://mcp.example.com/sse', 'zz-npx'],
@@ -282,10 +282,32 @@ describe('what the row says to do', () => {
     ['/opt/tools/zz-no-such /Users/user/Desktop', 'zz-no-such'],
     ['C:\\Program Files\\zz tools\\zz-no-such.cmd', 'zz-no-such.cmd'],
     ['C:\\Program Files\\zz tools\\zz-no-such.cmd D:\\work', 'zz-no-such.cmd'],
+    ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q', 'zz-no-such'],
+    ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q/Rs5t --port 80', 'zz-no-such'],
+    // Where a key may begin no word but the first is sure to be of the path.
+    ['/opt/my tools/zz-no-such Ab3dEf6h/Jk9mNp2q', 'my'],
+    ['/opt/tools/zz-no-such AbCdEf/SecretTail Ab3dEf6h/Jk9mNp2q', 'zz-no-such'],
+    ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q lib/v1/run2.js', 'zz-no-such'],
+    ['/opt/tools/zz-no-such Ab3dEf6h/Jk9mNp2q.js AbCdEf/SecretTail', 'zz-no-such'],
+    // A folder that is not there, with a number in it: a program's file ends the path.
+    ['/Volumes/Work Disk/mcp2/zz-server.js', 'zz-server.js'],
+    ['/Volumes/Work Disk/mcp2/zz-server.js --port 80', 'zz-server.js'],
+    ['C:/Program Files/zzjs20/zz-node.exe', 'zz-node.exe'],
   ])('a whole command line in the place of the command, %s: the name of the program alone', async (line, name) => {
     const row = await failed(stdio(line))
     expect(row.title).toBe(`Local: the command "${name}" was not found`)
     expect(row.said).toBe(row.title)
+  })
+
+  it('a whole command line with a program that is there: what stands behind it is no part of its path, and a folder with a space is', async () => {
+    const folder = join(scratch, 'my tools')
+    const program = join(folder, 'zz-server')
+    mkdirSync(join(folder, 'v1 b2'), { recursive: true })
+    writeFileSync(program, '')
+    expect((await failed(stdio(`${program} plain/words`))).title).toBe('Local: the command "zz-server" was not found')
+    // As a key looks, but its folder is there.
+    const spaced = { ...stdio(join(folder, 'v1 b2', 'server2026abc')), label: 'Spaced' }
+    expect((await failed(spaced)).title).toBe('Spaced: the command "server2026abc" was not found')
   })
 
   it('a token with a character no header takes: that is said, not the network blamed', async () => {

@@ -879,10 +879,10 @@ const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } =
   thinking: { type: 'thinking', at: 1, text: OWN.words, messageId: 'm1', parentToolUseId: null },
   // Two lines: the last one waits for the rest of the block.
   delta: { type: 'delta', at: 1, kind: 'text', text: `${OWN.words}\n${OWN.path}\n`, parentToolUseId: null },
-  tool_use: { type: 'tool_use', at: 1, id: 't1', name: 'mcp__kestrel__run', input: INPUT, parentToolUseId: null, messageId: 'm1' },
+  tool_use: { type: 'tool_use', at: 1, id: 't1', name: 'mcp__kestrel__run', input: INPUT, parentToolUseId: null, messageId: 'm1', skills: ['kestrel'] },
   tool_result: { type: 'tool_result', at: 1, toolUseId: 't1', content: OWN.words, isError: false, parentToolUseId: null, cutOff: true },
   hook: { type: 'hook', at: 1, hookEvent: 'Stop', hookName: OWN.path, exitCode: 1, outcome: 'error', stdout: OWN.words, stderr: OWN.words, toolUseId: 't1' },
-  notice: { type: 'notice', at: 1, kind: 'notification', text: OWN.words, attachments: ATTACHMENTS, recordUuid: 'u1', action: 'open-health', title: OWN.words, details: OWN.words, quotes: true, own: true, waited: true },
+  notice: { type: 'notice', at: 1, kind: 'notification', text: OWN.words, attachments: ATTACHMENTS, recordUuid: 'u1', action: 'open-health', title: OWN.words, details: OWN.words, quotes: true, own: true, waited: true, skills: ['kestrel'], time: { at: 1, words: OWN.words } },
   subagent: {
     type: 'subagent',
     at: 1,

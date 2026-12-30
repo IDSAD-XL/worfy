@@ -11,7 +11,7 @@
 import { sharedOrchestratorContinue } from '../../agent/app-orchestrators'
 import { sharedRegistry } from '../../agent/app-registry'
 import { appAccountLimits } from '../../agent/limits'
-import { appClaudeAccountOfCwd, appProjectLimits } from '../../agent/project-limits'
+import { appClaudeAccountOfCwd } from '../../agent/project-limits'
 import type { Session } from '../../agent/session'
 import { appNow } from '../../clock'
 import { projectStore } from '../../projects/store'
@@ -80,6 +80,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     observe,
     isOrchestrator: (sessionId) => projects.list().some((project) => continuer.sessionOf(project.id) === sessionId),
     session: (sessionId) => liveSession(sessionId, (session) => session),
+    vendor: (sessionId) => liveSession(sessionId, (session) => registry.vendorOf(session) ?? null) ?? 'claude',
     limits: (sessionId) => sessionLimits(sessionId).snapshot(),
     now: appNow,
   })
@@ -90,7 +91,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     shown,
     orchestratorOf: (projectId) => continuer.sessionOf(projectId),
     session: (sessionId) => liveSession<ActionTarget>(sessionId, (session) => session),
-    limits: (projectId) => appProjectLimits(projectId).snapshot(),
+    limits: (sessionId) => sessionLimits(sessionId).snapshot(),
     continuing: (projectId) => continuer.wait(projectId) !== null,
     paused: (projectId) => projects.paused(projectId),
     waits,

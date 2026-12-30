@@ -18,7 +18,7 @@ export type StartedProcess = z.infer<typeof startedProcessSchema>
 export const startedNow = (pid: number): StartedProcess => ({ pid, at: new Date().toISOString() })
 
 /** `ps` counts whole seconds, and the clocks of the two readings are not one. */
-const SLACK_MS = 2000
+export const SLACK_MS = 2000
 const PS_TIMEOUT_MS = 5000
 
 /** A FILETIME (100 ns since 1601) in decimal, in ms since 1970; null when Windows did not give one. */
@@ -35,7 +35,7 @@ export function elapsedMs(etime: string): number | null {
 /** When the process started (ms), `gone` when there is none with the pid, or null when the system does not say. */
 export type StartOf = (pid: number, platform: NodeJS.Platform) => Promise<number | 'gone' | null>
 
-const startOf: StartOf = async (pid, platform) => {
+export const startOf: StartOf = async (pid, platform) => {
   if (platform === 'win32') {
     try {
       const start = (await readWindowsProcessStarts()([pid])).get(pid)

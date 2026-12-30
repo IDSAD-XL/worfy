@@ -108,6 +108,8 @@ interface Fake {
   calls: { channel: string; input: Record<string, unknown> }[]
   draft: ReviewDraft | null
   commits: string[]
+  /** What main counts since the draft's commit; undefined: a main that does not count. */
+  since?: number | null
   emit: (channel: string, payload: unknown) => void
   /** The answers of `channel` come only after `until`. */
   hold?: { channel: string; until: Promise<void> }
@@ -115,13 +117,14 @@ interface Fake {
 
 let main: Fake
 
-function preload(start: { draft?: ReviewDraft | null; commits?: string[]; answers?: Record<string, (input: Record<string, unknown>) => IpcResult<unknown>> } = {}): void {
+function preload(start: { draft?: ReviewDraft | null; commits?: string[]; since?: number | null; answers?: Record<string, (input: Record<string, unknown>) => IpcResult<unknown>> } = {}): void {
   const handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
   let next = 0
   const fake: Fake = {
     calls: [],
     draft: start.draft ?? null,
     commits: start.commits ?? [],
+    ...(start.since === undefined ? {} : { since: start.since }),
     emit: (channel, payload) => {
       for (const each of handlers.values()) if (each.channel === channel) each.handler(payload)
     },
@@ -136,7 +139,7 @@ function preload(start: { draft?: ReviewDraft | null; commits?: string[]; answer
       case 'changes.file':
         return { ok: true, value: { file: hunks(input.path as string) } }
       case 'changes.commits':
-        return { ok: true, value: { base: null, commits: fake.commits.map((sha) => ({ sha, short: sha.slice(0, 7), author: 'dev-bo', date: '2026-11-20T10:00:00Z', subject: 'x' })) } }
+        return { ok: true, value: { base: null, commits: fake.commits.map((sha) => ({ sha, short: sha.slice(0, 7), author: 'dev-bo', date: '2026-11-20T10:00:00Z', subject: 'x' })), ...(fake.since === undefined ? {} : { since: fake.since }) } }
       case 'prReview.draft':
         return draftAnswer()
       case 'prReview.start':
@@ -374,6 +377,18 @@ describe('Review mode', () => {
       await waitFor(() => expect(screen.getByTestId('pr-review-new-commits').textContent).toContain(said), { timeout: ms(10_000) })
       view.unmount()
     }
+  })
+
+  it.each([
+    ['with main merged in, main counts its commits too', { commits: [NEW_HEAD, MIDDLE, HEAD], since: 14 }, '14 new commits since you started'],
+    ['a main that does not count: by the place in the list', { commits: [NEW_HEAD, MIDDLE, HEAD] }, '2 new commits since you started'],
+    ['a count that failed is no number', { commits: [NEW_HEAD, MIDDLE, HEAD], since: null }, 'The head moved since you started'],
+    ['after a force-push the draft\'s commit is not of the pull request', { commits: [NEW_HEAD, MIDDLE], since: 14 }, 'The head moved since you started'],
+  ] as const)('the count: %s (worfy-polish ticket 605)', async (_what, { commits, ...count }, said) => {
+    preload({ draft: draftOf({ startedOn: HEAD, payload: { body: 'Mine.', comments: [] } }), commits: [...commits], ...count })
+    await mountReview({ row: row({ headRefOid: NEW_HEAD }) })
+    await waitFor(() => expect(calls('changes.commits')).toMatchObject([{ since: HEAD }]), { timeout: ms(10_000) })
+    await waitFor(() => expect(screen.getByTestId('pr-review-new-commits').textContent).toContain(said), { timeout: ms(10_000) })
   })
 
   it('Ask the agent to add comments on the person\'s draft; while the agent writes, Stop and Take over stop its Session', async () => {

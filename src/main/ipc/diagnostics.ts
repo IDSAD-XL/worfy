@@ -37,7 +37,7 @@ export function diagnosticsHandlers(deps: DiagnosticsDeps): HandlerModule {
       const now = deps.now()
       const [main, renderer] = await Promise.all([readBlockLog(dir, BLOCK_LOG_FILE), readBlockLog(dir, RENDERER_LOG_FILE)])
       const recent: RecentLine[] = [
-        ...newestBlocks(main, now, RECENT_LINES).map((block) => ({ source: 'main' as const, ...block })),
+        ...newestBlocks(main, now, RECENT_LINES).map(({ at, label, ms }) => ({ source: 'main' as const, at, label, ms })),
         ...newestBlocks(renderer, now, RECENT_LINES).map((block) => ({ source: 'renderer' as const, ...block })),
       ]
       recent.sort((a, b) => b.at - a.at)

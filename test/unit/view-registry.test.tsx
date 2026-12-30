@@ -52,7 +52,7 @@ afterEach(() => {
 })
 
 describe('the registry', () => {
-  it('names the main area of each of the eleven views; only eight of them have a View button', () => {
+  it('names the main area of each of the twelve views; only eight of them have a View button of the layout', () => {
     expect(VIEWS.map((view) => [view.id, view.area])).toEqual([
       ['canvas', 'Canvas'],
       ['session', 'Session'],
@@ -65,6 +65,7 @@ describe('the registry', () => {
       ['story', 'Code story'],
       ['changes', 'Changes'],
       ['epic-overview', 'Epic overview'],
+      ['week', 'Weekly analytics'],
     ])
     expect(VIEWS.filter((view) => view.button !== undefined).map((view) => view.id)).toEqual(['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'jira', 'acceptance', 'schedules'])
   })

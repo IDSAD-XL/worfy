@@ -368,6 +368,32 @@ describe('an issue is made', () => {
     expect(github.issues).toHaveLength(3)
   })
 
+  it('never for an error no known installation has any more: the night deletes what waits of it', async () => {
+    await withIssue()
+    write('soon')
+    db.sqlite.exec('DELETE FROM group_days')
+    await worker.scheduled({ cron: NIGHT, scheduledTime: Date.now() }, env)
+    await runs()
+    // The issue is to be told that its line does not read.
+    expect(rows('SELECT fingerprint, times FROM issue_jobs')).toEqual([{ fingerprint: FINGERPRINT, times: 0 }])
+    db.sqlite.exec('DELETE FROM issues')
+    await runs(3)
+    expect(github.issues).toHaveLength(1)
+    await worker.scheduled({ cron: NIGHT, scheduledTime: Date.now() }, env)
+    await runs()
+    expect(jobs()).toEqual([])
+  })
+
+  it('and the night leaves every other job where it is', async () => {
+    const job = (fingerprint: string, times: number): void => void db.sqlite.prepare('INSERT INTO issue_jobs (fingerprint, times, after) VALUES (?, ?, ?)').run(fingerprint, times, '2099-01-01')
+    db.sqlite.prepare("INSERT INTO issues (fingerprint, number, created) VALUES ('told', 7, ?)").run(TODAY)
+    job('told', 0)
+    job('waits', 2)
+    job('nobody has it', 0)
+    await worker.scheduled({ cron: NIGHT, scheduledTime: Date.now() }, env)
+    expect(rows("SELECT fingerprint FROM issue_jobs WHERE fingerprint <> '' ORDER BY fingerprint")).toEqual([{ fingerprint: 'told' }, { fingerprint: 'waits' }])
+  })
+
   it('again when the first try did not arrive, or GitHub has refused it; a refused one takes no place of the day', async () => {
     const one = await friend()
     const errors = Array.from({ length: 6 }, (_, index) => ({ fingerprint: `${index}`.repeat(16), label: 'main-uncaught', count: 9 - index }))

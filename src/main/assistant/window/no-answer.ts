@@ -1,7 +1,7 @@
 // What the Chat of the Assistant says in place of an answer that did not come (worfy-polish ticket 371): the reason in
 // worfy's own words where worfy knows it (session/trouble.ts), and what the user can do. New chat is named only where
 // another conversation can help: it gives up what was said, and brings back neither the Limits nor a sign-in.
-import { clockText } from '../../agent/orchestrator-continue'
+import { clockText } from '../../../shared/clock-text'
 import type { AssistantRun } from '../session/runner'
 import type { Trouble } from '../session/trouble'
 import type { WakeStuck } from '../wake/planner'

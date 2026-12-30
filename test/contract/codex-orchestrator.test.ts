@@ -44,10 +44,10 @@ import { codexSessions } from '../../src/main/vendors/codex/session'
 import type { HarnessHooksPart } from '../../src/main/vendors/harness-hooks'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import type { LimitWindow } from '../../src/shared/agent/limits'
+import type { LimitsState, LimitWindow } from '../../src/shared/agent/limits'
 import { DEFAULT_SETTINGS, type SessionSettings } from '../../src/shared/agent/settings'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
-import { RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
+import { RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import { ORCHESTRATOR_HEIGHT, ORCHESTRATOR_KIND, ORCHESTRATOR_WIDTH, readOrchestratorData } from '../../src/shared/ipc/orchestrator'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../src/shared/vendors/capabilities'
@@ -170,6 +170,8 @@ interface HarnessOptions {
   limitsClock?: number
   /** Codex's windows known before the run (the app's poll). */
   codexWindows?: LimitWindow[]
+  /** Claude's windows in limits.json (default none). */
+  claudeWindows?: LimitsState['windows']
   /**
    * What each read of Codex's windows anew answers, in order (the last again after); none: no such read.
    * The app's `usage.refresh(olderThanMs, vendor)` reads when asked for Codex with age 0, with no
@@ -193,6 +195,8 @@ interface HarnessOptions {
   elsewhere?: (vendor: VendorId) => Promise<string | null>
   /** Auto-continue on for the Project (worfy-retry ticket 05): AutopilotDeps.retry with the switch on. */
   autoContinue?: boolean
+  /** AutopilotDeps.tasksGraceMs: the wait for a turn after the last background task ended. */
+  tasksGraceMs?: number
 }
 
 /**
@@ -340,7 +344,7 @@ function harness(options: HarnessOptions) {
     clock === undefined
       ? undefined
       : {
-          state: () => ({ windows: {} }),
+          state: () => ({ windows: options.claudeWindows ?? {} }),
           windows: (vendor) => (vendor === 'codex' ? codexWindows : null),
           observeSession: (isSession, listener) => observeSessionLimits((sink) => registry.observe(sink), isSession, listener),
           send: (sessionId, text) => void registry.get(sessionId).send(text),
@@ -386,6 +390,7 @@ function harness(options: HarnessOptions) {
     harness: () => 'plugin',
     keepAwake: () => ({ start: () => undefined, stop: () => undefined }),
     settleMs: 60_000,
+    ...(options.tasksGraceMs === undefined ? {} : { tasksGraceMs: options.tasksGraceMs }),
   })
   autopilots.push(autopilot)
   launcher.attachAutopilot(autopilot)
@@ -446,6 +451,26 @@ describe('Autopilot on a Codex Orchestrator (worfy-multi-vendor ticket 37)', () 
     expect(h.data()).toMatchObject({ sessionId: WAVE_THREAD, vendor: 'codex' })
     // The unattended Full access is not saved as the person's pick.
     expect([...h.picks.values()].every((picks) => picks.permissionMode !== 'bypassPermissions' && picks.permissionMode !== 'full-access')).toBe(true)
+  })
+
+  // worfy-polish ticket 601: a Codex Subagent that works on after the Wave's turn is a background task of the run.
+  it.each([
+    ['ends', false],
+    ['is gone with the process of Codex', true],
+  ])('waits for a Subagent that works on after the turn, until it %s', async (_name, dies) => {
+    const h = harness({ vendor: () => 'codex', scripts: ['turn', 'autopilot-subagent', 'resume'], hooksApproved: true, tasksGraceMs: 20 })
+    await h.autopilot.start(PROJECT, EPIC)
+    await until(() => h.autopilot.state(PROJECT).backgroundTasks === 1, 'the run to wait for the Subagent')
+    expect(h.autopilot.state(PROJECT)).toMatchObject({ status: 'running', backgroundTasks: 1 })
+    const tasks = async () => (await h.journal()).flatMap((event) => (event.kind === 'background-tasks' ? [event.tasks.map(({ description }) => description)] : []))
+    await until(async () => (await tasks()).length === 1, 'the line of the journal')
+    expect(await tasks()).toEqual([['impl_01']])
+    expect((await h.journal()).some((event) => event.kind === 'run-stopped' || event.kind === 'wave-finished')).toBe(false)
+    if (dies) children.findLast((child) => !hasExited(child))?.kill('SIGKILL')
+    // The fake ends the Subagent after this request.
+    else await h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!).commands()
+    await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to go on')
+    expect(h.autopilot.state(PROJECT).backgroundTasks).toBe(0)
   })
 
   it("starts on the Project's defaultVendor: a Node saved with a Claude Code session starts a new Codex thread on the Vendor's own model, and the next start resumes that thread", async () => {
@@ -936,6 +961,20 @@ describe('the Limits of a Run on Codex and the gate queue\'s turn (worfy-multi-v
     expect(hit).not.toHaveProperty('reason')
     expect(events.some((event) => event.kind === 'run-stopped')).toBe(false)
   })
+
+  // worfy-polish ticket 603: limits.json holds the windows of Claude alone, and they say nothing of a refusal of Codex.
+  for (const autoContinue of [false, true]) {
+    for (const status of [null, 'rejected']) {
+      it(`usage-limit-no-windows with the week of Claude at 100 % (${status ?? 'no status'}), Auto-continue ${autoContinue ? 'on' : 'off'}: a try in 30 minutes, neither a stop nor a wait for Claude's reset`, async () => {
+        const week = { utilization: 1, resetsAt: CLOCK / 1000 + 100 * 3600, status, receivedAt: CLOCK - 1000, source: status === null ? 'usage' : 'sdk' }
+        const h = harness({ vendor: () => 'codex', scripts: ['turn', 'usage-limit-no-windows', 'resume'], hooksApproved: true, limitsClock: CLOCK, claudeWindows: { seven_day: week }, autoContinue })
+        await h.autopilot.start(PROJECT, EPIC)
+        await until(() => ['waiting', 'stopped'].includes(h.autopilot.state(PROJECT).status), 'the refusal of Codex')
+        expect(h.autopilot.state(PROJECT)).toMatchObject({ status: 'waiting', waitingFor: 'limits', limitsWindow: null, resumesAt: CLOCK + RECHECK_MS, reason: null })
+        expect((await h.journal()).some((event) => event.kind === 'run-stopped')).toBe(false)
+      })
+    }
+  }
 
   it('usage-limit-quota: refused with no window used up, the Run stops at once with vendor-quota and the error text, without a wait', async () => {
     const h = harness({ vendor: () => 'codex', scripts: ['turn', 'usage-limit-quota', 'resume'], hooksApproved: true, limitsClock: CLOCK })

@@ -41,13 +41,14 @@ interface Jumps {
 
 /**
  * The jumps of a chat, `other`, and the one to its poll; the newer of the two is the one the Transcript gets. `earlier`: the
- * messages before those the chat has. `past`: where those begin in the file, and which opening of the file they are of.
+ * messages before those the chat has. `past`: where those begin in the file, which opening of the file they are of, and
+ * whether an earlier visit left them: a poll of theirs may be answered by now, so the ask waits for this visit's opening.
  */
-export function usePollJump(polls: PollsHere | null, other: Jumps, earlier: EarlierControl | undefined, past: { earlier: number | null; opening?: number }): Jumps {
+export function usePollJump(polls: PollsHere | null, other: Jumps, earlier: EarlierControl | undefined, past: { earlier: number | null; opening?: number; kept?: true }): Jumps {
   const { jump: otherJump, onJump: onOther } = other
   const ask = usePollAsk((state) => state.ask)
   const [mine, setMine] = useState<{ ask: number; jump: TranscriptJump; over: TranscriptJump | null } | null>(null)
-  const isAsked = ask !== null && polls !== null && ask.sessionId === polls.sessionId && ask.seq !== mine?.ask
+  const isAsked = ask !== null && polls !== null && past.kept !== true && ask.sessionId === polls.sessionId && ask.seq !== mine?.ask
   // The agent may have written much since it asked: read on until a poll comes. The last one is the only one that may be open.
   const readsOn = isAsked && polls.polls.size === 0 && earlier?.loading === false
   const load = useRef(earlier?.load)

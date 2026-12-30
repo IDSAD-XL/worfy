@@ -90,7 +90,7 @@ function restAnswers(head = oid('b')): Record<string, unknown> {
       { sha: oid('2'), commit: { message: 'Second step', author: { name: 'Bob', date: '2026-11-19T11:00:00Z' } } },
     ],
     [`repos/${API}/commits/${COMMIT}?per_page=100&page=1`]: { sha: COMMIT, files: [ghFile(API, 'src/only-in-commit.ts')] },
-    [`repos/${API}/compare/${REVIEWED}...${oid('b')}`]: { merge_base_commit: { sha: REVIEWED }, files: [ghFile(API, 'src/since-review.ts')] },
+    [`repos/${API}/compare/${REVIEWED}...${oid('b')}`]: { merge_base_commit: { sha: REVIEWED }, ahead_by: 12, files: [ghFile(API, 'src/since-review.ts')] },
     [files(WEB, 6, 1)]: [ghFile(WEB, 'not-fetched.ts', { blob_url: `https://github.com/${WEB}/blob/${oid('f')}/not-fetched.ts` })],
     [`repos/${WEB}/commits/${REVIEWED}?per_page=100&page=1`]: { sha: REVIEWED, files: [ghFile(WEB, 'only-in-commit.ts')] },
   }
@@ -112,6 +112,8 @@ describe('the diff of a pull request', () => {
   let first: string
   let head: string
   let later: string
+  /** The head after main was merged into the PR and one commit more. */
+  let merged: string
   const gitCalls: string[][] = []
   let indexBefore: string
 
@@ -132,6 +134,10 @@ describe('the diff of a pull request', () => {
     gitIn(repo, 'checkout', '-q', 'main')
     // main moves on after the PR was opened: its commit is not the PR's.
     later = commit(repo, 'main moves on', { 'main-only.txt': 'main\n' })
+    gitIn(repo, 'checkout', '-q', '-b', 'updated', head)
+    gitIn(repo, 'merge', '-q', '--no-edit', 'main')
+    merged = commit(repo, 'after the merge', { 'c.txt': 'new\n' })
+    gitIn(repo, 'checkout', '-q', 'main')
 
     world = ghWorld(join(root, 'gh'), { accounts: [] })
     writeFileSync(join(world.dir, 'rest.json'), JSON.stringify(restAnswers()))
@@ -171,6 +177,17 @@ describe('the diff of a pull request', () => {
       const whole = (await call(changesFile, { projectId: 'p', subject: localPr(), repo: WEB, scope: { kind: 'all' }, path: 'a.txt', whole: true })).file
       expect(whole.kind === 'hunks' && whole.whole).toBe(true)
       expect(whole.kind === 'hunks' ? whole.hunks[0]!.lines.length : 0).toBe(41)
+    })
+
+    it('counts the commits since a commit as git rev-list does: those of main merged into the PR too, which its list leaves out (worfy-polish ticket 605)', async () => {
+      const subject = { ...localPr(), headOid: merged }
+      const { commits, since } = await call(changesCommits, { projectId: 'p', subject, repo: WEB, since: head })
+      expect(commits.findIndex((each) => each.sha === head)).toBe(2)
+      expect(since).toBe(3)
+      expect(gitIn(repo, 'rev-list', '--count', `${head}..${merged}`)).toBe('3')
+      expect((await call(changesCommits, { projectId: 'p', subject, repo: WEB, since: merged })).since).toBe(0)
+      // Asked for no count, it makes none.
+      expect(await call(changesCommits, { projectId: 'p', subject, repo: WEB })).not.toHaveProperty('since')
     })
 
     it('Commit and Since my review: one commit, and the head against the commit the review was on', async () => {
@@ -350,6 +367,15 @@ describe('the diff of a pull request', () => {
       // Since my review takes a commit, never a branch name.
       const [named] = (await call(changesList, { projectId: 'p', subject: ghPr, scope: { kind: 'compare', repo: API, ref: 'main' } })).repos
       expect(named!.error).toMatch(/commit/u)
+    })
+
+    it('the commits since a commit are counted by the compare that Since my review reads, and it is asked once; a commit GitHub does not have has no count (worfy-polish ticket 605)', async () => {
+      const kept = await call(changesCommits, { projectId: 'p', subject: ghPr, repo: API })
+      await call(changesList, { projectId: 'p', subject: ghPr, scope: { kind: 'compare', repo: API, ref: REVIEWED } })
+      const before = start()
+      expect(await call(changesCommits, { projectId: 'p', subject: ghPr, repo: API, since: REVIEWED })).toEqual({ ...kept, since: 12 })
+      expect(world.calls().slice(before)).toEqual([])
+      expect(await call(changesCommits, { projectId: 'p', subject: ghPr, repo: API, since: oid('e') })).toEqual({ ...kept, since: null })
     })
 
     it('a PR of more than 3,000 files: the first 3,000 — 30 pages of 100 — and the answer says so', async () => {

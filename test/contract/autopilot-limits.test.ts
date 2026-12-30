@@ -16,6 +16,7 @@ import { LimitsTracker, LIMITS_FILE, observeSessionLimits, type SessionLimitsSta
 import { LimitsRefresher, type UsageReader } from '../../src/main/agent/limits-usage'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
+import type { EventSink } from '../../src/main/agent/session/types'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { openRun, readRecentRuns, readRun } from '../../src/main/autopilot/journal'
 import { CONTINUE_TEXT, continueText, LimitsWait, WALL_TICK_MS, wallTimer } from '../../src/main/autopilot/limits-wait'
@@ -29,7 +30,7 @@ import type { LimitsState } from '../../src/shared/agent/limits'
 import { sdkMessageToEvents } from '../../src/shared/vendors/claude/events'
 import { budgetDecision, budgetFromSettings, budgetResumeAt, budgetStopText, daysToReset, nextLocalDayStart, type AutopilotBudget } from '../../src/shared/autopilot/budget'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
-import { MAX_WAIT_MS, RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
+import { MAX_WAIT_MS, RATE_LIMITED, RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import { unknownDurationText, windowNeverFitsText, windowWaitText, type RunMode, type StartWindow } from '../../src/shared/autopilot/run-mode'
 import { autopilotChanged, autopilotStateSchema, autopilotStatusLine, type AutopilotState } from '../../src/shared/ipc/autopilot'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
@@ -1664,6 +1665,138 @@ describe('LimitsWait', () => {
     subject.passed()
     windows = { seven_day: week, five_hour: refusing }
     expect(refused()).toEqual({ kind: 'recheck', at: now + RECHECK_MS })
+  })
+
+  // worfy-polish ticket 603.
+  it('goes by the model of the last `init` of its Session: the week of another model is not waited for, and holds no wait that is over', () => {
+    const sinks: EventSink[] = []
+    let sooner: () => boolean = () => false
+    let now = START_MS
+    const H = 3_600_000
+    const opus = { utilization: 1, resetsAt: S(START_MS + 100 * H), status: 'rejected', receivedAt: START_MS, source: 'sdk' }
+    const week = { ...opus, resetsAt: S(START_MS + 50 * H) }
+    let windows: LimitsState['windows'] = { seven_day_opus: opus }
+    const subject = new LimitsWait({
+      state: () => ({ windows }),
+      observeSession: (isSession, listener, onModel) => observeSessionLimits((sink) => (sinks.push(sink), () => undefined), isSession, listener, onModel),
+      send: () => undefined,
+      now: () => now,
+      schedule: (_at, _fire, early) => {
+        sooner = early ?? sooner
+        return () => undefined
+      },
+    })
+    subject.watch((id) => id === 'mine')
+    const init = (sessionId: string, model: string): void => {
+      for (const sink of sinks) sink(sessionId, { type: 'init', sdkSessionId: 's', model, permissionMode: 'default', apiKeySource: 'none', cwd: '/nowhere', claudeCodeVersion: null, slashCommands: [] } as unknown as AgentEvent)
+    }
+    const refused = () => subject.plan({ window: null, resetsAt: null }, true)
+    init('mine', 'claude-sonnet-5-0')
+    init('another', 'claude-opus-5-6')
+    expect(refused()).toEqual({ kind: 'recheck', at: START_MS + RECHECK_MS })
+    // The person picked Opus meanwhile.
+    init('mine', 'claude-opus-5-6')
+    expect(refused()).toMatchObject({ kind: 'at', window: 'seven_day_opus' })
+    init('mine', 'claude-sonnet-5-0')
+    windows = { seven_day_opus: opus, seven_day: week }
+    const plan = refused()
+    expect(plan).toMatchObject({ kind: 'at', window: 'seven_day' })
+    subject.wait((plan as { at: number }).at, () => undefined)
+    now += 60_000
+    expect(sooner()).toBe(false)
+    windows = { seven_day_opus: opus, seven_day: { ...week, utilization: 0.1, status: null, receivedAt: now, source: 'usage' } }
+    expect(sooner()).toBe(true)
+    // The event of the turn named the week of Opus, refused to a Subagent say: one try, then the window that may refuse.
+    subject.passed()
+    windows = { seven_day_opus: opus, five_hour: { ...opus, utilization: 0.4, resetsAt: S(START_MS + 3 * H), status: null } }
+    const named = { window: 'seven_day_opus', resetsAt: opus.resetsAt }
+    expect(subject.plan(named)).toEqual({ kind: 'recheck', at: now + RECHECK_MS })
+    expect(subject.plan(named)).toMatchObject({ kind: 'at', window: 'five_hour' })
+  })
+
+  // worfy-polish ticket 603: the refusal of a Session that was told nothing names no window.
+  it('a refusal by the text alone with nothing told before: a try after 30 minutes, then the reset of the window with a share', () => {
+    let now = START_MS
+    const reset = START_MS + 3 * 3_600_000
+    const subject = new LimitsWait({
+      state: () => ({ windows: { five_hour: { utilization: 0.4, resetsAt: S(reset), status: null, receivedAt: START_MS, source: 'statusline' } } }),
+      observeSession: () => () => undefined,
+      send: () => undefined,
+      now: () => now,
+    })
+    const refused = () => subject.plan(subject.hitOf({ isError: true, interrupted: false, message: "You've hit your limit · resets 3pm" })!)
+    expect(refused()).toEqual({ kind: 'recheck', at: START_MS + RECHECK_MS })
+    now += RECHECK_MS
+    subject.resume()
+    expect(refused()).toEqual({ kind: 'at', at: reset + RESUME_MARGIN_MS, resetsAt: reset, window: 'five_hour' })
+  })
+
+  /** A LimitsWait over Limits the test sets, with the early end of its last wait. */
+  function follows(vendor?: () => string) {
+    const world = { now: START_MS, windows: {} as LimitsState['windows'], sooner: (): boolean => false }
+    const deps = {
+      state: () => ({ windows: world.windows }),
+      observeSession: () => () => undefined,
+      send: () => undefined,
+      now: () => world.now,
+      schedule: (_at: number, _fire: () => void, early?: () => boolean) => {
+        world.sooner = early ?? world.sooner
+        return () => undefined
+      },
+    }
+    return Object.assign(world, { subject: new LimitsWait(deps, undefined, vendor) })
+  }
+  const NONE = { window: null, resetsAt: null }
+
+  // worfy-polish ticket 603.
+  it('a try after a passing 429 is none of the Limits: the first refusal of the Limits after it gets a try of its own, the second one waits for the reset', () => {
+    const w = follows()
+    const reset = START_MS + 3 * 3_600_000
+    w.windows = { five_hour: { utilization: 0.4, resetsAt: S(reset), status: null, receivedAt: START_MS, source: 'statusline' } }
+    expect(w.subject.plan(RATE_LIMITED)).toEqual({ kind: 'recheck', at: START_MS + RECHECK_MS })
+    w.now += RECHECK_MS
+    expect(w.subject.plan(NONE)).toEqual({ kind: 'recheck', at: w.now + RECHECK_MS })
+    // The usage request told of room after the 429, but before that refusal: no word of room.
+    w.windows = { five_hour: { ...w.windows.five_hour!, source: 'usage', receivedAt: w.now - 60_000 } }
+    w.now += RECHECK_MS
+    expect(w.subject.plan(NONE)).toMatchObject({ kind: 'at', resetsAt: reset, window: 'five_hour' })
+  })
+
+  // worfy-polish ticket 603.
+  it('a wait for a window that may refuse ends early once the agent or the usage request tells of its room; a status line does not end it', () => {
+    const w = follows()
+    const drawn = { utilization: 0.4, resetsAt: S(START_MS + 5 * 3_600_000), status: null, receivedAt: START_MS, source: 'statusline' }
+    w.windows = { five_hour: drawn }
+    w.subject.plan(NONE)
+    w.now += RECHECK_MS
+    const plan = w.subject.plan(NONE)
+    expect(plan).toMatchObject({ kind: 'at', window: 'five_hour' })
+    w.subject.wait((plan as { at: number }).at, () => undefined)
+    w.now += 60_000
+    expect(w.sooner()).toBe(false)
+    w.windows = { five_hour: { ...drawn, receivedAt: w.now } }
+    expect(w.sooner()).toBe(false)
+    w.windows = { five_hour: { ...drawn, receivedAt: w.now, source: 'usage', utilization: 1 } }
+    expect(w.sooner()).toBe(false)
+    w.windows = { five_hour: { ...drawn, receivedAt: w.now, source: 'usage' } }
+    expect(w.sooner()).toBe(true)
+    // Refused after that too: the tries go on.
+    w.subject.resume()
+    expect(w.subject.plan(NONE)).toEqual({ kind: 'recheck', at: w.now + RECHECK_MS })
+  })
+
+  // worfy-polish ticket 603: the stored state holds the windows of Claude alone.
+  it('a Session of another Vendor waits for no window of Claude, whatever its status; for the one its own refusal names as before', () => {
+    const w = follows(() => 'codex')
+    const week = { utilization: 1, resetsAt: S(START_MS + 100 * 3_600_000), receivedAt: START_MS, source: 'usage' }
+    for (const status of [null, 'rejected']) {
+      w.windows = { seven_day: { ...week, status }, five_hour: { ...week, utilization: 0.2, status: null, source: 'statusline' } }
+      for (const far of [false, true]) {
+        for (let tries = 0; tries < 3; tries++) expect(w.subject.plan(NONE, far)).toEqual({ kind: 'recheck', at: w.now + RECHECK_MS })
+      }
+    }
+    const reset = START_MS + 3_600_000
+    expect(w.subject.plan({ window: 'primary', resetsAt: S(reset) })).toMatchObject({ kind: 'at', resetsAt: reset, window: 'primary' })
   })
 
   // worfy-polish ticket 583.

@@ -125,7 +125,8 @@ describe('Interrupt of the toast', () => {
     const { shown, press, tell } = await mount()
     await tell(warning('a'))
     await press('Interrupt')
-    expect(screen.getByTestId('interrupt-question-text').textContent).toBe('3 agents work in the background. Interrupt stops them too:')
+    // This window never opened the Session's Project: it does not know the Vendor (worfy-polish ticket 601).
+    expect(screen.getByTestId('interrupt-question-text').textContent).toBe('3 agents work in the background. Interrupt may stop them too:')
     await answer('interrupt-question-keep')
     expect(interrupts()).toEqual([])
     expect(shown()).toHaveLength(1)

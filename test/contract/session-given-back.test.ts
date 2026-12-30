@@ -385,6 +385,23 @@ describe('a run a person took over while its background tasks live', () => {
     expect(processes()).toHaveLength(2)
   })
 
+  it('Codex begins no turn with the end of a task: the message goes to a new process at once (worfy-polish ticket 601)', async () => {
+    // One of its two Subagents works on after the turn.
+    const { session, processes, texts, notices, taskLists } = runOf('codex', ['subagents-turn', 'masking-resume'])
+    await idle(session)
+    session.send('Audit.', [], { own: true })
+    await vi.waitFor(() => expect(taskLists()).toEqual([1]), UNTIL)
+    await idle(session)
+    await session.becomeAttended(NODE)
+    // The fake ends the Subagent after this request.
+    await session.commands()
+    await vi.waitFor(() => expect(taskLists()).toEqual([1, 0]), UNTIL)
+    expect(session.send('Push it.')).toBe('sent')
+    await vi.waitFor(() => expect(texts()).toEqual([['Audit.'], ['Push it.']]), UNTIL)
+    expect(processes()[1]).toMatchObject({ unattended: false, scheduled: false, alone: true })
+    expect(notices()).toEqual([])
+  })
+
   // What else may be in the queue, and what may end the wait. Without held messages: the tests above; with them, held by an
   // Interrupt or put off by Start now: the message goes by itself, past them.
   //   the report's turn ends, or 30 seconds pass   the message goes, what is held stays held

@@ -958,10 +958,12 @@ describe('the summary and the usage', () => {
     w.core.ingest(question())
     w.core.ingest(event({ source: 'workflow', id: 'pay/05', subject: { kind: 'ticket', id: 'pay/05', label: 'pay 05' }, kind: 'blocked', text: 'Declined by the owner' }))
     w.core.ingest({ ...runStopped(), stopReason: 'user-stop' })
+    // The Limits reset by themselves (worfy-polish 605).
+    w.core.ingest(event({ source: 'limits', id: 'five_hour', projectId: null, subject: { kind: 'limit', id: 'five_hour', label: 'five_hour' }, kind: 'limit-warning', text: 'Limits: five_hour close to its end' }))
     const { summary, items } = w.window.view()
     // Waits lists them still.
-    expect(items).toHaveLength(3)
-    expect(summary).toMatchObject({ came: 3, waiting: 1, first: [items.find((item) => item.kind === 'question')!.id] })
+    expect(items).toHaveLength(4)
+    expect(summary).toMatchObject({ came: 4, waiting: 1, first: [items.find((item) => item.kind === 'question')!.id] })
     expect(summary.projects.reduce((sum, each) => sum + each.waiting, 0)).toBe(1)
   })
 

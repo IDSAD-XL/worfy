@@ -48,6 +48,35 @@ describe('the skill was called', () => {
     expect(states([says(SKILL_ROUND), skill()])).toEqual([])
   })
 
+  it('by a typed skill that asks in rounds, whose call of `grilling` the history may not have', () => {
+    for (const name of ['/grill-me', '/worfy:grill-me', '/worfy:grill-with-docs', '/worfy:wayfinder']) expect(states([person(`${name} the storage`), says(SKILL_ROUND)]), name).toEqual(['open'])
+    // The model may read about these without the one that asks.
+    for (const name of ['grill-me', 'worfy:wayfinder']) expect(states([skill(name), says(SKILL_ROUND)]), name).toEqual([])
+  })
+
+  describe('in a Codex Session (worfy-live-blocks ticket 07)', () => {
+    const command = (more: { skills?: string[]; parentToolUseId?: string } = {}): AgentEvent => ({ type: 'tool_use', id: 'exec-1', name: 'commandExecution', input: { command: "/bin/zsh -lc 'cat /plugins/worfy/skills/grilling/SKILL.md'", cwd: '/repo' }, parentToolUseId: null, ...more })
+    const typed = (text: string, ...skills: string[]): AgentEvent => ({ type: 'notice', kind: 'user', text, skills })
+
+    it('by the command that reads its instructions, not by a command that names their path', () => {
+      expect(states([command({ skills: ['grill-me', 'grilling'] }), says(SKILL_ROUND)])).toEqual(['open'])
+      for (const call of [command(), command({ skills: ['grill-me'] }), command({ skills: ['grilling'], parentToolUseId: 'thr_agent' })]) expect(states([call, says(SKILL_ROUND)])).toEqual([])
+    })
+
+    it('by the skill a message of the history calls', () => {
+      for (const name of ['worfy:grill-me', 'grill-with-docs', 'worfy:wayfinder', 'grilling']) expect(states([typed(`$${name} the storage`, name), says(SKILL_ROUND)]), name).toEqual(['open'])
+      expect(states([typed('$release-notes for 1.2', 'release-notes'), says(SKILL_ROUND)])).toEqual([])
+      expect(states([person('$worfy:grill-me is a skill'), says(SKILL_ROUND)])).toEqual([])
+    })
+
+    it('and such a message answers no poll, as the typed command of a live chat does not; words that name a skill do', () => {
+      const asked = [typed('$worfy:grill-me the storage', 'worfy:grill-me'), says(SKILL_ROUND)]
+      expect(states([...asked, typed('$release-notes for 1.2', 'release-notes')])).toEqual(['open'])
+      expect(states([...asked, typed('S3, then $release-notes', 'release-notes')])).toEqual(['chat'])
+      expect(states([...asked, person('$5 a month is fine')])).toEqual(['chat'])
+    })
+  })
+
   it('is not known while earlier messages are not loaded: the round is a poll', () => {
     expect(states([says(SKILL_ROUND)], false)).toEqual(['open'])
     expect(states([says(SKILL_ROUND)], true)).toEqual([])

@@ -28,6 +28,8 @@
 }
 
 .w-asst {
+  /* What the narrow look at the end of this file is measured by. */
+  container: w-asst / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -871,6 +873,9 @@
   font-size: 11px;
   color: var(--text-muted);
 }
+.w-asst-cause > span {
+  flex: none;
+}
 .w-asst-cause__item {
   min-width: 0;
   display: inline-flex;
@@ -883,9 +888,8 @@
   font: inherit;
   font-size: 11px;
   color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 .w-asst-cause__item:disabled {
@@ -921,7 +925,7 @@
   background: var(--border);
 }
 /* A note of worfy's own in the conversation, which goes on through it (worfy-polish 556): what the chat may do now. */
-.w-asst-note {
+.w-asst-chat-note {
   margin: 14px 2px;
   padding: 7px 10px;
   border: 1px solid var(--assistant-border);
@@ -1620,6 +1624,8 @@
 }
 .w-asst-change__foot {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
   align-items: center;
   padding: 8px 10px;
@@ -1709,7 +1715,7 @@
 }
 .w-asst-offer__can {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
   gap: 10px 16px;
 }
 .w-asst-offer__can h4 {
@@ -1759,6 +1765,8 @@
 }
 .w-asst-offer__row {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   margin-top: 12px;
 }
@@ -1766,4 +1774,141 @@
   margin-top: 6px;
   font-size: var(--text-11);
   color: var(--text-muted);
+}
+
+/* A chip as wide as its card at most: a long name goes on in a second line. That of a Machine ends in «…» (above). */
+.w-asst-meta > .w-asst-chip:not(.w-asst-chip--machine) {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 18px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* The card of a Session's permission request, in a panel far narrower than a Session's. */
+.w-asst-question .w-permission__head {
+  flex-wrap: wrap;
+}
+.w-asst-question .w-permission__tool {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.w-asst-question .w-permission__actions .w-button {
+  flex: 0 1 auto;
+  height: auto;
+  min-height: var(--button-height);
+  white-space: normal;
+}
+
+/*
+ * The narrow section (worfy-polish ticket 609): in a sidebar of the usual 264 px it is 203 px wide, in the least one, of
+ * 220 px, 159 px. The four tabs with a count beside Waits and Chat need 272 px in one row: below 290 px they stand in two
+ * rows, and what stood side by side in a card goes under each other. No text is smaller.
+ */
+@container w-asst (width < 290px) {
+  .w-asst-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(max-content, 1fr));
+  }
+  /* What stands at the right of a title goes under it when the title takes the line: beside a long one it would leave it
+     a word to a line. The icon before the title stays with it: 26 px and the gap, 14 px and the gap. */
+  .w-asst-item__top,
+  .w-asst-change__head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .w-asst-item__main {
+    flex-basis: auto;
+    max-width: calc(100% - 35px);
+  }
+  .w-asst-change__title {
+    flex-basis: auto;
+    max-width: calc(100% - 21px);
+  }
+  .w-asst-item__since,
+  .w-asst-change__hint {
+    margin-left: auto;
+  }
+  /* Three lines of the source: the name after the dot is what tells one item from another. */
+  .w-asst-source:not(.w-asst-source--note) > span:first-of-type {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-height: 15px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .w-asst-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .w-asst-now__state,
+  .w-asst-project,
+  .w-asst-step {
+    flex-wrap: wrap;
+  }
+  .w-asst-now__state > span,
+  .w-asst-step__text {
+    flex-basis: calc(100% - 28px);
+  }
+  .w-asst-step > .w-asst-button {
+    margin-left: 28px;
+  }
+  .w-asst-project {
+    gap: 0 8px;
+  }
+  .w-asst-project__name {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  /* The time and the thumbs over the words, which take the whole width. */
+  .w-asst-journal {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    align-items: center;
+  }
+  .w-asst-journal__text {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .w-asst-cause {
+    flex-wrap: wrap;
+  }
+  /* The label on a line of its own, then before and after, side by side while they fit. */
+  .w-asst-change__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+  .w-asst-change__row > * {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .w-asst-change__row > .w-asst-change__label {
+    flex: 1 0 100%;
+  }
+  /* The buttons under the words; the mark before «Applied at» stays in their line. */
+  .w-asst-change .w-asst-change__foot > span {
+    flex: 1 0 calc(100% - 24px);
+  }
+  .w-asst-changes__correct {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .w-asst-changes .w-asst-changes__correct input {
+    flex-basis: 100%;
+  }
+}
+
+/* At the least width of the sidebar the header has no room for the name of the Machine beside the title. */
+@container (width < 203px) {
+  .w-sidebar-section[data-section-id='AssistantSection'] .w-sidebar-section__line {
+    flex-wrap: wrap;
+    align-content: center;
+    padding-block: 4px;
+  }
+  .w-sidebar-section[data-section-id='AssistantSection'] .w-sidebar-section__meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }

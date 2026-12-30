@@ -31,6 +31,7 @@ it, and it stops when worfy quits. The quit first lets the Sessions' external ca
 `git push` or `gh pr merge`, for 60 seconds at most. Meanwhile every window shows **Quitting worfy** with those calls and
 **Quit now**, and a message sent to a Session waits in its queue. Then each turn is interrupted, and a process that does not
 exit within 7.5 seconds is killed. Restart now of an Update quits the same way; a shutdown of the system does not wait.
+With nothing to wait for, for example no live Session, worfy quits at once.
 A call that waits for your permission has not started, so the quit does not wait for it, a Subagent's or Codex's
 included. Allow it while the quit still waits for another one, and the quit waits for it too. Once the wait is over, an
 Allow starts nothing. The call that started a Subagent has begun itself: the quit waits for it also while
@@ -53,7 +54,8 @@ like the rest of the queue. Otherwise nobody can tell whether the agent took it,
 goes until "Send queued". That holds for a person's messages. When worfy's own message ("continue" after a restart,
 Auto-continue, an Update at a Wave boundary) had not begun its turn, the Session counts as cut off in a turn: the next
 start sends "continue" again, within the hour and the cap below. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
-appears only after a restart into an Update that runs now, not after one that failed to install. A message you wrote in the Session of a scheduled run goes on with
+appears only after a restart into an Update that runs now, not after one that failed to install. The time is by the clock of the
+computer that shows the chat, also for a Session on a Linked machine. A message you wrote in the Session of a scheduled run goes on with
 that run, or waits at its Node, held (see [Schedules](schedules.md#a-restart-of-worfy)). A Session that an Autopilot run owns is left to the run. Its queue, without
 what the run itself had put there, comes back, held, once no run owns the Orchestrator. So does the queue that **Start
 now** put aside for the time of the run, before it, as those messages are older; worfy's own messages in that one do not
@@ -375,9 +377,10 @@ does not say what works, changes nothing.
 
 The
 rule is the same for the buttons of the header and the input field, in the Orchestrator's chat and a Product Session too, for the Interrupt of a Session
-Node, and for both buttons of a quiet turn. Force stop of Autopilot has a window of its own. Codex names no background tasks:
-worfy asks by its running Subagents, as their tree shows them, and says that Interrupt "may stop" them, because what Codex does
-with them is not known. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
+Node, and for both buttons of a quiet turn. Force stop of Autopilot has a window of its own. In a Codex Session
+worfy asks by its running Subagents, as their tree shows them, with those that work on after an earlier turn, each once. It says that Interrupt
+"may stop" them, because what Codex does with them is not known; worfy itself counts them as stopped once the turn is interrupted.
+It says the same of a Session whose Project this window has not opened, as the warning of low memory may name one: which agent runs it is not known there. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
 does not say which tasks live; worfy then goes by the events that came since the window opened, and with none of them Interrupt acts at once.
 An Interrupt that the chat of the Assistant proposes says the number on its card ([Assistant](assistant.md)); on a Linked machine with an older worfy, which does not know that
 question, it goes through without it.
@@ -394,9 +397,10 @@ taken does not go back to the queue: a notice line says that it was not sent aga
 An Orchestrator relaunched meanwhile hands a waiting message to its new Session with the queue, but not one of a run. An
 Orchestrator whose saved conversation the agent does not find any more starts a new one, and its new Session gets the waiting messages in their
 order, held: they were written for the old conversation, so the person decides whether to send them. When Codex runs in another
-folder than `~/.codex`, a notice in the new Session names the old conversation and where older ones are. When the login shell did
-not answer, the agent may have looked in the wrong folder: then the Orchestrator keeps the conversation, and the message fails
-with that reason until worfy is started again.
+folder than `~/.codex`, a notice in the new Session names the old conversation and where older ones are. When the login shell had
+not answered as the agent started, the agent may have looked in the wrong folder: then the Orchestrator keeps the conversation, and the message fails
+with that reason. For Codex this holds until worfy is started again. For Claude Code a later read of the shell that succeeds is enough:
+"Check again" in Settings → Health reads it.
 
 **Closing.** The user cannot close a Session whose turn works: "The Session is in a turn: Interrupt it before closing". That
 is a Session in `busy`, and one in `needs_permission` whose turn works on beside the question of a background Subagent; a
@@ -409,8 +413,7 @@ It fills the Node, its text scrolls and its two buttons stay in view on the smal
 closes, neither takes another press. A close that would lose the messages, from a caller that does not take them back, is refused: "2 messages wait
 in the queue: send or remove them before closing the Session". worfy's own closes
 do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account (it names the Sessions and their queued
-messages itself) and Quit. worfy does not know of the Subagents
-of Codex that work after the turn, so there Close asks nothing.
+messages itself) and Quit. A Subagent of Codex that works on after the turn is such a task too ([Vendors](vendors.md)).
 
 **An Orchestrator Session that did not start.** Its view says why, "The Session did not start: …", with **Retry**. A Retry that
 fails too leaves the line there with its own reason.
@@ -546,6 +549,8 @@ its last turn the same way. When the Session goes live in the open view, its thr
 chat goes by the live events. A turn that failed or was interrupted says so at its end, with Codex's reason, also after a
 restart. The last turn of a thread may have no recorded end: Codex says the same of a turn that works in a terminal and of
 one that was killed. worfy shows such a turn as one that works, its open call as running, until the next turn of the thread.
+In a thread worfy started, a turn with no sign since this worfy started is over: its Codex went with the worfy before. Its open
+call was cut off, and its open Subagents were stopped.
 
 **Model, effort and permission mode.** Three pickers sit under the input field; the header does not repeat them. A
 picker's tooltip has what the Session told of itself: the whole name of the model it runs on (`claude-opus-5-6`), and the level
@@ -664,27 +669,27 @@ same. A window that reloads starts the card empty. When Masking could not check 
 the card shows why with «Send as is» ([Masking](masking.md), "Settings that cannot be read").
 
 **Polls.** A round of questions of `/grill-me`, `/grill-with-docs` or `/wayfinder` is drawn as a poll in the chat of a
-Claude Code Session and of a Product Session. Every question of the round is on screen with its number, its text and the
+Session, of Claude Code and of Codex alike, and of a Product Session. Every question of the round is on screen with its number, its text and the
 agent's advice. Options stand one under another as lines of text, and only the chosen one has a frame. The option the
 advice names carries the mark "Advice", with the reason under it, without the option's letter. Advice
 that names no option, or belongs to a question without options, stands on a line of its own.
 
 A press on an option answers the question. "Yes" takes the advice, and stands only where there are no options. "Answer in
-your own words" opens a field. The last action replaces the one before it. Words typed before a button was pressed stay,
-with a line that says they are not in the answer. "Clear answer" takes a pressed answer back. An option is a
+your own words" opens a field. The last action replaces the one before it. Words typed before a button was pressed stay in
+the field, struck through: they are not in the answer, as the tooltip of the field says under the pointer and at the focus of
+the keyboard, and an edit of them makes them the answer again. "Clear answer" takes a pressed answer back. In a narrow chat the two links read "Own words" and "Clear". An option is a
 button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
 points of its own under a point, a code block, facts the question does not choose among.
 Nothing is chosen in advance.
 
-An answered question folds into one line: its number, its title, the answer and "Change", which opens it again with the
-answer as it was. A click, Space or Enter folds it at once. The arrows, Home and End only choose; such a question, and one
-answered in words, folds when the person goes on to something else; a dialog or a menu over the chat and the find bar do not fold it. After
-a press the focus stands on the next question without an answer, and after the last one on "Send answers"; a person who went
-on is where they went. A screen reader hears which answer was taken. The chat does not move under the pointer: at the bottom
-it stays at the bottom.
+An answered question stays as it was, with all its options and the chosen one marked, and another option is one press away.
+A click, Space, Enter, the arrows, Home and End choose; a press on the chosen option changes nothing. The focus stays where
+the answer was given, and an answer does not move the chat: neither a question nor the line with "Send answers" gets taller
+or lower by it, at any width. A screen reader hears which answer was taken and how many
+questions have one; words are read once, when the person leaves the field.
 
-"Yes to all advice" fills the questions that have no answer, folds them and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
-ordinary message with every question, the ones left out as "no answer". The input field and its comments stay as they are.
+"Yes to all advice" fills the questions that have no answer and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
+ordinary message with every question, the ones left out as "no answer"; Enter held down sends once. The input field and its comments stay as they are.
 An answer typed in the input field works as before.
 
 | After that | The poll |
@@ -703,9 +708,8 @@ A click on the line of a folded poll shows the message as the agent wrote it. Th
 window and another Machine show the same. Before an answer goes, the poll looks once more whether one has come from
 elsewhere; then it folds and sends nothing. Two answers sent in the same second both go, and the chat shows both.
 
-What is filled in and not sent is kept in this window's storage on this Machine: the buttons, the words and the
-questions left open. It is there after another Session, another Project, Resume and a restart of worfy, and it does not go to
-another Machine. Resume of an older conversation makes a new Node, and the answers move to it; where both Nodes had one for a
+What is filled in and not sent is kept in this window's storage on this Machine: the buttons and the words. It is there
+after another Session, another Project, Resume and a restart of worfy, and it does not go to another Machine. Resume of an older conversation makes a new Node, and the answers move to it; where both Nodes had one for a
 question, the later counts.
 It holds what was typed, as the comments on quotes do, not the placeholders of Masking. It goes
 when the history has the answer, and when the Node is removed; an archived Node keeps it. A Node keeps the polls of the three Sessions filled in last;
@@ -722,13 +726,17 @@ Known limitations of a poll:
   "Overlaps a comment · Open it", or its highlight can stand at the wrong words.
 
 A round before a compaction stays a poll, and so does a round asked in the terminal; an answer typed there folds it. Find (⌘F)
-counts the agent's texts in a poll, not its buttons or the answers on it, and opens the folded question or poll the match is
+counts the agent's texts in a poll, not its buttons or the answers on it, and opens the folded poll the match is
 in. Copy gives the agent's message as it was written. A selection inside a poll gets no comment; the text before and after
 it does, and the comment keeps its place when the poll folds.
 
 When worfy is not sure that a message is a round, the message stays text. It stays text when a question of it stands word
-for word in what the Session read before (a file, a message of the person), when the skill `grilling` was never called in
-the Session, in a Subagent's transcript and in a Codex Session. While the beginning of a long history is not loaded, worfy
+for word in what the Session read before (a file, the output of a command, a message of the person), when the skill
+`grilling` was never called in the Session, and in a Subagent's transcript. The skill counts as called when the agent calls
+it with its Skill tool, and when the person types `/grilling`, `/grill-me`, `/grill-with-docs` or `/wayfinder`. Codex has no
+such tool: there the agent reads the skill's `SKILL.md` with a command, and that read counts as the call. So a Codex Session
+that read the file `skills/grilling/SKILL.md` for another reason and then writes questions in that format shows them as a
+poll. While the beginning of a long history is not loaded, worfy
 cannot tell whether the skill was called or the file was read there, and draws the poll; "Load earlier" can turn it into
 text. A poll is an answer in words, not a permission: a command still asks for its own. Why worfy reads the format of the skill:
 [ADR-0131](../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
@@ -750,8 +758,8 @@ turn that starts meanwhile is at `needs_permission` until the answer, but works 
 ("A quiet turn" above). The request goes without an answer when its Subagent ends or is stopped, when the last Subagent in the
 background ends and no turn runs, on Interrupt of a later turn, on `/clear`, and when the Session closes, restarts or
 crashes. A request worfy cannot match to a Subagent waits as long as any of them lives; a proposed Profile change is
-always such a request, since the tool is not told who calls it. Codex does not list its
-Subagents: a request of one waits until its own turn or thread ends, or Codex withdraws it.
+always such a request, since the tool is not told who calls it. A request of a Codex Subagent waits until its own turn or
+thread ends, until worfy counts it as stopped, or until Codex withdraws it.
 
 **Attachments.** "+", a drop anywhere on the chat and a pasted image all add an attachment to the field. A message
 takes 20 attachments. In the field of the Session view and of a Session Node, an image shows as a 48-pixel square
@@ -1290,7 +1298,7 @@ for a process also asks the system.
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards; why Claude Code asks, in plain words | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
-| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; for find `src/renderer/polls/poll-find.ts`, for a click in Needs you `src/renderer/polls/poll-jump.ts` |
+| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat; the skill a Codex Session called | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; for find `src/renderer/polls/poll-find.ts`, for a click in Needs you `src/renderer/polls/poll-jump.ts`; for the skill `src/main/vendors/codex/items.ts`, `src/main/vendors/codex/history.ts` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
 | Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1307,7 +1315,7 @@ transcript files are parsed into ([Vendors](vendors.md)). The
 events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. A Subagent's events
 (its calls, their answers, its text) are not among them: each Subagent keeps its own newest 100, so Subagents push none of
 the 5000 out. A list goes when the Subagent's task finishes or its tree says it ended (a live Codex Session sends no end of
-a Subagent), and every list when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
+a Subagent's own Subagent), and every list when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
 one that stepped longest ago going first. Its own Agent and Workflow calls and their answers are in both, for
 the Subagent tree. An approval of Auto-approval All is not among the 5000 either: the store keeps the ids of the approved
 calls beside them, for the marks. `queue`, `settings`,
@@ -1364,7 +1372,7 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   `test/unit/session-side-question.test.tsx`: side questions; the second over the real SDK and a stand-in process.
 - `test/unit/poll-round.test.ts`, `test/unit/poll-answer.test.ts`, `test/unit/poll-read.test.ts`, `test/unit/poll.test.tsx`,
   `test/unit/poll-store.test.tsx`, `test/unit/poll-in-transcript.test.tsx`, `test/unit/session-find.test.tsx`,
-  `test/e2e/poll.spec.ts`, `test/e2e/linked-poll.spec.ts`: polls.
+  `test/contract/polls-codex.test.ts`, `test/e2e/poll.spec.ts`, `test/e2e/linked-poll.spec.ts`, `test/e2e/codex-session.spec.ts` (a round of Codex): polls.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes;
   `test/unit/session-comment-paths.test.tsx`: every way out of a Session and back with a comment not sent.
@@ -1421,8 +1429,8 @@ Space into its latest steps, up to 10, live: each call with the time it began (`
 status line, and a mark of how it ended — a spinner while it runs, a check when done, a cross on an error, each named for a
 screen reader. With none yet the row says "No steps yet". The row of an Agent call shows the call's input under the steps.
 When the Subagent ends, the row is closed and looks and opens as before. A Session worfy does not hold has no steps to open:
-its Subagent's own transcript, opened from the rail, shows them. In a Codex Session the live call that starts a Subagent is
-a plain tool row, with no line and no steps: that Subagent's line is on its Node and in the rail.
+its Subagent's own transcript, opened from the rail, shows them. A Codex Subagent has a
+row of its own, with the same line and steps; the call that started it, when Codex shows one, stays a plain tool row.
 
 **Status.**
 

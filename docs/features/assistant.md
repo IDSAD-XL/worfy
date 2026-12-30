@@ -91,6 +91,12 @@ the section Assistant, whether the Assistant is on or off. Then four tabs, **Wai
 **Chat**, the usage line and the box to write to the Assistant. The texts of the section are in English; the Assistant
 itself speaks the language of the Guide.
 
+**In a narrow sidebar**, up to about 350 pixels and so at its usual 264, the four tabs stand in two rows of two, whole,
+with the counts beside Waits and Chat. What stands side by side in a card of a wide section goes under each other there:
+the time under a long title, the button of a step under its words, before and after of a change under its name, the text of a
+Journal row under its time and thumbs. Nothing is smaller, and nothing goes past the edge at 220 pixels, the least width of
+the sidebar. A code block and a wide table of an answer scroll sideways in their bubble.
+
 **By the keyboard and with a screen reader.** The tabs are one Tab stop: ← and →, Home and End choose among them. Chat is
 a log: a screen reader reads a new message once, whole, and not the messages that were there when the tab opened. A
 button that goes away with its press gives the focus on, to a place where one more Enter decides nothing. Dismiss of an
@@ -209,7 +215,8 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
 - When nothing goes on and nothing waits, or all the text told of is over 16 hours old, there is no text and no request: "Nothing goes on, and nothing waits for you." So it is when only items that ask nothing of the user are left.
 - **Waits for you** is for what the user has to answer, decide or do. A blocked Ticket has it only when its `Waits:` names the
   owner or a Machine; one that was declined, or that waits for a date or an agent, is told to the model as a Ticket that asks nothing of
-  the user, and so is a Run of Autopilot that did all its Tickets or that the user stopped, cancelled or discarded.
+  the user, and so is a Run of Autopilot that did all its Tickets or that the user stopped, cancelled or discarded. A window
+  of the Limits near its end, or reached, asks nothing either: it resets by itself.
 - worfy joins two parts the model wrote for one Project, and takes the Project's name away from the beginning of a heading or a line under it.
 - The names of Projects, headings, the three labels and bold are all the form it has. A link, a picture, HTML, code or a command in it is only
   words, and so is a label worfy does not know; a line of a list under a heading without any label is shown without one. A text kept from before this form shows as paragraphs, and one from before the names of Projects shows its headings as they were.
@@ -228,7 +235,9 @@ another tab or section, a closed sidebar or a restart of worfy, and goes with th
 take comes back into the box, before what is written there by then, with an empty line between. The answer comes when the Assistant has finished it; until then
 its steps show what it does, and before the first one three dots show that it works. An answer that had not come when worfy quit shows "I was turned off before I
 answered. What I did until then stays." after the next start. A message that came while the tab was out of sight, in a collapsed sidebar or behind
-another section, is in sight when it is back.
+another section, is in sight when it is back. While the user is at the end of the chat it stays at its end as it grows:
+with a message, a step, a list that has been read, or a smaller sidebar. It does not move under a user who scrolled up, who opened something in it, or
+who types an answer to a poll. After any press or key in it the chat stands still for a second, then follows again.
 
 **The steps.** Above the answer stands the same line of icons as in a Session on Compact ([Transcripts and
 usage](transcripts-and-usage.md)): one icon for each step in its order, the last one live, and beside it what goes on now
@@ -884,13 +893,13 @@ four modes.
 
 - **Continue the Session.** While the Assistant is on, a Session on the Canvas whose turn the Limits refused — not an
   Orchestrator and not a Session an Autopilot Run owns — waits for their reset, and its chat says "worfy: waiting for
-  the Limits, they reset at 06:02". A message from the user ends the wait, and so do Limits reset before their time. With On its own or Pre-approved, worfy sends
+  the Limits, they reset at 06:02", by the clock of the computer that shows the chat. A message from the user ends the wait, and so do Limits reset before their time. With On its own or Pre-approved, worfy sends
   the Session a fixed text once the reset has passed ("Continue from where you stopped: the Limits refused your previous
   turn, and they have reset."). After a passing 429 of the API ([A passing 429](autopilot-faults.md#waiting-for-the-limits))
   it tries again in 30 minutes, and both the chat and the text speak of the API, not of the Limits. An Orchestrator is continued by Auto-continue instead ([Orchestrator
   modes](orchestrator-modes.md)).
 - **Wake the Orchestrator.** With On its own or Pre-approved, an Orchestrator that is idle, has no background task
-  alive, is not owned by a Run, is not waited for by Auto-continue, and whose Limits allow work gets a fixed text from
+  alive, is not owned by a Run, is not waited for by Auto-continue, and whose Limits (those of the account it runs under) allow work gets a fixed text from
   worfy: the Limits allow work now; check the Subagents that stopped and continue each by SendMessage to the same agent.
   One Orchestrator is woken at most 6 times in 24 hours this way. When it stands again without starting a Subagent and
   without anyone writing to it, the closed list did not help, and the item wakes the Assistant at once, one time per
@@ -1287,7 +1296,7 @@ hooks](skills-agents-and-hooks.md)). The Assistant runs on Claude Code only, not
 
 **The text of Summary** is written without the Assistant's Session: one request to Haiku with no tools, no settings, no
 Session and no transcript, by the way the narrator of a Product Session goes. main puts together what the request reads,
-one JSON record per line: the items that wait, the blocked Tickets and finished Runs that ask nothing of the user, after what waits and what is in work, the questions already answered with their answers, each Session with its
+one JSON record per line: the items that wait, the blocked Tickets, finished Runs and states of the Limits that ask nothing of the user, after what waits and what is in work, the questions already answered with their answers, each Session with its
 state, the last message given to its agent, what the agent said before and after it and what the user answered since, the
 Tickets in work or done in
 the last 16 hours with their Epics, Autopilot, and the Schedules. A Ticket says what it is for: the paragraphs and list

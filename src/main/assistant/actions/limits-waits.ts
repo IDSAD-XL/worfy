@@ -18,9 +18,9 @@
 // the closed list continues Codex Sessions often enough for a refused turn to matter.
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { LimitsState } from '../../../shared/agent/limits'
+import { noticeTime, type NoticeTime } from '../../../shared/agent/quoting-notices'
 import type { SessionLimitsWait } from '../../../shared/assistant/actions'
 import { RATE_LIMITED_WORDS } from '../../../shared/autopilot/resume-at'
-import { clockText } from '../../agent/orchestrator-continue'
 import type { EventSink } from '../../agent/session/types'
 import { observeSessionLimits } from '../../agent/limits'
 import { LimitsWait } from '../../autopilot/limits-wait'
@@ -31,7 +31,9 @@ export interface LimitsWaitsDeps {
   /** Whether the Session is a Project's Orchestrator: Auto-continue answers those, this module does not. */
   isOrchestrator(sessionId: string): boolean
   /** The live Session; null when it is gone. */
-  session(sessionId: string): { readonly unattended: boolean; notice(text: string): void } | null
+  session(sessionId: string): { readonly unattended: boolean; notice(text: string, time?: NoticeTime): void } | null
+  /** The Vendor of the Session: a wait of another one than Claude reads no window of `limits` (LimitsWait). */
+  vendor(sessionId: string): string
   /**
    * The Limits state of the Claude Code account of the Session's Project (LimitsTracker.snapshot of that account;
    * worfy-accounts ticket 07): the reset when the Session did not report one.
@@ -98,14 +100,18 @@ export class LimitsWaits {
   private entryOf(sessionId: string): Entry {
     let entry = this.entries.get(sessionId)
     if (entry !== undefined) return entry
-    const wait = new LimitsWait({
-      state: () => this.deps.limits(sessionId),
-      observeSession: (isSession, listener) => observeSessionLimits((sink) => this.deps.observe(sink), isSession, listener),
-      // The wait sends nothing: the closed list does, with main's own text.
-      send: () => undefined,
-      now: this.now,
-      ...(this.deps.schedule === undefined ? {} : { schedule: this.deps.schedule }),
-    })
+    const wait = new LimitsWait(
+      {
+        state: () => this.deps.limits(sessionId),
+        observeSession: (isSession, listener, onModel) => observeSessionLimits((sink) => this.deps.observe(sink), isSession, listener, onModel),
+        // The wait sends nothing: the closed list does, with main's own text.
+        send: () => undefined,
+        now: this.now,
+        ...(this.deps.schedule === undefined ? {} : { schedule: this.deps.schedule }),
+      },
+      undefined,
+      () => this.deps.vendor(sessionId),
+    )
     entry = { wait, unwatch: wait.watch((id) => id === sessionId), inTurn: false, since: null }
     this.entries.set(sessionId, entry)
     return entry
@@ -164,9 +170,9 @@ export class LimitsWaits {
     entry.since ??= this.now()
     entry.wait.wait(plan.at, () => this.tell(sessionId))
     this.tell(sessionId)
-    const at = clockText(plan.at, this.now())
+    const time = noticeTime(plan.at, this.now())
     const why = entry.wait.rateLimited ? RATE_LIMITED_WORDS : 'waiting for the Limits, no reset time reported'
-    this.notice(sessionId, plan.kind === 'at' ? `worfy: waiting for the Limits, they reset at ${at}` : `worfy: ${why}, next try at ${at}`)
+    this.notice(sessionId, plan.kind === 'at' ? `worfy: waiting for the Limits, they reset at ${time.words}` : `worfy: ${why}, next try at ${time.words}`, time)
   }
 
   /** No wait goes on, and the next refusal starts a new one; the listeners hear of it if one went on. */
@@ -188,10 +194,10 @@ export class LimitsWaits {
   }
 
   /** A line of worfy's in the Session's chat, once the event being handled has reached the windows (as orchestrator-continue.ts does). */
-  private notice(sessionId: string, text: string): void {
+  private notice(sessionId: string, text: string, time?: NoticeTime): void {
     queueMicrotask(() => {
       try {
-        this.deps.session(sessionId)?.notice(text)
+        this.deps.session(sessionId)?.notice(text, time)
       } catch {
         // The Session is gone: there is no one to tell.
       }

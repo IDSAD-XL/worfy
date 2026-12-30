@@ -11,6 +11,7 @@ import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { HistorySession } from '../../src/shared/ipc/claude-home'
 import type { ProjectView } from '../../src/shared/ipc/projects'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { ms } from '../time-scale'
 
 const ROOT = '/Users/test/projects/demo'
 const PROJECT: ProjectView = { id: 'demo-0000000a', name: 'demo', path: ROOT, branch: 'main' }
@@ -31,6 +32,10 @@ let nodes: ReturnType<typeof node>[]
 let views: SessionNodeView[]
 /** Live processes of the registry with another `entrypoint` than their transcript's; the others are those of `sessions` marked live. */
 let liveAs: Record<string, string>
+/** What main says when it refuses a channel. */
+let refused: Record<string, string>
+/** The Sessions main would resume. */
+let resumable: string[]
 const live = () => sessions.filter((session) => session.live).map((session) => ({ sessionId: session.sessionId, pid: 1, cwd: ROOT, status: 'idle', entrypoint: liveAs[session.sessionId] ?? session.entrypoint }))
 
 beforeEach(() => {
@@ -39,8 +44,11 @@ beforeEach(() => {
   nodes = []
   views = []
   liveAs = {}
+  refused = {}
+  resumable = []
   const bridge = {
     invoke: (channel: string) => {
+      if (refused[channel] !== undefined) return Promise.resolve({ ok: false, error: refused[channel] })
       const value: unknown =
         channel === 'claudeHome.sessions'
           ? { live: live(), history: sessions }
@@ -51,7 +59,7 @@ beforeEach(() => {
               : channel === 'sessions.views'
                 ? { views }
                 : channel === 'sessions.resumable'
-                  ? { verdicts: {} }
+                  ? { verdicts: Object.fromEntries(resumable.map((id) => [id, { resumable: true, cwd: ROOT }])) }
                   : undefined
       return Promise.resolve(value === undefined ? { ok: false, error: `no ${channel}` } : { ok: true, value })
     },
@@ -258,5 +266,27 @@ describe('History: the popover of the sidebar (the kit Popover, worfy-ui-kit tic
     await flush()
     expect(popover()).toBeNull()
     expect(document.activeElement).toBe(button())
+  })
+})
+
+describe('History: what main refused (worfy-polish ticket 605)', () => {
+  it('a Session that is not resumed says why in words, without the name of a channel or of the home folder', async () => {
+    sessions = [history('S-1', 'cli')]
+    resumable = ['S-1']
+    refused = { 'sessions.resume': "sessions.resume failed: ENOSPC: no space left on device, open '/Users/user/alpha/.lock'" }
+    const { HistoryPopover } = await import('../../src/renderer/session/HistoryPopover')
+    render(<HistoryPopover project={PROJECT} onClose={() => undefined} />)
+    const row = await screen.findByTestId('history-session')
+    await vi.waitFor(() => expect(within(row).getByTestId('history-resume')).toHaveProperty('disabled', false), { timeout: ms(10_000) })
+    fireEvent.click(within(row).getByTestId('history-resume'))
+    expect((await within(row).findByTestId('history-resume-why')).textContent).toBe("ENOSPC: no space left on device, open '~/alpha/.lock'")
+  })
+
+  it('a history that is not read says so the same way', async () => {
+    refused = { 'claudeHome.sessions': "claudeHome.sessions failed: EACCES: permission denied, scandir '/home/user/.claude/projects'" }
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { HistoryPopover } = await import('../../src/renderer/session/HistoryPopover')
+    render(<HistoryPopover project={PROJECT} onClose={() => undefined} />)
+    expect((await screen.findByText(/^The history could not be read/)).textContent).toBe("The history could not be read: EACCES: permission denied, scandir '~/.claude/projects'")
   })
 })

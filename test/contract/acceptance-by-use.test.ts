@@ -6,13 +6,15 @@
 // has no other way to it, and it is never started (the Stable copy line of an item asks gh by itself, through a source of
 // its own, which refuses here). The clock is given.
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WALK_MS, acceptByUse, saysDone } from '../../src/main/acceptance/by-use'
+import { OWNER_CHECKS_DIR, removeOwnerCheckList, writeOwnerCheckList, type OwnerCheckItem, type OwnerCheckShared } from '../../src/main/acceptance/list-file'
 import { byUsePath } from '../../src/main/acceptance/not-yet-store'
+import { readSentDecisions } from '../../src/main/acceptance/sent-store'
 import { AcceptanceService, type AcceptanceHub } from '../../src/main/acceptance/service'
 import { readStableBuilds, recordUse } from '../../src/main/acceptance/stable-builds'
 import { ActionLauncher } from '../../src/main/actions/launch'
@@ -20,12 +22,13 @@ import { acceptanceHandlers } from '../../src/main/ipc/acceptance'
 import { runGit, type RefGitRunner } from '../../src/main/workflow/main-ref'
 import { addDays } from '../../src/shared/acceptance/by-use'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
-import type { AcceptanceState, ByUseCard } from '../../src/shared/ipc/acceptance'
+import type { AcceptanceState, ByUseCard, ByUseItem } from '../../src/shared/ipc/acceptance'
 import { defaultActionTemplates } from '../../src/shared/projects/action-templates'
 import { evidenceItems } from '../../src/shared/workflow/evidence'
 import type { Ticket, WorkflowDelta, WorkflowModel } from '../../src/shared/workflow/types'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
+import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({
@@ -159,18 +162,23 @@ function usedFrom(sha: string, from: number, to: number): void {
   running = sha
 }
 
-/** The app's launcher before a stand-in Session. */
-function launcher(service: AcceptanceService): ActionLauncher {
+/**
+ * The app's launcher before a stand-in Session. `lists`: the Orchestrator's Harness reads a list of checks (worfy-polish
+ * ticket 602); without it, as with an older one, each check goes in a message of its own. `opened` runs once the
+ * Orchestrator has opened.
+ */
+function launcher(service: AcceptanceService, { lists = false, opened = async () => undefined }: { lists?: boolean; opened?: () => Promise<void> } = {}): ActionLauncher {
   const made = new ActionLauncher({
     projectRoot: () => root,
     settings: () => ({ actionTemplates: defaultActionTemplates('plugin') }),
     branch: async () => 'main',
     workflow: async () => model(),
     sessions: { create: () => { throw new Error('no Session Node is created') } },
-    orchestrators: { open: async () => ({ sessionId: 's-1' }) },
+    orchestrators: { open: async () => (await opened(), { sessionId: 's-1' }) },
     registry: { get: () => ({ send: (text: string) => (beforeSend(), texts.push(text), 'queued' as const) }) },
     bindings: { setLaunch: () => undefined },
     acceptance: { check: service.checkDecision.bind(service), markSent: service.markSent.bind(service) },
+    ownerCheckLists: { readable: () => lists, write: (_projectId: string, ...list: [OwnerCheckShared, readonly OwnerCheckItem[]]) => writeOwnerCheckList(projectDir, ...list, now), remove: removeOwnerCheckList },
   } as unknown as ConstructorParameters<typeof ActionLauncher>[0])
   made.attachAutopilot({ running: () => false })
   return made
@@ -454,13 +462,13 @@ describe('Accept', () => {
       meanwhile()
       await publish(service)
     }
-    return acceptByUse(service, send, { projectId: PROJECT, epic: EPIC, items: [...card!.items, card!.epicLine!] })
+    return acceptByUse(service, { ownerCheck: send as unknown as ActionLauncher['ownerCheck'], ownerCheckList: async () => null }, { projectId: PROJECT, epic: EPIC, items: [...card!.items, card!.epicLine!] })
   }
 
   it.each<[string, () => void, string]>([
     ['a Fail', () => (rows[0]!.items = [PANEL, FAIL]), 'one of its checks has a Fail'],
-    ['a new check', () => rows[0]!.items.push('- [ ] (manual) The badge counts'), 'has another check to make by now'],
-    ['a new check that stays with the owner', () => rows[0]!.items.push('- [ ] (manual) The PC shows the list'), 'has another check to make by now'],
+    ['a new check', () => rows[0]!.items.push('- [ ] (manual) The badge counts'), 'shop is not accepted as a whole'],
+    ['a new check that stays with the owner', () => rows[0]!.items.push('- [ ] (manual) The PC shows the list'), 'shop is not accepted as a whole'],
   ])('%s that comes while the checks are sent holds back the line of the Epic', async (_what, meanwhile, why) => {
     expect(await acceptWhile(meanwhile)).toEqual({ sent: 2, total: 3, refused: expect.stringContaining(why) as unknown })
     expect(texts).toHaveLength(2)
@@ -477,8 +485,9 @@ describe('Accept', () => {
     const [card] = await cards(service)
     let sent = (): void => undefined
     const request = { projectId: PROJECT, epic: EPIC, items: card!.items }
-    const first = acceptByUse(service, () => new Promise<void>((resolve) => (sent = resolve)), request)
-    await expect(acceptByUse(service, async () => undefined, request)).rejects.toThrow('shop is being accepted already')
+    const one = (ownerCheck: () => Promise<void>) => ({ ownerCheck: ownerCheck as unknown as ActionLauncher['ownerCheck'], ownerCheckList: async () => null })
+    const first = acceptByUse(service, one(() => new Promise<void>((resolve) => (sent = resolve))), request)
+    await expect(acceptByUse(service, one(async () => undefined), request)).rejects.toThrow('shop is being accepted already')
     sent()
     await vi.waitFor(() => {
       sent()
@@ -495,6 +504,173 @@ describe('Accept', () => {
     }
     expect(await accept(service, [...card!.items, card!.epicLine!])).toEqual({ ok: true, value: { sent: 1, total: 3, refused: 'The Session is closed' } })
     expect(texts).toHaveLength(1)
+  })
+})
+
+describe('Accept in one message (worfy-polish ticket 602)', () => {
+  const NASTY = '- [ ] (manual) It\'s "quoted", `touch ran` and $(touch ran)\n  # and a second line; touch ran'
+  const PATH_LINE = /^\/worfy:owner-check list (.+)$/u
+  const listOf = (text: string): { file: string; list: { date: string; items: { num: number; item: number; text: string }[] } & Record<string, unknown> } => {
+    const file = PATH_LINE.exec(text.split('\n')[0]!)![1]!
+    return { file, list: JSON.parse(readFileSync(file, 'utf8')) as never }
+  }
+  /** Accept of the whole card, or of `pick` of it, by an Orchestrator that reads lists; `meanwhile` happens while it opens. */
+  async function accept(meanwhile: () => void = () => undefined, pick: (card: ByUseCard) => ByUseItem[] = (card) => [...card.items, ...(card.epicLine === null ? [] : [card.epicLine])]) {
+    const service = makeService()
+    const [card] = await cards(service)
+    const opened = async (): Promise<void> => {
+      meanwhile()
+      await publish(service)
+    }
+    const items = pick(card!)
+    return { service, items, answer: await acceptByUse(service, launcher(service, { lists: true, opened }), { projectId: PROJECT, epic: EPIC, items }).catch((error: unknown) => (error as Error).message) }
+  }
+
+  it('twenty checks are one message, and the texts of the items stand in its file alone', async () => {
+    const docs = sixteenDays()
+    rows[0]!.items = [NASTY, ...Array.from({ length: 17 }, (_, index) => `- [ ] (manual) Row ${index + 2} of the panel`)]
+    const { service, items, answer } = await accept()
+    expect(items).toHaveLength(20)
+    expect(answer).toEqual({ sent: 20, total: 20, refused: null })
+    expect(texts).toHaveLength(1)
+    const { file, list } = listOf(texts[0]!)
+    expect(list).toEqual({
+      version: 1, date: TODAY, verdict: 'pass', platform: 'mac', copy: 'stable', sha: docs,
+      words: 'accepted by use, not checked: 16 days in the Stable copy, worfy used on 12 of them',
+      items: items.map(({ num, item, text }) => ({ epic: EPIC, num, item, text })),
+    })
+    // The line of the Epic goes last.
+    expect(list.items.at(-1)!.text).toBe('(manual) The owner accepted the Epic')
+    expect(texts[0]).toBe([`/worfy:owner-check list ${file}`, '', `The list has 20 checks: ${items.map(({ num, item }) => `shop ${String(num).padStart(2, '0')} item ${item}`).join(', ')}.`, '', "Owner's words:", `> ${list.words as string}`].join('\n'))
+    expect(texts[0]).not.toContain('touch')
+    // Each reads "Sent" now, and the card is gone.
+    expect(await cards(service)).toEqual([])
+    expect(readSentDecisions(projectDir)).toHaveLength(20)
+  })
+
+  it('the skill records the file worfy wrote, and the same message again adds no line', async () => {
+    sixteenDays()
+    rows[0]!.items = [NASTY]
+    await accept()
+    const { file } = listOf(texts[0]!)
+    const issues = join(root, '.scratch', EPIC, 'issues')
+    for (const row of rows) writeFileSync(join(issues, fileOf(row)), textOf(row))
+    const home = join(scratch, 'harness')
+    mkdirSync(join(home, 'gate'), { recursive: true })
+    mkdirSync(join(home, 'projects', 'shop'), { recursive: true })
+    writeFileSync(join(home, 'gate', 'config.json'), JSON.stringify({ repos: [{ key: 'shop', match: root.replaceAll('\\', '/'), profile: 'shop' }] }))
+    writeFileSync(join(home, 'projects', 'shop', 'profile.json'), JSON.stringify({ schema: 2, name: 'shop', mode: 'full', tickets: { root: '.scratch/', done_section: '## Done when', manual_mark: 'manual' } }))
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: scratch, USERPROFILE: scratch, HARNESS_HOME: home }
+    for (const name of ['CLAUDE_GATE_CONFIG', 'CLAUDE_PROFILES_DIR', 'CLAUDE_PROFILE_BIN', 'CLAUDE_TICKET_BIN']) delete env[name]
+    const plugin = join(import.meta.dirname, '..', '..', 'harness')
+    const record = (): string => execFileSync(scriptNode(), [join(plugin, 'skills', 'owner-check', 'record-list.cjs'), plugin, file], { cwd: root, env, encoding: 'utf8' })
+    const written = (): string[] => rows.map((row) => readFileSync(join(issues, fileOf(row)), 'utf8'))
+    expect(record()).toContain('3 items: 3 recorded, 0 already recorded, 0 refused')
+    const after = written()
+    expect(after.join('\n').match(/owner-check pass · 2026-12-28: accepted by use, not checked/gu)).toHaveLength(3)
+    expect(readdirSync(root)).not.toContain('ran')
+    expect(record()).toContain('3 items: 0 recorded, 3 already recorded, 0 refused')
+    expect(written()).toEqual(after)
+  }, ms(60_000))
+
+  it.each<[string, () => void, string]>([
+    ['a new check', () => rows[0]!.items.push('- [ ] (manual) The badge counts'), 'shop is not accepted as a whole'],
+    ['a new check that stays with the owner', () => rows[0]!.items.push('- [ ] (manual) The PC shows the list'), 'shop is not accepted as a whole'],
+  ])('%s that comes while the Orchestrator opens holds back the line of the Epic', async (_what, meanwhile, why) => {
+    sixteenDays()
+    const { answer } = await accept(meanwhile)
+    expect(answer).toEqual({ sent: 2, total: 3, refused: expect.stringContaining(why) as unknown })
+    expect(texts).toHaveLength(1)
+    expect(listOf(texts[0]!).list.items.map(({ num, item }) => [num, item])).toEqual([[1, 1], [2, 2]])
+  })
+
+  it('a check whose words changed while the Orchestrator opens is left out with its reason, and so is the line of the Epic', async () => {
+    sixteenDays()
+    const { answer } = await accept(() => (rows[0]!.items = ['- [ ] (manual) The panel shows five rows']))
+    expect(answer).toEqual({ sent: 1, total: 3, refused: expect.stringMatching(/^shop is not accepted as a whole: another check of it waits by now; Item 1 of shop 01 has changed/u) as unknown })
+    expect(listOf(texts[0]!).list.items.map(({ num, item }) => [num, item])).toEqual([[2, 2]])
+  })
+
+  it('equal reasons are one reason with their number, after the line of the Epic', async () => {
+    sixteenDays()
+    const rowsOf = (what: string): string[] => Array.from({ length: 18 }, (_, index) => `- [ ] (manual) Row ${index + 1} ${what}`)
+    rows[0]!.items = rowsOf('of the panel')
+    const { answer } = await accept(() => (rows[0]!.items = rowsOf('of the list')))
+    const others = Array.from({ length: 17 }, (_, index) => `shop 01 item ${index + 2}`).join(', ')
+    expect(answer).toEqual({
+      sent: 1, total: 20,
+      refused: `shop is not accepted as a whole: another check of it waits by now; Item 1 of shop 01 has changed since you looked at it: reload the Acceptance view (the same for 17 more: ${others})`,
+    })
+  })
+
+  it('a check that needs another machine by now is left out with its reason, though its words are the same', async () => {
+    sixteenDays()
+    const { answer } = await accept(() => (rows[0]!.items = [`${PANEL}\n  - needs: windows stable`]))
+    expect(answer).toEqual({ sent: 1, total: 3, refused: 'shop is not accepted as a whole: another check of it waits by now; Item 1 of shop 01 may not be closed by use any more: look at the card again' })
+    expect(listOf(texts[0]!).list.items.map(({ num, item }) => [num, item])).toEqual([[2, 2]])
+  })
+
+  it('nothing goes when no check may be closed by use any more', async () => {
+    sixteenDays()
+    const { answer } = await accept(() => (rows[0]!.items = [`${PANEL}\n  - needs: windows stable`, '- [ ] (manual) The badge counts'], rows[1]!.items = ['- [x] Contract test of the list', `${PLACE}\n  - needs: windows stable`, WHOLE]))
+    expect(answer).toBe('Item 1 of shop 01 may not be closed by use any more: look at the card again (the same for 1 more: shop 02 item 2)')
+    expect(texts).toEqual([])
+    expect(existsSync(join(projectDir, OWNER_CHECKS_DIR))).toBe(false)
+  })
+
+  it('a check another window has decided on meanwhile does not count as sent by this click: the line of the Epic waits', async () => {
+    sixteenDays()
+    const service = makeService()
+    const [card] = await cards(service)
+    const { num, item } = card!.items[0]!
+    const decide = async (): Promise<void> => service.markSent(PROJECT, { epic: EPIC, num, item, verdict: 'pass' })
+    const answer = await acceptByUse(service, launcher(service, { lists: true, opened: decide }), { projectId: PROJECT, epic: EPIC, items: [...card!.items, card!.epicLine!] })
+    expect(answer).toEqual({ sent: 1, total: 3, refused: expect.stringMatching(/^shop is not accepted as a whole: .*; The decision on item 1 of shop 01 is already sent/u) as unknown })
+    expect(listOf(texts[0]!).list.items.map((each) => [each.num, each.item])).toEqual([[2, 2]])
+  })
+
+  it('a check recorded meanwhile is left out and holds back nothing', async () => {
+    sixteenDays()
+    const { answer } = await accept(() => (rows[0]!.items = ['- [x] (manual) The panel shows the list\n  - evidence: owner-check pass · 2026-12-28: seen · mac stable · abcdef1']))
+    expect(answer).toMatchObject({ sent: 2, total: 3, refused: expect.stringContaining('not a manual item that waits for the owner') as unknown })
+    expect(listOf(texts[0]!).list.items.map(({ num, item }) => [num, item])).toEqual([[2, 2], [2, 3]])
+  })
+
+  it('a Fail that comes while the Orchestrator opens stops the message, and no list is written', async () => {
+    sixteenDays()
+    const { answer } = await accept(() => (rows[0]!.items = [PANEL, FAIL]))
+    expect(answer).toContain('one of its checks has a Fail')
+    expect(texts).toEqual([])
+    expect(existsSync(join(projectDir, OWNER_CHECKS_DIR))).toBe(false)
+    expect(readSentDecisions(projectDir)).toEqual([])
+  })
+
+  it('a send that fails keeps nothing as sent, and its list goes', async () => {
+    sixteenDays()
+    beforeSend = () => {
+      throw new Error('The Session is closed')
+    }
+    expect((await accept()).answer).toBe('The Session is closed')
+    expect(readSentDecisions(projectDir)).toEqual([])
+    expect(readdirSync(join(projectDir, OWNER_CHECKS_DIR))).toEqual([])
+  })
+
+  it('one check goes in the form with one', async () => {
+    sixteenDays()
+    const { answer } = await accept(undefined, (card) => [card.items[1]!])
+    expect(answer).toEqual({ sent: 1, total: 1, refused: null })
+    expect(texts[0]).toContain('/worfy:owner-check shop 02 2 pass mac stable')
+  })
+
+  it('a list older than 30 days goes with the next one', async () => {
+    sixteenDays()
+    const old = writeOwnerCheckList(projectDir, { platform: 'mac', copy: 'stable', sha: '-', words: '' }, [{ epic: EPIC, num: 1, item: 1, itemText: 'x' }], ago(40))
+    utimesSync(old, ago(40) / 1000, ago(40) / 1000)
+    const kept = writeOwnerCheckList(projectDir, { platform: 'mac', copy: 'stable', sha: '-', words: '' }, [{ epic: EPIC, num: 1, item: 1, itemText: 'x' }], ago(20))
+    utimesSync(kept, ago(20) / 1000, ago(20) / 1000)
+    await accept()
+    expect(existsSync(old)).toBe(false)
+    expect(existsSync(kept)).toBe(true)
   })
 })
 

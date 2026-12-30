@@ -1844,7 +1844,7 @@ export class Autopilot {
       ]
       const named = options.tickets
       if (named !== undefined) run.carried = run.resume.filter((num) => !named.includes(num))
-      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
+      run.limits = this.limitsWaitOf(run)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // Opened before the Orchestrator goes unattended: its Session starts with the run's TMPDIR and git environment.
       const autoApproval = await this.openApproval(run)
@@ -3072,7 +3072,7 @@ export class Autopilot {
       // The Orchestrator's session of the cut-off Wave is gone with the app: the next Wave starts a new one, with
       // wave-brief, as every Wave after a run's first does (worfy-throughput ticket 52).
       run.wavesSent = 1
-      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
+      run.limits = this.limitsWaitOf(run)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // The policy opens anew: its folder for temporary files is named by a new id, the journal keeps the Run's.
       const autoApproval = await this.openApproval(run)
@@ -4647,6 +4647,11 @@ export class Autopilot {
       return
     }
     await this.waitForLimits(run, wait, plan.at, message)
+  }
+
+  /** The Limits wait of `run`, a started or a continued one; the Vendor is known once the run has its Orchestrator (take). */
+  private limitsWaitOf(run: Run): LimitsWait | null {
+    return this.deps.limits === undefined ? null : new LimitsWait(this.deps.limits, run.projectId, () => run.vendor)
   }
 
   /** The run sleeps until `at` (`waiting-until`), then resumes (resume). `message`: the refused turn's error text, for a passing 429. */

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactElement, type RefObject } from 'react'
+import { shownReason } from '../../shared/ipc/channels'
 import type { HistorySession } from '../../shared/ipc/claude-home'
 import type { ProjectView } from '../../shared/ipc/projects'
 import type { ResumeVerdict } from '../../shared/ipc/sessions'
@@ -184,7 +185,7 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
     }
     const result = await invoke('sessions.resume', { projectId: project.id, sessionId: session.sessionId })
     if (!result.ok) {
-      setProblem({ sessionId: session.sessionId, text: result.error })
+      setProblem({ sessionId: session.sessionId, text: shownReason('sessions.resume', result.error) })
       return
     }
     const { nodeId } = result.value
@@ -206,7 +207,7 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
   }
 
   let body
-  if (error !== undefined) body = <p style={styles.message}>The history could not be read: {error}</p>
+  if (error !== undefined) body = <p style={styles.message}>The history could not be read: {shownReason('claudeHome.sessions', error)}</p>
   else if (rows.length === 0) body = <p style={styles.message}>No Sessions in this Project yet</p>
   else
     body = (

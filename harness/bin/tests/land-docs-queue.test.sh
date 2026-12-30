@@ -479,6 +479,49 @@ on_main .scratch/e/issues/05-x.md L1 L2 L3 L4 "L5 main"
     && ok "add: a CRLF checkout (core.autocrlf) -> the edit merged with the main branch's LF lines, kept as LF" \
     || bad "add crlf: exit $rc: $(one) 05 $(show_at refs/pull/900/head .scratch/e/issues/05-x.md | od -c | head -n 3 | tr '\n' ' ')"
 
+# the hooks of the project do not run on the documents commit and its push: husky 8 keeps them in the repository (core.hooksPath .husky)
+# and the file each of them reads in .husky/_, which git ignores and `npm install` makes, so a new worktree has none
+printf '[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n' >"$T/no-maintenance.gitconfig"
+export GIT_CONFIG_GLOBAL="$(tn "$T/no-maintenance.gitconfig")"
+new_world husky 1
+gate_state husky
+mkdir -p "$W/seed/.husky"
+for h in pre-commit prepare-commit-msg commit-msg pre-push; do
+    printf '#!/usr/bin/env sh\n. "$(dirname -- "$0")/_/husky.sh"\n' >"$W/seed/.husky/$h"
+    chmod +x "$W/seed/.husky/$h"; git -C "$W/seed" add ".husky/$h"; git -C "$W/seed" update-index --chmod=+x ".husky/$h"
+done
+printf '_\n' >"$W/seed/.husky/.gitignore"; git -C "$W/seed" add .husky/.gitignore
+git -C "$W/seed" commit -q -m husky && git -C "$W/seed" push -q origin main
+git -C "$W/repo" pull -q --ff-only origin main
+mkdir -p "$W/repo/.husky/_" && printf 'echo ran >>"%s"\n' "$(tn "$W/hooks-ran")" >"$W/repo/.husky/_/husky.sh"
+git -C "$W/repo" config core.hooksPath .husky
+# the hooks are real: a commit and a push of the person's own checkout run all four
+git -C "$W/repo" commit -q --allow-empty -m own 2>/dev/null; git -C "$W/repo" push -q origin HEAD:refs/heads/own 2>/dev/null; git -C "$W/repo" reset -q --hard origin/main
+[ "$(grep -c ran "$W/hooks-ran" 2>/dev/null)" = 4 ] || bad "husky: the hooks do not run in the checkout itself: $(cat "$W/hooks-ran" 2>&1)"
+state 1
+"$LAND" "$S" >/dev/null 2>&1
+"$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+[ "$rc" = 0 ] && [ "$(creates)" = 1 ] && grep -qx 'docs queue: flushed #1; pending 0' "$W/out" \
+    && ok "the documents commit and push run no hook of the project: husky 8 in a new worktree does not stop them" || bad "husky: exit $rc: $(cat "$W/out")"
+# but where a file of the commit goes through git-lfs the push runs them: pre-push is what sends the objects. The filter is
+# one of this repository that changes nothing, so no git-lfs of the machine is asked. A file that is no document does not count.
+for kind in lfs other; do
+    new_world "push-$kind" 1
+    gate_state "push-$kind"
+    case $kind in lfs) on_main .gitattributes '.scratch/**/*.md filter=lfs' ;; *) on_main .gitattributes '*.bin filter=lfs' '.scratch/**/*.md filter=other' ;; esac
+    git -C "$W/repo" config filter.lfs.process ""; git -C "$W/repo" config filter.lfs.clean cat; git -C "$W/repo" config filter.lfs.smudge cat; git -C "$W/repo" config filter.lfs.required false
+    git -C "$W/repo" pull -q --ff-only origin main
+    for h in pre-commit pre-push; do
+        mkdir -p "$W/repo/.git/hooks"; printf '#!/bin/sh\necho %s >>"%s"\n' "$h" "$(tn "$W/hooks-ran")" >"$W/repo/.git/hooks/$h"; chmod +x "$W/repo/.git/hooks/$h"
+    done
+    state 1
+    "$LAND" "$S" >/dev/null 2>&1
+    "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+    want=""; [ "$kind" = lfs ] && want=pre-push
+    [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(cat "$W/hooks-ran" 2>/dev/null)" = "$want" ] \
+        && ok "documents with filter=$kind: the push runs ${want:-no hook}" || bad "push, filter=$kind: exit $rc, hooks ran: [$(cat "$W/hooks-ran" 2>&1)]: $(cat "$W/out")"
+done
+
 home_after="$(real_home_snapshot "$HOME" "$T")"
 [ "$home_before" = "$home_after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" || { bad "the real home changed"; real_home_diff "$home_before" "$home_after"; }
 

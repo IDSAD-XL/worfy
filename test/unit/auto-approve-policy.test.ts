@@ -872,6 +872,7 @@ describe('the program a command runs is judged, not its arguments', () => {
     'bash scripts/security',
     'env bash scripts/security',
     'env LABEL=x grep -rn sudo docs',
+    'nohup A-B=x sudo',
     'timeout 5 grep -rn sudo docs',
     'find . -name sudo',
     'dash -c "grep -rn sudo docs"',
@@ -894,6 +895,8 @@ describe('the program a command runs is judged, not its arguments', () => {
   it.each([
     'env sudo true',
     'env -u X A=1 sudo true',
+    'env A-B=x sudo true',
+    'env -u X A=1 a.b=x sudo true',
     'env -C /tmp sudo true',
     'env -P /usr/bin sudo true',
     'nohup networksetup -setdnsservers Wi-Fi 1.1.1.1',

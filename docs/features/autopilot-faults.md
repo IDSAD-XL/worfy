@@ -14,7 +14,14 @@ When the Limits refuse a turn of the Wave, the Wave does not end. The run waits 
 window: on a plan without it the run waits for the 7-day window. If no reset time is known, or the one named has passed and no window is known to be used up, it tries again every 30
 minutes. It does so too when the reset named has passed and that window is known to have room: it does not wait for another refused
 window then. When only the error text told of such a refusal and the try is refused by its text too, the run waits for the window
-that refuses now. A window with room is never waited for: with no other one the tries go on every 30 minutes. If the wait would pass 24 hours from the first refusal, the run stops with `limits-timeout`.
+that refuses now. When none is known to refuse, it waits for the next reset among the windows for which worfy knows a share but no
+status: that share may be older than the refusal, and a status line may draw it anew at any time. If that reset is past the 24 hours, the tries go on every 30 minutes until then. A window that Claude Code has reported to have room is
+never waited for, nor is one whose share is below 100 % by an answer or the usage request that came after the refusal: with no other one the
+tries go on every 30 minutes, and such news ends a wait for that window. If the wait would pass 24 hours from the first refusal, the run stops with `limits-timeout`.
+
+The 7-day window of one model (`seven_day_opus`, `seven_day_sonnet`) counts only for a Session on that model: a run whose
+Orchestrator is on Sonnet never waits for the week of Opus, and a refused week of Opus does not hold a wait that is over. The model is the one the
+Session's last turn ran on. When worfy does not know it, every window counts.
 
 When Claude's Limits are reset early or the plan is raised, the wait ends within a minute of the moment worfy learns of it: from an
 answer in any Session, or from its own usage request, which goes every 30 minutes while a window is refused. While another
@@ -29,14 +36,15 @@ continuation, and as soon as a turn or a background task starts. A Mac asleep at
 A locked screen stays locked: after the continuation, agents that need a window (e2e, `gate full`) wait for a person.
 Auto-continue switched off during such a wait stops the run at once with `limits-timeout`, and Stop during it with no turn
 running, or a Stop that came before the refusal, stops the run at once with `user-stop`. After the continuation, the 24 hours of 30-minute tries without a reset
-time count from the next refusal. Those tries keep their 24-hour limit whatever the switch.
+time count from the next refusal. Those tries keep their 24-hour limit whatever the switch. After them, with the switch on, the run waits for the next reset
+of a window that may still refuse (a share of before the refusal or from a status line, no status), if there is one, and stops only when there is none.
 
 On a Codex Orchestrator the refusal is Codex's `usageLimitExceeded`. When a Codex window is used up and has a reset time,
 the run waits for that reset, as above. When the time comes, worfy reads the Codex windows again: while one is still used
 up, the run waits once more. When no window is used up, Codex has nothing to reset: the plan does not include Codex, or a
 quota ran out. The run then stops at once with `vendor-quota`, and the tooltip shows Codex's error text. When worfy
 knows no Codex window at the refusal and cannot read them either, it does not take that for a quota: the run waits as
-for a window without a reset time and tries again every 30 minutes.
+for a window without a reset time and tries again every 30 minutes. The windows of Claude never count for it, even when they are used up.
 
 When the time comes, the Orchestrator gets one message: continue from where it stopped, and first add an entry about the
 pause to HANDOFF. worfy does not write that entry itself.
@@ -572,7 +580,7 @@ Canvas and [scheduled runs](schedules.md) use the same check.
 | `src/main/autopilot/run.ts` | `continueCutOff` at the start of the app, `resumeCutOff` and `discardCutOff`: the continued run with its id, journal, wait and Wave numbering, and the run left cut off by the hour rule. The hour rule itself is `restartDecision` in `src/shared/autopilot/cycle.ts`. |
 | `src/main/autopilot/held-tickets.ts` | The Tickets of the cut-off Wave held for a person: the external calls without a result in the transcript of the Orchestrator's session and of its Subagents, by `unknownSideEffects` of `src/shared/agent/unknown-side-effects.ts`. |
 | `src/renderer/autopilot/unknown-side-effects.ts` | The marks of unknown side effects of the Autopilot state per Project, the texts of the mark's tooltip and of the toast, and Checked, include (`autopilot.include`). The mark is drawn by `src/renderer/canvas/nodes/TicketNode.tsx`; `src/renderer/canvas/ticket-card.ts` gives it its line. |
-| `src/main/quit-grace.ts` | The quit's coordinator: suspends the runs, waits for the external calls without a result, also those of the Sessions' Subagents read from their transcripts, has stopped runs journal their background tasks as killed, halts the Sessions and has the runs write `run-suspended`; follows a shutdown of the system (`powerMonitor` on macOS and Linux, a window's `session-end` on Windows). The window is `src/renderer/shell/QuittingDialog.tsx`. |
+| `src/main/quit-grace.ts` | The quit's coordinator: suspends the runs, waits for the external calls without a result, also those of the Sessions' Subagents read from their transcripts, has stopped runs journal their background tasks as killed, halts the Sessions and has the runs write `run-suspended`; follows a shutdown of the system (`powerMonitor` on macOS and Linux, a window's `session-end` on Windows). It lets the quit go on the next turn of the event loop: Electron loses an `app.quit()` that comes while it still dispatches `before-quit`, and worfy would live on without a window. The window is `src/renderer/shell/QuittingDialog.tsx`. |
 
 #### Tests
 
@@ -602,7 +610,7 @@ agent, which plays the scripts in `test/fixtures/agent-scripts/`.
 | `test/contract/autopilot-faults-github.test.ts` | Fault scenarios on the GitHub side: the gh stub's `hang` mode; gh hangs for the whole run (the Waves go on, and the stop waits no longer than the limit of the last read); gh answers 502 (the next read comes after the doubled interval); a merge conflict (the run stops with `blocked-tickets`, and a new run does not take the blocked Ticket). |
 | `test/contract/autopilot-faults-codex.test.ts` | Fault scenarios on a Codex Orchestrator: a failed turn stops the run with `turn-error`; an app-server that exits in the middle of a Wave gives `session-error`, and a new run starts in a new Session; a Ticket still `claimed` after 2 continuations is set aside and the run goes on to the next Epic. |
 | `test/unit/autopilot-continuation.test.ts` | The ladder's texts, word for word, and that the model's last words never reach them. |
-| `test/unit/quit-grace.test.ts` | The quit's coordinator on a test clock: the order of its steps, no wait without external calls, the 60-second limit, Quit now, a second quit, a shutdown before and during the wait, which calls count as open, that one waiting for a permission does not until it is answered, and that a Session whose process is gone drops its calls; Sessions hold their queues from the first step on, also a Session started later, and the end of a turn after that sends nothing from the queue; the background tasks of a stopped run are journaled as killed before the halt; the halt waits for an interrupted turn up to its limit before it closes the Session, and sends SIGKILL to a process that ignores the interrupt only after 7.5 seconds, and nothing is written before that; the calls of the Subagents, read again every second until they have their result, and which Subagent files count. |
+| `test/unit/quit-grace.test.ts` | The quit's coordinator on a test clock: the order of its steps, no wait without external calls, the 60-second limit, Quit now, a second quit, a shutdown before and during the wait, which calls count as open, that one waiting for a permission does not until it is answered, and that a Session whose process is gone drops its calls; Sessions hold their queues from the first step on, also a Session started later, and the end of a turn after that sends nothing from the queue; the background tasks of a stopped run are journaled as killed before the halt; the halt waits for an interrupted turn up to its limit before it closes the Session, and sends SIGKILL to a process that ignores the interrupt only after 7.5 seconds, and nothing is written before that; the calls of the Subagents, read again every second until they have their result, and which Subagent files count; over a model of Electron's quit (`test/electron-quit.ts`), a quit, Restart now and a shutdown end worfy with a live Session and without one. |
 | `test/unit/autopilot-unknown-side-effects.test.tsx` | The toast of unknown side effects: one per mark, with the calls and the Ticket; Checked, include asks main for the Ticket and the mark leaves the store, a refusal is an error toast; the store follows main's newest state. |
 | `test/contract/autopilot-faults-quit.test.ts` | Fault scenarios of a quit: in the middle of a Wave (`run-suspended` with the Wave and its Tickets, no `run-stopped`); a `git push` without its result, waited for up to the last millisecond of the 60 seconds on the test clock; its result before the limit; Quit now; the wait for the Limits (`run-suspended` carries the wait and its end time, and nothing is continued after); a shutdown of the system, without the wait; a Subagent's `gh pr merge` without its result, read from its transcript and waited for up to the last millisecond of the 60 seconds. |
 | `test/contract/autopilot-background.test.ts` | Among the background-task scenarios: the quit in its real order (suspend, halt, records) journals the tasks of a stopped run that still waits for them, and of a Session it gave back, as `tasks-killed`, never `orchestrator-returned`, and lets keep-awake go. |

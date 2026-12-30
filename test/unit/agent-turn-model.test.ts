@@ -480,6 +480,12 @@ describe('Codex', () => {
       { taskId: 'thread_sub1', toolUseId: 'item_spawn1', description: 'reviewer', subagentType: null, background: true, start: 102000, end: 160000, status: 'completed', afterTurnEnd: false },
     ])
   })
+
+  it('a Subagent whose call named no name has the one its next event gives, while it runs (worfy-polish ticket 601)', () => {
+    const task = (description: string | null, at: number): AgentEvent => ({ type: 'subagent', phase: 'started', taskId: 'thr_a', toolUseId: 'thr_a', description, subagentType: null, status: null, summary: null, at })
+    const [turn] = agentTurns([{ type: 'prompt', text: 'Do it', at: 1 }, task(null, 2), task('parser', 3)], { vendor: 'codex' })
+    expect(turn?.subagents).toMatchObject([{ taskId: 'thr_a', description: 'parser', start: 2, end: null }])
+  })
 })
 
 describe('events before the first message of the person', () => {

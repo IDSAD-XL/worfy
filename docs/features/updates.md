@@ -120,7 +120,8 @@ to <version> at 14:05 (Wave boundary), sent "continue <epic>"" in its Session vi
 before the restart. One that "Restart now" cut off in a turn gets it behind the message about that turn, and not at all when that turn
 does not go on (see [Sessions](sessions.md)). When the install failed, the message says "worfy was not updated to <version>;
 continue <epic>." and that worfy does not try this Update again by itself, and the line says "worfy: not updated to <version> at
-14:05 (Wave boundary), sent "continue <epic>""; the rest is the same. The message "Update <version> is ready" that still waited in the queue of an
+14:05 (Wave boundary), sent "continue <epic>""; the rest is the same. The time in both lines is by the clock of the computer that shows
+the chat. The message "Update <version> is ready" that still waited in the queue of an
 Orchestrator when worfy went down is dropped at the start after, unless worfy still waits to restart into that Update; the
 other messages of the queue stay. An Orchestrator that does not open keeps its message for the next start.
 
@@ -200,8 +201,8 @@ reftable format from `.git` of the clone, with a line in `build.log` for each. I
 build is at work: the state names the process of the step that runs, and a step that worfy left behind is waited for up to 10 seconds. When it
 goes on after that, nothing in the clone is changed and the build fails with "a build that worfy left behind is still at work (process
 <pid>): try again once it has ended". A build that fails for another reason before that look, such as a full disk, leaves the record of the
-step for the build after it. The build fetches no tags and starts no file watcher of git in the clone (`core.fsmonitor`), whatever the
-config of the user's git asks for. A clone cut off before it had its `HEAD` and its remote is made again. A clone whose
+step for the build after it. The first clone brings the tags of the repository, a later fetch none, and git starts no file watcher in the
+clone (`core.fsmonitor`), whatever the config of the user's git asks for. A clone cut off before it had its `HEAD` and its remote is made again. A clone whose
 files are damaged in another way, for example by a power loss, is not repaired: delete the folder `repo`, and the next build clones anew.
 
 **While it builds.** Main writes the step the build runs into its state before each process it starts, and every
@@ -307,9 +308,11 @@ the copy that it saw under this worfy while worfy ran and whose parent is gone, 
 that program with the same start time. What you or an agent started from a shell, a script of the Harness that still
 works, and a worfy opened by hand are never ended.
 
-A command left by an earlier worfy, one that crashed or was killed, is not known to the worfy that runs now, and nothing ends it. The
-swap waits its two minutes for it and is refused, with its pid and program in the reason. End that process yourself, in
-Activity Monitor or Task Manager, and press "Restart now" again.
+worfy writes down each such command while it runs, its pid and when it started. When worfy crashes or is killed, the next worfy ends
+at its start the commands that were left: SIGTERM, and SIGKILL 5 seconds later. It ends a process only when both
+the pid and the time of the start are those written down (2 seconds apart at most). When the system does not say when the process
+started, nothing is ended. Then the swap waits its two minutes for it and is refused, with its pid and program in the
+reason. End that process yourself, in Activity Monitor or Task Manager, and press "Restart now" again.
 
 A process of the copy that worfy did not start, such as the bundled Codex
 run in a terminal, is not waited for: the swap is refused at once with "Codex is open in a terminal (pid N): close
@@ -446,6 +449,7 @@ updates its own Stable copy.
 | "Restart now", "Restart when idle", the roll back, the result of the last restart | `src/main/update/restart.ts` |
 | Whether the Harness is read or installed now, which a restart by itself waits for | `src/main/harness/in-flight.ts` |
 | The commands that end with worfy | `endOnExit` in `src/main/workflow/profile.ts` |
+| The commands of the copy a worfy that crashed left at work | `src/main/update/left-commands.ts` |
 | "Install updates at a Wave boundary": the message, the wait, its 3 hours, the record for the start after | `src/main/update/wave-boundary.ts` |
 | The continuation of the Orchestrators after a restart at a Wave boundary | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, the texts in `src/shared/agent/continue-plan.ts` |
 | The Harness at the first start after a restart | `src/main/update/harness-after-update.ts` |
@@ -465,7 +469,7 @@ updates its own Stable copy.
 | "Update worfy" in the Command palette | `src/renderer/palette/commands.ts` |
 | The accent of "Update Harness" | `src/renderer/harness/harness-lines.ts` |
 
-The files of Update are in `<data folder>/update`: `state.json` (during a step of a build also its process, `buildProcess`), the clone `repo`, `build.log`, `restart.json` (what the
+The files of Update are in `<data folder>/update`: `state.json` (during a step of a build also its process, `buildProcess`, and while commands of the copy run also those, `commands`), the clone `repo`, `build.log`, `restart.json` (what the
 restart does, from which copy and by which process, `helper`; after a restart at a Wave boundary also the Projects told, `waveBoundary`), `result.json` (what the helper wrote) and `restart.log` (what the helper printed).
 Environment variables for tests: `WORFY_UPDATE=1` turns Update on in an unpacked build, `WORFY_UPDATE_API` replaces the
 GitHub API address, `WORFY_UPDATE_REPO` the repository of the clone, `WORFY_UPDATE_BUILD` the build command,

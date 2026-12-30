@@ -160,7 +160,11 @@ export function SettingsDialogView({ sections: given }: SettingsDialogViewProps)
       // A press on the backdrop leaves the window open.
       closeOnBackdrop={false}
       // The chosen section, so ↑ and ↓ work at once.
-      initialFocus={() => (startAt === 'search' ? field.current : nav.current?.querySelector<HTMLElement>('[aria-current="true"]'))}
+      initialFocus={() =>
+        startAt === 'search'
+          ? field.current
+          : ((startAt === 'field' ? body?.querySelector<HTMLElement>('[data-start-field]') : null) ?? nav.current?.querySelector<HTMLElement>('[aria-current="true"]'))
+      }
       onModifierKey={(event) => {
         if (!matches(event, SHORTCUTS.settingsSearch)) return false
         field.current?.focus()

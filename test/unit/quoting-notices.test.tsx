@@ -6,9 +6,10 @@ import { sequenceOf } from '../../src/renderer/agent-turn/sequence'
 import { transcriptText } from '../../src/renderer/find/search-index'
 import { foldTranscript } from '../../src/renderer/session/fold'
 import { agentTurns } from '../../src/shared/agent-turn/model'
-import type { AgentEvent } from '../../src/shared/agent/events'
+import { agentEvent, type AgentEvent } from '../../src/shared/agent/events'
 import { mcpInputNotice, notStartedNotice, quotingNotice } from '../../src/shared/agent/quoting-notices'
 import { eventFindTexts } from '../../src/shared/transcript/find'
+import { inZone } from '../zone'
 
 const notice = (text: string, kind: 'notification' | 'local_command' | 'user' = 'notification'): AgentEvent => ({ type: 'notice', kind, text })
 /** The text of the row, and what the find of the transcript and the Canvas search look in. */
@@ -48,5 +49,37 @@ describe('a notice that quotes another side', () => {
     }
     expect(step('fileChange')).toBe('add /p/\\u202Ea.md')
     expect(step('Bash')).toBe('add /p/\u202Ea.md')
+  })
+})
+
+// worfy-polish ticket 603: a notice of a wait is written on the Machine it goes on at, which may be in another time zone.
+describe('a notice that names a time', () => {
+  const AT = Date.UTC(2026, 11, 30, 21, 32)
+  const event = (over: object = {}): AgentEvent => ({ type: 'notice', kind: 'notification', text: 'worfy: waiting for the Limits, they reset at 23:32', time: { at: AT, words: '23:32' }, at: AT - 3_600_000, ...over }) as AgentEvent
+
+  it('shows it by the clock of the window, in the row, find and the Canvas search; another day has its date', () => {
+    inZone('America/New_York', () => {
+      const text = 'worfy: waiting for the Limits, they reset at 16:32'
+      expect(shown(event())).toEqual([text, text, text])
+    })
+    // Past midnight there: the date goes with it.
+    inZone('Asia/Kolkata', () => expect(shown(event({ at: AT - 6 * 3_600_000 }))[0]).toBe('worfy: waiting for the Limits, they reset at 2026-12-31 03:02'))
+  })
+
+  it('an event without the number, from an older build, shows its text, and so does one whose words are not in the text', () => {
+    inZone('America/New_York', () => {
+      expect(shown(event({ time: undefined }))[0]).toBe('worfy: waiting for the Limits, they reset at 23:32')
+      expect(shown(event({ time: { at: AT, words: '11:11' } }))[0]).toBe('worfy: waiting for the Limits, they reset at 23:32')
+      // As a Linked machine gets it when Masking cannot read its settings.
+      expect(shown(event({ text: 'Not shown here', time: { at: AT, words: 'Not shown here' } }))[0]).toBe('Not shown here')
+    })
+  })
+
+  it('the words twice in a text: the last ones are the time', () => {
+    inZone('America/New_York', () => expect(shown(event({ text: 'worfy: the branch 23:32, next try at 23:32' }))[0]).toBe('worfy: the branch 23:32, next try at 16:32'))
+  })
+
+  it('passes the check of the events on its way to the window', () => {
+    expect(agentEvent.parse(event())).toEqual(event())
   })
 })

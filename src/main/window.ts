@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, nativeTheme, screen, session, type HandlerDetails, type Session, type WebContents, type WindowOpenHandlerResponse } from 'electron'
 import { browserOpenRequest } from '../shared/ipc/browser'
@@ -16,6 +16,7 @@ import { isSignInContents, markSignInWindow } from './sign-in-windows'
 import { reportStartupFailure } from './startup-failure'
 import { frameOptions } from './window-frame'
 import { windowShow } from './window-show'
+import { moveWhenFree } from './storage/move'
 import { dataRoot } from './storage/paths'
 
 /** Path of the file that remembers the window's position and size (ADR 0005: worfy's own state). */
@@ -36,7 +37,7 @@ function saveBounds(file: string, bounds: Rect): void {
     mkdirSync(join(file, '..'), { recursive: true })
     const temporary = `${file}.tmp`
     writeFileSync(temporary, serializeWindowState(bounds))
-    renameSync(temporary, file)
+    moveWhenFree(temporary, file)
   } catch (error) {
     // Losing the window position is not worth interrupting the user for.
     console.warn('worfy: could not save the window position', error)
