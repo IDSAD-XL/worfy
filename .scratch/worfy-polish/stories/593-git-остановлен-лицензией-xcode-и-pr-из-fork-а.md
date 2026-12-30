@@ -30,7 +30,7 @@ function git(dir, args) {
 
 ## 3. Отказ из-за лицензии узнаётся по словам git
 
-Code: `src/main/git/xcode-license.ts:17-22` · key lines: 18
+Code: `src/main/git/xcode-license.ts:18-23` · key lines: 19
 
 ```ts
 export function noteGit(error: Error | null): void {
@@ -41,7 +41,7 @@ export function noteGit(error: Error | null): void {
 }
 ```
 
-- Что делает: чтения, которые спрашивают git всё время, отдают сюда каждый ответ. Первый отказ из-за лицензии и первый удачный ответ после него слышат подписчики. Любая другая ошибка ничего не меняет.
+- Что делает: чтения, которые спрашивают git всё время, отдают сюда каждый ответ. Первый отказ из-за лицензии и первый удачный ответ после него слышат подписчики. Любая другая ошибка ничего не меняет. fetch отдаёт сюда только отказы: он идёт по PATH терминала, где git может быть другой, и его удача ничего не говорит о git этих чтений.
 - Почему здесь: ticket требует одно сообщение, а не по одному на экран; откуда взять сигнал, решено здесь: из чтений, которые и так идут, без своего таймера.
 - Без него: Setup check узнал бы о лицензии только при следующей полной проверке.
 - Требование: [Что получает человек](../issues/593-git-остановлен-лицензией-xcode-и-pr-из-fork-а.md#что-получает-человек)
@@ -97,7 +97,7 @@ Code: `src/renderer/shell/xcode-license-toast.ts:30-39` · key lines: 33, 36
 
 ## 6. Чей это PR
 
-Code: `src/main/github/own-pull.ts:40-40` · key lines: 40
+Code: `src/main/github/own-pull.ts:44-44` · key lines: 44
 
 ```ts
 export const isOwnFork = (owner: string | null | undefined, login: string | null): boolean => owner === undefined || (login !== null && same(owner, login))
@@ -109,13 +109,59 @@ export const isOwnFork = (owner: string | null | undefined, login: string | null
 - Требование: [Решения](../issues/593-git-остановлен-лицензией-xcode-и-pr-из-fork-а.md#решения)
 - Риски и пробелы test-ов: на GitHub Enterprise Server `gh api user` отвечает за github.com, и собственный fork там не узнаётся.
 
-## 7. Свой PR позади чужого
+## 7. Отказ не стирает известный логин
 
-Code: `src/main/github/prs.ts:664-665` · key lines: 665
+Code: `src/main/github/own-pull.ts:61-75` · key lines: 63, 68, 74
 
 ```ts
-          let found = await listOwn(['--head', branch], 1)
-          if (found.foreign) found = await listOwn(['--head', branch], FORK_LOOKUP_LIMIT)
+  private async ask(root: string, gh: (args: readonly string[]) => Promise<string>): Promise<LoginAnswer> {
+    const before = this.known.get(root)
+    if (before !== undefined && this.now() - before.at < LOGIN_INTERVAL_MS) return { name: before.name }
+    let reason = 'it printed nothing'
+    try {
+      const name = (await gh(LOGIN_ARGS)).trim()
+      if (name !== '') {
+        this.known.set(root, { name, at: this.now() })
+        return { name }
+      }
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error)
+    }
+    return before === undefined ? { name: null, refused: `gh api user did not say which account gh runs as: ${reason}` } : { name: before.name }
+  }
+```
+
+- Что делает: спрашивает gh, под каким аккаунтом он запущен. Ответ держится 5 минут; отказ оставляет логин, известный раньше. Если логина не было никогда, возвращается причина. `forRead` рядом даёт одному чтению один вопрос, сколько бы веток в нём ни было.
+- Почему здесь: review показал, что первый же отказ REST (лимит запросов) убирал с карточки PR человека из его собственного fork-а, без причины на экране; 10 веток давали 20 вызовов.
+- Без него: PR и CI пропадали бы молча до первого удачного ответа.
+- Требование: [Решения](../issues/593-git-остановлен-лицензией-xcode-и-pr-из-fork-а.md#решения)
+- Риски и пробелы test-ов: причину показывают доска Pipeline (`branchErrors`), Run history, Work track и строка Stable copy; на карточке без доски PR просто нет.
+
+## 8. Чужой fork, который Ticket называет сам
+
+Code: `src/shared/ipc/checks.ts:253-257` · key lines: 254
+
+```ts
+export function pullOfTicket(snapshot: ChecksSnapshot, ticket: TicketLike): PullRequest | null {
+  const pulls = snapshot.pulls.filter((pull) => (pull.foreignFork ? ticketNaming({ repo: repoOfPullUrl(pull.url), number: pull.number }, [ticket]) !== undefined : sameTicket(ticket, pull.branch)))
+  pulls.sort((a, b) => PR_STATE_RANK[a.state] - PR_STATE_RANK[b.state] || b.number - a.number)
+  return pulls[0] ?? null
+}
+```
+
+- Что делает: PR из чужого fork-а приходит с отметкой `foreignFork`. Имя ветки его к Ticket-у не привязывает, а строка `PR:` привязывает, как бы ветка ни называлась.
+- Почему здесь: в PR inbox это правило уже было (ticket 522); проверка строки вынесена в общую `ticketNaming` из `src/shared/pr-inbox/rows.ts`, ею же пользуются Run history и Work track.
+- Без него: команда, которая работает из fork-ов, не видела бы на карточках ни PR, ни CI, даже написав `PR: #12`.
+- Требование: [Решения](../issues/593-git-остановлен-лицензией-xcode-и-pr-из-fork-а.md#решения)
+- Риски и пробелы test-ов: Run history ищет PR по ветке Ticket-а, и чужой PR с другим именем ветки туда не попадёт. Linked machine со старой сборкой отметку не знает и показывает PR по-прежнему, по ветке.
+
+## 9. Свой PR позади чужого
+
+Code: `src/main/github/prs.ts:671-672` · key lines: 672
+
+```ts
+          let found = await list(['--head', branch], 1)
+          if (found.some((each) => !isOwn(state, each))) found = await list(['--head', branch], FORK_LOOKUP_LIMIT)
 ```
 
 - Что делает: поиск ветки берёт один PR, самый новый. Если он из чужого fork-а, спрашивает ещё раз, до десяти.
@@ -124,12 +170,12 @@ Code: `src/main/github/prs.ts:664-665` · key lines: 665
 - Требование: [Что получает человек](../issues/593-git-остановлен-лицензией-xcode-и-pr-из-fork-а.md#что-получает-человек)
 - Риски и пробелы test-ов: больше десяти чужих PR с тем же именем ветки свой всё же закроют.
 
-## 8. Что сознательно не меняли
+## 10. Что сознательно не меняли
 
-`terminal-ai/git-branch.ts` и `agent/auto-approve/run-approval.ts` по-прежнему берут окружение как есть: им нужно именно окружение shell-а или агента. Привязка строки PR inbox к
-Ticket-у (`src/shared/pr-inbox/rows.ts`) уже требует `PR:` для fork-а, это решение ticket-а 522.
+`terminal-ai/git-branch.ts` и `agent/auto-approve/run-approval.ts` по-прежнему берут окружение как есть: им нужно именно окружение shell-а или агента. Поведение строк PR inbox
+осталось прежним. Удалённый fork — ничей, даже если PR был своим: gh не говорит, чей он был.
 
-## 9. Как проверено
+## 11. Как проверено
 
 Новые test-ы были красными на прежнем коде. Правила ломали по одному, и каждый раз краснел свой test. Test-ы ticket-а, test-ы, которые называют изменённые файлы,
 eslint, `types.sh`, `check-feature-docs` и test-ы Harness — коды выхода в «Итог» ticket-а. Настоящая лицензия Xcode, настоящий GitHub, e2e и gate fast не запускались.
@@ -138,10 +184,10 @@ eslint, `types.sh`, `check-feature-docs` и test-ы Harness — коды вых�
 
 1. git ответил ошибкой «not a git repository» сразу после отказа из-за лицензии. Уйдёт ли сообщение?
    - Ответ: Нет. Чужая ошибка ничего не говорит о лицензии, и состояние остаётся прежним, пока git не ответит удачно.
-   - Строки: `src/main/git/xcode-license.ts:17-22`
-2. gh не смог сказать, под каким аккаунтом работает. Что станет с PR из собственного fork-а человека, и почему чтение не падает?
-   - Ответ: В этом чтении он своим не считается, а остальные PR остаются: неизвестный логин — это null, и правило отсеивает только fork-и.
-   - Строки: `src/main/github/own-pull.ts:40-40`
+   - Строки: `src/main/git/xcode-license.ts:18-23`
+2. gh отказался сказать, под каким аккаунтом работает. Что станет с PR из собственного fork-а человека?
+   - Ответ: Если логин был известен раньше, ничего: остаётся прежний. Если не был никогда, PR своим не считается, а экран называет причину; следующее чтение спросит снова.
+   - Строки: `src/main/github/own-pull.ts:61-75`
 3. Почему список переменных git записан внутри текста script-а отката, а не передан окружением при запуске?
    - Ответ: Script запускает и сам человек из своего shell-а, где worfy окружение не готовит.
    - Строки: `src/main/harness/migrate/restore.ts:342-346`

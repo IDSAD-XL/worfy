@@ -279,8 +279,10 @@ transcript-а ещё нет, говорит `transcript not found yet`. Когд
 
 Для Project-а, чьи Ticket-ы кончаются PR, факты о PR, CI и merge берутся из GitHub с аккаунтом Profile-а. Когда `gh`
 падает, над сводкой стоит строка «GitHub did not answer», полосы PR и CI несут ту же подпись, а шкала времени строится
-из локальных источников. PR из чужого fork-а, ветка которого называется как ветка Ticket-а, не берётся вместе с CI своих
-commit-ов ([Gate и GitHub](gate-and-github.md)). **Retry** сразу спрашивает GitHub. Project в Silent mode или с `local-green` GitHub не
+из локальных источников. PR из чужого fork-а, ветка которого называется как ветка Ticket-а, не берётся вместе с CI тех
+commit-ов, которые есть только в нём, если его не называет строка `PR:` этого Ticket-а. Пока gh ни разу не сказал, под каким
+аккаунтом он запущен, свой fork не отличить от чужого: это тоже «GitHub did not answer», с причиной
+([Gate и GitHub](gate-and-github.md)). **Retry** сразу спрашивает GitHub. Project в Silent mode или с `local-green` GitHub не
 спрашивает: его вердикты и merge-и берутся из файла отметок и git.
 
 Когда Profile не удалось прочитать, его аккаунт неизвестен, и `gh` не запускается под другим: на том же месте стоит та же

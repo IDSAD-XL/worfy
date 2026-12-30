@@ -125,7 +125,8 @@ nor accepts anything for you. As the other screens have no git to read from, eac
 with "Copy command" and "Open Health"; it goes by itself when git answers again. Closed, it does not come back until git
 has worked in between. On macOS the row also asks the git worfy itself finds: a worfy opened from Finder does not have the
 PATH of your terminal, so the git of Xcode may be stopped while the terminal has another one. The two git rows are
-checked again when a read of worfy meets the refusal, when git answers after it, and, while the row says so, each time a
+checked again when a read of worfy meets the refusal, when the git of those reads answers after it (a fetch that works by
+another git does not count), and, while the row says so, each time a
 worfy window gets the focus.
 
 **The report between checks.** The rows always come with their level: `critical` when the main work does not go without
