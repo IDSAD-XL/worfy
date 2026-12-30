@@ -231,7 +231,8 @@ read through the Integration Jira and Confluence and never written (which epics 
 [Open epics of Jira](#open-epics-of-jira)), and the Triage and the Research of an epic In work (see
 [Triage of a Jira epic](#triage-of-a-jira-epic) and [Research of a Jira epic](#research-of-a-jira-epic)), **Acceptance** (see [Acceptance](acceptance.md)) and **Schedules**: the
 Schedules of every Project of the Machine, each with its history (see [Schedules](schedules.md)). A Code story and the Changes of a Ticket have no
-button: they open from their Ticket.
+button: they open from their Ticket. The developer of worfy has one button more, with a fixed place after those of the Sidebar zone:
+[the weekly analytics](storage-and-diagnostics.md#the-daily-report).
 
 Each button stands in one of three zones, in an order of its own:
 
@@ -313,8 +314,8 @@ show, and the tooltip of Schedules says "on the Linked machine", whose Schedules
 
 ### How it works
 
-One registry holds the eleven views of the main area, the eight with a button among them; the Code story, the Changes of a
-Ticket and the Epic overview open from what they show. Each view's name, tooltip, icon,
+One registry holds the twelve views of the main area, the eight with a button of the layout among them; the Code story, the Changes of a
+Ticket and the Epic overview open from what they show, and the button of the weekly analytics is there only with the key of worfy's developer. Each view's name, tooltip, icon,
 badge, whether it needs a Project and what a press opens are written there once, and the View rows of the Command
 palette are built from it too. A badge reads the source its view already reads: every view stays mounted, so a badge
 asks main and GitHub for nothing new.
@@ -897,6 +898,8 @@ Some rows exist only in some states:
 - Reconnect machine…: only for a Linked machine that is not online, or whose certificate changed. Remove machine…: for
   each Linked machine. The name of the Machine is in the detail of the row.
 - Show all Nodes: only while a tag filter is on.
+- Show weekly analytics: only with the key of worfy's developer; without it, only while the field holds this whole name
+  ([the weekly analytics](storage-and-diagnostics.md#the-daily-report)).
 - Guide: `<Topic>`: only after typing. It opens the [worfy Guide](#worfy-guide) at that Topic.
 - Update worfy: only where Update is on, with or without a Project. It restarts into a built Update, builds the
   Available update, or checks for one, and its detail says which: see [Updates](updates.md).

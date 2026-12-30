@@ -240,7 +240,7 @@ folder:
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
 | `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
-| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, `outbox/<day>-<id>.json`, the daily Reports that wait to be sent, `sent/last.json`, the last one that went, `notice.json`, what the person was told of and whether they turned the reports off, `install.json`, the installation ID with the token of the server, `sending.json`, when to register or send again, `answers.json`, the last answer of the server, and `fixed.json`, how often each error came on this computer, for the toast about the fixed ones. Only on a computer the server asks to look for causes itself: `diagnose.json`, the errors it asked about and the times of the calls, `lines.jsonl` with `lines.jsonl.1`, the cleaned lines of the last errors, `outbox/<day>-<id>.diagnosis.json`, an answer that waits to be sent, `sent/diagnosis.json`, the last one that went, `source/<commit>/`, the public sources of this build, and `run/packet/`, what the model reads during a call; mode 0600 (not on Windows), no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
+| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, `outbox/<day>-<id>.json`, the daily Reports that wait to be sent, `sent/last.json`, the last one that went, `notice.json`, what the person was told of and whether they turned the reports off, `install.json`, the installation ID with the token of the server, `sending.json`, when to register or send again, `answers.json`, the last answer of the server, and `fixed.json`, how often each error came on this computer, for the toast about the fixed ones. Only on a computer the server asks to look for causes itself: `diagnose.json`, the errors it asked about and the times of the calls, `lines.jsonl` with `lines.jsonl.1`, the cleaned lines of the last errors, `outbox/<day>-<id>.diagnosis.json`, an answer that waits to be sent, `sent/diagnosis.json`, the last one that went, `source/<commit>/`, the public sources of this build, and `run/packet/`, what the model reads during a call; mode 0600 (not on Windows), no name, path or secret of the person. Only on the computer of the developer, with or without an address: `week/key.json`, the key of the weekly analytics, and `week/numbers.json`, the weeks read with it; both go with "Remove" | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -519,7 +519,31 @@ came, which features were used on two or more days, and how many lines were merg
 Report and no installation ID is in them. A computer that is not marked as known is counted in one number and nowhere else. The server counts a week on
 Monday and once more a week later, for the Reports that come late. When a new feature comes with a promise, how many computers will
 use it or how rare an error will become, the numbers of its first 14 days stand beside it with a proposal: keep, rework or remove. The
-developer decides; the server switches nothing off. A page for these numbers in worfy does not exist yet.
+developer decides; the server switches nothing off. worfy shows these numbers to the developer in a view of its own, the weekly analytics.
+
+**The weekly analytics.** The view is for the developer of worfy alone, and nobody else meets it: without the key of the server there is
+no View button, no row in the Command palette and nothing the Assistant would name. Typing the whole name of the command, `Show weekly
+analytics`, opens Settings → Diagnostics at the field "Owner key". The key goes into `insights/week/key.json` of the data folder of this
+computer; no window, log, Report or call of the Assistant gets it back. When the disk does not take it, the page says "Not kept: …" with the
+reason. With a key there is a button "Analytics" on the rail, after the View buttons of the Sidebar zone, and with no rail at the end of the toolbar's group. It has a
+fixed place: it is neither moved nor dragged. "Remove" deletes the key, the view and every number that was read. A window that shows a Project of
+a Linked machine has no such view.
+
+The view has six areas. Across the top stands the week: how many computers sent Reports, how that changed, how many have the newest build and how
+many are in quarantine, a button for each of the last six weeks and a list of the older ones. Under it stand Errors beside Promises, and Usage
+beside Totals: the lines and branches that were merged, the money spent on causes and how good the causes were. Across the bottom stand the Details of the row
+chosen in any of them; ↑, ↓, Home and End go through the rows of an area. Each area scrolls by itself. Where the view is narrower than 640 pixels the areas stand
+one under another, the page scrolls, and Details stay at its bottom.
+
+- Usage tells three things apart: features used on two or more days, features "Used on one day at most", and those "Nobody used".
+- The text of an error is shown as it came, as plain text. "Open issue #…" opens its issue in the browser; the server tells the name of the repository
+  with the week.
+- A promise whose 14 days are over has its proposal in words. worfy changes nothing by itself.
+- A feature this worfy does not know yet has the name the server gives it.
+
+worfy reads a week each time the view is shown, and with "Read again". The last answer about each week, 26 weeks at most, stays in
+`insights/week/numbers.json`. When the server does not answer, the view shows the numbers read last with their date; for a key the server refuses it says "The
+key does not fit", and the view stays. A worfy without an address of the server says that the server is not set up yet.
 
 #### A failed start
 
@@ -714,6 +738,7 @@ long, no timer runs.
 - "Last report": "Last sent: 2026-12-28" or "Nothing sent yet", whether it went without the texts of its errors, and the day of a Report the server refused since. "Show what was sent" opens the last Report with a line for each
   field, and above it the last cause of an error Claude looked for on this computer, if there is one; "Copy" there gives the very texts the server took.
 - "Installation ID", with "Copy": by it the developer finds the Reports of this worfy when you send it to him.
+- "Owner key": only with the key of the developer, or after the command that asks for it (see [the weekly analytics](#the-daily-report)).
 
 Below that it reads both logs of slow moments each time it opens. It shows the days of the last 14 that had
 blocks or long frames, the newest first. Each day shows its number of blocks and of long frames, with the three most
@@ -813,6 +838,9 @@ neither write a line nor record a profile.
 | `insights-server/src/diagnose.ts`, `insights-server/src/anthropic.ts`, `insights-server/src/spend.ts` | The search for a cause: one error in a run, the question to the model and its answer, the prices and limits. |
 | `insights-server/src/sources.ts`, `insights-server/scripts/source-index.mjs` | Which files of worfy an error points at and what of them the model gets; the index they are found by, built before each deploy. |
 | `insights-server/src/digest.ts`, `insights-server/src/promises.ts`, `src/shared/insights/week.ts` | The numbers of a week and when they are counted; the promises of new features; the form of the answer. |
+| `src/main/insights/week/weeks.ts`, `src/main/insights/week/read.ts` | The key of the weekly analytics and the weeks kept; the one request for a week. |
+| `src/shared/ipc/insights-week.ts`, `src/main/ipc/insights-week.ts` | The `insights.week` channels: whether there is a key, never which. |
+| `src/renderer/insights/week/` | The view, its rows and words, and the field of the key in Settings → Diagnostics. |
 | `src/shared/insights/quotes.ts` | Whether each quote of a cause stands where the model says. |
 | `src/main/insights/diagnose/schedule.ts`, `src/main/insights/diagnose/app-causes.ts` | The search for a cause on this computer: when a model is asked and what stands against it; the same over the running app. |
 | `src/main/insights/diagnose/packet.ts`, `src/main/insights/diagnose/source.ts` | What the model reads: the cleaned lines and the folder of a call; the sources of this build. |
@@ -877,6 +905,9 @@ the test. Each step that asks the app gets at most 3 seconds. The pure parts are
 - `test/unit/insights-fingerprint.test.ts`, `test/unit/insights-schema.test.ts`: one error on several computers, under names that are
   words of worfy's own, and in two builds; the limits.
 - `test/contract/insights-server.test.ts`: what the server takes, refuses, stores and deletes, over a stand-in for its database.
+- `test/contract/insights-week-read.test.ts`: the key and the weeks over the server in one process: the key in no answer, log or Report, a key that is refused,
+  no network, an answer of a newer server, Remove in the middle of a request.
+- `test/unit/insights-week-view.test.tsx`: who has the view, what it shows of a week, and what it says without fresh numbers.
 - `test/unit/window-errors.test.tsx`: each source of a window's errors sends once, and what it leaves out.
 - `test/unit/process-gone.test.ts`: the record, what stays out of it, the cut to 500 lines, and that the start subscribes
   before the first window.

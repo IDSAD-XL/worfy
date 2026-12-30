@@ -217,7 +217,7 @@ then puts its own text, builds and days there. An error removed by hand comes ba
 | Request | Body | Answer |
 |---|---|---|
 | `GET /v1/health` | | `ok`; `ok, issues wait` while GitHub refuses the token; `ok, causes wait` while the server looks for causes and Anthropic refuses the key or has no money; both together; 503 `the database does not answer` when it refuses to be read |
-| `GET /v1/week`, `GET /v1/week?week=2027-W07` | nothing, with `Authorization: Bearer <OWNER_KEY>` | the numbers of the week, by default of the last one that has ended; 401 without the right key; 400 for a name that is no week; 404 for a week that has not begun, or that is older than 12 weeks and was never counted |
+| `GET /v1/week`, `GET /v1/week?week=2027-W07` | nothing, with `Authorization: Bearer <OWNER_KEY>` | the numbers of the week, by default of the last one that has ended, and the name in `GITHUB_REPO`; 401 without the right key; 400 for a name that is no week; 404 for a week that has not begun, or that is older than 12 weeks and was never counted |
 | `POST /v1/register` | `{ "v": 1, "platform": "darwin" }` | `{ "id", "token" }` |
 | `POST /v1/report` | a Report, with `Authorization: Bearer <token>` | which errors are new, known or fixed, for which one to look for a cause, and whether to stop |
 | `POST /v1/diagnosis` | a Diagnosis, with the same header | 204 |

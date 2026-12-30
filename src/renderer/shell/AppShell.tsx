@@ -1,4 +1,4 @@
-import { Component, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Component, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { DEFAULT_VIEW_BUTTONS } from '../../shared/layout/view-buttons'
 import { AcceptanceView } from '../acceptance/AcceptanceView'
 import { AssistantSpeech } from '../assistant/AssistantSpeech'
@@ -134,10 +134,6 @@ export function AppShell({ project, canvas, session, pipeline, history, view: co
   const canvasUnshown = view !== 'canvas' && !canvasLaidOut
   // The weekly analytics, for who has the key of worfy's developer (worfy-insights ticket 12): without it there is no such view.
   const weekly = useWeekly()
-  const leaveWeek = useEffectEvent(() => setView('canvas'))
-  useEffect(() => {
-    if (!weekly && view === 'week') leaveWeek()
-  }, [weekly, view])
 
   return (
     <div ref={shell} className="w-shell" data-testid="app-shell" data-sidebar={sidebar}>

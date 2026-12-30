@@ -9,6 +9,7 @@ import { create } from 'zustand'
 import type { Week } from '../../../shared/insights/week'
 import type { WeekProblem } from '../../../shared/ipc/insights-week'
 import { hasPreloadBridge, invoke, readableReason, subscribe, windowMachine } from '../../ipc'
+import { setView, useNavigation } from '../../session/navigation'
 import { openSettingsField, useSettingsWindow } from '../../settings/settings-window'
 
 export interface WeekStore {
@@ -51,6 +52,8 @@ export function followWeeks(): void {
     latest += 1
     compared.clear()
     const { keys, chosen } = useWeeks.getState()
+    // The view goes with the key.
+    if (!has && useNavigation.getState().view === 'week') setView('canvas')
     // Of numbers read by the key that is gone nothing stays.
     useWeeks.setState(has ? { has, keys: keys + 1, reading: false, chosen } : { has, ...nothing })
   })
