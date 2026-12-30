@@ -1,310 +1,315 @@
 # worfy на iPhone: первая версия
 
-Status: draft 3, 2026-12-30. На вопросы в конце владелец ответил «все да». Ждёт его взгляда на прототип всего приложения (Card `card-ddce144a`) и итога пробы.
-Critic: [Defer](../../docs/product/critic/worfy-mobile-2026-12-30.md), 2026-12-30; возражения 2 и 3 внесены в этот draft, возражение 1 — раздел «Почему приложение, а не web-страница».
-Source: проба на настоящем iPhone 2026-12-30; её запись, протокол и код лежат вне репозитория (`iphone-trial/result.md`, `worfy-iphone-trial`).
-Номера строк — дерево worfy на commit-е `5e7ebb645`, прочитано 2026-12-30. Код только прочитан, ничего не запускалось.
-«Не проверено» стоит там, где факт не подтверждён первичным источником или запуском.
+Status: accepted, 2026-12-30
+Critic: [Reorder](../../docs/product/critic/worfy-mobile-2026-12-30-draft-4.md)
+Все три возражения приняты: ответ на вопрос и разрешение не ждёт экрана чата, Ticket-ы 01 и 16 разрезаны.
+
+Владелец принял прототип всего приложения (Card `card-ddce144a`) и попросил подробный план до кода приложения. План принят в тот же день, на все [вопросы](questions.md) ответ по совету: React Native с Expo; сборки с этого Mac до конца первой версии, TestFlight потом; последний список хранится на телефоне зашифрованным; все push-и обычные; Code stories позже.
+Ticket-ы: [tickets.md](tickets.md). Critic draft-а 2: [Defer](../../docs/product/critic/worfy-mobile-2026-12-30.md); его возражения разобраны в draft-е 3 и здесь.
+Source: trial связи на настоящем iPhone, trial React Native, две карты данных worfy (все 2026-12-30, лежат вне репозитория).
+Номера строк — дерево worfy на commit-е `e7f48acec`. Код только прочитан. «Не проверено» стоит там, где факт не подтверждён запуском или первичным источником.
 
 ## Что получает человек
 
 Приложение — пульт к worfy на компьютере. Project-ы, агенты и файлы остаются на компьютере.
 
-- **Пришёл push.** «Allow · shop: Bash `pnpm test`». Нажал — открылась карточка этого запроса, внизу Allow и Deny. Ответил — агент пошёл дальше.
-- **Агент спросил.** Вопрос с вариантами или раунд вопросов (poll) открывается целиком. Выбрал варианты или написал своё, отправил.
-- **Посмотреть, что идёт.** Одно место на телефоне: какие Project-ы работают, что делает Autopilot, какие Session-ы заняты, что написал агент.
+- **Посмотреть, что идёт.** Project-ы с их состоянием, в Project-е — чаты, где Orchestrator стоит отдельно, в чате — что написал агент.
 - **Написать агенту.** Сообщение уходит в Session, как из окна worfy.
-- **Написать Assistant-у.** Тот же чат и тот же список «ждёт тебя», что на компьютере. Ответ придёт push-ем, если приложение закрыто.
-- **Потерял телефон.** Settings → Machines → Remove на каждом связанном компьютере. После этого телефон не входит и push-и ему не идут.
+- **Ответить.** Вопрос, разрешение, раунд вопросов (poll), вопрос Ticket-а и остановленный Autopilot открываются целиком, один за другим.
+- **Узнать сразу.** Push приходит, когда что-то ждёт человека, а за компьютером никого нет.
+- **Понять день за десять секунд.** Overview: что ждёт, что идёт, что сделано, сколько осталось Limits, что начнётся само.
+- **Посмотреть сделанное.** Снимки, клипы, прототипы и картинки Card-ов; «Ask about it» пишет в чат, где это сделано.
+- **Написать Assistant-у.** Тот же чат и те же карточки, что на компьютере.
+- **Потерял телефон.** Settings → Machines → Remove на каждом связанном компьютере.
 
-## Решено владельцем
+## Решено
 
-- Пульт, а не перенос worfy. В нём: что ждёт ответа, ответы и разрешения, сообщения в Session, состояние Autopilot, push, Assistant.
-- Первая версия — только для владельца, только iPhone. Связь по локальной сети и через Tailscale, без relay-сервера. Друзья — позже.
-- Не один главный экран, а логика desktop-приложения (слова владельца 2026-12-30): список Project-ов → Project → его чаты, где Orchestrator стоит отдельно → сам чат;
-  tab Results с Card-ами, прототипами и другими артефактами; и tab-сводка Overview. Из трёх показанных вариантов ближе всех к ней B, но в нём мало сведений.
-- React Native или SwiftUI — по итогу отдельной пробы.
-- Все пять вопросов в конце этого файла: «да».
-- Без Face ID и других замков. Телефон — обычная Linked machine с Full access; потерянный отключает Remove.
+Владелец, 2026-12-30:
+
+- Пульт, а не перенос worfy. Первая версия — только для владельца, только iPhone. Связь по локальной сети и через Tailscale, без relay-сервера.
+- Три tab-а: Overview, Projects, Assistant. В Project-е — Overview, Chats, Results. Вид — прототип. Заголовок Project-а сжимается при прокрутке.
+- Merge pull request-а с телефона пока нет.
+- Без Face ID и других замков.
+- Отдельный push-сервер; push только о том, что ждёт, о конце Autopilot, об ответе на сообщение с телефона и о срочном от Assistant-а, и только когда за компьютером 2 минуты никого.
+- С телефона можно отвечать на вопросы чата Assistant-а о командах. Компьютер не спит, пока связан телефон с Full access и есть питание. Кнопок в самом push-е нет.
+
+Orchestrator, для этого плана:
+
+- Сначала то, чем уже можно пользоваться: списки Project-ов и чатов; потом чат и рядом с ним ответ на вопрос и разрешение; потом push, всё ждущее подряд и Assistant; потом Overview и Results.
+- Ответ на вопрос и разрешение не ждёт экрана чата: у него своя страница из `home` и `agent.requests`.
+- Одно лёгкое чтение на компьютер вместо десяти вызовов на Project.
+- Правила чата переезжают в `src/shared` один раз; второй копии нет.
+- Limits — только чтение. `schedules.accept` остаётся на компьютере. «Skip it today» в первой версии нет.
+- Assistant работает на телефоне и с одним компьютером, только с Full access.
+- Очереди сообщений без связи нет.
+- Правки worfy полезны или незаметны тем, у кого телефона нет.
 
 ## Чего нет в первой версии
 
-Canvas, живые Card-ы с их данными, Terminal, файлы, Changes, браузер. Старт Autopilot и Schedule. Закрытие Session-ов. Acceptance, Pull requests и
-Schedules: видно только число и «Open on the computer». Вложения в сообщениях. Кнопки ответа прямо в push. Работа без связи. iPad, Android, App Store.
+Canvas, живые Card-ы с данными, Terminal, файлы, Changes, браузер. Старт Autopilot с выбором Epic-а и настройка Schedule (прерванный самим человеком Run запустить снова можно).
+Закрытие Session-ов. Вложения в сообщениях, кроме ссылки на Result. Кнопки в push-е. Работа без связи. iPad, Android, App Store.
 
 ## Экраны
 
-Внизу три tab-а: **Overview**, **Projects**, **Assistant**. Projects → Project с tab-ами **Overview · Chats · Results** → чат. В Chats первым и отдельно стоит Orchestrator,
-под ним Session-ы группами Needs you, Working, Earlier. Подробности показывает прототип (Card `card-ddce144a`). Overview обязан:
+«Есть» — Linked machine получает это сегодня. «home» — новое чтение, раздел ниже. R — хватает Read only, W — нужен Full access.
 
-- показать, сколько всего ждёт, и дать ответить на первый пункт не больше чем в два нажатия;
-- отличать Allow, Answer и Resume и называть Project, а при двух связанных компьютерах — и компьютер;
-- вести к Project-ам и Session-ам, к состоянию Autopilot, к чату Assistant-а и к связанным компьютерам;
-- сказать прямо, если компьютер не отвечает или доступ выключен, и показать время последнего списка;
-- сказать «ничего не ждёт», когда это так, и что при этом работает;
-- открыть нужный пункт по нажатию на push.
+| Экран | Что показывает | Откуда | Чего не хватает | Первая версия вместо этого |
+|---|---|---|---|---|
+| **Projects** | Project-ы: ждут или работают, потом тихие; слово состояния, число ждущего, строка, возраст; поиск по имени | home (R) | описания Project-а и готовой фразы о нём нет нигде | строка собирается из фактов: «Autopilot, Wave 4 of 6 of “returns”», «2 chats work», «Last: Release notes 2.4» |
+| **Project: Chats** | полоса Autopilot; Orchestrator; группы Needs you, Working, Earlier | home; Earlier — `claudeHome.sessions` (`src/shared/ipc/claude-home.ts:106`, R) | «что делает сейчас» нет ни в одном списке | последний шаг или последняя строка ответа, из home |
+| **Чат** | сообщения, шаги одной строкой, таблицы, код, открытый запрос, поле ввода | `claudeHome.transcript` с `back` (`claude-home.ts:180`), событие `agent.event` (`agent.ts:345`), `agent.requests` (`:252`); писать — `agent.send` (`:116`, W) | карточка pull request-а в чате не из чего | ссылка в тексте; Results чата — в меню |
+| **Меню чата** | Results этого чата, Model и effort, Open Project, Interrupt | `results.get`, `agent.models`, `agent.controls`, `agent.configure`, `agent.interrupt` (W) | — | как в прототипе, плюс effort |
+| **New Session** | первое сообщение, Project, модель | `sessions.new`, `agent.configure`, `agent.send` (W) | списка моделей до Session-а нет | новый канал `sessions.models` |
+| **Needs you, список** | всё, что ждёт, на всех компьютерах: вид, Project, чат, текст, возраст | home (Ask-и целиком) | — | Review и Accept: строка с числом, «Open on the computer» |
+| **Needs you, один пункт** | 1 of 4, текст целиком, варианты, своё слово, Next, Undo 4 секунды | `agent.requests`, `workflow.open`; ответы — `agent.permission`, `agent.answerQuestion`, `agent.send` + `asks.answerSent`, `autopilot.resume/.discard/.include`, `asks.dismissRun` | совета у обычного вопроса нет; у poll-а есть | описания вариантов; Advice только у poll-а и у варианта Ticket-а с «(recommended)». Poll отвечают в чате: он читается по истории, здесь — «Open the chat» |
+| **Overview** | что ждёт, что идёт, Since you left, Limits, Next | home, `limits.open` | Limits закрыты: `local` (`src/shared/ipc/limits.ts:9`) | открыть на чтение |
+| **Project: Overview** | то же для одного Project-а, Epic-и, pull request-ы | home, `workflow.open` (R), `prInbox.get` (R) | цели Epic-а и пометки нет | имя, «3 of 8 ready», полоса |
+| **Epic** | Ticket-ы по Wave-ам, их состояние | `epic.read` (`src/shared/ipc/epic.ts:104`, R) | — | без цели |
+| **Pull request** | название, +/−, состояние, CI | `prSearch.pull` (`src/shared/ipc/pr-search.ts:102`, R) | текста, имён проверок и числа файлов нет | CI одной строкой, Open on GitHub, Open the chat |
+| **Results и просмотр** | сетка по дням, фильтры, снимок, клип, прототип | `results.get`, `results.file` (`src/shared/ipc/results.ts:28,52`, R) | маленьких картинок нет: файл бывает до 8 MB | уменьшенная копия с компьютера, Ticket 27 |
+| **Assistant** | What I noticed, карточки, чат | `assistantHome.*` | телефону отказано (`src/main/assistant/home/caller.ts:12-15`) | роль «экран», Ticket 07 |
+| **Computers и настройки** | компьютеры, связь, доступ, push, версии | `link.ping`, `hello`, `projects-access`, своя память телефона | — | «Last seen» по часам телефона |
 
-| Содержание | Что показывает | Что можно сделать | Чего нет |
+## Где первая версия отличается от прототипа
+
+| В прототипе | В первой версии | Почему |
+|---|---|---|
+| Merge на странице pull request-а | нет | решение владельца |
+| «What people get» у готового и у pull request-а | название Ticket-а или pull request-а | таких фраз в worfy нет, сочинять их не будем |
+| цель Epic-а, описание Project-а и Result-а | нет строки | данных нет |
+| у вопроса абзац с объяснением и Advice | описания вариантов и «Open the chat» | Claude Code таких полей у вопроса не даёт; у poll-а Advice есть |
+| «Install Chromium for the upload test?» | заголовок запроса, если он есть, иначе «Allow Bash?» и команда целиком | обычно заголовка нет |
+| «Always allow covers … in lantern only» | «for the rest of this Session» | так работает Claude Code (`src/shared/ipc/agent.ts`, текст над `:278`); фраза прототипа неверна |
+| Accept плана на ночь прямо на телефоне | строка «Accept on the computer» | `schedules.accept` закрыт нарочно. Карточка Assistant-а без Schedule принимается как в прототипе |
+| Skip it today | нет; окно Schedule только показывает | пропуска одного запуска в worfy нет, а Pause с телефона снималась бы только на компьютере |
+| Let Claude fix it | Resume, Discard или своё сообщение Orchestrator-у | готового действия нет |
+| Stop «After this Wave, about 16:10» | «When the Tickets in work are ready» | `autopilot.stop` не ждёт конца Wave: новых Ticket-ов не берёт, начатые доделывает (`src/shared/ipc/autopilot.ts:281`) |
+| Ends about 19:40 | «By about 19:40», и только когда по прошлым Wave-ам хватает данных | worfy знает p90 длительности Wave, а не среднее |
+| Ticket в работе открывает свой чат | открывает чат Orchestrator-а | в Wave это обычно Subagent, а не Session; чат Subagent-а позже |
+| New Session «in a copy of its own» | «It works in the folder of <Project>» | `sessions.new` работает в корне Project-а |
+| Без связи: «What you write goes out when it is back» | «Not connected. Your text stays here», Send неактивен | очереди нет |
+| Живая Card в просмотре | её картинка | нужны `window.worfy` и данные; прототип `.html` работает |
+| Code story по шагам | строка в Results, «Open on the computer» | свой экран |
+| Who used the week | нет | отдельное чтение на каждый Project |
+| Room for checkout-speed tonight | «At this pace about 95 % by the reset» | первое worfy не считает, второе — простая арифметика |
+
+## Одно чтение на компьютер: `home`
+
+Сегодня для Overview телефону нужны на каждый Project `asks.get`, `sessions.views`, `claudeHome.sessions`, `autopilot.state`, `autopilot.estimate`, `workflow.open`, `results.get` и ещё общие
+списки. Для 20 Project-ов это больше ста вызовов, а `workflow.open` и история чатов приходят целиком. main всё это уже держит: список Ask-ов строится из тех же источников (`src/main/asks/app.ts`).
+
+**Каналы** (`src/shared/ipc/home.ts`, `project`, `read`): `home.watch`, `home.unwatch`, событие `home.pushed`. Они стоят на готовом механизме worfy `src/main/push/scheduler.ts`: ответ читается не чаще раза в секунду,
+одинаковый не шлётся, по медленной связи идёт только последний, а вместо целого списка — изменение (`src/shared/push.ts`, `ArrayPatch`: неизменившийся Project — это его номер). Имя `home.watch` добавляется в `PATCHED_PUSHES`, телефон называет его в `patches` своего `hello`.
+
+| Поле Project-а | Что в нём |
+|---|---|
+| `id`, `name`, `path`, `paused`, `at` | `path` нужен телефону для чтения чата; `at` — последнее движение, ms |
+| `asks` | Ask-и видов Answer, Allow, Resume целиком (`askSchema`), до 20; дальше `asksMore` — число |
+| `counts` | `review`, `accept`: сколько ждёт на компьютере |
+| `run` | null или `epic`, `status`, `stopping`, `stoppedByYou`, `cutOff`, `waitingFor`, `resumesAt`, `wave`, `waves`, `endsBy`, `tickets` текущей Wave: `num`, `title`, `state` |
+| `orchestrator` | чат или null |
+| `live` | чаты, что живут сейчас, до 30: `nodeId`, `sessionId`, `sdkSessionId`, `kind`, `title`, `state`, `at`, `now` (до 120 знаков), `tasks` — сколько фоновых задач |
+| `finished` | до 10 последних готовых Ticket-ов: `epic`, `num`, `title`, `at`, `pr`; время — `statusAt` Ticket-а (`src/shared/workflow/types.ts`) |
+| `results` | до 4 последних: `id`, `kind`, `title`, `at` |
+| `next` | до 5 запусков Schedule за сутки: `id`, `name`, `at`, `state` |
+
+- «С какого времени» решает телефон: он сам помнит, когда его отложили, и режет `finished` и `results`. worfy ничего о телефоне не хранит.
+- `wave` и `waves` считаются по таблице Wave-ов из spec Epic-а, как в `epic.read`; без таблицы оба null, и телефон пишет только «3 of 8 ready».
+- `now` меняется часто, поэтому Project шлётся из-за него не чаще раза в 5 секунд.
+- Тексты проходят Masking, как в нынешних ответах Linked machine; Project-ов «только на этом компьютере» в ответе нет.
+- **Размер.** Посчитан на выдуманных данных с такими полями: тихий Project 1,2 KB, обычный 3,6 KB, самый занятый (4 Ask-а, 14 чатов, Autopilot) 10,7 KB. Двадцать Project-ов (13, 5 и 2) — 55 KB, все двадцать занятые — 214 KB. Изменение — один Project, 1–11 KB. Настоящие размеры меряет Ticket 17.
+- **Правило состояния** Project-а (Waits, Stopped, Works, Quiet) и строка о нём — функция в `src/shared/home/`. Desktop может взять её позже.
+- **Кто платит.** Пока телефон не подключён, `home` ничего не читает.
+
+**Чат тоже надо облегчить.** Сегодня каждое событие каждого живого Session-а уходит каждому клиенту (`src/main/agent/client-events.ts:511`), вместе с выводом tools. На телефоне открыт один чат.
+Новый вызов `agent.follow { sessions, brief }` (Ticket 18): этот клиент слышит `agent.event` только названных Session-ов; с `brief` вывод и длинные входы tools обрезаны до 2 000 знаков. Кто его не звал, получает всё, как раньше.
+То же поле `brief` — у `claudeHome.transcript`: компьютер читает кусок файла в 1 MB, а шлёт заметно меньше. Сколько именно — не измерено, это делает Ticket 18.
+
+## Что ещё добавить в worfy
+
+| Что | Ticket | Кому, кроме телефона |
+|---|---|---|
+| платформа `ios`, без звонков телефону, адреса в `hello`, имя Session-а в Ask, ADR-0133 | 02, строится | имена в Ask-ах точнее для всех |
+| роль «экран» у Assistant-а, вопросы чата о командах | 07 | незаметно |
+| push-сервер, ADR-0134 | 09, на review | незаметно |
+| компьютер не спит, пока связан телефон | 13 | видно только со связанным телефоном |
+| две строки Masking без `(?i:…)`, `scripts/hermes-check.mjs`, Linux-job `mobile` | 24 | незаметно |
+| правила чата без React в `src/shared/chat/` | 16 | незаметно |
+| строка шагов без `draw` и состояние чата отдельно от `store.ts` | 25 | незаметно, если снимки до и после совпали |
+| `home.*` | 17 | второй компьютер может взять для списка Project-ов |
+| `agent.follow`, `brief` | 18 | второй компьютер может взять для медленной связи |
+| Limits на чтение, без подписей аккаунтов | 21 | видны в окне второго компьютера, если захотим |
+| `sessions.models` | 20 | New Session в окне сможет выбирать модель сразу |
+| уменьшенная картинка в `results.file` | 27 | второй компьютер может взять для сетки Results |
+
+Каждый новый канал стоит в `test/unit/link-access.test.ts` со своим уровнем доступа.
+
+## Состояния приложения: что видит человек
+
+| Случай | Что видит |
+|---|---|
+| первый запуск | «Link your computer»: где взять код, поле адреса, поле кода. Дома компьютеры находятся сами по Bonjour |
+| код неверен | «Wrong code. The computer shows a new one»: каждая попытка сжигает код |
+| связан, доступ Off | только «Access is off. On <компьютер>: Settings → Machines» и путь к switch-у. Никаких других строк |
+| Read only | всё видно, поля ввода и кнопок нет: «Read only. Full access is set on <компьютер>». Tab Assistant говорит то же |
+| Full access | всё |
+| соединяется | прежний экран; через 2 секунды маленькая строка «Connecting…» |
+| вернулся за 10 секунд | связь продолжается с того же места (`link.continue`), экран не мигает |
+| вернулся позже | новая связь: `home.watch`, для открытого чата — `agent.requests` и продолжение чтения с прежнего места. Черновик, прокрутка и открытая страница на месте |
+| компьютер не отвечает | последнее прочитанное бледным, со временем: «Studio Mac is not reachable, last seen 14:05», Try again; рядом «Is Tailscale on?», если дома компьютер не нашёлся. Кнопки неактивны |
+| компьютер сказал, что засыпает | «Studio Mac sleeps» вместо «not reachable» |
+| запущено без связи | последний список с пометкой, когда он прочитан; до первой связи — «Nothing read yet». Чаты на диск не пишутся никогда |
+| связь пропала при отправке | «May have been sent: check the chat». Само второй раз не шлёт |
+| сообщение не ушло | текст остаётся в поле |
+| на пункт уже ответили | «Already answered», следующий пункт. Перед ответом на Ticket и на poll приложение перечитывает его: worfy повтор там не ловит |
+| Session не запущена | «This chat is closed», Continue (`sessions.resume`) |
+| Undo | ответ уходит через 4 секунды. Человек закрыл приложение раньше — ответ уходит сразу |
+| Remove на компьютере | «<компьютер> removed this phone», связать заново; всё прочитанное с него стёрто |
+| два компьютера | списки сложены: сначала ждущее, потом по возрасту. Имя компьютера стоит там, где имена Project-ов совпали или компьютер не на связи. Один и тот же repo на двух компьютерах — две строки |
+| Assistant на другом компьютере | «The Assistant works on Office PC», и чат оттуда, если телефон с ним связан |
+
+**Где что лежит.** Keychain: своя пара ключей и сертификат, token-ы и fingerprint-ы компьютеров, ключ push-а. Файл приложения: адреса, имена, «last seen», когда отложили телефон, черновики, последний список. Всё остальное — память.
+
+**Разные версии приложения и worfy.** Они обновляются врозь, поэтому:
+
+- протокол связи сверяется, как у компьютеров (версия 3). Не совпал — «Update worfy» или «Update the app»;
+- незнакомый канал worfy отклоняет словами «not open to Linked machines». Приложение тогда прячет свою часть и пишет один раз «worfy on Studio Mac is older: update it for …»;
+- списки читаются по одному пункту. Незнакомый вид показан строкой «Open on the computer» и не роняет остальные. Для этого в `src/shared/home/read.ts` своя терпимая функция: `askListSchema` сегодня строгая;
+- в Settings приложения стоят обе версии. Test каждой версии: ответы worfy без новых полей и с незнакомыми.
+
+## Устройство кода
+
+React Native с Expo. Trial показал: связь, список и сообщение настоящему окну worfy работают; код контракта, poll-ов и чата worfy загрузился в Hermes (движок JavaScript в React Native).
+
+```
+mobile/                      свой package.json и package-lock.json, как у insights-server/ и push-server/
+  app.config.ts              имя, права, доступ к локальной сети; bundle id и Team ID — из mobile/local.json, его нет в git
+  metro.config.js            видит ../src/shared; zod, unified и remark берёт из mobile/node_modules
+  src/link/                  transport.ts (вызов и событие), computers.ts (несколько компьютеров, адреса, состояния)
+  src/data/                  home.ts, chat.ts, needs.ts, results.ts, assistant.ts, seen.ts — без React Native
+  src/screens/               projects, project, chat, needs, overview, results, assistant, settings
+  src/kit/                   цвета и размеры прототипа, строка, карточка, лист снизу, поле, markdown
+  src/demo/                  выдуманный компьютер: те же данные, что в прототипе
+  modules/worfy-link/ios/    Swift: сертификат, TLS, WebSocket, Keychain, Bonjour, файл Result-а на диск
+  targets/push/              Swift: расширение, которое расшифровывает push
+  scripts/install.mjs        сборка и установка на телефон
+  test/                      vitest
+  uitests/                   XCUITest: рука на телефоне
+scripts/hermes-check.mjs     проверка общего кода компилятором Hermes; есть раньше mobile/ (Ticket 24)
+src/shared/chat/             из src/renderer: fold, history, line-ends, asking, agent-status, approved-calls, quote-comments (Ticket 16);
+                             steps, work-rows и функция «событие → состояние чата» (Ticket 25)
+src/shared/home/             правило состояния, строка о Project-е, терпимое чтение
+```
+
+- **Общее.** Приложение import-ирует из worfy только `src/shared/`. Test идёт по всем import-ам и отказывает файлу из `src/main`, `src/renderer` и новому npm-пакету. Версии `zod`, `unified` и `remark` в двух package.json сверяет test.
+- **Правила чата, часть без React** (Ticket 16). Семь файлов переезжают с той же логикой, меняются пути import-ов. Одно отличие: `fold.ts` сегодня отдаёт дальше `row-window` (`src/renderer/session/fold.ts:399`), окно возьмёт его прямо.
+- **Правила чата, часть с React** (Ticket 25). Здесь код окна меняется:
+  - шаг `WorkStep` сегодня несёт `draw`, то есть готовый React-элемент (`src/renderer/work-strip/steps.ts:32`), и на нём стоит `work-rows.ts`. Шаг станет данными, а рисовать открытый шаг `WorkStrip` будет функцией, которую ему даёт чат Session-а или Assistant-а;
+  - `store.ts` (1 123 строки) стоит на React и zustand. Из него выделяется чистая функция «событие → состояние чата», её зовут и окно, и телефон. Таймеры, подписки и удержание шагов остаются в окне.
+  - Держат это снимки обоих чатов до и после, нынешние test-ы чата, новый test «история и живые события» и `test:perf`.
+- **Markdown.** Разбирает тот же `remark`, что в worfy, рисуют свои компоненты.
+- **Swift** — только то, чего нет в JavaScript: сертификат, TLS со своей проверкой, Keychain, Bonjour, расширение push-а. Картинки и прототипы Swift складывает во временную папку и отдаёт путь: base64 в 4 MB через JavaScript не идёт.
+- **Код связывания.** Своя арифметика P-256 из trial-а не постоянна по времени. Её заменяет `@noble/curves`, та же библиотека, что в worfy (`src/main/link/pairing.ts:21`); случайные байты даёт Swift.
+- **Расширение push-а.** Expo его не описывает. Два пути: пакет `@bacons/apple-targets` (не от Expo; его README говорит, что проверены не все виды расширений) или свой config plugin. Не выйдет — папка `ios/` входит в git. Решает Ticket 23, до push-а от worfy.
+- **ADR:** «Приложение для iPhone: React Native, папка `mobile/`, что общее с worfy» — в Ticket-е 01.
+
+## Проверка и доставка
+
+**CI.** Репозиторий публичный: обычные runner-ы GitHub бесплатны, [в том числе macOS](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Цена — место: macOS-job-ов идёт не больше пяти сразу (`scripts/ci-scope.mjs`).
+
+| Job | Когда | Что делает | Цена |
 |---|---|---|---|
-| **Needs you** | Asks всех Project-ов: глагол, Project, текст, сколько ждёт. Сначала вопросы и разрешения | открыть пункт | Review и Accept — только строка с числом |
-| **Ask** | вопрос с вариантами; команда разрешения целиком; вопрос или шаг Ticket-а; причина Resume | варианты и своё слово; кнопки, которые дал запрос; Done; Resume, Discard, Continue, Dismiss, «Checked, include» | «Start again…», «Send as is» |
-| **Sessions** | Project-ы; в каждом строка Autopilot, Orchestrator, живые Session-ы и их состояние | открыть Session | закрытые Session-ы, архив |
-| **Session** | последние сообщения человека и агента, открытый запрос или poll, поле ввода | написать, ответить, «Load earlier», Interrupt со вторым вопросом, новая Session | вывод tools (одна строка «N steps»), Subagent-ы, настройки модели |
-| **Project** | Autopilot: Epic, Wave, чего ждёт и до какого времени, чем кончился | Stop, Resume, Discard | Start, Force stop, Start now, очередь Epic-ов |
-| **Results** | Card-ы, прототипы, снимки, клипы и Code stories Project-а, новые сверху, по дням | открыть на весь экран, увеличить, нажимать в прототипе, «Ask about it» — в чат Session-а, который это сделал | Pin, удаление |
-| **Assistant** | что ждёт, карточки предложений, чат | написать, Snooze, Dismiss, Start на карточке | Journal, правила, настройки, перенос на другой компьютер |
-| **Machines** | связанные компьютеры, связь, доступ, разрешены ли push | связать, сменить адрес, забыть, послать пробный push | настройки worfy |
+| `mobile` (Linux) | изменились `mobile/` или `src/shared/` | `scripts/hermes-check.mjs` (Ticket 24); типы, lint, vitest и сборка bundle приложения (Ticket 01) | один Linux-job; время измерят 24 и 01 |
+| `mobile-ios` (macOS, метка `xcode-27`) | изменились Swift, `app.config.ts` или зависимости; push в main с изменением `mobile/` | сборка для Simulator, test-ы Swift, загрузка общего кода в настоящем Hermes, XCUITest на выдуманном компьютере | одно из пяти мест macOS. На Mac владельца `pod install` 85 s, чистая сборка около 50 s; на runner-е не измерено |
 
-Имя компьютера в заголовке обрезается (проба на iPhone, шаг 2). Поэтому оно стоит отдельной строкой, а не в заголовке.
+Обе job входят в `ci-ok`. Папка `mobile/` не делает новый Update (Ticket 02).
 
-## Что нужно от Link
+**Почему две проверки Hermes.** Компилятор `hermesc` есть и для Linux. Я проверил его 2026-12-30: регулярное выражение в коде с `(?i:…)` он отклоняет, а то же самое строкой в `new RegExp("…")` пропускает. Обе известные ошибки worfy
+(`src/shared/masking/command-forms.ts:36`, `detectors.ts:1088`) — именно строки. Поэтому script загружает общий код в Node, собирает все созданные выражения, пишет их литералами и отдаёт `hermesc`.
+На семи файлах контракта и чтения poll-ов со всем, что они import-ируют, это уже сработало: 93 выражения, три отказа, все из этих двух мест. Выражение, которое функция создаёт только при вызове, script не видит; настоящую загрузку проверяет macOS-job.
 
-Почти всё уже открыто Linked machine с Full access. Метки `read` и `write` — `src/shared/ipc/channels.ts:36-54`, проверка — `src/main/link/ipc-adapter.ts:253-275`.
+**Где стоит script.** В `scripts/` корня, а `hermes-compiler` — в devDependencies корня (47 MB на диске, в приложение worfy не входит): проверяется `src/shared/`, а `mobile/` до Ticket-а 01 нет. Пока приложения нет, script идёт от списка файлов контракта; потом берёт и import-ы приложения.
 
-| Экран | Каналы, которые есть | Где |
-|---|---|---|
-| Needs you | `asks.get`, событие `asks.changed` | `src/shared/ipc/asks.ts:19,22` |
-| Ask: вопрос, разрешение | `agent.requests` (открытые запросы целиком), `agent.permission`, `agent.answerQuestion` | `src/shared/ipc/agent.ts:252,278,293` |
-| Ask: Ticket | `workflow.open` (вопрос целиком: текст в Ask обрезан до 300 знаков, `src/shared/asks/asks.ts:81`), `orchestrator.open`, `agent.send`, `asks.answerSent` | `workflow.ts:15`, `orchestrator.ts:113`, `agent.ts:116`, `asks.ts:30` |
-| Ask: Resume | `autopilot.resume`, `.discard`, `.include`, `asks.dismissRun`, `sessions.start`, `sessions.resume` | `autopilot.ts:309,316,324`, `asks.ts:43`, `sessions.ts:177,183` |
-| Sessions, Project | `projects.list`, `projectPulse.get`, `sessions.views`, `agent.list`, `autopilot.state`, `autopilot.changed`, `autopilot.stop` | `projects.ts:54`, `project-pulse.ts:34`, `sessions.ts:223`, `agent.ts:229`, `autopilot.ts:345,372,281` |
-| Session | `claudeHome.transcript` с `back` (кусок с конца файла), `agent.event`, `agent.send` | `claude-home.ts:180`, `agent.ts:345,116` |
-| Assistant | `assistantHome.open`, `.changed`, `.do` — **телефону сегодня отказано** | `src/shared/ipc/assistant-home-view.ts:85,88,94` |
+**Без телефона.**
 
-Тексты приходят телефону после Masking, как любой Linked machine (`src/main/asks/linked.ts:14-17`): вместо скрытых значений стоят placeholder-ы.
+- Правила и данные — vitest на fixture-ах worfy. `src/data/` не знает React Native, поэтому работает в Node с настоящим `LinkService` из `test/contract/link-bench.ts`: вместо Swift под ним клиент worfy.
+- Swift-связь — test-ы Swift (векторы SPAKE2 и scrypt уже есть) и trial-ная пара «XCUITest на телефоне, Playwright в окне worfy» в Simulator, местно, перед каждой сборкой владельцу.
+- Вид — снимки экранов в обеих темах и с крупным текстом, рядом с прототипом.
+- Без телефона не проверить: плавность, локальную сеть и её разрешение, Tailscale, настоящий push, Keychain после перезагрузки.
 
-## Что добавить в worfy
+**С телефоном.** Каждый шаг кончается сборкой и списком «попробуй это» из 3–6 строк. Ответ владельца записывается в Ticket.
 
-**1. worfy должен знать, что это телефон.** Сейчас телефон для worfy — ещё один компьютер. Отсюда лишние действия:
-
-| Что происходит | Где | Что сделать |
-|---|---|---|
-| `ios` в HELLO молча отбрасывается | `src/main/link/messages.ts:105` | отдельный список платформ связи. Нынешний — это и список платформ проверки в Acceptance (`messages.ts:67`, `AcceptanceView.tsx:270`), туда `ios` нельзя |
-| платформа живёт, пока есть соединение | `src/main/link/service.ts:313` | хранить её в записи Linked machine: решать надо и без связи |
-| компьютер звонит телефону каждые 30 с без конца | `src/main/link/connections.ts:60,114,200` | телефону не звонить |
-| телефон без порта связать нельзя | `service.ts:1003` | для `ios` порт не нужен. Телефон всё равно шлёт порт 9, чтобы работать со старым worfy |
-| старт Autopilot пишет «Could not ask <телефон>…» | `src/main/link/autopilot-runs.ts:78`, `AutopilotAction.tsx:348-349` | телефон не спрашивать |
-| прерванный Run после старта worfy ждёт связи со всеми, до 5 с | `src/main/link/first-connection.ts:61`, `src/main/autopilot/run.ts:653` | телефон не ждать |
-| телефон предложен как второй дом Assistant-а | `src/main/assistant/home/move-app.ts:57` | убрать из выбора |
-| Assistant ждёт «что ждёт на телефоне» | `src/main/assistant/window/app.ts:74` | убрать |
-
-Решение — одна функция «связанные компьютеры» рядом с `linkedMachines()`, и эти места зовут её. Остальные вызовы (их около 20) проверяет Ticket 02.
-
-**2. Тексты.** Про «оба компьютера» и «оба worfy» говорят: `src/main/ipc/link.ts:202`, `src/main/link/health.ts:22,25`,
-`src/renderer/settings/MachinesSection.tsx:35`, `src/renderer/machines/LinkMachineDialog.tsx:228,305,351,352`. Для телефона нужны свои слова.
-
-**3. Адреса для телефона.** Человек вводит один адрес, а телефону нужны локальный и Tailscale. worfy их знает (`service.ts:466`), но не отдаёт: `link.state` —
-`local` (`src/shared/ipc/link.ts:203`). Добавить список адресов в `hello` для телефона. Приложение пробует все сразу и берёт тот, где сертификат прежний.
-
-**4. Имя Session-а в Ask.** Заголовок такого Ask — id Session-а, имя окно берёт из своего Node (`src/main/asks/sources.ts:8`). Телефону и push-у нужно имя от main.
-
-**5. Третий участник Assistant-а.** Каналы `assistantHome.*` отвечают только второй Machine пары, другой отказывают и при Full access
-(`src/main/assistant/home/caller.ts:12-15`, ADR-0066:88). Без пары записи нет вовсе, и отказ тот же. Нужна вторая роль — **экран**:
-
-- экран — телефон с Full access. Ему открыты только `assistantHome.open`, `.changed`, `.steps` и `.do`. Каналы пары (`items`, `mark`, `act`, `join`, `yield`,
-  `separate`, `set`, `settings`) остаются закрыты. Домом Assistant-а телефон не бывает;
-- работает и без пары, и с парой. Говорить надо с тем компьютером, где Assistant работает; другой отвечает «The Assistant does not work on this Machine»
-  (`src/main/ipc/assistant-home-view.ts:40,86`), и приложение пишет, с каким компьютером связаться;
-- вопросы чата («можно ли выполнить команду») сегодня не уходят с компьютера: идёт только их число, а ответ запрещён (`assistant-home-view.ts:44,70`
-  в `src/shared/ipc`). Это вопрос 3 владельцу.
-
-**6. Push** — следующий раздел. **7. Update.** Код приложения в папке `mobile/` каждым commit-ом выглядел бы как новый Update: добавить её в список
-`src/main/update/check.ts:17`, как сделано для `insights-server/`.
-
-**ADR:** новый «Телефон как Linked machine» (меняет ADR-0052, пункт 1: Machine — компьютер с worfy; называет, что в ADR-0054 об отказе от браузерного клиента и в ADR-0070 об отказе от своего relay остаётся в силе); новый «Push: что уходит с машины» (рядом с ADR-0130);
-Amendment-ы 0066 и 0129 про экран Assistant-а.
+**Как сборка доходит.** `mobile/scripts/install.mjs` собирает и ставит приложение командой `devicectl` с этого Mac. Первый раз — кабель и «Trust», потом хватает той же сети. TestFlight — после первой версии.
+С бесплатным аккаунтом сборка [живёт 7 дней](https://developer.apple.com/help/account/basics/about-your-developer-account), и push в ней нет; с платным — по памяти год, не проверено. Сборка с Mac берёт Sandbox APNs, из TestFlight — Production: смена в push-сервере описана в `push-server/README.md`.
 
 ## Push
 
-**Зачем он вообще.** iOS закрывает соединение приостановленного приложения: так говорят инженеры Apple на форуме, то же было в пробе. Нынешняя `note` идёт
-только подключённой Machine и не хранится (`src/main/link/notes.ts:19-20,97`). Значит, закрытому приложению сказать о чём-то может только Apple (APNs).
-
 **Путь.**
 
-1. При каждом подключении телефон отдаёт компьютеру по Link свой device token и ключ шифрования, который сам создал. Ключ лежит с секретами связи
-   (`link/secrets.json`, 0600) и удаляется при Remove. Apple велит не хранить token в приложении, а спрашивать при каждом запуске.
-2. Появился пункт. worfy шифрует его (AES-256-GCM) и отправляет на наш push-сервер.
-3. Push-сервер — маленький Cloudflare Worker. У него ключ APNs. Он добавляет подпись и передаёт запрос Apple. Ничего не хранит и не пишет в log.
-4. На телефоне небольшая часть приложения (Notification Service Extension) расшифровывает текст и показывает его. Apple даёт ей около 30 секунд.
+1. При подключении телефон отдаёт компьютеру device token и ключ шифрования, который создал сам. Ключ лежит с секретами связи (`link/secrets.json`, 0600) и удаляется при Remove.
+2. Появился пункт. worfy шифрует текст (AES-256-GCM), выравнивает размер до 1 KB и шлёт на push-сервер.
+3. Сервер добавляет подпись и передаёт Apple. Ничего не хранит. Что Worker доходит до Apple, проверено: `npm run try-apns` ответил «да».
+4. На телефоне расширение расшифровывает текст и ставит число на иконку. Не вышло — видна общая строка «worfy: something waits for you».
 
-**Что видно по дороге.**
+Кто что видит по дороге и почему это не relay — ADR-0134.
 
-| Кто | Видит | Не видит |
-|---|---|---|
-| наш сервер | device token, IP компьютера, время, размер | текст, Project, команду |
-| Apple | device token, время, размер, общую строку «worfy: something waits for you» | то же |
-| заблокированный экран | расшифрованный текст, если в iOS не выключен показ | — |
-
-Общая строка открытым текстом нужна: если расшифровать не вышло, iOS покажет её. Размер выравнивается до 1 KB. Предел Apple — 4 KB на push. Число на
-иконке ставит Extension, чтобы и его никто не видел. Метки для замены и группировки — hash с ключом, а не id Ticket-а.
-
-**Внутри шифра:** компьютер, Project, id пункта, глагол, текст до 300 знаков после Masking, сколько всего ждёт, время.
-
-**О чём приходит push.** Источник — список Asks (`src/main/asks/hub.ts`), а не нынешние системные уведомления: те говорят о конце каждого turn-а
-(`src/main/notify.ts:414-418`), это десятки в час.
+**Внутри шифра:** компьютер, Project, id пункта, вид, текст до 300 знаков после Masking, сколько всего ждёт, время.
 
 | Приходит | Не приходит |
 |---|---|
 | Answer, Allow, Resume | Review и Accept |
-| Autopilot закончил или остановился | конец обычного turn-а |
-| ответ на сообщение, посланное с телефона (Session или Assistant) | то, что закрылось за первые 30 секунд |
-| срочный пункт Assistant-а | — |
+| Autopilot закончил или остановился | конец обычного turn-а: это десятки в час |
+| ответ на сообщение с телефона, Session или Assistant | то, что закрылось за первые 30 секунд |
+| срочный пункт Assistant-а | что угодно, пока приложение открыто: оно и так на связи |
 
-Push уходит, только если за компьютером 2 минуты никого нет. Что ждало раньше, приходит одним push-ем, когда человек отошёл. Время без ввода worfy уже умеет
-спрашивать (`src/main/assistant/window/app.ts:186`).
+- Источник — список Ask-ов (`src/main/asks/hub.ts`). Hub работает, только пока на него подписаны, поэтому push подписывается сам, когда есть телефон с ключом.
+- «За компьютером никого» — 2 минуты без ввода, это worfy уже умеет (`src/main/assistant/window/app.ts:186`). Накопленное до этого приходит одним push-ем.
+- Телефон был выключен: Apple хранит один push на приложение, обычно последний. Поэтому в каждом стоит общее число, а список приложение читает заново.
+- Ответили на компьютере: push на экране остаётся. Приложение убирает устаревшие при открытии, нажатие на старый говорит «Already answered».
+- Нажатие открывает пункт. Компьютер не ответил — страница пункта с «Studio Mac is not reachable» и Try again.
 
-**Телефон был выключен.** Apple хранит один push на приложение, обычно последний. Поэтому в каждом стоит общее число, а список приложение всегда читает заново.
+## Порядок работы
 
-**Ответили на компьютере.** Push на экране остаётся. Беззвучный push для уборки ненадёжен: Apple не обещает доставку и просит не больше двух-трёх в час.
-Приложение убирает устаревшие при открытии, а нажатие на старый говорит «Already answered».
-
-**Где сервер.** Отдельный Worker, не внутри `insights-server/`: тот обещает людям, что собирает только ошибки и счётчики. Аккаунт Cloudflare общий. План Free —
-100 000 запросов в день. **Не проверено:** говорит ли `fetch` в Worker-е с Apple по HTTP/2, а APNs требует именно его. Проверить можно до аккаунта Apple:
-запрос без ключа должен вернуть отказ самого APNs. Если нет — push шлёт сам компьютер, и ключ APNs лежит на нём.
-
-## Без связи и при двойном ответе
-
-| Случай | Что видит человек |
-|---|---|
-| компьютер не отвечает | последний список, бледный, со временем; «Mac is not reachable», Try again. Кнопки неактивны. На диск телефона тексты не пишутся, после перезапуска список пуст |
-| приложение вернулось на экран | само соединяется и читает всё заново |
-| доступ выключен | только «Access is off» и где включить. Без второй строки «No Session is running» (ошибка пробы) |
-| Remove на компьютере | «This Mac removed the phone», связать заново |
-| другая версия протокола | «Update worfy» или «Update the app» |
-| связь пропала во время отправки | «May have been sent: check the transcript» — как в окне (`src/shared/ipc/linked.ts:43`). Само второй раз не шлёт |
-| сообщение не ушло | текст остаётся в поле. Очереди на телефоне нет |
-| на запрос уже ответили | канал отвечает `answered: false` (`agent.ts:275,288`): «Already answered» |
-| на Ticket уже ответили | `agent.send` этого не проверяет, отказ даёт только отметка после него (`hub.ts:163`). Приложение перечитывает Asks прямо перед отправкой. Два ответа в одну секунду всё равно дойдут оба |
-| на poll уже ответили | то же: перечитать конец чата перед отправкой |
-| Session не запущена | `No live Session` (`src/main/agent/session/registry.ts:197`): кнопка Continue |
-
-**Компьютер спит — пульта нет.** worfy не даёт ему спать, пока Linked machine на связи (`src/main/link/keep-awake.ts:54-57`), а телефон на связи только с
-открытым приложением. Во время Autopilot компьютер не спит (`src/main/autopilot/power.ts:2`). В остальное время — вопрос 4.
-
-## Почему приложение, а не web-страница
-
-ADR-0054 отклонил браузерный клиент, потому что агенты остаются на Mac. Для пульта эта причина не действует, поэтому сравниваем заново. Web-страница на экране
-«Домой» получает Web Push без платного аккаунта Apple и без нашего сервера: его шлёт сам компьютер.
-
-| | Web-страница | Приложение |
+| Шаг | Что в сборке | После Wave |
 |---|---|---|
-| Связь | только по HTTPS, то есть через Tailscale с его сертификатом, и дома тоже; имя компьютера попадает в публичный журнал сертификатов | Link, который уже есть: дома без Tailscale |
-| worfy | новый вход для браузера: сегодня Link отклоняет любой запрос с `Origin` | тот же Link, те же права и Remove |
-| Push | без сервера; кнопок в нём нет | нужен маленький сервер; кнопки можно добавить позже |
-| Цена | меньше: нет Apple, сборки и установки | аккаунт Apple (уже куплен), сборки, установка |
+| A | связь, список Project-ов и чатов с состоянием, Stop у Autopilot | 4 |
+| B | чат: читать и писать; ответ на вопрос и разрешение на своей странице | 5 |
+| C | push о том, что ждёт; tab Overview со списком Needs you, всё подряд; poll-ы в чате, New Session, Assistant | 6 |
+| D | Overview целиком, Results, остальные push-и | 7 |
+| E | Epic и pull request | 8 |
+| F | всё вместе, приёмка | 9 |
 
-Совет: приложение. Связь с настоящего телефона уже проверена, аккаунт куплен, а web-страница открывала бы в worfy второй, браузерный вход к запуску команд.
-Наш push-сервер — не relay из ADR-0070: через него не идёт связь, только зашифрованный текст одного уведомления.
+**Начать можно сегодня, без ответов владельца и без Apple:** Ticket 24 (проверка Hermes и Masking) и 27 (уменьшенная картинка); 02 уже строится, 09 на review.
 
-## React Native или Swift: решает проба
-
-Проба React Native против SwiftUI идёт сейчас, её запись — `rn-trial.md` (к этому draft-у её ещё нет). Здесь — только
-факты из кода worfy. Проверены import-ы вместе со всем, что они тянут.
-
-| Модуль | Файлов при запуске | Что тянет | Без изменений |
-|---|---|---|---|
-| `src/shared/polls/round.ts`, `answer.ts`, `text.ts` — разбор poll-а и текст ответа | 1–2 | ничего | да |
-| `src/shared/agent/questions.ts` | 1 | zod | да |
-| `src/shared/polls/read-polls.ts` — какой poll открыт | 37 | zod | да |
-| `src/shared/asks/asks.ts`, `src/shared/ipc/asks.ts` | 41–42 | zod | да |
-| `src/shared/agent/events.ts`, `ipc/agent.ts`, `sessions.ts`, `projects.ts`, `autopilot.ts` | 25–41 | zod | да |
-| `src/shared/ipc/assistant-home-view.ts` | 55 | zod | да |
-| `src/shared/ipc/claude-home.ts` | 44 | zod, remark, unified (через `src/shared/markdown/visible-text.ts:15-18`) | лишний вес; взять только `agentEvent` |
-| `src/renderer/project-panel/needs-you.ts` — текст ответа на Ticket | 1 | ничего | да, но перенести в `src/shared` |
-| `src/main/link/messages.ts` | 11 | zod, `process.platform` | нет: взять схемы frame-ов отдельно |
-| `src/main/link/pairing.ts` | 12 | `node:crypto`, `Buffer` | нет |
-
-Ни один модуль из `src/shared` в таблице не тянет Node, Electron или DOM. В них есть regex с `\p{…}` и lookbehind (`polls/round.ts:317`): документация
-Hermes (движок JS в React Native) говорит, что они поддержаны. **Запуском не проверено.**
-
-| | React Native | Swift |
-|---|---|---|
-| Правила Asks, poll-ов и событий | те же файлы, что в worfy | вторая копия. Ответ на poll компьютер читает по точному тексту (`answer.ts:68`): разойдутся — poll останется открытым |
-| Link из пробы (`Link/`, 761 строка) | модуль на Swift под React Native | как есть |
-| Расшифровка push | всё равно Swift: отдельная часть приложения | Swift |
-| Агенты и test-ы | TypeScript и React, vitest в нынешнем CI | нужен macOS runner |
-| Цена | мост к Swift, сборка React Native, её обновления | проще сборка, меньше приложение |
-| Вид | свои компоненты, похожие на iOS | настоящие компоненты iOS |
-
-Факты кода говорят за React Native: правила worfy уже написаны на TypeScript, и на Swift их пришлось бы повторить слово в слово. Решают ответы пробы:
-
-- читают ли эти модули под Hermes те же fixture-ы с тем же итогом, что в worfy, и сколько занимает разбор куска чата в 256 KB;
-- работает ли `Link/` как модуль (документация React Native показывает модули на Objective-C++, Expo Modules — сразу на Swift);
-- собирается ли рядом Notification Service Extension на Swift;
-- как ведут себя длинный чат, клавиатура и лист снизу.
-
-Выиграет SwiftUI — порядок Ticket-ов тот же, но 04 и 05 больше: в них войдёт вторая копия правил и общий с worfy набор fixture-ов, который ловит расхождение.
-
-**В обоих случаях меняется:**
-
-- своя арифметика P-256 из пробы не постоянна по времени (`result.md`), её заменяет библиотека. На Mac это `@noble/curves` (`pairing.ts:21`); в React Native
-  можно взять её же. Полной гарантии в JavaScript она не даёт и сама об этом пишет; код живёт 2 минуты и сгорает с первой попытки;
-- секреты в пробе читаются только на разблокированном телефоне (`App/Model.swift`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). Ключ push-а нужен и на
-  заблокированном: `AfterFirstUnlockThisDeviceOnly` и общая группа Keychain. Token и сертификат Link остаются как были.
-
-Код — папка `mobile/` этого репозитория. Он публичный: Team ID и id приложения берутся из локального файла вне git.
-
-## Ticket-ы по порядку
-
-Размер: S — до 100 строк, M — 100–300, L — 300–1000, оценка без test-ов. «До аккаунта» — можно сделать и проверить, пока Apple не одобрила платный аккаунт.
-
-| № | Ticket | Что получает человек | Размер | Ждёт | До аккаунта |
-|---|---|---|---|---|---|
-| 01 | Основа приложения в `mobile/` на том, что выбрала проба: сборка, test-ы в CI, Link зовёт `link.ping` | ничего | M | итог пробы | да |
-| 02 | worfy знает телефон: платформа, без звонков, без «Could not ask», тексты, адреса, `mobile/` не Update | в Machines стоит iPhone, лишних строк нет | M | — | да |
-| 03 | Связь в приложении: код, оба адреса, поиск дома по Bonjour, Machines, состояния связи, библиотека P-256 | телефон связан один раз и сам находит компьютер дома и в дороге | L | 01, 02 | да |
-| 04 | Каркас: tab-ы Overview, Projects, Assistant; Projects → Project → Chats с Orchestrator-ом отдельно; строка Autopilot со Stop, Resume и Discard | видит, что идёт, и может остановить | L | 03 | да |
-| 05 | Чат: сообщения, шаги одной строкой, вопрос, разрешение, poll, ответ на Ticket, своё сообщение; новая Session | читает агента, отвечает и пишет ему | L | 04 | да |
-| 06 | Needs you: страница одного пункта, следующий пункт, Resume; имя Session-а в Ask | отвечает на всё подряд, не ища чат | M | 05 | да |
-| 07 | worfy: экран Assistant-а для телефона, ADR | ничего | M | 02 | да |
-| 08 | Assistant в приложении | пишет Assistant-у, разбирает, что ждёт | M | 05, 07 | да |
-| 09 | Push-сервер | ничего | S | — | код и проверка HTTP/2 — да; выкладка с ключом — нет |
-| 10 | Push от worfy и расшифровка на телефоне: Answer, Allow, Resume, Autopilot | телефон сам зовёт, когда нужен | L | 06, 09 | код и test-ы — да; настоящий push — нет |
-| 11 | Push: ответ на своё сообщение, срочное от Assistant-а, «человек отошёл» | закрыл приложение и узнал об ответе | M | 08, 10 | нет |
-| 12 | Overview: что ждёт, что идёт, что сделано с прошлого раза, Limits, Schedules; то же для одного Project-а | за десять секунд знает всё важное | M | 06 | да |
-| 13 | worfy не даёт компьютеру спать, пока с ним связан телефон с Full access и есть питание от сети; switch | нажал на push, а компьютер отвечает | S | 02 | да |
-| 14 | Results: список с картинками, просмотр, живой прототип, «Ask about it» | смотрит сделанное и сразу пишет о нём | M | 05 | да |
-| 15 | Приёмка на телефоне, Guide, страница Feature | работает каждый день | S | всё | нет |
-
-Results телефону уже открыты: `results.get`, `results.changed` и `results.file` доступны Linked machine с правом read (`src/shared/ipc/results.ts:33,65`). Картинку делает компьютер, телефон её только читает.
-Живая Card с её данными (`window.worfy`) на телефоне в первой версии не работает: показываем её картинку; прототип — один файл `.html`, его открывает WebView без сети.
-
-Wave-ы: 1 — 01, 02, 09; 2 — 03, 07, 13; 3 — 04; 4 — 05; 5 — 06, 08, 14; 6 — 10, 12; 7 — 11; 8 — 15.
-
-С бесплатным аккаунтом приложение на телефоне живёт 7 дней, потом ставится заново по кабелю. Push и Time Sensitive Notifications ему недоступны, Keychain
-sharing и App Groups — доступны (таблица Apple). То есть после Wave 5 пультом уже можно пользоваться, только без push.
-
-**Как проверяем.** Правила — test-ы на fixture-ах worfy. Связь — `test/contract/link-bench.ts` и e2e из пробы (`UITests/HandsTest.swift`, `mac/zz-phone.spec.ts`)
-в Simulator. Push — один общий набор «зашифровано worfy, прочитано телефоном». Настоящий push, Wi-Fi и Tailscale — владелец, на телефоне.
+Ticket 23 (расширение push-а на настоящем телефоне) идёт в Wave 3, сразу за основой приложения: это самое неизвестное место, и его ответ может изменить папку `mobile/`. Нет аккаунта Apple — сборка C выходит без push-а.
 
 ## Риски
 
 | Риск | Что делаем |
 |---|---|
-| Разблокированный телефон в чужих руках — это запуск команд на компьютере | решение владельца: замков нет. Remove — на каждом компьютере отдельно, Guide говорит об этом прямо |
-| Текст push виден на заблокированном экране | Guide: Settings → Notifications → Show Previews. В тексте уже работает Masking |
-| Tailscale на телефоне выключен | «Mac is not reachable. Is Tailscale on?». Совет включить VPN On Demand |
-| Порт компьютера сменился (бывает, если прежний занят) | дома найдёт Bonjour; через Tailscale — «Change address» |
-| Приложение и worfy разных версий | незнакомый вид Ask показывается строкой «Open on the computer», а не роняет список. Схема списка сегодня строгая (`asks.ts:60`): приложение читает её по одному пункту |
-| Человек за PC, а ждёт Project на Mac | лишний push возможен. Время без ввода на двух компьютерах сравним, если будет мешать |
-| Большой чат по мобильной сети | начинать с 256 KB с конца, а не с 4 MB, как окно (`claude-home.ts:156`); измерить в Ticket-е 05 |
-| Итог пробы задержится | 02, 07, 09 и 13 от него не зависят, их можно начинать |
+| **Перенос правил чата задевает окно worfy.** Модули Ticket-а 16 import-ируют около 60 файлов `src` и `test` | логика та же, `git diff -M` это показывает; test-ы чата проходят без правки, кроме пути import-а; review `high` |
+| **Ticket 25 меняет код окна:** строку шагов и `store.ts`; их import-ируют около 69 файлов | отдельный Ticket, а не часть переноса; снимки двух чатов до и после, test «история и живые события», `test:perf`; review `high`. Ждёт его только чат (05): списки и ответы идут без него |
+| Чат на настоящей длине. Trial мерил 500 простых строк, не markdown и не 256 KB событий, и не на телефоне | Ticket 05: порог для разбора и первого экрана, замер на iPhone до приёмки шага B |
+| Расширение push-а не уживётся с Expo | Ticket 23 заранее; запас — `ios/` в git |
+| `home` нагрузит main: он держит источники всех Project-ов, пока телефон на связи. Источники Results сегодня держит только открытое окно (`src/main/results/hub.ts:1-8`) | замер на 20 Project-ах в Ticket-е 17 под нынешним test-ом главного потока (`test/contract/main-thread-budget.test.ts`), Results отдельно; дорого — они читаются по таймеру, без слежения |
+| Обновления: React Native выходил раз в два месяца, Expo — четыре раза за год | обновлять раз в квартал отдельным Ticket-ом; `mobile-ios` и снимки ловят поломку |
+| `src/shared` меняют десятки Ticket-ов worfy, и они ломают приложение | job `mobile` идёт на каждый pull request с `src/shared/` |
+| Разблокированный телефон в чужих руках запускает команды на компьютере | решение владельца: замков нет. Remove — на каждом компьютере, Guide говорит это прямо |
+| Текст push-а виден на заблокированном экране | Masking уже сработал; Guide: Settings → Notifications → Show Previews |
+| Порт компьютера сменился | дома найдёт Bonjour; через Tailscale — «Change address» |
+| Закрытая крышка ноутбука усыпляет его и на питании | сказано в Machines и в Guide (Ticket 13) |
+| Аккаунт Apple ещё не одобрен | сборки A–C от него не зависят, кроме push-а в C, но живут 7 дней; 23, 10 и 11 ждут |
 
-## Что проверено у Apple и других
+## Почему приложение, а не web-страница
 
-- Предел 4 KB; секретное шифровать и расшифровывать в Extension: [Generating a remote notification](https://developer.apple.com/documentation/usernotifications/generating-a-remote-notification). 30 секунд: [Modifying content](https://developer.apple.com/documentation/usernotifications/modifying-content-in-newly-delivered-notifications).
-- HTTP/2, один хранимый push, `apns-collapse-id` до 64 байт: [Sending notification requests](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns). Беззвучные: [Pushing background updates](https://developer.apple.com/documentation/usernotifications/pushing-background-updates-to-your-app).
-- Возможности бесплатного аккаунта: [Supported capabilities](https://developer.apple.com/help/account/reference/supported-capabilities-ios); 7 дней: [Developer account](https://developer.apple.com/help/account/basics/about-your-developer-account). Сборка TestFlight живёт до 90 дней: [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/).
-- Соединение приостановленного приложения: [форум Apple](https://developer.apple.com/forums/thread/757385). Это слова инженеров, не документация.
-- Regex в Hermes: [RegExp.md](https://github.com/facebook/hermes/blob/main/doc/RegExp.md). Модули: [React Native](https://reactnative.dev/docs/turbo-native-modules-introduction), [Expo](https://docs.expo.dev/modules/overview/).
-- **Не проверено:** HTTP/2 из Worker-а к APNs; как Extension живёт в сборке Expo; запускает ли Simulator Extension от пробного push; срок сборки, поставленной по кабелю с платным аккаунтом (по памяти — год).
+Web-страница на экране «Домой» получает push без аккаунта Apple и без сервера, но связь у неё только по HTTPS через Tailscale, и worfy пришлось бы открыть браузеру второй вход к запуску команд: сегодня Link отклоняет любой запрос с `Origin`.
+Связь приложения уже проверена на телефоне. Полная таблица — в ADR-0133.
 
-## Вопросы владельцу
+## Не проверено
 
-Владелец ответил 2026-12-30: «все да».
-
-1. **Отдельный маленький push-сервер в твоём аккаунте Cloudflare?** Совет: да. Он видит зашифрованный текст, номер устройства, IP и время, и ничего не хранит. Без сервера ключ Apple лежал бы на Mac и PC, где его могут прочитать агенты.
-2. **Push только о том, что ждёт тебя, о конце Autopilot об ответе на твоё сообщение с телефона и о срочном от Assistant-а — и только когда за компьютером 2 минуты никого?** Совет: да. О конце каждого turn-а приходили бы десятки в час.
-3. **Разрешить с телефона отвечать на вопросы чата Assistant-а («можно ли выполнить команду»)?** Совет: да, при Full access. Сейчас на них отвечают только на том компьютере, где он работает; без этого чат с телефона будет вставать.
-4. **Не давать компьютеру спать, пока с ним связан телефон с Full access и он включён в розетку?** Совет: да, отдельным switch-ем, включённым сразу. Иначе вне Autopilot и Schedules компьютер уснёт, и нажатие на push покажет «Mac is not reachable». Если «нет», пульт честно обещает работу только во время Autopilot и Schedules.
-5. **Кнопки Allow и Deny прямо в push — не в первой версии?** Совет: да, позже. Сейчас нажатие открывает карточку, где команда видна целиком, а отказ связи есть где показать.
+- Расширение push-а в сборке Expo; запускает ли его Simulator.
+- Есть ли на runner-е `xcode-27` всё для сборки, и сколько она идёт.
+- Сколько живёт сборка, поставленная с Mac с платным аккаунтом.
+- Плавность чата с markdown и время разбора на iPhone.
+- Скорость scrypt в связывании: считать его в Swift или в JavaScript, решает замер в Ticket-е 03 (шаг связи ждёт 15 секунд).
+- Настоящие размеры `home` и чата с `brief`.
