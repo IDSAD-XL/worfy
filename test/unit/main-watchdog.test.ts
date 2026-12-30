@@ -16,7 +16,9 @@ import {
   readBlockDays,
   countBlockDays,
   labelled,
+  parseBlockLine,
   runLabelled,
+  startAppWatchdog,
   startWatchdog,
   type Block,
   type DelayHistogram,
@@ -309,6 +311,22 @@ describe('the log of blocks', () => {
     log.write(line)
     expect(warn).toHaveBeenCalledTimes(1)
     expect(statSync(join(dir, BLOCK_LOG_FILE)).size).toBe(MiB + 2 * Buffer.byteLength('2026-12-01T10:00:00.000Z 250 timer:x\n'))
+  })
+
+  it('a line of the app names its build; one without it, of an earlier worfy, reads as before', async () => {
+    const dir = join(root, 'diagnostics')
+    const stop = startAppWatchdog(dir, '3522')
+    await nextTimer(() => {
+      const until = performance.now() + 260
+      while (performance.now() < until);
+    })
+    stop()
+    const lines = readFileSync(join(dir, BLOCK_LOG_FILE), 'utf8').trimEnd().split('\n')
+    expect(lines.length).toBeGreaterThan(0)
+    for (const each of lines) expect(parseBlockLine(each)?.build).toBe('3522')
+    expect(parseBlockLine(blockLine({ ...line, build: '-' }))).toEqual({ ...line, build: '-' })
+    expect(parseBlockLine(blockLine(line))).toEqual(line)
+    expect(parseBlockLine(`${blockLine(line)} no build`)).toBeNull()
   })
 
   it('the watchdog module reaches no network and no other folder: it imports only fs, path, async_hooks, perf_hooks and the file that rotates', () => {

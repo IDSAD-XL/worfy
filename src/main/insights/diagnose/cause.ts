@@ -10,9 +10,17 @@ const OWN_FILE = /(?<![\w./\\-])(?:src|harness|docs\/features)\/(?:[\w.-]+\/)*([
 
 /** Stands for a slash between words while the text is cleaned. */
 const NO_PATH = '\u2215'
-const WORD = String.raw`(?:[A-Za-z\d]+(?:[-_][A-Za-z\d]+)*(?:\(\))?|<[a-z]+>)`
-/** Words with a slash between them: `try/catch`, `I/O`, `EPERM/EBUSY`, `client-side/server-side`, `start()/stop()`. What has a beginning or an end of a path is none. */
-const WORDS = new RegExp(String.raw`(?<![\w./\\~:@%<-])${WORD}(?:/${WORD})+(?![\w/\\<-]|\.\w)`, 'g')
+/** A name with a dot that JavaScript or Node gives. Any other one may be a host, or a folder or file of the person. */
+const NAME_OF_CODE = String.raw`(?:Node\.js|(?:AbortController|AbortSignal|Array|Buffer|console|crypto|Date|fs|JSON|Map|Math|Object|os|path|process|Promise|Set|this)\.[A-Za-z]+(?:\(\))?)`
+const WORD = String.raw`(?:${NAME_OF_CODE}|[A-Za-z\d]+(?:[-_][A-Za-z\d]+)*(?:\(\))?|<[a-z]+>)`
+/** The name of a file of code, without a folder. */
+const CODE_FILE = String.raw`[A-Za-z\d]+(?:[-_.][A-Za-z\d]+)*\.(?:[cm]?[jt]sx?|css|sh)`
+/**
+ * Words with a slash between them: `try/catch`, `I/O`, `EPERM/EBUSY`, `client-side/server-side`, `start()/stop()`,
+ * `Promise.all/race`; and files of code, `cycle.ts/send.ts`, for no folder has such a name. What has a beginning or an end of a
+ * path is none.
+ */
+const WORDS = new RegExp(String.raw`(?<![\w./\\~:@%<-])(?:${WORD}(?:/${WORD})+|${CODE_FILE}(?:/${CODE_FILE})+)(?![\w/\\<-]|\.\w)`, 'g')
 
 /**
  * `cause` without quotation marks, which hide all between them, and with the names of files alone. In a line of the log a slash

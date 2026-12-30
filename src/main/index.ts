@@ -27,6 +27,7 @@ import { registerJiraCheck } from './assistant/sources/jira'
 import { toEveryWindow } from './broadcast'
 import { stopLiveBrowsers } from './browser/live'
 import { browserProfilePartitions } from './browser/profiles'
+import { buildLabel } from './build-number'
 import { installCardRuntime } from './cards/protocol'
 import { cardStore } from './cards/store'
 import { mainClock, setAppClock } from './clock'
@@ -162,7 +163,7 @@ function start(): void {
 
   // The main-thread watchdog (worfy-perf ticket 03): early, so a block during the start is logged too. Each block over
   // 200 ms becomes a line of <data folder>/diagnostics/main-thread.log, which stays on this computer.
-  app.on('will-quit', startAppWatchdog(diagnosticsDir()))
+  app.on('will-quit', startAppWatchdog(diagnosticsDir(), buildLabel()))
 
   // True once the startup below has created the first window.
   let started = false

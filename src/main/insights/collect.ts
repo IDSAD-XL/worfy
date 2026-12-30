@@ -583,7 +583,11 @@ export class Collector implements UseCounter {
     for (const [label, blocks] of byLabel) {
       const lengths = blocks.map(({ ms }) => ms)
       const identity = mainThreadBlocks(label, lengths)
-      if (identity !== null) this.add(day, identity, { count: lengths.length, firstBuild: day.firstBuild, lastBuild: day.lastBuild, example: `the longest took ${Math.max(...lengths)} ms` }, Math.max(...blocks.map(({ at }) => at)))
+      if (identity === null) continue
+      const [first, last] = [blocks.reduce((a, b) => (b.at < a.at ? b : a)), blocks.reduce((a, b) => (b.at > a.at ? b : a))]
+      const firstBuild = first.build === undefined ? day.firstBuild : numberOfBuild(first.build)
+      const lastBuild = last.build === undefined ? day.lastBuild : numberOfBuild(last.build)
+      this.add(day, identity, { count: lengths.length, firstBuild, lastBuild, example: `the longest took ${Math.max(...lengths)} ms` }, last.at)
     }
   }
 }

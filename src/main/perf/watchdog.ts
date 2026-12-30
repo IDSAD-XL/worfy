@@ -24,11 +24,12 @@
 // throttling the timer of a hidden worfy, a debugger pause or SIGSTOP all make the timer late without any CPU spent.
 // Without blocks the tick writes nothing.
 //
-// The log. <data folder>/diagnostics/main-thread.log, one line per block: `<ISO time> <ms> <label>`. When a line would
-// take the file past 1 MiB, it becomes main-thread.log.1 and the older ones move up to .3: at most 4 MiB in all, as
-// every log of src/main/storage/rotating-file.ts. A file that cannot be written stops the log, said once on the console.
+// The log. <data folder>/diagnostics/main-thread.log, one line per block: `<ISO time> <ms> <label> <build>`; an earlier
+// worfy wrote no build, and does not read a line that has one. When a line would take the file past 1 MiB, it becomes
+// main-thread.log.1 and the older ones move up to .3: at most 4 MiB in all, as every log of src/main/storage/rotating-file.ts. A file that
+// cannot be written stops the log, said once on the console.
 // The renderer's long frames (worfy-polish ticket 226) go to renderer-frames.log through the same BlockLog, line format
-// and rotation, and Settings → Diagnostics reads both.
+// (without a build) and rotation, and Settings → Diagnostics reads both.
 import { AsyncLocalStorage, createHook } from 'node:async_hooks'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -97,19 +98,21 @@ export interface Block {
   label: string
   /** Its length, whole ms. */
   ms: number
+  /** The build of worfy it came in, as buildLabel() names it; not there in the log of the renderer and of an earlier worfy. */
+  build?: string
 }
 
 /** The line of a block in the log, without its newline. A label never carries a space or a line break into it. */
 export function blockLine(block: Block): string {
-  return `${new Date(block.at).toISOString()} ${block.ms} ${block.label.replace(/\s+/g, '_') || UNKNOWN_TASK}`
+  return `${new Date(block.at).toISOString()} ${block.ms} ${block.label.replace(/\s+/g, '_') || UNKNOWN_TASK}${block.build === undefined ? '' : ` ${block.build}`}`
 }
 
 /** The block of a log line; null for a line that is not one. */
 export function parseBlockLine(line: string): Block | null {
-  const match = /^(\S+) (\d+) (\S+)$/.exec(line)
+  const match = /^(\S+) (\d+) (\S+)(?: (\d+|-))?$/.exec(line)
   if (match === null) return null
   const at = Date.parse(match[1]!)
-  return Number.isFinite(at) ? { at, ms: Number(match[2]), label: match[3]! } : null
+  return Number.isFinite(at) ? { at, ms: Number(match[2]), label: match[3]!, ...(match[4] === undefined ? {} : { build: match[4] }) } : null
 }
 
 export interface BlockLogOptions {
@@ -328,9 +331,9 @@ export function newestBlocks(text: string, now: number, count: number): Block[] 
   return blocks.sort((a, b) => b.at - a.at).slice(0, count)
 }
 
-/** Starts the app's watchdog over the log in `dir`; answers its stop. */
-export function startAppWatchdog(dir: string): () => void {
+/** Starts the app's watchdog over the log in `dir`, whose lines name `build` (buildLabel()); answers its stop. */
+export function startAppWatchdog(dir: string, build: string): () => void {
   const log = new BlockLog({ dir })
-  const watchdog = startWatchdog({ write: (block) => log.write(block) })
+  const watchdog = startWatchdog({ write: (block) => log.write({ ...block, build }) })
   return () => watchdog.stop()
 }
