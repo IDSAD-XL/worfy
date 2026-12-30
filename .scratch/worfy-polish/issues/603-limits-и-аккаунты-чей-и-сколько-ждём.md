@@ -30,7 +30,9 @@ Source: остатки worfy-polish 568, 570, 576, 581, 583 и 534, провер
 ## Готово, когда
 
 - [ ] Все test-ы, которые импортируют `resume-at`, `limits-wait`, `limits-gate`, `agent/limits`, и каждый contract test про Autopilot зелёные: список и exit code — в «Итог».
+  - evidence: test-run pass · `vitest: 70 files that import the changed modules, 27 Autopilot contract files` exit 0 · mac - · 7f6d757ef77e39aaf6a6f3d162c8c86f5c69cf70
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
+  - evidence: test-run pass · `vitest: the changed test files; 18 mutants, each red` exit 0 · mac - · 7f6d757ef77e39aaf6a6f3d162c8c86f5c69cf70
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
