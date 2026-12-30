@@ -413,7 +413,10 @@ describe('an answered question', () => {
   // jsdom lays nothing out: a placeholder of two lines in a narrow chat became one with the first letter (worfy-polish ticket 612).
   it('keeps the field of the person’s own words one line high while it is empty, and names it whole', () => {
     const css = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'renderer', 'polls', 'poll.css'), 'utf8')
-    expect(/\.w-poll__own::placeholder \{([^}]*)\}/u.exec(css)?.[1]).toMatch(/white-space: nowrap;/u)
+    const placeholder = /\.w-poll__own::placeholder \{([^}]*)\}/u.exec(css)?.[1]
+    expect(placeholder).toMatch(/white-space: nowrap;/u)
+    // Else the field has a scrollbar until the first letter.
+    expect(placeholder).toMatch(/overflow: hidden;/u)
     render(<Chat events={ASKED} />)
     expect(own(3).getAttribute('aria-label')).toBe(own(3).placeholder)
   })

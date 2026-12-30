@@ -623,7 +623,7 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
             'args',
             'Arguments',
             <input ref={argsField} id={`${id}-args`} className="w-int-field__input w-mono" value={args} onChange={(event) => setArgs(event.target.value)} />,
-            'Separated by spaces; quotes keep the spaces of one together.',
+            'Separated by spaces. One with a space in it goes in quotes.',
           )}
           <div className="w-int-field" aria-label="Environment variables" role="group">
             <span className="w-int-field__label">Environment variables</span>
