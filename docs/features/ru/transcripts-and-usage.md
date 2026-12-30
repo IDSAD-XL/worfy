@@ -582,9 +582,14 @@ Chromium, который пишет туда постоянно, а на каж�
 `limits.changed` с новым видом целиком: состояние Claude и окна каждого другого Vendor-а, в который выполнен вход. Окно
 перерисовывается каждые 60 секунд, чтобы полоса устаревала и без нового значения.
 
+**По link.** Оба канала открыты [Linked machine](link.md) с Read only или Full access, и ни один не даёт ей писать в Limits. Об
+аккаунте они сообщают ей Vendor-а, номер и окна; номер стоит на месте метки и id аккаунта (`linkedLimitsView`), считается с 1 среди
+аккаунтов своего Vendor-а и не меняется, пока worfy работает, в том числе после удаления другого аккаунта. Поля, которые уходят,
+названы по одному. Toolbar окна на Linked machine показывает Limits своей Machine, с метками.
+
 **Главные test-ы.** `test/unit/limits.test.ts`, `test/unit/limits-usage.test.ts`, `test/contract/limits.test.ts`,
 `test/contract/limits-watch-root.test.ts`, `test/unit/limits-meter.test.tsx`, `test/contract/codex-session-limits.test.ts`,
 `test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`; Vendor account-ы: `test/contract/limits-accounts.test.ts`,
-`test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx`; доля недели на Canvas:
+`test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx`; Linked machine: `test/contract/limits-linked.test.ts`; доля недели на Canvas:
 `test/unit/limits-share.test.tsx`, `test/unit/ticket-card.test.tsx`, `test/unit/orchestrator-node.test.tsx`,
 `test/e2e/limits-share.spec.ts`.

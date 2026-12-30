@@ -28,6 +28,8 @@ import { setViewState } from '../../src/main/ipc/view'
 import { workflowHub } from '../../src/main/ipc/workflow'
 import { BindingStore } from '../../src/main/layout/bindings'
 import { layoutStore } from '../../src/main/layout/store'
+import { LimitsByAccount } from '../../src/main/agent/limits'
+import { limitsHandlers } from '../../src/main/ipc/limits'
 import { LinkSender, readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { LINK_PROTOCOL_VERSION } from '../../src/main/link/messages'
 import { projectStore } from '../../src/main/projects/store'
@@ -37,7 +39,6 @@ import { autopilotStart } from '../../src/shared/ipc/autopilot'
 import { cardApiConfirm } from '../../src/shared/ipc/card-api'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
-import { limitsChanged } from '../../src/shared/ipc/limits'
 import { notifyOpen } from '../../src/shared/ipc/notify'
 import { trashList } from '../../src/shared/ipc/trash'
 import type { LayoutOpInput } from '../../src/shared/layout/types'
@@ -261,6 +262,16 @@ const pipelineHubStandIn = {
   drop: async () => undefined,
 }
 
+/** B's Limits over a folder of the test (worfy-mobile ticket 21): two made-up Claude Code accounts with labels. */
+const limits = new LimitsByAccount({
+  dataDir: join(env.scratch, 'limits'),
+  watch: null,
+  accounts: () => [
+    { id: 'claude-first', vendor: 'claude', label: 'Personal' },
+    { id: 'work0000example', vendor: 'claude', label: 'Secret client' },
+  ],
+})
+
 /** Holds trash.list until the test lets it go: a call that is running when access goes off. */
 let holdTrashList: Promise<void> = Promise.resolve()
 
@@ -294,6 +305,7 @@ const modules: Record<string, ModuleLoader> = {
       { target: (cwd) => ({ projectRoot: repo, cwd, attachmentsDir }), pickFiles: async () => [], imagesDir: () => join(attachmentsDir, 'images') },
       () => undefined,
     ),
+  './limits.ts': async () => limitsHandlers(() => limits),
   './checks.ts': async () => checksHandlers(fakeChecks),
   './pipeline.ts': async () => pipelineHandlers({ hub: pipelineHubStandIn, profileSet: profileSetStandIn }),
   // B's diagnostics over a folder of the test; its profilers only count (worfy-polish ticket 226).
@@ -565,7 +577,7 @@ describe('access on', () => {
     expect(readFileSync(join(dataDir, 'projects.json'), 'utf8')).toBe(projectsFileBefore)
 
     // The link's own state, linking and the switch stay with B's screen.
-    for (const channel of ['link.state', 'link.open', 'link.revoke', 'link.setAccess', 'view.get', 'app.version', 'notify.pending', 'limits.open']) {
+    for (const channel of ['link.state', 'link.open', 'link.revoke', 'link.setAccess', 'view.get', 'app.version', 'notify.pending']) {
       expect(await callB(channel, channel === 'link.revoke' ? { id: a.service.machine.id } : channel === 'link.setAccess' ? { projectsAccess: false } : undefined), channel).toEqual(notOpen(channel))
     }
     expect(b.service.isLinked(a.service.machine.id)).toBe(true)
@@ -605,10 +617,7 @@ describe('access on', () => {
     onTestFinished(() => leave())
     addClient(watcher)
     setViewState({ minimap: false })
-    for (const client of clients.list()) {
-      emit(client, notifyOpen, {})
-      emit(client, limitsChanged, { claude: { windows: {} }, vendors: {} })
-    }
+    for (const client of clients.list()) emit(client, notifyOpen, {})
     // A `project` event after them: once it arrived, the earlier ones would have too.
     expect(await callB('layout.apply', { projectId: PROJECT, op: note('after-view') })).toMatchObject({ ok: true })
     await until(() => channelsReceived().includes('layout.changed'))
@@ -722,6 +731,19 @@ describe('read-only access', () => {
     expect(await callB('link.ping')).toMatchObject({ ok: true })
     // The connection is among B's clients, so B's broadcasts of `read` events reach A.
     expect(linkClientsOfB()).toHaveLength(1)
+  })
+
+  it('answers limits.open and sends limits.changed with a number in place of an account label; with access off it refuses (worfy-mobile ticket 21)', async () => {
+    const week = (utilization: number) => ({ window: 'seven_day', state: { utilization, resetsAt: 1791184200, status: null, receivedAt: Date.now(), source: 'usage' } })
+    expect(await callB('limits.open')).toEqual(accessOff)
+    setAccess('read')
+    limits.of('work0000example').record([week(0.4)])
+    const opened = await callB('limits.open')
+    expect(opened).toMatchObject({ ok: true, value: { accounts: [{ account: '1', label: '1', vendor: 'claude' }, { account: '2', label: '2', vendor: 'claude', claude: { windows: { seven_day: { utilization: 0.4 } } } }] } })
+    limits.of('work0000example').record([week(0.5)])
+    await until(() => channelsReceived().includes('limits.changed'))
+    expect(received.at(-1)).toMatchObject({ channel: 'limits.changed', payload: { accounts: [{ label: '1' }, { label: '2', claude: { windows: { seven_day: { utilization: 0.5 } } } }] } })
+    for (const text of seen) expect(text).not.toMatch(/Personal|Secret client|claude-first|work0000example/)
   })
 
   it('refuses the `write` calls with the read-only text: no handler runs, the Layout and the Project list stay, no process starts', async () => {
@@ -854,7 +876,7 @@ describe('the clients of a connection', () => {
     const project = new LinkSender(a.service.machine.id, 'project', (channel) => pushed.push(`project ${channel}`), local)
     const link = new LinkSender(a.service.machine.id, 'link', (channel) => pushed.push(`link ${channel}`), local)
     for (const sender of [project, link]) {
-      for (const channel of ['layout.changed', 'terminal.output', 'view.changed', 'notify.open', 'limits.changed', 'link.changed', 'nobody.declares.this']) {
+      for (const channel of ['layout.changed', 'terminal.output', 'view.changed', 'notify.open', 'link.changed', 'nobody.declares.this']) {
         sender.send(IPC_CHANNEL_PREFIX + channel, {})
       }
     }

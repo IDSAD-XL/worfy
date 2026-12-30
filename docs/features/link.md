@@ -253,7 +253,7 @@ the level rows are inactive and show Off, and the kept levels show again when th
 | Level | What the Linked machine gets |
 |---|---|
 | Off | Cannot see or change the Projects. Every call except the link's own ping is refused with "access is off". |
-| Read only | Sees the Projects, Sessions and notifications. Terminal output does not leave this Machine, and any change is refused. A Session transcript can show a secret, so this still means trust. |
+| Read only | Sees the Projects, Sessions, notifications and [Limits](transcripts-and-usage.md). Terminal output does not leave this Machine, and any change is refused. A Session transcript can show a secret, so this still means trust. |
 | Full access | Works with the Projects as the user here does: Sessions, Terminal, Autopilot. |
 
 A change takes effect at once and the connection stays. The Linked machine's subscriptions end, and a call already
@@ -271,7 +271,7 @@ when its last screen leaves, so one opened only from that Linked machine ends wi
   the Projects is refused by its text, before the file system is asked: asking would make Windows hand that host the
   user's credentials. A Project that is itself on a share or a mapped drive stays reachable.
 - Actions that need this desktop: a native dialog or the OS shell.
-- The state of this screen: the active Project, the menu, Limits, the link settings and the pairing code.
+- The state of this screen: the active Project, the menu, the link settings and the pairing code.
 - A Project local to this Machine (the Demo project). A Linked machine does not see it, and a call that names it is
   refused.
 
