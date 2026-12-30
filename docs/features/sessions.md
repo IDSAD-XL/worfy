@@ -675,7 +675,7 @@ Nothing is chosen in advance.
 
 An answered question folds into one line: its number, its title, the answer and "Change", which opens it again with the
 answer as it was. A click, Space or Enter folds it at once. The arrows, Home and End only choose; such a question, and one
-answered in words, folds when the person goes on to something else; a dialog or a menu over the chat does not fold it. After
+answered in words, folds when the person goes on to something else; a dialog or a menu over the chat and the find bar do not fold it. After
 a press the focus stands on the next question without an answer, and after the last one on "Send answers"; a person who went
 on is where they went. A screen reader hears which answer was taken. The chat does not move under the pointer: at the bottom
 it stays at the bottom.
