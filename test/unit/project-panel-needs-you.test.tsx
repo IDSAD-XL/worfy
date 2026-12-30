@@ -1084,6 +1084,36 @@ describe("the Orchestrator's own Ask, and the toast", () => {
 })
 
 // worfy-polish ticket 299: the question comes with placeholders; this window shows the values, as the Session's chat does.
+describe('a round of questions a Session waits with (worfy-live-blocks ticket 06)', () => {
+  const round = (sessionId: string): Ask =>
+    ask({ id: `session:${sessionId}:poll`, kind: 'session-question', verb: 'Answer', title: sessionId, text: '2 questions: Storage, Retries', target: { kind: 'session', sessionId }, answerHere: false })
+  const product = ask({ id: 'session:s-3:product', kind: 'product-session', verb: 'Answer', title: 's-3', text: 'Pricing: 2 questions: Storage, Retries', target: { kind: 'session', sessionId: 's-3' }, answerHere: false })
+  const failed = ask({ id: 'session:s-4:error', kind: 'session-error', verb: 'Resume', title: 's-4', target: { kind: 'session', sessionId: 's-4' }, answerHere: false })
+
+  it('is one line that opens the Session on its poll, the Orchestrator and a Product Session too', async () => {
+    const led: string[] = []
+    const actions = { showPoll: (id: string) => void led.push(`poll ${id}`), openSession: (id: string) => void led.push(`open ${id}`), openOrchestrator: () => void led.push('open the Orchestrator') } as unknown as NeedsYouActions
+    const asks = [round('s-2'), round(ORCHESTRATOR), product, failed]
+    render(<NeedsYouList projectId="alpha" asks={asks} revision={1} orchestrator={ORCHESTRATOR} orchestratorIds={new Set([ORCHESTRATOR])} actions={actions} />)
+    await settle()
+    for (const { id } of asks) {
+      const line = within(lineOf(id)).getAllByRole('button')[0]!
+      expect(line.getAttribute('aria-expanded')).toBeNull()
+      await click(line)
+    }
+    expect(led).toEqual(['poll s-2', 'open s-2', `poll ${ORCHESTRATOR}`, 'open the Orchestrator', 'poll s-3', 'open s-3', 'open s-4'])
+    expect(lineOf(round('s-2').id).textContent).toMatch(/Answer.*2 questions: Storage, Retries/)
+  })
+
+  it('opens on a read-only screen of a Linked machine too: the poll says there why nothing can be answered', async () => {
+    screenState.readOnly = READ_ONLY
+    useNavigation.setState({ view: 'canvas', opened: {}, offCanvas: {} })
+    await mount([round('s-2')])
+    await click(within(lineOf(round('s-2').id)).getAllByRole('button')[0]!)
+    expect(useNavigation.getState()).toMatchObject({ view: 'session', opened: { alpha: { projectId: 'alpha' } } })
+  })
+})
+
 describe('a question with masked values', () => {
   const HOST = 'db.example.com'
   const EMAIL = 'anna.made-up@example.com'
@@ -1344,7 +1374,7 @@ describe('a Ticket that waits: Question, Action, the old Answer, and Waiting', (
     answers['tickets.read'] = () => ({ path: '/repos/alpha/.scratch/worfy-memory/issues/04-index.md', relative: '.scratch/worfy-memory/issues/04-index.md', text: TICKET_FILE })
     screenState.model = modelWith([QUESTION])
     const opened: unknown[] = []
-    const actions = { openTicket: (ticket: unknown) => void opened.push(ticket), openSession: () => undefined, openPullRequests: () => undefined, openAcceptance: () => undefined, openSchedules: () => undefined, openOrchestrator: () => undefined, showOrchestratorCard: () => undefined, startAgain: () => undefined }
+    const actions = { openTicket: (ticket: unknown) => void opened.push(ticket), openSession: () => undefined, openPullRequests: () => undefined, openAcceptance: () => undefined, openSchedules: () => undefined, openOrchestrator: () => undefined, showOrchestratorCard: () => undefined, startAgain: () => undefined, showPoll: () => undefined }
     const { NeedsYouList } = await import('../../src/renderer/project-panel/NeedsYou')
     render(<NeedsYouList projectId="alpha" asks={[formAsk(4, 'question', LONG)]} revision={1} orchestrator={ORCHESTRATOR} orchestratorIds={new Set([ORCHESTRATOR])} actions={actions} />)
     await settle()

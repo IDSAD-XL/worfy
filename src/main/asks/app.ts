@@ -35,7 +35,23 @@ export function appAskParts(): AppAskParts {
     journal: APP_JOURNAL,
     schedules: scheduleStore(),
     nodes: appAskNodes(),
+    pollHistory: appPollHistory,
     now: () => Date.now(),
+  }
+}
+
+/** The transcript of a live Claude Code Session, as Resume finds it; the readers of the Claude home are loaded when the first one is read for a round of questions. */
+const appPollHistory: NonNullable<AppAskParts['pollHistory']> = (sessionId) => {
+  const sessions = sharedRegistry()
+  const session = sessions.find(sessionId)
+  if (session === undefined || sessions.vendorOf(session) !== 'claude') return null
+  const info = sessions.list().find((each) => each.sessionId === sessionId)
+  if (info === undefined) return null
+  return {
+    transcript: async () => {
+      const [{ ClaudeHomeRegistry }, { claudeHomes }] = await Promise.all([import('../claude-home/registry'), import('../storage/vendor-homes')])
+      return new ClaudeHomeRegistry({ homes: claudeHomes }).transcriptPath({ path: info.cwd, local: true }, info.sdkSessionId ?? sessionId)
+    },
   }
 }
 

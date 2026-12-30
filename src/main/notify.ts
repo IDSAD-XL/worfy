@@ -89,6 +89,7 @@ import type { AgentEvent } from '../shared/agent/events'
 import { readProjectMatchKey } from './autopilot/origin'
 import type { LiveSession } from '../shared/ipc/claude-home'
 import type { PrInboxRow, PrInboxSnapshot } from '../shared/ipc/pr-inbox'
+import { briefly } from '../shared/polls/text'
 import { visible, visibleLines } from '../shared/visible'
 import type { GateQueueRead } from './github/gate-queue'
 import { same } from './github/inbox-groups'
@@ -413,7 +414,7 @@ export class Notifier {
       case 'result': {
         if (event.interrupted) return
         const said = event.isError ? event.error : event.text
-        tell(said !== null && said.trim() !== '' ? (mask) => mask(said) : 'Finished its turn')
+        tell(said !== null && said.trim() !== '' ? (mask) => briefly(mask(said)) : 'Finished its turn')
         return
       }
       case 'permission_request': {

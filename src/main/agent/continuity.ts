@@ -304,7 +304,7 @@ export function deliverRestart(session: ContinuedSession, delivery: RestartDeliv
   for (const line of delivery.before) tell(line)
   try {
     if (text !== null) session.send(text, [], { own: true })
-    if (items.length > 0) session.adoptQueue({ ...queue, items: items.map((item) => ({ ...item, beside: true })) })
+    if (items.length > 0) session.adoptQueue({ ...queue, items: items.map((item) => ({ ...item, beside: true, waited: true })) })
   } catch (error) {
     const reason = messageOf(error)
     return { reason, rest: queueAlone(delivery, [`worfy: not given after the restart: ${reason}`]) }

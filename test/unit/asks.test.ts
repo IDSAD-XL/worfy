@@ -4,7 +4,7 @@
 // Session that waits, «Sent» and «Not recorded yet» of an answer to a Ticket; the step of each Stage of the Pipeline.
 import { describe, expect, it } from 'vitest'
 import { acceptanceQueue, type QueueProject } from '../../src/shared/acceptance/queue'
-import { ANSWER_RECORD_MS, answerSent, ASK_KINDS, ASK_TEXT_MAX, askListSchema, asksOf, needYouCount, STOP_REASON_WORDS, ticketForm, waitingTickets, type AskSources, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
+import { ANSWER_RECORD_MS, answerSent, ASK_KINDS, ASK_TEXT_MAX, askListSchema, asksOf, needYouCount, STOP_REASON_WORDS, ticketForm, waitingTickets, type AskSources, type AskSourceSession, type PollTurn, type ProductTurn } from '../../src/shared/asks/asks'
 import { stepOf } from '../../src/shared/asks/stage-step'
 import { whoWaits } from '../../src/shared/asks/who-waits'
 import { ownersOwn } from '../../src/shared/autopilot/epic-queue'
@@ -56,7 +56,7 @@ const manualItem = (index: number, extra: Partial<EvidenceItem> = {}): EvidenceI
   ...extra,
 })
 
-const session = (id: string, extra: Partial<AskSourceSession> = {}): AskSourceSession => ({ id, title: `Session ${id}`, requests: [], error: null, restart: null, product: null, ...extra })
+const session = (id: string, extra: Partial<AskSourceSession> = {}): AskSourceSession => ({ id, title: `Session ${id}`, requests: [], error: null, restart: null, product: null, poll: null, ...extra })
 
 const turn = (extra: Partial<ProductTurn> = {}): ProductTurn => ({
   topic: 'Pricing page',
@@ -435,6 +435,42 @@ describe('a Product Session that waits', () => {
 
   it('a Session that is not a Product Session never gives this Ask', () => {
     expect(asksOf(sources({ sessions: [session('plain')] }))).toEqual([])
+  })
+})
+
+// ── a round of questions ─────────────────────────────────────────────────────
+
+describe('any other Session that waits with a round of questions (worfy-live-blocks ticket 06)', () => {
+  const asked = (extra: Partial<PollTurn> = {}): PollTurn => ({ titles: ['Storage', 'Retries'], turnEndedAt: NOW - 10 * MIN, subagents: 0, background: 0, ownerMessageAt: null, archived: false, ...extra })
+  const asks = (extra: Partial<AskSourceSession>) => asksOf(sources({ sessions: [session('s1', extra)] }))
+
+  it('gives one Ask that opens the Session, of a kind an older worfy knows', () => {
+    const [ask, ...more] = asks({ poll: asked() })
+    expect(more).toEqual([])
+    expect(ask).toEqual({ id: 'session:s1:poll', verb: 'Answer', kind: 'session-question', title: 'Session s1', text: '2 questions: Storage, Retries', since: NOW - 10 * MIN, target: { kind: 'session', sessionId: 's1' }, answerHere: false, sent: null })
+    expect(askListSchema.safeParse({ projectId: 'p', revision: 1, asks: [ask] }).success).toBe(true)
+    expect(asks({ poll: asked({ titles: ['Storage'] }) })[0]?.text).toBe('1 question: Storage')
+  })
+
+  it.each<[string, Partial<PollTurn>]>([
+    ['while its turn goes on', { turnEndedAt: null }],
+    ['while a Subagent works', { subagents: 1 }],
+    ['while a background task works', { background: 1 }],
+    ['once its Node is archived', { archived: true }],
+    ['once the person wrote', { ownerMessageAt: NOW }],
+  ])('gives none %s', (_when, extra) => {
+    expect(asks({ poll: asked(extra) })).toEqual([])
+  })
+
+  it('a Product Session has its own Ask and no second one', () => {
+    expect(asks({ poll: asked(), product: turn() }).map((ask) => ask.kind)).toEqual(['product-session'])
+    // Nor when its own goes: it was read, archived or answered.
+    expect(asks({ poll: asked(), product: turn({ archived: true }) })).toEqual([])
+  })
+
+  it('stands with the questions of Sessions, the oldest first', () => {
+    const all = asksOf(sources({ tickets: [blockedOnOwner(3)], sessions: [session('late', { requests: [{ requestId: 'q', type: 'question', at: NOW - MIN, text: 'late' }] }), session('s1', { poll: asked() })] }))
+    expect(all.map((ask) => ask.id)).toEqual(['session:s1:poll', 'session:late:request:q', 'ticket:worfy-memory/03:answer'])
   })
 })
 

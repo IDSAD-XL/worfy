@@ -351,6 +351,25 @@ describe('a Session that gets another id', () => {
     expect([drafts.pollDraft('p2/n1/s1:m1#abc').words[1], drafts.pollDraft('p1/n1/s11:m1#abc').words[1]]).toEqual(['another Project', 'another Session'])
   })
 
+  it.each([
+    ['the words written there later count, not the button pressed before them', 1, 2, [undefined, 'in S3']],
+    ['the button pressed there later counts, and the words stay in sight', 2, 1, [1, 'in S3']],
+  ])('where both Nodes have the question: %s (worfy-live-blocks ticket 06)', async (_name, pressed, written, expected) => {
+    const drafts = await store()
+    const press = () => drafts.changePoll(KEY, { picks: { 2: 1 } })
+    const write = () => drafts.changePoll('p1/n7/s1:m1#abc', { words: { 2: 'in S3' } })
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValue(1000 * pressed)
+    press()
+    now.mockReturnValue(1000 * written)
+    write()
+    now.mockRestore()
+    drafts.noteLivePolls('temporary', 'p1/n7/s1')
+    const { picks, words, at } = drafts.pollDraft('p1/n7/s1:m1#abc')
+    expect([picks[2], words[2]]).toEqual(expected)
+    expect(at).toBe(2000)
+  })
+
   it('while an answer is on its way: main\'s word comes to the poll where it is by then', async () => {
     const drafts = await store()
     drafts.changePoll(KEY, { picks: { 2: 1 }, sending: 'now' })

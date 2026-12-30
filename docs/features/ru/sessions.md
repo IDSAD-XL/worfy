@@ -711,10 +711,14 @@ Product Session. Все вопросы раунда видны сразу: но�
 | Потом | Опрос |
 |---|---|
 | Отвечен | Сложен до вопросов и ответов |
-| Агент ещё не взял сообщение | «Waiting to send»; сообщение убрали из очереди в этом окне — опрос открыт с теми же ответами. Если Session работает и в её очереди сообщения больше нет (Resume после Close, убрали в другом окне), опрос открывает «Back to the answers». У Session, которая не работает, этой кнопки нет: сообщение ещё может отправить Continue |
+| Агент ещё не взял сообщение | «Waiting to send»; сообщение убрали из очереди в этом окне — опрос открыт с теми же ответами. Если Session работает и в её очереди сообщения больше нет (Resume после Close, убрали в другом окне), опрос открывает «Back to the answers». У Session, которая не работает, этой кнопки нет — сообщение ещё может отправить Continue, — и строка говорит, почему оно ждёт: «Resume this Session to answer» |
 | Человек написал другое | «Answered in the chat» и «Open again» |
 | Агент задал новый раунд | Сложен и больше не открывается; заполненное остаётся под строкой «Filled in and not sent» |
 | Session не работает, Node в архиве, экран только для чтения | Вопросы с неактивными кнопками и причиной: «Resume this Session to answer» |
+
+Session, которая ждёт с опросом, стоит в Needs you [Project panel](project-panel.md): «Answer · 5 questions: Storage,
+Retries, …»; щелчок там открывает Session и прокручивает к опросу. Системное уведомление и Node этой Session на Canvas
+говорят о раунде теми же словами.
 
 Щелчок по строке сложенного опроса показывает сообщение таким, каким его написал агент. Состояние видно из самой истории,
 поэтому другое окно и другая Machine показывают то же. Перед отправкой опрос ещё раз смотрит, не пришёл ли ответ из другого
@@ -722,7 +726,8 @@ Product Session. Все вопросы раунда видны сразу: но�
 
 Заполненное и не отправленное хранится в storage этого окна на этой Machine: кнопки, слова и открытые вопросы. Оно на месте
 после другой Session, другого Project, Resume и перезапуска worfy, а на другую Machine не переходит.
-Resume более старого разговора создаёт новый Node, и ответы переезжают на него. Хранится то,
+Resume более старого разговора создаёт новый Node, и ответы переезжают на него; если ответ на вопрос был на обоих Node-ах,
+считается более поздний. Хранится то,
 что человек набрал, как и в комментариях к цитатам, а не placeholder-ы Masking. Запись уходит, когда ответ есть в истории и когда Node удалили;
 Node в архиве её сохраняет. У Node хранятся опросы трёх Session, заполненных последними; то, что было в более старой, уходит, если
 только его сообщение не ждёт отправки. Ответ из другого места убирает только то, что сказано и в нём: остальное видно под «Filled in and not sent», и
@@ -1313,7 +1318,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Store в renderer, соединение прошлых и live-событий | `src/renderer/session/store.ts` |
 | Карточки; почему Claude Code спрашивает, простыми словами | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
-| Опросы: раунд, текст ответа и его обратное чтение; какие сообщения — опросы и их состояние; опрос в чате | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/renderer/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; для поиска `src/renderer/polls/poll-find.ts` |
+| Опросы: раунд, текст ответа и его обратное чтение; какие сообщения — опросы и их состояние; опрос в чате | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; для поиска `src/renderer/polls/poll-find.ts`, для щелчка в Needs you `src/renderer/polls/poll-jump.ts` |
 | Элементы под полем ввода, находятся через glob | `src/renderer/session/composer/` |
 | Masking в поле ввода: щит, его меню, меню замаскированного куска, превью, лист проверки длинной вставки; Send as is, открытый только для driver | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Node | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |

@@ -110,6 +110,7 @@ waits. The Asks, in the order of the list:
 | Resume | A Ticket a run left to you over unknown side effects | The calls without a result, "Checked, include" | Autopilot, which takes the Ticket back |
 | Resume | A Schedule paused after three failed runs | Its last error (none of a run that went in another Project), Resume | The Schedules view, on that Schedule |
 | Question, Action or Answer | A Ticket of the group Waits for you | Its question whole with its options, or its one step, or — an old Ticket — its `Blocked reason:`; Details, Open Ticket | The Orchestrator, in your words |
+| Answer | A round of questions a Session waits with (`/grill-me`, `/grill-with-docs`, `/wayfinder`) | Their number and titles: "5 questions: Storage, Retries, …" | That Session, which the line opens on its [poll](sessions.md) |
 | Answer | A Product Session that ended its turn and waits | Its topic and the first lines of its last message | That Session, which the line opens |
 | Review | The pull requests of Needs my review, Needs my answer and Needs a fix | One Ask for all of them, "N PRs need you" | The Pull requests view |
 | Review | A Schedule that needs Accept | Its name, "Not accepted yet" or "Changed since the last Accept" | The Schedules view, on that Schedule |
@@ -186,6 +187,15 @@ written nothing since — is an Answer line that opens it. While it works there 
 by itself with the report of a Subagent. The Ask goes with your message or when its Node is archived. A
 turn that ended while no window listened for the Project's Asks gives no Answer until its next turn ends.
 
+**A Session that waits with a round of questions** is an Answer line too, the Orchestrator among them: its last message asks
+the round, its turn ended without an error and was not interrupted, none of its Subagents or background tasks is at work,
+and you have said nothing since. The line stands only where the chat of the Session draws the round as a poll, so a round
+copied from a file gives none. A click opens the Session and scrolls to the poll; when the poll is folded or gone, the
+Session opens where it stood. The answers are given there, not in the panel. The Ask goes with the answers, with any other
+message of yours, also from another Machine or one that waits in the queue, with `/clear`, and when the Session is closed or its
+Node archived. A round asked before worfy started is found when the Session is resumed. A Product Session keeps its own line,
+with the round in words, and has no second one; a click on it goes to the poll as well.
+
 **When an Ask goes.** An Ask goes once it is answered anywhere: in the panel, in the Session, in its view or in another
 window. The [Assistant](assistant.md)'s Dismiss does not hide it. While the panel stands open on Work, whole or over the
 conversation, a question of a Session of its Project gets no toast; folded into the strip it hides none, and a question
@@ -199,7 +209,7 @@ you" and "N waits", and it counts something else:
 - a Ticket counts only when it is blocked and waits for you (`Waits: owner`); a Ticket that waits for the team or for
   another Machine is no longer in the number, and the dot of the Pipeline button still shows it. Its question is one,
   and its checks count with those of Ready to check, which are one Ask together;
-- the questions and permission requests of Sessions, the Resume Asks, a Product Session that waits, the Schedules that
+- the questions and permission requests of Sessions, the rounds of questions they wait with, the Resume Asks, a Product Session that waits, the Schedules that
   wait for you and Ready to check of Acceptance are in it.
 
 The badges of the View buttons Pull requests, Acceptance and Schedules take their numbers from the same Asks: Pull
@@ -248,7 +258,7 @@ reason under the list. **Claude memory** is the panel of [Settings → Claude me
 
 A window on a Project of a Linked machine shows the panel with the Asks of the Projects it has access to, their texts
 masked ([Masking](masking.md)). With read-only
-access every answer in Needs you is inactive, with the reason as its tooltip. Instructions and Claude memory are the
+access every answer in Needs you is inactive, with the reason as its tooltip; a round of questions opens its poll, which says the reason. Instructions and Claude memory are the
 files of the Machine worfy runs on: such a window shows neither, says why in each block, and asks nothing. Results
 shows the pictures of that Machine, and the tab Pinned Card shows its Card, but Pin, Pin a Card and Unpin are inactive
 at any access ([Results and Library](results.md)).
@@ -293,7 +303,7 @@ at any access ([Results and Library](results.md)).
 | The Ask, the list of Asks of a Project, their order and count | `src/shared/asks/asks.ts` |
 | Who a Ticket waits for | `src/shared/asks/who-waits.ts` |
 | Stage → step of In work | `src/shared/asks/stage-step.ts` |
-| The hub of Asks, its sources in the app, its records | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/app.ts`, `src/main/asks/store.ts` |
+| The hub of Asks, its sources in the app, its records | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (the rounds of questions), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
 | The channels `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
 | The Asks in a window | `src/renderer/project-panel/asks-store.ts` |
 | The panel, its tabs, its place, the strip | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
@@ -308,6 +318,7 @@ Main tests: `test/unit/asks.test.ts` (every row of the table, the order, "Sent" 
 run, a Product Session with and without a working Subagent, Stage → step, who a Ticket waits for);
 `test/contract/asks-hub.test.ts` (a source's change reaches the window, the same list is never sent twice, a Linked
 machine sees only its Projects, the records survive a restart, nothing goes into the repository);
+`test/unit/session-polls.test.ts` (which round a Session waits with, and that only its titles are kept);
 `test/contract/main-thread-budget.test.ts` (the hub within the budget); `test/unit/project-panel.test.tsx` (tabs, width,
 strip, a narrow window); `test/unit/project-panel-needs-you.test.tsx` and `test/unit/project-panel-resume.test.tsx`
 (answers, one Ask open, the answer to a Ticket during a run, read-only); `test/unit/project-panel-in-work.test.tsx` and

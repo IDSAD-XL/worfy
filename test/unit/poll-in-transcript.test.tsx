@@ -134,6 +134,11 @@ describe('a round of questions is a poll', () => {
     expect(polls()[0]!.dataset.state).toBe('chat')
   })
 
+  it('and is answered by words that waited in the queue of before a restart (worfy-live-blocks ticket 06)', async () => {
+    await live(SKILL, says(SKILL_ROUND), { type: 'prompt', text: 'S3, three times', own: true, waited: true })
+    expect(polls()[0]!.dataset.state).toBe('chat')
+  })
+
   it('in the chat of a Product Session', async () => {
     nodes = [sessionNode({ origin: 'worfy', vendor: 'claude', kind: 'product', sessionId: SESSION })]
     answers['sessions.views'] = () => ({ views: [nodeView({ kind: 'product' })] })
@@ -153,6 +158,65 @@ describe('a round of questions is a poll', () => {
     past = [SKILL, says(SKILL_ROUND), person('1 yes, 2 later')]
     await live()
     expect(polls().map((each) => each.dataset.state)).toEqual(['chat'])
+  })
+})
+
+describe('a press in Needs you (worfy-live-blocks ticket 06)', () => {
+  /** What was scrolled to; jsdom does not scroll. */
+  const shownBy = async (...events: AgentEvent[]): Promise<(Element | undefined)[]> => {
+    const { showPoll } = await import('../../src/renderer/polls/poll-jump')
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function () {
+      scrolled.push(this)
+    }
+    try {
+      // The press comes first, the chat it opens reads its history after it.
+      act(() => showPoll(SESSION))
+      await live(...events)
+      return scrolled
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+  }
+  const NEXT = SKILL_ROUND.replace('Storage', 'Price').replace('Q1', 'Q3').replace('Q2', 'Q4')
+
+  it('brings the poll that waits into view, once', async () => {
+    past = [SKILL, says(SKILL_ROUND), person('S3, three times'), says(NEXT, { messageId: 'm2' })]
+    expect(await shownBy()).toEqual([polls()[1]])
+    const again = vi.fn()
+    polls()[1]!.scrollIntoView = again
+    arrive(says('One more word.', { messageId: 'm3' }))
+    await settle()
+    expect(again).not.toHaveBeenCalled()
+  })
+
+  it('brings the later of two rounds, which took the place of the first', async () => {
+    past = [SKILL, says(SKILL_ROUND), says(NEXT, { messageId: 'm2' })]
+    expect(await shownBy()).toEqual([polls()[1]])
+    expect(polls()[0]!.dataset.state).toBe('replaced')
+  })
+
+  it('leaves the chat where it opens when the poll is folded, or there is none', async () => {
+    past = [SKILL, says(SKILL_ROUND), person('S3, three times')]
+    expect(await shownBy()).toEqual([])
+    cleanup()
+    past = [says('Nothing is open.')]
+    expect(await shownBy()).toEqual([])
+  })
+
+  it('is of its Session alone', async () => {
+    const { showPoll } = await import('../../src/renderer/polls/poll-jump')
+    past = [SKILL, says(SKILL_ROUND)]
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    try {
+      act(() => showPoll('another-session'))
+      await live()
+      expect(polls()).toHaveLength(1)
+      expect(scrolled).not.toHaveBeenCalled()
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
   })
 })
 

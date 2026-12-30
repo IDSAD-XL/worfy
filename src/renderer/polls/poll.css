@@ -299,6 +299,12 @@
   color: var(--text-secondary);
 }
 
+/* Why the answers of a folded poll do not go yet, under its line and in line with its words. */
+.w-poll__waits {
+  padding: 0 var(--space-3) 7px 28px;
+  color: var(--text-secondary);
+}
+
 .w-poll--folded > .w-poll__unsaved {
   padding: 2px var(--space-3) 7px;
 }

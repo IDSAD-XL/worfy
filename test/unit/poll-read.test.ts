@@ -92,6 +92,10 @@ describe('what became of a poll', () => {
     expect(after(person('[Request interrupted by user]'), person('/compact'), { type: 'notice', kind: 'notification', text: 'done' }, says('One more thing.', 'm2'), result('ok'))).toEqual(['open'])
   })
 
+  it('answered in the chat: by words that waited over a restart, though worfy brings them itself (worfy-live-blocks ticket 06)', () => {
+    expect(after({ ...person('S3, three times'), own: true, waited: true } as AgentEvent)).toEqual(['chat'])
+  })
+
   it('open still: after a message of worfy itself', () => {
     expect(after({ ...person('continue'), own: true } as AgentEvent)).toEqual(['open'])
   })

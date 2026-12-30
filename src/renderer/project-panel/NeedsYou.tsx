@@ -24,6 +24,8 @@
 //   effects, Resume of a Schedule paused after three failed runs (in the Schedules view).
 // - A Product Session that ended its turn and waits (Answer: its topic and the first lines of its last message) and a
 //   Schedule that needs Accept (Review) are one line each that opens the Session or the Schedules view.
+// - A Session whose last message asks a round of questions (Answer: their titles) is one line too, which opens the
+//   Session on the poll its chat draws of them (polls/poll-jump.ts): twelve questions have no room here.
 //
 // A question of a Session shows the real values behind Masking's placeholders, on its card and on its line, as the chat
 // of that Session does (worfy-polish ticket 299, session/transcript-view.ts); a window of a Linked machine the names.
@@ -69,8 +71,14 @@ function lead(ask: Ask, actions: NeedsYouActions, orchestrator: ReadonlySet<stri
     const { sessionId, requestId } = target
     // The Orchestrator's own request: its card in the conversation. Its own Ask without a request (its Session in
     // `error`): the Orchestrator, which main starts again if it is down.
-    if (isOrchestratorAsk(ask, orchestrator)) return requestId === undefined ? actions.openOrchestrator : () => actions.showOrchestratorCard(sessionId, requestId)
-    return () => actions.openSession(sessionId)
+    if (isOrchestratorAsk(ask, orchestrator) && requestId !== undefined) return () => actions.showOrchestratorCard(sessionId, requestId)
+    const open = isOrchestratorAsk(ask, orchestrator) ? actions.openOrchestrator : () => actions.openSession(sessionId)
+    if (requestId !== undefined || (ask.kind !== 'session-question' && ask.kind !== 'product-session')) return open
+    // It waits with what its last message asks: a round of questions there is a poll.
+    return () => {
+      actions.showPoll(sessionId)
+      open()
+    }
   }
   if (target.kind === 'ticket') return () => actions.openTicket(target)
   if (target.kind === 'view') return target.view === 'pull-requests' ? actions.openPullRequests : target.view === 'acceptance' ? actions.openAcceptance : () => actions.openSchedules(target.scheduleId)

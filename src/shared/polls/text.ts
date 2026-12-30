@@ -1,15 +1,19 @@
-// A round of questions in words: the line of a folded poll, and what Needs you shows of a Product Session that asks one
-// (src/shared/asks/asks.ts), where the marks of the format would stand in place of the question.
+// A round of questions in words: the line of a folded poll, what Needs you shows of a Session that asks one
+// (src/shared/asks/asks.ts), a notification (src/main/notify.ts) and a Session's Node, where the marks of the format would
+// stand in place of the question.
 import { parseRound, type Round } from './round'
 
 /** «5 questions: Storage, Retries, …», every title in it: a reader cuts the line where it has no more room. */
-export const roundInWords = ({ questions }: Pick<Round, 'questions'>): string => `${questions.length} ${questions.length === 1 ? 'question' : 'questions'}: ${questions.map(({ title }) => title).join(', ')}`
+export const roundInWords = ({ questions }: { questions: readonly Pick<Round['questions'][number], 'title'>[] }): string => `${questions.length} ${questions.length === 1 ? 'question' : 'questions'}: ${questions.map(({ title }) => title).join(', ')}`
 
 /** The round a message of the agent asks, in words; null when it asks none. */
 export function roundWords(message: string): string | null {
   const round = parseRound(message)
   return round.kind === 'round' ? roundInWords(round) : null
 }
+
+/** A message of the agent for a place of a few lines, which draws no poll: a round in words, any other text as it is. */
+export const briefly = (message: string): string => roundWords(message) ?? message
 
 /** What ends a letter: one sign, a dash, or both. Not «...», and not the minus of «-5 %». */
 const LETTER_ENDS = /^[ \t]*(?:[.,:;](?![.,:;]))?[ \t]*(?:[\u2013\u2014]|-(?=\s))?/

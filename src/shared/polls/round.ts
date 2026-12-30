@@ -308,11 +308,11 @@ const YES_OR_NO = /^(?:yes|no|\u0434\u0430|\u043d\u0435\u0442)(?= ?(?:[-\u2013\u
 const AGAINST =
   /(?:^|[ ,:;(])(?:not(?! only)|never|without|than|unlike|instead of|against|drop|skip|avoid|except|[a-z]+n['\u2019]t|\u043d\u0435|\u0431\u0435\u0437|\u043a\u0440\u043e\u043c\u0435|\u0447\u0435\u043c|\u0432\u043c\u0435\u0441\u0442\u043e|\u043f\u0440\u043e\u0442\u0438\u0432|\u0432 \u043e\u0442\u043b\u0438\u0447\u0438\u0435 \u043e\u0442)(?: [^ ,:;.]{1,20}){0,2} $/u
 
-/** The options the first sentence of the advice names by a letter in brackets, but for the ones it is set against. */
+/** The options the first sentence of the advice names by a letter in brackets or after the word that says it is one («option b»), but for the ones it is set against. */
 function lettersIn(advice: string, options: readonly PollOption[]): number[] {
   const sentence = signs(plain(advice).split(/[.?!](?=\s|$)|[\u3002\uFF1F\uFF01\u061F]/, 1)[0]!)
-  const named = [...sentence.matchAll(/\(([a-h\u0430-\u0437])\)/gu)].filter((mark) => !AGAINST.test(sentence.slice(0, mark.index)))
-  return named.map((mark) => letterIndex(mark[1]!)).filter((i) => i < options.length)
+  const named = [...sentence.matchAll(/\(([a-h\u0430-\u0437])\)|(?<!\p{L})(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) ([a-h\u0430-\u0437])(?![\p{L}\p{N}])/gu)].filter((mark) => !AGAINST.test(sentence.slice(0, mark.index)))
+  return named.map((mark) => letterIndex((mark[1] ?? mark[2])!)).filter((i) => i < options.length)
 }
 
 /**

@@ -694,6 +694,19 @@ describe('«Send answers»', () => {
     expect(sent.map(({ text }) => text)).toEqual([MESSAGE, MESSAGE])
   })
 
+  it('says why its message does not go once the Session is closed, whose queue nobody knows (worfy-live-blocks ticket 06)', async () => {
+    const { rerender } = render(<Chat events={ASKED} queued={[MESSAGE]} />)
+    fill()
+    await sendAll()
+    expect(screen.queryByTestId('poll-waits')).toBeNull()
+    rerender(<Chat events={ASKED} queued={null} refusal="Resume this Session to answer" />)
+    expect(poll().dataset.state).toBe('waiting')
+    expect(screen.getByTestId('poll-waits').textContent).toBe('Resume this Session to answer')
+    // It came all the same: nothing waits.
+    rerender(<Chat events={[...ASKED, person(MESSAGE)]} queued={null} refusal="Resume this Session to answer" />)
+    expect(screen.queryByTestId('poll-waits')).toBeNull()
+  })
+
   it('waits still after a restart, and is answered when the chat shows the message', async () => {
     render(<Chat events={ASKED} queued={[MESSAGE]} />)
     fill()

@@ -12,6 +12,7 @@ import type { CanvasNodeProps } from '../../src/renderer/canvas/nodes/index'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
+import { SKILL_ROUND } from '../poll-samples'
 import { ms } from '../time-scale'
 
 const ROOT = '/Users/test/projects/demo'
@@ -761,6 +762,21 @@ describe('the last answer of a resumed Session Node', () => {
     )
     expect((await screen.findByTestId('session-node-answer')).textContent).toBe('answer 2')
     expect(requests).toStrictEqual([{ projectRoot: ROOT, sessionId: S, back: { bytes: WINDOW } }])
+  })
+
+  it('a round of questions is said in words, without the marks of its format (worfy-live-blocks ticket 06)', async () => {
+    views = [
+      { projectId: PROJECT.id, nodeId: 'live-node', vendor: 'claude', sessionId: 'live-1', sdkSessionId: S, state: 'idle', error: null, cwd: ROOT, model: null, version: 1 },
+    ]
+    answers.push(() => ok({ events: [{ type: 'text', text: SKILL_ROUND, messageId: 'm1', parentToolUseId: null, synthetic: false }], earlier: 0 }))
+    const { default: SessionNode } = await import('../../src/renderer/canvas/nodes/SessionNode')
+    const data = { node: { id: 'live-node', kind: 'session', data: { origin: 'worfy', sessionId: S } } }
+    render(
+      <ReactFlowProvider>
+        <SessionNode {...({ id: 'live-node', data, selected: false } as unknown as CanvasNodeProps)} />
+      </ReactFlowProvider>,
+    )
+    expect((await screen.findByTestId('session-node-answer')).textContent).toBe('2 questions: Storage, Retries')
   })
 
   // Main reads a Codex thread only once a list of Codex named it (worfy-polish ticket 529).

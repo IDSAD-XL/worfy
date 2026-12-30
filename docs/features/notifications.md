@@ -12,7 +12,7 @@ both: a speech card next to its rail icon and a system notification titled "worf
 
 | Event | Title | Text | A click opens |
 |---|---|---|---|
-| A Session worfy runs finished its turn | Its folder name | What it said, else "Finished its turn" | The Session |
+| A Session worfy runs finished its turn | Its folder name | What it said — a round of questions as "5 questions: Storage, Retries, …" — else "Finished its turn" | The Session |
 | It waits for a permission answer | Its folder name | "Needs permission: `<tool>` `<input>`" | The Session |
 | Its Autopilot run parked a permission request for the owner (Auto-approval On) | Its folder name | "Parked: `<tool>` in `<folder name>`", without the command | The Session |
 | It asks a question | Its folder name | "Asks: `<first question>`" | The Session |
