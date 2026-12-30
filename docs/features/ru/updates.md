@@ -129,7 +129,8 @@ account-а GitHub из Profile Project-а, а если этот account нель
 перезапуска простаивал. Тот, кого «Restart now» оборвал в ходе, получает его после сообщения об этом ходе, а если этот ход
 не продолжается, не получает вовсе (см. [Sessions](sessions.md)). Если установка не удалась, сообщение говорит «worfy was
 not updated to <version>; continue <epic>.» и что сам worfy этот Update больше не пробует, а строка — «worfy: not updated
-to <version> at 14:05 (Wave boundary), sent "continue <epic>"»; остальное так же. Сообщение «Update <version> is ready»,
+to <version> at 14:05 (Wave boundary), sent "continue <epic>"»; остальное так же. Время в обеих строках — по часам компьютера,
+на котором открыт чат. Сообщение «Update <version> is ready»,
 которое при завершении worfy ещё ждало в очереди Orchestrator-а, при следующем старте убирается, если только worfy не ждёт
 по-прежнему перезапуска в этот Update; остальные сообщения очереди остаются. У Orchestrator-а, который не открывается,
 сообщение остаётся до следующего старта.

@@ -29,33 +29,34 @@ export function usesWindow(id: string, model: string | null): boolean {
 
 ## 3. Ближайший сброс, когда отказавшее окно не известно
 
-Code: `src/shared/autopilot/resume-at.ts:158-165` · key lines: 161
+Code: `src/shared/autopilot/resume-at.ts:164-172` · key lines: 168
 
 ```ts
-function nextUnsureReset(limits: LimitsState, now: number): KnownReset | null {
+function nextUnsureReset(limits: LimitsState, now: number, refusedAt: number): KnownReset | null {
   let next: KnownReset | null = null
-  for (const [window, { status, resetsAt }] of Object.entries(limits.windows)) {
-    if (status !== null || resetsAt === null || toMs(resetsAt) <= now) continue
+  for (const [window, state] of Object.entries(limits.windows)) {
+    const { resetsAt } = state
+    if (resetsAt === null || toMs(resetsAt) <= now || !mayRefuse(state, refusedAt)) continue
     if (next === null || toMs(resetsAt) < next.resetsAt) next = { resetsAt: toMs(resetsAt), window }
   }
   return next
 }
 ```
 
-- Что делает: находит ближайший сброс среди окон, о которых нет статуса: их доля могла быть получена до отказа. Окно, о месте в котором сообщил Claude Code, не берётся.
+- Что делает: находит ближайший сброс среди окон, которые ещё могут отказывать (`mayRefuse`): статуса нет, а доля получена до отказа или нарисована status line. Окно, о месте в котором после отказа сообщил сам агент или запрос usage, не берётся.
 - Почему здесь: Ticket называет этот файл и просит решить оба случая одной функцией; её вызывает `resumeAt`.
 - Без него: попытки каждые 30 минут до 24 часов, хотя сброс 5-часового окна известен.
 - Требование: [Что строить](../issues/603-limits-и-аккаунты-чей-и-сколько-ждём.md#что-строить)
-- Риски и пробелы test-ов: такое ожидание не кончается раньше срока, если Limits сбросили раньше.
+- Риски и пробелы test-ов: доля из status line считается сомнительной всегда, даже свежая: терминал рисует числа своего последнего ответа.
 
 ## 4. Сколько ждать при сомнении
 
-Code: `src/shared/autopilot/resume-at.ts:187-191` · key lines: 190
+Code: `src/shared/autopilot/resume-at.ts:194-198` · key lines: 197
 
 ```ts
   if (known === null && again) {
     // Past the deadline only once the tries until then were refused: they may go through, and that reset may be days away.
-    const unsure = nextUnsureReset(limits, now)
+    const unsure = nextUnsureReset(limits, now, triedAt)
     if (unsure !== null && (now >= deadline || unsure.resetsAt + RESUME_MARGIN_MS <= deadline)) known = unsure
   }
 ```
@@ -66,7 +67,24 @@ Code: `src/shared/autopilot/resume-at.ts:187-191` · key lines: 190
 - Требование: [Что строить](../issues/603-limits-и-аккаунты-чей-и-сколько-ждём.md#что-строить)
 - Риски и пробелы test-ов: без Auto-continue дальнего сброса run не ждёт и останавливается, как раньше. Настоящий отказ Claude Code не проверен.
 
-## 5. Чьи Limits решают пробуждение
+## 5. Окна Claude не говорят об отказе Codex
+
+Code: `src/main/autopilot/limits-wait.ts:368-371` · key lines: 369
+
+```ts
+  private waitingState(): LimitsState {
+    if (listsWindows(this.vendor())) return emptyLimits()
+    return this.deps.waiting?.(this.projectId).snapshot() ?? this.deps.state(this.projectId)
+  }
+```
+
+- Что делает: отдаёт ожиданию окна, по которым его считать. В хранилище лежат окна одного Claude, поэтому для Session другого Vendor-а здесь пусто: ожидание идёт по тому, что назвал сам отказ, а без этого — попытки каждые 30 минут.
+- Почему здесь: через это место читают Limits все три ожидания: run Autopilot-а, Auto-continue Orchestrator-а и Session на Canvas.
+- Без него: исчерпанная неделя Claude останавливает run на Codex сразу или держит его до своего сброса.
+- Требование: [Что строить](../issues/603-limits-и-аккаунты-чей-и-сколько-ждём.md#что-строить)
+- Риски и пробелы test-ов: проверено на fake Codex; настоящий отказ Codex не проверен.
+
+## 6. Чьи Limits решают пробуждение
 
 Code: `src/main/assistant/actions/closed-list.ts:208-213` · key lines: 210
 
@@ -85,7 +103,7 @@ Code: `src/main/assistant/actions/closed-list.ts:208-213` · key lines: 210
 - Требование: [Что строить](../issues/603-limits-и-аккаунты-чей-и-сколько-ждём.md#что-строить)
 - Риски и пробелы test-ов: у Orchestrator-а на Codex проверяются по-прежнему Limits Claude. Отказавшая неделя любой модели по-прежнему держит пробуждение.
 
-## 6. Время в notice по часам окна
+## 7. Время в notice по часам окна
 
 Code: `src/shared/agent/quoting-notices.ts:44-48` · key lines: 47
 
@@ -103,7 +121,7 @@ export function shownNotice({ text, quotes, time, at }: Pick<Notice, 'text' | 'q
 - Требование: [Что строить](../issues/603-limits-и-аккаунты-чей-и-сколько-ждём.md#что-строить)
 - Риски и пробелы test-ов: старая сборка показывает прежнюю строку. Настоящий Link между двумя поясами не проверен.
 
-## 7. Два окна меняют аккаунт одновременно
+## 8. Два окна меняют аккаунт одновременно
 
 Code: `src/main/projects/accounts.ts:192-195` · key lines: 193
 
@@ -120,14 +138,14 @@ Code: `src/main/projects/accounts.ts:192-195` · key lines: 193
 - Требование: [Что строить](../issues/603-limits-и-аккаунты-чей-и-сколько-ждём.md#что-строить)
 - Риски и пробелы test-ов: если окна выбрали разные аккаунты, остаётся записанный последним.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 Пороги Project-а, budget и Schedules эти правила не читают и не меняют. Время строкой осталось в ответе Assistant-а об отказе и в Terminal AI: Ticket их не называет.
 
-## 9. Как проверено
+## 10. Как проверено
 
-- Новые test-ы красные на прежнем коде: 14 failed, 204 passed.
-- 18 mutant-ов правил, каждый красный.
+- Новые test-ы красные на прежнем коде: 14 failed, 204 passed; test-ы после review — 19 failed, 460 passed.
+- 18 mutant-ов первого раунда и 22 после review, каждый красный.
 - Test-ы, которые импортируют изменённые модули, и все contract test-ы про Autopilot: exit 0.
 - Проверка типов и eslint изменённых файлов: exit 0.
 - Не запускались e2e, окно приложения, Windows, настоящий отказ Claude Code и gate целиком.
@@ -136,7 +154,7 @@ Code: `src/main/projects/accounts.ts:192-195` · key lines: 193
 
 ### 1. Почему сброс недельного окна без статуса не ждут сразу после первой попытки?
 Ответ: его доля могла быть получена до отказа, а сброс бывает через дни; попытки до 24 часов дают работе продолжиться раньше.
-Строки: `src/shared/autopilot/resume-at.ts:187-191`
+Строки: `src/shared/autopilot/resume-at.ts:194-198`
 
 ### 2. Что увидит в строке ожидания Linked machine со старой сборкой?
 Ответ: прежнюю строку со временем того компьютера, где идёт Session: число такая сборка отбрасывает и показывает текст.

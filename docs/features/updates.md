@@ -120,7 +120,8 @@ to <version> at 14:05 (Wave boundary), sent "continue <epic>"" in its Session vi
 before the restart. One that "Restart now" cut off in a turn gets it behind the message about that turn, and not at all when that turn
 does not go on (see [Sessions](sessions.md)). When the install failed, the message says "worfy was not updated to <version>;
 continue <epic>." and that worfy does not try this Update again by itself, and the line says "worfy: not updated to <version> at
-14:05 (Wave boundary), sent "continue <epic>""; the rest is the same. The message "Update <version> is ready" that still waited in the queue of an
+14:05 (Wave boundary), sent "continue <epic>""; the rest is the same. The time in both lines is by the clock of the computer that shows
+the chat. The message "Update <version> is ready" that still waited in the queue of an
 Orchestrator when worfy went down is dropped at the start after, unless worfy still waits to restart into that Update; the
 other messages of the queue stay. An Orchestrator that does not open keeps its message for the next start.
 
