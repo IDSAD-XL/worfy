@@ -1,8 +1,8 @@
 // The `link` domain's handlers (worfy-link tickets 01, 02 and 14; ADR-0052): `link.ping` for windows
 // and Linked machines, and for this Machine's windows the state of the link, "Link a machine",
 // linking, revoking, the access switch, the access level of each Linked machine (worfy-link ticket
-// 18), the keep-awake switches (the phone's: worfy-mobile ticket 13), and reconnecting and setting the address of a Linked machine by hand
-// (worfy-link ticket 36), and the machines of the user's tailnet (worfy-link ticket 30).
+// 18), the keep-awake switches (the phone's: worfy-mobile ticket 13), and reconnecting and setting the
+// address of a Linked machine by hand (worfy-link ticket 36), and the machines of the user's tailnet (worfy-link ticket 30).
 //
 // The state is built anew on every call and every change, from the app's link (service.ts,
 // appLink): nothing here keeps a copy of the Linked machines. What only the UI has is kept here:
