@@ -746,24 +746,26 @@ export class HistoryMasker {
     const values = Object.entries(this.table.snapshot().values)
     // One the table has as `%40` may stand with the `@` elsewhere: after all the others, for the table may have that one too.
     const plain = values.map(([own, value]) => ({ own, value, spellings: [decoded(value)?.text ?? ''] }))
-    // The spellings looked for only as they are so far. The same value may be one of a type with other spellings as well: a
-    // piece hidden by hand that is an email, or an own word of another Session (PlaceholderTable.alsoAs).
-    const asIs = new Set<string>()
+    // The patterns each spelling is looked for by. The same value may be one of several types, each with other spellings: a
+    // piece hidden by hand that is an email, or an own word that is a phone in another Session (PlaceholderTable.alsoAs).
+    const patterns = new Map<string, Set<string>>()
     const alsoBy = (types: readonly (ValueType | undefined)[], own: string, spelling: string): void => {
-      if (!asIs.has(spelling)) return
-      const others = types.flatMap((each) => (each === undefined ? [] : (otherSpellings(each, spelling) ?? [])))[0]
-      if (others === undefined) return
-      asIs.delete(spelling)
-      known.push({ spelling, placeholder: this.exact.get(spelling)!, others, asItIs: false, whole: reachOf(this.table, own, spelling) === 'whole word' })
+      const had = patterns.get(spelling)!
+      for (const each of types) {
+        const others = each === undefined ? null : otherSpellings(each, spelling)
+        if (others === null || had.has(others.pattern)) continue
+        had.add(others.pattern)
+        known.push({ spelling, placeholder: this.exact.get(spelling)!, others, asItIs: false, whole: reachOf(this.table, own, spelling) === 'whole word' })
+      }
     }
     for (const { own, value, spellings } of [...values.map(([own, value]) => ({ own, value, spellings: [value, collapsed(value)] })), ...plain]) {
       const type = this.table.soughtAs(own)
       const placeholder = this.table.first(own)
       // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
-      for (const spelling of spellings) {
+      for (const spelling of new Set(spellings)) {
         if (spelling === '') continue
         if (this.exact.has(spelling)) {
-          alsoBy([type], own, spelling)
+          alsoBy([type, ...this.table.alsoAs(own)], own, spelling)
           continue
         }
         const where = reachOf(this.table, own, spelling)
@@ -782,7 +784,7 @@ export class HistoryMasker {
         this.exact.set(spelling, placeholder)
         const others = type === undefined ? null : otherSpellings(type, spelling)
         known.push({ spelling, placeholder, others, asItIs: others === null || spelling.includes('\u03a3'), whole: where === 'whole word' })
-        if (others === null) asIs.add(spelling)
+        patterns.set(spelling, new Set(others === null ? [] : [others.pattern]))
         alsoBy(this.table.alsoAs(own), own, spelling)
       }
     }

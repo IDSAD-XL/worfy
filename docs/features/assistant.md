@@ -734,7 +734,8 @@ what is hidden and the name of the Machine.
   Session is known by every id it has or had: the temporary one before its agent said its own, and the one before `/clear`. The
   texts of Runs go by the tables of all the Sessions their journals name, joined into one for the answer: two values have
   two names in it, and one value one. The names of the first Session are those of its chat; another Session's may differ.
-  A placeholder that stands in a text by itself, as a person wrote it, stays as written, and no value of the answer gets its name.
+  A placeholder that stands for no value, as when a person wrote it, is the name of no value in the answer either. In a text of the
+  first Session it stays as written; in one of another Session it may get another number.
   A temporary id no live Session has goes by the rules of the Project. Logins and links are masked as well. Then tokens are cut out, at Masking Off too. The names of Epics
   and repositories, numbers, ids and times go as they are, for the next question needs them.
 - At the home each text stands in a data block whose source names the Machine ("session on PC"). What that Machine gives as the
@@ -1364,6 +1365,7 @@ section on that computer.
 - When its "System notifications" are off, the other computer shows it by its own switch. When they are off on both, none shows.
 - When the two are not connected, or the access given to the other computer is Off, the computer where the Assistant works
   shows it. Read only is enough for the other one to show it.
+- When the other computer sleeps, the one where the Assistant works shows it, after three seconds at most.
 - When the connection breaks off just as the notification is handed over, it may show on neither. worfy never shows it twice; the item is in
   the list all the same.
 - The text has placeholders in place of the values Masking hides in the Project of the item. An item of a local-only Project shows only
@@ -1376,15 +1378,18 @@ the user's choice and whether the section is in front. A card or a list on Waits
 duty.
 
 **The one notification of a pair.** The home decides what to tell of, as without a pair, and notes the item as told before
-anything else. It then calls `assistantHome.tell` on the other Machine with the text and the seconds since the last input at
+anything else. With input at the home within the last second it asks nobody: none was used later. Else it looks whether the
+other Machine answers at all, with `link.ping`, which shows nothing there: a Machine that fell asleep keeps an open
+connection for up to 30 seconds. Without an answer in 3 seconds the home goes on by its own rules. It then calls `assistantHome.tell` on the other Machine with the text and the seconds since the last input at
 the home. This comes before the home's own two rules, its focus and its switch, so neither keeps the other Machine from showing it. The other Machine
-answers whether it showed the notification, or that worfy is in front there; on any other answer the home goes on by its two rules.
+answers whether it showed the notification, or that worfy is in front there; on any other answer the home goes on by its two
+rules, if the item still waits: one snoozed, dismissed or settled meanwhile shows nowhere.
 
 - The channel is a `read`, so it goes with Read only too. The other Machine refuses a caller that is not the Machine of its pair, and one the Assistant does not
   work on.
 - Reads are asked again after a short drop; this one is not, for it would show a second notification. Lost after it went, or answered
   outside the contract, it counts as shown. When it did not go, or was refused, as by a worfy too old for it, the home shows the notification.
-- The other Machine keeps in memory which items it showed. A home that could not write what it told of and asks again after its restart gets no second one.
+- The other Machine keeps in memory which items it showed. A home that could not write what it told of and asks again after its restart gets no second one; one that was used within that very second does not ask, and shows it again.
 - When both were used at the same moment, the home shows it.
 
 ### Implementation

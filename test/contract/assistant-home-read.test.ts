@@ -15,6 +15,7 @@ import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 import { unreachable } from '../../src/shared/ipc/linked'
 import type { PrInboxSnapshot } from '../../src/shared/ipc/pr-inbox'
+import type { ValueType } from '../../src/shared/masking/categories'
 import { PLACEHOLDER } from '../../src/shared/masking/placeholders'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { projectDirName } from '../../src/main/claude-home/registry'
@@ -609,6 +610,28 @@ describe('an answer that quotes two Sessions', () => {
     for (const ids of [['by-hand', 'found'], ['found', 'by-hand']]) {
       const said = textsOfSeveral(stand.sessions, ids, root)((mask) => mask(`Tell ${other} and ${value}.`), null)
       expect(said).toMatch(/^Tell (\u2039[A-Z]+_1\u203a) and \1\.$/u)
+    }
+  })
+
+  it.each<[string, string, (ValueType | null)[], (ValueType | null)[], string[]]>([
+    ['a word in one, a phone in the other', '+44 20 7946 0958', ['WORD'], ['PHONE'], ['+442079460958', '+44 (20) 7946-0958']],
+    ['by hand in one, a word and a phone in the other', '+44 20 7946 0958', [null], ['WORD', 'PHONE'], ['+442079460958', '+44 (20) 7946-0958']],
+    ['by hand in one, a word and an account in the other', 'GB82 WEST 1234 5698 7654 32', [null], ['WORD', 'IBAN'], ['GB82WEST12345698765432', 'gb82 west 1234 5698 7654 32']],
+    ['a word and an account in one, by hand in the other', 'GB82 WEST 1234 5698 7654 32', ['WORD', 'IBAN'], [null], ['GB82WEST12345698765432', 'gb82 west 1234 5698 7654 32']],
+  ])('a value is looked for by every type it has, with Masking off: %s', (_, value, one, other, spellings) => {
+    const stand = maskedSessions(root)
+    const { store } = stand.sessions.masking!
+    for (const [id, types] of [['one', one], ['other', other]] as const) {
+      const table = store.table({ vendor: 'claude', id })
+      for (const type of types) void (type === null ? table.hide(value) : table.placeholderFor(type, value))
+      store.saveTable({ vendor: 'claude', id }, table)
+    }
+    stand.settings = { level: 'off' }
+    for (const ids of [['one', 'other'], ['other', 'one']]) {
+      for (const spelling of [value, ...spellings]) {
+        const said = textsOfSeveral(stand.sessions, ids, root)((mask) => mask(`Tell ${spelling} now.`), null)
+        expect(said, `${ids.join()}: ${spelling}`).toMatch(/^Tell \u2039[A-Z]+_\d\u203a now\.$/u)
+      }
     }
   })
 

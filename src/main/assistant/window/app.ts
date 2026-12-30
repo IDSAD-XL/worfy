@@ -37,7 +37,7 @@ import { appAssistantHome, appOffFor } from '../home/app'
 import { appHomeForward, appNodeThere, appSelf, appStartThere, PREPARED_VENDOR, startHomeForward } from '../home/forward-app'
 import { appJoinedCore, appJoinedProjects, appNodeOf, appPartnerItems, assistantWorksElsewhere, startPartnerItems } from '../home/joined-app'
 import { isHomeHere } from '../home/record'
-import { noteForOther, tellThere, ToldHere } from '../home/tell'
+import { noteForOther, reaches, tellThere, ToldHere } from '../home/tell'
 import { appProposals } from '../proposals/book'
 import { applySettingsChange } from '../settings/panel'
 import { appAssistantIntro } from '../intro/app'
@@ -217,6 +217,7 @@ export function startAssistantWindow(): () => void {
         return record !== null && isHomeHere(record) ? record.partner : null
       },
       idleSeconds,
+      reached: (machine) => reaches(appLinkService(), machine),
       noteFor: (item) => noteForOther(window, sharedRegistry(), appSelf().id, item),
       call: (machine, note, goes) => callOn(machine, assistantHomeTell.name, note, { once: goes }),
     }),

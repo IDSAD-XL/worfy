@@ -24,6 +24,8 @@ const app = vi.hoisted(() => ({
   sessions: null as AssistantSessionsOptions | null,
   /** What runs as the Assistant once it is started; null: it does not start. */
   assistant: null as unknown,
+  /** What each look whether a Linked machine answers at all went to. */
+  checked: [] as unknown[],
   /** The system notifications shown, and the seconds since the person used this computer. */
   notes: [] as { body: string }[],
   idle: 0,
@@ -90,6 +92,7 @@ beforeEach(() => {
     online: false,
     sharing: 'yes',
     asked: [],
+    checked: [],
     sessions: null,
     assistant: null,
     notes: [],
@@ -100,6 +103,7 @@ beforeEach(() => {
       settings: { levelOf: () => 'all' },
       linkedMachines: () => [{ id: PC, name: 'PC' }, { id: LAPTOP, name: 'Laptop' }],
       isLinked: () => true,
+      connectionTo: (id: string) => ({ call: (channel: string) => (app.checked.push([id, channel]), Promise.resolve({ ok: true, value: {} })) }),
       accepts: () => false,
       registerMessage: () => undefined,
     }),
@@ -379,6 +383,7 @@ it('an urgent item at the home: the PC is asked once with the time this computer
   ;(app.calls as EventEmitter).emit('event', { machine: PC, channel: 'assistantHome.itemsChanged', payload: {} })
   await vi.waitFor(() => expect(app.notes).toMatchObject([{ body: 'docs: The Run stopped' }]), { timeout: ms(10_000) })
   expect(told).toHaveLength(2)
+  expect(app.checked).toEqual([[PC, 'link.ping'], [PC, 'link.ping']])
 })
 
 it("what the home tells of shows by this Machine's own switch and its own time without input", async () => {

@@ -39,11 +39,14 @@ export function assistantNoteBody(item: AssistantView['items'][number]): string 
 export class AssistantNotices {
   /** The items told of, or seen in front: never told of again. Also what the disk refused to keep. */
   private readonly done = new Set<string>()
+  /** The view it looked at last. */
+  private view: AssistantView | null = null
 
   constructor(private readonly deps: AssistantNoticeDeps) {}
 
   /** Looks at a view: tells of each urgent new item not told of yet, when the rules allow; not of one that may be old. */
   look(view: AssistantView): void {
+    this.view = view
     if (!view.on || !view.workHours) return
     const { done } = this
     // At each look: with the Assistant comes what the other Machine told of (worfy-assistant-home ticket 05).
@@ -58,10 +61,18 @@ export class AssistantNotices {
     }
     const own = due.filter((item) => {
       const asked = this.deps.there?.(item) ?? null
-      asked?.then((done) => (done ? undefined : this.show([item]))).catch((error: unknown) => console.warn('[assistant] a notification was not shown', error))
+      asked?.then((done) => (done || !this.waits(item.id) ? undefined : this.show([item]))).catch((error: unknown) => console.warn('[assistant] a notification was not shown', error))
       return asked === null
     })
     if (own.length > 0) this.show(own)
+  }
+
+  /**
+   * Whether the item still waits for the user, once the other Machine has answered. One of a Machine that cannot be asked
+   * now does too: it is told of already, and would come no more.
+   */
+  private waits(id: string): boolean {
+    return this.view?.on === true && this.view.items.some((item) => item.id === id && item.urgent && item.state === 'new')
   }
 
   /** Tells of `items` on this Machine, when its own rules allow. */

@@ -3,22 +3,35 @@
 // that one shows the notification when the person used it later than the home; else the home goes on by its own rules.
 //
 // Never twice: the home notes the item as told before it asks, the call goes out once at most, and when its answer is lost
-// nobody shows anything more, for the other Machine may have. The item is in the list all the same.
+// nobody shows anything more, for the other Machine may have. The item is in the list all the same. So that this is rare,
+// the home first looks whether the other Machine answers at all: one that sleeps has an open connection for a while yet.
 import { ASSISTANT_NOTE_TITLE, type WindowItem } from '../../../shared/assistant/window'
 import type { ToldAnswer, ToldNote } from '../../../shared/ipc/assistant-home-view'
 import type { IpcResult } from '../../../shared/ipc/channels'
+import { linkPing } from '../../../shared/ipc/link'
 import { LINK_LOST_ANSWER, OUTSIDE_CONTRACT } from '../../../shared/ipc/linked'
 import { linkedAnswer, type MaskedSessions } from '../../agent/client-events'
+import type { LinkService } from '../../link/service'
 import { assistantNoteBody } from '../window/notices'
 import type { AssistantWindow } from '../window/view'
 import { outward } from './ids'
 import { homeScreen } from './screen'
+
+/** How long the home waits for the other Machine to answer at all, in ms: as after a change of network (LinkService.checkConnections). */
+export const REACH_WITHIN_MS = 3_000
+
+/** Whether `machine` answers now, over the connection it has: `link.ping`, which shows and changes nothing there. Never rejects. */
+export async function reaches(service: Pick<LinkService, 'connectionTo'> | undefined, machine: string, withinMs = REACH_WITHIN_MS): Promise<boolean> {
+  return (await service?.connectionTo(machine)?.call(linkPing.name, undefined, withinMs))?.ok === true
+}
 
 export interface TellThereDeps {
   /** The other Machine of the pair while the Assistant works on this one; null otherwise. */
   partner(): string | null
   /** The seconds since the person last used this computer. */
   idleSeconds(): number
+  /** Whether the other Machine answers now (reaches); never rejects. */
+  reached(machine: string): Promise<boolean>
   /** The item as the other Machine may know it, its text masked; null: it may not. */
   noteFor(item: WindowItem): Pick<ToldNote, 'itemId' | 'body'> | null
   /** `assistantHome.tell` there; never rejects, and tells `goes` right before the call goes out (RemoteCalls.call, `once`). */
@@ -33,26 +46,29 @@ export function noteForOther(section: AssistantWindow, sessions: MaskedSessions,
 }
 
 /**
- * Asks the other Machine to show the notification of an item. Null: there is none to ask, or it may not know of the item.
- * True: nothing is left to show here. Never rejects.
+ * Asks the other Machine to show the notification of an item. Null: there is none to ask, it may not know of the
+ * item, or the person is at this one this second, and none was used later. True: nothing is left to show here. Never rejects.
  */
 export const tellThere =
   (deps: TellThereDeps) =>
   (item: WindowItem): Promise<boolean> | null => {
     const partner = deps.partner()
-    if (partner === null) return null
+    if (partner === null || deps.idleSeconds() === 0) return null
     try {
       const note = deps.noteFor(item)
-      return note === null ? null : ask(deps, partner, { ...note, idleSeconds: deps.idleSeconds(), title: ASSISTANT_NOTE_TITLE })
+      return note === null ? null : ask(deps, partner, note)
     } catch (error) {
       console.warn('[assistant] a notification for the other Machine was not made', error)
       return null
     }
   }
 
-async function ask(deps: TellThereDeps, partner: string, note: ToldNote): Promise<boolean> {
+async function ask(deps: TellThereDeps, partner: string, note: Pick<ToldNote, 'itemId' | 'body'>): Promise<boolean> {
+  if (!(await deps.reached(partner))) return false
+  const idleSeconds = deps.idleSeconds()
+  if (idleSeconds === 0) return false
   let gone = false
-  const answer = await deps.call(partner, note, () => (gone = true))
+  const answer = await deps.call(partner, { ...note, idleSeconds, title: ASSISTANT_NOTE_TITLE }, () => (gone = true))
   if (answer.ok) {
     const { shown, inFront } = answer.value as ToldAnswer
     return shown || inFront
