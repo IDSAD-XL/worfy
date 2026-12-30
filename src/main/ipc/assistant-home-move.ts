@@ -25,7 +25,7 @@ import { appSettingsStore } from '../settings/store'
 import { defineHandler, type HandlerModule } from './index'
 
 export interface AssistantHomeMoveDeps {
-  move(): Pick<HomeMove, 'view' | 'change' | 'joined' | 'yielded' | 'separated' | 'setFor' | 'stuckThere' | 'notes'>
+  move(): Pick<HomeMove, 'view' | 'change' | 'joined' | 'yielded' | 'separated' | 'setFor' | 'stuckThere' | 'staying' | 'notes'>
   /** The record of the pair (src/main/assistant/home/). */
   record(): HomeRecord | null
   /** What Settings → Assistant shows here besides the app settings. */
@@ -64,8 +64,9 @@ export function assistantHomeMoveHandlers(deps: AssistantHomeMoveDeps): HandlerM
       const projects = deps.projects()
       const paths = new Map(projects.map((project) => [project.id, project.path]))
       const rules = new Map(deps.rules().map((rule) => [rule.id, rule.projectId]))
-      return linkedAnswer(deps.sessions(), (textsOf) =>
-        settingsOut({
+      const staying = deps.move().staying()
+      return linkedAnswer(deps.sessions(), (textsOf) => ({
+        ...settingsOut({
           view: deps.view(),
           settings: deps.settings(),
           self: self.id,
@@ -76,7 +77,8 @@ export function assistantHomeMoveHandlers(deps: AssistantHomeMoveDeps): HandlerM
             return (words) => redactSecrets(text((mask) => maskedQuote(mask, words)))
           },
         }),
-      )
+        staying,
+      }))
     }),
     defineHandler(assistantPair, () => deps.move().view()),
     defineHandler(assistantPairChange, async (change) => {

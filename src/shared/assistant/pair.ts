@@ -36,6 +36,11 @@ export const pairViewSchema = z.object({
     .nullable(),
   /** The other Linked machines; `join`: why this one's Assistant cannot be shared with it now. */
   machines: z.array(z.object({ id, name: z.string(), join: held })),
+  /**
+   * Without a pair: the Machine the Assistant of this one was turned off for, though the pair was not made (worfy-polish
+   * ticket 591). Absent: none, or the person has turned the Assistant on here since.
+   */
+  offFor: z.string().optional(),
 })
 export type PairView = z.output<typeof pairViewSchema>
 
@@ -51,6 +56,9 @@ export const pairChangeSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('separate'), seen: pairSeen }),
 ])
 export type PairChange = z.output<typeof pairChangeSchema>
+
+/** What Settings and the section of the Assistant say where it was turned off for a pair with Machine `name` that was not made. */
+export const offForNote = (name: string): string => `${name} was to share its Assistant, so this one was turned off, but the two were not joined. It stays off until you turn it on or try again`
 
 /** What is said of a move under way, beside where to. Settings and the section of the Assistant say the same. */
 export function movingNote({ name, online, problem }: { name: string; online: boolean; problem: string | null }): string {

@@ -1164,7 +1164,7 @@ describe('worfy-app: nothing goes out', () => {
   })
 
   it('the server reaches no sender of a PR reply and no network', () => {
-    const source = readFileSync(join(__dirname, '../../src/main/mcp/app-server.ts'), 'utf8')
+    const source = ['app-server.ts', 'app-reads.ts'].map((file) => readFileSync(join(__dirname, '../../src/main/mcp', file), 'utf8')).join('')
     expect(source).not.toMatch(/pr-reply-send|prInboxSend|PrReplySender|fetch\(|node:http|node:net/)
   })
 })

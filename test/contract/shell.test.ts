@@ -157,6 +157,17 @@ describe('shell.openInEditor', () => {
     expect(await call('shell.openInEditor', { projectId: PROJECT_ID, path: file })).toStrictEqual({ ok: true, value: { path: file, outcome: 'opened' } })
   })
 
+  it('opens a file of a linked worktree also when GIT_DIR of the environment names another repository', async () => {
+    git(outside, 'init', '-q')
+    vi.stubEnv('GIT_DIR', join(outside, '.git'))
+    const file = join(worktree, 'README.md')
+    try {
+      expect(await call('shell.openInEditor', { projectId: PROJECT_ID, path: file })).toStrictEqual({ ok: true, value: { path: file, outcome: 'opened' } })
+    } finally {
+      vi.stubEnv('GIT_DIR', undefined)
+    }
+  })
+
   it('refuses ../ out of the Project, a symlink that points out, and a missing file', async () => {
     await refused('shell.openInEditor', { projectId: PROJECT_ID, path: join(repo, '..', 'outside', 'secret.txt') }, /outside the Project/)
     await refused('shell.openInEditor', { projectId: PROJECT_ID, path: '../outside/secret.txt' }, /outside the Project/)

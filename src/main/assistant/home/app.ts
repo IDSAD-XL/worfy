@@ -10,7 +10,7 @@ import { readAgain, readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { dataRoot } from '../../storage/paths'
 import { removeFile } from '../../storage/remove'
 import { followHomeLink, HomeAgreement, type HomeAgreementDeps } from './agreement'
-import { keptRecordSchema } from './record'
+import { homeFileSchema } from './record'
 
 /** The file under worfy's data root. */
 export function homeRecordPath(root: string): string {
@@ -20,8 +20,8 @@ export function homeRecordPath(root: string): string {
 /** The record in `file`; an unreadable one is set aside by readJsonFile and reads as no pair. */
 export function homeRecordFile(file: string): HomeAgreementDeps['store'] {
   return {
-    read: () => readAgain(() => readJsonFile(file, keptRecordSchema)) ?? null,
-    write: (record) => (record === null ? removeFile(file) : writeJsonFile(file, keptRecordSchema, record)),
+    read: () => readAgain(() => readJsonFile(file, homeFileSchema)) ?? null,
+    write: (record) => (record === null ? removeFile(file) : writeJsonFile(file, homeFileSchema, record)),
   }
 }
 
@@ -46,6 +46,12 @@ export function useMover(next: Mover | null): void {
 export function appMoving(): Moving | null {
   if (mover !== null) return mover.moving()
   return appAssistantHome().record()?.moving === true ? { to: 'there', problem: null } : null
+}
+
+/** The Machine for a pair with which the Assistant here was turned off, though the pair was not made; null: none (HomeAgreement.offFor). */
+export function appOffFor(): string | null {
+  const id = appAssistantHome().offFor()
+  return id === null ? null : (appLinkService()?.linkedMachines().find((machine) => machine.id === id)?.name ?? 'The other machine')
 }
 
 let shared: HomeAgreement | undefined

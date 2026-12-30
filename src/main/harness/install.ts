@@ -78,7 +78,7 @@ import { endOnExit } from '../workflow/profile'
 import type { CodexHarness, CodexPlan, CodexStepError } from './codex-install'
 import { claudeInstallsOf, recordDependencyInstall, retireDependencies } from './dependency-cleanup'
 import { harnessWork } from './in-flight'
-import { HARNESS_PLUGIN_NAME, locateHarness } from './locate'
+import { HARNESS_PLUGIN_NAME, locateHarness, manifestVersion, readManifest } from './locate'
 
 /** The marketplace of harness/.claude-plugin/marketplace.json. */
 export const HARNESS_MARKETPLACE = 'worfy-harness'
@@ -407,23 +407,8 @@ function shownFrom(build: string, installed: readonly (string | null)[]): string
   return installed.find((version): version is string => version !== null && version !== build) ?? null
 }
 
-/** `version` of `<dir>/.claude-plugin/plugin.json`; null when the file or the field is unreadable. */
-function manifestVersion(dir: string): string | null {
-  const manifest = readManifest(dir)
-  return typeof manifest?.version === 'string' && manifest.version !== '' ? manifest.version : null
-}
-
-function readManifest(dir: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(join(dir, '.claude-plugin', 'plugin.json'), 'utf8'))
-    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null
-  } catch {
-    return null
-  }
-}
-
 /** `name@marketplace` of each dependency in plugin.json (a string or `{ name, marketplace }`). */
-function dependenciesOf(dir: string): string[] {
+export function dependenciesOf(dir: string): string[] {
   const deps = readManifest(dir)?.dependencies
   if (!Array.isArray(deps)) return []
   return deps.flatMap((dep: unknown) => {

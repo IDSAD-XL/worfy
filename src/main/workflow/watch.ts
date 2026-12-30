@@ -74,7 +74,6 @@
 // repository — keeps its handle and sends events without end that name the folder by its full path
 // (worfy-windows ticket 37; the rule is watch-gone.ts's). The first such name closes the watch of
 // the branches and makes it anew on the same paths.
-import { execFile } from 'node:child_process'
 import { realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -89,7 +88,7 @@ import type { LinkFs, PathRules } from '../remote-links'
 import { failedLayout, readProjectLayout, type ProjectLayout } from './folder'
 import { FolderWatch, refsFolderWatch, ticketsFolderWatch } from './folder-watch'
 import { FetchSchedule, NoRemoteBranch, type FetchRunner } from './fetch'
-import { FETCH_STALE_AFTER_MS, forgetPlace, mainRefMoved, resolveSource, sourceKey, sourceView, type WorkflowSource } from './main-ref'
+import { FETCH_STALE_AFTER_MS, forgetPlace, mainRefMoved, resolveSource, runGit, sourceKey, sourceView, type WorkflowSource } from './main-ref'
 import {
   applyBranches,
   epicStatusRunner,
@@ -307,20 +306,22 @@ export function ticketsWatch(options: TicketsWatchOptions): LinkSafeWatch {
   })
 }
 
+/** Git was ended before it answered (runGit gives it a minute). */
+const NO_ANSWER = Symbol('git gave no answer')
+
 /**
  * The git folder of the repository `root` is in, shared by its worktrees; null when git answers that there is none,
  * undefined when git did not start: `root` is not there, or there is no git (a string code is the system's, an exit
  * code is a number).
  */
-function gitCommonDir(root: string): Promise<string | null | undefined> {
-  return new Promise<string | null | undefined>((done) => {
-    execFile('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8' }, (error, stdout) => {
-      if (error) return done(typeof error.code === 'string' ? undefined : null)
-      const dir = stdout.trim()
-      done(isAbsolute(dir) ? dir : resolve(root, dir))
-    })
-    // Some codes of a failed start (ENOTDIR) node throws from execFile itself.
-  }).catch(() => undefined)
+function gitCommonDir(root: string): Promise<string | null | undefined | typeof NO_ANSWER> {
+  return runGit(root, ['rev-parse', '--git-common-dir']).then(
+    (stdout) => resolve(root, stdout.trim()),
+    (error: unknown) => {
+      const { code } = error as { code?: unknown }
+      return typeof code === 'string' ? undefined : typeof code === 'number' ? null : NO_ANSWER
+    },
+  )
 }
 
 /**
@@ -458,7 +459,7 @@ export class WorkflowWatcher {
   private readonly stampsRead = new WeakMap<FolderWatch, string>()
   /** What the next read that has the folders says of them (`projectFolderFound`); null once it is said. */
   private folderFound: FolderFound | null
-  /** Whether the refs of the Project were watched before: it is a repository, also while git says there is none. */
+  /** Whether the refs of the Project were watched before, or git was too slow to say: it is asked again, also while git says there is no repository. */
   private refsKnown = false
   /** The timer of the next ask for the git folder of such a Project, and the asks so far, for the pause before the next. */
   private refsRetry: NodeJS.Timeout | null = null
@@ -915,6 +916,11 @@ export class WorkflowWatcher {
     const { root } = this.options
     for (let ask = 0; ask < 2; ask += 1) {
       const common = await gitCommonDir(root)
+      if (common === NO_ANSWER) {
+        // Not a word that there is none: it is asked again later, as for a repository.
+        this.refsKnown = true
+        return null
+      }
       if (common !== undefined) return common
       if ((await folderIdentity(root)) === null) return undefined
     }

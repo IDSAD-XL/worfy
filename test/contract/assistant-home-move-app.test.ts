@@ -116,7 +116,7 @@ async function start() {
       return Promise.resolve(answers[channel]?.(input) ?? { ok: false, error: `${channel}: not here` })
     },
   })
-  const [{ startAssistantHome }, { startAttentionCore }, { startPairServing }, { startHomeMove }, { startAssistantSwitch }, { appDuties }, { appAssistantWindow }, { appSettingsStore }, { createLinkIpc, LinkPeer }, handlers] = await Promise.all([
+  const [{ startAssistantHome }, { startAttentionCore }, { startPairServing }, { startHomeMove }, { startAssistantSwitch }, { appDuties }, { appAssistantWindow }, { appSettingsStore }, { createLinkIpc, LinkPeer }, { projectStore }, handlers] = await Promise.all([
     import('../../src/main/assistant/home/app'),
     import('../../src/main/assistant/core/app'),
     import('../../src/main/assistant/home/serve-app'),
@@ -126,6 +126,7 @@ async function start() {
     import('../../src/main/assistant/window/app'),
     import('../../src/main/settings/store'),
     import('../../src/main/link/ipc-adapter'),
+    import('../../src/main/projects/store'),
     import('../../src/main/ipc/assistant-home-move').then((module) => module.default),
   ])
   const power = { on: () => undefined, removeListener: () => undefined }
@@ -142,8 +143,10 @@ async function start() {
     return handler.handle(input as never, { event: { sender: {} } } as never)
   }
   return {
-    ...{ answers, asked, told, own, duties: appDuties(), window: appAssistantWindow(), settings: appSettingsStore() },
+    ...{ answers, asked, told, own, duties: appDuties(), window: appAssistantWindow(), settings: appSettingsStore(), projects: projectStore() },
     call: (channel: string, input?: unknown) => ipc.call(peer, channel, input, 'PC'),
+    /** The Mac says that it has no pair with this Machine. */
+    lets: () => take({ record: null }, { machineId: MAC }),
     /** The record as the Mac sends it. */
     come: (next: HomeRecord) => take({ record: { ...next, partner: PC } }, { machineId: MAC }),
   }
@@ -236,6 +239,42 @@ describe('the move in the running app', () => {
     expect(record()).toMatchObject({ partner: MAC, home: MAC, version: 1 })
     expect(app.settings.get().assistant?.on).toBe(false)
     expect(file('assistant', 'before-pair', 'memory.json')).toMatchObject({ rules: [{ id: 'rule-pc' }] })
+  })
+
+  // worfy-polish ticket 591.
+  it('the Mac did not hear that this Machine agreed: Settings and the section name it, and the switch ends that', async () => {
+    const app = await start()
+    app.settings.set({ assistant: { on: true } })
+    await app.call('assistantHome.join', { version: 1, on: true })
+    await app.lets()
+    expect(file('assistant', 'home.json')).toEqual({ offFor: MAC })
+    expect(await app.own('assistant.pair')).toMatchObject({ on: false, pair: null, offFor: 'Mac' })
+    expect(app.window.view()).toMatchObject({ on: false, offFor: 'Mac' })
+    const heard = vi.fn()
+    app.window.subscribe(heard)
+    app.settings.set({ assistant: { on: true } })
+    await until(() => expect(heard).toHaveBeenCalled())
+    expect([file('assistant', 'home.json'), await app.own('assistant.pair')]).toEqual([null, expect.not.objectContaining({ offFor: 'Mac' })])
+    expect(app.window.view()).not.toHaveProperty('offFor')
+  })
+
+  it('away and back: the record holds what stayed of a removed Project, and the way back brings it though the Project is there again', async () => {
+    put({ partner: MAC, home: PC, on: true, version: 3 } satisfies HomeRecord, 'assistant', 'home.json')
+    const cards = [{ id: 'card-demo', title: 'Look', why: 'Why', item: null, prepare: { projectId: DEMO, text: 'Look at it' }, createdAt: T0, updatedAt: T0 }]
+    put(memory({ rules: [rule('rule-pc', DOCS)], proposals: cards }), 'assistant', 'memory.json')
+    put({ version: 1, assistant: { on: true } }, 'app-settings.json')
+    const app = await start()
+    const removed = vi.spyOn(app.projects, 'list').mockReturnValue(app.projects.list().filter(({ id }) => id !== DOCS))
+    expect(await app.call('assistantHome.settings')).toMatchObject({ ok: true, value: { staying: 1 } })
+    await app.own('assistant.pairChange', { op: 'move', seen: { machineId: MAC, here: true, version: 3 } })
+    expect(await app.call('assistantHome.set', { version: 4 })).toMatchObject({ ok: true, value: { set: { memory: { rules: [], proposals: [] } } } })
+    expect(record()).toMatchObject({ home: MAC, version: 4, left: { rules: ['rule-pc'], cards: ['card-demo'] } })
+    removed.mockRestore()
+    app.answers['assistantHome.set'] = (input) => ({ ok: true, value: { ...(input as object), set: macSet } })
+    await app.come({ partner: PC, home: PC, on: true, version: 5 })
+    await until(() => expect(record()).toEqual({ partner: MAC, home: PC, on: true, version: 5 }))
+    expect(app.duties.rules().map((each) => each.id).sort()).toEqual(['rule-mac', 'rule-pc'])
+    expect(file('assistant', 'memory.json')).toMatchObject({ proposals: cards })
   })
 
   it('a start without a pair clears up what an ended one left', async () => {

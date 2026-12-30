@@ -11,10 +11,12 @@ export interface AnswerOptionProps {
   multi?: boolean
   /** The agent advises this one. */
   advised?: boolean
+  /** The name and what is said of it run on as one text, for a poll: an option takes one line where they fit. Its button has `w-question__option--dense`. */
+  dense?: boolean
 }
 
 /** The inside of an option's button, in the question card and in a poll (../polls/Poll.tsx): its mark, its whole name and what is said of it. */
-export function AnswerOption({ sign, label, description, multi = false, advised = false }: AnswerOptionProps) {
+export function AnswerOption({ sign, label, description, multi = false, advised = false, dense = false }: AnswerOptionProps) {
   const { shown } = useContext(MaskingContext)
   return (
     <>
@@ -24,11 +26,13 @@ export function AnswerOption({ sign, label, description, multi = false, advised 
         </span>
       )}
       <span className="w-question__mark" aria-hidden="true" data-multi={multi} />
-      <span className="w-question__label">
+      <span className={dense ? 'w-question__label w-question__label--dense' : 'w-question__label'}>
         <span className="w-question__name">
           {maskedText(label, shown)}
+          {dense && advised ? ' ' : null}
           {advised ? <span className="w-question__advised">Advice</span> : null}
         </span>
+        {dense && description !== '' ? ' ' : null}
         {description !== '' ? <span className="w-question__description">{maskedText(description, shown)}</span> : null}
       </span>
     </>

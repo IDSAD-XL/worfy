@@ -479,7 +479,7 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   their one Assistant works, or that the sender shares none with the other
   ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). The pair itself is made, moved and ended over IPC
   channels, `assistantHome.*` ([Assistant](assistant.md#one-assistant-for-two-machines)): what changes the other Machine
-  needs Full access there, what moves with the Assistant is read with Read only too, and only the Machine of the pair gets it. `hello` also carries the build version and,
+  needs Full access there, what moves with the Assistant and what it asks of the Projects there are read with Read only too, and only the Machine of the pair gets it. `hello` also carries the build version and,
   since worfy-acceptance ticket 07, the platform (`mac`, `windows` or `linux`). Main keeps both for the connection the
   calls use while it is open, and windows get them with `linked.state`. An older build sends no platform, and its
   receiver drops the field.

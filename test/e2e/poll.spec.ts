@@ -41,9 +41,17 @@ test('a round is answered with two presses, «Yes to all advice» and one messag
     await expect(first.getByTestId('poll-question')).toHaveCount(3)
     await expect(first.getByTestId('poll-send')).toBeDisabled()
 
-    // ── Two presses: an option, and Yes; then the advice where there is no answer. Nothing goes until «Send answers».
-    await first.getByTestId('poll-option').nth(0).click()
-    await expect(first.getByTestId('poll-option').nth(0)).toHaveAttribute('aria-checked', 'true')
+    // ── Two presses: an option, and Yes, each folds its question; then the advice where there is no answer. Nothing goes until «Send answers».
+    const refund = first.getByTestId('poll-question').nth(1)
+    await refund.getByTestId('poll-option').nth(0).click()
+    await expect(refund).toHaveAttribute('data-folded', 'true')
+    await expect(refund.getByTestId('poll-done-answer')).toHaveText('Card')
+    await expect(first.getByTestId('poll-question').nth(2)).toBeFocused()
+    await refund.getByTestId('poll-change').click()
+    await expect(refund.getByTestId('poll-option').nth(0)).toHaveAttribute('aria-checked', 'true')
+    await expect(refund.getByTestId('poll-option').nth(0)).toBeFocused()
+    await refund.getByTestId('poll-option').nth(0).press('Enter')
+    await expect(refund).toHaveAttribute('data-folded', 'true')
     await first.getByTestId('poll-yes').nth(0).click()
     await expect(first.getByTestId('poll-status')).toHaveText('2 of 3 answered')
     for (const scheme of ['light', 'dark'] as const) {
@@ -53,7 +61,7 @@ test('a round is answered with two presses, «Yes to all advice» and one messag
     await window.emulateMedia({ colorScheme: null })
     await first.getByTestId('poll-yes-to-all').click()
     await expect(first.getByTestId('poll-status')).toHaveText('3 of 3 answered')
-    await expect(first.getByTestId('poll-option').nth(0)).toHaveAttribute('aria-checked', 'true')
+    await expect(refund.getByTestId('poll-done-answer')).toHaveText('Card')
     await expect(view.getByTestId('transcript-prompt')).toHaveCount(1)
     await first.getByTestId('poll-send').click()
 

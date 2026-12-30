@@ -8,6 +8,7 @@ import type { AssistantView, Rating, SnoozeChoice, WindowItem } from '../../shar
 import type { RatingTarget } from '../../shared/ipc/assistant'
 import { hasPreloadBridge, invoke, readableReason, subscribe } from '../ipc'
 import type { ScheduleDraft } from '../schedules/schedule-form'
+import { setAppSettings } from '../settings/useAppSettings'
 import { showSidebarSection } from '../shell/sidebar-scope'
 import { openSidebar } from '../shell/sidebar-visibility'
 import { showToast } from '../toast/toasts'
@@ -253,6 +254,13 @@ export async function answerOffer(answer: OfferAnswer): Promise<boolean> {
   }
   if (answer === 'accepted') useAssistant.setState({ tab: 'chat', focus: null })
   return true
+}
+
+/** Turns the Assistant on here, as its switch in Settings does, where a pair that was not made turned it off (`offFor`). Answers whether main did. */
+export async function turnOnHere(): Promise<boolean> {
+  const problem = await setAppSettings({ assistant: { on: true } })
+  if (problem !== undefined) refused('Turn on', problem)
+  return problem === undefined
 }
 
 /** The user writes to the Assistant; answers whether main took the message. */

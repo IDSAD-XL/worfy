@@ -69,6 +69,7 @@ import { sendToClients, textForLinked } from '../agent/client-events'
 import { toEveryWindow } from '../broadcast'
 import { harnessScriptEnv } from '../harness/script-env'
 import { gitWorktrees } from '../claude-home/registry'
+import { parseWorktreeList } from '../git/worktree-list'
 import { remoteRepos } from '../github/inbox'
 import { isRemoteCall } from '../link/caller'
 import { appMaskingStore } from '../masking/store'
@@ -199,11 +200,7 @@ const repoGh = async (repo: StoryRepo, args: readonly string[]): Promise<string>
 /** The worktree of `folder` where `branch` is checked out (`git worktree list --porcelain`); null when none is. */
 async function worktreeOf(folder: string, branch: string): Promise<string | null> {
   const listed = await runGit(folder, ['worktree', 'list', '--porcelain']).catch(() => '')
-  for (const block of listed.split(/\n\s*\n/u)) {
-    const path = /^worktree (.+)$/mu.exec(block)?.[1]
-    if (path !== undefined && block.split('\n').includes(`branch refs/heads/${branch}`)) return path
-  }
-  return null
+  return parseWorktreeList(listed).find((each) => each.branch === branch)?.path ?? null
 }
 
 /** The Project's GitHub repositories, its first first: one per clone the Profile lists (the root for one repository). */

@@ -103,6 +103,7 @@ import type { NodeSessions, ScheduledStart } from '../agent/node-sessions'
 import { ScheduledTurnRefused, within } from '../agent/session/process'
 import type { SessionLaunch } from '../agent/session-settings'
 import type { ScheduleItemKind } from '../assistant/core/sources'
+import { parseWorktreeList } from '../git/worktree-list'
 import { failedInSubmodule, withAccess, type GitAccountAccess } from '../github/git-access'
 import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_ID_VARIABLE, SCHEDULED_RUN_VARIABLE, type ReviewStarter } from '../vendors/session'
@@ -368,8 +369,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
   /** Whether git lists a worktree at `path`, its folder there or not; read by the path, not by git's words in any language. */
   const listed = async (root: string, path: string): Promise<boolean> => {
     const list = await git(root, ['worktree', 'list', '--porcelain']).catch(() => '')
-    const paths = list.split(/\r?\n/).flatMap((line) => (line.startsWith('worktree ') ? [line.slice('worktree '.length)] : []))
-    return (await Promise.all(paths.map((each) => sameFolder(each, path)))).includes(true)
+    return (await Promise.all(parseWorktreeList(list).map((each) => sameFolder(each.path, path)))).includes(true)
   }
 
   /**
@@ -389,13 +389,7 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
 
   /** The HEAD git lists for the worktree at `path`, its folder there or not: '' when it names none; null when git lists no worktree there. */
   const headOf = async (root: string, path: string): Promise<string | null> => {
-    const list = await git(root, ['worktree', 'list', '--porcelain'])
-    for (const block of list.split(/\r?\n\r?\n/)) {
-      const lines = block.split(/\r?\n/)
-      const at = lines.find((line) => line.startsWith('worktree '))
-      if (at === undefined || !(await sameFolder(at.slice('worktree '.length), path))) continue
-      return lines.find((line) => line.startsWith('HEAD '))?.slice('HEAD '.length) ?? ''
-    }
+    for (const each of parseWorktreeList(await git(root, ['worktree', 'list', '--porcelain']))) if (await sameFolder(each.path, path)) return each.head ?? ''
     return null
   }
 
@@ -408,9 +402,8 @@ export function gitWorktrees({ git: plain, noHooks, log = (message, error) => co
    * when it stays, as it does while git lists a worktree on it, wherever that is (moved by `git worktree move`, say).
    */
   const dropBranch = async (root: string, branch: string, base: string): Promise<void> => {
-    const ref = `refs/heads/${branch}`
-    if ((await git(root, ['worktree', 'list', '--porcelain'])).split(/\r?\n/).includes(`branch ${ref}`)) throw new Error(`a worktree is on ${branch}`)
-    await git(root, ['update-ref', '-d', ref, base])
+    if (parseWorktreeList(await git(root, ['worktree', 'list', '--porcelain'])).some((each) => each.branch === branch)) throw new Error(`a worktree is on ${branch}`)
+    await git(root, ['update-ref', '-d', `refs/heads/${branch}`, base])
   }
 
   /** What removeIfClean answers once the worktree of `made` is gone: its branch goes, or is named as kept. */

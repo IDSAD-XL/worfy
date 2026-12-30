@@ -24,14 +24,15 @@
 import { z } from 'zod'
 import { defineLinkMessage } from '../../link/messages'
 import type { LinkService } from '../../link/service'
-import { answerTo, homeRecordSchema, isHomeHere, type HomeRecord } from './record'
+import type { Left } from './left'
+import { answerTo, homeRecordSchema, isHomeHere, type HomeRecord, type NotMade } from './record'
 
 /** The record of the sender's pair with the receiver, or null when it has none. */
 export const assistantHomeMessage = defineLinkMessage('assistant-home', z.object({ record: homeRecordSchema.nullable() }))
 
 export interface HomeAgreementDeps {
-  /** The record of this Machine, assistant/home.json; both throw when the disk refuses. */
-  store: { read(): HomeRecord | null; write(record: HomeRecord | null): void }
+  /** The record of this Machine, assistant/home.json, or what stands in its place; both throw when the disk refuses. */
+  store: { read(): HomeRecord | NotMade | null; write(record: HomeRecord | NotMade | null): void }
   /** `assistant.on` of the app settings; throws while they cannot be read: off by default is not the person's word then. */
   works(): boolean
   /** Sets it; the Assistant has started or stopped when this returns. Throws when it was not written. */
@@ -79,6 +80,8 @@ function laterByTimeout(run: () => void, ms: number): () => void {
 export class HomeAgreement {
   /** The record as the file holds it; undefined until it could be read. */
   private own: HomeRecord | null | undefined
+  /** What offFor() answers; only without a record. */
+  private off: string | null = null
   /** Another one after each beginning and each end of a pair: what waited for something of the one before finds it changed. */
   private pair = {}
   private link: HomeLink | null = null
@@ -115,6 +118,14 @@ export class HomeAgreement {
   /** The record in force; null without a pair. */
   record(): HomeRecord | null {
     return this.own ?? null
+  }
+
+  /**
+   * The Machine for which the Assistant of this one was turned off, though the pair was not made: this Machine agreed, and the
+   * other one did not hear of it. Null: none, or the person has turned the Assistant on here since.
+   */
+  offFor(): string | null {
+    return this.off
   }
 
   /** Whether the file of the record could not be read yet: record() then says nothing of a pair. False before start(). */
@@ -240,12 +251,14 @@ export class HomeAgreement {
   /**
    * A new pair (ticket 05): `record`, as this Machine keeps it, is what the other Machine asked for, or has just agreed to.
    * So no earlier word of that one counts any more. Whether it wrote the record too is not known where it asked
-   * (`unconfirmed`): its answer may be lost, and then there is no pair. Throws when the disk refused.
+   * (`unconfirmed`): its answer may be lost, and then there is no pair, but the Assistant here is off: offFor() says so if it
+   * was on, also when it was an earlier try that turned it off. Throws when the disk refused.
    */
   pairUp(record: HomeRecord): void {
     this.orRetry(() => {
       this.waiting.delete(record.partner)
-      this.keep(record)
+      const wasOn = record.unconfirmed === true && (this.off !== null || this.own?.wasOn === true || this.deps.works())
+      this.keep(wasOn ? { ...record, wasOn } : record)
       this.pair = {}
       this.heard = { ...record }
       this.settle()
@@ -259,10 +272,22 @@ export class HomeAgreement {
     })
   }
 
+  /** Notes with the record what this Machine keeps of its own while the Assistant works on the other one. Throws when the disk refused. */
+  leaves(left: Left): void {
+    const own = this.known()
+    if (own === null || isHomeHere(own)) return
+    const record = { ...own, left }
+    this.deps.store.write(record)
+    this.own = record
+  }
+
   private known(): HomeRecord | null {
     if (this.own === undefined) {
-      this.own = this.deps.store.read()
-      if (this.own !== null) this.unheard = true
+      const read = this.deps.store.read()
+      const off = read !== null && 'offFor' in read ? read.offFor : null
+      this.own = read === null || 'offFor' in read ? null : read
+      this.off = off
+      if (read !== null) this.unheard = true
     }
     return this.own
   }
@@ -295,6 +320,8 @@ export class HomeAgreement {
       } else if (own !== null && works !== own.on) {
         this.keep({ ...own, on: works, version: own.version + 1 })
       }
+    } else if (this.off !== null && this.deps.works()) {
+      this.keep(null)
     }
     if (this.unheard) {
       this.unheard = false
@@ -390,8 +417,8 @@ export class HomeAgreement {
   /** The other Machine has the record this one waited to hear of (`moving`, `unconfirmed`): nothing new to tell it. */
   private settled(): void {
     if (this.own == null) return
-    const { partner, home, on, version } = this.own
-    const record: HomeRecord = { partner, home, on, version }
+    const { partner, home, on, version, left } = this.own
+    const record: HomeRecord = { partner, home, on, version, ...(left === undefined ? {} : { left }) }
     this.deps.store.write(record)
     this.own = record
     this.unheard = true
@@ -427,16 +454,20 @@ export class HomeAgreement {
   }
 
   private end(): void {
-    this.keep(null)
+    this.keep(null, this.own?.wasOn === true ? this.own.partner : null)
     this.waiting.clear()
     this.dropRetry()
     this.settle()
   }
 
-  /** The disk first: a record it refused is not in force. */
-  private keep(record: HomeRecord | null): void {
+  /** The disk first: a record it refused is not in force. `off`: what offFor() answers without one. */
+  private keep(next: HomeRecord | null, off: string | null = null): void {
+    // What this Machine left behind stays noted until the Assistant is back.
+    const left = next?.partner === this.own?.partner && next !== null && !isHomeHere(next) ? this.own?.left : undefined
+    const record = next === null || next.left !== undefined || left === undefined ? next : { ...next, left }
     const partner = (record ?? this.own)?.partner
-    this.deps.store.write(record)
+    this.deps.store.write(record ?? (off === null ? null : { offFor: off }))
+    this.off = off
     if (record?.partner !== this.own?.partner) {
       this.pair = {}
       // The versions of a pair start anew, so what was heard before says nothing of it, unless it is its record.

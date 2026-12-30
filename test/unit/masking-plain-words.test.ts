@@ -323,6 +323,23 @@ describe('what a person hid is looked for in every text', () => {
     expect(session(taken.snapshot()).reads('sunshine in the meadow')).toBe('\u2039SECRET_2\u203a in the meadow')
   })
 
+  it('is joined with the table of another Session for one answer: what a person hid and what only followed a secret stay that (worfy-assistant-home ticket 06)', () => {
+    const [here, other] = [new PlaceholderTable(), new PlaceholderTable()]
+    const [nightjar, email] = [here.hide('Nightjar'), here.placeholderFor('EMAIL', 'a@example.com')]
+    const both = here.placeholderFor('SECRET', '|staging', nightjar)
+    const [sunshine, secret] = [other.hide('sunshine'), other.placeholderFor('SECRET', STRONG)]
+    const [own, shared, alone] = [other.placeholderFor('SECRET', '|production', secret), other.placeholderFor('SECRET', '|staging', secret), other.placeholderFor('EMAIL', 'A@Example.com')]
+    const again = other.hide('Nightjar')
+    const nameOf = here.join(other.snapshot())
+    expect([sunshine, secret, own].map((each) => here.valueOf(nameOf(each)))).toEqual(['sunshine', STRONG, '|production'])
+    expect([again, alone, shared].map(nameOf)).toEqual([nightjar, email, both])
+    expect([here.isByHand(nameOf(sunshine)), here.isByHand(nameOf(secret))]).toEqual([true, false])
+    expect([here.followed(nameOf(own)), here.followed(both), here.followed(nameOf(secret))]).toEqual([new Set([nameOf(secret)]), new Set([nightjar, nameOf(secret)]), undefined])
+    // One of no value there is no value's here either, and has one name.
+    const foreign = nameOf('\u2039SECRET_99\u203a')
+    expect([here.valueOf(foreign), nameOf('\u2039SECRET_99\u203a')]).toEqual([undefined, foreign])
+  })
+
   it('goes there also when its number is taken and the table that takes over has no such word (worfy-polish ticket 513)', () => {
     const last = new PlaceholderTable()
     last.hide('sunshine')
