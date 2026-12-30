@@ -644,7 +644,9 @@ const WORDS: Readonly<Record<string, (input: Record<string, unknown>, deps: Pres
   'link.setAccess': ({ projectsAccess }) => (projectsAccess === true ? `${ACCESS_LABEL}: each by the access it has in Settings.` : `${ACCESS_HINT}.`),
   'link.setMachineAccess': ({ access }) => {
     const level = accessLevelSchema.safeParse(access).data
-    return level === undefined ? null : `${ACCESS_LEVEL_LABELS[level]}: ${ACCESS_LEVEL_HINTS[level]}.`
+    if (level === undefined) return null
+    const allows = `${ACCESS_LEVEL_LABELS[level]}: ${ACCESS_LEVEL_HINTS[level]}.`
+    return level === 'off' ? allows : `${allows} It applies only while «${ACCESS_LABEL}» is on in Settings → Machines.`
   },
   'product.layout': ({ clearPlaces }) => (clearPlaces === true ? `The places of all the nodes of this mind map are dropped. ${STAYS_GONE}` : null),
   'prReview.submit': ({ removed }) => (Array.isArray(removed) && removed.length > 0 ? 'The comments under «Removed» are not sent, and go from your draft with it.' : null),

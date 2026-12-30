@@ -3,7 +3,7 @@
 // once by a send, dropped with a Node that leaves the Layout or is archived; the Session view's field
 // (MessageInput.tsx) opens with its draft and clears it when the message goes. Its Masking choices (worfy-polish ticket
 // 309) are kept and dropped with it; the field with them: test/unit/masking-input-field.test.tsx.
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { Layout, LayoutNode } from '../../src/shared/layout/types'
@@ -970,6 +970,172 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
       const { drafts, key, shown } = await next(before)
       drafts.returnQueue(key, plain('three'))
       expect(shown(key).text).toBe('one more\n\ntwo\n\nthree\n\ntyped')
+    })
+
+    describe('messages whose send lost its answer, and then the close (worfy-polish ticket 595)', () => {
+      const PATHS = ['notes', 'notes.txt', 'notes, old.txt']
+      /** `sent` is back from sends that lost their answer; then `between`; then a close, lost or of an older worfy, brings each as the queue shows it. */
+      const closed = async (sent: { text: string; files: string[] }[], between: (drafts: Awaited<ReturnType<typeof load>>) => void, lost: boolean, queue = sent) => {
+        const { messageText } = await import('../../src/shared/agent/attachments')
+        const before = await load()
+        sent.forEach(({ text, files }, index) => before.drafts.giveBack({ key: before.key, text: text !== '' }, { text, chips: files.map(before.file), turn: index + 1, lost: true, earlier: undefined }))
+        between(before)
+        const after = await next(before)
+        after.drafts.returnQueue(after.key, plain(...queue.map(({ text, files }) => messageText(text, files.map((name) => after.file(name).attachment)))), lost)
+        return after
+      }
+      const remove = (name: string) => ({ drafts, key }: Awaited<ReturnType<typeof load>>) => {
+        const { result, unmount } = renderHook(() => drafts.useAttachments(key))
+        act(() => result.current.remove(result.current.chips.find((chip) => chip.attachment.name === name)!.key))
+        unmount()
+      }
+
+      it.each([
+        ['the longer path in the second', [{ text: 'first', files: [PATHS[0]!] }, { text: 'second', files: [PATHS[1]!] }]],
+        ['a path with a comma in it', [{ text: 'first', files: [PATHS[0]!] }, { text: 'second', files: [PATHS[2]!] }, { text: 'third', files: [PATHS[1]!, PATHS[0]!] }]],
+        ['files alone', [{ text: '', files: [PATHS[1]!] }, { text: '', files: [PATHS[0]!] }]],
+        ['files alone, with a comma', [{ text: '', files: [PATHS[0]!] }, { text: '', files: [PATHS[2]!] }]],
+        ['a path the text names too', [{ text: 'see /data/notes', files: [PATHS[1]!] }, { text: '', files: [PATHS[0]!] }]],
+      ])('a file whose path begins another one is told from it: %s', async (_case, sent) => {
+        // The last: the record is one of a worfy that did not note the files yet.
+        for (const [lost, noted] of [[true, true], [false, true], [true, false]] as const) {
+          localStorage.clear()
+          vi.resetModules()
+          const { key, shown } = await closed(sent, ({ drafts, key: field }) => {
+            if (noted) return
+            drafts.flushDrafts()
+            const record = `worfy.draftBacks:${field}`
+            const stored = localStorage.getItem(record)
+            if (stored !== null) localStorage.setItem(record, JSON.stringify((JSON.parse(stored) as unknown[][]).map((each) => each.slice(0, 3))))
+          }, lost)
+          expect(shown(key)).toEqual({ text: sent.map(({ text }) => text).filter((text) => text !== '').join('\n\n'), files: sent.flatMap(({ files }) => files) })
+        }
+      })
+
+      it('a file the person took away brings no second copy of its text, and stays away', async () => {
+        const sent = [{ text: 'look at it', files: ['a.txt', 'b.txt'] }]
+        const { key, shown } = await closed(sent, remove('a.txt'), true)
+        expect(shown(key)).toEqual({ text: 'look at it', files: ['b.txt'] })
+      })
+
+      it('also the only one it had', async () => {
+        const { key, shown } = await closed([{ text: 'look at it', files: ['a.txt'] }], remove('a.txt'), true)
+        expect(shown(key)).toEqual({ text: 'look at it', files: [] })
+      })
+
+      it('another message with the same words and another file still comes', async () => {
+        const { key, shown } = await closed([{ text: 'look at it', files: ['a.txt'] }], remove('a.txt'), true, [{ text: 'look at it', files: ['b.txt'] }])
+        expect(shown(key).text).toBe('look at it\n\nlook at it\n\nAttached files: /data/b.txt')
+      })
+
+      describe.each([['in the same window', false], ['after the window loaded again', true]])('%s', (_when, again) => {
+        /** As `closed`, but main answers the close: each message comes with its files beside the text. */
+        const answered = async (sent: { text: string; files: string[] }[], between: (drafts: Awaited<ReturnType<typeof load>>) => void, queue = sent, older = false) => {
+          const before = await load()
+          sent.forEach(({ text, files }, index) => before.drafts.giveBack({ key: before.key, text: text !== '' }, { text, chips: files.map(before.file), turn: index + 1, lost: true, earlier: undefined }))
+          between(before)
+          before.drafts.flushDrafts()
+          if (older) localStorage.setItem(RECORD, JSON.stringify((JSON.parse(localStorage.getItem(RECORD)!) as unknown[][]).map((each) => each.slice(0, 3))))
+          const after = again ? await next(before) : before
+          // A field on the screen has read its draft before a close is answered.
+          after.shown(after.key)
+          after.drafts.returnQueue(after.key, queue.map(({ text, files }) => ({ text, chips: files.map(after.file) })))
+          return after
+        }
+        const RECORD = 'worfy.draftBacks:node:p1/n1'
+        const nothing = () => undefined
+
+        it.each([
+          ['with another file', ['a.txt'], ['b.txt'], ['a.txt', 'b.txt']],
+          ['with no file', ['a.txt'], [], ['a.txt']],
+          ['with a file, the one in the field without', [], ['b.txt'], ['b.txt']],
+          ['with one file more', ['a.txt'], ['a.txt', 'b.txt'], ['a.txt', 'b.txt']],
+        ])('the same words %s are a message of their own once main answers the close', async (_case, inField, queued, files) => {
+          const { key, shown } = await answered([{ text: 'look at it', files: inField }], nothing, [{ text: 'look at it', files: queued }])
+          expect(shown(key)).toEqual({ text: 'look at it\n\nlook at it', files })
+        })
+
+        it.each([['', false], [', back since an older worfy', true]])('and the same message comes once%s', async (_case, older) => {
+          const { key, shown } = await answered([{ text: 'look at it', files: ['a.txt'] }, { text: 'go on', files: [] }], nothing, undefined, older)
+          expect(shown(key)).toEqual({ text: 'look at it\n\ngo on', files: ['a.txt'] })
+        })
+
+        // A pasted picture has no name of its own: each is image.png, and the hash of its bytes tells them apart.
+        it.each([
+          ['another picture of the same name is another message', '1', '2', 2],
+          ['the same picture is the same message', '1', '1', 1],
+          ['so is one the field had no copy of yet', undefined, '1', 1],
+          ['so is one main has no copy of', '1', undefined, 1],
+        ])('of the same words with a pasted picture, %s once main answers the close', async (_case, inField, queued, times) => {
+          const { chipOf } = await import('../../src/renderer/session/draft-attachments')
+          const picture = (hash: string | undefined) => chipOf({ attachment: { kind: 'image', name: 'image.png', mediaType: 'image/png', data: 'QQ==', size: 1 }, ref: hash?.repeat(64) })
+          const before = await load()
+          before.drafts.giveBack({ key: before.key, text: true }, { text: 'look at it', chips: [picture(inField)], turn: 1, lost: true, earlier: undefined })
+          before.drafts.flushDrafts()
+          const { drafts, key, shown } = again ? await next(before) : before
+          expect(shown(key).text).toBe('look at it')
+          drafts.returnQueue(key, [{ text: 'look at it', chips: [picture(queued)] }])
+          expect(shown(key).text).toBe(Array.from({ length: times }, () => 'look at it').join('\n\n'))
+          if (times === 2) expect(shown(key).files).toEqual(['image.png', 'image.png'])
+        })
+
+        it('a file the person took away stays away once main answers the close', async () => {
+          const { key, shown } = await answered([{ text: 'look at it', files: ['a.txt', 'b.txt'] }, { text: 'go on', files: [] }], remove('a.txt'))
+          expect(shown(key)).toEqual({ text: 'look at it\n\ngo on', files: ['b.txt'] })
+        })
+
+        it('also from a text without a word', async () => {
+          const { key, shown } = await answered([{ text: '?', files: ['a.txt'] }], remove('a.txt'))
+          expect(shown(key)).toEqual({ text: '?', files: [] })
+        })
+      })
+
+      it('a text without a word comes once when the person took its file away', async () => {
+        const { key, shown } = await closed([{ text: '?', files: ['a.txt'] }], remove('a.txt'), true)
+        expect(shown(key)).toEqual({ text: '?', files: [] })
+      })
+
+      it.each([PATHS[1]!, PATHS[2]!])('the file %s the person took away does not take the file its path begins with', async (name) => {
+        const { key, shown } = await closed([{ text: 'look', files: [name] }, { text: '', files: [PATHS[0]!] }], remove(name), true)
+        expect(shown(key)).toEqual({ text: 'look', files: [PATHS[0]!] })
+      })
+
+      it('the same words with the file of another message still come', async () => {
+        const { key, shown } = await closed([{ text: 'look', files: ['a.txt'] }, { text: 'go on', files: ['b.txt'] }], remove('a.txt'), true, [{ text: 'look', files: ['b.txt'] }])
+        expect(shown(key).text.split('\n\n').sort()).toEqual(['Attached files: /data/b.txt', 'go on', 'look', 'look'])
+        expect(shown(key).files).toEqual(['b.txt'])
+      })
+
+      it('and one that waited beside the field is still known once it is put back without its file', async () => {
+        const put = (before: Awaited<ReturnType<typeof load>>) => {
+          before.drafts.keepDraft(before.key, '')
+          remove('a.txt')({ ...before, key: `${before.key}#apart-1` })
+          before.drafts.putApartBack(`${before.key}#apart-1`)
+        }
+        const before = await load()
+        before.drafts.keepDraft(before.key, '/compact')
+        before.drafts.returnQueue(before.key, [{ text: 'look at it', chips: [before.file('a.txt')] }], true)
+        expect(before.shown(`${before.key}#apart-1`)).toEqual({ text: 'look at it', files: ['a.txt'] })
+        put(before)
+        const { drafts, key, shown } = await next(before)
+        drafts.returnQueue(key, plain('look at it\n\nAttached files: /data/a.txt'), true)
+        expect(shown(key)).toEqual({ text: 'look at it', files: [] })
+      })
+    })
+
+    it('a message main gave back for certain while it waited beside the field stays so once it is put back: the same words queued since come (worfy-polish ticket 595)', async () => {
+      const before = await load()
+      before.drafts.keepDraft(before.key, 'typed')
+      for (const lost of [true, false]) before.drafts.returnQueue(before.key, plain('/compact'), lost)
+      const apart = `${before.key}#apart-1`
+      expect(before.shown(apart).text).toBe('/compact')
+      before.drafts.keepDraft(before.key, '')
+      before.drafts.putApartBack(apart)
+      expect(before.shown(before.key).text).toBe('/compact')
+      const { drafts, key, shown } = await next(before)
+      drafts.returnQueue(key, plain('/compact'))
+      expect(shown(key).text).toBe('/compact')
+      expect(shown(apart).text).toBe('/compact')
     })
 
     it.each([

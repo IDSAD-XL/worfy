@@ -64,7 +64,8 @@ again» открывает Terminal Node на Canvas активного Project-
 никакого, к первому аккаунту Vendor-а, поэтому новый аккаунт не переносит ни одного Project-а. Последовательность, которая
 добавляет аккаунт, уже сделана: метка (и метка первого аккаунта, по умолчанию `Default`), затем «New folder»
 (`~/.claude-<label>`, `~/.codex-<label>`) или «Use existing folder», Terminal для входа и `<label>: <email> ·
-<organisation>` для подтверждения. Но ни одна кнопка её пока не открывает: кнопка появится, когда Session-ы начнут работать в
+<organisation>` для подтверждения. Набранное в ней тоже не теряется: пока аккаунт не добавлен, другой раздел или закрытие
+Settings сначала спрашивает. Но ни одна кнопка её пока не открывает: кнопка появится, когда Session-ы начнут работать в
 папке аккаунта. «Copy settings from "<first label>"», для New folder по умолчанию включённая, один раз копирует CLAUDE.md,
 settings.json без его status line, MCP-серверов, ключей входа и token-ов и переменных папок в его `env`, skills, agents,
 commands и plugins (Codex: AGENTS.md, prompts, skills); вход, MCP-серверы, transcript-ы, история и memory не копируются
