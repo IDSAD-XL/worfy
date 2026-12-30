@@ -36,6 +36,8 @@ interface Pr {
   mergedAt: string
   mergeOid: string
   headOid: string
+  /** The owner of the fork it comes from; null — the fork is deleted; absent — a branch of the repository itself. */
+  fork?: string | null
 }
 
 interface Run {
@@ -49,6 +51,8 @@ interface Run {
   run_started_at: string
   updated_at: string
   pull_requests: { number: number }[]
+  repository?: { full_name: string }
+  head_repository?: { full_name: string; owner: { login: string } } | null
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString()
@@ -204,6 +208,41 @@ describe('the merged PRs and the CI runs of a period', () => {
     expect(failed.pr).toBeUndefined()
     expect(ci.find((fact) => fact.id === 'gh-run:8000')).toMatchObject({ outcome: null, end: null })
     expect(ci.find((fact) => fact.id === 'gh-run:8000')!.ticket).toBeUndefined()
+  })
+
+  it('ties no PR and no CI run of the fork of somebody else to a Ticket (worfy-polish ticket 593)', async () => {
+    const full = `${REPO.owner}/${REPO.name}`
+    const data = repository(WEEK, 5)
+    data.prs[0]!.fork = 'stranger'
+    data.prs[1]!.fork = ACCOUNT.toUpperCase()
+    data.prs[2]!.fork = null
+    const at = Date.parse(data.prs[3]!.mergedAt)
+    const of = (id: number, owner: string | null): Run => ({ ...run(id, 'epic-1/07', oid(id), at, 'success', []), repository: { full_name: full }, head_repository: owner === null ? null : { full_name: `${owner}/${REPO.name}`, owner: { login: owner } } })
+    data.runs.push(of(9001, 'stranger'), of(9002, ACCOUNT), of(9003, null), of(9004, REPO.owner))
+    const world_ = await world(data, periodBounds(WEEK).end + HOUR)
+    const { facts, error } = await world_.reader.read(world_.root, REPO, WEEK)
+    expect(error).toBeNull()
+    const ticketsOf = (kind: string) => facts.filter((fact) => fact.kind === kind).map((fact) => [fact.id, fact.epic === undefined ? null : `${fact.epic}/${fact.ticket ?? ''}`])
+    // The PR itself was merged, so it stays on the track, without a Ticket; the run of its head too.
+    expect(ticketsOf('pr').sort()).toEqual([['gh-pr:1000', null], ['gh-pr:1001', 'epic-1/01'], ['gh-pr:1002', null], ['gh-pr:1003', 'epic-0/03'], ['gh-pr:1004', 'epic-1/04']])
+    expect(ticketsOf('ci').sort()).toEqual([
+      ['gh-run:1000', null],
+      ['gh-run:1001', 'epic-1/01'],
+      ['gh-run:1002', null],
+      ['gh-run:1003', 'epic-0/03'],
+      ['gh-run:1004', 'epic-1/04'],
+      ['gh-run:9001', null],
+      ['gh-run:9002', 'epic-1/07'],
+      ['gh-run:9003', null],
+      ['gh-run:9004', 'epic-1/07'],
+    ])
+    expect((await world_.calls()).filter((call) => call.args[1] === 'user')).toHaveLength(1)
+  })
+
+  it('asks nobody who the account is when no PR and no run is from a fork (worfy-polish ticket 593)', async () => {
+    const world_ = await world(repository(WEEK, 5), periodBounds(WEEK).end + HOUR)
+    await world_.reader.read(world_.root, REPO, WEEK)
+    expect((await world_.calls()).some((call) => call.args[1] === 'user')).toBe(false)
   })
 
   it('reads a month with one search a week, four to five in all, and the CI runs with one call a day', async () => {

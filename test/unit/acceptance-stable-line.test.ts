@@ -71,13 +71,16 @@ interface Pr {
   merge: string | null
   /** gh's `state`; by default MERGED with a merge commit, OPEN without one. */
   state?: string
+  /** The owner of the fork the PR comes from; absent — a branch of the repository itself. */
+  fork?: string
 }
 
 function gh(prs: Pr[], calls: string[], refuse = false): StableLineSources['gh'] {
   return async (_root, args) => {
     calls.push(args.join(' '))
     if (refuse) throw new Error('HTTP 403: API rate limit exceeded')
-    const view = (pr: Pr) => ({ number: pr.number, state: pr.state ?? (pr.merge === null ? 'OPEN' : 'MERGED'), mergeCommit: pr.merge === null ? null : { oid: pr.merge } })
+    if (args.join(' ') === 'api user --jq .login') return 'octo-user\n'
+    const view = (pr: Pr) => ({ number: pr.number, state: pr.state ?? (pr.merge === null ? 'OPEN' : 'MERGED'), mergeCommit: pr.merge === null ? null : { oid: pr.merge }, isCrossRepository: pr.fork !== undefined, headRepositoryOwner: { login: pr.fork ?? 'example' } })
     if (args[0] === 'pr' && args[1] === 'view') {
       const pr = prs.find((each) => each.number === Number(args[2]))
       if (!pr) throw new Error('no pull requests found')
@@ -85,7 +88,7 @@ function gh(prs: Pr[], calls: string[], refuse = false): StableLineSources['gh']
     }
     if (args[0] === 'pr' && args[1] === 'list') {
       const head = args[args.indexOf('--head') + 1]
-      return JSON.stringify(prs.filter((pr) => pr.head === head && pr.merge !== null).map(view))
+      return JSON.stringify(prs.filter((pr) => pr.head === head && pr.merge !== null).slice(0, Number(args[args.indexOf('--limit') + 1])).map(view))
     }
     throw new Error(`unexpected gh ${args.join(' ')}`)
   }
@@ -186,6 +189,17 @@ describe('the Stable copy line', () => {
     expect((await setup({ prs, available: { ...unnumbered, sha: UNKNOWN } }).answer(worfy([t]), t)).update).toBe('update-not-here')
   })
 
+  it('takes no merged PR of the same branch name from the fork of somebody else (worfy-polish ticket 593)', async () => {
+    const t = ticket(1)
+    const foreign = { number: 43, head: 'demo/01', merge: UNKNOWN, fork: 'stranger' }
+    const own = { number: 42, head: 'demo/01', merge: MERGE }
+    const ancestors = [`${MERGE} ${STABLE}`]
+    expect((await setup({ prs: [foreign, own], ancestors }).answer(worfy([t]), t)).state).toBe('in')
+    expect((await setup({ prs: [foreign] }).answer(worfy([t]), t)).text).toBe('Stable copy not checked: no merged PR found')
+    // The fork of the account of the Project is its own.
+    expect((await setup({ prs: [{ ...own, fork: 'octo-user' }], ancestors }).answer(worfy([t]), t)).state).toBe('in')
+  })
+
   it('in a copy that does not check for updates, does not say `main` waits for a green CI', async () => {
     const t = ticket(1, { pr: 42 })
     const line = await setup({ prs: [{ number: 42, head: 'demo/01', merge: MERGE }], checks: false }).answer(worfy([t]), t)
@@ -226,7 +240,7 @@ describe('the Stable copy line', () => {
     const { line, answer, ghCalls } = setup({ prs: [{ number: 7, head: 'demo/01', merge: MERGE }], ancestors: [`${MERGE} ${STABLE}`], now: () => now })
     const t = ticket(1)
     expect((await answer(worfy([t]), t)).state).toBe('in')
-    expect(ghCalls).toEqual(['pr list --head demo/01 --state merged --json number,state,mergeCommit --limit 1'])
+    expect(ghCalls).toEqual(['pr list --head demo/01 --state merged --json number,state,mergeCommit,isCrossRepository,headRepositoryOwner --limit 10'])
     line.line(worfy([t]), t)
     // A merged PR's merge commit does not change: it is kept for good, not only for RETRY_MS.
     now += 2 * RETRY_MS
@@ -239,7 +253,7 @@ describe('the Stable copy line', () => {
       const { answer, ghCalls } = setup({ prs: [{ number: 7, head: branch, merge: MERGE }], ancestors: [`${MERGE} ${STABLE}`] })
       const t = ticket(1, { branch })
       expect((await answer(worfy([t]), t)).state, branch).toBe('in')
-      expect(ghCalls).toEqual([`pr list --head ${branch} --state merged --json number,state,mergeCommit --limit 1`])
+      expect(ghCalls).toEqual([`pr list --head ${branch} --state merged --json number,state,mergeCommit,isCrossRepository,headRepositoryOwner --limit 10`])
     }
     for (const branch of ['--web', 'a..b', 'a b']) {
       const { answer, ghCalls } = setup({ prs: [{ number: 7, head: branch, merge: MERGE }] })

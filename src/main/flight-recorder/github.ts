@@ -9,7 +9,9 @@
 //   branch with a PR the workflow runs of the branch, and for a merged PR the runs of its merge commit
 //   (CI in batch on the main branch). Calls run one after another, so a Run of many Tickets does not
 //   burst gh. A read with a branch prefix (the summary of an Epic) takes the PRs of the branches under it
-//   from one `gh pr list --search head:<prefix>` instead.
+//   from one `gh pr list --search head:<prefix>` instead. A PR from the fork of somebody else is left out with the
+//   runs of its commits, though its branch has the name of the Ticket's (src/main/github/own-pull.ts, worfy-polish
+//   ticket 593).
 // - gh fails (no network, no gh login for the account, an answer that is not JSON): the read is "GitHub
 //   did not answer" with the reason, and the timeline is built from the local sources. That answer is
 //   kept for the interval too, so a failing gh is not run more than once a minute; `retry` (the «Retry»
@@ -17,11 +19,12 @@
 import { GH_APP_FIELDS, GH_RUN_FIELDS } from '../../shared/flight-recorder/pr-facts.mjs'
 import type { GithubAnswer, GithubPr, GithubRun } from '../../shared/flight-recorder/from-github'
 import { NO_GITHUB_HEALTH, type GithubHealth } from '../github/github-health'
+import { loginOf, OWN_PULL_FIELDS, ownPulls } from '../github/own-pull'
 import { BASE_INTERVAL_MS } from '../github/prs'
 
 export const GITHUB_READ_INTERVAL_MS = BASE_INTERVAL_MS
-/** The PR fields: those of pr-facts.mjs, the head, the base branch, the approval and the closing time. */
-export const PR_FIELDS = `${GH_APP_FIELDS},headRefOid,baseRefName,reviewDecision,reviews,closedAt`
+/** The PR fields: those of pr-facts.mjs, the head, the base branch, the approval, the closing time and where it comes from. */
+export const PR_FIELDS = `${GH_APP_FIELDS},headRefOid,baseRefName,reviewDecision,reviews,closedAt,${OWN_PULL_FIELDS}`
 /** The run fields: those of pr-facts.mjs, the run's id and attempt, its workflow, head and start. */
 export const RUN_FIELDS = `${GH_RUN_FIELDS},databaseId,attempt,name,headSha,startedAt`
 /** PRs of one branch: a Ticket's branch is reused by its reopened PRs only. */
@@ -124,6 +127,9 @@ export class GithubReader {
 
   private async fetch(root: string, branches: readonly string[], at: number, prefix: string | null): Promise<GithubRead> {
     const gh = (args: readonly string[]) => this.options.gh(root, args)
+    // Asked once a read, and only when it meets the PR of a fork.
+    let who: Promise<string | null> | undefined
+    const login = () => (who ??= loginOf(gh))
     try {
       // The PRs of the branches under the prefix, by branch; null — no search, or a full page: each branch is looked up.
       let searched: Map<string, GithubPr[]> | null = null
@@ -137,12 +143,14 @@ export class GithubReader {
       }
       const prs: GithubPr[] = []
       for (const branch of branches) {
-        const own =
+        const found =
           searched !== null && prefix !== null && branch.startsWith(prefix)
             ? (searched.get(branch) ?? []).slice(0, PRS_PER_BRANCH)
             : prsOf(await gh(['pr', 'list', '--state', 'all', '--head', branch, '--limit', String(PRS_PER_BRANCH), '--json', PR_FIELDS]))
+        const own = await ownPulls(found, login)
         if (own.length === 0) continue
-        const ciRuns = runsOf(await gh(['run', 'list', '--branch', branch, '--limit', String(RUNS_PER_BRANCH), '--json', RUN_FIELDS]))
+        const foreign = new Set(found.filter((pr) => !own.includes(pr)).flatMap((pr) => [pr.headRefOid, ...(pr.commits ?? []).map((commit) => commit.oid)]))
+        const ciRuns = runsOf(await gh(['run', 'list', '--branch', branch, '--limit', String(RUNS_PER_BRANCH), '--json', RUN_FIELDS])).filter((run) => run.headSha === undefined || !foreign.has(run.headSha))
         for (const pr of own) {
           const merge = pr.mergeCommit?.oid
           const mergeRuns = this.options.mergeRuns !== false && typeof merge === 'string' && SHA.test(merge) ? runsOf(await gh(['run', 'list', '--commit', merge, '--limit', String(RUNS_PER_COMMIT), '--json', RUN_FIELDS])) : []

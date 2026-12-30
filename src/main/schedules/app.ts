@@ -233,11 +233,12 @@ function followPullRequests(): () => void {
   const inbox = appPrInboxSource()
   return inbox.onChange((projectId) => {
     const note = async (): Promise<void> => {
-      const pulls = inbox.snapshot(projectId).groups.flatMap((group) => group.rows)
+      const { groups, viewer } = inbox.snapshot(projectId)
+      const pulls = groups.flatMap((group) => group.rows)
       if (pulls.length === 0) return
       const root = appProject(projectId)?.root
       const github = root === undefined ? undefined : await githubOfRuns(scheduleStore(), { id: projectId, root }, remoteRepos)
-      notePullRequests(scheduleStore(), projectId, pulls, github)
+      notePullRequests(scheduleStore(), projectId, pulls, github, viewer)
     }
     note().catch((error: unknown) => console.warn(`[schedules] the PRs of ${projectId} could not be put on the history`, error))
   })

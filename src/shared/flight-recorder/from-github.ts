@@ -46,6 +46,9 @@ export interface GithubPr extends GhPr {
   reviewDecision?: string | null
   reviews?: { state?: string; submittedAt?: string | null }[]
   closedAt?: string | null
+  /** Where it comes from; `login` is the owner of the fork. The reader keeps only the Project's own PRs by them. */
+  isCrossRepository?: boolean | null
+  headRepositoryOwner?: { login?: string | null } | null
   commits?: (GhCommit & { oid?: string })[]
   comments?: (GhComment & { author?: { login?: string } | null })[]
   /** The workflow runs of its branch. */

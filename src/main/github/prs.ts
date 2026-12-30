@@ -5,7 +5,9 @@
 // branch missing from that list is looked up on its own with `--head <branch> --limit 1`, at most
 // once per 5 minutes per branch. `--head` matches the branch name exactly; a `--search head:<branch>`
 // query would match by prefix (`demo/1` finds `demo/18`), and with `--limit 1` that other branch's PR
-// would hide the one sought. When the list fails (gh not installed, not logged in, no network)
+// would hide the one sought. A PR from the fork of somebody else is left out, whatever its branch is called
+// (./own-pull.ts, worfy-polish ticket 593); a lookup that met one asks once more for FORK_LOOKUP_LIMIT PRs of that
+// branch, as the own one may be behind it. When the list fails (gh not installed, not logged in, no network)
 // the answer is "gh unavailable" and the interval doubles, up to MAX_INTERVAL_MS; the first
 // success brings it back to the base interval. A failing lookup of one branch does not fail the
 // Project (worfy-polish ticket 68): the PRs of the list are still given, the branch keeps the PRs of its
@@ -20,7 +22,8 @@
 // is never switched. The token lives only in the environment of the gh child processes of that
 // read; it is not kept between reads, logged or put into an answer.
 //
-// Read-only: the only gh commands a read runs are `gh pr list` and `gh auth token -u <account>`;
+// Read-only: the only gh commands a read runs are `gh pr list`, `gh auth token -u <account>` and, when a PR of a
+// fork is met, `gh api user` (at most once per 5 minutes);
 // `gh()` lends the same account to the other read-only calls of the Stage (src/main/github/deployments.ts).
 // Nothing is written to GitHub, to the Project, to the gh config or to the Claude home.
 //
@@ -37,6 +40,7 @@ import { NARROW_TEXT_MAX, type CiState, type GhStatus, type NarrowState, type Pu
 import type { CheckFact } from '../../shared/workflow/pipeline'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import { programStart, windowsProgramPath } from '../program'
+import { loginOf, OWN_PULL_FIELDS, ownPulls, pullHeadShape, type PullHead } from './own-pull'
 
 export const BASE_INTERVAL_MS = 60_000
 export const SEARCH_INTERVAL_MS = 5 * 60_000
@@ -44,8 +48,10 @@ export const MAX_INTERVAL_MS = 32 * 60_000
 export const LIST_LIMIT = 100
 /** Branch searches started in one read, so a Project with many branches does not burst gh. */
 export const SEARCHES_PER_READ = 10
+/** The PRs of one branch asked for when the newest is from the fork of somebody else. */
+export const FORK_LOOKUP_LIMIT = 10
 
-export const FIELDS = 'number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt,baseRefName'
+export const FIELDS = `number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt,baseRefName,${OWN_PULL_FIELDS}`
 
 /** Variables a gh call gets on top of the runner's environment, e.g. GH_TOKEN of the Project's account. */
 export type GhEnv = Readonly<Record<string, string>>
@@ -247,6 +253,7 @@ const ghPullSchema = z
     mergeCommit: z.object({ oid: z.string() }).loose().nullish().catch(null),
     mergedAt: z.string().nullish().catch(null),
     baseRefName: z.string().nullish().catch(null),
+    ...pullHeadShape,
   })
   .loose()
 
@@ -462,17 +469,20 @@ export function checksOf(rollup: readonly GhCheck[] | null | undefined): CheckFa
 const realTime = (time: string | null | undefined): string | null => (time == null || time === '' || time.startsWith('0001-') ? null : time)
 
 /** Parses the JSON of `gh pr list --json …`; entries that are not PRs are dropped one by one. */
-export function parsePrList(stdout: string): TrackedPull[] {
+export const parsePrList = (stdout: string): TrackedPull[] => parsePulls(stdout).map(({ pull }) => pull)
+
+/** The PRs of `gh pr list --json …`, each with where it comes from. */
+function parsePulls(stdout: string): (PullHead & { pull: TrackedPull })[] {
   const raw: unknown = JSON.parse(stdout)
   if (!Array.isArray(raw)) throw new Error('gh pr list did not print a list')
-  const result: TrackedPull[] = []
+  const result: (PullHead & { pull: TrackedPull })[] = []
   for (const item of raw) {
     const parsed = ghPullSchema.safeParse(item)
     if (!parsed.success) continue
     const pull = parsed.data
     const narrow = narrowRoundsOf(pull.comments)
     const markStatuses = (pull.statusCheckRollup ?? []).filter(isMarkStatus).map((check) => ({ context: check.context!, state: check.state!, at: check.startedAt ?? null }))
-    result.push({
+    const tracked: TrackedPull = {
       number: pull.number,
       url: pull.url,
       state: pull.state,
@@ -487,7 +497,8 @@ export function parsePrList(stdout: string): TrackedPull[] {
       baseBranch: pull.baseRefName || null,
       checks: checksOf(pull.statusCheckRollup),
       markStatuses,
-    })
+    }
+    result.push({ isCrossRepository: pull.isCrossRepository, headRepositoryOwner: pull.headRepositoryOwner, pull: tracked })
   }
   return result
 }
@@ -538,6 +549,8 @@ interface ProjectState {
   listed: TrackedPull[]
   /** Results of `--head <branch>` by branch. */
   searched: Map<string, BranchSearch>
+  /** The account gh runs as, and when it said so; null before a PR of a fork is met, and while gh does not say. */
+  login: { name: string; at: number } | null
   /** No branch lookup runs before this time: set by a rate limit met on a lookup. */
   searchesFrom: number
   running: Promise<PrRead> | null
@@ -565,7 +578,7 @@ export class PrTracker {
   read(root: string, branches: readonly string[]): Promise<PrRead> {
     let state = this.projects.get(root)
     if (!state) {
-      state = { listedAt: -Infinity, intervalMs: this.base, error: null, listed: [], searched: new Map(), searchesFrom: -Infinity, running: null }
+      state = { listedAt: -Infinity, intervalMs: this.base, error: null, listed: [], searched: new Map(), login: null, searchesFrom: -Infinity, running: null }
       this.projects.set(root, state)
     }
     const current = state
@@ -614,10 +627,23 @@ export class PrTracker {
       access ??= this.options.auth ? this.options.auth(root) : Promise.resolve({})
       return this.options.run(args, root, await access)
     }
+    const login = async (): Promise<string | null> => {
+      if (state.login === null || now - state.login.at >= this.searchEvery) {
+        const name = await loginOf(runGh)
+        state.login = name === null ? null : { name, at: now }
+      }
+      return state.login?.name ?? null
+    }
+    /** The PRs of one `gh pr list` that are the Project's own, and whether it left any out. */
+    const listOwn = async (args: readonly string[], limit: number): Promise<{ pulls: TrackedPull[]; foreign: boolean }> => {
+      const all = parsePulls(await runGh(['pr', 'list', '--state', 'all', ...args, '--limit', String(limit), '--json', FIELDS]))
+      const own = await ownPulls(all, login)
+      return { pulls: own.map(({ pull }) => pull), foreign: own.length < all.length }
+    }
     if (now - state.listedAt >= state.intervalMs) {
       state.listedAt = now
       try {
-        state.listed = parsePrList(await runGh(['pr', 'list', '--state', 'all', '--limit', String(LIST_LIMIT), '--json', FIELDS]))
+        state.listed = (await listOwn([], LIST_LIMIT)).pulls
         state.error = null
         state.intervalMs = this.base
       } catch (error) {
@@ -635,8 +661,9 @@ export class PrTracker {
         if (started >= SEARCHES_PER_READ) break
         started += 1
         try {
-          const pulls = parsePrList(await runGh(['pr', 'list', '--state', 'all', '--head', branch, '--limit', '1', '--json', FIELDS]))
-          state.searched.set(branch, { at: now, pulls: pulls.filter((pull) => pull.branch === branch), waitMs: this.searchEvery, error: null })
+          let found = await listOwn(['--head', branch], 1)
+          if (found.foreign) found = await listOwn(['--head', branch], FORK_LOOKUP_LIMIT)
+          state.searched.set(branch, { at: now, pulls: found.pulls.filter((pull) => pull.branch === branch), waitMs: this.searchEvery, error: null })
         } catch (error) {
           // This branch only: the list answered, so its PRs stay. A failure of gh as a whole fails the next list.
           const reason = messageOf(error)

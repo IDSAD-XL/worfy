@@ -4,7 +4,8 @@
 // - Only a Project whose repository is worfy's own (`repoUrl` of its model is UPDATE_REPO_PAGE) has a Stable copy. Any
 //   other Project gets "merged #N" or "not merged", read from the model alone.
 // - The commit the Stable copy runs: the file next to the copy (stableCopyPath, readStableMetadata), as Update reads it.
-// - The merge commit: the PR of the Ticket's `PR:` line, else the merged PR of its branch, as the Stage finds it. A Ticket
+// - The merge commit: the PR of the Ticket's `PR:` line, else the merged PR of its branch, as the Stage finds it, one
+//   from the fork of somebody else left out (src/main/github/own-pull.ts, worfy-polish ticket 593). A Ticket
 //   that waits for the owner without a PR of its own (an acceptance Ticket) takes the merges of its blockers that are
 //   done. gh runs as the Project's account (the PR tracker's `gh`), once per merged PR: a merged PR's merge commit never
 //   changes, so the answer is kept for the rest of the run.
@@ -21,7 +22,7 @@
 // - Update first offers Update worfy when the Available update has the change: by the build numbers when both are
 //   known, else by `merge-base --is-ancestor <merge> <its commit>`; a copy that does not check for updates says so.
 // Nothing is waited for: `line` answers what is known now and asks for the rest; when an answer comes, `onChange` is
-// called and the caller asks again. Read-only: no gh command but `pr view` and `pr list`, no git command that writes.
+// called and the caller asks again. Read-only: no gh command but `pr view`, `pr list` and `api user`, no git command that writes.
 import { z } from 'zod'
 import type { AcceptanceStable } from '../../shared/ipc/acceptance'
 import { UPDATE_REPO_PAGE, type AvailableUpdate } from '../../shared/ipc/update'
@@ -29,6 +30,7 @@ import { numberedVersion } from '../../shared/version-number'
 import type { Ticket } from '../../shared/workflow/types'
 import { doneOnlyInBranch } from '../../shared/workflow/waves'
 import { validBranchName } from '../git/branch-name'
+import { loginOf, OWN_PULL_FIELDS, ownPulls, pullHeadShape } from '../github/own-pull'
 import { SEARCH_INTERVAL_MS } from '../github/prs'
 import { readStableMetadata, stableCopyPath } from '../update/stable-copy'
 import { ancestryFor, type GitAncestry } from '../workflow/git-ancestry'
@@ -246,8 +248,11 @@ export class StableLine {
       if (ref.kind === 'pr') {
         merge = mergeOf(pullSchema.parse(JSON.parse(await this.sources.gh(root, ['pr', 'view', String(ref.pr), '--json', 'number,state,mergeCommit']))))
       } else if (validBranchName(ref.branch)) {
-        const args = ['pr', 'list', '--head', ref.branch, '--state', 'merged', '--json', 'number,state,mergeCommit', '--limit', '1']
-        merge = mergeOf(z.array(pullSchema).parse(JSON.parse(await this.sources.gh(root, args)))[0])
+        // Several: the newest may be from the fork of somebody else (../github/own-pull.ts).
+        const args = ['pr', 'list', '--head', ref.branch, '--state', 'merged', '--json', `number,state,mergeCommit,${OWN_PULL_FIELDS}`, '--limit', '10']
+        const gh = (each: readonly string[]) => this.sources.gh(root, each)
+        const found = z.array(pullSchema.extend(pullHeadShape)).parse(JSON.parse(await gh(args)))
+        merge = mergeOf((await ownPulls(found, () => loginOf(gh)))[0])
       } else {
         merge = { kind: 'none' }
       }

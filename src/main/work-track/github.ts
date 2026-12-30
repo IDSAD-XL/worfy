@@ -10,7 +10,9 @@
 //   after another, a week's search before its days' runs, so a month does not burst gh (search: 30 a minute).
 // - A PR belongs to an Epic and a Ticket by its branch `<epic>/<NN>` (`tickets.branch` of the Profile); a
 //   CI run by the PR it is of — the run's own PR, else the PR whose head or merge commit it ran on — else by
-//   its own branch. Any other branch gives none: the screen shows «—» (spec, risk 3).
+//   its own branch. Any other branch gives none: the screen shows «—» (spec, risk 3). So does a branch of that
+//   name in the fork of somebody else (src/main/github/own-pull.ts, worfy-polish ticket 593): its PR and its runs
+//   stay on the track, as the Project's, without a Ticket.
 // - One read per Project and period per interval (GITHUB_READ_INTERVAL_MS); within it the answer kept in
 //   memory is given again and gh is not run; `retry` reads at once.
 // - gh fails (no network, no login, a rate limit, an answer that is not JSON): no more gh calls in this read,
@@ -24,6 +26,7 @@ import type { Period, SourceGap, WorkFact } from '../../shared/work-track/facts'
 import { periodBounds, periodDays, periodKey } from '../../shared/work-track/lanes'
 import { GITHUB_READ_INTERVAL_MS } from '../flight-recorder/github'
 import type { GithubRepo } from '../github/deployments'
+import { forkOwnerOf, isOwnFork, loginFor, loginOf, pullHeadShape } from '../github/own-pull'
 
 export { GITHUB_READ_INTERVAL_MS }
 
@@ -34,11 +37,11 @@ export const PAGE_SIZE = 100
 /** The label of a part of the period gh gave nothing for; the reason follows it. */
 export const GITHUB_NO_ANSWER = 'GitHub did not answer'
 
-/** The search of merged PRs: number, title, branch, opening and merge, the merge commit and the last commit. */
+/** The search of merged PRs: number, title, branch and whose it is, opening and merge, the merge commit and the last commit. */
 export const MERGED_PRS_QUERY = `query($q: String!, $after: String) {
   search(type: ISSUE, query: $q, first: ${PAGE_SIZE}, after: $after) {
     pageInfo { hasNextPage endCursor }
-    nodes { ... on PullRequest { number title headRefName createdAt mergedAt mergeCommit { oid } commits(last: 1) { nodes { commit { oid } } } } }
+    nodes { ... on PullRequest { number title headRefName isCrossRepository headRepositoryOwner { login } createdAt mergedAt mergeCommit { oid } commits(last: 1) { nodes { commit { oid } } } } }
   }
 }`
 
@@ -71,6 +74,7 @@ const prSchema = z.object({
   number: z.number().int(),
   title: z.string(),
   headRefName: z.string(),
+  ...pullHeadShape,
   createdAt: z.string(),
   mergedAt: z.string(),
   mergeCommit: z.object({ oid: z.string() }).nullish(),
@@ -89,8 +93,17 @@ const runSchema = z.object({
   run_started_at: z.string().nullish(),
   updated_at: z.string().nullish(),
   pull_requests: z.array(z.object({ number: z.number().int() }).loose()).nullish(),
+  repository: z.object({ full_name: z.string() }).nullish().catch(undefined),
+  /** Where its branch is: null when that fork is deleted. */
+  head_repository: z.object({ full_name: z.string(), owner: z.object({ login: z.string() }).nullish() }).nullish().catch(undefined),
 })
 type RunNode = z.infer<typeof runSchema>
+
+/** The owner of the fork a run's branch is in, as forkOwnerOf says it of a PR. */
+function forkOwnerOfRun({ repository, head_repository: head }: RunNode): string | null | undefined {
+  if (repository == null || head === undefined) return undefined
+  return head?.full_name.toLowerCase() === repository.full_name.toLowerCase() ? undefined : (head?.owner?.login ?? null)
+}
 
 const runsSchema = z.object({ total_count: z.number().int(), workflow_runs: z.array(z.unknown()) })
 
@@ -147,7 +160,7 @@ function chunksOf(period: Period, now: number): Chunk[] {
   return chunks
 }
 
-function prFact(pr: PrNode): WorkFact {
+function prFact(pr: PrNode, login: string | null): WorkFact {
   return {
     id: `gh-pr:${pr.number}`,
     kind: 'pr',
@@ -155,14 +168,14 @@ function prFact(pr: PrNode): WorkFact {
     end: pr.mergedAt,
     outcome: 'ok',
     session: null,
-    ...ticketOf(pr.headRefName),
+    ...(isOwnFork(forkOwnerOf(pr), login) ? ticketOf(pr.headRefName) : {}),
     pr: pr.number,
     source: 'github',
     title: `#${pr.number} ${pr.title}`,
   }
 }
 
-function ciFact(run: RunNode, prs: ReadonlyMap<number, PrNode>, byCommit: ReadonlyMap<string, number>): WorkFact {
+function ciFact(run: RunNode, prs: ReadonlyMap<number, PrNode>, byCommit: ReadonlyMap<string, number>, login: string | null): WorkFact {
   const own = run.pull_requests?.[0]?.number
   const number = own ?? (run.head_sha ? byCommit.get(run.head_sha) : undefined)
   const pr = number === undefined ? undefined : prs.get(number)
@@ -175,7 +188,7 @@ function ciFact(run: RunNode, prs: ReadonlyMap<number, PrNode>, byCommit: Readon
     end: done ? (run.updated_at ?? run.run_started_at ?? run.created_at) : null,
     outcome: !done ? null : GREEN.has(conclusion) ? 'ok' : conclusion === 'cancelled' ? 'stopped' : 'failed',
     session: null,
-    ...ticketOf(pr?.headRefName ?? run.head_branch),
+    ...(isOwnFork(pr === undefined ? forkOwnerOfRun(run) : forkOwnerOf(pr), login) ? ticketOf(pr?.headRefName ?? run.head_branch) : {}),
     ...(number === undefined ? {} : { pr: number }),
     source: 'github',
     title: run.name || 'CI',
@@ -241,7 +254,8 @@ export class WorkGithubReader {
       if (head) byCommit.set(head, pr.number)
       if (pr.mergeCommit?.oid) byCommit.set(pr.mergeCommit.oid, pr.number)
     }
-    const facts = [...[...prs.values()].map(prFact), ...[...runs.values()].map((run) => ciFact(run, prs, byCommit))]
+    const login = await loginFor([...[...prs.values()].map(forkOwnerOf), ...[...runs.values()].map(forkOwnerOfRun)], () => loginOf((args) => this.options.gh(root, args)))
+    const facts = [...[...prs.values()].map((pr) => prFact(pr, login)), ...[...runs.values()].map((run) => ciFact(run, prs, byCommit, login))]
     return { facts, gaps, error, at }
   }
 

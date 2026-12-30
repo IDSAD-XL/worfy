@@ -105,6 +105,7 @@ import type { SessionLaunch } from '../agent/session-settings'
 import type { ScheduleItemKind } from '../assistant/core/sources'
 import { parseWorktreeList } from '../git/worktree-list'
 import { failedInSubmodule, withAccess, type GitAccountAccess } from '../github/git-access'
+import { isOwnFork } from '../github/own-pull'
 import type { ScheduleNote } from '../notify'
 import { SCHEDULED_RUN_ID_VARIABLE, SCHEDULED_RUN_VARIABLE, type ReviewStarter } from '../vendors/session'
 import { basePlaces, gitEnv, type BasePlace } from '../workflow/main-ref'
@@ -2014,6 +2015,9 @@ export interface SeenPull {
   url: string
   /** Its repository on GitHub, `owner/name`. */
   repo?: string
+  /** It comes from a fork, and the fork's owner (PrInboxRow). */
+  isCrossRepository?: boolean | undefined
+  headOwner?: string | null | undefined
 }
 
 /**
@@ -2021,9 +2025,11 @@ export interface SeenPull {
  * names its branch. The PR stays on the line after the inbox no longer lists it (merged or closed). A URL the line does
  * not take (not https) is left out. The branches of a run over several repositories share one name: a PR goes to the
  * repository `github` names as its own (`owner/name` of its place in the Project; null or absent: not known, no PR), and
- * the line itself keeps the first.
+ * the line itself keeps the first. A PR from a fork counts only when the fork is the one of `viewer`, the account the
+ * inbox reads as: somebody else may name a branch as the run did (src/main/github/own-pull.ts, worfy-polish ticket 593).
  */
-export function notePullRequests(store: Pick<ScheduleStore, 'list' | 'history' | 'putRun'>, projectId: string, pulls: readonly SeenPull[], github: (repository: string) => string | null = () => null): void {
+export function notePullRequests(store: Pick<ScheduleStore, 'list' | 'history' | 'putRun'>, projectId: string, seen: readonly SeenPull[], github: (repository: string) => string | null = () => null, viewer: string | null = null): void {
+  const pulls = seen.filter((pull) => isOwnFork(pull.isCrossRepository === true ? pull.headOwner : undefined, viewer))
   if (pulls.length === 0) return
   for (const { scheduleId, line } of runsIn(store, projectId)) {
     if (line.repositories !== undefined) {

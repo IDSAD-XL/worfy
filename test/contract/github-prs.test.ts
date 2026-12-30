@@ -59,10 +59,12 @@ interface GhPull {
   mergeCommit?: { oid: string }
   mergedAt?: string
   baseRefName?: string
+  isCrossRepository?: boolean
+  headRepositoryOwner?: { login: string } | null
 }
 
 /** The fields every `gh pr list` of worfy asks for: those of the badges, then those of the Stage (ADR-0067). */
-const JSON_FIELDS = 'number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt,baseRefName'
+const JSON_FIELDS = 'number,headRefName,state,url,statusCheckRollup,comments,headRefOid,reviewDecision,mergeCommit,mergedAt,baseRefName,isCrossRepository,headRepositoryOwner'
 
 /** What the tracker adds for the Stage to a PR whose gh answer has none of those fields. */
 const NO_STAGE_FIELDS = { headSha: null, reviewDecision: null, mergeCommit: null, mergedAt: null, baseBranch: null, checks: [], markStatuses: [] }
@@ -434,6 +436,66 @@ describe('PrTracker over the gh stub', () => {
     // A branch the renderer no longer asks about is not shown from an old search.
     const dropped = await tracker.read(gh.dir, [])
     expect(pullOfTicket(snapshotOf(dropped.pulls), { epic: 'worfy-mvp', num: 8 })).toBeNull()
+  })
+
+  describe('a branch of the same name in a fork (worfy-polish ticket 593)', () => {
+    const fork = (login: string) => ({ isCrossRepository: true, headRepositoryOwner: { login } })
+    /** gh over these PRs, newest first; `login`: what `gh api user` answers, null: it fails. */
+    function ghOf(pulls: GhPull[], login: string | null = 'octo-user') {
+      const calls: string[][] = []
+      const run: GhRunner = (args) => {
+        calls.push([...args])
+        if (args[0] === 'api') return args[1] === 'user' && login !== null ? Promise.resolve(`${login}\n`) : Promise.reject(new Error('HTTP 403'))
+        const head = args.includes('--head') ? args[args.indexOf('--head') + 1] : undefined
+        const limit = Number(args[args.indexOf('--limit') + 1])
+        // The list does not reach the PRs over 100: only a lookup by the branch finds them.
+        return Promise.resolve(JSON.stringify(head === undefined ? pulls.filter((each) => each.number < 100) : pulls.filter((each) => each.headRefName === head).slice(0, limit)))
+      }
+      return { run, calls, logins: () => calls.filter((args) => args[0] === 'api').length }
+    }
+
+    it('the PR of somebody else’s fork is not the PR of the Ticket, open or not; the own one stays', async () => {
+      const gh = ghOf([pull(12, 'demo/01', fork('stranger')), pull(11, 'demo/02', fork('stranger')), pull(10, 'demo/01', { state: 'MERGED', isCrossRepository: false, headRepositoryOwner: { login: 'example' } })])
+      const tracker = new PrTracker({ run: gh.run, now: () => 0 })
+      const { pulls } = await tracker.read('/r', ['demo/01', 'demo/02'])
+      expect(pulls.map((each) => each.number)).toEqual([10])
+      expect(tracker.known('/r')?.map((each) => each.number)).toEqual([10])
+      expect(pulls[0]).not.toHaveProperty('headRepositoryOwner')
+    })
+
+    it('a lookup by the branch that meets the PR of a stranger first looks behind it', async () => {
+      const gh = ghOf([pull(112, 'demo/01', fork('stranger')), pull(110, 'demo/01')])
+      const { pulls } = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/01'])
+      expect(pulls.map((each) => each.number)).toEqual([110])
+      const limits = gh.calls.filter((args) => args.includes('--head')).map((args) => args[args.indexOf('--limit') + 1])
+      expect(limits).toEqual(['1', '10'])
+    })
+
+    it('the PR of the fork of the account the Project runs gh as stays, its login spelt in any case; the login is asked once in 5 minutes', async () => {
+      let now = 0
+      const gh = ghOf([pull(12, 'demo/01', fork('Octo-User'))])
+      const tracker = new PrTracker({ run: gh.run, now: () => now })
+      expect((await tracker.read('/r', ['demo/01'])).pulls.map((each) => each.number)).toEqual([12])
+      now = 60_000
+      expect((await tracker.read('/r', ['demo/01'])).pulls.map((each) => each.number)).toEqual([12])
+      expect(gh.logins()).toBe(1)
+      now = 5 * 60_000
+      await tracker.read('/r', ['demo/01'])
+      expect(gh.logins()).toBe(2)
+    })
+
+    it('a gh that gives neither field, or only that it is a fork, keeps the PR and is not asked who it is', async () => {
+      const gh = ghOf([pull(12, 'demo/01'), pull(11, 'demo/02', { isCrossRepository: true })])
+      expect((await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/01', 'demo/02'])).pulls.map((each) => each.number)).toEqual([12, 11])
+      expect(gh.logins()).toBe(0)
+    })
+
+    it('a fork that is deleted, and any fork while gh does not say who it is, is nobody’s own; the read goes on', async () => {
+      const gh = ghOf([pull(13, 'demo/03', { isCrossRepository: true, headRepositoryOwner: null }), pull(12, 'demo/01', fork('octo-user')), pull(11, 'demo/02')], null)
+      const read = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/02'])
+      expect(read.gh.available).toBe(true)
+      expect(read.pulls.map((each) => each.number)).toEqual([11])
+    })
   })
 
   it('starts at most 10 branch lookups in one read; the rest wait for the next read', async () => {

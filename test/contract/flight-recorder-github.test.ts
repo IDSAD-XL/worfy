@@ -165,6 +165,35 @@ describe('the night Run from gh', () => {
     expect(PR_FIELDS.split(',')).toEqual(expect.arrayContaining(['number', 'headRefName', 'statusCheckRollup', 'comments', 'commits', 'labels', 'mergeCommit']))
   })
 
+  it('leaves out the PR of a branch of the same name in the fork of somebody else, and its CI (worfy-polish ticket 593)', async () => {
+    const pr = (number: number, owner?: string) => ({
+      number,
+      headRefName: 'demo/01',
+      state: 'OPEN',
+      ...(owner === undefined ? { isCrossRepository: false } : { isCrossRepository: true, headRepositoryOwner: { login: owner } }),
+      commits: [{ oid: `${number}`.repeat(20) }],
+    })
+    const read = async (prs: unknown[], prefix?: string) => {
+      const asked: string[] = []
+      const reader = new GithubReader({
+        gh: async (_root, args) => {
+          asked.push(args.slice(0, 2).join(' '))
+          if (args[0] === 'api') return 'octo-user\n'
+          return JSON.stringify(args[0] === 'pr' ? prs : [{ databaseId: 1, headSha: '11'.repeat(20) }, { databaseId: 2, headSha: '12'.repeat(20) }, { databaseId: 3 }])
+        },
+      })
+      const { answer } = await reader.read('/r', ['demo/01'], prefix === undefined ? {} : { prefix })
+      return { asked, prs: answer?.prs.map((each) => [each.number, each.ciRuns?.map((run) => run.databaseId)]) }
+    }
+    for (const prefix of [undefined, 'demo/']) {
+      expect((await read([pr(12, 'stranger'), pr(11)], prefix)).prs).toEqual([[11, [1, 3]]])
+      // Nothing of the Ticket: its runs are not asked for.
+      expect(await read([pr(12, 'stranger')], prefix)).toEqual({ asked: ['pr list', 'api user'], prs: [] })
+      expect((await read([pr(12, 'Octo-User')], prefix)).prs).toEqual([[12, [1, 2, 3]]])
+      expect(await read([pr(11)], prefix)).toEqual({ asked: ['pr list', 'run list'], prs: [[11, [1, 2, 3]]] })
+    }
+  })
+
   it('gives the Wait other-machine of #468: from its opening to the Mac checks report', async () => {
     const world = await nightWorld()
     const local = await nightLocal()
