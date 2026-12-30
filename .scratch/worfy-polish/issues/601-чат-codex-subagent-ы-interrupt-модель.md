@@ -31,8 +31,11 @@ Sequence идущего хода Codex показывает дорожки ег�
 ## Готово, когда
 
 - [ ] Contract test на fake app-server: ход с двумя Subagent-ами даёт две дорожки, пока он идёт, и те же две после перезапуска, без дублей.
+  - evidence: test-run pass · `vitest test/contract/codex-session.test.ts` exit 0: two lanes while the turn runs, the same two after a restart · mac - · 95a552dde51dc7a201361a2ac838e5dfeaa15145
 - [ ] Autopilot и Update ждут идущего Subagent-а Codex и не ждут того, чей процесс умер.
+  - evidence: test-run pass · `vitest test/contract/codex-orchestrator.test.ts test/contract/codex-session.test.ts` exit 0: the wait for a Subagent, its end, the death of the process · mac - · 95a552dde51dc7a201361a2ac838e5dfeaa15145
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
+  - evidence: test-run pass · new cases red on the old code: 26 unit, 7 contract, 3 renderer; 17 mutants red · mac - · 95a552dde51dc7a201361a2ac838e5dfeaa15145
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -63,6 +66,7 @@ Mutants, все красные:
 Что стоит знать:
 
 - Что настоящий Codex делает с Subagent-ами при Interrupt, неизвестно. worfy считает их остановленными, поэтому тот, кто на деле продолжил, больше никого не держит.
+- Конец Subagent-а, который работал после хода, Codex в thread не записывает. После перезапуска его дорожка та же, но кончается словом `stopped`, даже если он успел закончить.
 - Subagent, которого запустил Subagent, и дети, которых Codex запускает сам, событий не дают, как и в истории.
 - Команда Subagent-а, которая молчит дольше 90 минут после конца хода, будет принята за потерянную.
 - Thread worfy, который продолжили в терминале или в другом работающем worfy, с молчаливой командой покажется прерванным до следующего item-а.
