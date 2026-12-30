@@ -23,6 +23,11 @@ describe('shownReason', () => {
     ["EPERM: operation not permitted, open 'C:\\Users\\user\\shop\\.lock'", "EPERM: operation not permitted, open '~\\shop\\.lock'"],
     [`EPERM: open '${homeOf('c:/Users/', 'Two Words')}/shop'`, "EPERM: open '~/shop'"],
     ['Not a folder: C:\\Users\\user', 'Not a folder: ~'],
+    [`open '${homeOf('C:\\Users\\', "O'Neill")}\\shop\\.lock'`, "open '~\\shop\\.lock'"],
+    [`open '${homeOf('C:\\Users\\', "Two O'Neill")}\\shop'`, "open '~\\shop'"],
+    [`Not a folder: '${homeOf('C:\\Users\\', "O'Neill")}'`, "Not a folder: '~'"],
+    ["rename 'C:\\Users\\user' and 'src\\main'", "rename '~' and 'src\\main'"],
+    ['The file /home/user is not a folder', 'The file ~ is not a folder'],
   ])('the home folder: %s', (error, shown) => {
     expect(shownReason('x', error)).toBe(shown)
   })
@@ -33,6 +38,8 @@ describe('shownReason', () => {
     `open '${homeOf('C:\\Users\\', 'Public')}\\shop'`,
     "open '/Volumes/backup/Users/user/shop'",
     'https://example.com/home/user/page',
+    `GET ${homeOf('/home/', 'dashboard')} answered 404`,
+    'POST /home/user/settings: 500',
     'Look in /home and in /Users/',
   ])('leaves %s', (error) => {
     expect(shownReason('x', error)).toBe(error)

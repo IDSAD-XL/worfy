@@ -241,7 +241,7 @@ function UnreadLine({ unread: { count, failed, reading, read } }: { unread: Unre
   const said = reading !== null ? `Reading ${reading.at} of ${sessionsOf(reading.of)}…` : `${sessionsOf(count)} ${lost ? 'could not be read' : 'not searched'}`
   return (
     <div style={{ ...barStyles.where, ...barStyles.unread }} data-testid="find-unread">
-      <span role="status" title={reading !== null || lost ? undefined : 'They ended, and this window does not have their text now'}>
+      <span role="status" title={reading !== null || lost ? undefined : 'This window does not have their whole text now'}>
         {said}
       </span>
       {reading !== null ? null : (
@@ -346,11 +346,11 @@ function FindBar({ projectId, root }: FindBarProps) {
         nodes: layoutNodes,
         epics: model?.error === null ? model.epics : [],
         tickets: model?.error === null ? model.tickets : [],
-        transcripts: { ...unread.texts, ...logs },
+        transcripts: unread.texts,
         handoff: docsState?.handoff ? handoff : undefined,
         cards,
       }),
-    [layoutNodes, model, unread.texts, logs, docsState, handoff, cards],
+    [layoutNodes, model, unread.texts, docsState, handoff, cards],
   )
   const [index] = useState(() => new FindIndex())
   // The index changes only here, when a source changed; typing only searches it.

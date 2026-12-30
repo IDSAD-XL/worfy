@@ -46,6 +46,8 @@ function gestureOf(op: LayoutOpInput): string {
   if (op.op === 'moveMany') return `move ${op.moves.map(({ id }) => id).join(' ')}`
   if (op.op === 'archive') return `archive ${op.nodes.map(({ id }) => id).join(' ')}`
   if (op.op === 'restore') return `restore ${op.ids.join(' ')}`
+  // By its fields: the data of a Browser is its address and its profile, and one that is saved says nothing of the other.
+  if (op.op === 'patchData') return `patchData ${op.id} ${Object.keys(op.data).sort().join(' ')}`
   return `${op.op} ${op.id}`
 }
 

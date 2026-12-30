@@ -231,7 +231,7 @@ its steps show what it does, and before the first one three dots show that it wo
 answered. What I did until then stays." after the next start. A message that came while the tab was out of sight, in a collapsed sidebar or behind
 another section, is in sight when it is back. While the user is at the end of the chat it stays at its end as it grows:
 with a message, a step, a list that has been read, or a smaller sidebar. It does not move under a user who scrolled up, who opened something in it, or
-who types an answer to a poll.
+who types an answer to a poll. After any press or key in it the chat stands still for a second, then follows again.
 
 **The steps.** Above the answer stands the same line of icons as in a Session on Compact ([Transcripts and
 usage](transcripts-and-usage.md)): one icon for each step in its order, the last one live, and beside it what goes on now

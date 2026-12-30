@@ -197,12 +197,12 @@ const MACHINE_ID = /\bMachine [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi
 
 /**
  * The home folder of a person at the start of a path, as the disk names it in an error, on either system: the window knows
- * neither. The folders all share (Shared on a Mac, Public on Windows) are nobody's; a name with a space, which only Windows
- * has, ends at a separator.
+ * neither. The folders all share (Shared on a Mac, Public on Windows) are nobody's; a name with a space or an apostrophe,
+ * which only Windows has, ends at a separator. After the method of an HTTP request stands the address of a page (`GET /home`).
  */
 const HOME_FOLDERS = [
-  /(?<![\p{L}\p{N}_])[A-Z]:[\\/]Users[\\/](?!(?:Public|Default|All Users)(?![\p{L}\p{N}_.-]))(?:[^\\/:*?"'<>|\r\n]*[^\\/:*?"'<>|\s](?=[\\/])|[^\\/\s:*?"'<>|,;()]*[^\\/\s:*?"'<>|,;().!])/giu,
-  /(?<![\p{L}\p{N}_.~\\/-])\/(?:Users|home)\/(?!Shared(?![\p{L}\p{N}_.-]))[^\\/\s'"`,;:()<>|]*[^\\/\s'"`,;:()<>|.!?]/gu,
+  /(?<![\p{L}\p{N}_])[A-Z]:[\\/]Users[\\/](?!(?:Public|Default|All Users)(?![\p{L}\p{N}_.-]))(?:(?:[^\\/:*?"'<>|\r\n]|(?<=\p{L})'(?=\p{L}))*[^\\/:*?"'<>|\s](?=[\\/])|(?:[^\\/\s:*?"'<>|,;()]|(?<=\p{L})'(?=\p{L}))*[^\\/\s:*?"'<>|,;().!])/giu,
+  /(?<![\p{L}\p{N}_.~\\/-]|\b(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) )\/(?:Users|home)\/(?!Shared(?![\p{L}\p{N}_.-]))[^\\/\s'"`,;:()<>|]*[^\\/\s'"`,;:()<>|.!?]/gu,
 ]
 
 /**

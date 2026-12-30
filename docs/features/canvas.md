@@ -375,9 +375,11 @@ selects its text and takes the selection again.
 Hidden and archived Nodes are not found. A Card that does not answer keeps its last text.
 
 **Sessions not searched.** The window does not have the text of a Session that ended before the window was opened, or
-before the last change of Project. A line under the bar says how many of them the search left out: "12 Sessions not
+before the last change of Project. Of one that was resumed, or that ran while the window was loaded anew, it has only the
+newest part. A line under the bar says how many of them the search left out: "12 Sessions not
 searched", with **Search them too**. The button reads their transcripts whole, one after another ("Reading 4 of 12
-Sessions…"), and the search goes over them too until the bar is closed. Those that could not be read are counted, with
+Sessions…"), and the search goes over them, and what they say later, until the bar is closed. A Session is counted while worfy does not
+know that the window has its whole text: also when another program writes on in it. Those that could not be read are counted, with
 **Try again**. worfy does not read them by itself: dozens of long transcripts take seconds.
 
 **The query.** It ignores case, trims, and collapses whitespace. Two characters are the minimum. The count reads "No

@@ -8,6 +8,7 @@ import CanvasFind from '../../src/renderer/find/CanvasFind'
 import { closeFind, openFind } from '../../src/renderer/find/canvas-requests'
 import { acceptAgentEvent, useSessionLogs } from '../../src/renderer/session/store'
 import type { WorkflowEntry } from '../../src/renderer/workflow/useWorkflow'
+import type { HistorySession } from '../../src/shared/ipc/claude-home'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { ms } from '../time-scale'
 
@@ -35,6 +36,14 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
   },
   subscribe: () => () => undefined,
 }))
+/** The history of the Project as the window knows it: when the file of each Session begins and ends. */
+const home = vi.hoisted(() => ({ set: (() => undefined) as (history: unknown[], unconfirmed?: true) => void }))
+vi.mock('../../src/renderer/claude-home/useClaudeHome', async (importOriginal) => {
+  const { create } = await import('zustand')
+  const store = create(() => ({ entry: { live: [], history: [] as unknown[], error: undefined, unconfirmed: undefined as true | undefined } }))
+  home.set = (history, unconfirmed) => store.setState(({ entry }) => ({ entry: { ...entry, history, unconfirmed } }))
+  return { ...(await importOriginal<typeof import('../../src/renderer/claude-home/useClaudeHome')>()), useClaudeHome: () => store((state) => state.entry), claudeHomeNow: () => store.getState().entry }
+})
 vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => {
   const projects = { activeId: 'p1', projects: [{ id: 'p1', name: 'one', path: '/repo/one', branch: 'main' }] }
   return { ...(await importOriginal<typeof import('../../src/renderer/projects/useProjects')>()), useProjects: () => projects }
@@ -138,6 +147,10 @@ describe('⌘F over the live transcripts', () => {
       fireEvent.change(input, { target: { value: query } })
       return input
     }
+    /** The file of a Session as the history tells it, its first and its last record so many ms from now. */
+    const file = (sessionId: string, first: number, last: number): HistorySession => ({ sessionId, firstAt: new Date(Date.now() + first).toISOString(), lastAt: new Date(Date.now() + last).toISOString(), size: 1, modifiedAt: 1, live: true })
+    /** What the window has of the Session is all there is. */
+    const whole = (sessionId: string): HistorySession => file(sessionId, 0, 0)
     const press = (name: string) => {
       const button = within(line()!).getByRole('button', { name })
       button.focus()
@@ -147,10 +160,13 @@ describe('⌘F over the live transcripts', () => {
       main.asked = []
       main.hold = undefined
       main.transcript = (_id, before) => (before === undefined ? window('a quince', 400) : window('a plum', 0))
+      home.set([])
     })
+    afterEach(() => globalThis.history.replaceState(null, '', '/'))
 
     it('says how many were not searched, reads nothing by itself, and on a press searches the whole of each', async () => {
       says('a', 'a pear')
+      home.set([whole('a')])
       const input = find('p')
       expect(line()).toBeNull()
       fireEvent.change(input, { target: { value: 'plum' } })
@@ -167,9 +183,95 @@ describe('⌘F over the live transcripts', () => {
       expect(shown()).toEqual(['1 of 1', 'node-b'])
       fireEvent.change(input, { target: { value: 'quince' } })
       expect(shown()[0]).toBe('1 match')
-      // Text that comes to the window by itself is not searched twice.
+      // The Session goes on: what the window hears of what was read is not found twice, and what was read stays.
       act(() => says('b', 'a quince'))
       expect(shown()[0]).toBe('1 match')
+      act(() => says('b', 'a grape'))
+      for (const each of ['quince', 'plum', 'grape']) {
+        fireEvent.change(input, { target: { value: each } })
+        expect([each, shown()[0], line()]).toEqual([each, '1 match', null])
+      }
+    })
+
+    it('one that goes on while it is read is searched whole', async () => {
+      let answer = (): void => undefined
+      main.hold = new Promise((done) => (answer = done))
+      says('a', 'a pear')
+      home.set([whole('a')])
+      const input = find('plum')
+      press('Search it too')
+      act(() => says('b', 'a grape'))
+      await act(async () => answer())
+      await waitFor(() => expect(line()).toBeNull(), { timeout: ms(10_000) })
+      expect(shown()[0]).toBe('1 match')
+      fireEvent.change(input, { target: { value: 'grape' } })
+      expect(shown()[0]).toBe('1 match')
+    })
+
+    it.each<[string, () => void]>([
+      ['its file began before: a Resume, or a window loaded anew', () => home.set([whole('a'), file('b', -60_000, 0)])],
+      ['the history does not name it', () => home.set([whole('a')])],
+      ['the history is of an earlier visit', () => home.set([whole('a'), whole('b')], true)],
+      ['the history does not say when it began', () => home.set([whole('a'), { ...whole('b'), firstAt: undefined }])],
+      ['another program wrote on after it', () => home.set([whole('a'), file('b', 0, 60_000)])],
+      ['the window dropped its oldest events', () => {
+        home.set([whole('a'), whole('b')])
+        useSessionLogs.setState(({ logs }) => ({ logs: { ...logs, b: { ...logs.b!, first: 1 } } }))
+      }],
+    ])('one the window has events of is not searched when %s', (_, given) => {
+      says('a', 'a pear')
+      says('b', 'a grape')
+      home.set([whole('a'), whole('b')])
+      find('grape')
+      expect(line()).toBeNull()
+      act(given)
+      expect(line()!.textContent).toMatch(/^[12] Sessions? not searched/u)
+      expect(within(line()!).getByRole('status').title).toBe('This window does not have their whole text now')
+      // What there is of it is found all the same.
+      expect(shown()[0]).toBe('1 match')
+    })
+
+    it('one that runs here is searched whole though its file has later records; once it ended, they are of another program', () => {
+      const is = (state: 'busy' | 'closed') => act(() => acceptAgentEvent({ sessionId: 'b', event: { type: 'state', state, error: null } }))
+      says('a', 'a pear')
+      is('busy')
+      home.set([whole('a'), file('b', 0, 60_000)])
+      find('pear')
+      expect(line()).toBeNull()
+      is('closed')
+      expect(line()!.textContent).toBe('1 Session not searchedSearch it too')
+    })
+
+    it('on a Linked machine, whose clock is another, only a read tells that the text is whole', async () => {
+      globalThis.history.replaceState(null, '', '/?machine=mini')
+      says('a', 'a pear')
+      says('b', 'a grape')
+      const [a, b] = [file('a', 3_600_000, 3_600_000), file('b', 3_600_000, 3_600_000)]
+      home.set([a, b])
+      find('plum')
+      press('Search them too')
+      await waitFor(() => expect(line()).toBeNull(), { timeout: ms(10_000) })
+      act(() => home.set([a, file('b', 3_600_000, 3_700_000)]))
+      expect(line()!.textContent).toBe('1 Session not searchedSearch it too')
+    })
+
+    it('one that was read is not searched any more when its file grew without a word here, or the window dropped events since', async () => {
+      says('a', 'a pear')
+      says('b', 'a grape')
+      home.set([whole('a'), file('b', -60_000, 0)])
+      find('plum')
+      press('Search it too')
+      await waitFor(() => expect(line()).toBeNull(), { timeout: ms(10_000) })
+      act(() => home.set([whole('a'), file('b', -60_000, 60_000)]))
+      expect(line()!.textContent).toBe('1 Session not searchedSearch it too')
+      press('Search it too')
+      await waitFor(() => expect(line()).toBeNull(), { timeout: ms(10_000) })
+      // Of the one event that was there at the read nothing is lost; of a second one something is.
+      const dropped = (first: number) => act(() => useSessionLogs.setState(({ logs }) => ({ logs: { ...logs, b: { ...logs.b!, first } } })))
+      dropped(1)
+      expect(line()).toBeNull()
+      dropped(2)
+      expect(line()!.textContent).toBe('1 Session not searchedSearch it too')
     })
 
     it('says which could not be read, and tries them again', async () => {
@@ -182,7 +284,9 @@ describe('⌘F over the live transcripts', () => {
       expect(shown()[0]).toBe('1 match')
       main.transcript = () => ({ ok: true, value: { found: false, events: [], cursor: { offset: 0, fileId: null }, reset: false, more: false } })
       press('Try again')
-      await waitFor(() => expect(line()).toBeNull(), { timeout: ms(10_000) })
+      expect(line()!.textContent).toBe('Reading 1 of 1 Session…')
+      // No file, or a thread of Codex that main does not know now: that is not read either.
+      await waitFor(() => expect(line()!.textContent).toBe('1 Session could not be readTry again'), { timeout: ms(10_000) })
     })
 
     it('stops with the bar', async () => {

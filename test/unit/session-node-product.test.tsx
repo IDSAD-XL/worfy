@@ -478,4 +478,16 @@ describe('Keep, Hide and Remove main refuses (worfy-polish ticket 536)', () => {
     expect(await press('Keep')).toEqual(['Could not remove the Session: the disk is full'])
     expect(await press('Remove')).toEqual([])
   })
+
+  it('data main saved takes away what it said of the same field, and not of another one (worfy-polish ticket 605)', async () => {
+    const { sayRefused, settleRefused } = await import('../../src/renderer/canvas/said-refusal')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    const patch = (data: Record<string, unknown>) => ({ op: 'patchData' as const, id: 'browser', data })
+    const said = (): number => toasts.getState().toasts.filter(({ testId }) => testId === 'layout-refused').length
+    act(() => sayRefused(undefined, patch({ profile: 'work' }), 'the disk is full'))
+    act(() => settleRefused(undefined, patch({ url: 'https://example.com' })))
+    expect(said()).toBe(1)
+    act(() => settleRefused(undefined, patch({ profile: 'home' })))
+    expect(said()).toBe(0)
+  })
 })

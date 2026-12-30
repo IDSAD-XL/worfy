@@ -490,6 +490,11 @@ function StopButton({ id }: { id: string }): ReactElement {
 
 const NO_QUESTIONS: readonly ChatQuestion[] = []
 
+/** How long the chat stands still after a press in it: what a press opens is drawn, or read, by then. */
+const HOLD_MS = 1000
+/** What a person presses to have something happen; a press on the words of a message only holds the chat. */
+const PRESSED = 'button, a, input, label, summary, [role="button"], [role="radio"], [role="checkbox"]'
+
 function Chat({ view }: { view: AssistantView }): ReactElement {
   const end = useRef<HTMLDivElement>(null)
   const now = useToday()
@@ -513,13 +518,16 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   // sent. Somebody who types an answer to a poll keeps their place.
   const atEnd = useRef(true)
   const isTyping = (): boolean => document.activeElement instanceof HTMLTextAreaElement && end.current?.parentElement?.contains(document.activeElement) === true
+  // After a press or a key in the chat it stands still for HOLD_MS, so nothing leaves from under the pointer. `row`: the
+  // message or card of a control that was pressed, and its height then; null for a press on anything else.
+  const held = useRef<{ row: HTMLElement | null; height: number } | null>(null)
   useEffect(() => {
     const chat = end.current?.parentElement
     const body = chat?.closest('.w-asst-body')
     if (chat == null || body == null) return
     const isNear = (): boolean => body.scrollHeight - body.scrollTop - body.clientHeight < 24
     let top = body.scrollTop
-    let opened = false
+    let timer: ReturnType<typeof setTimeout> | undefined
     // Only a step up leaves the end: an event that comes after the chat grew finds it further away, and nobody moved.
     const onScroll = (): void => {
       if (body.clientHeight === 0) return
@@ -527,26 +535,45 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
       else if (body.scrollTop < top) atEnd.current = false
       top = body.scrollTop
     }
-    // What the person opens grows below their eyes: they read it from its start.
-    const onClick = ({ target }: Event): void => {
-      if (target instanceof Element && target.closest('[aria-expanded]:not([aria-haspopup])') !== null) opened = true
-    }
-    const onSize = (): void => {
+    const follow = (): void => {
       if (body.clientHeight === 0) return
       if (isNear()) atEnd.current = true
-      else if (opened) atEnd.current = false
-      else if (atEnd.current && !isTyping()) end.current?.scrollIntoView?.({ block: 'end' })
-      opened = false
+      else if (held.current === null && atEnd.current && !isTyping()) end.current?.scrollIntoView?.({ block: 'end' })
+    }
+    // What the person opened grew in its own row, below their eyes: they read it from its start. What grew elsewhere, as an
+    // answer that is being written, is followed again.
+    const settle = (): void => {
+      const { row, height } = held.current ?? { row: null, height: 0 }
+      held.current = null
+      if (row !== null && row.offsetHeight > height && !isNear()) atEnd.current = false
+    }
+    const onPress = ({ target }: Event): void => {
+      if (!(target instanceof Element)) return
+      const control = target.closest(PRESSED)
+      const row = control === null ? null : ([...chat.children].find((each): each is HTMLElement => each instanceof HTMLElement && each.contains(control)) ?? null)
+      if (held.current === null || held.current.row !== row) {
+        settle()
+        held.current = { row, height: row?.offsetHeight ?? 0 }
+      }
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        settle()
+        follow()
+      }, HOLD_MS)
     }
     body.addEventListener('scroll', onScroll, { passive: true })
-    chat.addEventListener('click', onClick, true)
+    chat.addEventListener('click', onPress, true)
+    chat.addEventListener('keydown', onPress, true)
     // Steps under an answer, a list that is read, a narrower panel: the chat grows without a new message too.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onSize)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow)
     observer?.observe(body)
     observer?.observe(chat)
     return () => {
       body.removeEventListener('scroll', onScroll)
-      chat.removeEventListener('click', onClick, true)
+      chat.removeEventListener('click', onPress, true)
+      chat.removeEventListener('keydown', onPress, true)
+      clearTimeout(timer)
+      held.current = null
       observer?.disconnect()
     }
   }, [])
@@ -559,7 +586,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
     seen.current = { rows, newest, now: true, mine }
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
     const news = before === null || before.rows !== rows || (!before.now && before.newest !== newest)
-    const follows = before?.now !== true || before.mine !== mine || (atEnd.current && !isTyping())
+    const follows = before?.now !== true || before.mine !== mine || (atEnd.current && held.current === null && !isTyping())
     if (!news || !follows) return
     atEnd.current = true
     end.current?.scrollIntoView?.({ block: 'end' })

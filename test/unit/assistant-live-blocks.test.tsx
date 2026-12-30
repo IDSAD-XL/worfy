@@ -284,26 +284,112 @@ describe('the place of the chat', () => {
       expect(scroll).toHaveLength(1)
     })
 
-    it('what the person opens in it, or writes in a poll of it, does not move them', async () => {
+    it('what the person writes in a poll of it does not move them', async () => {
       chat(said('m2', 'assistant', ROUND))
       above(0)
       await press(screen.getAllByRole('button', { name: 'Answer in your own words' })[0]!)
       act(() => screen.getByRole('textbox', { name: /own words|Time/ }).focus())
-      scroll.length = 0
-      grows(200)
-      expect(scroll).toEqual([])
-      act(() => (document.activeElement as HTMLElement).blur())
-      const opener = document.querySelector('.w-asst-chat')!.appendChild(document.createElement('button'))
-      opener.setAttribute('aria-expanded', 'false')
-      above(0)
-      fireEvent.click(opener)
-      grows(200)
-      expect(scroll).toEqual([])
-      // Closed again, the end is in sight: it follows as before.
-      grows(0)
-      grows(100)
-      expect(scroll).toHaveLength(1)
-      opener.remove()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        fireEvent.keyDown(document.activeElement!, { key: 'a' })
+        act(() => void vi.advanceTimersByTime(1000))
+        scroll.length = 0
+        grows(200)
+        expect(scroll).toEqual([])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    describe('after a press or a key in it', () => {
+      beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }))
+      afterEach(() => void vi.useRealTimers())
+      // A poll of its own for each: what is picked in one is kept by the id of its message.
+      let round = ''
+      beforeEach(() => void (round = `r-${crypto.randomUUID()}`))
+      // A pick brings the next question of the poll into sight by itself.
+      const toEnd = () => scroll.filter(({ to }) => to !== 'poll-question')
+      const later = (time: number) => act(() => void vi.advanceTimersByTime(time))
+      const tall = (row: Element, height: number): void => void Object.defineProperty(row, 'offsetHeight', { configurable: true, value: height })
+      const rowOf = (inside: Element): Element => [...document.querySelector('.w-asst-chat')!.children].find((row) => row.contains(inside))!
+
+      it.each<[string, () => Element]>([
+        ['Change', () => {
+          chat(said(round, 'assistant', ROUND))
+          fireEvent.click(screen.getAllByRole('radio')[0]!)
+          later(1000)
+          return screen.getByTestId('poll-change')
+        }],
+        ['Open again', () => {
+          chat(said(round, 'assistant', ROUND), said('m3', 'you', 'In my own words'), said('m4', 'assistant', 'Fine.'))
+          return screen.getByTestId('poll-reopen')
+        }],
+      ])('what %s opens is read from its start, whenever the rest of it comes', (_, control) => {
+        const button = control()
+        const row = rowOf(button)
+        tall(row, 100)
+        above(0)
+        scroll.length = 0
+        fireEvent.click(button)
+        // A first line, and then what was read.
+        tall(row, 120)
+        grows(20)
+        tall(row, 500)
+        grows(400)
+        later(1000)
+        expect(toEnd()).toEqual([])
+        // It stays so until the person is at the end again.
+        grows(500)
+        wake('w1')
+        expect(toEnd()).toEqual([])
+        above(0)
+        grows(100)
+        expect(toEnd()).toHaveLength(1)
+      })
+
+      it.each<[string, () => void]>([
+        ['a press on a control that opens nothing', () => void fireEvent.click(rowOf(screen.getByText('Fine.')).querySelector('button')!)],
+        ['a press on the words of the answer that is being written', () => void fireEvent.click(rowOf(document.querySelector('[data-state="pending"]')!))],
+        ['a key', () => void fireEvent.keyDown(rowOf(screen.getByText('Fine.')).querySelector('button')!, { key: 'Tab' })],
+      ])('%s holds it for a second, and then it follows the answer', (_, act_) => {
+        chat(said('m2', 'assistant', 'Fine.'), said('m3', 'you', 'Look at it'), PENDING('m4'))
+        above(0)
+        scroll.length = 0
+        act_()
+        tall(rowOf(document.querySelector('[data-state="pending"]')!), 300)
+        grows(200)
+        later(999)
+        wake('w1')
+        expect(toEnd()).toEqual([])
+        later(1)
+        expect(toEnd()).toHaveLength(1)
+        grows(100)
+        expect(toEnd()).toHaveLength(2)
+      })
+
+      it('their own message goes to its end at once', () => {
+        chat(said(round, 'assistant', ROUND))
+        above(0)
+        scroll.length = 0
+        fireEvent.click(screen.getAllByRole('radio')[0]!)
+        act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('m9', 'you', 'And now?'), PENDING('m10')] })))
+        expect(toEnd()).toHaveLength(1)
+      })
+
+      it('of two presses the first keeps what it opened', () => {
+        chat(said(round, 'assistant', ROUND), said('m3', 'you', 'In my own words'), said('m4', 'assistant', 'Fine.'))
+        const row = rowOf(screen.getByTestId('poll-reopen'))
+        tall(row, 100)
+        above(0)
+        scroll.length = 0
+        fireEvent.click(screen.getByTestId('poll-reopen'))
+        tall(row, 400)
+        grows(300)
+        fireEvent.click(rowOf(screen.getByText('Fine.')))
+        later(1000)
+        grows(400)
+        expect(toEnd()).toEqual([])
+      })
     })
   })
 
