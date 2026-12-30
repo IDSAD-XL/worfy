@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ActionLauncher } from '../../src/main/actions/launch'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { observeSessionLimits } from '../../src/main/agent/limits'
-import { Orchestrators } from '../../src/main/agent/orchestrator'
+import { Orchestrators, OWNER_CHECK_LIST_WAITS } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, STATIC_CLAUDE_PARTS } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import { UNATTENDED_MODE_MESSAGE, unattendedPresetMessage } from '../../src/main/agent/session-settings'
@@ -49,7 +49,8 @@ import { DEFAULT_SETTINGS, type SessionSettings } from '../../src/shared/agent/s
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import { RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import { ORCHESTRATOR_HEIGHT, ORCHESTRATOR_KIND, ORCHESTRATOR_WIDTH, readOrchestratorData } from '../../src/shared/ipc/orchestrator'
-import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
+import { ownerCheckListText } from '../../src/shared/actions/render-template'
+import { DEFAULT_ACTION_TEMPLATES, PLUGIN_HARNESS_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../src/shared/vendors/capabilities'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import { approvePluginHooks } from '../fixtures/codex-app-server/hook-runner.mjs'
@@ -195,8 +196,6 @@ interface HarnessOptions {
   elsewhere?: (vendor: VendorId) => Promise<string | null>
   /** Auto-continue on for the Project (worfy-retry ticket 05): AutopilotDeps.retry with the switch on. */
   autoContinue?: boolean
-  /** AutopilotDeps.tasksGraceMs: the wait for a turn after the last background task ended. */
-  tasksGraceMs?: number
 }
 
 /**
@@ -390,7 +389,6 @@ function harness(options: HarnessOptions) {
     harness: () => 'plugin',
     keepAwake: () => ({ start: () => undefined, stop: () => undefined }),
     settleMs: 60_000,
-    ...(options.tasksGraceMs === undefined ? {} : { tasksGraceMs: options.tasksGraceMs }),
   })
   autopilots.push(autopilot)
   launcher.attachAutopilot(autopilot)
@@ -457,8 +455,8 @@ describe('Autopilot on a Codex Orchestrator (worfy-multi-vendor ticket 37)', () 
   it.each([
     ['ends', false],
     ['is gone with the process of Codex', true],
-  ])('waits for a Subagent that works on after the turn, until it %s', async (_name, dies) => {
-    const h = harness({ vendor: () => 'codex', scripts: ['turn', 'autopilot-subagent', 'resume'], hooksApproved: true, tasksGraceMs: 20 })
+  ])('waits for a Subagent that works on after the turn, until it %s, and not two minutes more', async (_name, dies) => {
+    const h = harness({ vendor: () => 'codex', scripts: ['turn', 'autopilot-subagent', 'resume'], hooksApproved: true })
     await h.autopilot.start(PROJECT, EPIC)
     await until(() => h.autopilot.state(PROJECT).backgroundTasks === 1, 'the run to wait for the Subagent')
     expect(h.autopilot.state(PROJECT)).toMatchObject({ status: 'running', backgroundTasks: 1 })
@@ -471,6 +469,36 @@ describe('Autopilot on a Codex Orchestrator (worfy-multi-vendor ticket 37)', () 
     else await h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!).commands()
     await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to go on')
     expect(h.autopilot.state(PROJECT).backgroundTasks).toBe(0)
+  })
+
+  // worfy-polish ticket 613: Codex starts no turn with the end of a Subagent, so nobody waits two minutes for one.
+  it("a run that waits for the person's Orchestrator takes it as soon as its last Subagent has ended", async () => {
+    const h = harness({ vendor: () => 'codex', scripts: ['autopilot-subagent', 'autopilot-wave', 'resume'], hooksApproved: true })
+    const session = h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!)
+    session.send('Fix the parser')
+    await until(() => session.state === 'idle' && session.backgroundTasks().length === 1, 'the Subagent that works on')
+    await h.autopilot.start(PROJECT, EPIC)
+    expect(h.autopilot.state(PROJECT)).toMatchObject({ status: 'waiting', waitingFor: 'orchestrator', busy: { turn: false } })
+    // The fake ends the Subagent after this request.
+    await h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!).commands()
+    await until(() => h.request(2, 'thread/start') !== undefined || h.request(2, 'thread/resume') !== undefined, 'the run to take the Orchestrator')
+    expect((await h.journal()).map(({ kind }) => kind)).toContain('orchestrator-free')
+  })
+
+  // worfy-polish ticket 613: only Claude Code of this build surely reads a list of checks ("Accept by use", ticket 602).
+  it.each<[string, VendorId, number]>([
+    ['Codex', 'codex', 1],
+    ['Claude Code', 'claude', 0],
+  ])('New Orchestrator Session on %s: a list of checks that waits in the queue is named in the chat', async (_name, next, told) => {
+    let vendor: VendorId = 'claude'
+    const h = harness({ vendor: () => vendor, scripts: ['turn'] })
+    const list = ownerCheckListText({ template: PLUGIN_HARNESS_TEMPLATES.ownerCheck, file: '/data/owner-checks/list.json', items: [{ epic: EPIC, num: 1, item: 1 }, { epic: EPIC, num: 1, item: 2 }], words: 'accepted by use' })!
+    h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!).adoptQueue({ items: [{ id: 'q-1', text: list, attachments: [] }], paused: true })
+    vendor = next
+    const view = await h.orchestrators.newConversation(PROJECT)
+    expect(view.vendor).toBe(next)
+    expect(h.registry.get(view.sessionId!).queued()).toMatchObject({ items: [{ text: list }], paused: true })
+    expect(h.observed.flatMap((event) => (event.type === 'notice' && event.text === OWNER_CHECK_LIST_WAITS ? [event.kind] : []))).toEqual(Array<string>(told).fill('notification'))
   })
 
   it("starts on the Project's defaultVendor: a Node saved with a Claude Code session starts a new Codex thread on the Vendor's own model, and the next start resumes that thread", async () => {

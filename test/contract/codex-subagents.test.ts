@@ -82,7 +82,8 @@ function fake(script: string) {
     log: () => undefined,
   })
   const sent = (): Record<string, unknown>[] => readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
-  return { part: codexSubagentsPart({ start, codexHomes: async () => [codexHome] }), sent, started }
+  // worfy started after all the script tells of.
+  return { part: codexSubagentsPart({ start, codexHomes: async () => [codexHome], startedAt: 1_793_000_100_000 }), sent, started }
 }
 
 const exited = (child: ChildProcess): Promise<void> => (hasExited(child) ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve())))
@@ -110,6 +111,24 @@ describe('the Subagents of a Codex Session (thread/read, thread/list)', () => {
       ['thread/read', { threadId: SESSION, includeTurns: true }],
       ['thread/list', { limit: 100, sortKey: 'created_at', sortDirection: 'desc', sourceKinds: [...SUBAGENT_SOURCE_KINDS] }],
     ])
+    expect(at.started).toHaveLength(1)
+    await exited(at.started[0] as ChildProcess)
+  })
+
+  // worfy-polish ticket 613, on a script written after the protocol types.
+  it('asks the own thread of a Subagent whose end the Session\'s thread does not have, and of no other; one that cannot be read keeps the tree', async () => {
+    const at = fake('subagents-worked-on')
+    const tree = await at.part.tree(SESSION)
+    expect(shown(tree).map(({ name, status, depth, durationMs }) => [name, status, depth, durationMs])).toEqual([
+      // Its own turn completed 40 s after it started.
+      ['Ada', 'done', 1, 40_000],
+      // Ada's own Subagent has its end in Ada's thread.
+      ['Cy', 'done', 2, 5000],
+      // Codex refused to read its thread: worfy started since its last word, so nothing runs it.
+      ['Bo', 'interrupted', 1, 0],
+    ])
+    const reads = at.sent().flatMap((message) => (message.method === 'thread/read' ? [(message.params as { threadId: string }).threadId] : []))
+    expect(reads).toEqual([SESSION, ADA, BO])
     expect(at.started).toHaveLength(1)
     await exited(at.started[0] as ChildProcess)
   })
@@ -186,6 +205,62 @@ describe('codexSubagentTree', () => {
   it('says interrupted for a Subagent still running when the Session\'s last turn was interrupted', () => {
     const tree = codexSubagentTree(withTurn(root, [activity(1, 'started', ADA, T0 + 1)], 'interrupted'), [spawned(ADA, SESSION, 'Ada')], new Map())
     expect(tree.map((info) => info.status)).toEqual(['interrupted'])
+  })
+
+  // worfy-polish ticket 613: Codex records in the Session's thread no end of a Subagent that worked on after the turn.
+  describe('a Subagent whose end the Session\'s thread does not have', () => {
+    type OwnTurn = { status: 'completed' | 'failed' | 'interrupted' | 'inProgress'; startedAt: number; completedAt?: number }
+    const own = (...turns: OwnTurn[]): Thread =>
+      spawned(ADA, SESSION, 'Ada', { turns: turns.map((turn, index) => ({ id: `own_${index}`, rootTurnId: null, items: [], error: null, completedAt: null, durationMs: null, ...turn })) as unknown as Thread['turns'] })
+    const ended = withTurn(root, [activity(1, 'started', ADA, T0 + 1)])
+    /** What the tree says of Ada: her status and how long she worked. `startedAt`: when worfy started, in seconds. */
+    const ada = (thread: Thread | null, { session = ended, startedAt = null }: { session?: Thread; startedAt?: number | null } = {}) => {
+      const [info] = codexSubagentTree(session, [spawned(ADA, SESSION, 'Ada')], new Map(), { threads: new Map(thread === null ? [] : [[ADA, thread]]), startedAt: startedAt === null ? null : startedAt * 1000 })
+      return [info?.status, info?.durationMs]
+    }
+
+    it.each<[string, OwnTurn, [string, number]]>([
+      ['completed', { status: 'completed', startedAt: T0 + 1, completedAt: T0 + 40 }, ['done', 39_000]],
+      ['failed', { status: 'failed', startedAt: T0 + 1, completedAt: T0 + 20 }, ['error', 19_000]],
+      ['was interrupted', { status: 'interrupted', startedAt: T0 + 1, completedAt: T0 + 10 }, ['interrupted', 9000]],
+    ])('ended as the last turn of its own thread, which %s, also when the Session was interrupted', (_name, turn, expected) => {
+      expect(ada(own({ status: 'completed', startedAt: T0 + 1, completedAt: T0 + 2 }, turn))).toEqual(expected)
+      expect(ada(own(turn), { session: withTurn(root, [activity(1, 'started', ADA, T0 + 1)], 'interrupted') })).toEqual(expected)
+    })
+
+    it('runs while its last turn has no end, until worfy starts again: then nothing runs it', () => {
+      // Codex gives a turn whose end it did not record as interrupted, with no time of its end.
+      for (const status of ['interrupted', 'inProgress'] as const) {
+        const open = own({ status, startedAt: T0 + 5 })
+        expect(ada(open)).toEqual(['running', null])
+        expect(ada(open, { startedAt: T0 + 4 })).toEqual(['running', null])
+        expect(ada(open, { startedAt: T0 + 60 })).toEqual(['interrupted', 4999])
+        // A thread of a terminal says nothing by its age.
+        expect(ada(open, { startedAt: T0 + 60, session: { ...ended, originator: 'codex_cli_rs' } })).toEqual(['running', null])
+      }
+      // Its own thread could not be read, or has no turn: the last word of the Session's thread counts.
+      for (const none of [null, own()]) {
+        expect(ada(none, { startedAt: T0 + 60 })).toEqual(['interrupted', 0])
+        expect(ada(none, { startedAt: T0 })).toEqual(['running', null])
+      }
+    })
+
+    it('set working again after that turn, it runs while the turn of the Session does, and has ended as it did once that is over', () => {
+      const thread = own({ status: 'completed', startedAt: T0 + 1, completedAt: T0 + 10 })
+      const told = (status: 'completed' | 'inProgress' | 'interrupted') => withTurn(root, [activity(1, 'started', ADA, T0 + 1), activity(2, 'interacted', ADA, T0 + 20)], status)
+      expect(ada(thread, { session: told('inProgress') })).toEqual(['running', null])
+      expect(ada(thread, { session: told('completed') })).toEqual(['done', 9000])
+      // worfy started since: the Session's turn is over, whatever its thread says.
+      expect(ada(thread, { session: told('interrupted'), startedAt: T0 + 60 })).toEqual(['done', 9000])
+      // Told in the second its turn ended: nothing came after.
+      const same = withTurn(root, [activity(1, 'started', ADA, T0 + 1), activity(2, 'interacted', ADA, T0 + 10.5)], 'inProgress')
+      expect(ada(thread, { session: same })).toEqual(['done', 9000])
+    })
+
+    it('the end its parent has is the one that counts', () => {
+      const session = withTurn(root, [activity(1, 'started', ADA, T0 + 1), activity(2, 'completed', ADA, T0 + 4)])
+      expect(ada(own({ status: 'interrupted', startedAt: T0 + 1 }), { session, startedAt: T0 + 60 })).toEqual(['done', 3000])
+    })
   })
 
   it('takes the status and the answer of a collab call\'s agent states, the latest last', () => {

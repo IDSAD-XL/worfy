@@ -62,7 +62,7 @@ export const THREAD_PAGES = 20
 const WORFY_ORIGINATOR = 'worfy'
 
 /** Where a thread was started: in worfy, outside it, or null when Codex did not record it. */
-function originOf(thread: Thread): HistorySession['origin'] {
+export function originOf(thread: Thread): HistorySession['origin'] {
   if (typeof thread.originator !== 'string' || thread.originator === '') return null
   return thread.originator === WORFY_ORIGINATOR ? 'worfy' : 'external'
 }
@@ -124,7 +124,7 @@ const unfinished = (item: ThreadItem): boolean => 'status' in item && item.statu
  * time is in whole seconds, so it counts to the end of its second. Not `thread.updatedAt`: Codex may move it when a thread
  * is resumed, and worfy resumes its Sessions after a restart.
  */
-function lastSign(turns: readonly Turn[]): number | null {
+export function lastSign(turns: readonly Turn[]): number | null {
   const times = turns.flatMap((turn) => [
     ...[turn.startedAt, turn.completedAt].flatMap((at) => (typeof at === 'number' ? [at * 1000 + 999] : [])),
     ...turn.items.flatMap(({ startedAtMs, completedAtMs }) => [startedAtMs, completedAtMs].flatMap((at) => (typeof at === 'number' ? [at] : []))),
@@ -147,6 +147,9 @@ function deadTurns(thread: Thread, startedAt: number | null): number {
   return since < 0 ? turns.length : since
 }
 
+/** Whether Codex recorded no end of the turn: it runs, or its process was killed (mayRun). */
+export const openTurn = (turn: Turn): boolean => turn.status === 'inProgress' || (turn.status === 'interrupted' && typeof turn.completedAt !== 'number' && (turn.error ?? null) === null)
+
 /**
  * Whether the turn may still run. Only the Codex that runs a turn knows it as `inProgress`: worfy reads the thread by an
  * app-server of its own, which gives a turn whose end is not recorded as `interrupted`, with no end time and no error
@@ -156,10 +159,9 @@ function deadTurns(thread: Thread, startedAt: number | null): number {
  */
 function mayRun(turns: readonly Turn[], turn: Turn, dead: boolean): boolean {
   if (dead) return false
-  const open = (each: Turn): boolean => each.status === 'inProgress' || (each.status === 'interrupted' && typeof each.completedAt !== 'number' && (each.error ?? null) === null)
   const root = turns.find(({ id }) => id === turn.rootTurnId) ?? turn
   const last = turns.at(-1)
-  return open(turn) && open(root) && (turn === last || root === last)
+  return openTurn(turn) && openTurn(root) && (turn === last || root === last)
 }
 
 /**
