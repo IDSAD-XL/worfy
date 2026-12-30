@@ -123,7 +123,8 @@ afterEach(() => {
 
 describe('the format of the countdown', () => {
   it('m:ss under an hour, h:mm:ss from an hour on, 0:00 once the time has passed; local time, with the date on another day', async () => {
-    const { countdownText, localTime } = await import('../../src/shared/ipc/auto-continue')
+    const { countdownText } = await import('../../src/shared/ipc/auto-continue')
+    const { clockText } = await import('../../src/shared/clock-text')
     expect(countdownText(NOW + 252_000, NOW)).toBe('4:12')
     expect(countdownText(NOW + 1_660_000, NOW)).toBe('27:40')
     expect(countdownText(NOW + 7_985_000, NOW)).toBe('2:13:05')
@@ -133,8 +134,8 @@ describe('the format of the countdown', () => {
     expect(countdownText(NOW, NOW)).toBe('0:00')
     expect(countdownText(NOW - 10_000, NOW)).toBe('0:00')
     expect(countdownText(NOW + 74 * 3_600_000, NOW)).toBe('74:00:00')
-    expect(localTime(new Date(2026, 10, 7, 14, 20).getTime(), NOW)).toBe('14:20')
-    expect(localTime(new Date(2026, 10, 9, 9, 5).getTime(), NOW)).toBe('2026-11-09 09:05')
+    expect(clockText(new Date(2026, 10, 7, 14, 20).getTime(), NOW)).toBe('14:20')
+    expect(clockText(new Date(2026, 10, 9, 9, 5).getTime(), NOW)).toBe('2026-11-09 09:05')
   })
 })
 

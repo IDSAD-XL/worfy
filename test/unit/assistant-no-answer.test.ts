@@ -84,6 +84,8 @@ describe('no answer in the Chat: the reason worfy knows', () => {
       { starts: [[init, refusal({ rateLimitType: 'seven_day' }), ...limitsUp]], limits: { windows: { five_hour: window(inHours(1)), seven_day: window(inHours(4), 'allowed') } } },
       `${LIMITS} They reset at 16:00: send your message again after that.`,
     ],
+    // The Assistant is on Opus here (worfy-polish ticket 603).
+    ['the Limits, with the week of another model refused too', { starts: [[init, ...limitsUp]], limits: { windows: { five_hour: window(inHours(1)), seven_day_sonnet: window(inHours(4)) } } }, `${LIMITS} They reset at 13:00: send your message again after that.`],
     ['the Limits, told by the error alone', { starts: [[init, ...limitsUp]] }, `${LIMITS} I do not know when they reset: try again later.`],
     ['no way to the service', { starts: [turn('API Error: Unable to connect to API. Check your internet connection', 'unknown')] }, OFFLINE],
     ['a refused connection, which only its code tells', { starts: [turn(`API Error: ${SAID}`, 'server_error', { api_error: 'connection_failed' })] }, OFFLINE],

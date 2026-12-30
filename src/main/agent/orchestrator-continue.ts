@@ -286,6 +286,7 @@ export class OrchestratorContinue {
         ...timing,
       },
       projectId,
+      () => entry.vendor,
     )
     const entry: Entry = { projectId, sessionId, vendor, retry, limits, unwatch: () => undefined, inTurn: false, held: null }
     entry.unwatch = limits.watch((id) => id === entry.sessionId)

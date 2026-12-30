@@ -96,7 +96,7 @@ describe('resumeAt', () => {
     const refused = { kind: 'at', at: NOW + 2 * H + RESUME_MARGIN_MS, resetsAt: NOW + 2 * H, window: 'five_hour' }
     const recheck = { kind: 'recheck', at: NOW + RECHECK_MS }
     for (const more of [{}, { farReset: 'wait' as const }]) {
-      const again = { now: NOW, since: NOW - RECHECK_MS, retried: true as const, ...more }
+      const again = { now: NOW, since: NOW - RECHECK_MS, triedAt: NOW - RECHECK_MS, ...more }
       const both = limits({ seven_day: room, five_hour: win(S(NOW + 2 * H), 'rejected') })
       expect(resumeAt({ hit, limits: both, now: NOW, since: NOW, ...more })).toEqual(recheck)
       expect(resumeAt({ hit, limits: both, ...again })).toEqual(refused)
@@ -124,7 +124,7 @@ describe('resumeAt', () => {
     const opus = win(S(NOW + 96 * H), 'rejected')
     const room = win(S(NOW + 4 * H), 'allowed')
     const byText = { window: 'five_hour', resetsAt: S(NOW - H), byText: true as const }
-    const again = { now: NOW, since: NOW - RECHECK_MS, retried: true as const, farReset: 'wait' as const }
+    const again = { now: NOW, since: NOW - RECHECK_MS, triedAt: NOW - RECHECK_MS, farReset: 'wait' as const }
 
     it('is not waited for by a Session on another model, whoever named it', () => {
       const recheck = { kind: 'recheck', at: NOW + RECHECK_MS }
@@ -150,7 +150,8 @@ describe('resumeAt', () => {
 
   // worfy-polish ticket 603.
   describe('refused by the text alone, and nothing known to refuse', () => {
-    const share = (hours: number, utilization = 0.3): LimitWindowState => ({ ...win(S(NOW + hours * H)), utilization })
+    // As a terminal draws it: the share may be of its own last answer, before the refusal.
+    const share = (hours: number, utilization = 0.3): LimitWindowState => ({ ...win(S(NOW + hours * H)), utilization, source: 'statusline' })
     const none = { window: null, resetsAt: null }
     const byText = { window: 'five_hour', resetsAt: S(NOW + 4 * H), byText: true as const }
     const five = { kind: 'at', at: NOW + 3 * H + RESUME_MARGIN_MS, resetsAt: NOW + 3 * H, window: 'five_hour' }
@@ -162,22 +163,40 @@ describe('resumeAt', () => {
       for (const more of modes) {
         for (const hit of [none, byText]) {
           expect(resumeAt({ hit, limits: state, now: NOW, since: NOW, ...more })).toEqual(recheck)
-          expect(resumeAt({ hit, limits: state, now: NOW, since: NOW - RECHECK_MS, retried: true, ...more })).toEqual(five)
+          expect(resumeAt({ hit, limits: state, now: NOW, since: NOW - RECHECK_MS, triedAt: NOW - RECHECK_MS, ...more })).toEqual(five)
         }
         // An event told that a window refuses and named a reset that has passed: a try is right, no wait for another one.
-        expect(resumeAt({ hit: { window: 'five_hour', resetsAt: S(NOW - H) }, limits: state, now: NOW, since: NOW - RECHECK_MS, retried: true, ...more })).toEqual(recheck)
+        expect(resumeAt({ hit: { window: 'five_hour', resetsAt: S(NOW - H) }, limits: state, now: NOW, since: NOW - RECHECK_MS, triedAt: NOW - RECHECK_MS, ...more })).toEqual(recheck)
       }
     })
 
     it('never the reset of a window told to have room, nor of the week of another model', () => {
       const state = limits({ five_hour: win(S(NOW + 3 * H), 'allowed'), seven_day_opus: share(5), seven_day: win(S(NOW + 9 * H), 'allowed_warning') })
-      expect(resumeAt({ hit: none, limits: state, model: 'claude-sonnet-5-0', now: NOW, since: NOW - RECHECK_MS, retried: true, farReset: 'wait' })).toEqual(recheck)
+      expect(resumeAt({ hit: none, limits: state, model: 'claude-sonnet-5-0', now: NOW, since: NOW - RECHECK_MS, triedAt: NOW - RECHECK_MS, farReset: 'wait' })).toEqual(recheck)
+    })
+
+    it('never one whose room the agent itself or the usage request told of since the refusal; a share of before it is no such word', () => {
+      const triedAt = NOW - RECHECK_MS
+      const plan = (window: LimitWindowState, more: object = {}) => resumeAt({ hit: none, limits: limits({ seven_day: window }), now: NOW, since: triedAt, triedAt, ...more })
+      const week = { kind: 'at', at: NOW + 20 * H + RESUME_MARGIN_MS, resetsAt: NOW + 20 * H, window: 'seven_day' }
+      for (const more of modes) {
+        for (const source of ['sdk', 'usage']) {
+          for (const receivedAt of [triedAt, NOW - 60_000]) expect(plan({ ...share(20, 0.1), source, receivedAt }, more), `${source} ${receivedAt}`).toEqual(recheck)
+          expect(plan({ ...share(20, 0.1), source, receivedAt: triedAt - 1 }, more)).toEqual(week)
+          // It names no share: no word of room.
+          expect(plan({ ...share(20), utilization: null, source, receivedAt: NOW }, more)).toEqual(week)
+        }
+        expect(plan({ ...share(20, 0.1), receivedAt: NOW }, more)).toEqual(week)
+      }
+      // Nor is it waited for after the 24 hours of tries: the run stops with the reason, as before.
+      const far = { ...share(116, 0.1), source: 'usage', receivedAt: NOW - 60_000 }
+      expect(plan(far, { since: NOW - MAX_WAIT_MS, farReset: 'wait' })).toMatchObject({ kind: 'give-up' })
     })
 
     it('a reset past the 24 hours: the tries go on until then, and with Auto-continue on it is waited for after them, not given up', () => {
       const state = limits({ seven_day: share(120) })
-      for (const more of modes) expect(resumeAt({ hit: none, limits: state, now: NOW, since: NOW - RECHECK_MS, retried: true, ...more })).toEqual(recheck)
-      const late = { hit: none, limits: state, now: NOW, since: NOW - MAX_WAIT_MS, retried: true as const }
+      for (const more of modes) expect(resumeAt({ hit: none, limits: state, now: NOW, since: NOW - RECHECK_MS, triedAt: NOW - RECHECK_MS, ...more })).toEqual(recheck)
+      const late = { hit: none, limits: state, now: NOW, since: NOW - MAX_WAIT_MS, triedAt: NOW - RECHECK_MS }
       expect(resumeAt(late)).toMatchObject({ kind: 'give-up' })
       expect(resumeAt({ ...late, farReset: 'wait' })).toEqual({ kind: 'at', at: NOW + 120 * H + RESUME_MARGIN_MS, resetsAt: NOW + 120 * H, window: 'seven_day', far: true })
     })

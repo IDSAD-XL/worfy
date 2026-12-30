@@ -75,6 +75,10 @@ describe('a notice that names a time', () => {
     })
   })
 
+  it('the words twice in a text: the last ones are the time', () => {
+    inZone('America/New_York', () => expect(shown(event({ text: 'worfy: the branch 23:32, next try at 23:32' }))[0]).toBe('worfy: the branch 23:32, next try at 16:32'))
+  })
+
   it('passes the check of the events on its way to the window', () => {
     expect(agentEvent.parse(event())).toEqual(event())
   })

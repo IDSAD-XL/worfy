@@ -465,6 +465,19 @@ describe('Auto-continue of a manual turn of the Orchestrator (worfy-retry ticket
     expect(h.timers.live()).toEqual([])
   })
 
+  // worfy-polish ticket 603: the fake Session is on Opus.
+  it.each([
+    ['the refused week of another model is not waited for: a try in 30 minutes', 'seven_day_sonnet', { window: null, until: START_MS + RECHECK_MS }],
+    ['the refused week of its own model is waited for', 'seven_day_opus', { window: 'seven_day_opus', until: START_MS + 96 * 3_600_000 + RESUME_MARGIN_MS }],
+  ])('%s', async (_name, window, wait) => {
+    const h = harness({ script: 'orchestrator-continue-limits-text' })
+    h.tracker.record([{ window, state: { utilization: 1, resetsAt: START_MS / 1000 + 96 * 3600, status: 'rejected', receivedAt: START_MS - 1000, source: 'sdk' } }])
+    await h.open()
+    h.write(PERSON)
+    await until(() => h.continuer.wait(PROJECT) !== null, 'the wait for the Limits')
+    expect(h.continuer.wait(PROJECT)).toEqual({ kind: 'limits', ...wait })
+  })
+
   it('the Masking settings cannot be read when the wait is over (worfy-polish ticket 427): the continuation does not go, and the chat says why', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     let broken = false

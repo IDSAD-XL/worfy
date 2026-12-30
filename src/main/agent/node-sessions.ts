@@ -325,6 +325,8 @@ const kindOf = (nodeId: string, run: boolean): string => `${run ? 'run' : 'sessi
 /** What the marks of one Node give its Session at once: their queues one behind the other, held when one of them is. */
 function joined(deliveries: readonly RestartDelivery[]): RestartDelivery {
   const queues = deliveries.map((delivery) => delivery.queue)
+  // One start of worfy made them all: each names the same time.
+  const time = deliveries.find((delivery) => delivery.time !== undefined)?.time
   return {
     text: deliveries.find((delivery) => delivery.text !== null)?.text ?? null,
     queue: {
@@ -335,6 +337,7 @@ function joined(deliveries: readonly RestartDelivery[]): RestartDelivery {
     },
     before: deliveries.flatMap((delivery) => delivery.before),
     after: deliveries.flatMap((delivery) => delivery.after),
+    ...(time === undefined ? {} : { time }),
   }
 }
 

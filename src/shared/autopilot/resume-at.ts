@@ -27,7 +27,7 @@
 // A passing 429 (worfy-polish ticket 419): the API limits requests for a moment and says it is no refusal of the
 // Limits (isPassingRateLimit). The run waits as for a refusal with no reset time — a try every RECHECK_MS, MAX_WAIT_MS
 // at most — but reads no window: one used up earlier, of another model say, has nothing to do with it.
-import { limitsOfModel, refusesNow, usesWindow, type LimitsState, type LimitWindow, type LimitWindowState } from '../agent/limits'
+import { limitsOfModel, refusesNow, roomToldSince, usesWindow, type LimitsState, type LimitWindow, type LimitWindowState } from '../agent/limits'
 
 /** Added to a reset time: the reset is the server's, and a message sent on the second may still be refused. */
 export const RESUME_MARGIN_MS = 2 * 60_000
@@ -97,7 +97,7 @@ export type ResumePlan =
 
 export interface ResumeInput {
   hit: LimitsHit
-  /** The Limits state of limits.json (resetsAt in Unix seconds there). */
+  /** The Limits state of limits.json (resetsAt in Unix seconds there): of Claude alone, empty for a Session of another Vendor. */
   limits: LimitsState
   /** The model the refused Session runs on: the week of another model is never waited for. Absent, null: not known, every window counts. */
   model?: string | null
@@ -107,8 +107,11 @@ export interface ResumeInput {
   since: number
   /** Both the Limits and a passing 429 refused since `since`: the reason of a stop names both (worfy-polish ticket 425). */
   mixed?: true
-  /** A try after RECHECK_MS of this wait was refused too: with a refusal by its text alone (byTextAlone), another window may be the one that refuses. */
-  retried?: true
+  /**
+   * When the first refusal of the Limits came that this wait answered with a try after RECHECK_MS (ms); the try was refused
+   * too. With a refusal by its text alone (byTextAlone), another window may then be the one that refuses. Absent: no try yet.
+   */
+  triedAt?: number
   /**
    * `wait`: Auto-continue is on for the Project (worfy-retry ticket 05) — a known reset more than
    * MAX_WAIT_MS away is waited for. Absent: past MAX_WAIT_MS the run gives up, as before the switch.
@@ -152,20 +155,24 @@ function resetFromLimits(limits: LimitsState, window: string | null, now: number
 }
 
 /**
- * The next reset of the windows that may refuse although their share is not known to be full: no status came for them, and
- * the share may be of before the refusal (worfy-polish ticket 603). The next one, not the last: a try after it tells more.
+ * Whether the window may refuse although its share is not known to be full: no status came for it, and the share may be of
+ * before the refusal that came at `refusedAt` (worfy-polish ticket 603).
  */
-function nextUnsureReset(limits: LimitsState, now: number): KnownReset | null {
+export const mayRefuse = (window: LimitWindowState, refusedAt: number): boolean => window.status === null && !roomToldSince(window, refusedAt)
+
+/** The next reset of the windows that may refuse (mayRefuse). The next one, not the last: a try after it tells more. */
+function nextUnsureReset(limits: LimitsState, now: number, refusedAt: number): KnownReset | null {
   let next: KnownReset | null = null
-  for (const [window, { status, resetsAt }] of Object.entries(limits.windows)) {
-    if (status !== null || resetsAt === null || toMs(resetsAt) <= now) continue
+  for (const [window, state] of Object.entries(limits.windows)) {
+    const { resetsAt } = state
+    if (resetsAt === null || toMs(resetsAt) <= now || !mayRefuse(state, refusedAt)) continue
     if (next === null || toMs(resetsAt) < next.resetsAt) next = { resetsAt: toMs(resetsAt), window }
   }
   return next
 }
 
 /** When the run continues after `hit`. */
-export function resumeAt({ hit: told, limits: all, model = null, now, since, mixed, retried, farReset }: ResumeInput): ResumePlan {
+export function resumeAt({ hit: told, limits: all, model = null, now, since, mixed, triedAt, farReset }: ResumeInput): ResumePlan {
   const limits = limitsOfModel(all, model)
   // The week of another model was refused to a Subagent, or before the model was changed: it does not tell what refused this turn.
   const hit: LimitsHit = told.window !== null && !usesWindow(told.window, model) ? { window: null, resetsAt: null } : told
@@ -182,11 +189,11 @@ export function resumeAt({ hit: told, limits: all, model = null, now, since, mix
   // A refusal told before the turn may have been lifted since: with room in its window, its reset is not waited for.
   const lifted = hit.byText === true && own !== undefined && refusesNothing(own)
   const past = reported !== null || hit.byText === true
-  const again = retried === true && byTextAlone(hit)
+  const again = triedAt !== undefined && byTextAlone(hit)
   let known = reported !== null && reported > now && !lifted ? { resetsAt: reported, window: hit.window } : resetFromLimits(limits, hit.window, now, past, again)
   if (known === null && again) {
     // Past the deadline only once the tries until then were refused: they may go through, and that reset may be days away.
-    const unsure = nextUnsureReset(limits, now)
+    const unsure = nextUnsureReset(limits, now, triedAt)
     if (unsure !== null && (now >= deadline || unsure.resetsAt + RESUME_MARGIN_MS <= deadline)) known = unsure
   }
   // Auto-continue on: a known reset is waited for however far it is (spec Q8 (c)).

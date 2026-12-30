@@ -80,6 +80,7 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     observe,
     isOrchestrator: (sessionId) => projects.list().some((project) => continuer.sessionOf(project.id) === sessionId),
     session: (sessionId) => liveSession(sessionId, (session) => session),
+    vendor: (sessionId) => liveSession(sessionId, (session) => registry.vendorOf(session) ?? null) ?? 'claude',
     limits: (sessionId) => sessionLimits(sessionId).snapshot(),
     now: appNow,
   })

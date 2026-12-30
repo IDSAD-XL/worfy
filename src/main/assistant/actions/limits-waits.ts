@@ -32,6 +32,8 @@ export interface LimitsWaitsDeps {
   isOrchestrator(sessionId: string): boolean
   /** The live Session; null when it is gone. */
   session(sessionId: string): { readonly unattended: boolean; notice(text: string, time?: NoticeTime): void } | null
+  /** The Vendor of the Session: a wait of another one than Claude reads no window of `limits` (LimitsWait). */
+  vendor(sessionId: string): string
   /**
    * The Limits state of the Claude Code account of the Session's Project (LimitsTracker.snapshot of that account;
    * worfy-accounts ticket 07): the reset when the Session did not report one.
@@ -98,14 +100,18 @@ export class LimitsWaits {
   private entryOf(sessionId: string): Entry {
     let entry = this.entries.get(sessionId)
     if (entry !== undefined) return entry
-    const wait = new LimitsWait({
-      state: () => this.deps.limits(sessionId),
-      observeSession: (isSession, listener, onModel) => observeSessionLimits((sink) => this.deps.observe(sink), isSession, listener, onModel),
-      // The wait sends nothing: the closed list does, with main's own text.
-      send: () => undefined,
-      now: this.now,
-      ...(this.deps.schedule === undefined ? {} : { schedule: this.deps.schedule }),
-    })
+    const wait = new LimitsWait(
+      {
+        state: () => this.deps.limits(sessionId),
+        observeSession: (isSession, listener, onModel) => observeSessionLimits((sink) => this.deps.observe(sink), isSession, listener, onModel),
+        // The wait sends nothing: the closed list does, with main's own text.
+        send: () => undefined,
+        now: this.now,
+        ...(this.deps.schedule === undefined ? {} : { schedule: this.deps.schedule }),
+      },
+      undefined,
+      () => this.deps.vendor(sessionId),
+    )
     entry = { wait, unwatch: wait.watch((id) => id === sessionId), inTurn: false, since: null }
     this.entries.set(sessionId, entry)
     return entry

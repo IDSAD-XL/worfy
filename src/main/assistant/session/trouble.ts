@@ -57,7 +57,7 @@ export function troubleOf(played: Played, began: boolean, limits: LimitsState, n
   if (end?.isError === true) {
     const hit = played.refusal ?? (isLimitsRefusalText(end.error) ? { window: null, resetsAt: null } : null)
     if (hit !== null) {
-      const plan = resumeAt({ hit, limits, now, since: now, farReset: 'wait' })
+      const plan = resumeAt({ hit, limits, model: played.model, now, since: now, farReset: 'wait' })
       return { kind: 'limits', until: plan.kind === 'at' ? plan.resetsAt : null }
     }
     if (played.result?.raw.api_error === NOT_REACHED || NOT_REACHED_TEXT.test(end.error ?? '')) return { kind: 'connection' }

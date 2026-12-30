@@ -161,6 +161,12 @@ export const limitsOfModel = (state: LimitsState, model: string | null): LimitsS
 export const refusesNow = ({ status, utilization }: LimitWindowState): boolean => (status === null ? (utilization ?? 0) >= 1 : status === 'rejected')
 
 /**
+ * Whether the agent itself or the usage request told at `since` (ms) or later that the window has room, by its share alone. A
+ * status line tells nothing: a terminal draws the numbers of its own last answer, which may be of before (LIVE_SOURCES).
+ */
+export const roomToldSince = (window: LimitWindowState, since: number): boolean => isLive(window) && window.receivedAt >= since && window.utilization !== null && window.utilization < 1
+
+/**
  * One stored Claude window in the neutral view. The length comes from the name (`five_hour`,
  * `seven_day` and the SDK's other `seven_day_*` windows) and is null for one it does not tell
  * (`overage`); the share becomes a percentage, rounded to hundredths so that 0.62 reads 62.

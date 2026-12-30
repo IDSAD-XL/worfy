@@ -1844,7 +1844,7 @@ export class Autopilot {
       ]
       const named = options.tickets
       if (named !== undefined) run.carried = run.resume.filter((num) => !named.includes(num))
-      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
+      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId, () => run.vendor)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // Opened before the Orchestrator goes unattended: its Session starts with the run's TMPDIR and git environment.
       const autoApproval = await this.openApproval(run)
@@ -3072,7 +3072,7 @@ export class Autopilot {
       // The Orchestrator's session of the cut-off Wave is gone with the app: the next Wave starts a new one, with
       // wave-brief, as every Wave after a run's first does (worfy-throughput ticket 52).
       run.wavesSent = 1
-      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId)
+      if (this.deps.limits !== undefined) run.limits = new LimitsWait(this.deps.limits, projectId, () => run.vendor)
       if (this.deps.retry !== undefined) run.retry = new TurnRetry(this.deps.retry, projectId)
       // The policy opens anew: its folder for temporary files is named by a new id, the journal keeps the Run's.
       const autoApproval = await this.openApproval(run)

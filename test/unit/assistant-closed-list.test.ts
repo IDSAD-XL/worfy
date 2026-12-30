@@ -98,7 +98,7 @@ const fakeSession = (): FakeSession => {
 
 let roots = 0
 /** One Machine: the attention core and the duties over a data root of their own, the fake Sessions, the closed list over them. */
-function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal } = {}) {
+function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal; vendor?: string } = {}) {
   let at = start
   const now = (): number => at
   const root = join(temp, `root-${roots++}`)
@@ -126,7 +126,7 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
     timers.push(timer)
     return () => void (timer.cancelled = true)
   }
-  const waits = new LimitsWaits({ observe, isOrchestrator: (id) => id === ORCH, session: (id) => sessions.get(id) ?? null, limits: () => limits, now, schedule })
+  const waits = new LimitsWaits({ observe, isOrchestrator: (id) => id === ORCH, session: (id) => sessions.get(id) ?? null, vendor: () => options.vendor ?? 'claude', limits: () => limits, now, schedule })
   duties.useWaits((id) => waits.wait(id))
   const escalated: string[] = []
   const journal = options.journal ?? actionJournalFile(actionJournalPath(root), now)
@@ -516,6 +516,21 @@ describe('continue a Session on the Canvas after the reset of the Limits', () =>
     expect(w.session(CANVAS).notices).toEqual([expect.stringMatching(/^worfy: API error \(rate limited\), next try at \d\d:\d\d$/u)])
     // The moment goes with the words, for a window in another time zone (worfy-polish ticket 603).
     expect(w.session(CANVAS).times).toEqual([{ at: w.waits.wait(CANVAS)!.until, words: w.session(CANVAS).notices[0]!.slice(-5) }])
+  })
+
+  // worfy-polish ticket 603: w.open() starts the Session on Opus.
+  it.each([
+    ['the refused week of another model: a try in 30 minutes', 'claude', 'seven_day_sonnet', { window: null, until: REFUSED_AT + 30 * MIN }],
+    ['the refused week of its own model: its reset', 'claude', 'seven_day_opus', { window: 'seven_day_opus', until: REFUSED_AT + 96 * 60 * MIN + RESUME_MARGIN_MS }],
+    ['a Session on Codex and a refused week of Claude: a try in 30 minutes', 'codex', 'seven_day', { window: null, until: REFUSED_AT + 30 * MIN }],
+  ])('%s', (_name, vendor, window, wait) => {
+    const w = world(undefined, { vendor })
+    w.took(CANVAS, 'go on')
+    w.open(CANVAS)
+    w.set(REFUSED_AT)
+    w.setLimits({ windows: { [window]: { utilization: 1, resetsAt: REFUSED_AT / 1000 + 96 * 3600, status: 'rejected', receivedAt: REFUSED_AT, source: 'sdk' } } })
+    w.endTurn(CANVAS, "You've hit your limit")
+    expect(w.waits.wait(CANVAS)).toMatchObject(wait)
   })
 
   it('after a passing 429 the Session is told of the API, not of Limits that have reset, and the proposal shows that text (worfy-polish ticket 425)', () => {

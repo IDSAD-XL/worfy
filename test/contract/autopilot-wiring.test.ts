@@ -36,6 +36,8 @@ vi.mock('node:fs/promises', async (original) => {
 const stand = vi.hoisted(() => ({
   harness: 'plugin' as HarnessKind,
   heldMayGo: vi.fn<(projectId: string) => void>(),
+  /** Who hears the events of the Sessions. */
+  sinks: new Set<(sessionId: string, event: unknown) => void>(),
   projects: { list: [] as { id: string }[], paused: new Set<string>(), listeners: new Set<() => void>() },
   orchestrators: {
     newUnattendedSession: vi.fn((projectId: string) => Promise.resolve({ projectId, sessionId: 'new-session' })),
@@ -72,7 +74,10 @@ vi.mock('../../src/main/agent/app-registry', async (original) => ({
       if (sessionId !== 'orchestrator-session') throw new Error(`no Session ${sessionId}`)
       return stand.session
     },
-    observe: () => () => undefined,
+    observe: (sink: (sessionId: string, event: unknown) => void) => {
+      stand.sinks.add(sink)
+      return () => void stand.sinks.delete(sink)
+    },
   }),
 }))
 vi.mock('../../src/main/projects/store', async (original) => ({
@@ -136,6 +141,17 @@ describe('the deps of the app\'s Autopilot (worfy-throughput ticket 52)', () => 
       ['the Limits are back', [], { own: true, run: 'run-1' }],
       ['try again', [], { own: true, run: 'run-1' }],
     ])
+  })
+
+  it("the Limits wait of a run is told the model of each turn of its Session, by which the week of another model is left out (worfy-polish ticket 603)", () => {
+    const models: string[] = []
+    const stop = deps().limits!.observeSession((id) => id === 'orchestrator-session', () => undefined, (model) => void models.push(model))
+    for (const sink of stand.sinks) {
+      sink('another-session', { type: 'init', model: 'claude-haiku-5' })
+      sink('orchestrator-session', { type: 'init', model: 'claude-sonnet-5-0' })
+    }
+    stop()
+    expect(models).toEqual(['claude-sonnet-5-0'])
   })
 
   it('the Harness is the one found on the machine, read on each call', () => {

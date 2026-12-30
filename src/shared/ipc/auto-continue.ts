@@ -17,6 +17,7 @@
 import { z } from 'zod'
 import type { TransientError } from '../agent/turn-failure'
 import { RATE_LIMITED_WORDS } from '../autopilot/resume-at'
+import { clockText } from '../clock-text'
 import { autoApprovalProjectIdSchema } from '../settings/app-settings'
 import { eventChannel, invokeChannel } from './channels'
 
@@ -103,14 +104,6 @@ export function countdownText(at: number, now: number): string {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${minutes}:${pad(rest)}`
 }
 
-/** `at` in local time: `14:20` on the day of `now`, `2026-11-09 14:20` on another day. */
-export function localTime(at: number, now: number): string {
-  const date = new Date(at)
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`
-  if (date.toDateString() === new Date(now).toDateString()) return time
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${time}`
-}
-
 /**
  * The words of the countdown over the Orchestrator's input field for `wait` at `now`
  * (src/renderer/session/composer/ContinueCountdown.tsx): `API error 529 (overloaded) · retry 2 of 5 in
@@ -127,7 +120,7 @@ export function countdownLine(wait: NonNullable<ContinueWaitView>, now: number, 
   if (wait.kind === 'retry') return `${ERROR_WORDS[wait.error]} · retry ${wait.attempt} of ${wait.of} in ${left}`
   if (wait.rateLimited === true) return `${RATE_LIMITED_WORDS} · next try in ${left}`
   if (wait.window === null) return `Limits: no reset time reported · next try in ${left}`
-  return `Limits: ${wait.window} window · resumes ${localTime(wait.at, now)} (in ${left})`
+  return `Limits: ${wait.window} window · resumes ${clockText(wait.at, now)} (in ${left})`
 }
 
 declare module './channels' {
