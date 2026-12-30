@@ -93,15 +93,90 @@ Source: [spec.md](../spec.md), «Digest и Promise (Ticket 08)»; «Решено
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал. Время в test-ах задаётся, а не ждётся.
 
 - [ ] Contract test: ответ по набору данных на 9 установок совпадает с ожидаемым; карантинная установка видна только числом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
 - [ ] Contract test: без ключа, с неверным ключом, с token-ом установки и без заданного секрета — одинаковый 401; ключа нет в ответах, базе и `console`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
 - [ ] Contract test: второй запуск за неделю заменяет её числа; пустая неделя есть в списке.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
 - [ ] Contract test: неделя на границе года — `2026-W53` и `2027-W01` разделены верно.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
 - [ ] Unit test: каждая строка таблицы предложений, обе меры; 7 и 8 активных; ровно половина — `REWORK`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
 - [ ] Unit test: Feature дважды в один день — не «два дня»; установка на старой сборке не посчитана.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
 - [ ] Contract test: `promises.json` с ошибкой — действует прошлый, в digest сказано почему.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
 - [ ] Contract test: 60 установок и 400 дней данных — число запросов к базе и прочитанных строк в «Итог»; запросов не больше 20.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
 - [ ] Test корня: `promises.json` проходит схему; `feature` — один из 15 ID.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
 - [ ] (вручную) Сделай: `cf d1 migrations apply <номер базы>`, `cf deploy`, задай `OWNER_KEY` и спроси последнюю неделю командой из README → Должно быть: JSON с числами недели.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
+
+## Итог
+
+Сервер отдаёт владельцу числа недели по его ключу: `GET /v1/week` — установки, ошибки, Feature, код, Promise, Diagnosis, расход. Экрана ещё нет, это Ticket 12. На Cloudflare ничего не
+запускалось: база, `OWNER_KEY` и deploy — за владельцем, по README, «The numbers of a week».
+
+Код: `src/shared/insights/week.ts` — форма ответа и номера недель, у каждого поля сказано, что оно считает; `insights-server/src/digest.ts` — суммы и правило, когда считать;
+`insights-server/src/promises.ts` — форма `promises.json`, чтение и предложение; `insights-server/src/index.ts` — ключ, адрес, расписание; `insights-server/migrations/0004_digest.sql`.
+qmd по теме нашёл только spec, `CONTEXT.md` и этот Ticket; решения, которое меняет план, нет.
+
+**Расхождение с Ticket-ом: расписание — `7 6 * * MON`, а не `7 6 * * 1`.** Cloudflare считает дни недели с воскресенья: `1` — воскресенье
+(https://developers.cloudflare.com/workers/configuration/cron-triggers/, прочитано 2026-12-30). С `1` запуск шёл бы в воскресенье и каждый раз считал бы предыдущую неделю.
+
+**Как решено**
+
+- **Неделя считается дважды:** в понедельник и ещё раз через неделю. Report о воскресенье приходит не раньше понедельника, а от выключенного компьютера — через несколько дней. Между этими
+  запусками запрос владельца считает её заново, не чаще раза в 10 минут, как и идущую. Потом числа не меняются.
+- **`weeks`** — только недели, которые посчитало расписание; идущая стоит отдельно, в `running`. Пропущенную неделю можно спросить (до 12 недель назад), но в списке её не будет: видно, что расписание не сработало.
+- **Кто и когда прислал Report** — строка `code_days`, она есть на каждый день установки. В неё добавлена сборка дня, прежние строки получают её из Report-ов при миграции. Новой таблицы и лишних записей нет.
+- **Индекс `group_days` по дню:** без него неделя читала бы ошибки за 400 дней. Цена — одна записанная строка на ошибку в Report-е.
+- **«Новая»** — ни у одной знакомой установки раньше не было. **«Вернулась»** — день, когда сервер увидел её снова (новая колонка `back_day`). **«Исправлена»** — `Fixed in` прочитан на этой неделе и с тех пор держится.
+- **`cause-right` и `cause-wrong`** считаются в той неделе, когда их прочитала очередь; оба сразу не значат ничего. Label-ы создаёт владелец, это в README.
+- **`nobody`** — Feature, которых не было ни у кого вовсе. Если кто-то пользовался один день, Feature стоит в `used` с нулём.
+- **`SERVER`** берёт расход тем же выражением `spentIn`, по которому сервер отказывает в вызове, а отказы — из `whatWaits`. Месяц — тот, в котором неделя кончается.
+- **Promise.** Окно установки начинается с её первого Report-а на сборке, но не раньше `released`; случаи до него не считаются. Срок наступает, когда 14-й день прошёл. `NOT ENOUGH DATA` повторяется до
+  недели, в которую попал 28-й день: к нему кончается окно и у тех, кто обновился последним. Предложение, раз данные появились, стоит в одной неделе.
+- **`promises.json` читает ночной запуск,** сам digest в сеть не ходит. Причина отказа: GitHub ответил не 200, не ответил, это не JSON, или место ошибки (`0.target: …`).
+- **Ключ короче 32 знаков считается незаданным.** Ключ проверяется раньше имени недели, поэтому без него нельзя узнать даже, верно ли имя.
+- **Имена Feature и того, что ждёт, в схеме — строки, а не перечень:** новый ID появится на сервере раньше, чем в worfy у владельца. Новое поле должно быть необязательным: старые недели лежат в базе как посчитаны.
+- Лишнее слово в `promises.json` — ошибка файла, а не пропуск: так видна опечатка.
+
+**Цена, на собранном Worker-е в workerd с локальной D1.** 60 установок, 400 дней, 8 Feature в день, до 48 000 строк ошибок: одна неделя — 7 запросов к базе и 22 120 прочитанных строк. Запуск понедельника с двумя
+неделями — 15 запросов из 20 и около 44 000 строк из 5 миллионов в день. Test держит число запросов и то, что ни один не читает таблицу дней целиком. Там же проверены 401, `no-store`, ночной запуск и чтение `promises.json`; сеть перехвачена.
+
+**Мелочи Ticket-а 09 (lows-65)**
+
+- `local` больше не считается поиском причин в `/v1/health`: `causes wait` стоит, когда ищет сам сервер или у него есть вопрос от установки с одним Codex.
+- Запуск, которому не хватило денег месяца на вопрос, идёт дальше к issue: код был верный, test-а не было, добавлен.
+- Запрос README о ждущих причинах показывает после отказа Anthropic, до какого времени стоит пауза; раньше `after` был пустым.
+
+**Мелочи Ticket-а 07 (lows-64)** уже закрыты Ticket-ом 09, каждая проверена по коду и test-ам: `rights` в `github.ts`, `.trim()` в `issues.ts`, `tries > 2` в `takeJob`, `times` у каждой работы, сутки в README, шесть mutant-ов. Заново ничего не чинилось.
+
+**Mutant-ы: 71, все красные.** Сначала выжили два (второй подсчёт через неделю; старая неделя считается заново без данных), test-ы дополнены.
+
+| Что сломано | Красный test |
+|---|---|
+| карантин попал в установки, сборки, ошибки, Feature, Diagnosis, Promise; самая новая сборка; Feature за один день; удалённый issue; `weak` как `likely` | «are those of the known installations» |
+| порядок групп, 200 знаков | «have the ten errors most installations had» |
+| «новая» по чужому Report-у; прошлая неделя с карантином | «know an error that was not found» |
+| ключ не нужен, короткий ключ, регистр ключа, имя недели раньше ключа; ответ кешируется | «is asked for: without it …», «no cache keeps them» |
+| строка недели не заменяется, список с неделями по запросу, нет второго подсчёта, пропуск скрыт, нет 10 минут, старая неделя заново | пять test-ов группы «the weeks» |
+| номер недели без четверга, воскресенье первым, `W53` в любом году | «of 2026-12-28 is 2026-W53», «is not "2027-W53"» |
+| окно 13 дней, 6 дней активности, 7 или 9 установок, 21 или 29 дней, старая сборка, до выпуска, окно с выпуска, ровно половина, предложение до срока, повтор предложения | «the proposal», группа «a promise» |
+| неверный файл принят, ответ 404 прочитан, причина не снята, один ID дважды | «stays as it was read last», «is refused with one id twice» |
+| `back_day`, день label-а, оба label-а; месяц без начала или конца | «name what was fixed», «say what waits» |
+| расписание `1`; нет индекса; сборка дня; миграция берёт не ту сборку; лишнее поле ответа — отказ | «runs on Monday», «400 days of 60 installations», «gets the builds of the Reports», «of a newer server is read» |
+| три мелочи 09 | `insights-diagnose.test.ts` |
+
+**Для вариантов страницы (`worfy-variants/08`):** выдуманные числа одной недели, верные по схеме, — `test/fixtures/insights/week.json`.
+
+**Проверено:** новые и изменённые test-ы по `--repeats 9`; test-ы Ticket-ов 04, 05, 07, 09 и 11; типы (`types.sh`); eslint изменённых файлов; `npm run check` и `cf deploy --dry-run` сервера; `check-feature-docs`.
+
+**Не проверено**
+
+- Настоящие Cloudflare и GitHub: расписание `MON`, время CPU, и что GitHub меняет `updated_at` issue, когда человек ставит label, — от этого зависит, прочтёт ли его очередь. Проверка — пункт «вручную» после deploy.
+- `gate fast`, полные `pnpm lint` и `pnpm test`, Windows: их запускает CI.
