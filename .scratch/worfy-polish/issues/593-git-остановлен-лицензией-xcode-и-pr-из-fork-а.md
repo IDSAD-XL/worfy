@@ -27,6 +27,30 @@ git остановлен лицензией — worfy говорит это пр
 ## Готово, когда
 
 - [ ] Test на каждый пункт, красный без исправления; ответ git взят дословно из «Что случилось».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-git-row.test.ts test/unit/xcode-license-toast.test.tsx test/contract/first-run-checks.test.ts test/contract/git-environment.test.ts test/contract/harness-migrate.test.ts test/contract/github-prs.test.ts test/unit/acceptance-stable-line.test.ts test/contract/flight-recorder-github.test.ts test/contract/work-track-github.test.ts test/unit/schedule-run-lines.test.ts test/contract/pr-inbox.test.ts` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
+  - evidence: test-run pass · `bash harness/bin/tests/machine-check.test.sh` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
 - [ ] Проверено поиском, что других вызовов git с окружением worfy целиком не осталось, или они названы в «Итог» с причиной.
+  - evidence: commit pass · worfy-polish/593: git of worfy never goes to the repository a GIT_DIR of the shell names · - - · 07ac64059
 - [ ] Страницы `docs/features` и русские верны.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
 - [ ] CI PR-а зелёный.
+
+## Итог
+
+- **До кода.** Один запрос qmd: ticket 549 (список мест, где git получает окружение worfy), 522 (PR из fork-а у строки PR inbox только по `PR:`), 578 (git под аккаунтом Project-а). ADR или урока, который запрещал бы решение ниже, нет.
+- **Лицензия Xcode.** Строка git в Setup check и такая же строка `bin/machine-check` говорят «git is stopped by the Xcode license» и дают `sudo xcodebuild -license accept` с пояснением, что команда принимает лицензию Apple. В каждом окне одно сообщение с «Copy command» и «Open Health». Сам worfy ничего не запускает и не принимает.
+  - Отказ узнаётся по словам `xcodebuild -license`, без сравнения кода 69: первая строка ответа у разных версий Xcode своя, команда одна.
+  - Сообщение появляется, когда на отказ натолкнулось чтение workflow или fetch, и уходит, когда git снова ответил или окно получило фокус. Таймера нет. Закрытое не возвращается, пока git в промежутке не заработал.
+  - worfy, открытый из Finder, берёт git из PATH системы, а Setup check спрашивал git из PATH терминала. На macOS строка теперь спрашивает оба, иначе она говорила бы «ok», когда git Xcode стоит.
+- **Окружение git.** Пять мест ticket-а переведены на `gitEnv` из `workflow/main-ref.ts`. `restore.ts` — script, который запускает и сам человек, поэтому фильтр стоит в его тексте.
+  - Рядом нашлись ещё четыре: `harness/migrate/apply.ts` (с `GIT_DIR` перенос Harness действительно делал commit в чужом репозитории), git запусков Schedules (`schedules/run.ts`), сборка Update (`update/build.ts`: `checkout --force` и `clean -fdx`) и git identity в Setup check. Исправлены здесь же.
+  - Оставлены: `terminal-ai/git-branch.ts` — запасной вопрос именно для shell-а с `GIT_DIR`, ему нужен этот репозиторий; `agent/auto-approve/run-approval.ts` — судит команду в окружении самого агента и отдельно проверяет `GIT_DIR`; `git --version` в Setup check — репозиторий не читает. `github/account-git.ts` добавляет к окружению, которое ему дали. Остальные вызовы в `src/main` уже без этих переменных.
+- **PR из fork-а.** Одно правило в новом `src/main/github/own-pull.ts`, им пользуются все пять мест ticket-а. Аккаунт Project-а — тот, под которым worfy запускает gh (`gh api user`); его спрашивают, только когда встретился PR из fork-а.
+  - Поиск PR по ветке брал один самый новый. Если он из чужого fork-а, поиск повторяется с пределом 10, иначе чужой PR прятал бы свой.
+  - Work track оставляет чужой влитый PR и его CI на шкале, но без Ticket-а: PR влит в этот Project. Run history не берёт и CI run-ы commit-ов чужого PR.
+  - В строке PR inbox появилось необязательное поле `headOwner`; строка от Linked machine старой сборки читается как прежде.
+  - Привязка строки PR inbox к Ticket-у (`shared/pr-inbox/rows.ts`) не менялась: fork там уже только по `PR:`.
+- **Страницы.** `onboarding.md`, `gate-and-github.md`, `acceptance.md`, `schedules.md`, `flight-recorder.md`, `work-track.md` и русские.
+- **Известные границы.** На GitHub Enterprise Server собственный fork не узнаётся: `gh api user` отвечает за github.com. Fork организации своим не считается. Больше десяти чужих PR с тем же именем ветки закрывают свой. Пока gh не говорит, кто он, PR из любого fork-а в это чтение не попадает. После смены аккаунта Project-а badges помнят прежний логин до 5 минут.
+- **Не проверено.** Настоящая лицензия Xcode, настоящий GitHub с fork-ом, Windows, e2e, окно Electron (снимки сообщения в обеих темах сделаны в браузере), gate fast (весь набор test-ов на этом Mac агентам запрещён).
+- **Красные на этом Mac.** Прогнаны все test-ы, которые называют изменённые файлы. Красны только те, что ждут событий файлов (служба событий этого Mac перегружена): `acceptance-service`, `acceptance-stable-copy`, `docs`, `harness-script-env`, `profile-move`, `results-list`, `workflow-reader`, `workflow-stages`. `acceptance-stable-copy` и `workflow-stages` прогнаны и на прежнем коде: красны те же test-ы.
