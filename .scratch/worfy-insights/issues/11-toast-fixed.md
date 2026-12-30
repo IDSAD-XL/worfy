@@ -68,14 +68,63 @@ Ticket-а 02), а не при отправке: файл, который не у
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
 
 - [ ] Unit test `pick`: сборка меньше `fixedIn`, нет номера сборки, нет своих случаев, пустой `tellUsers`, уже показано, последний случай в сборке `fixedIn` — ничего.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fixed.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
 - [ ] Unit test: сборка равна `fixedIn`, 3 случая — точная строка из spec-а; один случай — `You hit this once.`
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fixed.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
 - [ ] Unit test: пять подходящих групп — три строки, остальные две больше не появляются.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fixed.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
 - [ ] Unit test: `tellUsers` со ссылкой, переводом строки или 121 знаком не показан.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-fixed.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
 - [ ] Contract test: случаи считаются при закрытии дня, когда сервер недоступен; перезапуск их не удваивает.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-collect.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
 - [ ] Contract test: ответ пришёл после Update — toast появляется без перезапуска, один раз на два окна; окно закрыли до показа — он появится при следующем старте.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
 - [ ] Contract test: выключенный switch — ни toast-а, ни `fixed.json`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
 - [ ] Component test: toast стоит рядом с `worfy updated to …` и не закрывает его; `Got it` убирает его. После отката его нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-fixed.test.tsx` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
 - [ ] Снимки с одной и тремя строками: обе темы, широкое и узкое окно; отступы посмотрены.
 - [ ] `link-access.test.ts`: три новых канала закрыты для Linked machine.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts` exit 0 · mac - · acdac518203cd6f7c1fc088d852d82ae8b6e1a59
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
+
+## Итог
+
+После Update рядом с «worfy updated to …» встаёт второй toast: `Fixed: Autopilot no longer stops after sleep. You hit this 3 times.` Только об ошибках этого компьютера, до трёх строк, один раз.
+Ответ сервера пришёл позже — toast появляется сразу после него. Адреса сервера в коде ещё нет, поэтому у друзей пока ничего не меняется.
+
+Код: `src/main/insights/fixed/store.ts` — счёт, `pick.ts` — выбор и слова, `src/renderer/update/fixed-toast.ts` — toast. qmd по теме нашёл страницы и Ticket-ы 05 и `worfy-update/07`; решений,
+которые меняли бы план, нет.
+
+**Проверено первым.** `\n` в toast-е не переносится: у текста обычный `white-space`, и он обрезан тремя строками. Поэтому у toast-а появилось поле `lines`: список внутри одного toast-а.
+
+**Решения, которых в Ticket-е не было**
+
+- **«Последняя сборка» — самая новая, в которой ошибка была, а не последняя по времени.** Иначе после отката ошибка из сборки с исправлением забылась бы. Сборка неизвестна — ничего не показывается.
+- **Сегодняшний день тоже смотрят**, но только чтобы не сказать неправду: ошибка уже повторилась сегодня в сборке с исправлением — toast-а нет. В число она войдёт при закрытии дня.
+- **Перезапуск не удваивает счёт:** в `fixed.json` лежат id посчитанных дней. Закрытие, прерванное между двумя записями, повторяется без вреда.
+- **Считаются все ошибки дня**, и те, что не вошли в 50 строк Report-а.
+- **Строки получает одно окно.** Показанными они считаются после трёх секунд на переднем плане или после закрытия. Окно, закрытое раньше, ничего не теряет.
+- **Пока итог последнего перезапуска — откат или неудавшийся Update, toast-а нет** и после следующих обычных стартов: main хранит этот итог до следующего Update. Строки не теряются.
+- **На полном экране** (три toast-а) он ждёт, пока уйдёт «worfy updated to …»: иначе вытеснил бы его.
+- **Новые строки ждут, пока закроют прежние.** Непрочитанный toast снимается, если следующий ответ говорит, что ошибка вернулась.
+- **`fixed.json` удаляет только switch.** Notice о новой группе данных его не трогает: файл никуда не уходит, а Ticket 06 такой notice принесёт.
+- **Assistant-у оба канала закрыты**, как `insights.tell` и `insights.told`: их зовёт окно о себе. Поэтому строки стоят в `closed.ts`; `effects.ts` и `outcomes.ts` закрытых каналов не перечисляют.
+- `!`, `?` и `…` в конце текста — тоже конец предложения: точка за ними не ставится.
+
+**Известная граница.** Число блокировок главного потока за день не делится по сборкам. Если Update пришёлся на середину дня, такая ошибка считается случившейся и в новой сборке, и её toast-а не
+будет. Ошибка в безопасную сторону; так же её видит и сервер.
+
+**Mutant-ы:** 40, все красные. `pick` (14): нет номера сборки, старая сборка, уже показано, последний случай в сборке `fixedIn`, случай без сборки, случай сегодня, 121 знак, ссылка, перевод строки,
+пустой текст, «once», три строки, отметка остальных, порядок. Счёт (5): повтор дня, 90 дней, 500 записей, отметка при новом случае, ошибки сверх 50. Service и IPC (12): switch, удаление, событие,
+сегодняшний день, номер сборки, второе окно, новая загрузка страницы, отметка. Toast (9): откат, неудача, полный экран, чтение прежних строк, отказ диска, снятие, три секунды, Update выключен.
+Один сначала выжил — новая загрузка страницы: test путал её с закрытым окном и исправлен.
+
+**Снимки** смотрел сам: одна и три строки, обе темы, окно 900 и 330 px. Это HTML настоящего `ToastRegion` с настоящими стилями в Chrome, не снимок приложения. В узком окне длинная строка теряла конец
+с числом, поэтому в списке она занимает до пяти строк, а не трёх.
+
+**Не проверено.** Полный `pnpm test`, `pnpm lint` целиком, `pnpm typecheck` (TypeScript 6), gate fast, e2e и Windows не запускались: их запускает CI. Типы проверены TypeScript 7 по всем четырём tsconfig,
+eslint — по изменённым файлам. В настоящем приложении с настоящим сервером toast не видели.
