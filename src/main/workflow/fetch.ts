@@ -15,6 +15,7 @@
 import { execFile } from 'node:child_process'
 import { posix, win32 } from 'node:path'
 import { validBranchName } from '../git/branch-name'
+import { noteGit } from '../git/xcode-license'
 import { withAccess, type GitAccess, type GitAccountAccess } from '../github/git-access'
 import type { HarnessScriptEnvSource } from '../harness/script-env'
 import { gitEnv } from './main-ref'
@@ -170,7 +171,10 @@ export function gitFetch(env: HarnessScriptEnvSource, timeoutMs: number = FETCH_
           'git',
           [...FETCH_CONFIG, 'fetch', '--quiet', '--prune', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`],
           { cwd: root, env: each, timeout: limitMs, signal, encoding: 'utf8', windowsHide: true },
-          (error, _stdout, stderr) => resolvePromise({ ok: error === null, stopped: error?.killed === true, stderr, error }),
+          (error, _stdout, stderr) => {
+            noteGit(error)
+            resolvePromise({ ok: error === null, stopped: error?.killed === true, stderr, error })
+          },
         )
       })
     const { run, refusal } = as === undefined ? { run: await attempt(environment, timeoutMs), refusal: null } : await withAccess(as, timeoutMs, attempt)

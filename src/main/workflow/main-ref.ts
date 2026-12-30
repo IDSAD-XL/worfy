@@ -21,6 +21,7 @@ import * as nativePath from 'node:path'
 import { parseTicketBranch } from '../../shared/workflow/ticket-ref'
 import type { WorkflowSourceView } from '../../shared/workflow/types'
 import { localName } from '../changes/base'
+import { noteGit } from '../git/xcode-license'
 import type { FetchStatus } from './fetch'
 
 /** Runs git in `cwd` with `args` and answers its stdout; rejects when git fails. */
@@ -32,9 +33,11 @@ const TIMEOUT_MS = 60_000
 /** The default git runner: no prompt, no optional locks, and no variable that points git at another repository. */
 export const runGit: RefGitRunner = (cwd, args) =>
   new Promise((resolvePromise, reject) => {
-    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: TIMEOUT_MS, env: gitEnv(process.env) }, (error, stdout) =>
-      error ? reject(error) : resolvePromise(stdout),
-    )
+    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: TIMEOUT_MS, env: gitEnv(process.env) }, (error, stdout) => {
+      noteGit(error)
+      if (error) reject(error)
+      else resolvePromise(stdout)
+    })
   })
 
 /** Variables that would make git read another repository than the one in `cwd`. */
