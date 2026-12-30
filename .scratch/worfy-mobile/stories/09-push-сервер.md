@@ -16,7 +16,7 @@ Code: `push-server/src/index.ts:22-34` · key lines: 23, 28, 30, 32
 async function push(request: Request, env: Env): Promise<Response> {
   if (!(await isSender(request, env))) return refuse(401)
   const body = await readBody(request)
-  if (!body) return refuse(413)
+  if (typeof body === 'number') return refuse(body)
   const parsed = pushSchema.safeParse(parseJson(body))
   // The place of the first issue. For a field that does not belong there it is the body: the name is the sender's text.
   if (!parsed.success) return Response.json({ field: parsed.error.issues[0]?.path.join('.') || 'body' }, { status: 400 })
@@ -28,11 +28,11 @@ async function push(request: Request, env: Env): Promise<Response> {
 }
 ```
 
-- Что делает: проверяет по порядку ключ, размер, поля и предел, и только потом обращается к Apple. В ответ идёт одно слово или имя поля, причина остаётся в log-е.
+- Что делает: проверяет по порядку ключ, размер, поля и предел, и только потом обращается к Apple. Тело больше 4 KB — 413, не пришло целиком за 10 секунд — 408. В ответ идёт одно слово или имя поля, причина остаётся в log-е.
 - Почему здесь: Ticket просит 401 до разбора тела, предел 60 push-ей в минуту без базы и log без token-а, IP и размера.
 - Без него: адрес открыт всем, и чужой заставлял бы сервер читать тела, а зациклившийся компьютер засыпал бы телефон и Apple запросами.
 - Требование: [Что строить](../issues/09-push-сервер.md#что-строить)
-- Риски и пробелы test-ов: предел Cloudflare считает в каждом своём месте отдельно и приблизительно; в test-е счётчик подменён. Отказы 401 тоже тратят дневной запас запросов плана Free.
+- Риски и пробелы test-ов: предел Cloudflare считает в каждом своём месте отдельно и приблизительно; в test-е счётчик подменён. Отказы 401 тоже тратят дневной запас запросов плана Free, а он один на оба сервера проекта.
 
 ## 3. Кто может слать
 
@@ -83,9 +83,13 @@ async function signatureFor(settings: Settings, now: number): Promise<string> {
 
 ## 5. Ответ Apple становится одним из четырёх слов
 
-Code: `push-server/src/apple.ts:94-106` · key lines: 96, 98, 100, 101, 105
+Code: `push-server/src/apple.ts:94-111` · key lines: 96, 100, 102, 104, 105, 106, 110
 
 ```ts
+const EXPIRED = 'ExpiredProviderToken'
+/** Refusals that pass by themselves: the next push has a new signature, or goes over another connection. */
+const PASSING = [EXPIRED, 'UnrelatedKeyIdInToken', 'IdleTimeout']
+
 function outcomeOf(status: number, reason: string): Outcome {
   const why = `Apple answered ${status}`
   if (status === 200) return { result: 'sent' }
@@ -94,6 +98,7 @@ function outcomeOf(status: number, reason: string): Outcome {
   // The times are those of Apple's documentation, but for the minute, which it leaves open.
   if (status === 429) return { result: 'later', after: (reason === 'TooManyProviderTokenUpdates' ? 20 : 1) * MINUTE, why }
   if (status >= 500) return { result: 'later', after: 15 * MINUTE, why }
+  if (PASSING.includes(reason)) return { result: 'later', after: MINUTE, why }
   if (reason === 'BadEnvironmentKeyIdInToken') return { result: 'refused', why: 'Apple refuses the key: it belongs to the other environment' }
   if (status === 403) return { result: 'refused', why: 'Apple refuses the key' }
   if (/Topic/.test(reason)) return { result: 'refused', why: 'Apple refuses the topic' }
@@ -101,7 +106,7 @@ function outcomeOf(status: number, reason: string): Outcome {
 }
 ```
 
-- Что делает: по коду и причине решает, забыть device token, повторить позже или не повторять. Слова Apple дальше этой функции не идут: `why` составлен из слов сервера и числа.
+- Что делает: по коду и причине решает, забыть device token, повторить позже или не повторять. Три отказа проходят сами, поэтому они `later`; после `ExpiredProviderToken` подпись в памяти забывается (`push-server/src/apple.ts:147`). Слова Apple дальше этой функции не идут: `why` составлен из слов сервера и числа.
 - Почему здесь: Ticket называет эти четыре ответа и запрещает тексты Apple в ответе.
 - Без него: компьютер повторял бы push на удалённое приложение или бросал бы тот, который через минуту дошёл бы.
 - Требование: [Что строить](../issues/09-push-сервер.md#что-строить)
@@ -109,7 +114,7 @@ function outcomeOf(status: number, reason: string): Outcome {
 
 ## 6. Cloudflare не пишет заголовки в log
 
-Code: `push-server/cloudflare.config.ts:24-33` · key lines: 26, 30
+Code: `push-server/cloudflare.config.ts:24-34` · key lines: 26, 31
 
 ```ts
   workersDev: true,
@@ -117,7 +122,8 @@ Code: `push-server/cloudflare.config.ts:24-33` · key lines: 26, 30
   previewUrls: false,
   observability: {
     // An invocation log keeps the headers of the request: the IP address of the computer and the key it sends with.
-    // It is on by default. Without this line "nothing is kept" is not true.
+    // It is on by default. Without this line "nothing is kept" is not true. It does not touch a live view (`cf observability tail`,
+    // `wrangler tail`): the account's owner sees requests there with their headers, the IP address too and the key as REDACTED.
     logs: { enabled: true, invocationLogs: false },
     traces: { enabled: false },
     issues: { enabled: false },
@@ -128,28 +134,38 @@ Code: `push-server/cloudflare.config.ts:24-33` · key lines: 26, 30
 - Почему здесь: Ticket требует `invocationLogs: false`, как в `insights-server/`.
 - Без него: IP компьютера и ключ отправителя лежали бы в log-е Cloudflare, хотя код сервера их не пишет.
 - Требование: [Что строить](../issues/09-push-сервер.md#что-строить)
-- Риски и пробелы test-ов: test держит саму строку настройки. Как ведёт себя настоящий Cloudflare, видно только после deploy-а, шаг 16 README.
+- Риски и пробелы test-ов: вживую (`wrangler tail`) владелец аккаунта всё равно видит заголовки с IP, ключ там скрыт. Test держит саму строку настройки. Как ведёт себя настоящий Cloudflare, видно только после deploy-а, шаг 16 README.
 
 ## 7. Дойдёт ли запрос до Apple вообще
 
-Code: `push-server/scripts/try-apns.mjs:35-42` · key lines: 36, 40
+Code: `push-server/scripts/try-apns.mjs:29-46` · key lines: 31, 34, 37, 41, 43
 
 ```js
-    const { status, reason, error } = answer
-    if (status === 403 && reason === 'MissingProviderToken') {
-      say('Yes: Apple answered 403 MissingProviderToken. The request has arrived, so a Worker can send a push.')
-      return true
+  let removed = false
+  const remove = () => {
+    if (removed) return
+    removed = true
+    try {
+      cf('workers', 'delete', NAME, '--force')
+      say(`3. ${NAME} is deleted.`)
+    } catch {
+      say(`3. ${NAME} may still be there. Delete it by hand: cf workers delete ${NAME}`)
     }
-    if (error !== undefined) say(`No: the Worker got no answer from Apple (${error}). If it stays so, the computer has to send the push itself.`)
-    else say(`No: the answer was ${status} ${reason ?? 'without a reason of Apple'}, not 403 MissingProviderToken.`)
-    return false
+  }
+  // While `cf` runs, a signal waits for its end: this program stands still until then.
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+    program.on(signal, () => {
+      remove()
+      program.exit(code)
+    })
+  }
 ```
 
-- Что делает: спрашивает Apple из маленького Worker-а без ключа. Отказ самой Apple — хороший конец: запрос дошёл. После этого Worker удаляется при любом исходе.
-- Почему здесь: Ticket просит узнать про HTTP/2 до покупки аккаунта Apple. Документация Cloudflare об этом молчит.
-- Без него: неподходящий путь обнаружился бы только после ключа, приложения и deploy-а.
+- Что делает: скрипт выкладывает маленький Worker и спрашивает Apple без ключа; отказ самой Apple (403 `MissingProviderToken`) значит, что запрос дошёл. Этот кусок один раз удаляет Worker: в конце, после неудачного deploy-а, по Ctrl+C и по SIGTERM. Не вышло — печатает команду.
+- Почему здесь: Ticket просит узнать про HTTP/2 до покупки аккаунта Apple, документация Cloudflare об этом молчит. Удаление при любом исходе добавлено после review: `cf` сначала загружает Worker, а адрес включает потом, поэтому неудачный deploy мог его оставить.
+- Без него: прерванный скрипт оставлял бы в аккаунте открытый адрес, о котором никто не помнит.
 - Требование: [Что строить](../issues/09-push-сервер.md#что-строить)
-- Риски и пробелы test-ов: скрипт с настоящим Cloudflare не запускался, это делает Orchestrator. В test-е и deploy, и Apple подменены.
+- Риски и пробелы test-ов: Orchestrator запустил скрипт 2026-12-30, до этой правки: Apple ответила, Worker удалён. Прерывание с настоящим Cloudflare не проверено, в test-ах `cf` подменён. На Windows проверен только обработчик сигнала, не процесс. Закрытое окно (SIGHUP) скрипт не ловит.
 
 ## 8. Что сознательно не меняли
 
@@ -159,11 +175,12 @@ worfy ничего серверу не посылает: это Ticket 10. Пр�
 
 ## 9. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/push-server.test.ts --repeats 9` — exit 0, 63 test-а.
-- Lint всего репозитория, проверка типов, `npm run check` в `push-server/` — exit 0.
-- `cf deploy --dry-run` для сервера и для пробного Worker-а — exit 0, ничего не отправлено.
-- Собранный Worker в workerd с локальной подменой Apple: все четыре ответа, 401, 413, 400, одна подпись на два push-а; из 70 push-ей одному телефону до подмены дошли 60.
-- 39 mutant-ов, все красные.
+- `node scripts/vitest-electron.mjs test/contract/push-server.test.ts --repeats 9` — exit 0, 82 test-а.
+- Lint, проверка типов репозитория и `push-server/` — exit 0.
+- `npm run try-apns` с настоящими Cloudflare и Apple, запустил Orchestrator 2026-12-30 — 403 `MissingProviderToken`, exit 0.
+- `cf deploy --dry-run` для сервера и для пробного Worker-а — exit 0, ничего не отправлено. После правок по review не повторялся.
+- Собранный Worker в workerd с локальной подменой Apple: все четыре ответа, 401, 413, 400, одна подпись на два push-а; из 70 push-ей одному телефону до подмены дошли 60. После правок по review там же проверены 408 на молчащее и на капающее по байту тело, оба через 10 секунд.
+- 60 mutant-ов, все красные.
 
 - Требование: [Готово, когда](../issues/09-push-сервер.md#готово-когда)
 
@@ -177,7 +194,7 @@ worfy ничего серверу не посылает: это Ticket 10. Пр�
 2. Apple не ответила за 10 секунд. Что услышит компьютер и почему это не `refused`?
 
    - Ответ: `later` с `retry-after: 60`. Push мог и уйти, а мог и нет; повтор с той же меткой `collapse` заменит первый, поэтому повторить безопасно.
-   - Строки: `push-server/src/apple.ts:118-145`
+   - Строки: `push-server/src/apple.ts:123-151`
 
 3. Владелец выложил сервер, но забыл `SENDER_KEY_HASH`. Кто сможет слать?
 
