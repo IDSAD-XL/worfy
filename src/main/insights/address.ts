@@ -28,6 +28,9 @@ export function insightsAddress({ packaged, version }: InsightsBuild, text: stri
   return here || (packaged && OF_A_COMMIT.test(version)) ? address : null
 }
 
+/** The address of `path` at the server. */
+export const endpoint = (address: URL, path: string): string => `${address.origin}${address.pathname.replace(/\/+$/u, '')}${path}`
+
 const fromEnv = (env: Env): string => env.WORFY_INSIGHTS_URL?.trim() ?? ''
 
 /**

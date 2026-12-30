@@ -21,7 +21,7 @@ Orchestrator до начала Ticket-а; выбранное записывае�
 ## Что строить
 
 1. **Ключ.** Settings → Diagnostics → «Owner key»: поле, куда владелец вставляет ключ сервера, видно после команды «Show weekly analytics» в Command palette. Хранится только на этой Machine,
-   через `safeStorage`, как остальные ключи worfy; в окно, log, Report и Assistant не попадает. «Remove» убирает и ключ, и вид.
+   в своём `FileSecretStore` (0600), как остальные ключи worfy (ADR-0052, ADR-0111); в окно, log, Report и Assistant не попадает. «Remove» убирает и ключ, и вид.
 2. **Чтение.** `src/main/insights/week/`: `GET /v1/week` из main, схема `src/shared/insights/week.ts`. Прошлые недели хранятся на диске, поэтому без сети видна последняя прочитанная, с её датой.
    401 — «The key does not fit», вид остаётся. Сервер новее схемы — незнакомые поля пропускаются.
 3. **Экран.** Feature с нулём в `used` — «кто-то пользовался один день», а не «никто»: на карточках набора это не показано. Разделы: Errors, Features, Code, Promises, Diagnoses, Server. Шаблон ошибки — plain text. Номер issue ведёт в приватный репозиторий. Предложение по Promise показано словами;

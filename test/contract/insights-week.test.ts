@@ -169,6 +169,7 @@ describe('the numbers of a week', () => {
     await schedule()
     expect(await week('2027-W07')).toEqual({
       week: '2027-W07',
+      repo: LocalGitHub.repo,
       counted: `${MONDAY}T06:07:00.000Z`,
       running: '2027-W08',
       weeks: ['2027-W07'],
@@ -405,6 +406,20 @@ describe('the key of the owner', () => {
     const lines = JSON.stringify(logged.flatMap((spy) => spy.mock.calls))
     expect(lines).toContain('GET /v1/week failed')
     expect([...texts, await failed.text(), lines, JSON.stringify(db.dump())].join('\n')).not.toContain(KEY)
+  })
+})
+
+describe('the name of the repository of the issues', () => {
+  it.each([undefined, '', 'errors', 'https://github.com/someone/private-errors', 'someone/private-errors/issues', 'someone/..', 'some one/errors'])('is not in the numbers when the server has none that is one: %j', async (GITHUB_REPO) => {
+    env = { DB: db, OWNER_KEY: KEY, ...(GITHUB_REPO !== undefined && { GITHUB_REPO }) }
+    expect(await week()).not.toHaveProperty('repo')
+  })
+
+  it('stands there for the owner alone, and in no row', async () => {
+    env = { ...env, GITHUB_REPO: ` ${LocalGitHub.repo}\n` }
+    expect(await week()).toMatchObject({ repo: LocalGitHub.repo })
+    const others = [await ask('', `Bearer ${KEY}x`), await worker.fetch(new Request(`${ADDRESS}/v1/health`), env)]
+    expect([...(await Promise.all(others.map((answer) => answer.text()))), JSON.stringify(db.dump())].join('\n')).not.toContain(LocalGitHub.repo)
   })
 })
 

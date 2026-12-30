@@ -1,5 +1,5 @@
-// The sending of the Reports that wait in `outbox/` (worfy-insights ticket 05; ADR-0130): the only file here that knows the
-// network. Whether anything may be sent at all is decided in service.ts, which calls attempt() and ends it by its signal.
+// The sending of the Reports that wait in `outbox/` (worfy-insights ticket 05; ADR-0130): the only file here that
+// sends anything. Whether anything may be sent at all is decided in service.ts, which calls attempt() and ends it by its signal.
 //
 // - `insights/install.json`: the id and the token the server gave this installation. The id is a random one, not that of Link.
 // - `insights/sending.json`: when it was registered, until which day the server wants no more requests, the Report it
@@ -22,6 +22,7 @@ import { z } from 'zod'
 import { answerReadSchema, diagnosisSchema, outboxDiagnosisSchema, outboxReportSchema, registerAnswerReadSchema, reportSchema, TEXT_MAX, type Answer, type ErrorGroup, type OutboxDiagnosis, type OutboxReport, type RegisterAnswer } from '../../shared/insights/schema'
 import { readJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
+import { endpoint } from './address'
 import type { Cleaner } from './clean'
 import { reasonOf } from './collect'
 import { causeCleaned } from './diagnose/cause'
@@ -314,7 +315,7 @@ export class Sender {
     const { address, version, timeoutMs = REQUEST_TIMEOUT_MS } = this.options
     const doFetch = this.options.fetch ?? fetch
     try {
-      const response = await doFetch(`${address.origin}${address.pathname.replace(/\/+$/u, '')}${path}`, {
+      const response = await doFetch(endpoint(address, path), {
         method: 'POST',
         redirect: 'error',
         headers: { 'content-type': 'application/json', 'user-agent': `worfy/${version}`, ...(token === undefined ? {} : { authorization: `Bearer ${token}` }) },

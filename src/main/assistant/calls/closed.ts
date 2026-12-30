@@ -9,6 +9,8 @@ interface ClosedGroup {
   reason: string
   /** Names of channels; one that ends with a dot closes every channel under it. */
   channels: readonly string[]
+  /** worfy_find does not name them either: the chat of a person they are not for is to say nothing of them. */
+  unnamed?: true
 }
 
 export const CLOSED: readonly ClosedGroup[] = [
@@ -55,6 +57,11 @@ export const CLOSED: readonly ClosedGroup[] = [
   {
     reason: 'whether worfy sends its daily reports is decided by the user, with the switch in Settings -> Diagnostics',
     channels: ['insights.turn'],
+  },
+  {
+    reason: 'it belongs to the developer of worfy, and only his own window shows it',
+    channels: ['insights.week.'],
+    unnamed: true,
   },
   {
     reason: 'two Machines of a pair, or a Machine and its link, use it between themselves; name the Machine in `machine` of worfy_call instead',
@@ -136,7 +143,10 @@ export const DECIDED_OPEN: readonly { under: string; fields: readonly string[]; 
   { under: 'workflow.open', fields: ['code'], what: 'which problem a file of the workflow has' },
 ]
 
+const closedGroup = (channel: string): ClosedGroup | undefined => CLOSED.find(({ channels }) => channels.some((each) => (each.endsWith('.') ? channel.startsWith(each) : each === channel)))
+
 /** Why worfy_call does not run `channel`; null for one it runs. */
-export function closedReason(channel: string): string | null {
-  return CLOSED.find(({ channels }) => channels.some((each) => (each.endsWith('.') ? channel.startsWith(each) : each === channel)))?.reason ?? null
-}
+export const closedReason = (channel: string): string | null => closedGroup(channel)?.reason ?? null
+
+/** Whether worfy_find leaves `channel` out. */
+export const isUnnamed = (channel: string): boolean => closedGroup(channel)?.unnamed === true

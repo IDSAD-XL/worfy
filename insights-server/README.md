@@ -145,7 +145,7 @@ the server asks again after midnight UTC. After you have put it right, paste the
 ## The numbers of a week
 
 What breaks, what is used, how much code was merged, what the new features brought: the server adds it up for each week, from Monday to Sunday by UTC, of known installations only. It answers
-to you alone, by a key you make up. Later worfy shows it on a page of its own.
+to you alone, by a key you make up. worfy shows it in a view of its own: type `Show weekly analytics` in its Command palette, all of it, and paste the key into **Owner key**.
 
 **The key, once**
 
@@ -247,7 +247,7 @@ Everything else is a 404 without a body. The bodies and answers are the schemas 
 The cleaning runs every night at 03:17 UTC, and the reading of the issues comes right after it. `weeks` holds sums, texts of errors and no id of an installation. The token is kept as its SHA-256 only. The IP address of a sender is not kept: the Worker does not read it, and
 `invocationLogs: false` in `cloudflare.config.ts` stops Cloudflare from logging the headers of requests, which it does by default. Leave that line in. The Worker logs
 only a failure: the path and the kind of the error. For GitHub and Anthropic it logs the status of the answer. The token, the name of the repository and the two keys are secrets of the Worker: none is in the log, the
-database or an answer.
+database or an answer, but for the name of the repository: `GET /v1/week` tells it to whoever has your `OWNER_KEY`, so that worfy can link the issues.
 
 ## Work on it
 
