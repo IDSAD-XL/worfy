@@ -330,8 +330,10 @@ describe('an answered question', () => {
     at(options(2)[0]!)
     expect([chosen(2), tell()]).toEqual([[0], ['Question 2, Refund target: The buyer chooses. 1 of 4 answered', 'Question 2, Refund target: Card. 1 of 4 answered']])
     press('Yes to all advice')
+    const told = tell()
     at(yes(1))
-    expect([advised(1), tell().length]).toEqual([true, 3])
+    at(options(2)[0]!)
+    expect([advised(1), chosen(2), tell()]).toEqual([true, [0], told])
   })
 
   it('moves the chat for no answer', () => {

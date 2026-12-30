@@ -841,6 +841,8 @@ describe('a poll', () => {
     expect(currentIn()).toBe('poll:source')
     expect(screen.getByTestId('poll-fold').getAttribute('aria-expanded')).toBe('true')
     expect(painted(HIGHLIGHT.all)).toHaveLength(total())
+    // Kept, so the next render does not fold it again.
+    expect(Object.values(usePollDrafts.getState()).map(({ unfolded }) => unfolded)).toEqual([true])
     // Folded by hand, it stays so until the next step comes into it.
     fireEvent.click(screen.getByTestId('poll-fold'))
     expect(screen.getByTestId('poll-fold').getAttribute('aria-expanded')).toBe('false')
