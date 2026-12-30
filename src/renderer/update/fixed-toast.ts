@@ -64,7 +64,7 @@ export function installFixedToast(): void {
     if (shown.length >= MAX_SHOWN && shown.some(({ id }) => id === RESTART_RESULT_KEY)) return
     drawn = true
     const { lines } = offer
-    showToast({ kind: 'action', key: FIXED_KEY, testId: FIXED_KEY, text: lines.join(' '), ...(lines.length > 1 && { lines }), actions: [{ label: 'Got it', run: () => undefined }] })
+    showToast({ kind: 'action', key: FIXED_KEY, testId: FIXED_KEY, text: lines.join(' '), lines, actions: [{ label: 'Got it', run: () => undefined }] })
   }
 
   const put = (next: FixedLines | null): void => {

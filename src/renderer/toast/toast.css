@@ -86,6 +86,10 @@
   padding: var(--space-1) 0;
   list-style: none;
 }
+/* The end of such a line says something too, and a narrow window cuts it at three. */
+.w-toast__lines > .w-toast__text {
+  -webkit-line-clamp: 5;
+}
 .w-toast__lines ~ .w-toast__close {
   align-self: start;
 }

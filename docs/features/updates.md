@@ -54,6 +54,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 | "The update did not start: <reason>" | Show log, when a build left a log | "Update worfy" was refused: there is no new version to build, or this update is being built already |
 | "Harness out of date: <from> → <to>" | Update, Later | The installed Harness is behind this copy's |
 | "worfy updated to <version>. The new Harness applies from the next Session." | None | The first start after a restart into an Update |
+| "Fixed: <text>. You hit this <N> times.", up to three such lines | Got it | Under "worfy updated to …", when this build fixes errors you had. Only while worfy sends its daily Reports: see [Storage and diagnostics](storage-and-diagnostics.md#the-daily-report) |
 | "worfy is back to <version>. Automatic updates wait for the next commit on main." | None | The first start after a roll back |
 | "worfy was not updated to <version>: <reason>", or "rolled back" in place of "updated" | None | The restart or the roll back did not happen, or the new copy does not run after it |
 | "The Harness was not updated" | Open Health | The Harness of the new copy did not install |
@@ -459,7 +460,7 @@ updates its own Stable copy.
 | The Health row "worfy version" and the Harness row | `src/main/first-run/checks.ts` |
 | The snapshot in the renderer; the step texts, the elapsed time, "Starting update…" and the refusal toast | `src/renderer/update/store.ts` |
 | The version chip, its popover and What's new | `src/renderer/shell/footer/VersionChip.tsx`, `src/renderer/shell/footer/version-dot.ts`, `src/renderer/update/UpdateChip.tsx` (the app row), `src/renderer/update/useChipFace.tsx`, `src/renderer/update/update-signal.ts`, `src/renderer/update/WhatsNew.tsx` |
-| The toasts | `src/renderer/update/toasts.ts` |
+| The toasts | `src/renderer/update/toasts.ts`, `src/renderer/update/fixed-toast.ts` |
 | Settings → General → Updates | `src/renderer/settings/UpdatesBlock.tsx` |
 | "Update worfy" in the Command palette | `src/renderer/palette/commands.ts` |
 | The accent of "Update Harness" | `src/renderer/harness/harness-lines.ts` |

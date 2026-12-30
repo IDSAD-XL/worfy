@@ -9,19 +9,21 @@ import type { AppLogRecord } from '../../src/main/diagnostics/app-log'
 import { Cleaner } from '../../src/main/insights/clean'
 import { appInsights, collectInsights, connectorNames, onInsightsChange, startInsights } from '../../src/main/insights'
 import { findAddress, INSIGHTS_URL, insightsAddress } from '../../src/main/insights/address'
+import { writeReport } from '../../src/main/insights/outbox'
 import { countUse } from '../../src/main/insights/usage/count'
 import { KnownNames, readNames, readNamesNow, remoteNames, type NameSources } from '../../src/main/insights/names'
 import { ProjectStore, runGit } from '../../src/main/projects/store'
 import { AppSettingsStore } from '../../src/main/settings/store'
 import { listConnectors } from '../../src/main/vendors/claude/connector-check'
 import { NOTICE_GROUPS } from '../../src/shared/insights/notice'
+import { IPC_CHANNEL_PREFIX } from '../../src/shared/ipc/channels'
 import { habitsAdd } from '../../src/shared/ipc/habits'
 import { MAC } from '../insights-people'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
-const heard = vi.hoisted(() => ({ root: '', log: 0, journal: 0, jira: [] as string[], say: undefined as ((record: AppLogRecord) => void) | undefined, projects: undefined as ProjectStore | undefined, settings: undefined as AppSettingsStore | undefined, shell: {} as Record<string, string> }))
-vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '0.4.0+2f35685', getAppPath: () => '/app', getPath: () => heard.root, on: () => undefined } }))
+const heard = vi.hoisted(() => ({ root: '', log: 0, journal: 0, jira: [] as string[], say: undefined as ((record: AppLogRecord) => void) | undefined, projects: undefined as ProjectStore | undefined, settings: undefined as AppSettingsStore | undefined, shell: {} as Record<string, string>, windows: [] as object[] }))
+vi.mock('electron', () => ({ app: { isPackaged: true, getVersion: () => '0.4.0+2f35685', getAppPath: () => '/app', getPath: () => heard.root, on: () => undefined }, BrowserWindow: { getAllWindows: () => heard.windows } }))
 vi.mock('../../src/main/storage/paths', async (original) => ({ ...(await original<object>()), dataRoot: () => heard.root, diagnosticsDir: () => join(heard.root, 'diagnostics') }))
 vi.mock('../../src/main/settings/store', async (original) => ({ ...(await original<object>()), appSettingsStore: () => heard.settings }))
 // The login shell of this computer is not asked.
@@ -50,13 +52,14 @@ vi.mock('../../src/main/autopilot/journal', async (original) => ({
 let root: string
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-insights-start-')))
-  Object.assign(heard, { root, log: 0, journal: 0, jira: [], projects: new ProjectStore(root, runGit, () => Promise.resolve(null)), settings: new AppSettingsStore(join(root, 'app-settings.json')), shell: {} })
+  Object.assign(heard, { root, log: 0, journal: 0, jira: [], projects: new ProjectStore(root, runGit, () => Promise.resolve(null)), settings: new AppSettingsStore(join(root, 'app-settings.json')), shell: {}, windows: [] })
   // Electron's own; these tests run in its node, which has none.
   Object.assign(process, { getSystemVersion: () => '26.1' })
 })
 afterEach(() => {
   Reflect.deleteProperty(process, 'getSystemVersion')
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
   removeTestTree(root)
 })
@@ -166,6 +169,27 @@ describe('without the address of a server', () => {
     again()
     startInsights()()
     expect(heard.log).toBe(3)
+  })
+
+  it('and which errors are fixed goes by the number of this build; each window hears of an answer of the server', async () => {
+    vi.stubEnv('WORFY_INSIGHTS_URL', 'https://insights.example.com')
+    // The build writes it into the bundle.
+    vi.stubGlobal('__WORFY_BUILD_NUMBER__', 3541)
+    const answer = { groups: [{ fingerprint: 'a1b2c3d4e5f60718', state: 'fixed', fixedIn: 3541, tellUsers: 'It works' }], diagnosis: 'off' }
+    vi.stubGlobal('fetch', (address: string) => Promise.resolve(Response.json(address.endsWith('/register') ? { id: crypto.randomUUID(), token: 'b'.repeat(64) } : answer)))
+    await import('../../src/main/ipc/insights')
+    const sent: unknown[][] = []
+    heard.windows = [{ isDestroyed: () => false, webContents: { id: 1, send: (...message: unknown[]) => sent.push(message) } }]
+    told()
+    writeFileSync(join(root, 'insights', 'fixed.json'), JSON.stringify({ v: 1, days: [], errors: [{ fingerprint: 'a1b2c3d4e5f60718', count: 2, lastBuild: 3490, lastDay: '2027-02-14', shown: null }] }))
+    const none = { code: 0, tests: 0, docs: 0 }
+    writeReport(join(root, 'insights', 'outbox'), { v: 1, id: crypto.randomUUID(), day: new Date().toISOString().slice(0, 10), app: { build: 3541, version: '0.4.0+2f35685', platform: 'darwin', osMajor: 26, arch: 'arm64', vendors: [] }, errors: [], unlabelled: 0, usage: {}, code: { added: none, deleted: none, branches: 0, tickets: 0 } }, Date.now())
+    const stop = startInsights()
+    expect(appInsights()!.fixed()).toBeNull()
+    await appInsights()!.send()
+    expect(appInsights()!.fixed()?.lines).toEqual(['Fixed: It works. You hit this 2 times.'])
+    expect(sent.filter(([channel]) => channel === `${IPC_CHANNEL_PREFIX}insights.fixedChanged`)).toHaveLength(1)
+    stop()
   })
 
   it('and a refusal made anywhere else than at the switch is kept the same', () => {

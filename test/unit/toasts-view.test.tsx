@@ -52,7 +52,7 @@ describe('ToastRegion', () => {
   it('a toast with several lines is a list of them, each whole in its title, with the values of Masking in their place', () => {
     render(<ToastRegion projectId={undefined} />)
     act(() => {
-      showToast({ kind: 'info', text: 'One. Two [KEY_1].', lines: ['One.', 'Two [KEY_1].'], values: new Map([['[KEY_1]', 'pear']]), testId: 'lines' })
+      showToast({ kind: 'info', text: 'One. Two \u2039KEY_1\u203a.', lines: ['One.', 'Two \u2039KEY_1\u203a.'], values: new Map([['\u2039KEY_1\u203a', 'pear']]), testId: 'lines' })
       showToast({ kind: 'info', text: 'One text', testId: 'text' })
     })
     const lines = within(screen.getByTestId('lines')).getAllByRole('listitem')
