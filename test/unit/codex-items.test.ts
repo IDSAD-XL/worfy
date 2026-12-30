@@ -738,6 +738,14 @@ describe('the pieces of the translation', () => {
     expect(toolResult({ ...command, status: 'declined' } as ThreadItem)?.isError).toBe(true)
   })
 
+  it('a command that reads the instructions of a skill names it, by what Codex says the command does and not by its text (worfy-live-blocks ticket 07)', () => {
+    const skillsOf = (...commandActions: object[]) => toolUse({ type: 'commandExecution', id: 'c', command: 'cat /home/user/skills/grilling/SKILL.md', cwd: '/p', commandActions } as unknown as ThreadItem)
+    const reads = (path: string) => ({ type: 'read', command: 'cat', name: 'SKILL.md', path })
+    expect(skillsOf(reads('/home/user/plugins/worfy/skills/grill-me/SKILL.md'), { type: 'unknown', command: 'pwd' }, reads('C:\\Users\\user\\plugins\\worfy\\skills\\grilling\\SKILL.md'))?.skills).toEqual(['grill-me', 'grilling'])
+    for (const other of [reads('/p/skills/grilling/notes.md'), reads('/p/grilling/SKILL.md'), reads('/p/skills/grilling/SKILL.md.bak'), { type: 'unknown', command: 'cat /p/skills/grilling/SKILL.md' }, { type: 'search', command: 'rg', query: 'a', path: '/p/skills/grilling/SKILL.md' }]) expect(skillsOf(other)).not.toHaveProperty('skills')
+    expect(skillsOf()).toEqual({ type: 'tool_use', id: 'c', name: 'commandExecution', input: { command: 'cat /home/user/skills/grilling/SKILL.md', cwd: '/p' }, parentToolUseId: null })
+  })
+
   it('an MCP result with parts that are not text is its content as JSON; an error fails even a completed call', () => {
     const call = { type: 'mcpToolCall', id: 'm', server: 's', tool: 't', status: 'completed', arguments: {}, result: { content: [{ type: 'image', data: 'x' }, { type: 'text', text: 'y' }] }, error: null } as unknown as ThreadItem
     expect(toolResult(call)?.content).toBe('[{"type":"image","data":"x"},{"type":"text","text":"y"}]')

@@ -121,6 +121,13 @@ describe('the same message sent again after Resume of a Codex Session (worfy-pol
     expect(joinPastAndLive([...past, asked(T + 150)], live)).toEqual([...past, ...live])
   })
 
+  it('a skill called by /name is shown once, though the history of Codex has it as $name (worfy-live-blocks ticket 07)', () => {
+    const answer: AgentEvent = { type: 'text', text: 'The first question.', messageId: 'm9', parentToolUseId: null, synthetic: false }
+    const called: AgentEvent[] = [{ type: 'notice', kind: 'user', text: '/worfy:grill-me the photos', at: T + 150 }, answer]
+    const before: AgentEvent[] = [asked(T - 60_000), { ...answer, messageId: 'm1' }]
+    expect(joinPastAndLive([...before, { type: 'notice', kind: 'user', text: '$worfy:grill-me the photos', at: T + 150 }, answer], called)).toEqual([...before, ...called])
+  })
+
   it('a live turn that failed at once is shown once, though Codex tells its end in whole seconds', () => {
     const ended = [...live, failed(T + 900)]
     expect(joinPastAndLive([asked(T + 150), failed(T)], ended)).toEqual(ended)

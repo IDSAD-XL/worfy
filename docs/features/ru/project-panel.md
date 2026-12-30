@@ -201,7 +201,11 @@ Session показывает открытый опрос, с конца turn-а,
 того turn-а у него своя строка. Щелчок открывает Session и прокручивает к опросу, а если агент с тех пор много написал,
 сначала читает более ранние сообщения до него; опрос сложен или его уже нет — Session открывается там, где стояла. Отвечают
 там, а не в панели. Раунд, заданный до запуска worfy, находится, когда Session продолжили через Resume, если только агент не
-написал с тех пор несколько мегабайт. У Product Session остаётся её собственная строка, где раунд сказан словами, второй
+написал с тех пор несколько мегабайт. Разговор Session Codex worfy спрашивает у самого Codex, отдельным короткоживущим
+процессом: когда сообщение похоже на раунд, после Resume и когда после закрытия всех окон снова открыли первое. Один разговор
+читается одним процессом, а всех сразу — не больше двух; раунды, заданные во время чтения, делят следующее. Codex не отдал
+разговор — строки у раунда нет; через минуту worfy один раз спрашивает сам, дальше — при следующем событии в Project, а о новом
+раунде агента — сразу. Опросу в чате это чтение не нужно. У Product Session остаётся её собственная строка, где раунд сказан словами, второй
 нет; щелчок по ней тоже ведёт к опросу.
 
 **Когда Ask уходит.** Ask уходит, как только на него ответили где угодно: в Project panel, в Session, в его виде или в
@@ -312,7 +316,7 @@ Unpin неактивны при любом доступе ([Results and Library]
 | Ask, список Ask-ов Project-а, их порядок и счёт | `src/shared/asks/asks.ts` |
 | Кого ждёт Ticket | `src/shared/asks/who-waits.ts` |
 | Stage → шаг In work | `src/shared/asks/stage-step.ts` |
-| Hub Ask-ов, его источники в приложении, его записи | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (раунды вопросов), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
+| Hub Ask-ов, его источники в приложении, его записи | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (раунды вопросов), `src/main/asks/history-reads.ts` (сколько историй Codex читается сразу), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
 | Каналы `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
 | Ask-и в окне | `src/renderer/project-panel/asks-store.ts` |
 | Project panel, её вкладки, её место, полоса | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
@@ -327,7 +331,7 @@ Unpin неактивны при любом доступе ([Results and Library]
 Product Session с работающим Subagent-ом и без, Stage → шаг, кого ждёт Ticket); `test/contract/asks-hub.test.ts`
 (изменение источника доходит до окна, один и тот же список не отправляется дважды, Linked machine видит только свои
 Project-ы, записи переживают перезапуск, в репозиторий ничего не попадает); `test/unit/session-polls.test.ts` (с каким раундом Session
-ждёт, как далеко назад его ищут и что текст его не хранится); `test/contract/main-thread-budget.test.ts`
+ждёт, как далеко назад его ищут, что текст его не хранится и когда непрочитанную историю читают снова); `test/contract/main-thread-budget.test.ts`
 (hub в пределах бюджета); `test/unit/project-panel.test.tsx` (вкладки, ширина, полоса, узкое окно);
 `test/unit/project-panel-needs-you.test.tsx` и `test/unit/project-panel-resume.test.tsx` (ответы, один раскрытый Ask,
 ответ на Ticket во время run-а, только чтение); `test/unit/project-panel-in-work.test.tsx` и

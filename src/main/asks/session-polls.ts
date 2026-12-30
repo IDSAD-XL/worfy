@@ -6,13 +6,13 @@
 // something or a newer round takes its place. What else the agent writes or does meanwhile changes nothing: an Orchestrator
 // has agents at work for hours, and each of their reports brings one more message under its questions.
 //
-// Main keeps no history of a Session, so the history is read from Claude Code's transcript, once for each message that looks
-// like a round; what is kept of it is the numbers and titles of the questions and a time, never the text (PollFold). A
-// Session with no transcript yet has what worfy heard of it: whether the skill was called.
+// Main keeps no history of a Session, so the history is read from Claude Code's transcript, or asked of Codex (ticket 07;
+// history-reads.ts), for each message that looks like a round; what is kept of it is the numbers and titles of the questions and a time,
+// never the text (PollFold). A Session with no transcript yet has what worfy heard of it: whether the skill was called.
 import type { AgentEvent } from '../../shared/agent/events'
 import { quoteAnchor } from '../../shared/agent/quoted-message'
 import { isAnswer, parseAnswer } from '../../shared/polls/answer'
-import { callsSkill, isOwnText, pollReader, saidIn, tellsOfPolls } from '../../shared/polls/read-polls'
+import { callsSkill, isOwnText, pollReader, saidIn, tellsOfPolls, type ShownPoll } from '../../shared/polls/read-polls'
 import { parseRound } from '../../shared/polls/round'
 import { mainThreadEvents, parseTranscriptLines } from '../../shared/transcript/parse'
 import { lastLinesOf, readNewLines, type TailCursor } from '../claude-home/tail'
@@ -121,8 +121,12 @@ const withOwn =
   (event: AgentEvent): AgentEvent =>
     event.type === 'notice' && own.some(({ text, at }) => event.text.trim() === text.trim() && (event.at ?? at) >= at - EARLIER_MS) ? { ...event, own: true } : event
 
-/** The events of the transcript `path` that tell the reader anything, oldest first; a missing file has none. */
-async function pollEvents(path: string, own: readonly OwnMessage[] = []): Promise<AgentEvent[]> {
+/** The history of a Session: the path of its transcript, or its events, oldest first, from a Vendor that gives no file (Codex). */
+type History = string | readonly AgentEvent[]
+
+/** The events of the history `path` that tell the reader anything, oldest first; a missing file has none. */
+async function pollEvents(path: History, own: readonly OwnMessage[] = []): Promise<AgentEvent[]> {
+  if (typeof path !== 'string') return path.filter(tellsOfPolls).map(withOwn(own))
   const events: AgentEvent[] = []
   let cursor: TailCursor | undefined
   for (;;) {
@@ -138,7 +142,7 @@ async function pollEvents(path: string, own: readonly OwnMessage[] = []): Promis
 const SKILL_CALLED: AgentEvent = { type: 'tool_use', id: 'called', name: 'Skill', input: { skill: 'grilling' }, parentToolUseId: null }
 
 /** Whether the chat of the Session shows the round of `event`, its last message, as a poll to answer. */
-export async function showsPoll(path: string | null, event: TextEvent, called: boolean): Promise<boolean> {
+export async function showsPoll(path: History | null, event: TextEvent, called: boolean): Promise<boolean> {
   const before = path === null ? [] : await pollEvents(path)
   // The file may have the message already: the reader takes the later one of the two.
   return pollReader()([...(called ? [SKILL_CALLED] : []), ...before, event], true).get(quoteAnchor(event.messageId, event.text))?.state.kind === 'open'
@@ -184,11 +188,38 @@ function turnsOf(lines: readonly string[]): Map<string, Turn> {
 /** When the line of a transcript was written. */
 const writtenAt = (line: string): number | null => mainThreadEvents(parseTranscriptLines([line])).at(-1)?.at ?? null
 
+/** The turn of a message, and when the agent last wrote in it. */
+interface TurnTold {
+  over: boolean
+  endedAt: number | null
+}
+
+/** The turns of the messages of the agent in a history of events, by the id of the message. */
+function turnsIn(events: readonly AgentEvent[]): Map<string, TurnTold> {
+  const turns = new Map<string, TurnTold>()
+  let turn: TurnTold = { over: false, endedAt: null }
+  for (const event of events) {
+    if (event.type === 'notice' && event.kind === 'user') {
+      turn.over = true
+      turn = { over: false, endedAt: null }
+    } else {
+      turn.endedAt = event.at ?? turn.endedAt
+      if (isOwnText(event)) turns.set(event.messageId, turn)
+    }
+  }
+  return turns
+}
+
 /**
- * The rounds of the transcript `path`, as PollFold has them; when the end of the file has none open, those of its end alone.
+ * The rounds of the history `path`, as PollFold has them; when the end of a file has none open, those of its end alone.
  * `own`: what worfy itself sent the Session, as far as heard.
  */
-export async function roundsAsked(path: string, now: number, turnGoesOn: boolean, own: readonly OwnMessage[] = []): Promise<AskedRound[]> {
+export async function roundsAsked(path: History, now: number, turnGoesOn: boolean, own: readonly OwnMessage[] = []): Promise<AskedRound[]> {
+  if (typeof path !== 'string') {
+    const events = await pollEvents(path, own)
+    const turns = turnsIn(path)
+    return roundsOf(events, [...pollReader()(events, true)], (messageId) => turns.get(messageId), now, turnGoesOn)
+  }
   const read = (lines: readonly string[]): AgentEvent[] => pollEventsIn(lines).map(withOwn(own))
   const tail = await lastLinesOf(path, (window) => read(window).some(settles), SEARCHED_BYTES, 'stop')
   if (tail === null) return []
@@ -200,6 +231,15 @@ export async function roundsAsked(path: string, now: number, turnGoesOn: boolean
     polls = [...pollReader()(events, true)]
   }
   const turns = turnsOf(tail.lines)
+  const turnOf = (messageId: string): TurnTold | undefined => {
+    const turn = turns.get(messageId)
+    return turn && { over: turn.over, endedAt: writtenAt(turn.last) }
+  }
+  return roundsOf(events, polls, turnOf, now, turnGoesOn)
+}
+
+/** The rounds of `polls`, which were read from `events`. */
+function roundsOf(events: readonly AgentEvent[], polls: readonly [string, ShownPoll][], turnOf: (messageId: string) => TurnTold | undefined, now: number, turnGoesOn: boolean): AskedRound[] {
   const texts = new Map(events.filter(isOwnText).map((event) => [quoteAnchor(event.messageId, event.text), event]))
   // What came before the person last said something is settled; the open poll, when there is one, is the last.
   const last = polls.findLastIndex(([, { state }]) => state.kind === 'answered' || state.kind === 'chat')
@@ -208,8 +248,8 @@ export async function roundsAsked(path: string, now: number, turnGoesOn: boolean
       const event = texts.get(anchor)
       const round = event === undefined ? null : roundIn(event)
       if (event === undefined || round === null) return []
-      const turn = turns.get(event.messageId)
-      const turnEndedAt = turn?.over === false && turnGoesOn ? null : ((turn === undefined ? null : writtenAt(turn.last)) ?? event.at ?? now)
+      const turn = turnOf(event.messageId)
+      const turnEndedAt = turn?.over === false && turnGoesOn ? null : (turn?.endedAt ?? event.at ?? now)
       return [{ ...round, turnEndedAt, settled: n <= last }]
     })
     .slice(-KEPT_ROUNDS)
@@ -217,12 +257,14 @@ export async function roundsAsked(path: string, now: number, turnGoesOn: boolean
 
 /** Where the history of a Session is. */
 export interface PollHistory {
-  /** The path of its transcript; null: there is none yet. */
-  transcript(): Promise<string | null>
+  /** Its transcript, or its events; null: there is none yet. */
+  transcript(): Promise<History | null>
+  /** How long a history that could not be read is left alone, in ms: reading Codex's starts a process. Absent: until the next event. */
+  restMs?: number
 }
 
 export interface SessionPollParts {
-  /** The history of a Session whose chat shows polls; null for any other: another Vendor's, a Product Session. */
+  /** The history of a Session whose chat shows polls; null for any other: a Product Session. */
   history(sessionId: string): PollHistory | null
   /** The round of `sessionId` was found out later than its event came. */
   changed(sessionId: string): void
@@ -237,6 +279,16 @@ interface Looking {
   events: AgentEvent[]
 }
 
+/**
+ * A history that could not be read: it is left alone until `until` (PollHistory.restMs). `timer`: the one look worfy takes
+ * by itself then. It stays until a look succeeds, so that no history is asked for over and over while nothing happens.
+ */
+interface Rest {
+  sessionId: string
+  until: number
+  timer: ReturnType<typeof setTimeout>
+}
+
 /** The rounds the Sessions wait with, by what their events told. */
 export class SessionPolls {
   private readonly folds = new Map<string, PollFold>()
@@ -247,6 +299,7 @@ export class SessionPolls {
   private readonly looking = new Map<string, Looking>()
   /** What worfy itself sent a Session whose transcript is still to be looked at. */
   private readonly own = new Map<string, OwnMessage[]>()
+  private readonly rests = new Map<string, Rest>()
 
   constructor(private readonly parts: SessionPollParts) {}
 
@@ -264,6 +317,8 @@ export class SessionPolls {
       const looking = this.looking.get(event.from)
       const looked = this.looked.has(event.from)
       const own = this.own.get(event.from)
+      const rest = this.rests.get(event.from)
+      if (event.newConversation !== true) this.rests.delete(event.from)
       this.forget(event.from)
       // After a `/clear` the agent knows nothing of its questions.
       if (event.newConversation === true) {
@@ -274,6 +329,7 @@ export class SessionPolls {
       if (looking !== undefined) this.looking.set(sessionId, Object.assign(looking, { sessionId }))
       if (looked) this.looked.add(sessionId)
       if (own !== undefined) this.own.set(sessionId, own)
+      if (rest !== undefined) this.rests.set(sessionId, Object.assign(rest, { sessionId }))
       return fold !== undefined
     }
     if (event.type === 'state' && event.state === 'closed') {
@@ -297,7 +353,7 @@ export class SessionPolls {
 
   /** A Session in the list: one resumed, or in work before anybody asked for Asks, may have asked before it was heard. */
   see(sessionId: string, turnGoesOn: boolean): void {
-    if (this.looked.has(sessionId)) return
+    if (this.looked.has(sessionId) || this.parts.now() < (this.rests.get(sessionId)?.until ?? 0)) return
     this.looked.add(sessionId)
     const history = this.parts.history(sessionId)
     if (history === null) return
@@ -314,6 +370,7 @@ export class SessionPolls {
         if (this.looking.get(id) !== looking) return
         this.looking.delete(id)
         this.own.delete(id)
+        this.endRest(id)
         if (found.length === 0) return
         const fold = this.folds.get(id) ?? NOTHING
         for (const { questions } of found) this.shown.add(questions)
@@ -331,8 +388,33 @@ export class SessionPolls {
         const id = looking.sessionId
         if (this.looking.get(id) !== looking) return
         this.looking.delete(id)
-        this.looked.delete(id)
+        this.lookAgain(id, history)
       })
+  }
+
+  /** The history of `sessionId` could not be read: it is looked at again once its rest is over. `anew`: for a round asked since. */
+  private lookAgain(sessionId: string, { restMs = 0 }: PollHistory, anew = false): void {
+    this.looked.delete(sessionId)
+    if (restMs === 0) return
+    if (anew) this.endRest(sessionId)
+    const until = this.parts.now() + restMs
+    const known = this.rests.get(sessionId)
+    if (known !== undefined) {
+      known.until = until
+      return
+    }
+    const timer = setTimeout(() => {
+      rest.until = 0
+      this.parts.changed(rest.sessionId)
+    }, restMs)
+    timer.unref?.()
+    const rest: Rest = { sessionId, until, timer }
+    this.rests.set(sessionId, rest)
+  }
+
+  private endRest(sessionId: string): void {
+    clearTimeout(this.rests.get(sessionId)?.timer)
+    this.rests.delete(sessionId)
   }
 
   /** Forgets every Session. */
@@ -341,6 +423,7 @@ export class SessionPolls {
     this.looked.clear()
     this.looking.clear()
     this.own.clear()
+    for (const sessionId of [...this.rests.keys()]) this.endRest(sessionId)
   }
 
   private forget(sessionId: string): void {
@@ -348,6 +431,7 @@ export class SessionPolls {
     this.looked.delete(sessionId)
     this.looking.delete(sessionId)
     this.own.delete(sessionId)
+    this.endRest(sessionId)
   }
 
   /** Finds out whether the chat shows the round `questions` of `event`, and drops it when not. */
@@ -371,7 +455,7 @@ export class SessionPolls {
         this.parts.log(`[asks] the history of ${sessionId} could not be read`, error)
         // Its text is not kept: the next look at the transcript has it.
         const id = found(false)
-        if (id !== undefined) this.looked.delete(id)
+        if (id !== undefined) this.lookAgain(id, history, true)
       })
   }
 }

@@ -183,11 +183,21 @@ function webSearchLines({ query, action }: Extract<ThreadItem, { type: 'webSearc
   return [...new Set([...(action.queries ?? []).flatMap(said), ...said(action.query), ...asked])].join('\n')
 }
 
+/**
+ * The skills whose instructions a command reads: Codex has no item and no notification of a skill the model takes, it reads
+ * the skill's SKILL.md with a command, and says so in `commandActions`. The text of the command alone tells nothing: it may
+ * only name the path (worfy-live-blocks ticket 07).
+ */
+function skillsRead({ commandActions }: Extract<ThreadItem, { type: 'commandExecution' }>): { skills?: string[] } {
+  const skills = (commandActions ?? []).flatMap((action) => (action.type === 'read' ? (/[\\/]skills[\\/]([^\\/]+)[\\/]SKILL\.md$/.exec(action.path)?.[1] ?? []) : []))
+  return skills.length === 0 ? {} : { skills }
+}
+
 /** The `tool_use` of a tool item: its name and what it was given. */
 export function toolUse(item: ThreadItem): Extract<AgentEvent, { type: 'tool_use' }> | null {
   switch (item.type) {
     case 'commandExecution':
-      return { type: 'tool_use', id: item.id, name: 'commandExecution', input: { command: item.command, cwd: item.cwd }, parentToolUseId: null }
+      return { type: 'tool_use', id: item.id, name: 'commandExecution', input: { command: item.command, cwd: item.cwd }, parentToolUseId: null, ...skillsRead(item) }
     case 'fileChange':
       return { type: 'tool_use', id: item.id, name: 'fileChange', input: { changes: item.changes }, parentToolUseId: null }
     case 'mcpToolCall':

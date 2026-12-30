@@ -1,5 +1,5 @@
 // Where a round of questions is a poll and where it stays text (worfy-live-blocks ticket 02): the chats of the Session
-// views, live and read-only, of Claude Code; nowhere else. And what its text can do there: nothing. Rendered against a
+// views, live and read-only, of either Vendor; nowhere else. And what its text can do there: nothing. Rendered against a
 // fake bridge: no main process, no ~/.claude.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -158,6 +158,48 @@ describe('a round of questions is a poll', () => {
     past = [SKILL, says(SKILL_ROUND), person('1 yes, 2 later')]
     await live()
     expect(polls().map((each) => each.dataset.state)).toEqual(['chat'])
+  })
+})
+
+describe('a Codex Session (worfy-live-blocks ticket 07)', () => {
+  const command = (output: string, more: object = {}): AgentEvent[] => [
+    { type: 'tool_use', id: 'exec-1', name: 'commandExecution', input: { command: "/bin/zsh -lc 'cat notes.md'", cwd: ROOT }, parentToolUseId: null, ...more },
+    { type: 'tool_result', toolUseId: 'exec-1', content: output, isError: false, parentToolUseId: null },
+  ]
+  const GRILLING = command('The instructions of the skill.', { skills: ['grilling'] })
+
+  beforeEach(() => {
+    nodes = [sessionNode({ origin: 'worfy', vendor: 'codex', sessionId: SESSION })]
+    answers['sessions.views'] = () => ({ views: [nodeView({ vendor: 'codex' })] })
+  })
+
+  it('has its round as a poll, answered by one message; a round it read with a command is text', async () => {
+    await live(person('ask me about the photos'), ...GRILLING, says(SKILL_ROUND))
+    expect(polls()).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Yes to all advice' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send answers' }))
+    await settle()
+    const text = 'Answers to your questions (2 of 2):\n\nQ1. Storage: yes, as you advise\nQ2. Retries: yes, as you advise'
+    expect(asked.filter(({ channel }) => channel === 'agent.send').map(({ input }) => input)).toEqual([{ sessionId: SESSION, text, answerText: true }])
+    arrive(person(text))
+    expect(polls()[0]!.dataset.state).toBe('answered')
+    const other = SKILL_ROUND.replace('Storage', 'Price')
+    arrive(...command(`Notes\n${other}`), says(other, { messageId: 'm2' }))
+    expect(log().textContent).toContain('Q1 - Price')
+    expect(polls()).toHaveLength(1)
+  })
+
+  it('that never read the skill has it as text', async () => {
+    await live(person('How does a round look?'), ...command('Nothing of it.'), says(SKILL_ROUND))
+    expect(log().textContent).toContain('Q1 - Storage')
+    expect(polls()).toHaveLength(0)
+  })
+
+  it('has it in the history of one that does not run too, inactive, with where to answer it', async () => {
+    await stored([{ type: 'notice', kind: 'user', text: '$worfy:grill-me the photos', skills: ['worfy:grill-me'] }, says(SKILL_ROUND)])
+    await waitFor(() => expect(polls()).toHaveLength(1))
+    expect(polls()[0]!.dataset.state).toBe('open')
+    await waitFor(() => expect(screen.getByTestId('poll-status').textContent).toBe('Resume this Session to answer'))
   })
 })
 
@@ -569,16 +611,6 @@ describe('the same text stays text', () => {
 
   it('of a Subagent', async () => {
     await stored([SKILL, says(SKILL_ROUND)], 'a1')
-    text()
-  })
-
-  it('of a Codex Session, live and stored', async () => {
-    nodes = [sessionNode({ origin: 'worfy', vendor: 'codex', sessionId: SESSION })]
-    answers['sessions.views'] = () => ({ views: [nodeView({ vendor: 'codex' })] })
-    await live(SKILL, says(SKILL_ROUND))
-    text()
-    cleanup()
-    await stored([SKILL, says(SKILL_ROUND)])
     text()
   })
 

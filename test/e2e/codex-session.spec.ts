@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { answerText } from '../../src/shared/polls/answer'
 import { canvasReady, launchApp, newSessionOn } from './helpers'
 
 // The pickers, the permission dialog and the slash menu of a Codex Session read its Vendor's
@@ -14,7 +15,7 @@ import { canvasReady, launchApp, newSessionOn } from './helpers'
 // runs, with the line that says the list is not complete; the approval shows the command, its folder
 // and Codex's four answers, and the one picked reaches the fake (WORFY_CODEX_LOG keeps what worfy sent
 // it). Screenshots of both themes go to the test's output folder; the ticket's evidence is copied
-// from there.
+// from there. The last test plays poll.jsonl: a round of questions of Codex as a poll (worfy-live-blocks ticket 07).
 
 const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 
@@ -196,6 +197,55 @@ test('a Codex Session on Default: the tooltips of its pickers name the default m
     const interrupt = await view.getByTestId('session-interrupt').boundingBox()
     if (header === null || interrupt === null) throw new Error('the header or Interrupt has no box')
     expect(interrupt.x + interrupt.width).toBeLessThanOrEqual(header.x + header.width)
+  } finally {
+    await launched.close()
+  }
+})
+
+// worfy-live-blocks ticket 07: the round a Codex Session asks after `/worfy:grill-me` is the poll of a Claude Code Session,
+// and its answers go as one ordinary message. The fake plays test/fixtures/codex-scripts/poll.jsonl; in its second turn the
+// agent repeats a round it read with a command, which stays text.
+test('a Codex Session: a round of questions is a poll, its answers go as one message, and a round from a file stays text', async () => {
+  const launched = await launchApp({ env: { WORFY_DATA_DIR: dataDir, WORFY_AGENT_SCRIPT: 'turn', CODEX_HOME: codexHome, WORFY_CODEX_SCRIPT: 'poll', WORFY_CODEX_LOG: codexLog } })
+  try {
+    const { window } = launched
+    await canvasReady(launched, { size: SIZE })
+    await newSessionOn(window, 'codex')
+    const live = window.locator('[data-testid="session-node"][data-live="true"]')
+    await expect(live).toHaveCount(1)
+    await expect(live.getByTestId('session-node-status')).toHaveText('idle')
+    await live.getByTestId('session-node-title').dblclick()
+    const view = window.getByTestId('session-view')
+    await expect(view.getByTestId('session-vendor')).toHaveText('Codex')
+
+    const field = view.getByTestId('message-input').locator('textarea')
+    await field.fill('/worfy:grill-me the storage of the photos')
+    await field.press('Enter')
+    const poll = view.getByTestId('poll')
+    await expect(poll).toHaveCount(1)
+    await expect(poll).toHaveAttribute('data-state', 'open')
+    await expect(poll.getByTestId('poll-question')).toHaveCount(2)
+    await screenshots(window, 'codex-poll', view)
+    await poll.getByTestId('poll-yes-to-all').click()
+    await expect(poll.getByTestId('poll-status')).toHaveText('2 of 2 answered')
+    await poll.getByTestId('poll-send').click()
+
+    const prompts = view.getByTestId('transcript-prompt')
+    await expect(prompts).toHaveCount(2)
+    await expect(prompts.nth(1)).toContainText('Answers to your questions (2 of 2):')
+    await expect(poll).toHaveAttribute('data-state', 'answered')
+    await expect(view.getByTestId('transcript-text').last()).toContainText('The notes ask one more question:')
+    await expect(view.getByTestId('transcript-text').last()).toContainText('What does a visit cost?')
+    await expect(poll).toHaveCount(1)
+
+    // Two turns, and the second holds the answers and nothing else.
+    const answers = answerText([
+      { n: 1, title: 'Storage', given: { kind: 'yes' } },
+      { n: 2, title: 'Retries', given: { kind: 'yes' } },
+    ])
+    const turns = sent().filter((message) => message.method === 'turn/start')
+    expect(turns).toHaveLength(2)
+    expect(turns[1]?.params?.['input']).toEqual([{ type: 'text', text: answers, text_elements: [] }])
   } finally {
     await launched.close()
   }

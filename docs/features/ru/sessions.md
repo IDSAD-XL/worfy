@@ -688,8 +688,8 @@ tool-а. Запрос этого tool-а, вход которого имеет �
 Окно, которое перезагрузили, начинает карточку пустой. Когда Masking не смог проверить набранное, ответ не уходит, а карточка
 говорит почему, с «Send as is» ([Masking](masking.md), «Настройки, которые не читаются»).
 
-**Опросы.** Раунд вопросов `/grill-me`, `/grill-with-docs` или `/wayfinder` рисуется опросом в чате Session Claude Code и
-Product Session. Все вопросы раунда видны сразу: номер, текст и совет агента. Варианты стоят строками друг под другом, рамка
+**Опросы.** Раунд вопросов `/grill-me`, `/grill-with-docs` или `/wayfinder` рисуется опросом в чате Session, Claude Code и
+Codex одинаково, и Product Session. Все вопросы раунда видны сразу: номер, текст и совет агента. Варианты стоят строками друг под другом, рамка
 есть только у выбранного. У варианта, который называет совет, стоит отметка «Advice», причина — под ним, без буквы варианта.
 Совет, который не называет варианта или дан к вопросу без вариантов, стоит своей строкой.
 
@@ -748,8 +748,11 @@ Node в архиве её сохраняет. У Node хранятся опро�
 тексту до и после него — как обычно, и комментарий находит своё место, когда опрос сложился.
 
 Когда worfy не уверен, что сообщение — раунд, оно остаётся текстом. Текстом остаётся и раунд, вопрос которого стоит слово в
-слово в том, что Session прочитала раньше (файл, сообщение человека), раунд в Session, где skill `grilling` не вызывали, в
-transcript-е Subagent-а и в Session Codex. Пока начало длинной истории не загружено, worfy не знает, вызывали ли там skill и
+слово в том, что Session прочитала раньше (файл, вывод команды, сообщение человека), раунд в Session, где skill `grilling` не
+вызывали, и раунд в transcript-е Subagent-а. Skill вызван, когда агент вызвал его через tool Skill и когда человек набрал
+`/grilling`, `/grill-me`, `/grill-with-docs` или `/wayfinder`. У Codex такого tool-а нет: там агент читает `SKILL.md` этого skill-а
+командой, и это чтение считается вызовом. Поэтому Session Codex, которая прочитала файл `skills/grilling/SKILL.md` по другой
+причине, а потом пишет вопросы в том же формате, показывает их опросом. Пока начало длинной истории не загружено, worfy не знает, вызывали ли там skill и
 читали ли этот файл, и рисует опрос; «Load earlier» может вернуть ему вид текста. Опрос — ответ словами, а не
 разрешение: команда всё равно спросит своё. Почему worfy читает формат skill-а: [ADR-0131](../../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
 
@@ -1319,7 +1322,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Store в renderer, соединение прошлых и live-событий | `src/renderer/session/store.ts` |
 | Карточки; почему Claude Code спрашивает, простыми словами | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
-| Опросы: раунд, текст ответа и его обратное чтение; какие сообщения — опросы и их состояние; опрос в чате | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; для поиска `src/renderer/polls/poll-find.ts`, для щелчка в Needs you `src/renderer/polls/poll-jump.ts` |
+| Опросы: раунд, текст ответа и его обратное чтение; какие сообщения — опросы и их состояние; опрос в чате; вызванный skill в Session Codex | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; для поиска `src/renderer/polls/poll-find.ts`, для щелчка в Needs you `src/renderer/polls/poll-jump.ts`; для skill-а `src/main/vendors/codex/items.ts`, `src/main/vendors/codex/history.ts` |
 | Элементы под полем ввода, находятся через glob | `src/renderer/session/composer/` |
 | Masking в поле ввода: щит, его меню, меню замаскированного куска, превью, лист проверки длинной вставки; Send as is, открытый только для driver | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Node | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1397,7 +1400,7 @@ Session, которая закрылась или остановилась с о
   `test/unit/session-side-question.test.tsx`: побочные вопросы; второй — поверх настоящего SDK и подставного процесса.
 - `test/unit/poll-round.test.ts`, `test/unit/poll-answer.test.ts`, `test/unit/poll-read.test.ts`, `test/unit/poll.test.tsx`,
   `test/unit/poll-store.test.tsx`, `test/unit/poll-in-transcript.test.tsx`, `test/unit/session-find.test.tsx`,
-  `test/e2e/poll.spec.ts`, `test/e2e/linked-poll.spec.ts`: опросы.
+  `test/contract/polls-codex.test.ts`, `test/e2e/poll.spec.ts`, `test/e2e/linked-poll.spec.ts`, `test/e2e/codex-session.spec.ts` (раунд Codex): опросы.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: комментарии к цитатам;
   `test/unit/session-comment-paths.test.tsx`: каждый путь из Session и обратно с неотправленным комментарием.
