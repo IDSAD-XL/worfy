@@ -225,7 +225,7 @@ Windows):
 
 | File | What it holds |
 |---|---|
-| `day.json` | The count of today, cleaned |
+| `day.json` | The count of today, cleaned. One that cannot be read is set aside, and the count begins anew |
 | `merged.json` | The merged pull requests that were counted |
 | `outbox/<day>-<id>.json` | A Report that waits |
 | `sent/last.json` | The last Report that went, as the server took it |

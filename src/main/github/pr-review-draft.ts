@@ -33,7 +33,7 @@
 //   head (worfy-polish ticket 327). Nothing is written to GitHub, ever: no `markFileAsViewed` (Q3 (a)).
 // - Apart from that read nothing here reaches GitHub.
 import { randomUUID } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
@@ -59,6 +59,7 @@ import {
   type ReviewEvent,
 } from '../../shared/ipc/pr-review'
 import { readAgain } from '../storage/json-file'
+import { moveWhenFree, sharedWait } from '../storage/move'
 import { removeFile } from '../storage/remove'
 
 /** At most one write of a draft file in this many milliseconds. */
@@ -802,11 +803,13 @@ export class PrReviewDrafts {
     await Promise.all([...this.pending.keys()].map((file) => this.exclusive(file, async () => this.write(file))))
   }
 
-  /** The same, synchronously, for `will-quit`: no promise of main runs after it, and no write is tried again. */
+  /** The same, synchronously, for `will-quit`: no promise of main runs after it, and no write is tried again later. */
   flushSync(): void {
     this.ended = true
     // One for all the drafts: worfy stands still meanwhile, and after a folder's second each of the others gets one try.
     const patience = { ms: REFUSED_MS }
+    // The same for the drafts another program holds on Windows: half a second for all of them.
+    const wait = sharedWait()
     for (const [file, pending] of [...this.pending]) {
       this.drop(file)
       let written = false
@@ -825,8 +828,13 @@ export class PrReviewDrafts {
           const draft = applied(text, pending.changes, file, pending.repo, pending.pr, this.warn)
           if (draft === null) return
           const tmp = `${file}.${randomUUID()}.tmp`
-          writeFileSync(tmp, serialize(draft))
-          renameSync(tmp, file)
+          try {
+            writeFileSync(tmp, serialize(draft))
+            moveWhenFree(tmp, file, { wait })
+          } catch (error) {
+            removeFile(tmp, { wait })
+            throw error
+          }
           written = true
         })
       } catch (error) {

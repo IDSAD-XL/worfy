@@ -170,7 +170,9 @@ Projects together, and so does the write before a quit or a restart asks whether
 second of its own. A state file written through `json-file.ts` waits in the same steps, half a second at most for a write,
 unless its store says otherwise, and so does the set-aside of an unreadable one. After that the write fails and the old
 file stays. The files of the `insights` folder and those with a writer of their own, such as `window-state.json` and the secrets of the
-link, wait in the same steps. `viewports.json`, which is tried again by itself, is renamed in one call, and so are the few files listed with
+link, wait in the same steps. So do the kept answer of the Harness check of Claude Code, the record an Update puts back
+when its restart did not start, the files of the Transcript index, and the drafts of a review of a pull request when the app
+quits; the index's files written in a row wait half a second at most for all of them together, and so do those drafts. `viewports.json`, which is tried again by itself, is renamed in one call, and so are the few files listed with
 their reason in `test/unit/busy-file-moves.test.ts`. On macOS each of these moves is one call.
 
 ### Implementation

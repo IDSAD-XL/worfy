@@ -1,6 +1,6 @@
 // The daily Report on disk (src/main/insights/collect.ts and outbox.ts, worfy-insights ticket 02): what is counted, what
 // a restart and the end of the day do to it, and that nothing of the person is in the bytes of any file.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,9 +9,15 @@ import { Cleaner, type PrivateNames } from '../../src/main/insights/clean'
 import { Collector, MERGED_WAIT_MS, ONCE_MAX, WAITING_OF_LABEL_MAX, type CollectorOptions, type KeptCase, type MergedLines } from '../../src/main/insights/collect'
 import { fitted, OUTBOX_FILES, outboxFiles, pruneOutbox, writeReport } from '../../src/main/insights/outbox'
 import { blockLine } from '../../src/main/perf/watchdog'
+import { moveWhenFree } from '../../src/main/storage/move'
 import { outboxReportSchema, REPORT_BYTES_MAX, type ErrorGroup, type OutboxReport } from '../../src/shared/insights/schema'
 import { linesOf, MAC, secretsOf, WINDOWS, type Person } from '../insights-people'
 import { removeTestTree } from '../remove'
+
+vi.mock('../../src/main/storage/move', async (original) => {
+  const real = await original<typeof import('../../src/main/storage/move')>()
+  return { ...real, moveWhenFree: vi.fn(real.moveWhenFree) }
+})
 
 const NOON = Date.parse('2026-12-28T12:00:00.000Z')
 const DAY = 24 * 60 * 60_000
@@ -641,6 +647,94 @@ describe('the count of the cases of this computer', () => {
     made.take(record('[update] it failed'))
     expect((await report(made)).errors).toHaveLength(1)
     expect(warned).toEqual([expect.stringMatching(/^the errors of a day were not counted for the person: E[A-Z]+$/)])
+  })
+})
+
+// worfy-polish ticket 611. A folder in the place of day.json is a file the system refuses to read, on every system.
+describe('a day.json the system refuses to read', () => {
+  const asides = (): string[] => readdirSync(insights()).filter((name) => name.startsWith('day.json.unreadable-'))
+
+  it('is set aside, and a new day is counted', async () => {
+    mkdirSync(insights('day.json'), { recursive: true })
+    const made = collector()
+    expect(asides()).toHaveLength(1)
+    expect(warned).toEqual([expect.stringMatching(/^day\.json could not be read, and the count begins anew: E[A-Z]+$/)])
+    made.take(record('[update] it failed'))
+    await round(() => countOf() === 1)
+    expect(counted().map(({ day }) => day)).toEqual(['2026-12-28'])
+  })
+
+  it('for a moment only costs the count nothing', () => {
+    const first = collector()
+    first.take(record('[update] it failed'))
+    first.stop()
+    const file = insights('day.json')
+    const kept = readFileSync(file)
+    unlinkSync(file)
+    mkdirSync(file)
+    // The first pause between two tries is when the other program lets the file go.
+    const wait = vi.spyOn(Atomics, 'wait').mockImplementationOnce(() => (rmdirSync(file), writeFileSync(file, kept), 'timed-out'))
+    const second = collector()
+    expect(wait).toHaveBeenCalledTimes(1)
+    second.take(record('[update] it failed'))
+    second.stop()
+    expect([countOf(), asides(), warned]).toEqual([2, [], []])
+  })
+
+  it('at every try, but gives free by the move, costs the count nothing', () => {
+    const first = collector()
+    first.take(record('[update] it failed'))
+    first.stop()
+    const file = insights('day.json')
+    const kept = readFileSync(file)
+    unlinkSync(file)
+    mkdirSync(file)
+    const wait = vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out')
+    vi.mocked(moveWhenFree).mockImplementationOnce((from, to) => {
+      rmdirSync(file)
+      writeFileSync(file, kept)
+      renameSync(from, to)
+    })
+    const second = collector()
+    expect(wait).toHaveBeenCalledTimes(4)
+    // Under its own name again before the next write: worfy may fall over until then.
+    expect([readFileSync(file), asides(), warned]).toEqual([kept, [], []])
+    second.take(record('[update] it failed'))
+    second.stop()
+    expect([countOf(), asides()]).toEqual([2, []])
+  })
+
+  it('and to move holds the start of worfy no longer than the read and one move do, also when it is broken', async () => {
+    const { moveWhenFree: real } = await vi.importActual<typeof import('../../src/main/storage/move')>('../../src/main/storage/move')
+    mkdirSync(insights(), { recursive: true })
+    writeFileSync(insights('day.json'), '{"days": ')
+    let waited = 0
+    vi.spyOn(Atomics, 'wait').mockImplementation((_array, _index, _value, ms) => ((waited += ms ?? 0), 'timed-out'))
+    const busy = (): never => {
+      throw Object.assign(new Error('EBUSY: rename'), { code: 'EBUSY' })
+    }
+    vi.mocked(moveWhenFree).mockImplementation((from, to, options) => real(from, to, { ...options, platform: 'win32', rename: busy }))
+    try {
+      collector()
+    } finally {
+      vi.mocked(moveWhenFree).mockImplementation(real)
+    }
+    expect(waited).toBeLessThanOrEqual(650)
+    expect(warned).toEqual(['day.json could not be read, and the count begins anew: EBUSY'])
+  })
+
+  it('and to move does not keep the count from starting', () => {
+    mkdirSync(insights('day.json'), { recursive: true })
+    vi.mocked(moveWhenFree).mockImplementationOnce(() => {
+      throw Object.assign(new Error('EBUSY: rename'), { code: 'EBUSY' })
+    })
+    const made = collector()
+    made.takeStop('turn-hung', NOON)
+    expect(warned).toHaveLength(1)
+    expect(asides()).toEqual([])
+    rmdirSync(insights('day.json'))
+    made.stop()
+    expect(countOf()).toBe(1)
   })
 })
 

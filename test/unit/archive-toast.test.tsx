@@ -27,7 +27,7 @@ vi.mock('../../src/renderer/ipc', async (importOriginal) => ({
   },
 }))
 
-const { installArchiveToasts } = await import('../../src/renderer/canvas/archive-toast')
+const { installArchiveToasts, showArchived } = await import('../../src/renderer/canvas/archive-toast')
 
 const PROJECT = 'p1'
 let uninstall: () => void
@@ -131,6 +131,55 @@ describe('the archive toast', () => {
     batch()
     fireEvent.click(within(archiveToasts()[0]!).getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not undo the archive: disk full'))
+  })
+
+  // worfy-polish ticket 611.
+  describe('an Undo that failed', () => {
+    // The region of the alerts itself stays, empty.
+    const failures = () => screen.queryAllByRole('alert').map((alert) => alert.textContent).filter((text) => text !== '')
+    const fail = async (undo: () => void): Promise<void> => {
+      ipc.invoke.mockResolvedValueOnce({ ok: false, error: 'layout.restoreBatch failed: disk full' })
+      undo()
+      await waitFor(() => expect(failures()).toEqual([expect.stringContaining('Could not undo the archive: disk full')]))
+    }
+    const undo = (): void => void fireEvent.click(within(archiveToasts()[0]!).getByRole('button', { name: 'Undo' }))
+
+    it('is told of no more once the same batch came back, by Undo or by hand; that of another batch stays', async () => {
+      mount()
+      batch({ batch: 'b1' })
+      await fail(undo)
+      batch({ batch: 'b2' })
+      changed([node('a', 'b1'), node('b', null)])
+      expect(archiveToasts()).toHaveLength(0)
+      expect(failures()).toHaveLength(1)
+      changed([node('a', null), node('b', null)], 'p2')
+      expect(failures()).toHaveLength(1)
+      changed([node('a', null), node('b', null)])
+      expect(failures()).toEqual([])
+    })
+
+    it('stays when the Undo of another batch goes through', async () => {
+      mount()
+      batch({ batch: 'b1' })
+      await fail(undo)
+      batch({ batch: 'b2' })
+      ipc.invoke.mockResolvedValueOnce({ ok: true, value: { projectId: PROJECT, layout: { nodes: [] }, revision: 3 } })
+      await act(async () => undo())
+      expect(ipc.invoke.mock.calls.at(-1)).toEqual(['layout.restoreBatch', { projectId: PROJECT, batch: 'b2' }])
+      expect(failures()).toEqual([expect.stringContaining('Could not undo the archive: disk full')])
+    })
+
+    it('nor once a second Undo went through, before the change of the Canvas is heard', async () => {
+      mount()
+      const event = { projectId: PROJECT, batch: 'b1', count: 2 }
+      act(() => showArchived(event, () => Promise.resolve(false)))
+      await fail(undo)
+      // The history has the step after all, and it is undone.
+      batch({ batch: 'b2' })
+      act(() => showArchived(event, () => Promise.resolve(undefined)))
+      await act(async () => undo())
+      await waitFor(() => expect(failures()).toEqual([]))
+    })
   })
 
   it('a read-only screen (ADR-0066) gets the toast without Undo', () => {

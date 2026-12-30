@@ -28,7 +28,7 @@
 // find their tools as in a terminal, not on the short PATH worfy got from Finder. Under WORFY_AGENT=fake the e2e runs
 // answer with fakeSetRun (WORFY_HARNESS_CONTRACT) and start no Claude Code. No Electron here:
 // src/main/ipc/first-run.ts wires it to the app.
-import { accessSync, constants, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { severityOf } from '../../shared/health/severity'
@@ -36,6 +36,7 @@ import type { Check } from '../../shared/ipc/first-run'
 import { getVar, type FileExists } from '../agent/env'
 import { CONTRACT_CASES } from '../harness/contract/cases'
 import { runContractSet, STOPPED, type CaseOutcome, type ContractCase, type StreamLine } from '../harness/contract/runner'
+import { moveWhenFree } from '../storage/move'
 import { runTool, windowsProgram, type Env, type ToolRun } from './tools'
 import type { HealthReports } from './health-reports'
 
@@ -279,7 +280,7 @@ export class HarnessClaudeCheck {
     mkdirSync(dirname(file), { recursive: true })
     const tmp = `${file}.tmp-${process.pid}`
     writeFileSync(tmp, `${JSON.stringify({ entries }, null, 2)}\n`)
-    renameSync(tmp, file)
+    moveWhenFree(tmp, file)
   }
 }
 
