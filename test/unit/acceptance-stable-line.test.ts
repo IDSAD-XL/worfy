@@ -202,6 +202,13 @@ describe('the Stable copy line', () => {
     // Whose fork it is cannot be told: not "no merged PR", GitHub did not answer. A `PR:` line needs no login.
     const refused = setup({ prs: [{ ...own, fork: 'octo-user' }], ancestors, refuse: 'login' })
     expect((await refused.answer(worfy([t]), t)).text).toBe('Stable copy not checked: GitHub did not answer')
+    // An own PR beside a stranger's is the merge, whoever gh is; the other may still turn out to be own, so it is asked again.
+    let now = Date.parse('2026-12-30T10:00:00Z')
+    const beside = setup({ prs: [foreign, own], ancestors, refuse: 'login', now: () => now })
+    expect((await beside.answer(worfy([t]), t)).state).toBe('in')
+    now += RETRY_MS
+    beside.line.line(worfy([t]), t)
+    await vi.waitFor(() => expect(beside.ghCalls.filter((call) => call.startsWith('pr list'))).toHaveLength(2))
     const named = ticket(2, { pr: 42 })
     expect((await refused.answer(worfy([named]), named)).state).toBe('in')
   })

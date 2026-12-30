@@ -12,16 +12,18 @@
 //   from one `gh pr list --search head:<prefix>` instead. A PR from the fork of somebody else is left out with the
 //   runs of its commits, though its branch has the name of the Ticket's, unless a `PR:` line of the Ticket names it
 //   (src/main/github/own-pull.ts, worfy-polish ticket 593).
-// - gh fails (no network, no gh login for the account, an answer that is not JSON, a PR of a fork while gh never said
-//   which account it runs as): the read is "GitHub did not answer" with the reason, and the timeline is built from the local sources. That answer is
+// - gh fails (no network, no gh login for the account, an answer that is not JSON): the read is "GitHub
+//   did not answer" with the reason, and the timeline is built from the local sources. That answer is
 //   kept for the interval too, so a failing gh is not run more than once a minute; `retry` (the «Retry»
 //   of ticket 17) reads at once.
+// - gh never said which account it runs as, and a branch has only PRs of forks: they are `undecided` in the answer, with
+//   gh's reason, and the other branches have their PRs.
 import { GH_APP_FIELDS, GH_RUN_FIELDS } from '../../shared/flight-recorder/pr-facts.mjs'
 import type { GithubAnswer, GithubPr, GithubRun } from '../../shared/flight-recorder/from-github'
 import { repoOfPullUrl, ticketNaming, type PrLines } from '../../shared/pr-inbox/rows'
 import type { Ticket } from '../../shared/workflow/types'
 import { NO_GITHUB_HEALTH, type GithubHealth } from '../github/github-health'
-import { AccountLogins, OWN_PULL_FIELDS, ownPulls } from '../github/own-pull'
+import { AccountLogins, forkOwnerOf, OWN_PULL_FIELDS, ownPulls } from '../github/own-pull'
 import { BASE_INTERVAL_MS } from '../github/prs'
 import { branchOfTicket } from '../workflow/stages'
 
@@ -151,16 +153,21 @@ export class GithubReader {
         }
       }
       const prs: GithubPr[] = []
+      let undecided: GithubAnswer['undecided']
       for (const branch of branches) {
         const found =
           searched !== null && prefix !== null && branch.startsWith(prefix)
             ? (searched.get(branch) ?? []).slice(0, PRS_PER_BRANCH)
             : prsOf(await gh(['pr', 'list', '--state', 'all', '--head', branch, '--limit', String(PRS_PER_BRANCH), '--json', PR_FIELDS]))
-        const own = await ownPulls(found, login, (pr) => {
+        const { own, refused } = await ownPulls(found, login, (pr) => {
           const ticket = ticketNaming({ repo: repoOfPullUrl(pr.url), number: pr.number }, tickets)
           return ticket !== undefined && branchOfTicket(ticket) === branch
         })
-        if (own.length === 0) continue
+        if (own.length === 0) {
+          // A deleted fork is nobody's whoever gh is: only those that a login would decide.
+          if (refused !== null) undecided = { reason: refused, prs: [...(undecided?.prs ?? []), ...found.filter((pr) => typeof forkOwnerOf(pr) === 'string')] }
+          continue
+        }
         const foreign = new Set(found.filter((pr) => !own.includes(pr)).flatMap(commitsOf))
         // Somebody may have taken our branch into a fork and gone on: our commits are in that PR too.
         for (const oid of own.flatMap(commitsOf)) foreign.delete(oid)
@@ -173,7 +180,7 @@ export class GithubReader {
       }
       // Without a branch gh did not run, so nothing answered (worfy-polish 490).
       if (branches.length > 0) this.health.answered(root)
-      return { answer: { prs }, error: null, at }
+      return { answer: { prs, ...(undecided === undefined ? {} : { undecided }) }, error: null, at }
     } catch (error) {
       this.health.failed(root, messageOf(error))
       return { answer: null, error: messageOf(error), at }

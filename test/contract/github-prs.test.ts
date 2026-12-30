@@ -470,6 +470,25 @@ describe('PrTracker over the gh stub', () => {
       expect(read).not.toHaveProperty('branchErrors')
     })
 
+    it('the count of Insights gets no list while it cannot be told whose a merged PR of a fork is, so that none is skipped for ever', async () => {
+      const merged = { state: 'MERGED' as const, mergedAt: '2026-12-30T10:00:00Z' }
+      let now = 0
+      const counted = async (pulls: GhPull[]) => {
+        const gh = ghOf(pulls, null)
+        const tracker = new PrTracker({ run: gh.run, now: () => now })
+        await tracker.read('/r', ['demo/01'])
+        return { gh, tracker, numbers: () => tracker.known('/r')?.map((each) => each.number) ?? null }
+      }
+      const own = await counted([pull(12, 'demo/01', { ...fork('octo-user'), ...merged }), pull(11, 'demo/02', merged)])
+      expect(own.numbers()).toBeNull()
+      own.gh.says('octo-user')
+      now = 60_000
+      await own.tracker.read('/r', ['demo/01'])
+      expect(own.numbers()?.sort()).toEqual([11, 12])
+      // One that is not merged is not counted: whose it is holds nothing back.
+      expect((await counted([pull(12, 'demo/01', fork('stranger')), pull(11, 'demo/02', merged)])).numbers()).toEqual([11])
+    })
+
     it('a PR of somebody else\'s fork that a `PR:` line of the Ticket names is the Ticket\'s, as in the PR inbox', async () => {
       const gh = ghOf([pull(12, 'demo/01', fork('stranger')), pull(11, 'patch-1', fork('stranger'))])
       const read = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/01'])

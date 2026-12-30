@@ -531,8 +531,10 @@ export class TicketPathReader {
       } else if (asksGithub(profile)) {
         asked = profile.accountUnread === undefined
         const read = profile.accountUnread === undefined ? await (shared?.github ?? this.github.read(root, [branch], { retry, tickets: [ref] })) : { answer: null, error: profile.accountUnread }
-        if (read.answer === null) {
-          problems.push(`GitHub did not answer: ${read.error}`)
+        // One read may be of the whole Epic: an undecided PR is a problem of its own Ticket only.
+        const undecided = read.answer?.undecided?.prs.some((pr) => pr.headRefName === branch) === true ? read.answer.undecided.reason : null
+        if (read.answer === null || undecided !== null) {
+          problems.push(`GitHub did not answer: ${undecided ?? read.error}`)
           unread.passing = true
           withPr = null
         } else {

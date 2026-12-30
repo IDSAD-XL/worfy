@@ -251,6 +251,26 @@ describe('the Runs of a Project', () => {
       expect(view.timeline.spans.some((span) => span.links.pr === 41)).toBe(false)
     })
 
+    it('a PR of a fork while gh never said its account: that Ticket alone says GitHub did not answer, with the reason, the other keeps its PR (worfy-polish ticket 593)', async () => {
+      const data = await folder('data')
+      const id = await queueRun(data)
+      const gh = async (_root: string, args: readonly string[]): Promise<string> => {
+        if (args[0] === 'api') throw new Error('HTTP 403')
+        if (args[0] !== 'pr') return '[]'
+        const head = args[args.indexOf('--head') + 1]!
+        const pr = { number: 42, headRefName: head, state: 'OPEN', createdAt: at('10:15'), commits: [], isCrossRepository: false }
+        return JSON.stringify([head === 'beta/01' ? pr : { ...pr, number: 41, createdAt: at('10:05'), isCrossRepository: true, headRepositoryOwner: { login: 'octo-user' } }])
+      }
+      const git = vi.fn(noGit)
+      const recorder = new FlightRecorder({ env: { WORFY_DATA_DIR: data }, harnessHome: await folder('harness'), projectRoot: () => base, profile: async () => profileOf(), gh, running: () => false, git })
+      const view = await recorder.view('p-1', id)
+      expect(view.github.state).toBe('answered')
+      expect(ticketSpans(view, 'beta/01').some((span) => span.links.pr === 42)).toBe(true)
+      expect(view.timeline.spans.filter((span) => span.lost === 'github-no-answer').map((span) => [span.links.ticket, span.kind, span.note])).toEqual([['alpha/01', 'ci', 'gh api user did not say which account gh runs as: HTTP 403']])
+      // Not a Ticket without a PR: git is asked for no verdict of it.
+      expect(git.mock.calls.filter((call: unknown[]) => (call[1] as string[]).join(' ') !== 'remote get-url origin')).toEqual([])
+    })
+
     it('the Ticket of the second Epic without a PR reads its own marks file, beta-01', async () => {
       const data = await folder('data')
       const id = await queueRun(data)

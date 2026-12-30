@@ -228,13 +228,36 @@ describe('the night Run from gh', () => {
       expect(logins()).toBe(2)
     })
 
-    it('a login never known: GitHub did not answer, with the reason, not a Run without PRs; Retry asks again', async () => {
+    const REFUSED = 'gh api user did not say which account gh runs as: HTTP 403: API rate limit exceeded'
+
+    it('a login never known: a branch with only the PR of a fork is undecided, with the reason; Retry asks again', async () => {
       const { reader, numbers, logins, says } = forks([forkPr(12, 'octo-user')], null)
       const read = await reader.read('/r', ['demo/01', 'demo/02'])
-      expect(read).toMatchObject({ answer: null, error: 'gh api user did not say which account gh runs as: HTTP 403: API rate limit exceeded' })
+      expect(read.error).toBeNull()
+      expect(numbers(read)).toEqual([])
+      expect([read.answer?.undecided?.reason, read.answer?.undecided?.prs.map((each) => each.number)]).toEqual([REFUSED, [12, 12]])
       expect(logins()).toBe(1)
       says('octo-user')
       expect(numbers(await reader.read('/r', ['demo/01', 'demo/02'], { retry: true }))).toEqual([12, 12])
+    })
+
+    it('a login never known, and the PR of a stranger on one of three branches: the own PRs of all three are given, by branch and by prefix', async () => {
+      const own = [11, 12, 13].map((number, index) => ({ number, headRefName: `demo/0${index + 1}`, state: 'OPEN', isCrossRepository: false }))
+      const reader = () =>
+        new GithubReader({
+          gh: async (_root, args) => {
+            if (args[0] === 'api') throw new Error('HTTP 403: API rate limit exceeded')
+            if (args[0] !== 'pr') return '[]'
+            const all = [forkPr(99, 'stranger', { headRefName: 'demo/02' }), ...own]
+            return JSON.stringify(args.includes('--search') ? all : all.filter((each) => each.headRefName === args[args.indexOf('--head') + 1]))
+          },
+        })
+      for (const options of [{}, { prefix: 'demo/' }]) {
+        const { answer } = await reader().read('/r', ['demo/01', 'demo/02', 'demo/03'], options)
+        expect(answer?.prs.map((each) => each.number)).toEqual([11, 12, 13])
+        // Its branch has an own PR: nothing is missing there.
+        expect(answer?.undecided).toBeUndefined()
+      }
     })
 
     it('a PR that a `PR:` line of the Ticket names is the Ticket\'s from any fork, with its CI, and nobody is asked who gh is', async () => {

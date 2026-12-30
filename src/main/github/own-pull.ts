@@ -7,8 +7,8 @@
 //   taken as before this rule. An owner that is null or empty is a deleted fork, and that is nobody's.
 // - A PR that a `PR:` line of a Ticket names is that Ticket's from any fork (ticketNaming of src/shared/pr-inbox/rows.ts).
 // - The account is who gh says it is (`gh api user`, AccountLogins), asked only when a PR of a fork is met. A refusal
-//   keeps the login known before. While none was ever known the PR of a fork is nobody's yet: the reader says so with
-//   gh's reason, and the next read asks again.
+//   keeps the login known before. While none was ever known the PR of a fork is nobody's yet: a branch that has no own PR
+//   beside it is given gh's reason, the other branches keep their PRs, and the next read asks again.
 //
 // shortcut: `gh api user` answers for github.com; on a GitHub Enterprise Server a person's own fork is not told from
 // another's and is left out. Ask with `--hostname` of the Project's `origin` when a Project on such a server needs it.
@@ -75,13 +75,19 @@ export class AccountLogins {
   }
 }
 
-/**
- * The PRs of `pulls` that are the Project's own, and those that `named` takes whoever's fork they are from (a `PR:` line).
- * Throws gh's reason when it has to know the account of the Project and none was ever known.
- */
-export async function ownPulls<T extends PullHead>(pulls: readonly T[], login: () => Promise<LoginAnswer>, named: (pull: T) => boolean = () => false): Promise<T[]> {
-  const undecided = pulls.some((pull) => typeof forkOwnerOf(pull) === 'string' && !named(pull))
-  const who = undecided ? await login() : null
-  if (who !== null && who.name === null) throw new Error(who.refused)
-  return pulls.filter((pull) => isOwnFork(forkOwnerOf(pull), who?.name ?? null) || named(pull))
+export interface OwnPulls<T> {
+  /** The Project's own PRs, and those that `named` takes whoever's fork they are from (a `PR:` line). */
+  own: T[]
+  /** gh's reason when a PR of a fork is left out only because no login was ever known; null - every PR is decided. */
+  refused: string | null
+}
+
+/** Which of `pulls` are the Project's own. A caller with an own PR has its answer; one without any says `refused`, when there is one. */
+export async function ownPulls<T extends PullHead>(pulls: readonly T[], login: () => Promise<LoginAnswer>, named: (pull: T) => boolean = () => false): Promise<OwnPulls<T>> {
+  const asked = pulls.some((pull) => typeof forkOwnerOf(pull) === 'string' && !named(pull))
+  const who = asked ? await login() : null
+  return {
+    own: pulls.filter((pull) => isOwnFork(forkOwnerOf(pull), who?.name ?? null) || named(pull)),
+    refused: who !== null && who.name === null ? who.refused : null,
+  }
 }

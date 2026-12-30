@@ -100,6 +100,10 @@ interface WorldOptions {
   twice?: readonly number[]
   /** Every PR comes from the fork of this account; gh runs as `octo-user`. */
   fork?: string
+  /** With `fork`: the Tickets that have a PR of their own beside it. */
+  ownToo?: readonly number[]
+  /** null: gh refuses to say which account it runs as. */
+  login?: null
   /** What gh waits for before it answers, asked at each call. */
   hold?: () => Promise<void> | undefined
   profile?: RunProfile
@@ -129,14 +133,21 @@ function world(tickets: TicketRef[], options: WorldOptions = {}): World {
   const ghStandIn: TicketPathReaderOptions['gh'] = async (_root, args) => {
     gh.push([...args])
     await options.hold?.()
-    if (args[0] === 'api') return 'octo-user\n'
+    if (args[0] === 'api') {
+      if (options.login === null) throw new Error('HTTP 403')
+      return 'octo-user\n'
+    }
     if (args[0] === 'pr') {
-      const of = (num: number, state: TicketState | undefined) => ({ ...prOf(num, state === 'done'), url: `https://github.com/example/demo/pull/${100 + num}`, isCrossRepository: true, headRepositoryOwner: { login: options.fork } })
-      if (args.includes('--search')) return JSON.stringify(all().map((item) => of(item.num, item.state)))
+      const of = (num: number, state: TicketState | undefined) => {
+        const own = prOf(num, state === 'done')
+        const fork = { ...own, url: `https://github.com/example/demo/pull/${100 + num}`, isCrossRepository: true, headRepositoryOwner: { login: options.fork } }
+        return options.ownToo?.includes(num) ? [{ ...fork, number: 900 + num, headRefOid: sha(9000 + num), commits: [] }, own] : [fork]
+      }
+      if (args.includes('--search')) return JSON.stringify(all().flatMap((item) => of(item.num, item.state)))
       const num = numOfBranch(args[args.indexOf('--head') + 1] ?? '')
       const state = all().find((item) => item.num === num)?.state
       if (state === 'open') return '[]'
-      if (options.fork !== undefined) return JSON.stringify([of(num, state)])
+      if (options.fork !== undefined) return JSON.stringify(of(num, state))
       if (twice.has(num)) return JSON.stringify([prOf(num, true, 300 + num), prOf(num, true)])
       return JSON.stringify([prOf(num, state === 'done' || merged.has(num))])
     }
@@ -243,6 +254,22 @@ describe('the path of one Ticket', () => {
     expect(ran(await alone.reader.read(PROJECT, other))).toBe(false)
     const together = await world([named, other], { fork: 'stranger' }).reader.readEpic(PROJECT, EPIC)
     expect(together.map((each) => [each.ticket, ran(each.state)])).toEqual([['ep/03', true], ['ep/04', false]])
+  })
+
+  it('while gh never said its account, only the path of the Ticket whose one PR is of a fork says GitHub did not answer, read alone or with its Epic (worfy-polish ticket 593)', async () => {
+    const tickets = [ticket(3, 'done'), ticket(4, 'done'), ticket(5, 'done')]
+    // The stranger has a branch of Ticket 04 too, which has its own PR; Ticket 05 has the PR of a fork alone.
+    const options: WorldOptions = { fork: 'stranger', ownToo: [3, 4], login: null }
+    const said = (state: TicketPathState) => {
+      if (state.state !== 'read') throw new Error(`the path is not read: ${JSON.stringify(state)}`)
+      return [state.path.stages.some((stage) => stage.ci?.runs === 2), state.problems, state.retry]
+    }
+    const expected = [[true, [], undefined], [true, [], undefined], [false, ['GitHub did not answer: gh api user did not say which account gh runs as: HTTP 403'], 'later']]
+    const alone = world(tickets, options)
+    const paths: TicketPathState[] = []
+    for (const each of tickets) paths.push(await alone.reader.read(PROJECT, each))
+    expect(paths.map(said)).toEqual(expected)
+    expect((await world(tickets, options).reader.readEpic(PROJECT, EPIC)).map((each) => said(each.state))).toEqual(expected)
   })
 
   it('a branch with two merged PRs (a Ticket opened again after Done) still costs 2 gh calls', async () => {

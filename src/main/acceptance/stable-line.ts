@@ -254,8 +254,11 @@ export class StableLine {
         const args = ['pr', 'list', '--head', ref.branch, '--state', 'merged', '--json', `number,state,mergeCommit,${OWN_PULL_FIELDS}`, '--limit', '10']
         const gh = (each: readonly string[]) => this.sources.gh(root, each)
         const found = z.array(pullSchema.extend(pullHeadShape)).parse(JSON.parse(await gh(args)))
-        // Throws when it has to know the account and gh never said it: GitHub did not answer, not "no merged PR".
-        merge = mergeOf((await ownPulls(found, this.logins.forRead(root, gh)))[0])
+        const { own, refused } = await ownPulls(found, this.logins.forRead(root, gh))
+        // Only PRs of forks, and gh never said its account: GitHub did not answer, not "no merged PR".
+        merge = own.length === 0 && refused !== null ? { kind: 'failed' } : mergeOf(own[0])
+        // A newer one left out may still turn out to be the Project's own: asked again.
+        if (refused !== null) return { value: merge, final: false }
       } else {
         merge = { kind: 'none' }
       }

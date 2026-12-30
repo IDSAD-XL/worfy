@@ -614,7 +614,8 @@ export class FlightRecorder {
       } else {
         github = githubFacts(read.answer, { tickets, window: { start: journal.run.startedAt, end }, account: profile.account, crossMachineGate: profile.crossMachineGate })
         githubState = { state: 'answered', at: read.at, account: profile.account, accountReason: profile.account === null ? (profile.accountReason ?? 'the Profile names no github.account') : null }
-        withPr = new Set(read.answer.prs.flatMap((pr) => (typeof pr.headRefName === 'string' ? [pr.headRefName] : [])))
+        // An undecided PR may be the Ticket's: such a Ticket is not one without a PR.
+        withPr = new Set([...read.answer.prs, ...(read.answer.undecided?.prs ?? [])].flatMap((pr) => (typeof pr.headRefName === 'string' ? [pr.headRefName] : [])))
       }
     }
 

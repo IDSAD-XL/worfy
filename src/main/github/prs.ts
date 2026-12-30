@@ -601,11 +601,16 @@ export class PrTracker {
     return current.running
   }
 
-  /** The Project's own PRs the reads of `root` found so far, without a read: gh never runs for it. Null before the first answer. */
+  /**
+   * The Project's own PRs the reads of `root` found so far, without a read: gh never runs for it. Null before the first
+   * answer, and while a merged PR of a fork cannot be told own from foreign: the count of Insights would pass it by for good.
+   */
   known(root: string): readonly TrackedPull[] | null {
     const state = this.projects.get(root)
     if (state === undefined || (state.running !== null && state.error === null && state.listed.length === 0)) return null
-    const pulls = [...state.listed, ...[...state.searched.values()].flatMap((search) => search.pulls)].filter((found) => isOwn(state, found)).map(({ pull }) => pull)
+    const all = [...state.listed, ...[...state.searched.values()].flatMap((search) => search.pulls)]
+    if ((state.login?.name ?? null) === null && all.some(({ pull, owner }) => pull.state === 'MERGED' && typeof owner === 'string')) return null
+    const pulls = all.filter((found) => isOwn(state, found)).map(({ pull }) => pull)
     return [...new Map(pulls.reverse().map((pull) => [pull.number, pull])).values()]
   }
 
