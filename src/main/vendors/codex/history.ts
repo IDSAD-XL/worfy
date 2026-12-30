@@ -114,7 +114,7 @@ function skillsCalled(item: Extract<ThreadItem, { type: 'userMessage' }>): { ski
   return skills.length === 0 ? {} : { skills }
 }
 
-const isoOf= (seconds: number | null | undefined): string | undefined => (typeof seconds === 'number' ? new Date(seconds * 1000).toISOString() : undefined)
+const isoOf = (seconds: number | null | undefined): string | undefined => (typeof seconds === 'number' ? new Date(seconds * 1000).toISOString() : undefined)
 const isoOfMs = (ms: number | null | undefined): string | undefined => (typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString() : undefined)
 
 type SubagentEvent = Extract<AgentEvent, { type: 'subagent' }>

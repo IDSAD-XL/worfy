@@ -664,7 +664,7 @@ same. A window that reloads starts the card empty. When Masking could not check 
 the card shows why with «Send as is» ([Masking](masking.md), "Settings that cannot be read").
 
 **Polls.** A round of questions of `/grill-me`, `/grill-with-docs` or `/wayfinder` is drawn as a poll in the chat of a
-Claude Code Session and of a Product Session. Every question of the round is on screen with its number, its text and the
+Session, of Claude Code and of Codex alike, and of a Product Session. Every question of the round is on screen with its number, its text and the
 agent's advice. Options stand one under another as lines of text, and only the chosen one has a frame. The option the
 advice names carries the mark "Advice", with the reason under it, without the option's letter. Advice
 that names no option, or belongs to a question without options, stands on a line of its own.
@@ -727,8 +727,12 @@ in. Copy gives the agent's message as it was written. A selection inside a poll 
 it does, and the comment keeps its place when the poll folds.
 
 When worfy is not sure that a message is a round, the message stays text. It stays text when a question of it stands word
-for word in what the Session read before (a file, a message of the person), when the skill `grilling` was never called in
-the Session, in a Subagent's transcript and in a Codex Session. While the beginning of a long history is not loaded, worfy
+for word in what the Session read before (a file, the output of a command, a message of the person), when the skill
+`grilling` was never called in the Session, and in a Subagent's transcript. The skill counts as called when the agent calls
+it with its Skill tool, and when the person types `/grilling`, `/grill-me`, `/grill-with-docs` or `/wayfinder`. Codex has no
+such tool: there the agent reads the skill's `SKILL.md` with a command, and that read counts as the call. So a Codex Session
+that read the file `skills/grilling/SKILL.md` for another reason and then writes questions in that format shows them as a
+poll. While the beginning of a long history is not loaded, worfy
 cannot tell whether the skill was called or the file was read there, and draws the poll; "Load earlier" can turn it into
 text. A poll is an answer in words, not a permission: a command still asks for its own. Why worfy reads the format of the skill:
 [ADR-0131](../adr/0131-a-round-of-questions-is-read-from-the-format-of-the-skill.md).
@@ -1290,7 +1294,7 @@ for a process also asks the system.
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards; why Claude Code asks, in plain words | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
-| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; for find `src/renderer/polls/poll-find.ts`, for a click in Needs you `src/renderer/polls/poll-jump.ts` |
+| Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat; the skill a Codex Session called | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; for find `src/renderer/polls/poll-find.ts`, for a click in Needs you `src/renderer/polls/poll-jump.ts`; for the skill `src/main/vendors/codex/items.ts`, `src/main/vendors/codex/history.ts` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
 | Masking in the input field: the shield, its menu, a masked piece's menu, the preview, the review sheet of a long paste; Send as is opened for the driver only | `src/renderer/session/composer/Masking.tsx`, `src/renderer/session/MaskingSheet.tsx`, `src/renderer/session/composer/masking-input.ts`, `src/main/agent/session/masking.ts`, `src/main/agent/session.ts`, `src/main/ipc/agent.ts` |
 | Nodes | `src/renderer/canvas/nodes/SessionNode.tsx`, `src/renderer/canvas/nodes/OrchestratorNode.tsx`, `src/renderer/canvas/overlays/SessionNodes.tsx` |
@@ -1364,7 +1368,7 @@ field's Masking choices, as `agent.send` does, and `Session.askAside` masks it b
   `test/unit/session-side-question.test.tsx`: side questions; the second over the real SDK and a stand-in process.
 - `test/unit/poll-round.test.ts`, `test/unit/poll-answer.test.ts`, `test/unit/poll-read.test.ts`, `test/unit/poll.test.tsx`,
   `test/unit/poll-store.test.tsx`, `test/unit/poll-in-transcript.test.tsx`, `test/unit/session-find.test.tsx`,
-  `test/e2e/poll.spec.ts`, `test/e2e/linked-poll.spec.ts`: polls.
+  `test/contract/polls-codex.test.ts`, `test/e2e/poll.spec.ts`, `test/e2e/linked-poll.spec.ts`, `test/e2e/codex-session.spec.ts` (a round of Codex): polls.
 - `test/unit/quote-comments.test.ts`, `test/unit/quote-store.test.tsx`, `test/unit/quote-comments-ui.test.tsx`,
   `test/contract/agent-quote-comments.test.ts`, `test/e2e/quote-comments.spec.ts`: comments on quotes;
   `test/unit/session-comment-paths.test.tsx`: every way out of a Session and back with a comment not sent.

@@ -195,7 +195,9 @@ from another Machine or one that waits in the queue, with `/clear`, and when the
 newer round takes its place, with a line of its own at the end of that turn. A click opens the Session and scrolls to the
 poll, and reads the earlier messages up to it when the agent has written much since; when the poll is folded or gone, the
 Session opens where it stood. The answers are given there, not in the panel. A round asked before worfy started is found
-when the Session is resumed, unless the agent has written some megabytes since. A Product Session keeps its own line, with
+when the Session is resumed, unless the agent has written some megabytes since. For a Codex Session worfy asks Codex for the
+conversation, in a short process of its own, only when a message reads as a round and once after Resume; when Codex does not
+give it, the round has no line, and worfy leaves that history alone for a minute. The poll in the chat does not need it. A Product Session keeps its own line, with
 the round in words, and has no second one; a click on it goes to the poll as well.
 
 **When an Ask goes.** An Ask goes once it is answered anywhere: in the panel, in the Session, in its view or in another
