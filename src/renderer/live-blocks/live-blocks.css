@@ -3,7 +3,6 @@
 .w-live__tasks {
   margin: 8px 0;
   font-size: var(--text-13);
-  overflow-wrap: normal;
 }
 .w-live__tasks > :last-child {
   margin-bottom: 0;
@@ -11,6 +10,7 @@
 /* The bubble is on the surface already: the card stands on it by its frame. */
 .w-live__tasks .w-asst-item {
   box-shadow: none;
+  overflow-wrap: normal;
 }
 .w-md .w-live__quiet {
   margin: 0 0 8px;
