@@ -9,6 +9,7 @@ import childProcess from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { createServer as createSecureServer } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,6 +21,7 @@ import { integrationHealth } from '../../src/main/integrations/health'
 import { integrationsHandlers } from '../../src/main/ipc/integrations'
 import { IntegrationProxy } from '../../src/main/integrations/proxy'
 import { IntegrationStore } from '../../src/main/integrations/store'
+import { generateCertificate } from '../../src/main/link/identity'
 import { settingsPath, writeProjectIntegrations } from '../../src/main/projects/settings'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
 import { writeFileSync } from 'node:fs'
@@ -207,6 +209,22 @@ describe('what the row says to do', () => {
     expect(row.title).toBe(`Tracker: Could not reach ${host}: ECONNREFUSED`)
     expect(row.said).toBe(row.title)
     expect(row.hint).toBe('Check the network and the address, then press Test in Project settings → Integrations. The sign-in is kept.')
+  })
+
+  it('a certificate that is not accepted: said so, and no advice about the network (worfy-polish ticket 596)', async () => {
+    const { key, certificate } = await generateCertificate('test')
+    const server = createSecureServer({ key, cert: certificate })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const host = `127.0.0.1:${String((server.address() as AddressInfo).port)}`
+      const row = await failed(http('Tracker', `https://${host}/mcp`), 'good-token-1234')
+      expect(row.title).toContain(`The certificate of ${host} was not accepted`)
+      expect(row.hint).toMatch(/^Check the date of this computer/u)
+      expect(row.hint).not.toContain('network')
+      expect(row.actions).toEqual([])
+    } finally {
+      await new Promise((resolve) => server.close(resolve))
+    }
   })
 
   it('a service that does not let the token in (HTTP 403): its text, and another token', async () => {

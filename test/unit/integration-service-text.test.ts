@@ -1,7 +1,7 @@
 // Why a service of an Integration gave no answer, fit for a screen (couldNotReach, src/main/integrations/auth/tokens.ts;
 // worfy-polish ticket 525): the host and the system's code alone, never a key of the address.
 import { describe, expect, it, vi } from 'vitest'
-import { checkSignIn, couldNotReach } from '../../src/main/integrations/auth/tokens'
+import { checkSignIn, couldNotReach, refusedByTls } from '../../src/main/integrations/auth/tokens'
 
 vi.mock('electron', () => ({ app: { on: () => undefined } }))
 
@@ -18,6 +18,32 @@ describe('couldNotReach', () => {
     ['no error', 'fetch failed', null],
   ])('%s', (_name, error, said) => {
     expect(couldNotReach(ADDRESS, error)).toBe(said)
+  })
+
+  // The codes node of Electron gives, measured against servers of each kind (worfy-polish ticket 596).
+  it.each([
+    ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'certificate'],
+    ['CERT_HAS_EXPIRED', 'certificate'],
+    ['DEPTH_ZERO_SELF_SIGNED_CERT', 'certificate'],
+    ['ERR_TLS_CERT_ALTNAME_INVALID', 'certificate'],
+    ['ERR_SSL_WRONG_VERSION_NUMBER', 'handshake'],
+    ['ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION', 'handshake'],
+    ['ERR_SSL_DECRYPTION_FAILED_OR_BAD_RECORD_MAC', null],
+    ['ECONNRESET', null],
+    ['ENOTFOUND', null],
+  ])('%s: what TLS refused is %s', (code, what) => {
+    const error = new TypeError('fetch failed', { cause: Object.assign(new Error('no'), { code }) })
+    expect(refusedByTls(error)).toBe(what)
+    // The words name what was refused, sent or not: a refusal of TLS comes before the request.
+    const said = couldNotReach(ADDRESS, error, true)
+    expect(said).toContain('mcp.example.com')
+    expect(said?.endsWith(`: ${code}`)).toBe(true)
+    expect(said?.startsWith('No answer from')).toBe(what === null)
+  })
+
+  it('a service that hung up in the middle of the handshake got nothing', () => {
+    const error = new TypeError('fetch failed', { cause: Object.assign(new Error('Client network socket disconnected before secure TLS connection was established'), { code: 'ECONNRESET' }) })
+    expect(refusedByTls(error)).toBe('handshake')
   })
 
   it('a request that went out may have reached the service: that is said otherwise', () => {

@@ -146,14 +146,38 @@ export function hostOf(address: string): string {
   }
 }
 
+/** The code of the system, or of TLS, in `error` of `fetch` or in its cause. */
+const codeOf = (error: Error): string | undefined =>
+  [error.cause, error].map((each) => (each as { code?: unknown } | null | undefined)?.code).find((each): each is string => typeof each === 'string')
+
+/** The codes node gives a certificate it does not accept: too old, of an issuer nobody knows, of another host. */
+const CERTIFICATE = /^(?!ERR_SSL_)(?:.*_)?(?:CERT|CRL)(?:_|$)|^(?:UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_DECODE_ISSUER_PUBLIC_KEY|INVALID_CA|INVALID_PURPOSE|PATH_LENGTH_EXCEEDED|HOSTNAME_MISMATCH)$/u
+/** The codes of a TLS handshake that failed. Not every `ERR_SSL_…`: one of a broken record may come with the request out. */
+const HANDSHAKE = /^ERR_SSL_.*(?:WRONG_VERSION_NUMBER|HANDSHAKE_FAILURE|PROTOCOL_VERSION|UNSUPPORTED_PROTOCOL|UNRECOGNIZED_NAME|NO_APPLICATION_PROTOCOL)$/u
+
+/**
+ * What TLS refused in `error` of `fetch`: the certificate of the service, or the handshake; null for any other failure.
+ * Nothing of the request was sent then (worfy-polish ticket 596).
+ */
+export function refusedByTls(error: unknown): 'certificate' | 'handshake' | null {
+  if (!(error instanceof Error)) return null
+  const code = codeOf(error) ?? ''
+  if (CERTIFICATE.test(code)) return 'certificate'
+  // The other side hung up in the middle of the handshake: node's words are the only sign, the code is ECONNRESET.
+  const hungUp = error.cause instanceof Error && error.cause.message.includes('before secure TLS connection was established')
+  return hungUp || HANDSHAKE.test(code) ? 'handshake' : null
+}
+
 /**
  * Why a request to `address` got no answer, for a person: its host and the system's code — «Could not reach
- * mcp.example.com: ENOTFOUND», or «No answer from …» for a request that was `sent` —, or null when `error` is not of that
- * kind. Never the error's own text: fetch's says «fetch failed» alone, or quotes the whole address.
+ * mcp.example.com: ENOTFOUND», or «No answer from …» for a request that was `sent`; a refusal of TLS says so —, or null
+ * when `error` is not of that kind. Never the error's own text: fetch's says «fetch failed» alone, or quotes the whole address.
  */
 export function couldNotReach(address: string, error: unknown, sent = false): string | null {
   if (!(error instanceof Error)) return null
-  const code = [error.cause, error].map((each) => (each as { code?: unknown } | null | undefined)?.code).find((each) => typeof each === 'string')
+  const code = codeOf(error)
+  const tls = refusedByTls(error)
+  if (tls !== null) return `${tls === 'certificate' ? `The certificate of ${hostOf(address)} was not accepted` : `No secure connection to ${hostOf(address)}`}: ${code}`
   const reason = code ?? (error.name === 'TimeoutError' ? 'no answer in time' : error instanceof TypeError && error.message === 'fetch failed' ? 'no connection' : null)
   return reason === null ? null : `${sent ? 'No answer from' : 'Could not reach'} ${hostOf(address)}: ${reason}`
 }

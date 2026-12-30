@@ -26,8 +26,19 @@ const ENDED = 'notifications/worfy/stream-ended'
 /** The SDK's own numbers, given to it by name: a request ends when the SDK stops asking (`maxRetries` tries in a row). */
 export const RECONNECTION = { initialReconnectionDelay: 1000, maxReconnectionDelay: 30_000, reconnectionDelayGrowFactor: 1.5, maxRetries: 2 }
 
+/** The errors of requests the service had answered 401 or 403 to (afterRefusal). */
+const afterRefusals = new WeakSet<object>()
+
+/**
+ * Whether `error` ended a request the service had refused with 401 or 403: the MCP SDK signs in and sends it again, and
+ * this is why that did not work. The service did not run the request (worfy-polish ticket 596).
+ */
+export const afterRefusal = (error: unknown): boolean => typeof error === 'object' && error !== null && afterRefusals.has(error)
+
 /** A request whose answer has not come. */
 interface Waiting {
+  /** The service answered its POST with 401 or 403; the request sent again has an entry of its own. */
+  refused: boolean
   /** The last event id of its streams: what the SDK resumes from. */
   token: string | null
   /** Whether the stream being read gave an event id. */
@@ -79,10 +90,12 @@ export function cutAnswers(inner: Fetch, withinOrigin: (inner: Fetch) => Fetch):
   return {
     fetch: async (url, init) => {
       if (init?.method === 'POST') {
+        const id = requestId(init.body)
+        const request = id === null ? undefined : waiting.get(id)
         const response = await inner(url, init)
+        if (request !== undefined) request.refused = response.status === 401 || response.status === 403
         // The body of an HTTP error is the text the agent reads: nothing is put after it.
         if (!response.ok || !/^text\/event-stream\b/iu.test(response.headers.get('content-type') ?? '')) return response
-        const id = requestId(init.body)
         return id === null ? response : toldAtEnd(response, id)
       }
       const token = new Headers(init?.headers).get('last-event-id')
@@ -108,7 +121,7 @@ export function cutAnswers(inner: Fetch, withinOrigin: (inner: Fetch) => Fetch):
           if (message.method === 'notifications/cancelled') waiting.delete((message.params as { requestId: RequestId }).requestId)
           return send(message, options)
         }
-        const request: Waiting = { token: null, resumable: false, failed: 0 }
+        const request: Waiting = { refused: false, token: null, resumable: false, failed: 0 }
         waiting.set(message.id, request)
         try {
           await send(message, {
@@ -120,7 +133,10 @@ export function cutAnswers(inner: Fetch, withinOrigin: (inner: Fetch) => Fetch):
             },
           })
         } catch (error) {
+          // The SDK sends the request again through this same place once it has signed in: that one's failure is its own.
+          const last = waiting.get(message.id) === request
           waiting.delete(message.id)
+          if (last && request.refused && typeof error === 'object' && error !== null) afterRefusals.add(error)
           throw error
         }
       }

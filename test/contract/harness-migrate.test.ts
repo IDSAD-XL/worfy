@@ -544,6 +544,17 @@ describe('the move', () => {
     expect(readJson(join(sandbox.claudeHome, 'settings.json')).statusLine).toEqual({ ...before, command: bridgeLine(bridge) })
   })
 
+  it('a settings.json and a Profile saved with a byte order mark move as the others do (worfy-polish ticket 596)', async () => {
+    const mark = String.fromCharCode(0xfeff)
+    const settings = join(sandbox.claudeHome, 'settings.json')
+    const profile = join(sandbox.claudeHome, 'profiles', 'bazaar', 'profile.json')
+    for (const file of [settings, profile]) writeFileSync(file, `${mark}${read(file)}`)
+    const result = await applyMigration(selection(plan()), applyOptions())
+    expect(result.outcome).toBe('done')
+    expect(hookCommands(settings)).toEqual(['$HOME/.claude/bin/notify-mcp --hello'])
+    expect(readJson(join(sandbox.harnessHome, 'projects', 'bazaar', 'profile.json')).schema).toBe(2)
+  })
+
   it('the bridge inside an app: the move copies the bridge of this build into the Harness home and points the status line there (worfy-harness-standalone 04)', async () => {
     const resources = join(sandbox.root, 'worfy.app', 'Contents', 'Resources')
     mkdirSync(resources, { recursive: true })

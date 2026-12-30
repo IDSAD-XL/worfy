@@ -33,6 +33,7 @@ import { z } from 'zod'
 import { agentEnv, getVar } from '../agent/env'
 import { installCommand, toolStart, windowsProgram } from '../first-run/tools'
 import { endOnExit, killTree, runHarnessScript, type SpawnProcess } from '../workflow/profile'
+import { parseJsonText } from '../storage/json-text'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -147,7 +148,7 @@ export function profileDocsLanguages(homes: QmdHomes): string[] {
     }
     for (const name of names) {
       try {
-        const profile = JSON.parse(readFileSync(join(root, name, 'profile.json'), 'utf8')) as { language?: { docs?: unknown } }
+        const profile = parseJsonText(readFileSync(join(root, name, 'profile.json'), 'utf8')) as { language?: { docs?: unknown } }
         if (typeof profile.language?.docs === 'string') languages.push(profile.language.docs)
       } catch {
         // no profile.json or a broken one: no language from it

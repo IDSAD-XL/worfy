@@ -20,6 +20,7 @@
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
+import { parseJsonText } from './json-text'
 import { removeFile, sleep } from './remove'
 
 export interface ReadOptions {
@@ -135,7 +136,7 @@ export function readJsonFile<S extends z.ZodType>(file: string, schema: S, optio
   let value: unknown
   let json = false
   try {
-    value = JSON.parse(text)
+    value = parseJsonText(text)
     json = true
   } catch {
     // Set aside below.

@@ -574,6 +574,19 @@ describe('a collection of the copy whose folder is not in the repository', () =>
     expect(files()).toMatchObject({ 'site-tickets': [], notes: ['mine.md'] })
   })
 
+  it('an index.yml recorded before is mended for a Project whose Profile has a byte order mark, as Notepad writes it', async () => {
+    const { origin } = ticketless({}, { collections: ['site-tickets'] })
+    clone(origin, copy)
+    recorded()
+    register('blog', [repo('client-b').work])
+    writeFileSync(profileOf('site'), `\uFEFF${readFileSync(profileOf('site'), 'utf8')}`)
+    expect((await qmdUpdate()).code).toBe(1)
+    const run = await script('qmd-sync-main', 'blog')
+    expect(run.code, run.stdout + run.stderr).toBe(0)
+    expect((await qmdUpdate()).code).toBe(0)
+    expect(files()).toMatchObject({ 'site-tickets': [], notes: ['mine.md'] })
+  })
+
   it('a pull that fails keeps the folder too', async () => {
     const { origin } = ticketless({}, { collections: ['site-tickets'] })
     clone(origin, copy)

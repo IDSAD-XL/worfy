@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { chmod, cp, lstat, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join, posix, win32 } from 'node:path'
 import type { VendorId } from '../../shared/vendors/vendor'
+import { parseJsonText } from '../storage/json-text'
 
 /** What the name of a new account's folder starts with, by Vendor. */
 const FOLDER_PREFIX: Readonly<Record<VendorId, string>> = { claude: '.claude-', codex: '.codex-' }
@@ -224,7 +225,7 @@ export const ENV_LEFT_BEHIND = [
 async function settingsToCopy(path: string): Promise<string | null> {
   let parsed: unknown
   try {
-    parsed = JSON.parse(await readFile(path, 'utf8'))
+    parsed = parseJsonText(await readFile(path, 'utf8'))
   } catch {
     return null
   }

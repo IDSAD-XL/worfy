@@ -19,6 +19,7 @@ import { realpathOrSelf } from '../../projects/real-path'
 import { BRIDGE_ENTRY, bridgeCommand, bridgeFile, bridgeOf, samePath, splitCommand } from '../status-line'
 import { commandTarget, hookRun, inside, namesFile, pathTarget } from './hook-command'
 import { jsonText, profileToSchema2, readLegacyProfiles, rewriteHarnessPaths, type LegacyProfile } from './profiles'
+import { parseJsonText } from '../../storage/json-text'
 
 export { commandTarget, inside, splitCommand }
 
@@ -180,7 +181,7 @@ function readJson(path: string): { text: string; json: Json } | null {
   const text = readText(path)
   if (text === null) return null
   try {
-    const json: unknown = JSON.parse(text)
+    const json = parseJsonText(text)
     return isObject(json) ? { text, json } : null
   } catch {
     return null

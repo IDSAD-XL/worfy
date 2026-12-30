@@ -253,7 +253,8 @@ if (!pjPath)
 const dir = path.dirname(pjPath)
 let profile
 try {
-    profile = JSON.parse(fs.readFileSync(pjPath, "utf8"))
+    // Notepad and Windows PowerShell 5 write UTF-8 with a byte order mark.
+    profile = JSON.parse(fs.readFileSync(pjPath, "utf8").replace(/^\uFEFF/, ""))
 } catch (e) {
     die(1, `${pjPath} is not valid JSON: ${e.message}`)
 }

@@ -202,6 +202,11 @@ moved "$CLW"; rc=$?
 [ "$rc" -eq 0 ] && [ "$(cat "$INDEX")" = "$want_index" ] && ok "another account: a second run changes nothing" || bad "another account, second run: rc=$rc out=[$(cat "$C/out")]"
 moved "$CL"; rc=$?
 [ "$rc" -eq 0 ] && [ "$(cat "$INDEX")" = "$(cat "$C/index.1")" ] && ok "another account: back on the first account, x-memory reads its folder again" || bad "back: rc=$rc out=[$(cat "$C/out")]"
+# And once more with a profile saved in Notepad, with a byte order mark: read, and written without the mark.
+{ printf '\357\273\277'; cat "$PROFILE"; } >"$C/profile.bom"
+cp "$C/profile.bom" "$PROFILE"; moved "$CLW"; rc=$?
+[ "$rc" -eq 0 ] && [[ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).qmd.covers' "$PROFILE")" == *"$(printed "$MEMW")"* ]] \
+    && ok "another account, a profile with a byte order mark: its covers names the new memory folder" || bad "another account, a byte order mark: rc=$rc out=[$(cat "$C/out")]"
 # A memory collection that reads a folder other than this project's memory is still someone else's.
 setup foreign-memory x "$FULL"
 mkdir -p "$H/.config/qmd"
@@ -211,6 +216,25 @@ collect x; rc=$?
 [ "$rc" -ne 0 ] && cmp -s "$INDEX" "$C/index.0" && grep -q "someone else" "$C/out" && ok "a memory collection of another folder: refused, index.yml unchanged" \
     || bad "foreign memory: rc=$rc out=[$(cat "$C/out")]"
 clean_repos && ok "another account: the project's repository is untouched" || bad "another account: git status dirty"
+
+# --- a profile saved with a byte order mark ----------------------------------------------------
+setup bom x "$FULL"
+{ printf '\357\273\277'; cat "$PROFILE"; } >"$C/profile.bom"
+cp "$C/profile.bom" "$PROFILE"; collect x; rc=$?
+[ "$rc" -eq 0 ] && [ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).qmd.collections.length' "$PROFILE")" -gt 0 ] \
+    && ok "a profile with a byte order mark: its collections are set up and named in it" || bad "a byte order mark: rc=$rc out=[$(cat "$C/out")]"
+
+# --- a profile another process has open (Windows: rename answers EPERM for that moment) --------
+. "$(dirname "$0")/busy-rename.sh"
+setup busy x "$FULL"
+busy_rename 5 projects/x/profile.json "$C/busy.log" collect x; rc=$?
+[ "$rc" -eq 0 ] && [ "$(busy_tries "$C/busy.log")" -eq 6 ] && [ "$(jq '.qmd.collections | length' "$PROFILE")" -gt 0 ] \
+    && ok "a busy profile: five renames refused, the sixth writes" || bad "a busy profile: rc=$rc, $(busy_tries "$C/busy.log") tries, out=[$(cat "$C/out")]"
+setup held x "$FULL"
+cp "$PROFILE" "$C/profile.0"
+busy_rename 1000 projects/x/profile.json "$C/busy.log" collect x; rc=$?
+[ "$rc" -ne 0 ] && [ "$(busy_tries "$C/busy.log")" -gt 1 ] && cmp -s "$PROFILE" "$C/profile.0" && [ "$(ls "$HH/projects/x")" = profile.json ] \
+    && ok "a profile that stays busy: exit $rc, the profile as it was, no temporary file" || bad "a profile that stays busy: rc=$rc, $(busy_tries "$C/busy.log") tries, files [$(ls "$HH/projects/x")]"
 
 # --- a profile like acme's: only update: moves to the plugin -------------------------------
 setup acme x "$(printf '%s' "$FULL" | sed 's/"collections": \[\]/"collections": ["acme", "tickets", "memory"]/')"

@@ -46,6 +46,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const { spawnSync } = require("node:child_process")
 const { jsonPlace } = require("../lib/json-place.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 const BIN = path.dirname(fs.realpathSync(__filename))
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
@@ -185,17 +186,25 @@ function merge(oldText) {
     return { content, added, kept, unconfirmed, discarded }
 }
 
+// The text of the draft file, null when there is none; throws when it cannot be read.
 const read = () => {
     try {
         return fs.readFileSync(file, "utf8")
     } catch (e) {
         if (e.code === "ENOENT") return null
+        throw e
+    }
+}
+const readOrDie = () => {
+    try {
+        return read()
+    } catch (e) {
         die(2, `cannot read the draft file ${file}: ${e.message}`)
     }
 }
 
 for (let attempt = 1; ; attempt++) {
-    const before = read()
+    const before = readOrDie()
     if (before === null && input.items.length === 0) {
         process.stdout.write("pr-reply-draft: nothing waits and there is no draft file: nothing written\n")
         process.exit(0)
@@ -205,12 +214,13 @@ for (let attempt = 1; ; attempt++) {
     try {
         fs.mkdirSync(path.dirname(file), { recursive: true })
         fs.writeFileSync(tmp, JSON.stringify(content, null, 2) + "\n")
-        if (read() !== before) {
+        // Asked before each try of the rename: worfy may write a reply while the file is busy. A file that cannot be read
+        // either is still busy, and renameBusy does not rename in that try.
+        if (!renameBusy(tmp, file, () => read() === before)) {
             fs.rmSync(tmp, { force: true })
             if (attempt < 3) continue
             die(2, `the draft file ${file} kept changing while the replies were merged: nothing written`)
         }
-        fs.renameSync(tmp, file)
     } catch (e) {
         try {
             fs.rmSync(tmp, { force: true })

@@ -32,6 +32,7 @@
 import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
+import { renameBusy } from "../lib/rename-busy.cjs"
 import { isCodexInput } from "./codex-input.mjs"
 import { gateStateDir } from "./gate-paths.mjs"
 import { readStdin } from "./hook-stdin.mjs"
@@ -146,7 +147,7 @@ function replace(file, text) {
     const tmp = `${file}.${process.pid}.tmp`
     try {
         fs.writeFileSync(tmp, text)
-        fs.renameSync(tmp, file)
+        renameBusy(tmp, file)
     } catch {
         try {
             fs.unlinkSync(tmp)

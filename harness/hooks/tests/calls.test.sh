@@ -270,6 +270,13 @@ matched="$(node -e '
 want="Bash=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Edit=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Write=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs Agent=PreToolUse:memory-line.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs WebFetch=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs mcp__plugin_worfy_qmd__query=PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs apply_patch=PreToolUse:guard.mjs,PostToolUse:calls.mjs,PostToolUseFailure:calls.mjs"
 [ "$matched" = "Read= Grep= Glob= $want" ] && ok "every other tool, MCP tools included, still runs calls.mjs; the guard keeps its matcher" || bad "matchers: $matched"
 
+# --- A log another process has open (Windows: rename answers EPERM for that moment) -------------------------
+. "$HOOKS/../bin/tests/busy-rename.sh"
+bash_call busy1 "" "ls one" ""
+busy_rename 5 calls/busy1.jsonl "$T/busy.log" bash_call busy1 "" "ls two" ""
+[ "$(busy_tries "$T/busy.log")" = 6 ] && [ "$(lines "$C/busy1.jsonl")" = 2 ] && ok "a log another process has open: five renames refused, the sixth writes" \
+    || bad "a busy log: $(busy_tries "$T/busy.log") tries, $(lines "$C/busy1.jsonl") lines"
+
 echo
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ]

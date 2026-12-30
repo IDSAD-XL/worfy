@@ -141,6 +141,15 @@ check "a busy profile: five renames refused, the sixth writes" [ "$(busy_tries "
 run "$SET" -C "$T/r/demo" --expect "$(json_get fingerprint <"$T/out")" --set "$GOOD" >/dev/null 2>"$T/err"
 check "a busy profile: the Pipeline is back" cmp -s "$PJ" "$T/pj-idle"
 
+# --- a profile saved with a byte order mark, as Notepad does ------------------------------------------
+{ printf '\357\273\277'; cat "$T/pj-idle"; } >"$PJ"
+run "$SET" -C "$T/r/demo" --expect "$fp" --set "$OTHER" >"$T/out" 2>"$T/err"
+check "a profile with a byte order mark: exit 0" [ $? -eq 0 ]
+check "a profile with a byte order mark: written, without the mark" [ "$(field "$PJ")" = "$OTHER" ]
+run "$SET" -C "$T/r/demo" --expect "$(json_get fingerprint <"$T/out")" --set "$GOOD" >/dev/null 2>"$T/err"
+check "a profile with a byte order mark: the Pipeline is back" cmp -s "$PJ" "$T/pj-idle"
+cp "$T/pj-idle" "$PJ"
+
 # --- an invalid Pipeline is not written --------------------------------------------------------------
 cp "$PJ" "$T/pj-before"
 before_commits="$(commits)"

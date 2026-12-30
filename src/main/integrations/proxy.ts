@@ -44,11 +44,11 @@ import { agentEnv } from '../agent/env'
 import { healthReports } from '../first-run/health-reports'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { projectStore } from '../projects/store'
-import { integrationOAuth } from './auth/oauth'
-import { CUT_MESSAGE, cutAnswers, RECONNECTION } from './cut-answers'
+import { integrationOAuth, notRefreshed } from './auth/oauth'
+import { afterRefusal, CUT_MESSAGE, cutAnswers, RECONNECTION } from './cut-answers'
 import { endServers } from './end-servers'
 import { givenTo, readIntegrationsOn, type MachineIntegrations } from './session-set'
-import { connectionHeaders, couldNotReach, MissingSecretError, scrubServiceText, stdioLaunch, type SecretSource } from './auth/tokens'
+import { connectionHeaders, couldNotReach, MissingSecretError, refusedByTls, scrubServiceText, stdioLaunch, type SecretSource } from './auth/tokens'
 import { integrationHealth } from './health'
 import { keysOf } from './private-parts'
 import type { IntegrationRowFacts } from './rows'
@@ -129,10 +129,10 @@ export function filterTools<T extends ServiceTool>(tools: readonly T[], filter: 
 
 /**
  * What failed under an error status, for the advice of Health check (health.ts): the service gave no answer
- * (`unreachable`), the command of a local server is not there (`command`), or the service refused the sign-in's access,
- * HTTP 403 (`access`).
+ * (`unreachable`), its certificate was not accepted (`certificate`), the command of a local server is not there
+ * (`command`), or the service refused the sign-in's access, HTTP 403 (`access`).
  */
-export type Trouble = 'unreachable' | 'command' | 'access'
+export type Trouble = 'unreachable' | 'certificate' | 'command' | 'access'
 
 /** What the proxy knows of an Integration: its sign-in, the price of its tools, and the tools no agent sees. */
 export interface IntegrationProxyStatus {
@@ -246,8 +246,11 @@ export type Failure =
   | { kind: 'gone' }
   /** The service forgot the session (404): open again once. */
   | { kind: 'expired' }
-  /** The service answered an error of the protocol: the connection stays. */
-  | { kind: 'service'; message: string }
+  /**
+   * The service answered an error of the protocol: the connection stays. With `anew` the next call opens another: the
+   * code -32000 is the service's own, and one that lost the session may answer it for ever.
+   */
+  | { kind: 'service'; message: string; anew?: true }
   /** This one request ended early — cancelled by the agent, or past its time limit: the connection stays. */
   | { kind: 'call'; message: string }
   /**
@@ -290,10 +293,11 @@ function programName(command: string): string {
 }
 
 /**
- * Whether `error` of `fetch` says the request never went out: no connection to the service was made. Its cause names the
- * step of the system that failed; for a host of several addresses it holds the error of each.
+ * Whether `error` of `fetch` says the request never went out: no connection to the service was made, or TLS refused it.
+ * Its cause names the step of the system that failed; for a host of several addresses it holds the error of each.
  */
 function neverSent(error: unknown): boolean {
+  if (refusedByTls(error) !== null) return true
   const cause = error instanceof Error ? (error.cause as { code?: unknown; syscall?: unknown; errors?: unknown } | undefined) : undefined
   if (cause === undefined || cause === null) return false
   if (cause.code === 'UND_ERR_CONNECT_TIMEOUT' || cause.syscall === 'connect' || cause.syscall === 'getaddrinfo') return true
@@ -556,7 +560,8 @@ export class IntegrationProxy {
           live !== null && signal?.aborted === true ? { kind: 'call', message: 'the call was cancelled' } : await this.failureOf(id, error, [...(live?.secrets ?? []), ...this.secretsOf(id)], live !== null)
         // The calls still running on the connection end with their own answers, not with its close: the service may have
         // run them already, and an agent told «Connection closed» would ask for the same again.
-        if (failure.kind !== 'service' && failure.kind !== 'call' && !(failure.kind === 'connection' && failure.refresh === true)) this.forget(id, live)
+        const stays = failure.kind === 'service' ? failure.anew !== true : failure.kind === 'call' || (failure.kind === 'connection' && failure.refresh === true)
+        if (!stays) this.forget(id, live)
         if (failure.kind === 'expired' && attempt === 0) continue
         const newest = live === null || this.generations.get(id) === live.generation
         if (newest && failure.kind === 'sign-in') this.setStatus(id, { status: { state: 'needs-sign-in' } })
@@ -762,16 +767,24 @@ export class IntegrationProxy {
     if (error instanceof sdk.McpError && error.message.endsWith(CUT_MESSAGE)) {
       return opened ? { kind: 'connection', message: CUT_MESSAGE, unanswered: true } : { kind: 'connection', message: 'the connection to the service was cut while it opened' }
     }
+    // A 401 or 403, and the sign-in that followed it did not work: the call did not run. With no refresh token kept there
+    // is nothing to try again: only a person's sign-in helps.
+    if (afterRefusal(error) && !(error instanceof sdk.StreamableHTTPError) && !(error instanceof sdk.TemporarilyUnavailableError)) {
+      if (this.store.secret(id, 'refresh') === undefined) return { kind: 'sign-in' }
+      return { kind: 'connection', message: notRefreshed(scrubServiceText(error instanceof Error ? error.message : String(error), hidden)), refresh: true }
+    }
     // No answer of the service at all: its host and the code of the system.
     const sent = opened && !neverSent(error)
     const unreachable = transport?.kind === 'http' ? couldNotReach(transport.url, error, sent) : null
-    if (unreachable !== null) return { kind: 'connection', message: unreachable, trouble: 'unreachable', ...(sent ? { unanswered: true as const } : {}) }
+    if (unreachable !== null) return { kind: 'connection', message: unreachable, trouble: refusedByTls(error) === 'certificate' ? 'certificate' : 'unreachable', ...(sent ? { unanswered: true as const } : {}) }
     const message = scrubServiceText(error instanceof Error ? error.message : String(error), hidden)
     if (error instanceof sdk.TemporarilyUnavailableError) return { kind: 'connection', message, refresh: true }
     // -32001 (RequestTimeout) is how the MCP SDK ends one request the caller cancelled or that ran past its time
     // limit (shared/protocol.js): that request fails, the connection and every other call on it go on.
     if (opened && error instanceof sdk.McpError && error.code === -32001) return { kind: 'call', message: message === '' ? 'the call ended before the service answered' : message }
     if (error instanceof sdk.McpError && error.code !== -32000 && error.code !== -32001) return { kind: 'service', message }
+    // -32000 is a service's own code too, and the MCP SDK's for a connection that closed, which it says in these words.
+    if (opened && error instanceof sdk.McpError && error.code === -32000 && !error.message.endsWith(': Connection closed')) return { kind: 'service', message, anew: true }
     const failure: Failure = { kind: 'connection', message: message === '' ? 'the service did not answer' : message }
     // The MCP SDK gives -1 for an answer it could not take: that is no status.
     if (!(error instanceof sdk.StreamableHTTPError) || error.code === undefined || error.code < 0) return sent ? { ...failure, unanswered: true } : failure

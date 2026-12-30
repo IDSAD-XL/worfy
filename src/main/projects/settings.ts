@@ -31,6 +31,7 @@ import { OwnWordsLost, type ReadMaskingSettings, saveAgain, storeRefused } from 
 import type { VendorId } from '../../shared/vendors/vendor'
 import { currentHarness } from '../harness/locate'
 import { copyAside, readJsonFile, setAsidesOf, writeJsonFile } from '../storage/json-file'
+import { parseJsonText } from '../storage/json-text'
 
 export function settingsPath(projectDataDir: string): string {
   return join(projectDataDir, 'settings.json')
@@ -52,7 +53,7 @@ export function readProjectSettings(projectDataDir: string, harness: HarnessKind
  */
 function unknownMasking(projectDataDir: string): boolean {
   if (!existsSync(settingsPath(projectDataDir))) return false
-  const saved: unknown = JSON.parse(readFileSync(settingsPath(projectDataDir), 'utf8'))
+  const saved: unknown = parseJsonText(readFileSync(settingsPath(projectDataDir), 'utf8'))
   const masking = typeof saved === 'object' && saved !== null && 'masking' in saved ? saved.masking : undefined
   return !projectSettingsSchema.shape.masking.safeParse(masking).success
 }
@@ -238,7 +239,7 @@ function lostChoice(projectDataDir: string): string | null {
     const text = readFileSync(join(projectDataDir, name), 'utf8')
     let saved: unknown
     try {
-      saved = JSON.parse(text)
+      saved = parseJsonText(text)
     } catch {
       return damaged
     }

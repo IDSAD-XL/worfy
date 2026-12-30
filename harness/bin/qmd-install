@@ -61,7 +61,7 @@ function docsLanguages() {
         }
         for (const name of names) {
             try {
-                const docs = JSON.parse(fs.readFileSync(path.join(root, name, "profile.json"), "utf8")).language?.docs
+                const docs = JSON.parse(fs.readFileSync(path.join(root, name, "profile.json"), "utf8").replace(/^\uFEFF/, "")).language?.docs
                 if (typeof docs === "string") languages.push(docs)
             } catch {
                 // no profile.json or a broken one: no language from it

@@ -254,6 +254,14 @@ out="$(claim "$H" "$A" bbbb2222-second 2>&1)"
 check "an entry last seen two hours ago (a crashed session): the next claim prints nothing" [ -z "$out" ]
 check "that claim read the same registry file (no second file under another name)" [ "$(json_files "$REG")" = 1 ]
 
+# --- 6a. A registry file another process has open (Windows: rename answers EPERM for that moment) --------
+. "$(dirname "$0")/busy-rename.sh"
+H="$T/c6e"; REG="$H/worktree-sessions"; A="$T/c6e-trees/a"
+tree "$A"
+busy_rename 5 .json "$T/busy.log" claim "$H" "$A" aaaa1111-first >/dev/null 2>&1
+check "claim on a registry file another process has open: five renames refused, the sixth writes" \
+    holds '[ "$(busy_tries "$T/busy.log")" = 6 ] && [ "$(json_files "$REG")" = 1 ]'
+
 # --- 7. usage and the header name prune -----------------------------------------------------------------
 check "usage names prune" grep -q 'claim|beat|release|status|prune>' "$BIN/worktree-lock"
 check "the header names prune" grep -q '^//   prune ' "$BIN/worktree-lock"

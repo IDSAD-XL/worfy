@@ -195,6 +195,9 @@ check "no such dir -> 2" 2 "" "$PROFILE" -C "$T/nope"
 check "unknown flag -> 2" 2 "" "$PROFILE" --bogus
 check "two modes -> 2" 2 "" "$PROFILE" --json --dir
 check "--field without path -> 2" 2 "" "$PROFILE" --field
+# Notepad and Windows PowerShell 5 write UTF-8 with a byte order mark.
+{ printf '\357\273\277'; cat "$T/demo-profile.json"; } >"$T/profiles/demo/profile.json"
+check "a profile.json with a byte order mark is read" 0 "make test" "$PROFILE" -C "$T/repo" --field commands.test
 rm "$T/profiles/demo/profile.json"
 check "profile dir missing file -> 3" 3 "" "$PROFILE" -C "$T/repo"
 echo '{broken' >"$T/profiles/demo/profile.json"

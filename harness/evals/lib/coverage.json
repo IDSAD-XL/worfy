@@ -174,7 +174,7 @@
     "lib/protected-areas.cjs": ["hooks/guard.mjs"],
     "lib/qmd-common.cjs": ["bin/qmd-refresh"],
     "lib/qmd-copy.cjs": ["bin/qmd-sync-main"],
-    "lib/rename-busy.cjs": ["bin/land", "bin/ticket", "bin/wave-gate"],
+    "lib/rename-busy.cjs": ["bin/code-map", "bin/land", "bin/review-history", "bin/ticket", "bin/wave-gate", "hooks/gate-failures.mjs"],
     "lib/scheduled-run-command.mjs": ["hooks/guard.mjs"],
     "lib/ticket-lock.cjs": ["owner-check-fail", "bin/ticket"],
     "lib/tickets-place.cjs": ["bin/land", "hooks/guard.mjs"],

@@ -265,7 +265,7 @@ function readProfiles(unreadable = thrown) {
             // A link whose target is gone (a disk that is not connected) is a profile that cannot be read; a folder without the file is none.
             if (found.has(name) || (!fs.existsSync(file) && ![path.join(dir, name), file].some(isLink))) continue
             try {
-                const profile = JSON.parse(fs.readFileSync(file, "utf8"))
+                const profile = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))
                 const collections = (profile.qmd && Array.isArray(profile.qmd.collections) && profile.qmd.collections) || []
                 found.set(name, { name, silent: profile.mode === "silent", copy: copyOf({ ...profile, name }).copy, collections })
             } catch (error) {

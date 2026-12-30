@@ -32,6 +32,7 @@ import { BACKUP_AFTER_DIR, BACKUP_CLAUDE_DIR, PENDING, restoreCommand, RESTORE_S
 import { realpathOnDisk } from '../../projects/real-path'
 import { removeFile, removeTree } from '../../storage/remove'
 import { placeBridge, statusLineCommandOf, withStatusLineCommand } from '../status-line'
+import { parseJsonText, withoutBom } from '../../storage/json-text'
 
 export const MIGRATION_STEPS: readonly MigrationStep[] = ['backup', 'settings', 'claude-json', 'claude-md', 'state', 'files', 'epic-status', 'commit']
 
@@ -683,7 +684,7 @@ function backup(backupDir: string, manifest: Manifest, actions: Actions, claudeH
 function writeSettings(claudeHome: string, actions: Actions, touching: () => void): boolean {
   if (actions.hooks.length === 0 && actions.statusLine === null) return false
   const path = under(claudeHome, 'settings.json')
-  const original = readFileSync(path, 'utf8')
+  const original = withoutBom(readFileSync(path, 'utf8'))
   const settings = JSON.parse(original) as Json
   // The record indices come from the plan: a file changed since (Claude Code, another worfy) fails the step.
   const records = hookRecords(settings)
@@ -732,7 +733,7 @@ function writtenFile(path: string): string {
  */
 export function writeStatusLine(settingsFile: string, expected: string | null, command: string): void {
   const file = writtenFile(settingsFile)
-  const original = existsSync(file) ? readFileSync(file, 'utf8') : null
+  const original = existsSync(file) ? withoutBom(readFileSync(file, 'utf8')) : null
   const now = original === null ? null : statusLineCommandOf(original)
   if (now !== expected) throw new Error(`settings.json changed since the dialog: its statusLine command is now ${now === null ? 'not set' : `"${now}"`}`)
   const settings = original === null ? {} : (JSON.parse(original) as Json)
@@ -773,7 +774,7 @@ function moveState(backupDir: string, manifest: Manifest, copies: StateCopy[], h
     mkdirSync(dirname(target), { recursive: true })
     const rewritten = rewrittenFile(copy)
     if (copy.profile !== undefined && rewritten === 'profile.json') {
-      const before = JSON.parse(readFileSync(copy.from, 'utf8')) as Json
+      const before = parseJsonText(readFileSync(copy.from, 'utf8')) as Json
       writeFileSync(target, jsonText(profileToSchema2(before, copy.profile.fields, homes)))
     } else if (rewritten === 'rules.md') {
       writeFileSync(target, rewriteHarnessPaths(readFileSync(copy.from, 'utf8'), homes))
