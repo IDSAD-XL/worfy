@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeAction } from '../../src/renderer/projects/read-only'
-import { HINT_ATTRIBUTE } from '../../src/renderer/theme/kit/hint'
+import { HINT_ATTRIBUTE, hintProps } from '../../src/renderer/theme/kit/hint'
 import { HintTooltips, Tooltip, TOOLTIP_DELAY_MS } from '../../src/renderer/theme/kit/Tooltip'
 import { KIT_POPUP_ATTRIBUTE } from '../../src/renderer/theme/open-layers'
 import { LAYERS } from '../../src/renderer/theme/layers'
@@ -243,6 +243,16 @@ describe('the hint of an aria-disabled write action (writeAction, HintTooltips)'
     await tabTo(action())
     expect(tooltip()).not.toBeNull()
     await tabTo(screen.getByRole('textbox', { name: 'Message' }))
+    expect(tooltip()).toBeNull()
+  })
+
+  it('hides once something is typed: what it said may hold no more', async () => {
+    render(<><HintTooltips /><input aria-label="Words" {...hintProps(HINT)} /></>)
+    const field = screen.getByRole('textbox', { name: 'Words' })
+    await tabTo(field)
+    expect(tooltip()?.textContent).toBe(HINT)
+    fireEvent.input(field, { target: { value: 'a' } })
+    await flush()
     expect(tooltip()).toBeNull()
   })
 

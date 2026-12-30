@@ -55,17 +55,18 @@ test('a round is answered with two presses, «Yes to all advice» and one messag
     await expect(first.getByTestId('poll-question')).toHaveCount(3)
     await expect(first.getByTestId('poll-send')).toBeDisabled()
 
-    // ── Two presses: an option, and Yes, each folds its question; then the advice where there is no answer. Nothing goes until «Send answers».
-    const refund = first.getByTestId('poll-question').nth(1)
-    await refund.getByTestId('poll-option').nth(0).click()
-    await expect(refund).toHaveAttribute('data-folded', 'true')
-    await expect(refund.getByTestId('poll-done-answer')).toHaveText('Card')
-    await expect(first.getByTestId('poll-question').nth(2)).toBeFocused()
-    await refund.getByTestId('poll-change').click()
-    await expect(refund.getByTestId('poll-option').nth(0)).toHaveAttribute('aria-checked', 'true')
-    await expect(refund.getByTestId('poll-option').nth(0)).toBeFocused()
-    await refund.getByTestId('poll-option').nth(0).press('Enter')
-    await expect(refund).toHaveAttribute('data-folded', 'true')
+    // ── Two presses: an option, and Yes. The question stays as it was, and another option is one press away; then the advice where
+    //    there is no answer. Nothing goes until «Send answers».
+    const options = first.getByTestId('poll-question').nth(1).getByTestId('poll-option')
+    const height = async () => (await first.boundingBox())?.height
+    const before = await height()
+    await options.nth(1).click()
+    await expect(options.nth(1)).toHaveAttribute('aria-checked', 'true')
+    await expect(options.nth(1)).toBeFocused()
+    await options.nth(0).click()
+    await expect(options.nth(0)).toHaveAttribute('aria-checked', 'true')
+    await expect(options.nth(1)).toHaveAttribute('aria-checked', 'false')
+    expect(await height()).toBe(before)
     await first.getByTestId('poll-yes').nth(0).click()
     await expect(first.getByTestId('poll-status')).toHaveText('2 of 3 answered')
     for (const scheme of ['light', 'dark'] as const) {
@@ -75,7 +76,7 @@ test('a round is answered with two presses, «Yes to all advice» and one messag
     await window.emulateMedia({ colorScheme: null })
     await first.getByTestId('poll-yes-to-all').click()
     await expect(first.getByTestId('poll-status')).toHaveText('3 of 3 answered')
-    await expect(refund.getByTestId('poll-done-answer')).toHaveText('Card')
+    await expect(options.nth(0)).toHaveAttribute('aria-checked', 'true')
     await expect(view.getByTestId('transcript-prompt')).toHaveCount(1)
     await first.getByTestId('poll-send').click()
 
@@ -174,8 +175,8 @@ test('a poll half filled in is there after a restart, and is finished and sent f
     await expect(poll).toHaveCount(1)
     await expect(poll).toHaveAttribute('data-state', 'open')
     await expect(poll.getByTestId('poll-status')).toHaveText('2 of 3 answered')
-    await expect(poll.getByTestId('poll-question').nth(1).getByTestId('poll-done-answer')).toHaveText('Card')
-    await expect(poll.getByTestId('poll-question').nth(2).getByTestId('poll-done-answer')).toHaveText('ninety days, the bank asks')
+    await expect(poll.getByTestId('poll-question').nth(1).getByTestId('poll-option').nth(0)).toHaveAttribute('aria-checked', 'true')
+    await expect(poll.getByTestId('poll-question').nth(2).getByTestId('poll-own')).toHaveValue('ninety days, the bank asks')
     await poll.getByTestId('poll-yes').nth(0).click()
     await poll.getByTestId('poll-send').click()
     const answer = view.getByTestId('transcript-prompt').nth(1)

@@ -451,6 +451,7 @@ const button = (name: string) => screen.getByRole('button', { name })
 
 describe('the questions of an answer', () => {
   const polls = () => screen.getAllByTestId('poll')
+  const answered = () => screen.getAllByTestId('poll-question').map((question) => question.dataset.answered)
 
   it('are a poll between the words around it, answered in one message', async () => {
     chat(said('m1', 'you', 'Set up the morning report'), said('m2', 'assistant', `Two things first.\n\n${ROUND}`))
@@ -494,13 +495,13 @@ describe('the questions of an answer', () => {
     expect(screen.queryByTestId('poll-back')).toBeNull()
     act(() => setView({ conversation }))
     expect(polls()[0]!.getAttribute('data-state')).toBe('open')
-    expect(screen.getAllByTestId('poll-done-answer')).toHaveLength(2)
+    expect(answered()).toEqual(['true', 'true'])
   })
 
   it('that never reached the Assistant are open again with what was picked and typed, also after a restart, and can be sent again', async () => {
     chat(said('m2', 'assistant', ROUND))
     await press(screen.getByRole('radio', { name: /after the first push/ }))
-    await press(screen.getAllByRole('button', { name: 'Answer in your own words' })[0]!)
+    await press(screen.getAllByRole('button', { name: 'Answer in your own words' })[1]!)
     fireEvent.change(screen.getByRole('textbox', { name: /own words|Place/ }), { target: { value: 'Into Slack' } })
     await press(button('Send answers'))
     expect(polls()[0]!.getAttribute('data-state')).toBe('answered')
@@ -510,7 +511,8 @@ describe('the questions of an answer', () => {
     ends(FAILED)
     render(<Shown />)
     expect(polls()[0]!.getAttribute('data-state')).toBe('open')
-    expect(screen.getAllByTestId('poll-done-answer').map((line) => line.textContent)).toEqual([expect.stringContaining('after the first push'), expect.stringContaining('Into Slack')])
+    expect(screen.getByRole('radio', { name: /after the first push/ }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByTestId<HTMLTextAreaElement>('poll-own').value).toBe('Into Slack')
     // The same words again: the failure of the first ones says nothing of these, though the view is still on the way.
     late = true
     const { conversation } = useAssistant.getState().view!
@@ -521,7 +523,7 @@ describe('the questions of an answer', () => {
     expect(polls()[0]!.getAttribute('data-state')).toBe('answered')
     ends(FAILED)
     expect(polls()[0]!.getAttribute('data-state')).toBe('open')
-    expect(screen.getAllByTestId('poll-done-answer')).toHaveLength(2)
+    expect(answered()).toEqual(['true', 'true'])
   })
 
   it('that failed, and the person goes on in words: answered in the chat, and Open again has what was picked', async () => {
@@ -535,7 +537,7 @@ describe('the questions of an answer', () => {
     act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('m7', 'you', 'At eight, here'), said('m8', 'assistant', 'Good.')] })))
     expect(polls()[0]!.textContent).toContain('Answered in the chat')
     await press(screen.getByTestId('poll-reopen'))
-    expect(screen.getAllByTestId('poll-done-answer')).toHaveLength(2)
+    expect(answered()).toEqual(['true', 'true'])
   })
 
   it('are not sent when another window has just answered', async () => {
@@ -551,7 +553,7 @@ describe('the questions of an answer', () => {
     // What this window holds and the other did not say stays in sight.
     ends(FAILED)
     expect(polls()[0]!.getAttribute('data-state')).toBe('open')
-    expect(screen.getAllByTestId('poll-done-answer')).toHaveLength(2)
+    expect(answered()).toEqual(['true', 'true'])
   })
 
   it('answered in words above a line of New chat cannot be opened again', async () => {

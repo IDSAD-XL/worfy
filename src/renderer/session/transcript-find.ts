@@ -62,7 +62,7 @@ export const partId = (row: string, part: string): string => `${row}:${part}`
 
 /**
  * What a match in a part needs opened to be seen: `fold` — the row's closed line (thinking, hook,
- * notice); `step:<key>` — that step of a line of icons (work-rows.ts, WorkPart); a folded poll or a question of one
+ * notice); `step:<key>` — that step of a line of icons (work-rows.ts, WorkPart); `poll` — a folded poll
  * (../polls/poll-find.ts); null — nothing.
  */
 export type Reveal = 'fold' | `step:${string}` | PollReveal

@@ -913,8 +913,8 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
   const current = props.find?.current
   // What find's current match opens in this row: its closed line.
   const reveal = current !== undefined && current !== null && current.row === item.key && current.reveal === 'fold' ? `${current.part}#${current.occurrence}#${props.find?.seq ?? 0}` : null
-  // What it opens in a poll (../polls/Poll.tsx).
-  const inPoll = current?.row === item.key && (current.reveal === 'poll' || current.reveal?.startsWith('question:') === true) ? `${current.reveal} ${current.part}#${current.occurrence}#${props.find?.seq ?? 0}` : null
+  // The same for a folded poll (../polls/Poll.tsx).
+  const inPoll = current?.row === item.key && current.reveal === 'poll' ? `${current.part}#${current.occurrence}#${props.find?.seq ?? 0}` : null
   const find = (part: string): string => partId(item.key, part)
   // A message with comments on quotes draws its quote blocks (worfy-polish ticket 102).
   const quoted = item.kind === 'prompt' ? parseQuoted(item.text) : null

@@ -675,21 +675,21 @@ advice names carries the mark "Advice", with the reason under it, without the op
 that names no option, or belongs to a question without options, stands on a line of its own.
 
 A press on an option answers the question. "Yes" takes the advice, and stands only where there are no options. "Answer in
-your own words" opens a field. The last action replaces the one before it. Words typed before a button was pressed stay,
-with a line that says they are not in the answer. "Clear answer" takes a pressed answer back. An option is a
+your own words" opens a field. The last action replaces the one before it. Words typed before a button was pressed stay in
+the field, struck through: they are not in the answer, as the tooltip of the field says under the pointer and at the focus of
+the keyboard, and an edit of them makes them the answer again. "Clear answer" takes a pressed answer back. In a narrow chat the two links read "Own words" and "Clear". An option is a
 button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
 points of its own under a point, a code block, facts the question does not choose among.
 Nothing is chosen in advance.
 
-An answered question folds into one line: its number, its title, the answer and "Change", which opens it again with the
-answer as it was. A click, Space or Enter folds it at once. The arrows, Home and End only choose; such a question, and one
-answered in words, folds when the person goes on to something else; a dialog or a menu over the chat and the find bar do not fold it. After
-a press the focus stands on the next question without an answer, and after the last one on "Send answers"; a person who went
-on is where they went. A screen reader hears which answer was taken. The chat does not move under the pointer: at the bottom
-it stays at the bottom.
+An answered question stays as it was, with all its options and the chosen one marked, and another option is one press away.
+A click, Space, Enter, the arrows, Home and End choose; a press on the chosen option changes nothing. The focus stays where
+the answer was given, and an answer does not move the chat: neither a question nor the line with "Send answers" gets taller
+or lower by it, at any width. A screen reader hears which answer was taken and how many
+questions have one; words are read once, when the person leaves the field.
 
-"Yes to all advice" fills the questions that have no answer, folds them and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
-ordinary message with every question, the ones left out as "no answer". The input field and its comments stay as they are.
+"Yes to all advice" fills the questions that have no answer and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
+ordinary message with every question, the ones left out as "no answer"; Enter held down sends once. The input field and its comments stay as they are.
 An answer typed in the input field works as before.
 
 | After that | The poll |
@@ -708,9 +708,8 @@ A click on the line of a folded poll shows the message as the agent wrote it. Th
 window and another Machine show the same. Before an answer goes, the poll looks once more whether one has come from
 elsewhere; then it folds and sends nothing. Two answers sent in the same second both go, and the chat shows both.
 
-What is filled in and not sent is kept in this window's storage on this Machine: the buttons, the words and the
-questions left open. It is there after another Session, another Project, Resume and a restart of worfy, and it does not go to
-another Machine. Resume of an older conversation makes a new Node, and the answers move to it; where both Nodes had one for a
+What is filled in and not sent is kept in this window's storage on this Machine: the buttons and the words. It is there
+after another Session, another Project, Resume and a restart of worfy, and it does not go to another Machine. Resume of an older conversation makes a new Node, and the answers move to it; where both Nodes had one for a
 question, the later counts.
 It holds what was typed, as the comments on quotes do, not the placeholders of Masking. It goes
 when the history has the answer, and when the Node is removed; an archived Node keeps it. A Node keeps the polls of the three Sessions filled in last;
@@ -727,7 +726,7 @@ Known limitations of a poll:
   "Overlaps a comment · Open it", or its highlight can stand at the wrong words.
 
 A round before a compaction stays a poll, and so does a round asked in the terminal; an answer typed there folds it. Find (⌘F)
-counts the agent's texts in a poll, not its buttons or the answers on it, and opens the folded question or poll the match is
+counts the agent's texts in a poll, not its buttons or the answers on it, and opens the folded poll the match is
 in. Copy gives the agent's message as it was written. A selection inside a poll gets no comment; the text before and after
 it does, and the comment keeps its place when the poll folds.
 
