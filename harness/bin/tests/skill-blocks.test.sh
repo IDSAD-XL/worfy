@@ -194,6 +194,15 @@ got="$("${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$SR" 2>&1)"; rc=$?
 [ "$rc" = 2 ] && [[ "$got" == *"usage: workflow-commit"* ]] && ok "workflow-commit without a message -> usage, exit 2" || bad "workflow-commit usage: exit $rc [$got]"
 got="$("${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$SH/home" -m x 2>&1)"; rc=$?
 [ "$rc" = 2 ] && [[ "$got" == *"the profile of "*" cannot be read (exit 3)"* ]] && ok "workflow-commit outside a project -> exit 2" || bad "workflow-commit, no project: exit $rc [$got]"
+# Several repositories: the folder above them is the Workflow folder, and a Session may stand in it.
+MULTI="$T/multi"; mkdir -p "$MULTI" && git -C "$MULTI" init -q -b main && git -C "$MULTI" init -q -b main one && git -C "$MULTI" init -q -b main two
+printf 'one/\ntwo/\n' >"$MULTI/.gitignore"
+cp "$SHH/gate/config.json" "$T/config.one"
+printf '{"repos":[{"key":"one","match":"%s","profile":"sp"},{"key":"two","match":"%s","profile":"sp"}]}\n' "$(native "$MULTI/one")" "$(native "$MULTI/two")" >"$SHH/gate/config.json"
+printf '{"schema":2,"name":"sp","mode":"silent"}\n' >"$SHH/projects/sp/profile.json"
+got="$("${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$MULTI" -m wave 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$(git -C "$MULTI" show --name-only --format=%s)" = $'wave\n\n.gitignore' ] && ok "workflow-commit in the folder above several repositories commits there" || bad "workflow-commit, several repositories: exit $rc [$got]"
+cp "$T/config.one" "$SHH/gate/config.json"; sp_folder "$SW"
 mv "$SW/.git" "$SH/wf.git"
 got="$(cd "$SH" && "${SENV[@]}" bash -c "$(sub "$B7")" 2>&1)"
 [[ "$got" == *"not a git repository of its own"* ]] && ok "Workflow folder block: a folder without its own git -> nothing to commit" || bad "Workflow folder without git: [$got]"
