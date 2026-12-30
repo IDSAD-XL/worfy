@@ -542,8 +542,39 @@ describe('the SQL of the README', () => {
   }
 
   it('runs, every statement of it', () => {
-    expect(statements).toHaveLength(20)
+    expect(statements).toHaveLength(23)
     for (const sql of statements) db.sqlite.prepare(sql).all()
+  })
+
+  it('answers whether the search for causes stays: who sent a Report, the causes with their marks, and the switch', async () => {
+    const [weekly, silent, stranger] = [await register(), await register(), await register()]
+    for (const { id } of [weekly, silent]) db.sqlite.exec(statement('UPDATE installs').replace('\u2026', id))
+    const [right, unmarked, none, foreign] = ['1', '2', '3', '4'].map((digit) => digit.repeat(16)) as [string, string, string, string]
+    const errors = [right, unmarked, none, foreign].map((fingerprint) => errorGroup({ fingerprint }))
+    await signed('/v1/report', weekly, reportOf(weekly, { errors }))
+    await signed('/v1/report', silent, reportOf(silent, { day: dayBefore(TODAY, 8) }))
+    await signed('/v1/report', stranger, reportOf(stranger, { errors }))
+    const cause = { outcome: 'cause', cause: 'The wait has no end.' } as const
+    for (const fingerprint of [right, unmarked]) await signed('/v1/diagnosis', weekly, diagnosisOf(weekly, { ...cause, fingerprint }))
+    await signed('/v1/diagnosis', weekly, diagnosisOf(weekly, { fingerprint: none }))
+    await signed('/v1/diagnosis', stranger, diagnosisOf(stranger, { ...cause, fingerprint: foreign }))
+    const issue = db.sqlite.prepare('INSERT INTO issues (fingerprint, number, created, verdict) VALUES (?, ?, ?, ?)')
+    issue.run(right, 12, '2027-02-03', 'right')
+    issue.run(unmarked, 11, '2027-02-02', null)
+    issue.run(none, 10, '2027-02-01', null)
+    issue.run(foreign, 9, '2027-02-01', null)
+
+    // SQLite has a clock of its own.
+    const share = statement('SELECT count(*) AS known').replace("'now'", `'${TODAY}'`)
+    expect(db.sqlite.prepare(share).all()).toEqual([{ known: 2, sent: 1, percent: 50 }])
+    expect(db.sqlite.prepare(statement('SELECT number, label')).all()).toEqual([
+      { number: 11, label: '[autopilot]', template: 'stopped after <n> s', mark: 'no mark yet' },
+      { number: 12, label: '[autopilot]', template: 'stopped after <n> s', mark: 'right' },
+    ])
+
+    db.sqlite.exec(`UPDATE installs SET diagnosis = 'local' WHERE id = '${weekly.id}'; UPDATE installs SET diagnosis = 'off' WHERE id = '${silent.id}'`)
+    db.sqlite.exec(statement("UPDATE installs SET diagnosis = NULL WHERE diagnosis = 'local'"))
+    expect(db.sqlite.prepare('SELECT diagnosis FROM installs WHERE id IN (?, ?) ORDER BY diagnosis').all(weekly.id, silent.id)).toEqual([{ diagnosis: null }, { diagnosis: 'off' }])
   })
 
   it('removes what a stranger left and nothing of a known installation', async () => {

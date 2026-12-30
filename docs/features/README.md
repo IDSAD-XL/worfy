@@ -59,6 +59,7 @@ the [ADRs](../adr/) and in Tickets, and a page links to them.
 | [Notifications](notifications.md) | Notifications |
 | [Onboarding](onboarding.md) | First run, Getting started, Demo project |
 | [Storage and diagnostics](storage-and-diagnostics.md) | data folder, diagnostics |
+| [Daily reports](insights.md) | Report and Diagnosis: what worfy sends its developer about its own errors and use, what it does not, how to see it and turn it off, the toast "Fixed: …" |
 | [Harness](harness.md) | installing from the app, plugin |
 | [Updates](updates.md) | Update, Available update |
 | [Skills, agents and hooks](skills-agents-and-hooks.md) | skills, agents, hooks |

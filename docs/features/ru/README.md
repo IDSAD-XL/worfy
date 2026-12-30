@@ -61,6 +61,7 @@ Epic-ам и Ticket-ам.
 | [Notifications](notifications.md) | уведомления |
 | [Onboarding](onboarding.md) | First run, Getting started, Demo project |
 | [Storage и диагностика](storage-and-diagnostics.md) | папка данных, diagnostics |
+| [Ежедневные Report-ы](insights.md) | Report и Diagnosis: что worfy отправляет своему разработчику о своих ошибках и о том, чем пользуются, чего там нет, как посмотреть и выключить, toast «Fixed: …» |
 | [Harness](harness.md) | установка из приложения, plugin |
 | [Updates](updates.md) | Update, Available update |
 | [Skills, agents and hooks](skills-agents-and-hooks.md) | skills, агенты, hooks |

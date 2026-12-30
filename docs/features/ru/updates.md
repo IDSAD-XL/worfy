@@ -57,7 +57,7 @@ main process. Плановая проверка на экране ничего �
 | «The update did not start: <reason>» | Show log, если сборка оставила log | «Update worfy» получил отказ: новой версии для сборки нет, или этот Update уже собирается |
 | «Harness out of date: <from> → <to>» | Update, Later | Установленный Harness отстаёт от Harness этой копии |
 | «worfy updated to <version>. The new Harness applies from the next Session.» | Нет | Первый старт после перезапуска в Update |
-| «Fixed: <text>. You hit this <N> times.», до трёх таких строк | Got it | Под «worfy updated to …», когда эта сборка исправляет ошибки, которые у вас были. Только пока worfy отправляет ежедневные Report-ы: см. [Хранение и диагностика](storage-and-diagnostics.md#ежедневный-report) |
+| «Fixed: <text>. You hit this <N> times.», до трёх таких строк | Got it | Под «worfy updated to …», когда эта сборка исправляет ошибки, которые у вас были. Только пока worfy отправляет ежедневные Report-ы: см. [Ежедневные Report-ы](insights.md#fixed--после-update) |
 | «worfy is back to <version>. Automatic updates wait for the next commit on main.» | Нет | Первый старт после отката |
 | «worfy was not updated to <version>: <reason>» или «rolled back» вместо «updated» | Нет | Перезапуск или откат не случился, или после него не запускается новая копия |
 | «The Harness was not updated» | Open Health | Harness новой копии не встал |
