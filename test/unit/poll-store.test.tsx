@@ -52,7 +52,7 @@ const node = (id: string, archived = false): LayoutNode => ({ id, kind: 'session
 const layout = (...nodes: LayoutNode[]): Layout => ({ nodes, viewport: { x: 0, y: 0, zoom: 1 } })
 const store = () => import('../../src/renderer/polls/poll-store')
 const stored = (): Record<string, Partial<PollDraft>> => Object.fromEntries([...storage.items].map(([name, value]) => [name.slice(STORED.length), JSON.parse(value) as Partial<PollDraft>]))
-const entry = (fields: object = {}): string => JSON.stringify({ v: 1, at: 5, picks: { 2: 1 }, words: { 1: 'on the server' }, editing: {}, reopened: false, message: null, ...fields })
+const entry = (fields: object = {}): string => JSON.stringify({ v: 1, at: 5, picks: { 2: 1 }, words: { 1: 'on the server' }, reopened: false, message: null, ...fields })
 const polls = (state: PollState) => new Map([[KEY.slice(SESSION.length + 1), { round: ROUND, state }]])
 const answers = (first: PollAnswer['given'], second: PollAnswer['given']): PollAnswer[] => ROUND.questions.map(({ n, title }, at) => ({ n, title, given: at === 0 ? first : second }))
 const answered = (given: PollAnswer[]): PollState => ({ kind: 'answered', answers: given, said: [answerText(given)] })
@@ -77,19 +77,27 @@ afterEach(() => {
 describe('what is filled in of a poll', () => {
   it('is in memory at once, in the storage after the delay, and there again after a restart', async () => {
     const drafts = await store()
-    drafts.changePoll(KEY, { picks: { 2: 1 }, words: { 1: 'on the ser' }, editing: { 1: true } })
+    drafts.changePoll(KEY, { picks: { 2: 1 }, words: { 1: 'on the ser' } })
     vi.advanceTimersByTime(drafts.WRITE_DELAY_MS - 1)
     drafts.changePoll(KEY, { words: { 1: 'on the server' } })
     vi.advanceTimersByTime(drafts.WRITE_DELAY_MS - 1)
     expect(stored()).toEqual({})
     vi.advanceTimersByTime(1)
-    expect(stored()).toEqual({ [KEY]: { v: 1, at: 7_299, picks: { 2: 1 }, words: { 1: 'on the server' }, editing: { 1: true }, reopened: false, message: null } })
+    expect(stored()).toEqual({ [KEY]: { v: 1, at: 7_299, picks: { 2: 1 }, words: { 1: 'on the server' }, reopened: false, message: null } })
     vi.resetModules()
     const next = await store()
-    expect(next.pollDraft(KEY)).toEqual({ ...next.EMPTY_DRAFT, at: 7_299, picks: { 2: 1 }, words: { 1: 'on the server' }, editing: { 1: true } })
-    // The question the person was still at is open, the other one is folded, as before (ticket 12).
-    expect(ROUND.questions.map((question) => next.isFolded(question, next.pollDraft(KEY)))).toEqual([false, true])
+    expect(next.pollDraft(KEY)).toEqual({ ...next.EMPTY_DRAFT, at: 7_299, picks: { 2: 1 }, words: { 1: 'on the server' } })
     expect(next.pollDraft(`${SESSION}:another`)).toBe(next.EMPTY_DRAFT)
+  })
+
+  it('is read from the entry of an earlier version, which also said what questions were open, and the next write leaves that out (ticket 13)', async () => {
+    storage.items.set(STORED + KEY, entry({ editing: { 1: true }, message: 'Q1. Storage: «on the server»' }))
+    const drafts = await store()
+    const kept = { at: 5, picks: { 2: 1 }, words: { 1: 'on the server' } }
+    expect(drafts.pollDraft(KEY)).toEqual({ ...drafts.EMPTY_DRAFT, ...kept, message: 'Q1. Storage: «on the server»', sending: 'sent' })
+    drafts.changePoll(KEY, { sending: 'no', message: null })
+    drafts.flushPolls()
+    expect(stored()).toEqual({ [KEY]: { ...kept, v: 1, at: 7_000, reopened: false, message: null } })
   })
 
   it.each(['pagehide', 'beforeunload'])('is written as the page goes, before the delay is over: %s', async (event) => {

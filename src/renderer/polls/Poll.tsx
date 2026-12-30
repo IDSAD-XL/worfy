@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { memo, useContext, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { answerText, type GivenAnswer, type PollAnswer } from '../../shared/polls/answer'
 import type { PollQuestion, Round } from '../../shared/polls/round'
 import { roundInWords, withoutLetter } from '../../shared/polls/text'
@@ -13,9 +13,8 @@ import { MaskingContext, maskedText, unmask } from '../session/transcript-view'
 import { label as shortcutLabel, matches as matchesShortcut } from '../shortcuts/match'
 import { Button } from '../theme/Button'
 import { Radio, RadioGroup } from '../theme/kit/RadioGroup'
-import { layerOf } from '../theme/open-layers'
-import { pollPart, type PollReveal } from './poll-find'
-import { answersOf, changePoll, EMPTY_DRAFT, followPoll, givenTo, isFolded, isOpen, markSent, pollDraft, pollKey, settlePolls, unsentOf, usePollDrafts, useUnsaved, without, yesToAll, type PollDraft, type PollPick } from './poll-store'
+import { pollPart } from './poll-find'
+import { answersOf, changePoll, EMPTY_DRAFT, followPoll, givenTo, isOpen, markSent, pollDraft, pollKey, settlePolls, unsentOf, usePollDrafts, useUnsaved, without, yesToAll, type PollDraft, type PollPick } from './poll-store'
 import { PollsContext, type PollsHere } from './polls'
 import type { ShownPoll } from './read-polls'
 import './poll.css'
@@ -28,22 +27,21 @@ import './poll.css'
 // «Yes» to the advice where there are no options, or the person's own words, in a field a link opens. The advice stands
 // under the option it names, else on a line of its own. The last action replaces the one before it.
 //
-// An answered question stands as one line with «Change» (poll-store.ts, `isFolded`): at once after a press, and once the
-// person has left it after words or the arrows. A press moves the focus on to the next question without an answer, and after
-// the last one to «Send answers»; a person who has left is where they went. The question takes it, not a button of it: one
-// more Enter must not answer what nobody has read (as ../theme/kept-focus.ts). A field with words in it is never taken
-// away while its question is open, and the words an option replaced stay in the draft, with a note on the line.
+// An answered question stays as it was (ticket 13, the owner's word): its options, its text and the focus are where they
+// were, and another answer is one press away. An answer never scrolls the chat. The words an option replaced stay in their
+// field, struck through, as they are not in the answer. No press makes a question taller: the chat that stands at its end
+// would move it from under the pointer. «Clear answer» goes with its press, so the question takes the focus,
+// not a button of it: one more Enter must not answer (as ../theme/kept-focus.ts).
 // «Yes to all advice» fills the questions that have no answer and sends nothing; «Send answers» (⌘↩) sends all of them as
 // one ordinary message (../../shared/polls/answer.ts), the ones left out as «no answer». The input field and the comments on
 // quotes are not touched. An inactive control is `aria-disabled`, never `disabled`: that would take the focus from under the
-// person, and ⌘↩ with it. An answer moves what is under the pointer, so the second press of a double click and a key still
-// held do nothing.
+// person, and ⌘↩ with it.
 //
 // What the history says of it (read-polls.ts) folds it: answered — the questions with their answers; answered in the chat,
 // with «Open again»; a newer round came. A click on its line shows the message as it was written.
 //
 // Find (⌘F) looks in the agent's texts alone (poll-find.ts): each has its id in `data-find`. The current match opens the
-// question or the folded poll it is in. No comment is put on a part of a poll (`data-no-quote`, ../session/quote-text.ts).
+// folded poll it is in. No comment is put on a part of a poll (`data-no-quote`, ../session/quote-text.ts).
 //
 // The texts are the agent's: they are drawn as Markdown or as plain text and run nothing, and a code block has no Run
 // (no `runId`). A poll is an answer in words, never a permission: a tool asks for its own (PermissionCard.tsx).
@@ -57,7 +55,7 @@ export interface AgentTextProps extends TextProps {
   poll: string | undefined
   /** The id find knows a part of this message by (transcript-find.ts). */
   find: (part: string) => string
-  /** What find's current match in this message needs opened, and by which step to it: `question:3 <step>`. */
+  /** Find's current match in this message needs the folded poll opened: the step to the match. */
   reveal: string | null
 }
 
@@ -99,43 +97,17 @@ const control = <E,>(hint: string | null, off: boolean, act: (event: E) => void,
   ...(off ? { 'aria-disabled': 'true' as const } : {}),
 })
 
-/** What the person does with question `n`. `keys`: by a key or a screen reader, not by the pointer. */
+/** What the person does with question `n`. */
 interface QuestionActs {
-  /** `done`: this is the answer; else the person is still choosing, with the arrows. */
-  pick: (n: number, pick: PollPick, done: boolean, keys: boolean) => void
+  pick: (n: number, pick: PollPick) => void
   write: (n: number, text: string) => void
-  change: (n: number) => void
+  /** They have left the field they typed in: a screen reader is told the answer, once for all of the words. */
+  wrote: (n: number) => void
   clear: (n: number) => void
-  /** The focus or a press went elsewhere: what the question holds is its answer. */
-  leave: (n: number) => void
 }
 
-/** What is brought into view, and the focus with it, once a press on question `n` is drawn. */
-interface Move {
-  n: number
-  to: 'next' | 'answer' | 'question'
-  keys: boolean
-}
-
-const questionIn = (poll: HTMLElement, n: number): HTMLElement | null => poll.querySelector(`[data-question="${n}"]`)
-
-/** Where the answer of an open question was given. */
-const answerIn = (question: HTMLElement): HTMLElement | null =>
-  question.querySelector<HTMLElement>('[aria-checked="true"], [aria-pressed="true"]') ?? question.querySelector<HTMLElement>('.w-poll__own:not([data-left-out="true"])')
-
-// jsdom has no scrollIntoView.
-const intoView = (element: HTMLElement | null | undefined): void => void element?.scrollIntoView?.({ block: 'nearest' })
-
-/** The last step of find into something that folds in each poll: what the person folds after it stays folded, also when the row is drawn again. */
+/** The last step of find into each folded poll: one the person folds after it stays folded, also when the row is drawn again. */
 const revealedBy = new Map<string, string>()
-
-/** `draft` with what find's current match is in opened; the same draft when it is open. */
-function opened({ questions }: Round, draft: PollDraft, reveal: string): PollDraft {
-  const [what] = reveal.split(' ') as [Exclude<PollReveal, null>]
-  if (what === 'poll') return draft.unfolded ? draft : { ...draft, unfolded: true }
-  const question = questions.find(({ n }) => what === `question:${n}`)
-  return question === undefined || !isFolded(question, draft) ? draft : { ...draft, editing: { ...draft.editing, [question.n]: true } }
-}
 
 /** One poll. A chat that draws the text around it itself, the Assistant's, takes it alone; the others take AgentText. */
 export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: TextProps & { anchor: string; shown: ShownPoll; here: PollsHere; row: string; reveal: string | null }) {
@@ -146,21 +118,16 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
   const kept = usePollDrafts((all) => all[key]) ?? EMPTY_DRAFT
   // Opened in this very render: find scrolls to the match as soon as it is drawn.
   const toOpen = reveal !== null && revealedBy.get(key) !== reveal ? reveal : null
-  const draft = toOpen === null ? kept : opened(round, kept, toOpen)
+  const draft = toOpen === null || kept.unfolded ? kept : { ...kept, unfolded: true }
   useLayoutEffect(() => {
     if (reveal === null) revealedBy.delete(key)
     if (toOpen === null) return
     revealedBy.set(key, toOpen)
-    const now = pollDraft(key)
-    const next = opened(round, now, toOpen)
-    if (next !== now) changePoll(key, next)
-  }, [key, reveal, toOpen, round])
+    if (!pollDraft(key).unfolded) changePoll(key, { unfolded: true })
+  }, [key, reveal, toOpen])
   const unsaved = useUnsaved(key)
   const fold = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
-  const poll = useRef<HTMLElement>(null)
-  const sendButton = useRef<HTMLButtonElement>(null)
-  const move = useRef<Move | null>(null)
   // What a screen reader is told: each line is an element of its own, so the same words are told again.
   const [told, setTold] = useState<readonly { id: number; text: string }[]>([])
 
@@ -181,29 +148,6 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
     wasOpen.current = open
   }, [open, sent])
 
-  useLayoutEffect(() => {
-    const going = move.current
-    move.current = null
-    if (going === null || poll.current === null) return
-    const question = questionIn(poll.current, going.n)
-    if (going.to !== 'next') {
-      const to = (going.to === 'answer' && question !== null ? answerIn(question) : null) ?? question
-      to?.focus({ preventScroll: true })
-      if (to instanceof HTMLTextAreaElement) to.setSelectionRange(to.value.length, to.value.length)
-      intoView(question)
-      return
-    }
-    const at = round.questions.findIndex(({ n }) => n === going.n)
-    if (at < 0 || !isFolded(round.questions[at]!, draft)) return
-    // A question whose top was scrolled away has folded above the visible part, and drew the next one after it.
-    intoView(question)
-    const next = [...round.questions.slice(at + 1), ...round.questions.slice(0, at)].find((each) => givenTo(each, draft) === null)
-    const to = next === undefined ? sendButton.current : questionIn(poll.current, next.n)
-    to?.focus({ preventScroll: true })
-    // The pointer is where the person looks: the chat does not move under it.
-    if (going.keys) intoView(to)
-  }, [draft, round])
-
   const tell = (text: string): void => {
     const { length } = answersOf(round, pollDraft(key)).filter(({ given }) => given !== null)
     setTold((was) => [...was.slice(-2), { id: (was.at(-1)?.id ?? 0) + 1, text: `${text}. ${length} of ${round.questions.length} answered` }])
@@ -214,32 +158,18 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
     if (question !== undefined && given !== null) tell(unmask(`Question ${n}, ${question.title}: ${answerWords(question, given)}`, masking.shown))
   }
   const acts: QuestionActs = {
-    pick: (n, pick, done, keys) => {
-      if (done) move.current = { n, to: 'next', keys }
-      changePoll(key, ({ picks, editing }) => ({ picks: { ...picks, [n]: pick }, editing: done ? without(editing, n) : { ...editing, [n]: true } }))
-      if (done) tellAnswer(n)
-    },
-    write: (n, text) => changePoll(key, ({ picks, words, editing }) => ({ picks: without(picks, n), words: { ...words, [n]: text }, editing: { ...editing, [n]: true } })),
-    change: (n) => {
-      move.current = { n, to: 'answer', keys: true }
-      changePoll(key, ({ editing }) => ({ editing: { ...editing, [n]: true } }))
-    },
-    clear: (n) => {
-      move.current = { n, to: 'question', keys: true }
-      changePoll(key, ({ picks }) => ({ picks: without(picks, n) }))
-    },
-    leave: (n) => {
-      // The focus that a press moves on tells of leaving too, before the question knows that it has folded.
-      if (pollDraft(key).editing[n] !== true) return
-      changePoll(key, ({ editing }) => ({ editing: without(editing, n) }))
+    pick: (n, pick) => {
+      if (pollDraft(key).picks[n] === pick) return
+      changePoll(key, ({ picks }) => ({ picks: { ...picks, [n]: pick } }))
       tellAnswer(n)
     },
+    write: (n, text) => changePoll(key, ({ picks, words }) => ({ picks: without(picks, n), words: { ...words, [n]: text } })),
+    wrote: tellAnswer,
+    clear: (n) => changePoll(key, ({ picks }) => ({ picks: without(picks, n) })),
   }
-  const takeAdvice = ({ currentTarget }: MouseEvent<HTMLButtonElement>): void => {
-    changePoll(key, (now) => ({ picks: yesToAll(round, now), editing: {} }))
+  const takeAdvice = (): void => {
+    changePoll(key, (now) => ({ picks: yesToAll(round, now) }))
     tell('The advice is taken')
-    // The questions above the visible part fold: the button stays in it.
-    requestAnimationFrame(() => intoView(currentTarget))
   }
 
   const send = async (asIs = false): Promise<void> => {
@@ -325,23 +255,20 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the keys come up from the control inside that has the focus; the poll is no control.
     <section
-      ref={poll}
       className="w-poll"
       aria-label={name}
       data-no-quote=""
       data-testid="poll"
       data-state="open"
       onClickCapture={(event: MouseEvent) => {
+        // «Open again» brings the questions under the pointer: the second press of a double click there answers and sends nothing.
         if (event.detail < 2) return
         event.preventDefault()
         event.stopPropagation()
       }}
       onKeyDownCapture={(event: KeyboardEvent<HTMLElement>) => {
         // The reason stands among the options: the kit would choose one by the arrows of a link in it. Here they scroll.
-        if (event.key.startsWith('Arrow') && event.target instanceof Element && event.target.closest('.w-poll__reason') !== null) return event.stopPropagation()
-        if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ') || event.target instanceof HTMLTextAreaElement) return
-        event.preventDefault()
-        event.stopPropagation()
+        if (event.key.startsWith('Arrow') && event.target instanceof Element && event.target.closest('.w-poll__reason') !== null) event.stopPropagation()
       }}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         if (event.nativeEvent.isComposing || !matchesShortcut(event.nativeEvent, SHORTCUTS.pollSend)) return
@@ -361,7 +288,7 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
         <Question key={question.n} question={question} draft={draft} acts={acts} hint={refusal} busy={busy} row={row} text={rest} />
       ))}
       <div className="w-poll__foot">
-        <Button ref={sendButton} variant="primary" data-testid="poll-send" {...control(refusal, answered === 0 || busy, () => void send(), `Send the answers as one message (${keys})`)}>
+        <Button variant="primary" data-testid="poll-send" {...control(refusal, answered === 0 || busy, () => void send(), `Send the answers as one message (${keys})`)}>
           Send answers
         </Button>
         {total > 1 && total > unadvised ? (
@@ -389,7 +316,7 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
         )}
         {notSaved}
       </div>
-      <div className="w-poll__told" role="status" aria-atomic="false" data-testid="poll-told">
+      <div className="w-poll__heard" role="status" aria-atomic="false" data-testid="poll-told">
         {told.map(({ id, text }) => (
           <div key={id}>{text}</div>
         ))}
@@ -411,144 +338,38 @@ interface QuestionProps {
   text: TextProps
 }
 
-function Question(props: QuestionProps) {
-  const { question, draft, acts, row, text } = props
-  const { n, lead } = question
-  const title = useId()
-  const group = useRef<HTMLDivElement>(null)
-  const answered = givenTo(question, draft) !== null
-  const folded = isFolded(question, draft)
-  useLeft(group, answered && !folded, () => acts.leave(n))
-  return (
-    <div ref={group} className="w-poll__question" role="group" tabIndex={-1} aria-labelledby={title} data-testid="poll-question" data-question={n} data-answered={answered} data-folded={folded}>
-      <Said className="w-poll__lead" text={lead} find={row + pollPart.of(n, 'lead')} {...text} />
-      {folded ? <FoldedQuestion titleId={title} {...props} /> : <OpenQuestion titleId={title} {...props} />}
-    </div>
-  )
-}
+/** Of the person's words once a button was pressed: they are struck through, and this is their tooltip and what a screen reader says. */
+const LEFT_OUT = 'These words are not in the answer: another one is chosen'
 
-/**
- * Whether `node` is in a dialog, a menu or a list over the page of `place`: it gives the focus back when it closes. Or in the
- * find bar, whose buttons step through the matches of `place` itself.
- */
-function inLayerOver(place: Node | null, node: EventTarget | null): boolean {
-  if (node instanceof Element && node.closest('.w-session-find') !== null) return true
-  // The portal holds what keeps the focus in the layer, too: it has the focus for a moment.
-  const layer = layerOf(node) ?? (node instanceof Element ? node.closest('[data-base-ui-portal]') : null)
-  return layer !== null && !layer.contains(place)
-}
-
-/**
- * Calls `left` when the person goes away from `place`: the focus moved out of it, or they pressed something else. A press
- * is waited for to its end: what `left` draws moves the page, and the click would land on another control or on none.
- */
-function useLeft(place: RefObject<HTMLElement | null>, watch: boolean, left: () => void): void {
-  const onLeft = useEffectEvent(left)
-  useEffect(() => {
-    if (!watch) return
-    let pressed = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const outside = (node: EventTarget | null): boolean => !(node instanceof Node && place.current?.contains(node) === true) && !inLayerOver(place.current, node)
-    const check = (): void => {
-      if (outside(document.activeElement)) onLeft()
-    }
-    const onDown = ({ target }: PointerEvent): void => {
-      pressed = outside(target)
-    }
-    // The end of a press can go to a menu of the system: with the next Tab it is over.
-    const onKey = ({ key }: globalThis.KeyboardEvent): void => {
-      if (key === 'Tab') pressed = false
-    }
-    const onUp = (): void => {
-      if (pressed) timer = setTimeout(check)
-      pressed = false
-    }
-    const onFocusIn = (): void => {
-      if (!pressed) check()
-    }
-    document.addEventListener('pointerdown', onDown, true)
-    document.addEventListener('pointerup', onUp, true)
-    document.addEventListener('pointercancel', onUp, true)
-    document.addEventListener('keydown', onKey, true)
-    document.addEventListener('focusin', onFocusIn)
-    return () => {
-      clearTimeout(timer)
-      document.removeEventListener('pointerdown', onDown, true)
-      document.removeEventListener('pointerup', onUp, true)
-      document.removeEventListener('pointercancel', onUp, true)
-      document.removeEventListener('keydown', onKey, true)
-      document.removeEventListener('focusin', onFocusIn)
-    }
-  }, [watch, place])
-}
-
-/** Its number, its title, the answer and «Change», on one line. */
-function FoldedQuestion({ question, draft, acts, hint, busy, row, titleId }: QuestionProps & { titleId: string }) {
+function Question({ question, draft, acts, hint, busy, row, text }: QuestionProps) {
   const { shown } = useContext(MaskingContext)
-  const { n, title } = question
-  const given = givenTo(question, draft)
-  if (given === null) return null
-  const answer = answerWords(question, given)
-  const leftOut = given.kind !== 'own' && (draft.words[n] ?? '').trim() !== ''
-  return (
-    <>
-      <div className="w-poll__done">
-        <span className="w-question__chip w-mono" data-answered="true">
-          Q{n}
-        </span>
-        <span className="w-poll__done-title" id={titleId} title={unmask(title, shown)} data-find={row + pollPart.of(n, 'title')}>
-          {maskedText(title, shown)}
-        </span>
-        <span className="w-poll__done-answer" title={unmask(answer, shown)} data-testid="poll-done-answer">
-          {maskedText(answer, shown)}
-        </span>
-        <Button variant="link" className="w-poll__change" aria-describedby={titleId} data-testid="poll-change" {...control(hint, busy, () => acts.change(n))}>
-          Change
-        </Button>
-      </div>
-      {leftOut ? (
-        <span className="w-poll__left-out" data-testid="poll-left-out">
-          Your own words are kept, and are not in the answer
-        </span>
-      ) : null}
-    </>
-  )
-}
-
-function OpenQuestion({ question, draft, acts, hint, busy, row, text, titleId }: QuestionProps & { titleId: string }) {
-  const { shown } = useContext(MaskingContext)
+  const titleId = useId()
   const leftOut = useId()
   const reason = useId()
   const [fieldOpen, setFieldOpen] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
+  /** Typed in since the field was last left. */
+  const typed = useRef(false)
   const { n, options, recommended, advice } = question
   const pick = draft.picks[n]
   const chosen = pick === 'yes' ? recommended : (pick ?? null)
   // Words typed before a button was pressed stay in sight, and an edit of them is the answer again.
   const words = draft.words[n] ?? ''
   const idle = pick !== undefined && words.trim() !== ''
+  const hasField = fieldOpen || words !== ''
   const inactive = hint !== null || busy
 
   // The link that opened the field is gone with the press: the field takes the focus.
   useLayoutEffect(() => {
     if (!fieldOpen || document.activeElement === field.current) return
     field.current?.focus({ preventScroll: true })
-    intoView(field.current)
+    // jsdom has no scrollIntoView.
+    field.current?.scrollIntoView?.({ block: 'nearest' })
   }, [fieldOpen])
 
-  /** Home and End choose as the arrows do: the kit would press the option, and a press is the answer. */
-  const toTheEnds = (event: KeyboardEvent<HTMLElement>): void => {
-    // A link of the advice stands in the group too, and its keys scroll.
-    if (inactive || !(event.target instanceof HTMLElement && event.target.getAttribute('role') === 'radio')) return
-    if ((event.key !== 'Home' && event.key !== 'End') || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-    event.preventDefault()
-    const at = event.key === 'Home' ? 0 : options.length - 1
-    event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[at]?.focus()
-    acts.pick(n, at, false, true)
-  }
-
   return (
-    <>
+    <div className="w-poll__question" role="group" tabIndex={-1} aria-labelledby={titleId} data-testid="poll-question" data-answered={givenTo(question, draft) !== null}>
+      <Said className="w-poll__lead" text={question.lead} find={row + pollPart.of(n, 'lead')} {...text} />
       <div className="w-poll__head">
         <span className="w-question__chip w-mono">Q{n}</span>
         <span className="w-poll__title" id={titleId} data-find={row + pollPart.of(n, 'title')}>
@@ -562,9 +383,7 @@ function OpenQuestion({ question, draft, acts, hint, busy, row, text, titleId }:
           aria-labelledby={titleId}
           value={chosen === null ? null : String(chosen)}
           readOnly={inactive}
-          onKeyDown={toTheEnds}
-          // Of the arrows alone: a click is taken below.
-          onValueChange={(value: string) => acts.pick(n, Number(value), false, true)}
+          onValueChange={(value: string) => acts.pick(n, Number(value))}
         >
           {options.map((option, at) => [
             <Radio
@@ -575,15 +394,11 @@ function OpenQuestion({ question, draft, acts, hint, busy, row, text, titleId }:
               data-chosen={at === chosen}
               aria-describedby={at === recommended ? reason : undefined}
               // Enter is no key of a radio, and a person who reads «press» tries it.
-              onKeyDown={(event: KeyboardEvent) => {
-                if (event.key !== 'Enter' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || inactive) return
-                event.preventDefault()
-                acts.pick(n, at, true, true)
+              onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+                if (event.key === 'Enter' && !(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) event.currentTarget.click()
               }}
-              {...control(hint, busy, (event: MouseEvent) => {
-                event.preventDefault()
-                acts.pick(n, at, true, event.detail === 0)
-              })}
+              // A press is the group's, as the arrows are.
+              {...control(hint, busy, () => undefined)}
             >
               <AnswerOption dense {...(option.letter === null ? {} : { sign: option.letter })} label={option.label} description={option.note} advised={at === recommended} find={{ label: row + pollPart.option(n, at, 'label'), note: row + pollPart.option(n, at, 'note') }} />
             </Radio>,
@@ -598,18 +413,22 @@ function OpenQuestion({ question, draft, acts, hint, busy, row, text, titleId }:
       <Said text={question.after} find={row + pollPart.of(n, 'after')} {...text} />
       {advice === '' || recommended !== null ? null : (
         <div className="w-poll__advice" data-testid="poll-advice">
-          {/* With options that the advice names none of, nothing else shows that «Yes to all advice» took it. */}
-          <span className="w-question__advised">{pick === 'yes' && options.length > 0 ? 'Advice, your answer' : 'Advice'}</span>
+          {/* With options that the advice names none of, nothing else shows that «Yes to all advice» took it: the mark looks as a
+              pressed «Yes», and says so to a screen reader. More words in it would wrap the advice anew. */}
+          <span className="w-question__advised" data-chosen={pick === 'yes' && options.length > 0}>
+            Advice
+            {pick === 'yes' && options.length > 0 ? <span className="w-poll__heard">, your answer</span> : null}
+          </span>
           <Said className="w-poll__advice-text" text={advice} find={row + pollPart.of(n, 'advice')} {...text} />
         </div>
       )}
       <div className="w-poll__answer">
         {advice === '' || options.length > 0 ? null : (
-          <Button className="w-poll__yes" data-testid="poll-yes" aria-pressed={pick === 'yes'} {...control(hint, busy, (event: MouseEvent) => acts.pick(n, 'yes', true, event.detail === 0), 'Take the advice')}>
+          <Button className="w-poll__yes" data-testid="poll-yes" aria-pressed={pick === 'yes'} {...control(hint, busy, () => acts.pick(n, 'yes'), 'Take the advice')}>
             Yes
           </Button>
         )}
-        {fieldOpen || words !== '' ? (
+        {hasField ? (
           <textarea
             ref={field}
             className="w-poll__own"
@@ -621,28 +440,49 @@ function OpenQuestion({ question, draft, acts, hint, busy, row, text, titleId }:
             data-left-out={idle}
             aria-describedby={idle ? leftOut : undefined}
             readOnly={inactive}
-            title={hint ?? undefined}
+            title={hint ?? (idle ? LEFT_OUT : undefined)}
             // Emptied again, it stays: the person is in it.
             onFocus={() => setFieldOpen(true)}
-            onChange={(event) => acts.write(n, event.target.value)}
+            onChange={(event) => {
+              typed.current = true
+              acts.write(n, event.target.value)
+            }}
+            onBlur={() => {
+              if (typed.current) acts.wrote(n)
+              typed.current = false
+            }}
           />
         ) : (
-          <Button variant="link" data-testid="poll-own-open" {...control(hint, busy, () => setFieldOpen(true))}>
-            Answer in your own words
+          <Button variant="link" aria-label="Answer in your own words" data-testid="poll-own-open" {...control(hint, busy, () => setFieldOpen(true))}>
+            <span className="w-poll__own-link">
+              <span className="w-poll__wide">Answer in your </span>own words
+            </span>
           </Button>
         )}
-        {pick === undefined ? null : (
-          <Button variant="link" data-testid="poll-clear" {...control(hint, busy, () => acts.clear(n))}>
-            Clear answer
+        {pick === undefined && !hasField ? null : (
+          <Button
+            variant="link"
+            aria-label="Clear answer"
+            // Its room is kept beside the field: the words must not wrap anew under a press.
+            style={pick === undefined ? { visibility: 'hidden' } : undefined}
+            data-testid="poll-clear"
+            {...control(hint, busy, ({ currentTarget }: MouseEvent<HTMLButtonElement>) => {
+              currentTarget.closest<HTMLElement>('.w-poll__question')?.focus({ preventScroll: true })
+              acts.clear(n)
+            })}
+          >
+            <span>
+              Clear<span className="w-poll__wide"> answer</span>
+            </span>
           </Button>
         )}
         {idle ? (
-          <span className="w-poll__left-out" id={leftOut} data-testid="poll-left-out">
-            These words are not in the answer: another one is chosen
+          <span className="w-poll__heard" id={leftOut} data-testid="poll-left-out">
+            {LEFT_OUT}
           </span>
         ) : null}
       </div>
-    </>
+    </div>
   )
 }
 

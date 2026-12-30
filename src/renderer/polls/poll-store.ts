@@ -26,8 +26,6 @@ export interface PollDraft {
   picks: Readonly<Record<number, PollPick>>
   /** The person's own words for each question. They count while no button is pressed, and stay in sight while one is. */
   words: Readonly<Record<number, string>>
-  /** The questions the person is still at: typed into, chosen in with the arrows, gone back to by «Change». */
-  editing: Readonly<Record<number, true>>
   /** A poll answered in the chat is open again. */
   reopened: boolean
   /** A folded poll shows the message as it was written. */
@@ -44,7 +42,7 @@ export interface PollDraft {
   at: number
 }
 
-export const EMPTY_DRAFT: PollDraft = { picks: {}, words: {}, editing: {}, reopened: false, unfolded: false, sending: 'no', message: null, problem: null, copy: false, at: 0 }
+export const EMPTY_DRAFT: PollDraft = { picks: {}, words: {}, reopened: false, unfolded: false, sending: 'no', message: null, problem: null, copy: false, at: 0 }
 
 const PREFIX = 'worfy.polls:'
 
@@ -56,12 +54,12 @@ export const SESSIONS_KEPT = 3
 
 const VERSION = 1
 const byQuestion = <T extends z.ZodType>(value: T) => z.record(z.string().regex(/^\d{1,2}$/), value)
+/** An entry of worfy before ticket 13 has `editing` too, the questions left open: it is dropped, the answers are read. */
 const entrySchema = z.object({
   v: z.literal(VERSION),
   at: z.number(),
   picks: byQuestion(z.union([z.literal('yes'), z.number().int().nonnegative()])),
   words: byQuestion(z.string()),
-  editing: byQuestion(z.literal(true)),
   reopened: z.boolean(),
   message: z.string().nullable(),
   copy: z.literal(true).optional(),
@@ -80,8 +78,8 @@ function readStorage(): Record<string, PollDraft> {
       try {
         const parsed = entrySchema.safeParse(JSON.parse(storage.getItem(name) ?? 'null'))
         if (!parsed.success) continue
-        const { at, picks, words, editing, reopened, message, copy = false } = parsed.data
-        drafts[name.slice(PREFIX.length)] = { ...EMPTY_DRAFT, at, picks, words, editing, reopened, message, copy, sending: message === null ? 'no' : 'sent' }
+        const { at, picks, words, reopened, message, copy = false } = parsed.data
+        drafts[name.slice(PREFIX.length)] = { ...EMPTY_DRAFT, at, picks, words, reopened, message, copy, sending: message === null ? 'no' : 'sent' }
       } catch {
         // Not JSON: nothing filled in.
       }
@@ -120,10 +118,10 @@ export function flushPolls(): void {
   pending.clear()
   const holds = (key: string): boolean => drafts[key] !== undefined && holdsAnswer(drafts[key])
   for (const key of keys.filter(holds)) {
-    const { at, picks, words, editing, reopened, message, copy } = drafts[key]!
+    const { at, picks, words, reopened, message, copy } = drafts[key]!
     movedTo.delete(key)
     try {
-      globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ v: VERSION, at, picks, words, editing, reopened, message, ...(copy ? { copy } : {}) }))
+      globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ v: VERSION, at, picks, words, reopened, message, ...(copy ? { copy } : {}) }))
     } catch (error) {
       refused.add(key)
       console.error('[polls] could not keep the answers to a poll', error)
@@ -305,12 +303,6 @@ export function givenTo({ n, options }: Question, { picks, words }: Pick<PollDra
   const text = words[n] ?? ''
   return text.trim() === '' ? null : { kind: 'own', text }
 }
-
-/**
- * Whether the question stands as one line: it has an answer, and the person is done with it. The one place that decides it:
- * with `false` here every question stays open, and the focus stays where the answer was given.
- */
-export const isFolded = (question: Question, draft: Pick<PollDraft, 'picks' | 'words' | 'editing'>): boolean => givenTo(question, draft) !== null && draft.editing[question.n] !== true
 
 /** Whether the poll shows its questions to answer; else it is folded to a line. */
 export const isOpen = (state: PollState, draft: Pick<PollDraft, 'sending' | 'reopened'>): boolean => draft.sending !== 'sent' && (state.kind === 'open' || (state.kind === 'chat' && state.last && draft.reopened))
