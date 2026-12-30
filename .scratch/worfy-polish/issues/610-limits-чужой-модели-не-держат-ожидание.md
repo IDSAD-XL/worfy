@@ -31,6 +31,7 @@ Orchestrator просыпается и продолжает работу, ког
 ## Готово, когда
 
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
+  - evidence: test-run pass · `vitest: the 14 changed test files, --repeats 9; 13 mutants, each red` exit 0 · mac - · 4fdc76a2109454037c795eac4fbcb6edf41e0995
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -83,7 +84,8 @@ qmd нашёл страницу `autopilot-faults`, Ticket-ы 38 и 09 Epic-а w
 ### Проверено
 
 - Новые test-ы на прежнем коде: exit 1, 16 failed, 572 passed.
-- PARTS
+- 371 test-файл частями по 40, с `WORFY_TEST_TIMEOUT_SCALE=6`: 10 частей exit 0, 13708 passed, 71 skipped. Среди них файлы, где назван изменённый файл, все test-ы про `resume-at`, `limits-wait`, `limits-gate`, `agent/limits`, `quoting-notices` и `clock-text`, contract test-ы Autopilot-а и test-ы, которые читают весь repository. `plugin-neutral.test.sh` exit 0.
+- 14 изменённых test-файлов с `--repeats 9`: exit 0, 632 passed.
 - Проверка типов exit 0, eslint изменённых файлов exit 0.
 - Не проверены: окно приложения, настоящий Link между двумя поясами, настоящий отказ Claude Code и Codex, e2e, Windows, `pnpm lint` и `pnpm test` целиком: правила ночи отдают их CI.
 
