@@ -13,8 +13,10 @@
 //   - of a project in Silent mode: in Full mode the workflow files travel in the branch;
 //   - the top of a git repository. Any other folder is no error: the files are saved, and there is nothing to commit;
 //   - not a checkout of a repository of the project (one git folder with it, a worktree included): no workflow file may get
-//     into that history.
-// It never pushes and never makes a repository.
+//     into that history;
+//   - without unresolved conflicts: a merge a person began there stays theirs.
+// It never pushes and never makes a repository. Known limit: in a folder above several repositories with no .gitignore the
+// commit takes whatever lies there, the repositories as links.
 //
 // Output: one line that says what was done. Exit codes: 0 — committed, or nothing to commit; 1 — refused, or git failed
 // (the reason on stderr); 2 — usage error, or the profile cannot be read.
@@ -50,12 +52,12 @@ for (let i = 0; i < argv.length; i += 2) {
 }
 if (!message) die(2, USAGE)
 
-const profile = spawnSync(process.execPath, [PROFILE, "-C", dir, "--json"], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 })
+// The profile and git run without the variables of a surrounding hook that would point them at another repository.
+const profile = spawnSync(process.execPath, [PROFILE, "-C", dir, "--json"], { encoding: "utf8", windowsHide: true, env: gitEnv(), maxBuffer: 1 << 26 })
 if (profile.status !== 0) die(2, `the profile of ${dir} cannot be read (exit ${profile.status}): ${(profile.stderr || "").trim()}`)
 const { mode, workflow_folder: folder, repos } = JSON.parse(profile.stdout)._resolved
 if (mode !== "silent") die(1, "the project is in Full mode: its workflow files are committed in the branch of the ticket")
 
-// git in a folder, without the variables of a surrounding hook that would point it at another repository.
 const git = (cwd, ...args) => {
     const r = spawnSync(GIT, ["-C", cwd, ...args], { encoding: "utf8", windowsHide: true, env: gitEnv(), maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] })
     return { ok: r.status === 0, out: (r.stdout || "").trim(), said: r.error ? r.error.message : (r.stderr || r.stdout || `exit ${r.status}`).trim() }
@@ -79,7 +81,11 @@ const step = (...args) => {
     if (!r.ok) die(1, `git ${args[0]} in ${folder} failed, nothing committed: ${r.said}`)
     return r.out
 }
-if (step("status", "--porcelain", "--untracked-files=normal") === "") done(`nothing to commit in ${folder}`)
+// `git add` would take a conflict for resolved, its marks in the file.
+const conflicts = [...new Set(step("ls-files", "-u").split("\n").map((line) => line.split("\t")[1]).filter(Boolean))]
+if (conflicts.length) die(1, `the Workflow folder ${folder} has unresolved conflicts (${conflicts.join(", ")}): resolve them first, nothing committed`)
 step("add", "-A", ".")
+// What is staged decides, not the status: that also names an edit inside a repository in the folder, which nothing stages.
+if (git(folder, "diff", "--cached", "--quiet").ok) done(`nothing to commit in ${folder}`)
 step("commit", "-q", "-m", message)
 done(`committed ${step("rev-parse", "--short", "HEAD")} in ${folder}, not pushed`)

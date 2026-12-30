@@ -571,6 +571,7 @@ function takenBack(st, message) {
 // a revert of that revert brings the change in again. A rebase changes the ids but not the names in the messages, so a
 // commit also counts by its patch id. A revert that names a commit nobody can read counts by its own change backwards;
 // when that is no commit known here, it matters only where it changes the same files, and then a person has to look.
+// Known limit: such a revert of a file that was renamed and mostly rewritten in one commit is not seen as one of the same file.
 function revertedIn(st, head, sha) {
     const patchId = (...trees) => readChange(st, ["patch-id", "--stable"], readChange(st, ["diff-tree", "-p", ...trees])).split(" ")[0]
     const keys = (c) => {

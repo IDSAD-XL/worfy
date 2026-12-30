@@ -188,6 +188,22 @@ head="$(git -C "$SW" rev-parse HEAD)"; got="$(wfc env)"; rc=$?
 [ "$rc" = 0 ] && [[ "$got" == "nothing to commit in "* ]] && [ "$(git -C "$SW" rev-parse HEAD)" = "$head" ] && ok "workflow-commit: nothing new -> exit 0, no commit" || bad "workflow-commit twice: exit $rc [$got]"
 echo x >"$SW/new.md"; other="$(git -C "$SR" rev-parse HEAD)"; got="$(wfc env GIT_DIR="$SR/.git" GIT_WORK_TREE="$SR")"; rc=$?
 [ "$rc" = 0 ] && [ "$(git -C "$SW" log -1 --format=%s)" = second ] && [ "$(git -C "$SR" rev-parse HEAD)" = "$other" ] && ok "workflow-commit: GIT_DIR of a surrounding hook is not followed" || bad "workflow-commit GIT_DIR: exit $rc [$got]"
+# GIT_DIR of another Silent project: the profile is found from -C too, not from there.
+OP="$T/op"; OW="$T/op-wf"; mkdir -p "$SHH/projects/op"; git init -q -b main "$OP"; git init -q -b main "$OW"; echo x >"$OW/other.md"
+cp "$SHH/gate/config.json" "$T/config.one"
+printf '{"repos":[{"key":"sp","match":"%s","profile":"sp"},{"key":"op","match":"%s","profile":"op"}]}\n' "$(native "$SR")" "$(native "$OP")" >"$SHH/gate/config.json"
+printf '{"schema":2,"name":"op","mode":"silent","workflow":{"folder":"%s"}}\n' "$(native "$OW")" >"$SHH/projects/op/profile.json"
+echo z >"$SW/new.md"; got="$(wfc env GIT_DIR="$OP/.git" GIT_WORK_TREE="$OP")"; rc=$?
+[ "$rc" = 0 ] && [ -z "$(git -C "$SW" status --porcelain)" ] && [ -z "$(git -C "$OW" log --oneline 2>/dev/null)" ] && ok "workflow-commit: GIT_DIR of another project does not choose the Workflow folder" || bad "workflow-commit GIT_DIR of another project: exit $rc [$got]"
+cp "$T/config.one" "$SHH/gate/config.json"
+# A merge a person has not finished stays theirs.
+swgit() { "${SENV[@]}" git -C "$SW" "$@"; }
+swgit switch -q -c side; echo a >"$SW/both.md"; swgit add both.md; swgit commit -q -m side
+swgit switch -q main; echo b >"$SW/both.md"; swgit add both.md; swgit commit -q -m main; swgit merge -q side >/dev/null 2>&1
+head="$(git -C "$SW" rev-parse HEAD)"; got="$(wfc env)"; rc=$?
+[ "$rc" = 1 ] && [[ "$got" == *"has unresolved conflicts"*"both.md"* ]] && [ "$(git -C "$SW" rev-parse HEAD)" = "$head" ] && [ -n "$(git -C "$SW" ls-files -u)" ] \
+    && ok "workflow-commit: unresolved conflicts -> exit 1, nothing committed or staged" || bad "workflow-commit conflict: exit $rc [$got]"
+swgit merge --abort
 echo y >"$SW/new.md"; : >"$SW/.git/index.lock"; got="$(wfc env)"; rc=$?; rm -f "$SW/.git/index.lock"
 [ "$rc" = 1 ] && [[ "$got" == *"git add in "*"failed, nothing committed"*index.lock* ]] && ok "workflow-commit: git refuses -> exit 1 with its words" || bad "workflow-commit lock: exit $rc [$got]"
 got="$("${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$SR" 2>&1)"; rc=$?
@@ -202,6 +218,12 @@ printf '{"repos":[{"key":"one","match":"%s","profile":"sp"},{"key":"two","match"
 printf '{"schema":2,"name":"sp","mode":"silent"}\n' >"$SHH/projects/sp/profile.json"
 got="$("${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$MULTI" -m wave 2>&1)"; rc=$?
 [ "$rc" = 0 ] && [ "$(git -C "$MULTI" show --name-only --format=%s)" = $'wave\n\n.gitignore' ] && ok "workflow-commit in the folder above several repositories commits there" || bad "workflow-commit, several repositories: exit $rc [$got]"
+# A repository there that is not ignored is committed as a link; an edit inside it shows in the status and stages nothing.
+echo x >"$MULTI/one/code"; git -C "$MULTI/one" add code; "${SENV[@]}" git -C "$MULTI/one" commit -q -m code; printf 'two/\n' >"$MULTI/.gitignore"
+"${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$MULTI" -m link >/dev/null 2>&1; echo y >"$MULTI/one/code"
+got="$("${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$MULTI" -m again 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [[ "$got" == "nothing to commit in "* ]] && [ -n "$(git -C "$MULTI" status --porcelain)" ] && [ "$(git -C "$MULTI" log -1 --format=%s)" = link ] \
+    && ok "workflow-commit: a changed status with nothing to stage -> exit 0, nothing to commit" || bad "workflow-commit, nothing staged: exit $rc [$got]"
 cp "$T/config.one" "$SHH/gate/config.json"; sp_folder "$SW"
 mv "$SW/.git" "$SH/wf.git"
 got="$(cd "$SH" && "${SENV[@]}" bash -c "$(sub "$B7")" 2>&1)"

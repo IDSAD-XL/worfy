@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 594 · PR: - · Language: ru
 
 ## 2. Commit итога делает script, который сам находит папку
 
-Code: `harness/bin/workflow-commit:70-85` · key lines: 75
+Code: `harness/bin/workflow-commit:72-91` · key lines: 77
 
 ```js
 const prefix = fs.existsSync(folder) ? git(folder, "rev-parse", "--show-prefix") : { ok: false, said: "it does not exist" }
@@ -25,17 +25,21 @@ const step = (...args) => {
     if (!r.ok) die(1, `git ${args[0]} in ${folder} failed, nothing committed: ${r.said}`)
     return r.out
 }
-if (step("status", "--porcelain", "--untracked-files=normal") === "") done(`nothing to commit in ${folder}`)
+// `git add` would take a conflict for resolved, its marks in the file.
+const conflicts = [...new Set(step("ls-files", "-u").split("\n").map((line) => line.split("\t")[1]).filter(Boolean))]
+if (conflicts.length) die(1, `the Workflow folder ${folder} has unresolved conflicts (${conflicts.join(", ")}): resolve them first, nothing committed`)
 step("add", "-A", ".")
+// What is staged decides, not the status: that also names an edit inside a repository in the folder, which nothing stages.
+if (git(folder, "diff", "--cached", "--quiet").ok) done(`nothing to commit in ${folder}`)
 step("commit", "-q", "-m", message)
 done(`committed ${step("rev-parse", "--short", "HEAD")} in ${folder}, not pushed`)
 ```
 
-- Что делает: папку берёт из Profile, а не из аргумента. Не отдельный репозиторий — файлы и так сохранены, exit code 0. Checkout репозитория Project-а — отказ. Иначе commit всего, что git не игнорирует, без push.
+- Что делает: папку берёт из Profile, а не из аргумента. Не отдельный репозиторий — файлы и так сохранены, exit code 0. Checkout репозитория Project-а или неразрешённый конфликт в папке — отказ. Иначе commit всего, что git не игнорирует, без push.
 - Почему здесь: ticket решил не ослаблять guard, а дать skill-у script Harness-а, который сам проверяет папку.
 - Без него: guard отклонял бы последний шаг Wave, а commit с другой командой мог бы положить файлы workflow в историю Project-а.
 - Требование: [Решения](../issues/594-silent-wave-сохраняет-итог-и-land-читает-revert.md#решения)
-- Риски и пробелы test-ов: отдельный clone репозитория Project-а script не узнаёт, только его checkout и worktree. На Windows не запускалось.
+- Риски и пробелы test-ов: отдельный clone репозитория Project-а script не узнаёт, только его checkout и worktree. В папке над несколькими репозиториями без `.gitignore` commit берёт всё, что там лежит, а репозитории — как ссылки. На Windows не запускалось.
 
 ## 3. Какие слова считаются revert-ом
 
@@ -66,7 +70,7 @@ function takenBack(st, message) {
 
 ## 4. Revert, чей commit не прочитать
 
-Code: `harness/bin/land:585-603` · key lines: 590
+Code: `harness/bin/land:586-604` · key lines: 591
 
 ```js
     for (const entry of log.split("\0")) {
@@ -94,11 +98,11 @@ Code: `harness/bin/land:585-603` · key lines: 590
 - Почему здесь: ticket предлагал любой из двух путей; взяты оба, сначала сравнение, потом слова для человека.
 - Без него: один чужой revert после rebase навсегда оставлял бы PR непроверенным с причиной, из которой неясно, что делать.
 - Требование: [Что случилось](../issues/594-silent-wave-сохраняет-итог-и-land-читает-revert.md#что-случилось)
-- Риски и пробелы test-ов: у двоичных файлов git печатает одну и ту же строку для любого изменения, поэтому обратное изменение там может совпасть с чужим.
+- Риски и пробелы test-ов: файл PR-а переименовали и в том же commit-е переписали больше чем наполовину, а потом сняли revert-ом с нечитаемым SHA — такой revert `land` не относит к этому файлу и закрывает Ticket. Test-а на это нет.
 
 ## 5. Переименованный файл — тот же файл
 
-Code: `harness/bin/land:607-614` · key lines: 611
+Code: `harness/bin/land:608-615` · key lines: 612
 
 ```js
 function filesOf(st, sha, head) {
@@ -141,7 +145,7 @@ fences() {
 
 ## 8. Как проверено
 
-49 файлов shell test-ов Harness: все, которые называют изменённый файл, и ещё несколько, по одному; 32 файла vitest, которые называют изменённые файлы или сканируют весь репозиторий; eslint на изменённой библиотеке — exit code 0. `guard-pipe` и `guard-cache` читают настоящую память компьютера: её сейчас не хватает, и отказ guard-а в их выводе называет эту причину; с заданной памятью (`WORFY_MEMORY_GB=48:40`) — exit code 0. На прежнем `land` красны десять новых проверок, на прежнем тексте skill-а — одна. Ещё 15 mutant-ов делают test-ы красными. Windows, настоящий `gh` и `gate fast` не запускались.
+49 файлов shell test-ов Harness: все, которые называют изменённый файл, и ещё несколько, по одному; 32 файла vitest, которые называют изменённые файлы или сканируют весь репозиторий; eslint на изменённой библиотеке — exit code 0. `guard-pipe` и `guard-cache` читают настоящую память компьютера: её сейчас не хватает, и отказ guard-а в их выводе называет эту причину; с заданной памятью (`WORFY_MEMORY_GB=48:40`) — exit code 0. На прежнем `land` красны десять новых проверок, на прежнем тексте skill-а — одна. Ещё 15 mutant-ов делают test-ы красными. После review ещё раз прошли `skill-blocks`, `land-base`, `plugin-neutral` и `guard-skill-commands`; три новые проверки `workflow-commit` были красными до правки. Windows, настоящий `gh` и `gate fast` не запускались.
 
 - Требование: [Готово, когда](../issues/594-silent-wave-сохраняет-итог-и-land-читает-revert.md#готово-когда)
 
@@ -149,12 +153,12 @@ fences() {
 
 ### 1. Почему `workflow-commit` не принимает папку аргументом?
 Ответ: Тогда ей верили бы со слов модели. Script берёт папку из Profile и сам проверяет, что это не checkout репозитория Project-а.
-Строки: `harness/bin/workflow-commit:73-75`
+Строки: `harness/bin/workflow-commit:75-77`
 
 ### 2. Ветку перебазировали до push, и revert называет commit, которого нигде нет. Что ответит `land`?
 Ответ: Сравнит обратное изменение revert-а с известными. Совпало — отменено или возвращено; не совпало и файлы те же — PR ждёт, а человек смотрит сам; файлы другие — revert не мешает.
-Строки: `harness/bin/land:590-602`
+Строки: `harness/bin/land:591-603`
 
 ### 3. Файл переименовали, а потом удалили без слова о revert-е. Засчитается ли изменение?
 Ответ: Нет. Новое имя известно, но влитый PR этого файла не принёс, и Ticket остаётся открытым.
-Строки: `harness/bin/land:607-623`
+Строки: `harness/bin/land:608-624`
