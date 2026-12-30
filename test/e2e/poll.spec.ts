@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { launchApp, repoRoot } from './helpers'
+import { launchApp } from './helpers'
+import { orchestratorSessionId, writePollTranscript } from './poll-transcript'
 import { ms } from '../time-scale'
 
 // A round of questions as a poll (worfy-live-blocks ticket 02) against the built app, on the fake agent:
@@ -101,14 +102,12 @@ test('a round is answered with two presses, «Yes to all advice» and one messag
   }
 })
 
-type Bridge = { invoke(channel: string, input?: unknown): Promise<{ ok: boolean; value?: unknown }> }
-
 test('a poll half filled in is there after a restart, and is finished and sent from there', async () => {
   const dataDir = join(scratch, 'data')
   const claudeHome = join(scratch, 'claude-home')
   const env = { WORFY_DATA_DIR: dataDir, WORFY_CLAUDE_HOME: claudeHome }
   const first = await launchApp({ env: { ...env, WORFY_AGENT_SCRIPT: 'poll' } })
-  let sessionId: string | null | undefined
+  let sessionId: string
   try {
     const { window } = first
     const view = await openOrchestrator(window)
@@ -124,26 +123,12 @@ test('a poll half filled in is there after a restart, and is finished and sent f
     await expect(poll.getByTestId('poll-status')).toHaveText('2 of 3 answered')
     const stored = () => window.evaluate(() => Object.entries((globalThis as unknown as { localStorage: Record<string, string> }).localStorage).filter(([name]) => name.startsWith('worfy.polls:')).map(([, value]) => value).join())
     await expect.poll(stored).toContain('ninety days, the bank asks')
-    const nodes = await window.evaluate(async (projectId) => {
-      const result = await (globalThis as unknown as { worfy: Bridge }).worfy.invoke('layout.get', { projectId })
-      return (result.value as { layout: { nodes: { kind: string; data: { sessionId?: string | null } }[] } }).layout.nodes
-    }, PROJECT)
-    sessionId = nodes.find((node) => node.kind === 'orchestrator')?.data.sessionId
-    expect(sessionId).toMatch(/^[0-9a-f-]{36}$/)
+    sessionId = await orchestratorSessionId(window, PROJECT)
   } finally {
     await first.close()
   }
 
-  // What Claude Code wrote of that turn: the fake agent writes no transcript. The messages are the ones it sent.
-  const cwd = join(scratch, 'alpha')
-  const sent = readFileSync(join(repoRoot, 'test', 'fixtures', 'agent-scripts', 'poll.jsonl'), 'utf8').split('\n').slice(0, 5).map((line) => JSON.parse(line) as { type?: string; message?: unknown })
-  const records = [{ type: 'user', message: { role: 'user', content: 'grill me about the shop' } }, ...sent.filter(({ message }) => message !== undefined)]
-  const folder = join(claudeHome, 'projects', cwd.normalize('NFC').replace(/[^a-zA-Z0-9]/g, '-'))
-  mkdirSync(folder, { recursive: true })
-  writeFileSync(
-    join(folder, `${sessionId}.jsonl`),
-    records.map(({ type, message }, at) => `${JSON.stringify({ type, message, uuid: `${sessionId}-${at}`, isSidechain: false, timestamp: '2026-12-29T10:00:00.000Z', cwd, sessionId, entrypoint: 'sdk-ts', gitBranch: 'main' })}\n`).join(''),
-  )
+  writePollTranscript({ claudeHome, cwd: join(scratch, 'alpha'), sessionId, prompts: ['grill me about the shop'] })
 
   const second = await launchApp({ env: { ...env, WORFY_AGENT_SCRIPT: 'turn' } })
   try {
@@ -154,7 +139,7 @@ test('a poll half filled in is there after a restart, and is finished and sent f
     await expect(poll).toHaveAttribute('data-state', 'open')
     await expect(poll.getByTestId('poll-status')).toHaveText('2 of 3 answered')
     await expect(poll.getByTestId('poll-question').nth(1).getByTestId('poll-done-answer')).toHaveText('Card')
-    await expect(poll.getByRole('textbox', { name: 'In your own words' })).toHaveValue('ninety days, the bank asks')
+    await expect(poll.getByTestId('poll-question').nth(2).getByTestId('poll-done-answer')).toHaveText('ninety days, the bank asks')
     await poll.getByTestId('poll-yes').nth(0).click()
     await poll.getByTestId('poll-send').click()
     const answer = view.getByTestId('transcript-prompt').nth(1)

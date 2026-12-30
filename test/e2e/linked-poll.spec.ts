@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { canvasReady, chooseLevel, closeSettings, launchApp, linkThroughUi, machineIdOf, openMachinesSettings, PROJECTS_ACCESS_LABEL, showSidebarSection, type LaunchedApp } from './helpers'
+import { answerText } from '../../src/shared/polls/answer'
+import { orchestratorSessionId, writePollTranscript } from './poll-transcript'
 import { ms } from '../time-scale'
 
 // A round of questions as a poll on two Machines (worfy-live-blocks ticket 04) on two built worfy: B runs the Session on the
@@ -86,10 +88,15 @@ test('on two Machines: an answer from one folds the poll on the other; read-only
     }
     await expect(first(onB).getByTestId('poll-unsent-answer')).toHaveText('Q2Refund targetCard')
 
-    // Read only: A shows the second round with the reason, and a press there does nothing.
+    // Read only: A shows the second round with the reason, and a press there does nothing. With another access level A's
+    // window loads again (src/main/link/event-stream.ts) and reads the two turns so far from the transcript on B.
+    const answer = answerText(['Storage', 'Refund target', 'Logs'].map((title, at) => ({ n: at + 1, title, given: { kind: 'yes' } })))
+    writePollTranscript({ claudeHome: join(scratch, 'claude-home'), cwd: join(scratch, 'alpha'), sessionId: await orchestratorSessionId(b.window, PROJECT), prompts: ['grill me about the shop', answer] })
+    const loadedAgain = a.window.waitForEvent('load', { timeout: ms(60_000) })
     const again = await openMachinesSettings(b)
     await chooseLevel(b.window, again.getByTestId(`link-machine-access-${aId}`), 'read')
     await closeSettings(b.window)
+    await loadedAgain
     const readOnly = await openOrchestrator(a.window)
     await expect(next(readOnly).getByTestId('poll-status')).toHaveText(HINT, { timeout: ms(20_000) })
     await expect(next(readOnly).getByTestId('poll-send')).toHaveAttribute('aria-disabled', 'true')
