@@ -32,5 +32,46 @@ Source: остатки worfy-polish 575, 586, 598, worfy-insights 05, 06, 08, п
 ## Готово, когда
 
 - [ ] `test/contract/insights-server.test.ts` зелёный, число SQL-команд в README верное.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-server.test.ts test/contract/insights-issues.test.ts` exit 0 · mac - · 9332fb7c17c0d2adb8e7159e566355f7c5fc2eda
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/busy-file-moves.test.ts test/unit/update-left-commands.test.ts test/unit/insights-causes.test.ts test/unit/insights-collect.test.ts test/contract/commands-end-with-worfy.test.ts test/contract/insights-send.test.ts test/contract/insights-issues.test.ts test/contract/orchestrator.test.ts test/contract/claude-config-dir.test.ts test/contract/integrations-health.test.ts` exit 0 · mac - · 9332fb7c17c0d2adb8e7159e566355f7c5fc2eda
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+
+## Итог
+
+Верны все семь пунктов: на каждый test был красным на прежнем коде. Один запрос qmd до кода: `docs/features/storage-and-diagnostics.md` (кто ждёт занятый файл), ticket-ы 546, 596,
+598. Решения против этих правок нет.
+
+1. **Занятый файл.** Семь названных мест переименовывают через `moveWhenFree`: до половины секунды на Windows, на других системах один вызов. `test/unit/busy-file-moves.test.ts`
+   просматривает весь `src/main`: новый `rename` мимо `moveWhenFree` красный, в том числе под другим именем в import-е. Оставшиеся перечислены в нём с причиной.
+   Mutant-ы: обычный `renameSync` в `window.ts` и в `outbox.ts`.
+2. **Команда после аварии.** Команды из копии worfy (`codex plugin list`, app-server Codex, `claude` для «Add to claude.ai») записаны в `update/state.json`, поле `commands`: pid и время старта.
+   Следующий worfy завершает на старте только процесс, у которого совпали оба (допуск 2 секунды): SIGTERM, через 5 секунд SIGKILL. Система не назвала время старта — процесс не тронут,
+   запись остаётся. Программы из PATH (git и другие) не записываются: копию они не держат. Mutant-ы: не останавливать; не сверять время; забыть процесс без ответа системы; без SIGKILL;
+   без записи в app-server и в installer-е Harness-а.
+3. **Нечитаемый `answers.json`.** Ещё несколько попыток, 150 ms в сумме, потом предупреждение и то, что известно. На старте это ничего, поэтому об остановке, которую просил сервер, worfy узнаёт
+   ещё раз: уходит один Report. `install.json` и `sending.json` конструктор не роняли, но роняли ответ окну; теперь оно получает остальное, а новой установки worfy не просит.
+   Mutant-ы: без повтора; без защиты `install.json`.
+4. **Login shell молчал на старте.** Run хранит ответ, взятый при старте процесса агента, и по нему решает, пропал ли разговор. Для Claude Code так же: известны ли все папки, спрашивается до
+   поиска. Mutant-ы: спросить после отказа; искать, не зная всех папок.
+5. **Конец ключа со «/».** Продолжает ли слово путь программы, решает диск; если на диске нет ни программы, ни папки, слово, похожее на ключ, не показывается.
+   Mutant-ы: без проверки вида; без проверки диска.
+6. **Сборка зависания и обрыв причины.** Строка `main-thread.log` теперь кончается номером сборки, и Report берёт сборки первого и последнего зависания. В причине остаются имена JavaScript и Node с точкой
+   (`Promise.all/race`) и файлы кода через «/». Mutant-ы: сборка дня; без файлов кода.
+7. **Задание с `times = 0`.** Ночная уборка удаляет его, если у ошибки нет issue. Mutant-ы: не удалять; удалять и задание чтения комментариев.
+
+Страница Updates: первый clone приносит tag-и, следующий fetch нет. Таблица SQL в README сервера не менялась, в ней 20 команд, как и проверяет test; изменена строка о сроке `issue_jobs`.
+
+Известные пределы:
+- Чужой процесс с тем же pid, начатый в те же 2 секунды, что и записанная команда, был бы остановлен.
+- Ключ короче 12 знаков или без цифр после программы, которой нет на диске, ещё виден.
+- Имя вида `x.test.ts` в причине скрыто, как и раньше: `x.test` похоже на имя сайта.
+- После отката прежний worfy не читает строки `main-thread.log` с номером сборки.
+
+Замечено, не сделано:
+- JSON без второй попытки остался в `src/main/agent/live-sessions.ts`, `src/main/first-run/harness-claude.ts`, `src/main/github/pr-review-draft.ts` (при выходе), `src/main/update/restart.ts` и
+  `src/main/usage/transcript-index/store.ts`.
+- Нечитаемый `day.json` не даёт начать счёт ошибок до следующего старта worfy.
+- ADR-0005, перечень состояния worfy, не называет `update/state.json`, а значит, и нового поля `commands`.
+
+Не проверено: настоящая Windows, настоящий сервер Report-ов, e2e, `gate fast` и весь набор test-ов (на этом Mac агентам запрещены), CI.
