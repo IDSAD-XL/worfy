@@ -10,9 +10,40 @@ const OWN_FILE = /(?<![\w./\\-])(?:src|harness|docs\/features)\/(?:[\w.-]+\/)*([
 
 /** Stands for a slash between words while the text is cleaned. */
 const NO_PATH = '\u2215'
-const WORD = String.raw`(?:[A-Za-z\d]+(?:[-_][A-Za-z\d]+)*(?:\(\))?|<[a-z]+>)`
-/** Words with a slash between them: `try/catch`, `I/O`, `EPERM/EBUSY`, `client-side/server-side`, `start()/stop()`. What has a beginning or an end of a path is none. */
-const WORDS = new RegExp(String.raw`(?<![\w./\\~:@%<-])${WORD}(?:/${WORD})+(?![\w/\\<-]|\.\w)`, 'g')
+/**
+ * What JavaScript and Node have after the dot of a name, the usual ones. Any other name with a dot may be a host, or a folder or
+ * file of the person, and is hidden; so are Date.now and the link, open, read and watch of fs, for a host may end so.
+ */
+const METHODS = {
+  AbortSignal: 'abort|any|timeout',
+  Array: 'from|isArray',
+  Buffer: 'alloc|byteLength|concat|from',
+  console: 'debug|error|log|warn',
+  crypto: 'createHash|createHmac|randomBytes|randomUUID|timingSafeEqual',
+  Date: 'parse',
+  fs: 'createReadStream|createWriteStream|(?:access|appendFile|close|copyFile|cp|exists|fsync|lstat|mkdir|mkdtemp|readFile|readdir|readlink|realpath|rename|rm|rmdir|stat|symlink|truncate|unlink|utimes|write|writeFile)(?:Sync)?|watchFile',
+  JSON: 'parse|stringify',
+  Map: 'clear|delete|get|has|set',
+  Math: 'ceil|floor|max|min|random|round',
+  Object: 'assign|entries|freeze|fromEntries|keys|values',
+  os: 'homedir|platform|release|tmpdir',
+  path: 'basename|dirname|extname|isAbsolute|join|normalize|relative|resolve|sep',
+  process: 'argv|chdir|cwd|env|exit|exitCode|kill|nextTick|once|pid|platform',
+  Promise: 'all|allSettled|any|race|reject|resolve',
+  Set: 'add|clear|delete|has',
+}
+const NAME_OF_CODE = String.raw`(?:Node\.js|(?:${Object.entries(METHODS)
+  .map(([name, methods]) => String.raw`${name}\.(?:${methods})`)
+  .join('|')})(?:\(\))?)`
+const WORD = String.raw`(?:${NAME_OF_CODE}|[A-Za-z\d]+(?:[-_][A-Za-z\d]+)*(?:\(\))?|<[a-z]+>)`
+/** The name of a file of code, without a folder. No other dot in it, and no `.sh`: hosts end so. */
+const CODE_FILE = String.raw`[A-Za-z\d]+(?:[-_][A-Za-z\d]+)*\.(?:[cm]?[jt]sx?|css)`
+/**
+ * Words with a slash between them: `try/catch`, `I/O`, `EPERM/EBUSY`, `client-side/server-side`, `start()/stop()`,
+ * `Promise.all/race`; and files of code, `cycle.ts/send.ts`, for no folder has such a name. What has a beginning or an end of a
+ * path is none.
+ */
+const WORDS = new RegExp(String.raw`(?<![\w./\\~:@%<-])(?:${WORD}(?:/${WORD})+|${CODE_FILE}(?:/${CODE_FILE})+)(?![\w/\\<-]|\.\w)`, 'g')
 
 /**
  * `cause` without quotation marks, which hide all between them, and with the names of files alone. In a line of the log a slash

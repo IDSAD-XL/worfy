@@ -337,6 +337,18 @@ describe('the folders of the Machine while the login shell environment could not
     const { claudeHomes } = await import('../../src/main/storage/vendor-homes')
     const facts = claudeTranscriptFacts(new ClaudeHomeRegistry({ homes: () => claudeHomes(), listWorktrees: async () => [] }))
     await expect(facts(repo, ORCHESTRATOR)).rejects.toThrow(/not all known/)
+    // Nor when the shell answers while it is looked for in the folders of before.
+    const late = claudeTranscriptFacts(
+      new ClaudeHomeRegistry({
+        homes: async () => {
+          const homes = await claudeHomes()
+          stand.from = 'login-shell'
+          return homes
+        },
+        listWorktrees: async () => [],
+      }),
+    )
+    await expect(late(repo, ORCHESTRATOR)).rejects.toThrow(/not all known/)
     // A Session that is not there while every folder is known is gone, as before.
     stand.from = 'login-shell'
     try {

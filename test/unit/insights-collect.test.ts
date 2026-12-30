@@ -295,6 +295,27 @@ describe('the Report of a day', () => {
     expect(errors[1]).toMatchObject({ firstBuild: 3500, examples: ['GPU: crashed, exit code 5'] })
   })
 
+  it('has a block of the main thread in the build it came in, not in those of the day', async () => {
+    const lines = [
+      { at: NOON, label: 'before', ms: 2_100, build: '3500' },
+      { at: NOON + 3_600_000, label: 'both', ms: 2_100, build: '3522' },
+      { at: NOON, label: 'both', ms: 2_100, build: '3500' },
+      { at: NOON, label: 'no-number', ms: 2_100, build: '-' },
+      { at: NOON, label: 'no-build', ms: 2_100 },
+    ]
+    writeFileSync(join(folder, 'diagnostics', 'main-thread.log'), lines.map(blockLine).join('\n'))
+    const kept: KeptCase[] = []
+    const { errors } = await report(collector(MAC, { keep: (one) => kept.push(one) }))
+    expect(Object.fromEntries(errors.map(({ label, firstBuild, lastBuild }) => [label, [firstBuild, lastBuild]]))).toEqual({
+      before: [3500, 3500],
+      both: [3500, 3522],
+      'no-number': [null, null],
+      // Of a worfy that wrote none.
+      'no-build': [3522, 3522],
+    })
+    expect(kept.flatMap((one) => one.lines)).toContain('2026-12-28T12:00:00.000Z 3500 main-thread the longest took 2100 ms')
+  })
+
   it('tells each case as it was cleaned, with its time, to who keeps them for a model on this computer', async () => {
     const kept: KeptCase[] = []
     writeFileSync(join(folder, 'process-gone.jsonl'), JSON.stringify({ time: new Date(NOON + 1_000).toISOString(), process: 'GPU', reason: 'crashed', exitCode: 5, build: '3500' }))

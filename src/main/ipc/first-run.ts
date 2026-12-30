@@ -34,7 +34,7 @@
 // temporary folders. Under WORFY_AGENT=fake the set is fakeSetRun of
 // WORFY_HARNESS_CONTRACT, and without that variable there are no such rows: the e2e runs of other features count
 // the rows of Health.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog } from 'electron'
 import { firstRunChecks, firstRunClose, firstRunHarnessClaude, firstRunHealth, firstRunReportChanged, firstRunRun, firstRunStartup, type Check, type CheckId, type FirstRunReport } from '../../shared/ipc/first-run'
@@ -77,6 +77,7 @@ import { harnessScriptEnv, recaptureForCheckAgain } from '../harness/script-env'
 import { harnessHomes, locateHarness, scriptEnv } from '../harness/locate'
 import { limitsBridgeDeps } from '../harness/status-line-app'
 import { projectStore, runGit } from '../projects/store'
+import { moveWhenFree } from '../storage/move'
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import { projectLayouts } from '../workflow/folder'
 import { HARNESS_SCRIPT_TIMEOUT_MS, profileRunner, readGithubAccount, runHarnessScript, type ProfileRun } from '../workflow/profile'
@@ -306,7 +307,7 @@ function writeMark(mark: Mark): void {
   const file = join(dir, FIRST_RUN_MARK)
   const tmp = `${file}.tmp-${process.pid}`
   writeFileSync(tmp, `${JSON.stringify(mark, null, 2)}\n`)
-  renameSync(tmp, file)
+  moveWhenFree(tmp, file)
 }
 
 /** The checks the screen showed last, for the mark; null until the first checks. */

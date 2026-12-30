@@ -10,6 +10,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runTool, type Tool } from '../../src/main/harness/install'
+import { followCopyCommands } from '../../src/main/update/left-commands'
+import { readUpdateState } from '../../src/main/update/state'
 import { killRunningHarnessScripts } from '../../src/main/workflow/profile'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -55,6 +57,8 @@ async function worfy(): Promise<ChildProcess> {
 import { runTool as runInstaller } from ${from('harness', 'install')}
 import { runTool as runCheck } from ${from('first-run', 'tools')}
 import { CodexAppServer } from ${from('vendors', 'codex', 'app-server')}
+import { followCopyCommands } from ${from('update', 'left-commands')}
+void followCopyCommands(${JSON.stringify(join(root, 'state.json'))})
 const node = ${JSON.stringify(scriptNode())}
 const runtime = { packaged: false, resourcesPath: '', platform: process.platform, arch: process.arch }
 void runInstaller({ binary: node, command: 'codex', product: 'Codex', env: process.env }, ['-e', ${codeOf('installer')}])
@@ -82,6 +86,32 @@ describe('a command that never answers', () => {
     } finally {
       for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL')
       if (parent.exitCode === null) parent.kill('SIGKILL')
+    }
+  })
+
+  it('is stopped by the next worfy when the one that ran it fell over', { timeout: ms(60_000) }, async () => {
+    const parent = await worfy()
+    const exited = new Promise((resolve) => parent.once('exit', resolve))
+    const file = join(root, 'state.json')
+    // The program of the first-run check is not of the copy: no Update waits for it.
+    const ofCopy = ['installer', 'app-server'] as const
+    let pids: number[] = []
+    try {
+      await vi.waitFor(() => expect(KINDS.filter((kind) => !existsSync(join(root, kind)) || readFileSync(join(root, kind), 'utf8') === '')).toEqual([]), { timeout: ms(30_000) })
+      pids = KINDS.map((kind) => Number(readFileSync(join(root, kind), 'utf8')))
+      const left = ofCopy.map((kind) => pids[KINDS.indexOf(kind)] as number)
+      expect(readUpdateState(file).commands?.map(({ pid }) => pid).sort()).toEqual([...left].sort())
+      parent.kill('SIGKILL')
+      await exited
+      // On Windows the system ends what a node started when that node ends.
+      if (process.platform !== 'win32') expect(pids.map(alive)).toEqual([true, true, true])
+      await followCopyCommands(file)
+      await vi.waitFor(() => expect(left.map(alive)).toEqual([false, false]), { timeout: ms(10_000) })
+      if (process.platform !== 'win32') expect(alive(pids[KINDS.indexOf('first-run')] as number)).toBe(true)
+      expect(readUpdateState(file).commands).toBeUndefined()
+    } finally {
+      for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL')
+      if (parent.exitCode === null && parent.signalCode === null) parent.kill('SIGKILL')
     }
   })
 

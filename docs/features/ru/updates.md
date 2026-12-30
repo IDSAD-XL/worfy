@@ -213,7 +213,7 @@ clone-а `index.lock`, `config.lock`, `HEAD.lock`, `shallow.lock`, замок `r
 называет процесс идущего шага, и шаг, который остался после worfy, сборка ждёт до 10 секунд. Если он работает и дальше, в
 clone ничего не меняется, и сборка падает с «a build that worfy left behind is still at work (process <pid>): try again
 once it has ended». Сборка, которая упала раньше этой проверки по другой причине, например из-за полного диска, оставляет
-запись о шаге следующей. Tag-и сборка не загружает, и git в clone не запускает своего наблюдателя за файлами
+запись о шаге следующей. Первый clone приносит tag-и репозитория, а fetch после него их не загружает; git в clone не запускает своего наблюдателя за файлами
 (`core.fsmonitor`), что бы ни просил config пользователя. Clone, оборванный раньше, чем у него появились `HEAD` и remote,
 делается заново. Clone, чьи файлы повреждены иначе, например при потере питания, не чинится: нужно удалить папку `repo`, и
 следующая сборка сделает clone заново.
@@ -327,9 +327,11 @@ chat is working?»; при выключении системы вопроса н
 принадлежит этой программе с тем же временем старта. То, что запустили из shell вы или агент, script Harness-а, который ещё
 работает, и worfy, открытый руками, не завершаются никогда.
 
-Команду, которая осталась от прежнего worfy, упавшего или убитого, нынешний worfy не знает, и её никто не завершает. Замена
-ждёт её свои две минуты и получает отказ, где названы её pid и программа. Завершите этот процесс сами, в Activity Monitor
-или Task Manager, и нажмите «Restart now» ещё раз.
+Каждую такую команду, пока она идёт, worfy записывает: её pid и время старта. Если worfy упал или был убит, следующий worfy на
+своём старте завершает оставшиеся команды: SIGTERM, а через 5 секунд SIGKILL. Он завершает процесс, только когда с
+записанными совпали и pid, и время старта (разница не больше 2 секунд). Если система не говорит, когда процесс начался, его
+никто не завершает. Тогда замена ждёт его свои две минуты и получает отказ, где названы его pid и программа. Завершите этот
+процесс сами, в Activity Monitor или Task Manager, и нажмите «Restart now» ещё раз.
 
 Процесс копии, который запустил не worfy, например встроенный Codex, запущенный в terminal-е, не ждут: в замене сразу
 отказано с «Codex is open in a terminal (pid N): close it, then press Restart now again». Свои процессы worfy узнаёт по
@@ -473,6 +475,7 @@ Update принадлежит Machine, на которой запущен. Вс�
 | «Restart now», «Restart when idle», откат, итог последнего перезапуска | `src/main/update/restart.ts` |
 | Читается или ставится ли сейчас Harness: этого дожидается перезапуск, который worfy делает сам | `src/main/harness/in-flight.ts` |
 | Команды, которые завершаются вместе с worfy | `endOnExit` в `src/main/workflow/profile.ts` |
+| Команды копии, оставшиеся после упавшего worfy | `src/main/update/left-commands.ts` |
 | «Install updates at a Wave boundary»: сообщение, ожидание, его 3 часа, запись для старта после | `src/main/update/wave-boundary.ts` |
 | Продолжение Orchestrator-ов после перезапуска на границе Wave | `src/main/agent/continuity.ts`, `src/main/agent/app-orchestrators.ts`, тексты в `src/shared/agent/continue-plan.ts` |
 | Harness при первом старте после перезапуска | `src/main/update/harness-after-update.ts` |
@@ -492,7 +495,7 @@ Update принадлежит Machine, на которой запущен. Вс�
 | «Update worfy» в Command palette | `src/renderer/palette/commands.ts` |
 | Акцент «Update Harness» | `src/renderer/harness/harness-lines.ts` |
 
-Файлы Update лежат в `<папка данных>/update`: `state.json` (во время шага сборки ещё и его процесс, `buildProcess`), clone `repo`, `build.log`, `restart.json` (что делает
+Файлы Update лежат в `<папка данных>/update`: `state.json` (во время шага сборки ещё и его процесс, `buildProcess`, а пока идут команды копии — и они, `commands`), clone `repo`, `build.log`, `restart.json` (что делает
 перезапуск, из какой копии и каким процессом, `helper`; после перезапуска на границе Wave ещё и Project-ы, которым писали, `waveBoundary`), `result.json` (что записал помощник) и `restart.log` (что помощник напечатал). Переменные
 окружения для test-ов: `WORFY_UPDATE=1` включает Update в неупакованной сборке, `WORFY_UPDATE_API` подменяет адрес GitHub
 API, `WORFY_UPDATE_REPO` — репозиторий clone-а, `WORFY_UPDATE_BUILD` — команду сборки, `WORFY_UPDATE_STABLE` — место

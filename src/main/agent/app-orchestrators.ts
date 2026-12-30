@@ -216,9 +216,11 @@ const NO_FACTS: TranscriptFacts = { model: null, statusBlock: null }
 export function claudeTranscriptFacts(claude: ClaudeHomeRegistry): (projectRoot: string, sessionId: string) => Promise<TranscriptFacts | null> {
   return async (projectRoot, sessionId) => {
     // A caller of this Machine: a saved Session whose cwd is unknown is still found (RegistryRoot).
+    // Asked first: a shell that answers meanwhile does not make the folders that were looked in all there are.
+    const known = await homesKnown()
     const path = await claude.transcriptPath({ path: projectRoot, local: true }, sessionId)
     if (path !== null) return readTranscriptFacts(path)
-    if (!(await homesKnown())) throw new Error('the Claude Code folders of the Machine are not all known: the login shell environment was not read')
+    if (!known) throw new Error('the Claude Code folders of the Machine are not all known: the login shell environment was not read')
     return null
   }
 }
