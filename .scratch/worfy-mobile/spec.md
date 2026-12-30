@@ -1,6 +1,10 @@
 # worfy на iPhone: первая версия
 
-Status: draft 4, 2026-12-30. Владелец принял прототип всего приложения (Card `card-ddce144a`) и попросил подробный план до кода приложения. Ждёт critic-а и ответов на [вопросы](questions.md).
+Status: draft 5, 2026-12-30
+Critic: [Reorder](../../docs/product/critic/worfy-mobile-2026-12-30-draft-4.md)
+Все три возражения приняты: ответ на вопрос и разрешение не ждёт экрана чата, Ticket-ы 01 и 16 разрезаны.
+
+Владелец принял прототип всего приложения (Card `card-ddce144a`) и попросил подробный план до кода приложения. План ждёт ответов на [вопросы](questions.md).
 Ticket-ы: [tickets.md](tickets.md). Critic draft-а 2: [Defer](../../docs/product/critic/worfy-mobile-2026-12-30.md); его возражения разобраны в draft-е 3 и здесь.
 Source: trial связи на настоящем iPhone, trial React Native, две карты данных worfy (все 2026-12-30, лежат вне репозитория).
 Номера строк — дерево worfy на commit-е `e7f48acec`. Код только прочитан. «Не проверено» стоит там, где факт не подтверждён запуском или первичным источником.
@@ -31,7 +35,8 @@ Source: trial связи на настоящем iPhone, trial React Native, д�
 
 Orchestrator, для этого плана:
 
-- Сначала то, чем уже можно пользоваться: Project-ы, чаты и один чат; потом что ждёт и ответы; потом push; потом Overview, Results и Assistant.
+- Сначала то, чем уже можно пользоваться: списки Project-ов и чатов; потом чат и рядом с ним ответ на вопрос и разрешение; потом push, всё ждущее подряд и Assistant; потом Overview и Results.
+- Ответ на вопрос и разрешение не ждёт экрана чата: у него своя страница из `home` и `agent.requests`.
 - Одно лёгкое чтение на компьютер вместо десяти вызовов на Project.
 - Правила чата переезжают в `src/shared` один раз; второй копии нет.
 - Limits — только чтение. `schedules.accept` остаётся на компьютере. «Skip it today» в первой версии нет.
@@ -56,12 +61,12 @@ Canvas, живые Card-ы с данными, Terminal, файлы, Changes, б�
 | **Меню чата** | Results этого чата, Model и effort, Open Project, Interrupt | `results.get`, `agent.models`, `agent.controls`, `agent.configure`, `agent.interrupt` (W) | — | как в прототипе, плюс effort |
 | **New Session** | первое сообщение, Project, модель | `sessions.new`, `agent.configure`, `agent.send` (W) | списка моделей до Session-а нет | новый канал `sessions.models` |
 | **Needs you, список** | всё, что ждёт, на всех компьютерах: вид, Project, чат, текст, возраст | home (Ask-и целиком) | — | Review и Accept: строка с числом, «Open on the computer» |
-| **Needs you, один пункт** | 1 of 4, текст целиком, варианты, своё слово, Next, Undo 4 секунды | `agent.requests`, `workflow.open`; ответы — `agent.permission`, `agent.answerQuestion`, `agent.send` + `asks.answerSent`, `autopilot.resume/.discard/.include`, `asks.dismissRun` | совета у обычного вопроса нет; у poll-а есть | описания вариантов; Advice только у poll-а и у варианта Ticket-а с «(recommended)» |
+| **Needs you, один пункт** | 1 of 4, текст целиком, варианты, своё слово, Next, Undo 4 секунды | `agent.requests`, `workflow.open`; ответы — `agent.permission`, `agent.answerQuestion`, `agent.send` + `asks.answerSent`, `autopilot.resume/.discard/.include`, `asks.dismissRun` | совета у обычного вопроса нет; у poll-а есть | описания вариантов; Advice только у poll-а и у варианта Ticket-а с «(recommended)». Poll отвечают в чате: он читается по истории, здесь — «Open the chat» |
 | **Overview** | что ждёт, что идёт, Since you left, Limits, Next | home, `limits.open` | Limits закрыты: `local` (`src/shared/ipc/limits.ts:9`) | открыть на чтение |
 | **Project: Overview** | то же для одного Project-а, Epic-и, pull request-ы | home, `workflow.open` (R), `prInbox.get` (R) | цели Epic-а и пометки нет | имя, «3 of 8 ready», полоса |
 | **Epic** | Ticket-ы по Wave-ам, их состояние | `epic.read` (`src/shared/ipc/epic.ts:104`, R) | — | без цели |
 | **Pull request** | название, +/−, состояние, CI | `prSearch.pull` (`src/shared/ipc/pr-search.ts:102`, R) | текста, имён проверок и числа файлов нет | CI одной строкой, Open on GitHub, Open the chat |
-| **Results и просмотр** | сетка по дням, фильтры, снимок, клип, прототип | `results.get`, `results.file` (`src/shared/ipc/results.ts:28,52`, R) | маленьких картинок нет: файл бывает до 8 MB | уменьшенная копия с компьютера |
+| **Results и просмотр** | сетка по дням, фильтры, снимок, клип, прототип | `results.get`, `results.file` (`src/shared/ipc/results.ts:28,52`, R) | маленьких картинок нет: файл бывает до 8 MB | уменьшенная копия с компьютера, Ticket 27 |
 | **Assistant** | What I noticed, карточки, чат | `assistantHome.*` | телефону отказано (`src/main/assistant/home/caller.ts:12-15`) | роль «экран», Ticket 07 |
 | **Computers и настройки** | компьютеры, связь, доступ, push, версии | `link.ping`, `hello`, `projects-access`, своя память телефона | — | «Last seen» по часам телефона |
 
@@ -128,12 +133,14 @@ Canvas, живые Card-ы с данными, Terminal, файлы, Changes, б�
 | роль «экран» у Assistant-а, вопросы чата о командах | 07 | незаметно |
 | push-сервер, ADR-0134 | 09, на review | незаметно |
 | компьютер не спит, пока связан телефон | 13 | видно только со связанным телефоном |
-| правила чата в `src/shared/chat/` | 16 | незаметно |
+| две строки Masking без `(?i:…)`, `scripts/hermes-check.mjs`, Linux-job `mobile` | 24 | незаметно |
+| правила чата без React в `src/shared/chat/` | 16 | незаметно |
+| строка шагов без `draw` и состояние чата отдельно от `store.ts` | 25 | незаметно, если снимки до и после совпали |
 | `home.*` | 17 | второй компьютер может взять для списка Project-ов |
 | `agent.follow`, `brief` | 18 | второй компьютер может взять для медленной связи |
 | Limits на чтение, без подписей аккаунтов | 21 | видны в окне второго компьютера, если захотим |
 | `sessions.models` | 20 | New Session в окне сможет выбирать модель сразу |
-| уменьшенная картинка в `results.file` | 14 | незаметно |
+| уменьшенная картинка в `results.file` | 27 | второй компьютер может взять для сетки Results |
 
 Каждый новый канал стоит в `test/unit/link-access.test.ts` со своим уровнем доступа.
 
@@ -185,15 +192,21 @@ mobile/                      свой package.json и package-lock.json, как 
   src/demo/                  выдуманный компьютер: те же данные, что в прототипе
   modules/worfy-link/ios/    Swift: сертификат, TLS, WebSocket, Keychain, Bonjour, файл Result-а на диск
   targets/push/              Swift: расширение, которое расшифровывает push
-  hermes/check.mjs           сборка и проверка общего кода компилятором Hermes
+  scripts/install.mjs        сборка и установка на телефон
   test/                      vitest
   uitests/                   XCUITest: рука на телефоне
-src/shared/chat/             из src/renderer: fold, history, asking, agent-status, approved-calls, quote-comments, work-rows, steps и сборка живых событий с историей
+scripts/hermes-check.mjs     проверка общего кода компилятором Hermes; есть раньше mobile/ (Ticket 24)
+src/shared/chat/             из src/renderer: fold, history, line-ends, asking, agent-status, approved-calls, quote-comments (Ticket 16);
+                             steps, work-rows и функция «событие → состояние чата» (Ticket 25)
 src/shared/home/             правило состояния, строка о Project-е, терпимое чтение
 ```
 
 - **Общее.** Приложение import-ирует из worfy только `src/shared/`. Test идёт по всем import-ам и отказывает файлу из `src/main`, `src/renderer` и новому npm-пакету. Версии `zod`, `unified` и `remark` в двух package.json сверяет test.
-- **Правила чата.** Восемь файлов (около 2 200 строк) не трогают DOM и переезжают целиком. `store.ts` (1 123 строки) стоит на React и zustand: из него выделяется чистая функция «событие → состояние чата», окно и телефон зовут её обе.
+- **Правила чата, часть без React** (Ticket 16). Семь файлов переезжают с той же логикой, меняются пути import-ов. Одно отличие: `fold.ts` сегодня отдаёт дальше `row-window` (`src/renderer/session/fold.ts:399`), окно возьмёт его прямо.
+- **Правила чата, часть с React** (Ticket 25). Здесь код окна меняется:
+  - шаг `WorkStep` сегодня несёт `draw`, то есть готовый React-элемент (`src/renderer/work-strip/steps.ts:32`), и на нём стоит `work-rows.ts`. Шаг станет данными, а рисовать открытый шаг `WorkStrip` будет функцией, которую ему даёт чат Session-а или Assistant-а;
+  - `store.ts` (1 123 строки) стоит на React и zustand. Из него выделяется чистая функция «событие → состояние чата», её зовут и окно, и телефон. Таймеры, подписки и удержание шагов остаются в окне.
+  - Держат это снимки обоих чатов до и после, нынешние test-ы чата, новый test «история и живые события» и `test:perf`.
 - **Markdown.** Разбирает тот же `remark`, что в worfy, рисуют свои компоненты.
 - **Swift** — только то, чего нет в JavaScript: сертификат, TLS со своей проверкой, Keychain, Bonjour, расширение push-а. Картинки и прототипы Swift складывает во временную папку и отдаёт путь: base64 в 4 MB через JavaScript не идёт.
 - **Код связывания.** Своя арифметика P-256 из trial-а не постоянна по времени. Её заменяет `@noble/curves`, та же библиотека, что в worfy (`src/main/link/pairing.ts:21`); случайные байты даёт Swift.
@@ -206,13 +219,17 @@ src/shared/home/             правило состояния, строка о 
 
 | Job | Когда | Что делает | Цена |
 |---|---|---|---|
-| `mobile` (Linux) | изменились `mobile/` или `src/shared/` | типы, lint, vitest, сборка bundle, `hermes/check.mjs` | один Linux-job; время измерит Ticket 01 |
+| `mobile` (Linux) | изменились `mobile/` или `src/shared/` | `scripts/hermes-check.mjs` (Ticket 24); типы, lint, vitest и сборка bundle приложения (Ticket 01) | один Linux-job; время измерят 24 и 01 |
 | `mobile-ios` (macOS, метка `xcode-27`) | изменились Swift, `app.config.ts` или зависимости; push в main с изменением `mobile/` | сборка для Simulator, test-ы Swift, загрузка общего кода в настоящем Hermes, XCUITest на выдуманном компьютере | одно из пяти мест macOS. На Mac владельца `pod install` 85 s, чистая сборка около 50 s; на runner-е не измерено |
 
 Обе job входят в `ci-ok`. Папка `mobile/` не делает новый Update (Ticket 02).
 
 **Почему две проверки Hermes.** Компилятор `hermesc` есть и для Linux. Я проверил его 2026-12-30: регулярное выражение в коде с `(?i:…)` он отклоняет, а то же самое строкой в `new RegExp("…")` пропускает. Обе известные ошибки worfy
-(`src/shared/masking/command-forms.ts:36`, `detectors.ts:1088`) — именно строки. Поэтому `check.mjs` загружает общий код в Node, собирает все созданные выражения, пишет их литералами и отдаёт `hermesc`. Настоящую загрузку проверяет macOS-job.
+(`src/shared/masking/command-forms.ts:36`, `detectors.ts:1088`) — именно строки. Поэтому script загружает общий код в Node, собирает все созданные выражения, пишет их литералами и отдаёт `hermesc`.
+На семи файлах контракта и чтения poll-ов со всем, что они import-ируют, это уже сработало: 93 выражения, три отказа, все из этих двух мест. Выражение, которое функция создаёт только при вызове, script не видит; настоящую загрузку проверяет macOS-job.
+
+**Где стоит script.** В `scripts/` корня, а `hermes-compiler` — в devDependencies корня (47 MB на диске, в приложение worfy не входит): проверяется `src/shared/`, а `mobile/` до Ticket-а 01 нет. Пока приложения нет, script идёт от списка файлов контракта; потом берёт и import-ы приложения.
+Если на вопрос 1 ответят «SwiftUI», script, пакет и job удаляются, а правка Masking остаётся и ничему не мешает.
 
 **Без телефона.**
 
@@ -257,30 +274,33 @@ src/shared/home/             правило состояния, строка о 
 
 | Шаг | Что в сборке | После Wave |
 |---|---|---|
-| A | связь, список Project-ов и чатов с состоянием | 3 |
-| B | чат: читать и писать | 4 |
-| C | разрешения, вопросы, poll-ы, New Session; tab Overview со списком Needs you | 6 |
-| D | push и Assistant | 7 |
-| E | Overview целиком, Results, остальные push-и | 8 |
-| F | Epic, pull request, всё вместе, приёмка | 10 |
+| A | связь, список Project-ов и чатов с состоянием, Stop у Autopilot | 4 |
+| B | чат: читать и писать; ответ на вопрос и разрешение на своей странице | 5 |
+| C | push о том, что ждёт; tab Overview со списком Needs you, всё подряд; poll-ы в чате, New Session, Assistant | 6 |
+| D | Overview целиком, Results, остальные push-и | 7 |
+| E | Epic и pull request | 8 |
+| F | всё вместе, приёмка | 9 |
 
-Ticket 23 (расширение push-а на настоящем телефоне) стоит уже в Wave 2: это самое неизвестное место, и его ответ может изменить папку `mobile/`.
+**Начать можно сегодня, без ответов владельца и без Apple:** Ticket 24 (проверка Hermes и Masking) и 27 (уменьшенная картинка); 02 уже строится, 09 на review.
+
+Ticket 23 (расширение push-а на настоящем телефоне) идёт в Wave 3, сразу за основой приложения: это самое неизвестное место, и его ответ может изменить папку `mobile/`. Нет аккаунта Apple — сборка C выходит без push-а.
 
 ## Риски
 
 | Риск | Что делаем |
 |---|---|
-| **Общий код и окно worfy.** Ticket 16 двигает правила чата, на которых стоят не меньше 19 файлов окна и test-ов | только перенос, без новых функций; test-ы чата проходят без правки, кроме пути import-а; review `high` |
+| **Перенос правил чата задевает окно worfy.** Модули Ticket-а 16 import-ируют около 60 файлов `src` и `test` | логика та же, `git diff -M` это показывает; test-ы чата проходят без правки, кроме пути import-а; review `high` |
+| **Ticket 25 меняет код окна:** строку шагов и `store.ts`; их import-ируют около 69 файлов | отдельный Ticket, а не часть переноса; снимки двух чатов до и после, test «история и живые события», `test:perf`; review `high`. Ждёт его только чат (05): списки и ответы идут без него |
 | Чат на настоящей длине. Trial мерил 500 простых строк, не markdown и не 256 KB событий, и не на телефоне | Ticket 05: порог для разбора и первого экрана, замер на iPhone до приёмки шага B |
 | Расширение push-а не уживётся с Expo | Ticket 23 заранее; запас — `ios/` в git |
-| `home` нагрузит main: он держит источники всех Project-ов, пока телефон на связи | замер на 20 Project-ах в Ticket-е 17 под нынешним test-ом главного потока (`test/contract/main-thread-budget.test.ts`) |
+| `home` нагрузит main: он держит источники всех Project-ов, пока телефон на связи. Источники Results сегодня держит только открытое окно (`src/main/results/hub.ts:1-8`) | замер на 20 Project-ах в Ticket-е 17 под нынешним test-ом главного потока (`test/contract/main-thread-budget.test.ts`), Results отдельно; дорого — они читаются по таймеру, без слежения |
 | Обновления: React Native выходил раз в два месяца, Expo — четыре раза за год | обновлять раз в квартал отдельным Ticket-ом; `mobile-ios` и снимки ловят поломку |
 | `src/shared` меняют десятки Ticket-ов worfy, и они ломают приложение | job `mobile` идёт на каждый pull request с `src/shared/` |
 | Разблокированный телефон в чужих руках запускает команды на компьютере | решение владельца: замков нет. Remove — на каждом компьютере, Guide говорит это прямо |
 | Текст push-а виден на заблокированном экране | Masking уже сработал; Guide: Settings → Notifications → Show Previews |
 | Порт компьютера сменился | дома найдёт Bonjour; через Tailscale — «Change address» |
 | Закрытая крышка ноутбука усыпляет его и на питании | сказано в Machines и в Guide (Ticket 13) |
-| Аккаунт Apple ещё не одобрен | шаги A–C от него не зависят, но сборка живёт 7 дней; 23 и 10 ждут |
+| Аккаунт Apple ещё не одобрен | сборки A–C от него не зависят, кроме push-а в C, но живут 7 дней; 23, 10 и 11 ждут |
 
 ## Почему приложение, а не web-страница
 
