@@ -458,7 +458,10 @@ export function useTranscriptFind({ events, firstIndex, compact, product = false
   }, [target, sourceKey])
 
   const step = (back: boolean) => {
-    const next = stepMatch(at, total, back)
+    // The current match is not on the page any more (its poll was answered and folded): the one nearest before its place.
+    const row = at < 0 && current?.kind === 'row' ? rowOrder(current.match.row) : null
+    const near = row === null ? -1 : found.findLastIndex((match) => rowOrder(match.row) <= row)
+    const next = near < 0 ? stepMatch(at, total, back) : before + near
     if (next < 0) return
     setSeq((seq) => seq + 1)
     if (next >= before) setCurrent({ kind: 'row', match: found[next - before]! })

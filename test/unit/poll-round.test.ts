@@ -314,6 +314,73 @@ describe('options: the rows of the table in spec.md', () => {
     expect(one(letters, '\u0422\u043e\u043b\u044c\u043a\u043e \u043d\u0435 (\u0431).').recommended).toBeNull()
   })
 
+  it('a letter inside the advice is marked only right after words that choose it, in English and in Russian', () => {
+    const ways = 'What we have:\n\n(a) Phone\n(b) SMS\n(c) Push'
+    const both = 'Что есть:\n\nа) Телефон\nб) SMS\nв) Push'
+    for (const advice of [
+      'Go with (b), it is cheap.',
+      "Let's go with (b).",
+      'I would go with (b) for now.',
+      'I\u2019d take (b).',
+      'We should pick option (b): cheap.',
+      'Take (b) SMS, it is cheap.',
+      'I recommend **(b)**.',
+      'My pick is (b).',
+      'Better (b).',
+      'Not (a), but (b).',
+      'Take (b) instead of (a).',
+    ])
+      expect([advice, one(ways, advice).recommended]).toEqual([advice, 1])
+    for (const advice of ['Лучше (б): дешевле.', 'Берём (б), потом посмотрим.', 'Беру (б).', 'Я бы взял (б).', 'Советую вариант (б).', 'Возьмём (б), а не (а).', 'Не (а), а (б).', 'Выбираем (б), потому что дешевле.'])
+      expect([advice, one(both, advice).recommended]).toEqual([advice, 1])
+    // No list of words against it has to be whole: none of these chooses.
+    for (const advice of [
+      'Rule out (a).',
+      'Reject (a).',
+      'Everything but (a).',
+      'We tried (a) and it failed.',
+      "I don't think we need (a).",
+      "Don't take (a).",
+      'I would not take (a).',
+      'If money allows, (a). Otherwise (b).',
+      'If money allows, go with (a).',
+      'Go with (a) if money allows.',
+      'Take (a) off the list.',
+      'Better (a) than nothing.',
+      'Go with (a)? No.',
+      'Go with (a) and (b).',
+    ])
+      expect([advice, labels(one(ways, advice)), one(ways, advice).recommended]).toEqual([advice, ['Phone', 'SMS', 'Push'], null])
+    for (const advice of [
+      'Отказаться от (а).',
+      'Убрать (а).',
+      'Исключить (а), дорого.',
+      'Проблема (а) в цене.',
+      'Нет смысла в (а).',
+      'Дорого (а). Берём (б).',
+      'Сейчас работает (а), он медленнее, чем (б).',
+      'Не берём (а).',
+      'Лучше (а) убрать.',
+      'Лучше (а), чем ничего, но (б) дешевле.',
+    ])
+      expect([advice, one(both, advice).recommended]).toEqual([advice, null])
+  })
+
+  it('advice that begins with yes or no makes no choice out of facts with letters: the question keeps Yes', () => {
+    for (const [body, advice] of [
+      ['Two risks: (a) the photos leak, (b) the server dies. Do we fix both?', 'Yes, start with (a).'],
+      ['Two risks: (a) the photos leak, (b) the server dies. Do we fix both?', 'No: (b) is rare.'],
+      ['Два риска: (а) утекут фото, (б) упадёт сервер. Чиним оба?', 'Да, но (а) важнее.'],
+      ['Два риска: (а) утекут фото, (б) упадёт сервер. Чиним оба?', 'Нет, хватит (а).'],
+      ['What changes:\n\n- (a) the list\n- (b) the card\n\nOK for you?', 'Yes, (b) is the main one.'],
+      ['What changes?\n\n- (a) the list\n- (b) the card\n\nOK for you?', '**Yes** (b) is the main one.'],
+      ['What changes?\n\n- (a) the list\n- (b) the card\n\nOK for you?', 'Yes.'],
+    ] as const)
+      expect([advice, one(body, advice)]).toMatchObject([advice, { options: [], recommended: null, body, after: '' }])
+    // «No» of something is no such answer.
+    expect(one('What we have:\n\n(a) Phone\n(b) SMS', 'No difference between (a) and (b).').options).toHaveLength(2)
+  })
+
   it('another option in the first sentence of the advice: none is marked, but for one it is set against', () => {
     const ways = 'Which?\n\n(a) Phone\n(b) SMS\n(c) Push'
     for (const [advice, place] of [

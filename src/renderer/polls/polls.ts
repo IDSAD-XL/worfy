@@ -17,13 +17,11 @@ export interface PollsHere {
   sessionId: string | null
   /** Why nothing can be answered here; null: it can. */
   refusal: string | null
-  /** The messages in the Session's queue, as main has them. */
-  queued: readonly string[]
+  /** The messages in the queue of the live Session, as main has them; null: not known, or none runs, so a message may still go. */
+  queued: readonly string[] | null
 }
 
 export const PollsContext = createContext<PollsHere | null>(null)
-
-const NONE_QUEUED: readonly string[] = []
 
 interface PollsOptions extends Pick<PollsHere, 'sessionId' | 'refusal'> {
   events: readonly AgentEvent[]
@@ -33,11 +31,11 @@ interface PollsOptions extends Pick<PollsHere, 'sessionId' | 'refusal'> {
   whole: boolean
   /** Null: the Session has no polls. */
   session: string | null
-  queued?: readonly string[] | undefined
+  queued?: readonly string[] | null | undefined
 }
 
 /** The polls of the Session `events` belong to; null for one that has none. */
-export function usePolls({ events, latest, whole, session, sessionId, refusal, queued = NONE_QUEUED }: PollsOptions): PollsHere | null {
+export function usePolls({ events, latest, whole, session, sessionId, refusal, queued = null }: PollsOptions): PollsHere | null {
   const [read] = useState(pollReader)
   const polls = useMemo(() => (session === null ? null : read(events, whole)), [read, events, whole, session])
   const fresh = useRef({ events: () => events, whole, polls })

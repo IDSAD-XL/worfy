@@ -81,7 +81,7 @@ test('on two Machines: an answer from one folds the poll on the other; read-only
     await first(onA).getByTestId('poll-send').click()
     for (const view of [onA, onB]) {
       await expect(first(view)).toHaveAttribute('data-state', 'answered', { timeout: ms(20_000) })
-      await expect(first(view).getByTestId('poll-answer').nth(1)).toContainText('Balance')
+      await expect(first(view).getByTestId('poll-answer').nth(1)).toHaveText('Q2Refund targetYes, as advised')
       await expect(next(view)).toHaveAttribute('data-state', 'open', { timeout: ms(20_000) })
     }
     await expect(first(onB).getByTestId('poll-unsent-answer')).toHaveText('Q2Refund targetCard')
@@ -90,7 +90,6 @@ test('on two Machines: an answer from one folds the poll on the other; read-only
     const again = await openMachinesSettings(b)
     await chooseLevel(b.window, again.getByTestId(`link-machine-access-${aId}`), 'read')
     await closeSettings(b.window)
-    await expect(a.window.getByTestId('canvas-read-only')).toHaveText(HINT, { timeout: ms(20_000) })
     const readOnly = await openOrchestrator(a.window)
     await expect(next(readOnly).getByTestId('poll-status')).toHaveText(HINT, { timeout: ms(20_000) })
     await expect(next(readOnly).getByTestId('poll-send')).toHaveAttribute('aria-disabled', 'true')

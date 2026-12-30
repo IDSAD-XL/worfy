@@ -126,13 +126,15 @@ const answerIn = (question: HTMLElement): HTMLElement | null =>
 // jsdom has no scrollIntoView.
 const intoView = (element: HTMLElement | null | undefined): void => void element?.scrollIntoView?.({ block: 'nearest' })
 
-/** The last step of find that opened something in each poll: what the person folds after it stays folded, also when the row is drawn again. */
+/** The last step of find into something that folds in each poll: what the person folds after it stays folded, also when the row is drawn again. */
 const revealedBy = new Map<string, string>()
 
-/** `draft` with what find's current match is in opened. */
-function opened(draft: PollDraft, reveal: string): PollDraft {
+/** `draft` with what find's current match is in opened; the same draft when it is open. */
+function opened({ questions }: Round, draft: PollDraft, reveal: string): PollDraft {
   const [what] = reveal.split(' ') as [Exclude<PollReveal, null>]
-  return what === 'poll' ? { ...draft, unfolded: true } : { ...draft, editing: { ...draft.editing, [what.slice('question:'.length)]: true } }
+  if (what === 'poll') return draft.unfolded ? draft : { ...draft, unfolded: true }
+  const question = questions.find(({ n }) => what === `question:${n}`)
+  return question === undefined || !isFolded(question, draft) ? draft : { ...draft, editing: { ...draft.editing, [question.n]: true } }
 }
 
 const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: TextProps & { anchor: string; shown: ShownPoll; here: PollsHere; row: string; reveal: string | null }) {
@@ -143,13 +145,15 @@ const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: T
   const kept = usePollDrafts((all) => all[key]) ?? EMPTY_DRAFT
   // Opened in this very render: find scrolls to the match as soon as it is drawn.
   const toOpen = reveal !== null && revealedBy.get(key) !== reveal ? reveal : null
-  const draft = toOpen === null ? kept : opened(kept, toOpen)
+  const draft = toOpen === null ? kept : opened(round, kept, toOpen)
   useLayoutEffect(() => {
     if (reveal === null) revealedBy.delete(key)
     if (toOpen === null) return
     revealedBy.set(key, toOpen)
-    changePoll(key, (now) => opened(now, toOpen))
-  }, [key, reveal, toOpen])
+    const now = pollDraft(key)
+    const next = opened(round, now, toOpen)
+    if (next !== now) changePoll(key, next)
+  }, [key, reveal, toOpen, round])
   const unsaved = useUnsaved(key)
   const fold = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
@@ -160,13 +164,15 @@ const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: T
   const [told, setTold] = useState<readonly { id: number; text: string }[]>([])
 
   const sent = draft.sending === 'sent'
-  // The message came to the agent, though it does not read as this poll's answer: Masking hid a value the titles name.
-  const delivered = state.kind === 'chat' && draft.message !== null && state.said.includes(draft.message)
+  // The message came to the agent, though it may not read as this poll's answer: Masking hid a value the titles name.
+  const delivered = (state.kind === 'chat' || state.kind === 'answered') && draft.message !== null && state.said.includes(draft.message)
+  const inQueue = sent && queued !== null && queued.includes(draft.message ?? '')
   const answers = state.kind === 'answered' ? state.answers : sent ? answersOf(round, draft) : null
   const open = isOpen(state, draft)
 
-  // Folded by a newer round, or by an answer from elsewhere, before these were sent: they stay in sight.
-  const unsent = unsentOf(round, draft, answers)
+  // Folded by a newer round, or by an answer from elsewhere, before these were sent: they stay in sight, but for the ones
+  // on their way to the agent.
+  const unsent = inQueue || delivered ? [] : unsentOf(round, draft, answers)
 
   // The button that sent it is gone with the questions: the focus goes to the line they fold into.
   useLayoutEffect(() => {
@@ -266,8 +272,9 @@ const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: T
     const says = waiting ? 'Waiting to send' : answers !== null ? 'Answered' : state.kind === 'chat' ? 'Answered in the chat' : 'Newer questions are below'
     // Not while the message waits: what is changed then would never go. Taken out of the queue, it opens the poll itself.
     const reopens = refusal === null && state.kind === 'chat' && state.last && answers === null
-    // The queue goes with a closed Session, and another window can empty it: the message will not come, and nothing says so.
-    const back = waiting && !queued.includes(draft.message ?? '')
+    // Close gives a queue back to the field of the Node, and another window can take the message out: nothing here says so.
+    // Only of a live Session is it known. Pressed while the message may still go, the answers would go twice.
+    const back = waiting && queued !== null && !inQueue
     return (
       <section className="w-poll w-poll--folded" aria-label={name} data-no-quote="" data-testid="poll" data-state={waiting ? 'waiting' : answers !== null ? 'answered' : state.kind}>
         <div className="w-poll__line">
@@ -282,7 +289,7 @@ const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: T
             </Button>
           ) : null}
           {back ? (
-            <Button variant="link" title="For an answer that will not go any more: its queue went with a closed Session" data-testid="poll-back" onClick={() => changePoll(key, { sending: 'no', message: null, reopened: state.kind === 'chat' })}>
+            <Button variant="link" title="This answer is not in the queue of the Session any more: open the poll to send it again" data-testid="poll-back" onClick={() => changePoll(key, { sending: 'no', message: null, reopened: state.kind === 'chat' })}>
               Back to the answers
             </Button>
           ) : null}
@@ -411,8 +418,12 @@ function Question(props: QuestionProps) {
   )
 }
 
-/** Whether `node` is in a dialog, a menu or a list over the page of `place`: it gives the focus back when it closes. */
+/**
+ * Whether `node` is in a dialog, a menu or a list over the page of `place`: it gives the focus back when it closes. Or in the
+ * find bar, whose buttons step through the matches of `place` itself.
+ */
 function inLayerOver(place: Node | null, node: EventTarget | null): boolean {
+  if (node instanceof Element && node.closest('.w-session-find') !== null) return true
   // The portal holds what keeps the focus in the layer, too: it has the focus for a moment.
   const layer = layerOf(node) ?? (node instanceof Element ? node.closest('[data-base-ui-portal]') : null)
   return layer !== null && !layer.contains(place)

@@ -288,7 +288,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // A turn waiting for a permission answer still runs: Interrupt refuses the request (ticket 21).
   const busy = state === 'busy' || state === 'needs_permission'
   const { queue } = useSessionControls(sessionId)
-  const queued = useMemo(() => queue?.items.map((item) => typedText(item.text)), [queue])
+  // What waits is known of a live Session alone: a closed one may be a Node whose Continue sends it (view.restart).
+  const queued = useMemo(() => (state === 'closed' || queue === null ? null : queue.items.map((item) => typedText(item.text))), [state, queue])
   // The SDK session id: the live id once it is Claude Code's own — a resumed Session's is a temporary
   // `pending-…` until system/init (src/main/agent/session.ts) — else the one the Session resumes.
   const claudeSessionId = sessionId !== null && !sessionId.startsWith('pending-') ? sessionId : (transcriptId ?? null)

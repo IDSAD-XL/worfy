@@ -8,7 +8,7 @@
 // main is asked only for the part of the file its last answer did not cover, and not at all while a
 // resumed Session's window may hold turns the live events show. A fake bridge answers
 // `claudeHome.transcriptFind`; no main process.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useRef, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -789,6 +789,41 @@ describe('a poll', () => {
     }
   })
 
+  /** A press of the mouse, whole. */
+  const click = async (element: HTMLElement) => {
+    fireEvent.pointerDown(element)
+    act(() => element.focus())
+    fireEvent.pointerUp(element)
+    fireEvent.click(element, { detail: 1 })
+    await act(() => new Promise((done) => setTimeout(done)))
+  }
+  const question = (n: number) => screen.getAllByTestId('poll-question')[n - 1]!
+
+  it('an answer pressed where the search stands folds the question, and the focus goes to the next one', async () => {
+    render(<Chat events={asked()} />)
+    await search('one zebra each')
+    expect([currentIn(), folded()]).toEqual(['poll:1:0:note', ['false', 'false']])
+    await click(within(question(1)).getAllByTestId('poll-option')[1]!)
+    expect(folded()).toEqual(['true', 'false'])
+    expect(document.activeElement).toBe(question(2))
+    await press({ key: 'Escape' }, field())
+    expect(folded()).toEqual(['true', 'false'])
+    expect(document.activeElement).toBe(question(2))
+  })
+
+  it('a question that find opened folds again as the person goes on, not at a press in the find bar', async () => {
+    render(<Chat events={asked()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Yes to all advice' }))
+    await search('one zebra each')
+    await click(screen.getByRole('button', { name: 'Next match' }))
+    expect([count(), folded()]).toEqual(['1 of 1', ['false', 'true']])
+    await click(screen.getByTestId('poll-yes-to-all'))
+    expect(folded()).toEqual(['true', 'true'])
+    // The next step comes into it again.
+    await key({ key: 'Enter' })
+    expect(folded()).toEqual(['false', 'true'])
+  })
+
   it('a folded question opens where the match is, and stays as the person folds it after', async () => {
     render(<Chat events={asked()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Yes to all advice' }))
@@ -803,6 +838,18 @@ describe('a poll', () => {
     // What the person chose is worfy's line, not the agent's text.
     await type('keeper')
     expect([count(), folded()]).toEqual(['1 of 1', [folded()[0], 'false']])
+  })
+
+  it('answered while the search stands in it: the next step stays in its message, not at the oldest match of the chat', async () => {
+    const events = [...chat, ...asked()]
+    const { rerender } = render(<Chat events={events} />)
+    await search('zebra')
+    for (let step = 0; step < 3; step += 1) await key({ key: 'Enter', shiftKey: true })
+    expect(currentIn()).toBe('poll:1:advice')
+    rerender(<Chat events={[...events, reply('Q1. Zebra home: (b) A field', 'Q2. Food: «hay»')]} />)
+    expect(count()).toMatch(/^\d+ matches$/)
+    await key({ key: 'Enter' })
+    expect(currentIn()).toBe('poll:tail')
   })
 
   it('folded: it opens where the match is, and counts the message as it was written', async () => {

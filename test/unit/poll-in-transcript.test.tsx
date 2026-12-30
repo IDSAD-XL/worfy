@@ -239,6 +239,83 @@ describe('what is filled in and not sent', () => {
     expect(states()).toEqual(['waiting'])
   })
 
+  /** The live Session has these messages in its queue. */
+  const queue = (...texts: string[]) =>
+    void (answers['agent.controls'] = () => ({
+      settings: { model: null, effort: null, permissionMode: 'bypassPermissions' },
+      queue: { items: texts.map((text, at) => ({ id: `q${at}`, text })), paused: false },
+      quietSince: null,
+    }))
+  const restart = async () => {
+    cleanup()
+    ;(await import('../../src/renderer/polls/poll-store')).flushPolls()
+    vi.resetModules()
+    handlers.clear()
+  }
+
+  it('is answered once worfy itself sends it after a restart, and cannot go again', async () => {
+    past = [SKILL, says(SKILL_ROUND)]
+    await live()
+    queue(ANSWERED)
+    await answerAll()
+    expect(states()).toEqual(['waiting'])
+    await restart()
+    // Continue delivers what the queue held as worfy's own message, beside «continue».
+    queue()
+    await live({ type: 'prompt', text: 'continue', own: true }, { type: 'prompt', text: ANSWERED, own: true })
+    expect(states()).toEqual(['answered'])
+    expect(screen.queryByTestId('poll-back')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Send answers' })).toBeNull()
+    expect(messages()).toHaveLength(1)
+  })
+
+  describe('and waits in a queue', () => {
+    const back = () => screen.queryByTestId('poll-back')
+    /** Sent while the agent worked: the message is in the queue of the live Session. */
+    const queuedAnswer = async () => {
+      past = [SKILL, says(SKILL_ROUND)]
+      await live()
+      queue(ANSWERED)
+      await answerAll()
+      await restart()
+    }
+
+    it('has a way back only once the queue of the live Session is known not to hold it', async () => {
+      await queuedAnswer()
+      await live()
+      expect([states(), back()]).toEqual([['waiting'], null])
+      await restart()
+      queue()
+      await live()
+      expect(states()).toEqual(['waiting'])
+      fireEvent.click(back()!)
+      expect(states()).toEqual(['open'])
+      expect(answeredIn()).toEqual(['true', 'true'])
+    })
+
+    it('has none while the queue is not known', async () => {
+      await queuedAnswer()
+      delete answers['agent.controls']
+      await live()
+      expect([states(), back()]).toEqual([['waiting'], null])
+    })
+
+    it('has none in the Node that waits for Continue, which sends it', async () => {
+      await queuedAnswer()
+      queue()
+      answers['sessions.views'] = () => ({ views: [nodeView({ state: 'closed', restart: { at: 1, reason: 'It was waiting for your answer.' } })] })
+      await live()
+      expect([states(), back()]).toEqual([['waiting'], null])
+    })
+
+    it('has none in the view of the history, whose Session may run', async () => {
+      await queuedAnswer()
+      await stored(past)
+      await waitFor(() => expect(states()).toEqual(['waiting']))
+      expect(back()).toBeNull()
+    })
+  })
+
   it('is there in the view of the history, with the reason it cannot go', async () => {
     past = [SKILL, says(SKILL_ROUND)]
     await live()

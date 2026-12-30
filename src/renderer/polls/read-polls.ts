@@ -55,9 +55,13 @@ function callsSkill(event: AgentEvent): boolean {
   return event.type === 'notice' && event.kind === 'user' && isSkill(COMMAND.exec(event.text)?.[1])
 }
 
-/** What the person says to the agent in `event`; null when it is no such message: a command asks for something else than an answer, and worfy's own word is nobody's. */
+/**
+ * What the person says to the agent in `event`; null when it is no such message: a command asks for something else than an
+ * answer, and worfy's own word is nobody's. An answer to a poll is the person's whoever sends it: after a restart worfy
+ * delivers what waited in the queue as its own (deliverRestart, src/main/agent/continuity.ts).
+ */
 function saidIn(event: AgentEvent): string | null {
-  if (event.type !== 'notice' || event.kind !== 'user' || event.own === true) return null
+  if (event.type !== 'notice' || event.kind !== 'user' || (event.own === true && !isAnswer(event.text))) return null
   return INTERRUPT_NOTICE.test(event.text) || event.text.startsWith(COMPACTED) || COMMAND.test(event.text) ? null : event.text
 }
 

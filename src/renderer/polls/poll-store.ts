@@ -6,8 +6,9 @@
 // - One entry per poll, `<Project>/<Node>/<Session>:<anchor>` (quoteKey, quoteAnchor): the anchor is the same in the live
 //   events and in the transcript. An entry is there only while it holds an answer; one that does not read as one is none.
 // - An entry goes once its answer is in the history (settlePolls), with its Node (dropGonePolls), and with a Session that is
-//   not among the SESSIONS_KEPT ones of its Node changed last. An answer from elsewhere takes away only what it says too:
-//   the rest stays in sight, «Filled in and not sent». An archived Node keeps its entries: Resume brings it back.
+//   not among the SESSIONS_KEPT ones of its Node changed last, unless its message waits still. An answer from elsewhere takes
+//   away only what it says too: the rest stays in sight, «Filled in and not sent». An archived Node keeps its entries:
+//   Resume brings it back.
 // - A Session that gets another id takes its entries along (pollsRenamed).
 // - An entry the storage refuses is kept in this window alone; the poll says so (useUnsaved), and each later write tries again.
 import { create } from 'zustand'
@@ -37,18 +38,20 @@ export interface PollDraft {
   message: string | null
   /** Why the last answer did not go. */
   problem: string | null
+  /** Left in the Session a /clear ended, and not changed since: the answers went on under the new id. */
+  copy: boolean
   /** When it changed last, ms: which Sessions of a Node are kept. */
   at: number
 }
 
-export const EMPTY_DRAFT: PollDraft = { picks: {}, words: {}, editing: {}, reopened: false, unfolded: false, sending: 'no', message: null, problem: null, at: 0 }
+export const EMPTY_DRAFT: PollDraft = { picks: {}, words: {}, editing: {}, reopened: false, unfolded: false, sending: 'no', message: null, problem: null, copy: false, at: 0 }
 
 const PREFIX = 'worfy.polls:'
 
 /** How long after the last change the storage is written, in ms. */
 export const WRITE_DELAY_MS = 300
 
-/** The Sessions of one Node whose polls are kept: the ones changed last. */
+/** The Sessions of one Node whose polls are kept: the ones changed last; as many again that hold copies alone (PollDraft.copy). */
 export const SESSIONS_KEPT = 3
 
 const VERSION = 1
@@ -61,6 +64,7 @@ const entrySchema = z.object({
   editing: byQuestion(z.literal(true)),
   reopened: z.boolean(),
   message: z.string().nullable(),
+  copy: z.literal(true).optional(),
 })
 
 /** Whether the draft holds something a restart must not lose: an answer, or one that waits to go. */
@@ -76,8 +80,8 @@ function readStorage(): Record<string, PollDraft> {
       try {
         const parsed = entrySchema.safeParse(JSON.parse(storage.getItem(name) ?? 'null'))
         if (!parsed.success) continue
-        const { at, picks, words, editing, reopened, message } = parsed.data
-        drafts[name.slice(PREFIX.length)] = { ...EMPTY_DRAFT, at, picks, words, editing, reopened, message, sending: message === null ? 'no' : 'sent' }
+        const { at, picks, words, editing, reopened, message, copy = false } = parsed.data
+        drafts[name.slice(PREFIX.length)] = { ...EMPTY_DRAFT, at, picks, words, editing, reopened, message, copy, sending: message === null ? 'no' : 'sent' }
       } catch {
         // Not JSON: nothing filled in.
       }
@@ -116,10 +120,10 @@ export function flushPolls(): void {
   pending.clear()
   const holds = (key: string): boolean => drafts[key] !== undefined && holdsAnswer(drafts[key])
   for (const key of keys.filter(holds)) {
-    const { at, picks, words, editing, reopened, message } = drafts[key]!
+    const { at, picks, words, editing, reopened, message, copy } = drafts[key]!
     movedTo.delete(key)
     try {
-      globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ v: VERSION, at, picks, words, editing, reopened, message }))
+      globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ v: VERSION, at, picks, words, editing, reopened, message, ...(copy ? { copy } : {}) }))
     } catch (error) {
       refused.add(key)
       console.error('[polls] could not keep the answers to a poll', error)
@@ -167,15 +171,22 @@ function drop(keys: readonly string[]): void {
 export function changePoll(key: string, change: Partial<PollDraft> | ((now: PollDraft) => Partial<PollDraft>)): void {
   usePollDrafts.setState((all) => {
     const now = all[key] ?? EMPTY_DRAFT
-    return { [key]: { ...now, ...(typeof change === 'function' ? change(now) : change), at: Date.now() } }
+    return { [key]: { ...now, ...(typeof change === 'function' ? change(now) : change), copy: false, at: Date.now() } }
   })
   writeLater(key)
-  // The Sessions of this Node past SESSIONS_KEPT, the ones changed longest ago, go.
+  // The Sessions of this Node past SESSIONS_KEPT, the ones changed longest ago, go; a message that waits keeps its poll.
+  // Those with copies alone are counted apart: several /clear push out nothing the person filled in elsewhere.
   const node = nodeOf(key)
-  const newest = new Map<string, number>()
-  for (const [each, draft] of Object.entries(usePollDrafts.getState())) if (nodeOf(each) === node && holdsAnswer(draft)) newest.set(sessionOf(each), Math.max(draft.at, newest.get(sessionOf(each)) ?? 0))
-  const old = new Set([...newest].sort(([, a], [, b]) => b - a).slice(SESSIONS_KEPT).map(([session]) => session))
-  if (old.size > 0) drop(Object.keys(usePollDrafts.getState()).filter((each) => old.has(sessionOf(each))))
+  const all = Object.entries(usePollDrafts.getState())
+  const newest = new Map<string, { at: number; copies: boolean }>()
+  for (const [each, draft] of all) {
+    if (nodeOf(each) !== node || !holdsAnswer(draft)) continue
+    const known = newest.get(sessionOf(each))
+    newest.set(sessionOf(each), { at: Math.max(draft.at, known?.at ?? 0), copies: draft.copy && known?.copies !== false })
+  }
+  const sessions = [...newest].sort(([, a], [, b]) => b.at - a.at)
+  const old = new Set([true, false].flatMap((copies) => sessions.filter(([, each]) => each.copies === copies).slice(SESSIONS_KEPT).map(([session]) => session)))
+  if (old.size > 0) drop(all.flatMap(([each, draft]) => (old.has(sessionOf(each)) && draft.message === null ? [each] : [])))
 }
 
 /** Main took the answer as `message`. Written at once: after a crash it must not stand there to be sent again. */
@@ -231,12 +242,12 @@ export function pollsRenamed(from: string, to: string, sameConversation: boolean
       const moved = pollKey(next, key.slice(session.length + 1))
       const draft = drafts[key]!
       const there = drafts[moved]
-      drafts[moved] = there === undefined ? draft : { ...there, picks: { ...draft.picks, ...there.picks }, words: { ...draft.words, ...there.words } }
+      drafts[moved] = { ...(there === undefined ? draft : { ...there, picks: { ...draft.picks, ...there.picks }, words: { ...draft.words, ...there.words } }), copy: false }
       if (sameConversation) {
         delete drafts[key]
         for (const [first, then] of movedTo) if (then === key) movedTo.set(first, moved)
         movedTo.set(key, moved)
-      } else if (draft.sending !== 'no') drafts[key] = { ...draft, sending: 'no', message: null }
+      } else drafts[key] = { ...draft, sending: 'no', message: null, copy: true }
       changed.push(key, moved)
     }
   }
@@ -295,9 +306,9 @@ export const answersOf = ({ questions }: Pick<Round, 'questions'>, draft: Pick<P
 /** An answer as the message holds it: its own words without the space around them. */
 const asSent = (given: GivenAnswer | null | undefined): string => JSON.stringify(given?.kind === 'own' ? { ...given, text: ownWords(given.text) } : given)
 
-/** What is filled in and is in no answer that went: `answers` are the ones the history has, null without. Nothing while the answers wait to go. */
+/** What is filled in and is in no answer that went: `answers` are the ones the history has, null without. */
 export const unsentOf = (round: Pick<Round, 'questions'>, draft: PollDraft, answers: readonly PollAnswer[] | null): PollAnswer[] =>
-  draft.sending === 'sent' ? [] : answersOf(round, draft).filter(({ given }, at) => given !== null && asSent(given) !== asSent(answers?.[at]?.given))
+  answersOf(round, draft).filter(({ given }, at) => given !== null && asSent(given) !== asSent(answers?.[at]?.given))
 
 /** The history has the answers of these polls of `session`: what was filled in for them is not kept any more, but for what no answer says. */
 export function settlePolls(session: string, polls: Polls): void {

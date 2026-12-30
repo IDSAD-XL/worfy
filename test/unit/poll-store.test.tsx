@@ -202,6 +202,42 @@ describe('the entry of a poll', () => {
     drafts.flushPolls()
     expect(Object.keys(stored()).sort()).toEqual(['p1/n1/s1:a', 'p1/n1/s1:b', 'p1/n1/s3:a', 'p1/n1/s4:a', 'p1/n2/s9:a'])
   })
+
+  it('stays however old while its message waits', async () => {
+    const drafts = await store()
+    drafts.changePoll(KEY, { picks: { 1: 'yes' } })
+    drafts.markSent(KEY, 'the message')
+    drafts.changePoll(`${SESSION}:m2`, { picks: { 1: 'yes' } })
+    for (const session of ['s2', 's3', 's4']) {
+      vi.advanceTimersByTime(1_000)
+      drafts.changePoll(`p1/n1/${session}:a`, { picks: { 1: 'yes' } })
+    }
+    drafts.flushPolls()
+    expect(Object.keys(stored()).sort()).toEqual([KEY, 'p1/n1/s2:a', 'p1/n1/s3:a', 'p1/n1/s4:a'])
+    expect(stored()[KEY]?.message).toBe('the message')
+  })
+
+  it('is not pushed out by the copies /clear leaves, of which the last three stay too', async () => {
+    const drafts = await store()
+    const kept = () => Object.keys(stored()).sort()
+    drafts.changePoll('p1/n1/old:a', { picks: { 1: 'yes' } })
+    drafts.changePoll('p1/n1/s1:b', { picks: { 1: 'yes' } })
+    const clear = (count: number) => {
+      vi.advanceTimersByTime(1_000)
+      drafts.pollsRenamed(`s${count}`, `s${count + 1}`, false)
+      drafts.changePoll(`p1/n1/s${count + 1}:b`, { picks: { 1: 'yes', 2: 1 } })
+      // The mark of a copy is there after a restart too.
+      drafts.forgetPollsInMemory()
+    }
+    ;[1, 2, 3].forEach(clear)
+    expect(kept()).toEqual(['old:a', 's1:b', 's2:b', 's3:b', 's4:b'].map((key) => `p1/n1/${key}`))
+    clear(4)
+    expect(kept()).toEqual(['old:a', 's2:b', 's3:b', 's4:b', 's5:b'].map((key) => `p1/n1/${key}`))
+    // Filled in further, a copy is one of the Session's own again.
+    drafts.changePoll('p1/n1/s2:b', { picks: { 1: 'yes' } })
+    ;[5, 6, 7].forEach(clear)
+    expect(kept()).toEqual(['old:a', 's2:b', 's5:b', 's6:b', 's7:b', 's8:b'].map((key) => `p1/n1/${key}`))
+  })
 })
 
 describe('a storage that refuses', () => {

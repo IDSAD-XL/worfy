@@ -687,7 +687,7 @@ An answer typed in the input field works as before.
 | After that | The poll |
 |---|---|
 | Answered | Folds to its questions and the answers |
-| The agent has not taken the message yet | "Waiting to send"; taken out of the queue in this window, the message opens the poll with the same answers. When the queue does not hold it any more (Close, another window), "Back to the answers" does |
+| The agent has not taken the message yet | "Waiting to send"; taken out of the queue in this window, the message opens the poll with the same answers. In a Session that runs and whose queue does not hold it any more (resumed after Close, or taken out in another window), "Back to the answers" does. A Session that does not run has no such button: Continue may still send the message |
 | The person wrote something else | "Answered in the chat", with "Open again" |
 | The agent asked a newer round | Folds and cannot be opened again; what was filled in stays under "Filled in and not sent" |
 | A Session that does not run, an archived Node, a read-only screen | The questions with inactive buttons and the reason: "Resume this Session to answer" |
@@ -700,9 +700,17 @@ What is filled in and not sent is kept in this window's storage on this Machine:
 questions left open. It is there after another Session, another Project, Resume and a restart of worfy, and it does not go to
 another Machine. It holds what was typed, as the comments on quotes do, not the placeholders of Masking. It goes
 when the history has the answer, and when the Node is removed; an archived Node keeps it. A Node keeps the polls of the three Sessions filled in last;
-what an older one held goes, sent or not. An answer that came from elsewhere takes away only what it says too: the rest stays under
+what an older one held goes, unless its message still waits to be sent. An answer that came from elsewhere takes away only what it says too: the rest stays under
 "Filled in and not sent", also after a restart. After `/clear` the answers go on with the chat, and the Session before it keeps a
-copy that is not sent. When the storage does not take them, a line under the poll says that a restart loses them.
+copy that is not sent; the last three such copies stay, beside the three Sessions. When the storage does not take them, a line under
+the poll says that a restart loses them.
+
+Known limitations of a poll:
+
+- When the window crashes at the moment main takes the answer, the poll opens again with the same answers although the message may
+  be in the queue: look at the queue before sending once more.
+- A comment not sent yet that was put inside a round while the round was text keeps its old place: text after the poll can answer
+  "Overlaps a comment · Open it", or its highlight can stand at the wrong words.
 
 A round before a compaction stays a poll, and so does a round asked in the terminal; an answer typed there folds it. Find (⌘F)
 counts the agent's texts in a poll, not its buttons or the answers on it, and opens the folded question or poll the match is

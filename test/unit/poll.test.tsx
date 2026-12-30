@@ -32,7 +32,7 @@ interface ChatProps {
   events: AgentEvent[]
   refusal?: string | null
   latest?: () => AgentEvent[]
-  queued?: string[]
+  queued?: string[] | null
 }
 
 function Chat({ events, refusal = null, latest, queued }: ChatProps) {
@@ -642,8 +642,12 @@ describe('«Send answers»', () => {
     await sendAll()
     expect(poll().dataset.state).toBe('waiting')
     expect(screen.queryByTestId('poll-back')).toBeNull()
+    // Not known: it may still go.
+    rerender(<Chat events={ASKED} queued={null} />)
+    expect(screen.queryByTestId('poll-back')).toBeNull()
     // Close, or another window, emptied the queue.
     rerender(<Chat events={ASKED} queued={['another one']} />)
+    expect(screen.getByTestId('poll-back').title).toBe('This answer is not in the queue of the Session any more: open the poll to send it again')
     press('Back to the answers')
     expect(poll().dataset.state).toBe('open')
     expect([given(1), given(2), given(3)]).toEqual(['Yes, as advised', 'Card', 'forty\nor less'])
@@ -665,12 +669,18 @@ describe('«Send answers»', () => {
     expect(Object.keys(localStorage).filter((name) => name.startsWith('worfy.polls:'))).toEqual([])
   })
 
-  it('shows nothing as not sent while its message waits, though another answer came first', async () => {
-    const { rerender } = render(<Chat events={ASKED} />)
+  it('shows nothing as not sent while its message waits in the queue, though another answer came first; the queue gone, the words are in sight', async () => {
+    const { rerender } = render(<Chat events={ASKED} queued={[MESSAGE]} />)
     fill()
     await sendAll()
-    rerender(<Chat events={[...ASKED, person(MESSAGE.replace('(3 of 4)', '(2 of 4)').replace('(a) Card', 'no answer'))]} />)
+    const events = [...ASKED, person(MESSAGE.replace('(3 of 4)', '(2 of 4)').replace('(a) Card', 'no answer'))]
+    rerender(<Chat events={events} queued={[MESSAGE]} />)
+    expect(poll().dataset.state).toBe('answered')
     expect(screen.queryByTestId('poll-unsent')).toBeNull()
+    for (const queued of [[], null]) {
+      rerender(<Chat events={events} queued={queued} />)
+      expect(screen.getAllByTestId('poll-unsent-answer').map((each) => each.textContent)).toEqual(['Q2Refund targetCard'])
+    }
   })
 
   it('looks for an answer from elsewhere once more: it is there, so the poll folds and nothing goes', async () => {

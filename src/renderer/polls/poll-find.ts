@@ -5,10 +5,10 @@
 import type { FindText } from '../../shared/transcript/find'
 import type { PollQuestion } from '../../shared/polls/round'
 import { withoutLetter } from '../../shared/polls/text'
-import { isFolded, isOpen, type PollDraft } from './poll-store'
+import { isOpen, type PollDraft } from './poll-store'
 import type { ShownPoll } from './read-polls'
 
-/** What a match needs opened: the folded poll, a question folded to its line, or nothing. */
+/** What has to be open for a match to be on the page: the line of a folded poll, a question, or nothing. */
 export type PollReveal = 'poll' | `question:${number}` | null
 
 export interface PollText extends FindText {
@@ -48,8 +48,8 @@ export function pollTexts({ round, state }: ShownPoll, draft: PollDraft): PollTe
     ? [markdown(pollPart.source, round.source, 'poll')]
     : round.questions.flatMap((question) => {
         const always = [pollPart.of(question.n, 'lead'), pollPart.of(question.n, 'title')]
-        const folded = isFolded(question, draft)
-        return questionTexts(question).map(([part, text, plain]): PollText => ({ part, text, masked: true, ...(plain ? {} : { markdown: true }), reveal: folded && !always.includes(part) ? `question:${question.n}` : null }))
+        // The same for an open question: a match in it opens it once, and what folds it after that is the person.
+        return questionTexts(question).map(([part, text, plain]): PollText => ({ part, text, masked: true, ...(plain ? {} : { markdown: true }), reveal: always.includes(part) ? null : `question:${question.n}` }))
       })
   return [markdown(pollPart.intro, round.intro), ...questions, markdown(pollPart.tail, round.tail)].filter(({ text }) => text.trim() !== '')
 }
