@@ -5,11 +5,12 @@
 // otherwise (Autopilot's Start now keeps it aside for the person's Session, a relaunch hands it over)
 // does not mean its messages will not be sent.
 //
-// «Send queued» of both places goes from here too. A refusal of either is a toast (worfy-polish ticket 448).
+// «Send queued» of both places goes from here too. A refusal of either is a toast (worfy-polish ticket 448),
+// which goes once the same is done (ticket 611).
 
 import { shownReason } from '../../shared/ipc/channels'
 import { invoke } from '../ipc'
-import { showToast } from '../toast/toasts'
+import { dismissToast, settleToast, showToast } from '../toast/toasts'
 
 type Listener = (sessionId: string, text: string) => void
 
@@ -26,15 +27,22 @@ export function queuedMessageRemoved(sessionId: string, text: string): void {
  */
 export function removeQueuedMessage(sessionId: string, id: string, text: string): void {
   void invoke('agent.queueRemove', { sessionId, id }).then((result) => {
-    if (!result.ok) showToast({ kind: 'error', key: `queue-remove:${sessionId}`, text: `Could not remove the queued message: ${shownReason('agent.queueRemove', result.error)}` })
-    else if (result.value.removed) queuedMessageRemoved(sessionId, text)
+    const key = `queue-remove:${sessionId}`
+    if (!result.ok) {
+      showToast({ kind: 'error', key, about: id, text: `Could not remove the queued message: ${shownReason('agent.queueRemove', result.error)}` })
+      return
+    }
+    settleToast(key, id)
+    if (result.value.removed) queuedMessageRemoved(sessionId, text)
   })
 }
 
 /** Lets a queue held after Interrupt or a crash go again. */
 export function sendQueued(sessionId: string): void {
   void invoke('agent.queueSend', { sessionId }).then((result) => {
-    if (!result.ok) showToast({ kind: 'error', key: `queue-send:${sessionId}`, text: `Send queued did not go through: ${shownReason('agent.queueSend', result.error)}` })
+    const key = `queue-send:${sessionId}`
+    if (result.ok) dismissToast(key)
+    else showToast({ kind: 'error', key, text: `Send queued did not go through: ${shownReason('agent.queueSend', result.error)}` })
   })
 }
 

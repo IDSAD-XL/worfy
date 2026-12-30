@@ -186,7 +186,7 @@ const HALT_MS = 100
 /** What the unattended fake agent answers setPermissionMode with under `refuseModeChange`. */
 const MODE_REFUSED = 'the agent refused the change of the permission mode'
 
-function harness(options: { script?: string; attendedScript?: string; returnGraceMs?: number; processes?: StubKind; exitWaitMs?: number; approval?: boolean; refuseModeChange?: boolean | (() => Promise<void>); maxContinuations?: number } = {}) {
+function harness(options: { script?: string; attendedScript?: string; returnGraceMs?: number; processes?: StubKind; exitWaitMs?: number; approval?: boolean; refuseModeChange?: boolean | (() => Promise<void>); maxContinuations?: number; platform?: NodeJS.Platform } = {}) {
   const env = { WORFY_DATA_DIR: join(scratch, 'data-root') }
   const calls: (FakeCall & { unattended: boolean })[] = []
   const requests: QueryRequest[] = []
@@ -273,6 +273,7 @@ function harness(options: { script?: string; attendedScript?: string; returnGrac
     onChange: (state) => states.push(state),
     settleMs: 60_000,
     ...(options.maxContinuations === undefined ? {} : { maxContinuations: options.maxContinuations }),
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
     tasksClock: clock,
     haltTurnMs: HALT_MS,
     ...(options.approval === true ? { approval: { mode: () => 'on' as const, open: () => Promise.resolve(fakeApproval(approvals)) } } : {}),
@@ -875,6 +876,21 @@ describe('Autopilot waits for the background tasks of its Orchestrator', () => {
     expect(h.autopilot.anyRunning()).toBe(false)
     await until(() => h.power.length >= 2, 'keep-awake to stop')
     expect(h.power).toEqual(['start', 'stop'])
+  })
+
+  it('a shutdown of Windows: they are journaled as killed before the call returns (worfy-polish ticket 611)', async () => {
+    const h = harness({ platform: 'win32' })
+    await waveWaitsForTasks(h)
+    h.clock.fire(BACKGROUND_STALL_MS)
+    await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to stop')
+    // The run's own lines are written.
+    await h.journal()
+    const folder = join(scratch, 'data-root', 'autopilot')
+    const file = readdirSync(folder).find((name) => name.endsWith('.jsonl'))!
+    const recorded = h.autopilot.recordQuit('shutdown')
+    expect(readFileSync(join(folder, file), 'utf8').trim().split('\n').at(-1)).toContain('"kind":"tasks-killed"')
+    await recorded
+    expect((await h.kinds()).filter((kind) => kind === 'tasks-killed')).toHaveLength(1)
   })
 })
 

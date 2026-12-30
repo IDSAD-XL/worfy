@@ -29,7 +29,7 @@
 // result comes after the start of this copy. restart.json names the helper, so the start waits for its end, tells the
 // result then, and begins no other restart meanwhile (Restarts.finishing).
 import { spawn as nodeSpawn } from 'node:child_process'
-import { closeSync, existsSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
 import { z } from 'zod'
 import type { RestartAnswer, UpdateSnapshot, UpdateState } from '../../shared/ipc/update'
@@ -38,6 +38,7 @@ import { toolStart } from '../first-run/checks'
 import { harnessWorks } from '../harness/in-flight'
 import { COMMAND_TIMEOUT_MS } from '../harness/install'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
+import { moveWhenFree } from '../storage/move'
 import { removeFile } from '../storage/remove'
 import { missingTools, withoutTokens } from './build'
 import type { UpdateGitHub } from './github'
@@ -740,7 +741,7 @@ export class Restarts {
       if (before === null) return removeFile(file)
       const writing = `${file}.restoring-${process.pid}`
       writeFileSync(writing, before)
-      renameSync(writing, file)
+      moveWhenFree(writing, file)
     } catch (error) {
       console.warn(`[update] ${file} of a restart that did not start could not be put back`, error)
     }

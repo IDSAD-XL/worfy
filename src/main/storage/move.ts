@@ -22,6 +22,19 @@ export interface MoveOptions {
   wait?: (ms: number) => void
 }
 
+/**
+ * A `wait` for several moves in a row that hold their thread together no longer than one move does: when that time is spent,
+ * a move that meets a busy file is still tried again, but at once.
+ */
+export function sharedWait(): (ms: number) => void {
+  let left = MOVE_RETRIES * MOVE_RETRY_MS
+  return (ms) => {
+    if (left <= 0) return
+    left -= ms
+    sleep(ms)
+  }
+}
+
 /** Moves `from` to `to`; on Windows waits out a busy file, then throws what the last try met. */
 export function moveWhenFree(from: string, to: string, options: MoveOptions = {}): void {
   const rename = options.rename ?? renameSync

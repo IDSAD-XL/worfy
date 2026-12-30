@@ -331,6 +331,30 @@ describe('hidden Subagent entries', () => {
       { kind: 'error', projectId: 'p-refused', text: 'Could not show the hidden Subagents: The disk is full.' },
     ])
   })
+
+  // worfy-polish ticket 611.
+  it('each refusal goes once the same was done; another Hide leaves it', async () => {
+    let refuses = true
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      invoke: () => Promise.resolve(refuses ? { ok: false, error: 'The disk is full.' } : { ok: true, value: { sessions: {} } }),
+      on: () => 1,
+      off: () => undefined,
+    } as unknown as WorfyBridge
+    const store = await import('../../src/renderer/claude-home/subagents')
+    const { resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
+    const said = (): string[] => toasts.getState().toasts.map(({ text }) => text.replace(/:.*/, ''))
+    resetToasts()
+    await store.hideSubagents('p-again', A, ['toolu_x'])
+    await store.showHiddenSubagents('p-again', A)
+    expect(said()).toEqual(['Could not hide the Subagents', 'Could not show the hidden Subagents'])
+    refuses = false
+    await store.hideSubagents('p-again', A, ['toolu_y'])
+    expect(said()).toHaveLength(2)
+    await store.hideSubagents('p-again', A, ['toolu_x'])
+    expect(said()).toEqual(['Could not show the hidden Subagents'])
+    await store.showHiddenSubagents('p-again', A)
+    expect(said()).toEqual([])
+  })
 })
 
 describe('useSubagentTrees: events of a live Session (worfy-perf ticket 06)', () => {

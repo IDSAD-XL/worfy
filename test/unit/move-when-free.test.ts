@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { MOVE_RETRIES, MOVE_RETRY_MS, moveWhenFree } from '../../src/main/storage/move'
+import { describe, expect, it, vi } from 'vitest'
+import { MOVE_RETRIES, MOVE_RETRY_MS, moveWhenFree, sharedWait } from '../../src/main/storage/move'
 
 /** A rename that answers the given codes in turn and then succeeds; it records every call and wait. */
 function model(answers: string[]) {
@@ -32,6 +32,20 @@ describe('moveWhenFree', () => {
     const m = model([code])
     expect(() => moveWhenFree('/a', '/b', { platform: 'win32', rename: m.rename, wait: m.wait })).toThrow(code)
     expect(m.waits).toEqual([])
+  })
+
+  // worfy-polish ticket 611.
+  it('several moves with one sharedWait wait together no longer than one, and each is tried as often', () => {
+    const sleep = vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out')
+    try {
+      const m = model(Array.from({ length: 20 }, () => 'EPERM'))
+      const wait = sharedWait()
+      for (const file of ['/a', '/b', '/c']) expect(() => moveWhenFree(file, `${file}2`, { platform: 'win32', rename: m.rename, wait })).toThrow(/EPERM/)
+      expect(sleep).toHaveBeenCalledTimes(MOVE_RETRIES)
+      expect(m.calls).toHaveLength(3 * (MOVE_RETRIES + 1))
+    } finally {
+      sleep.mockRestore()
+    }
   })
 
   it('off Windows makes one try', () => {

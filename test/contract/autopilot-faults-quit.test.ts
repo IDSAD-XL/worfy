@@ -6,8 +6,9 @@
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { RunJournal } from '../../src/main/autopilot/journal'
 import { GRACE_MS, OpenCalls, QuitGrace, quitSteps, subagentOpenCalls } from '../../src/main/quit-grace'
-import type { JournalEvent, SuspendCause } from '../../src/shared/autopilot/journal'
+import type { JournalEvent, JournalEventFields, SuspendCause } from '../../src/shared/autopilot/journal'
 import type { QuitGraceView } from '../../src/shared/ipc/quit-grace'
 import { checkRecovery } from '../autopilot-invariants'
 import { faultRun, PROJECT, until, type FaultRun, type FaultRunOptions, type FaultScript } from './autopilot-faults-setup'
@@ -211,5 +212,49 @@ describe('a quit during an Autopilot Run (worfy-continuity ticket 04)', () => {
     expect(views).toEqual([])
     const suspended: SuspendCause | undefined = suspendedOf(h)?.cause
     expect(suspended).toBe('shutdown')
+  })
+
+  // worfy-polish ticket 611: on Windows no turn of the event loop is sure to come after the window's `session-end`.
+  it('a shutdown of Windows: run-suspended is on the disk before the call returns, and no line comes after it', async () => {
+    const { h, grace, quits } = quitRun({ scripts: [WAVE_UNTIL_INTERRUPT], marks: 'claimed', platform: 'win32' })
+    await inWave1(h)
+    const left = grace.shutdown()
+    expect(h.journal(1).at(-1)).toMatchObject({ kind: 'run-suspended', cause: 'shutdown', wave: 1, tickets: ['01', '02'] })
+    const lines = h.kinds(1)
+    await left
+    expect(quits()).toBe(1)
+    expect(h.kinds(1)).toEqual(lines)
+    expect(checkRecovery(h.recovery({ stop: null, suspended: 'shutdown', waves: 1 }))).toEqual([])
+  })
+
+  it('a shutdown of Windows takes along the run-stopped that is on its way to the journal', async () => {
+    const { h } = quitRun({ scripts: [WAVE_UNTIL_INTERRUPT], marks: 'claimed', platform: 'win32' })
+    await inWave1(h)
+    const inside = h.autopilot as unknown as { runs: Map<string, unknown>; write: (run: unknown, fields: JournalEventFields) => Promise<void> }
+    const stopped = inside.write(inside.runs.get(PROJECT), { kind: 'run-stopped', reason: 'user-stop' })
+    expect(h.kinds(1)).not.toContain('run-stopped')
+    const recorded = h.autopilot.recordQuit('shutdown')
+    expect(h.kinds(1).at(-1)).toBe('run-stopped')
+    await Promise.all([stopped, recorded])
+    expect(h.kinds(1).filter((kind) => kind === 'run-stopped' || kind === 'run-suspended')).toEqual(['run-stopped'])
+  })
+
+  it.each([
+    ['a quit', 'win32', 'quit'],
+    ['a shutdown of macOS, which waits', 'darwin', 'shutdown'],
+  ] as const)('%s writes its record without holding main', async (_name, platform, cause) => {
+    const { h } = quitRun({ scripts: [WAVE_UNTIL_INTERRUPT], marks: 'claimed', platform })
+    await inWave1(h)
+    h.autopilot.suspendAll()
+    const atOnce = vi.spyOn(RunJournal.prototype, 'writeAtOnce')
+    try {
+      const recorded = h.autopilot.recordQuit(cause)
+      expect(suspendedOf(h)).toBeUndefined()
+      await recorded
+      expect(suspendedOf(h)?.cause).toBe(cause)
+      expect(atOnce).not.toHaveBeenCalled()
+    } finally {
+      atOnce.mockRestore()
+    }
   })
 })

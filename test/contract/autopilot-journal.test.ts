@@ -1,7 +1,7 @@
 // The Autopilot run journal on disk (src/main/autopilot/journal.ts) over a temporary
 // WORFY_DATA_DIR: one line per event, one file per run, a line appended from outside, the list of
 // a Project's runs, and no write anywhere but the data folder.
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -336,6 +336,51 @@ describe('a journal line that could not be written whole (worfy-polish ticket 27
     expect(h.journal(1).filter((event) => event.kind === 'run-stopped')).toMatchObject([{ reason: 'user-force-stop' }])
     expect((await h.restartApp().continueCutOff(FAULT_PROJECT)).cutOff).toBeUndefined()
     expect(h.kinds(1)).not.toContain('run-continued')
+  })
+})
+
+// worfy-polish ticket 611: a shutdown of Windows.
+describe('a journal that writes at once', () => {
+  const kinds = (file: string): string[] => rawLines(file).map((line) => (JSON.parse(line) as { kind: string }).kind)
+
+  it('has the lines that waited and each later one in the file as the call returns, each once, and its listeners hear them in order', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    const heard: string[] = []
+    const stop = onJournalLine((event) => heard.push(event.kind))
+    const waited = [journal.append({ kind: 'orchestrator-free' }), journal.append({ kind: 'resumed' })]
+    journal.writeAtOnce()
+    expect(kinds(journal.file)).toEqual(['run-started', 'orchestrator-free', 'resumed'])
+    const last = journal.append({ kind: 'run-suspended', cause: 'shutdown', wave: 1, tickets: ['01'], wait: null })
+    const all = ['run-started', 'orchestrator-free', 'resumed', 'run-suspended']
+    expect(kinds(journal.file)).toEqual(all)
+    await Promise.all([...waited, last])
+    stop()
+    expect(kinds(journal.file)).toEqual(all)
+    expect(heard).toEqual(all.slice(1))
+    expect(fsp.appendFile).not.toHaveBeenCalled()
+  })
+
+  it('ends a line that was cut off before its own', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    failWrites('resumed', 1)
+    await expect(journal.append({ kind: 'resumed' })).rejects.toThrow('no space left')
+    journal.writeAtOnce()
+    await journal.append({ kind: 'run-stopped', reason: 'user-stop' })
+    expect(await readRun(journal.run)).toMatchObject({ events: [{ kind: 'run-started' }, { kind: 'run-stopped' }], skipped: 1 })
+  })
+
+  it('rejects a line the disk refuses, and writes the next one', async () => {
+    const journal = await openRun({ project: PROJECT, epic: EPIC }, { now: ticking(T0) })
+    journal.writeAtOnce()
+    // A folder in the place of the file.
+    const text = readFileSync(journal.file)
+    rmSync(journal.file)
+    mkdirSync(journal.file)
+    await expect(journal.append({ kind: 'resumed' })).rejects.toThrow()
+    rmdirSync(journal.file)
+    writeFileSync(journal.file, text)
+    await journal.append({ kind: 'run-stopped', reason: 'user-stop' })
+    expect(kinds(journal.file)).toEqual(['run-started', 'run-stopped'])
   })
 })
 

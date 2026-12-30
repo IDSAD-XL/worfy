@@ -11,6 +11,7 @@
 // last line's says when it was cut off (checkpoint.ts). No line of the journal: it says nothing of the run, and a line
 // every few minutes would bury the ones that do.
 import { appendFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { appendFileSync, readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { basename, join } from 'node:path'
 import {
@@ -81,8 +82,22 @@ async function endsTorn(file: string): Promise<boolean> {
   }
 }
 
+/** The same at once (RunJournal.writeAtOnce). */
+function endsTornNow(file: string): boolean {
+  try {
+    const text = readFileSync(file, 'utf8')
+    return text !== '' && !text.endsWith('\n')
+  } catch {
+    return true
+  }
+}
+
 /** One open run: appends its events to its file, in the order append() was called. */
 export class RunJournal {
+  /** The lines whose write has not begun, in the order of their calls. */
+  private readonly waiting = new Set<{ readonly line: string }>()
+  /** From writeAtOnce() on. */
+  private atOnce = false
   /** The previous append; the next one starts after it settles, so lines keep the call order. */
   private tail: Promise<void> = Promise.resolve()
   /** The last write failed and may have left part of its line: the next one ends that part first (worfy-polish ticket 273). */
@@ -116,11 +131,24 @@ export class RunJournal {
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)))
     }
+    const own = { line }
+    this.waiting.add(own)
+    if (this.atOnce) {
+      try {
+        this.writeWaiting()
+      } catch (error) {
+        this.waiting.delete(own)
+        return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+      }
+    }
     const write = this.tail.then(async () => {
-      const newline = this.failed && (await endsTorn(this.file)) ? '\n' : ''
-      this.failed = true
-      await appendFile(this.file, `${newline}${line}`)
-      this.failed = false
+      // Else writeWaiting() has written it meanwhile.
+      if (this.waiting.delete(own)) {
+        const newline = this.failed && (await endsTorn(this.file)) ? '\n' : ''
+        this.failed = true
+        await appendFile(this.file, `${newline}${line}`)
+        this.failed = false
+      }
       // An ended run is never cut off: its mark goes.
       if (fields.kind === 'run-stopped') {
         this.ended = true
@@ -138,6 +166,30 @@ export class RunJournal {
     })
     this.tail = write.catch(() => undefined)
     return write
+  }
+
+  /**
+   * From now on a line is in the file when append() returns, and so are, after this call, those that wait. For a shutdown of
+   * Windows alone (Autopilot.recordQuit): it may end worfy before the next turn of the event loop. A line whose write is
+   * under way stays with that write.
+   */
+  writeAtOnce(): void {
+    this.atOnce = true
+    try {
+      this.writeWaiting()
+    } catch {
+      // Each of them is still tried on its own turn, and rejects there.
+    }
+  }
+
+  private writeWaiting(): void {
+    if (this.waiting.size === 0) return
+    const lines = [...this.waiting].map(({ line }) => line).join('')
+    const newline = this.failed && endsTornNow(this.file) ? '\n' : ''
+    // Left so: the next line looks at the end of the file once more, and a write under way says itself how it went.
+    this.failed = true
+    appendFileSync(this.file, `${newline}${lines}`)
+    this.waiting.clear()
   }
 
   /** Marks that the run is alive now, after the lines appended before; the mark before it is overwritten. Nothing once the run has ended. */

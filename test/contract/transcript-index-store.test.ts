@@ -2,11 +2,13 @@
 // saved index reads no byte of a file that did not change, reads on a file that only grew, and parses anew a file
 // written anew, cut shorter or replaced; a saved file that cannot be trusted is set aside and built again. Every
 // answer equals what the readers give from the start. The Claude home is only read.
+import { renameSync } from 'node:fs'
 import { appendFile, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readNewLines, type TailCursor } from '../../src/main/claude-home/tail'
+import { MOVE_RETRIES } from '../../src/main/storage/move'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
 import { indexKey } from '../../src/main/usage/transcript-index/index'
 import { HORIZON_MS, INDEX_VERSION, KEEP_ASIDE_MS, SavedIndex, savedName } from '../../src/main/usage/transcript-index/store'
@@ -27,7 +29,23 @@ vi.mock('../../src/main/storage/remove', async (original) => {
     },
   }
 })
-beforeEach(() => held.clear())
+/** How many moves in a row are refused, as Windows refuses a file another program holds. */
+const busy = vi.hoisted(() => ({ refusals: 0 }))
+vi.mock('../../src/main/storage/move', async (original) => {
+  const actual = await original<typeof import('../../src/main/storage/move')>()
+  const rename = (from: string, to: string): void => {
+    if (busy.refusals-- > 0) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}'`), { code: 'EPERM' })
+    renameSync(from, to)
+  }
+  return {
+    ...actual,
+    moveWhenFree: (from: string, to: string, options?: Parameters<typeof actual.moveWhenFree>[2]) => actual.moveWhenFree(from, to, busy.refusals > 0 ? { ...options, platform: 'win32', rename } : options),
+  }
+})
+beforeEach(() => {
+  held.clear()
+  busy.refusals = 0
+})
 
 const midnight = (month: number, day: number): string => new Date(2026, month - 1, day).toISOString()
 const NOW = '2026-03-06T12:00:00.000Z'
@@ -417,6 +435,59 @@ describe('the transcript index on disk', () => {
     first.index.close()
     expect(warnings).toHaveLength(2)
     expect(warnings[1]).toContain(`${S1}.jsonl`)
+  })
+
+  // worfy-polish ticket 611.
+  describe('files another program holds on Windows', () => {
+    const pauses = () => vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out')
+
+    it('are saved by the same save once they are free, which waits for all of them no longer than for one', async () => {
+      const name = `home-${++homes}`
+      const claude = await ledgerHome(base, name)
+      const folder = join(base, `${name}-index`)
+      const warnings: string[] = []
+      const first = saved(claude, folder, warnings)
+      await first.ask()
+      const wait = pauses()
+      try {
+        // The first two files fail all their tries, the third is free at its third.
+        busy.refusals = 2 * (MOVE_RETRIES + 1) + 2
+        first.index.flush()
+        expect(wait).toHaveBeenCalledTimes(MOVE_RETRIES)
+        expect(warnings).toEqual([expect.stringMatching(/^worfy: 2 files of the transcript index were not saved/u)])
+        const all = (await readdir(join(folder, 'files'))).length
+        first.index.flush()
+        expect((await readdir(join(folder, 'files'))).length).toBe(all + 2)
+        // The next save has its own wait.
+        busy.refusals = 1
+        await appendFile(S1_FILE(claude), line('msg_grown'))
+        await utimes(S1_FILE(claude), WRITTEN, WRITTEN)
+        await first.ask()
+        first.index.flush()
+        expect(wait).toHaveBeenCalledTimes(MOVE_RETRIES + 1)
+        expect(warnings).toHaveLength(1)
+      } finally {
+        wait.mockRestore()
+        first.index.close()
+      }
+    })
+
+    it('are set aside, not removed, when they do not parse', async () => {
+      const { claude, folder } = await savedOnce()
+      const broken = savedName(S1_FILE(claude), process.platform)
+      await writeFile(join(folder, 'files', broken), '{"version": 1, "dir": ')
+      const next = saved(claude, folder)
+      const wait = pauses()
+      try {
+        busy.refusals = 2
+        await next.ask()
+        expect(wait).toHaveBeenCalledTimes(2)
+      } finally {
+        wait.mockRestore()
+        next.index.close()
+      }
+      expect(await readdir(join(folder, 'set-aside'))).toEqual([expect.stringContaining(basename(broken, '.json'))])
+    })
   })
 
   it('the saved file of a transcript out of the horizon that cannot be removed does not stop the save of the others', async () => {

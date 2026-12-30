@@ -29,7 +29,7 @@ import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
 import { dropSubagentSteps, useSessionLogs, useSessions, type SessionLog, type SessionLogs } from '../session/store'
-import { showToast } from '../toast/toasts'
+import { dismissToast, settleToast, showToast } from '../toast/toasts'
 import { useClaudeHome } from './useClaudeHome'
 
 export interface SessionFiles {
@@ -474,15 +474,22 @@ export function useHiddenSubagents(projectId: string | undefined): HiddenSubagen
 export async function hideSubagents(projectId: string, sessionId: string, ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return
   const result = await invoke('claudeHome.hideSubagents', { projectId, sessionId, ids: [...ids] })
-  if (result.ok) changedHidden(projectId, result.value.sessions)
-  else showToast({ kind: 'error', key: `subagents-hide:${sessionId}`, projectId, text: `Could not hide the Subagents: ${shownReason('claudeHome.hideSubagents', result.error)}` })
+  const key = `subagents-hide:${sessionId}`
+  const about = [...ids].sort().join(' ')
+  if (result.ok) {
+    settleToast(key, about)
+    changedHidden(projectId, result.value.sessions)
+  } else showToast({ kind: 'error', key, about, projectId, text: `Could not hide the Subagents: ${shownReason('claudeHome.hideSubagents', result.error)}` })
 }
 
 /** «Show hidden Subagents»: every hidden entry of the Session shows again. */
 export async function showHiddenSubagents(projectId: string, sessionId: string): Promise<void> {
   const result = await invoke('claudeHome.showSubagents', { projectId, sessionId })
-  if (result.ok) changedHidden(projectId, result.value.sessions)
-  else showToast({ kind: 'error', key: `subagents-show:${sessionId}`, projectId, text: `Could not show the hidden Subagents: ${shownReason('claudeHome.showSubagents', result.error)}` })
+  const key = `subagents-show:${sessionId}`
+  if (result.ok) {
+    dismissToast(key)
+    changedHidden(projectId, result.value.sessions)
+  } else showToast({ kind: 'error', key, projectId, text: `Could not show the hidden Subagents: ${shownReason('claudeHome.showSubagents', result.error)}` })
 }
 
 /** The hidden ids of one Session as a set. */

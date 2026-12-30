@@ -24,6 +24,7 @@ import { LOCK_STALE_MS, PrReviewDrafts, REFUSED_MS, reviewDraftFilePath, SUBMITT
 import { appUrlMatcher, registerIpc, type IpcMainLike, type ModuleLoader } from '../../src/main/ipc/index'
 import { prReviewHandlers, tellOtherWindows } from '../../src/main/ipc/pr-review'
 import { createLinkIpc, LinkPeer } from '../../src/main/link/ipc-adapter'
+import { MOVE_RETRIES } from '../../src/main/storage/move'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { LISTING_WAIT_MS, prReviewDeleteComment, prReviewDiscard, prReviewDraft, prReviewDrafts, prReviewSaveComment, prReviewSetViewed, prReviewStart, TEXTS_LOCKED, UNCONFIRMED, type PrReviewDraftAnswer, type ReviewDraft } from '../../src/shared/ipc/pr-review'
 import { APP_URL, INDEX_HTML } from '../app-url'
@@ -51,6 +52,20 @@ vi.mock('../../src/main/storage/remove', async (importOriginal) => {
       if (path === removal.refused) throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${path}'`), { code: 'EBUSY', syscall: 'unlink' })
       real.removeFile(path, options)
     },
+  }
+})
+
+/** How many moves in a row are refused at the quit, as Windows refuses a file another program holds. */
+const busy = vi.hoisted(() => ({ refusals: 0 }))
+vi.mock('../../src/main/storage/move', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/storage/move')>()
+  const rename = (from: string, to: string): void => {
+    if (busy.refusals-- > 0) throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}'`), { code: 'EPERM' })
+    renameSync(from, to)
+  }
+  return {
+    ...real,
+    moveWhenFree: (from: string, to: string, options?: Parameters<typeof real.moveWhenFree>[2]) => real.moveWhenFree(from, to, busy.refusals > 0 ? { ...options, platform: 'win32', rename } : options),
   }
 })
 
@@ -639,6 +654,29 @@ describe('a write goes through a temporary file and a rename', () => {
       }
       expect(bodies(s.onDisk())).toEqual(['First.', 'Second.'])
       expect(warned).toEqual([expect.stringContaining('was written at quit, but its lock could not be removed: EBUSY')])
+    })
+
+    // worfy-polish ticket 611.
+    it('a draft another program holds for a moment is written by the quit, which waits for all the drafts no longer than for one', async () => {
+      const warned: string[] = []
+      const s = await setup({ now: () => 0, warn: (message) => void warned.push(message) })
+      const prs = [1, 2, 3]
+      for (const number of prs) for (const [line, text] of [[12, 'First.'], [30, 'Second.']] as const) ok(await s.call('prReview.saveComment', { ...save(line, text), number }))
+      const wait = vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out')
+      // The first fails all its tries, the second is free at its third.
+      busy.refusals = MOVE_RETRIES + 1 + 2
+      try {
+        s.drafts.flushSync()
+        expect(wait).toHaveBeenCalledTimes(MOVE_RETRIES)
+      } finally {
+        busy.refusals = 0
+        wait.mockRestore()
+      }
+      const written = prs.map((number) => bodies(JSON.parse(readFileSync(reviewDraftFilePath(s.profileDir, API, number), 'utf8')) as ReviewDraft))
+      expect(written).toEqual([['First.'], ['First.', 'Second.'], ['First.', 'Second.']])
+      expect(warned).toEqual([expect.stringContaining('was not written at quit: EPERM')])
+      // Nothing half written stays beside them.
+      expect(readdirSync(dirname(s.file)).filter((name) => name.endsWith('.tmp'))).toEqual([])
     })
 
     it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('one refused for a moment is waited out by the quit, and has every comment', async () => {

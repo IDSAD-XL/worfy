@@ -311,7 +311,7 @@ removes a message; Esc or a click elsewhere closes the list. An Interrupt or a c
 goes until "Send queued". The list title is "Held after Interrupt" then, or "Held" when nobody interrupted: after a crash, a
 restart of worfy, or while a scheduled run gives you its Session. Two queues put together, for example yours after an Autopilot run and the
 one from before it, say "Held after Interrupt" when an Interrupt held one of them. A queue an older worfy left says "Held". One message goes all the same: yours to a run you took over, when it waits for the report of a
-background task (see [Schedules](schedules.md)). When worfy cannot send the queue or remove a message, a toast says why. An empty queue is never held. A queue ends with its Session, but your messages in it do not:
+background task (see [Schedules](schedules.md)). When worfy cannot send the queue or remove a message, a toast says why; it goes once the queue is sent, or that message removed, after all. An empty queue is never held. A queue ends with its Session, but your messages in it do not:
 
 - **"New Orchestrator Session"** gives them to the new Session, in their order, with their files, what Masking hides in them and
   "Send as is". They are held there, as they were written for the conversation before: "Send queued" sends them. When
@@ -1454,7 +1454,7 @@ Elapsed time reads `45s`, `6m 05s`, `1h 02m`.
 it. A run resumed under the same id is shown once, by its latest call.
 
 **Hide.** "Hide" on an entry hides it, whatever its status. Its children take its place. "Hide finished" hides everything that
-has ended, and "Show hidden Subagents (N)" brings a Session's entries back. When worfy cannot do either, a toast says why. The rail says "Every Subagent is hidden" when
+has ended, and "Show hidden Subagents (N)" brings a Session's entries back. When worfy cannot do either, a toast says why, until the same is done after all. The rail says "Every Subagent is hidden" when
 nothing is left. Hidden entries survive a restart, up to the latest 20 000 per Session.
 
 #### On a Linked machine

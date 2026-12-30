@@ -403,6 +403,8 @@ export interface RunJournalLike {
   append(fields: JournalEventFields, epic?: string): Promise<void>
   /** Marks that the run is alive now (journal.ts, RunJournal.alive); absent: no mark is kept. */
   alive?(): Promise<void>
+  /** Each line is on the disk as append() returns, from now on (journal.ts, RunJournal.writeAtOnce); absent: it never is. */
+  writeAtOnce?(): void
 }
 
 /**
@@ -565,6 +567,8 @@ export interface AutopilotDeps {
   aliveAt?(run: string): Promise<string | null>
   /** How often a run marks that it is alive (default ALIVE_EVERY_MS). */
   aliveEveryMs?: number
+  /** The system worfy runs on (default that of this process): at a shutdown of Windows the last lines are written at once (recordQuit). */
+  platform?: NodeJS.Platform
   /** Whether the Project is paused now (ProjectStore.paused, worfy-polish ticket 183): a Run a restart cut off is not continued by itself then. */
   paused?(projectId: string): boolean
   /**
@@ -1605,6 +1609,8 @@ export class Autopilot {
   private readonly starting = new Map<string, { epic: string; origin: string | null; run?: Run }>()
   /** Set by stopAll(): a start still asking the Linked machines does not go. */
   private quitting = false
+  /** Windows shuts down: no line of a journal waits for a later turn of the event loop (recordQuit). */
+  private atOnce = false
   /** Stopped runs whose Orchestrator still waits for its background tasks; each one's app-quit. */
   private readonly lingering = new Set<() => Promise<void>>()
   /** The same stopped runs by Project: ends one's wait without a journal line, when a new run takes its Orchestrator over. */
@@ -3474,9 +3480,17 @@ export class Autopilot {
    * every Session). A stopped run still waiting for its Orchestrator's background tasks — after a shutdown of the
    * system, which skips the halt and so recordKilled — journals them as killed (`tasks-killed`, ADR-0029). Settles
    * once every line is written.
+   *
+   * Windows may end worfy as soon as the listener of a window's `session-end` returns (worfy-polish ticket 611): after its
+   * shutdown the lines are written synchronously, all of them before the first await. macOS and Linux wait for worfy.
    */
   async recordQuit(cause: SuspendCause): Promise<void> {
     this.quitting = true
+    if (cause === 'shutdown' && (this.deps.platform ?? process.platform) === 'win32') {
+      this.atOnce = true
+      // Also what a run has on its way already, its `run-stopped` say.
+      for (const run of this.runs.values()) run.journal?.writeAtOnce?.()
+    }
     await Promise.all([...[...this.runs.values()].filter((run) => run.running).map((run) => this.suspendEnd(run, cause)), ...[...this.lingering].map((quit) => quit())])
   }
 
@@ -5590,6 +5604,8 @@ export class Autopilot {
 
   /** The line of write() in `journal`. */
   private async append(run: Run, journal: RunJournalLike, fields: JournalEventFields, epic: string): Promise<void> {
+    // A stopped run that waits for its tasks is not among `runs`.
+    if (this.atOnce) journal.writeAtOnce?.()
     try {
       await journal.append(fields, epic)
     } catch (error) {

@@ -1004,6 +1004,28 @@ describe('composer: pickers and queue (ticket 19)', () => {
     expect(toasts.getState().toasts.map((toast) => toast.text)).toEqual([text])
     expect(screen.getByTestId('queue-chip').textContent).toBe('1 queued')
   })
+
+  // worfy-polish ticket 611.
+  it('each refusal of the queue goes once the same was done; the × of another message leaves it', async () => {
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    const { onQueuedMessageRemoved, removeQueuedMessage, sendQueued } = await import('../../src/renderer/session/queue-removals')
+    const said = (): string[] => toasts.getState().toasts.map(({ text }) => text.replace(/:.*/, ''))
+    removeQueuedMessage('s', 'q1', 'first')
+    sendQueued('s')
+    await vi.waitFor(() => expect(said()).toEqual(['Could not remove the queued message', 'Send queued did not go through']))
+    answers['agent.queueRemove'] = () => ({ removed: true })
+    answers['agent.queueSend'] = () => undefined
+    const removed: string[] = []
+    const stop = onQueuedMessageRemoved((_sessionId, text) => removed.push(text))
+    removeQueuedMessage('s', 'q2', 'second')
+    await vi.waitFor(() => expect(removed).toEqual(['second']))
+    expect(said()).toHaveLength(2)
+    removeQueuedMessage('s', 'q1', 'first')
+    await vi.waitFor(() => expect(said()).toEqual(['Send queued did not go through']))
+    sendQueued('s')
+    await vi.waitFor(() => expect(said()).toEqual([]))
+    stop()
+  })
 })
 
 // worfy-polish ticket 448: without the answer the pickers are off and the queue does not show, so a failed ask goes again.

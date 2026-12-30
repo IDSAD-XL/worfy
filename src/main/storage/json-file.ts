@@ -106,8 +106,8 @@ function asideName(file: string, now: Date): string {
   return target
 }
 
-/** Renames an unreadable file next to itself; returns its new name. */
-function setAside(file: string, now: Date): string {
+/** Renames an unreadable file next to itself; returns its new name. readJsonFile does it itself, but for a file the system refuses to read. */
+export function setAside(file: string, now: Date): string {
   const target = asideName(file, now)
   moveWhenFree(file, target)
   return target

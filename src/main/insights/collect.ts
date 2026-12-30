@@ -30,7 +30,7 @@ import { CONTEXT_LINES_MAX, errorGroupSchema, ERRORS_MAX, EXAMPLES_MAX, FEATURE_
 import type { AppLogRecord } from '../diagnostics/app-log'
 import { parseProcessGoneLine } from '../diagnostics/process-gone'
 import { blockLogFiles, parseBlockLine, runLabelled, type Block } from '../perf/watchdog'
-import { readJsonFile } from '../storage/json-file'
+import { readAgain, readJsonFile, setAside } from '../storage/json-file'
 import { Cleaner, type PrivateNames } from './clean'
 import { countCases } from './fixed/store'
 import { DAY_MS, dayOf, OUTBOX_DAYS, writePrivate, writeReport } from './outbox'
@@ -198,12 +198,27 @@ export class Collector implements UseCounter {
   constructor(private readonly options: CollectorOptions) {
     this.now = options.now ?? Date.now
     this.warn = options.warn ?? ((message) => console.warn(`[insights] ${message}`))
-    const written = readJsonFile(join(options.folder, DAY_FILE), dayFileSchema)
+    const written = this.read(join(options.folder, DAY_FILE))
     this.days = written?.days ?? []
     this.since = written === undefined ? this.now() : 0
     this.closed = written?.closed ?? null
     this.mergedAsked = written?.mergedAsked ?? null
     this.bringBack()
+  }
+
+  /** What day.json says. One the system goes on refusing is set aside like one that does not parse, and the count begins anew. */
+  private read(file: string): z.infer<typeof dayFileSchema> | undefined {
+    try {
+      return readAgain(() => readJsonFile(file, dayFileSchema))
+    } catch (error) {
+      this.warn(`${DAY_FILE} could not be read, and the count begins anew: ${reasonOf(error)}`)
+    }
+    try {
+      setAside(file, new Date(this.now()))
+    } catch {
+      // Held by another program: the next write of the count replaces it, or says that it could not.
+    }
+    return undefined
   }
 
   /** A clock that was ahead and was put right: nothing that comes from now on is of the time before the count. */
