@@ -1,10 +1,14 @@
 // Handlers of the `actions` domain (src/shared/ipc/actions.ts): "Ship ticket", "Run wave",
 // "Process gate queue" (this Machine's role from the app's gate queue reader, ./gate-queue.ts), "Draft replies", "Fix
 // checks", "Resolve conflicts" and "Address comments" (the app's PR inbox, Layouts, Bindings, Claude home, Orchestrators
-// and Session Nodes), "Record owner check" (the app's Acceptance service, ./acceptance.ts, keeps it as "Sent"), and the Tickets "Ship ticket" has a live Session for. The work itself is src/main/actions/launch.ts;
+// and Session Nodes), "Record owner check" (the app's Acceptance service, ./acceptance.ts, keeps it as "Sent"; many of one click in one file, ../acceptance/list-file.ts), and the Tickets "Ship ticket" has a live Session for. The work itself is src/main/actions/launch.ts;
 // here it is wired to the app's Projects, Sessions, Orchestrators and Bindings, and its changes go
 // to every client.
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { actionsGateQueue, actionsLaunches, actionsLaunchesChanged, actionsOwnerCheck, actionsPrFollow, actionsPrReply, actionsRunWave, actionsShipTicket, type LaunchesSnapshot } from '../../shared/ipc/actions'
+import type { VendorId } from '../../shared/vendors/vendor'
+import { canNameLists, removeOwnerCheckList, writeOwnerCheckList } from '../acceptance/list-file'
 import { ActionLauncher, type PrFollowDeps } from '../actions/launch'
 import { sharedNodeSessions } from '../agent/app-node-sessions'
 import { sharedOrchestrators } from '../agent/app-orchestrators'
@@ -93,6 +97,17 @@ const appPrFollow: PrFollowDeps = {
   started: (projectId, nodeId) => sharedNodeSessions().started(projectId, nodeId),
 }
 
+/**
+ * Whether the Harness an Orchestrator on `vendor` runs with has the list form of the skill owner-check. Claude Code gets the
+ * folder of this build's Harness from worfy (sessionHarnessPlugin), so its files say; with the old Harness it gets none. Codex
+ * runs the plugin it installed itself, of a version worfy does not know at the click: the form with one check, which every version reads.
+ */
+export function readsOwnerCheckLists(vendor: VendorId, folder: () => string | null): boolean {
+  if (vendor !== 'claude') return false
+  const dir = folder()
+  return dir !== null && existsSync(join(dir, 'skills', 'owner-check', 'record-list.cjs'))
+}
+
 /** The app's launcher, made on first use; Autopilot (src/main/ipc/autopilot.ts) sends its Waves through it too. */
 export function sharedLauncher(): ActionLauncher {
   shared ??= new ActionLauncher({
@@ -116,6 +131,16 @@ export function sharedLauncher(): ActionLauncher {
     acceptance: {
       check: async (projectId, decision) => (await import('./acceptance')).appAcceptance().checkDecision(projectId, decision),
       markSent: async (projectId, decision) => (await import('./acceptance')).appAcceptance().markSent(projectId, decision),
+    },
+    ownerCheckLists: {
+      readable: async (projectId) => {
+        if (!canNameLists(projectStore().dataDir(projectId))) return false
+        // Loaded at the click, as src/main/ipc/project-instructions.ts does.
+        const [{ sessionHarnessPlugin }, { currentHarness }] = await Promise.all([import('../vendors/claude/options'), import('../harness/locate')])
+        return readsOwnerCheckLists(sharedOrchestrators().runsOn(projectId), () => sessionHarnessPlugin(currentHarness().kind))
+      },
+      write: (projectId, checks, items) => writeOwnerCheckList(projectStore().dataDir(projectId), checks, items, Date.now()),
+      remove: removeOwnerCheckList,
     },
     now: appNow,
   })
