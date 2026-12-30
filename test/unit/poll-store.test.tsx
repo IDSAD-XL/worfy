@@ -238,6 +238,22 @@ describe('the entry of a poll', () => {
     ;[5, 6, 7].forEach(clear)
     expect(kept()).toEqual(['old:a', 's2:b', 's5:b', 's6:b', 's7:b', 's8:b'].map((key) => `p1/n1/${key}`))
   })
+
+  it('is no copy beside one: a Session with an answer of its own is not counted among the copies', async () => {
+    const drafts = await store()
+    drafts.changePoll('p1/n1/s1:a', { picks: { 1: 'yes' } })
+    drafts.changePoll('p1/n1/s1:b', { picks: { 1: 'yes' } })
+    drafts.pollsRenamed('s1', 's2', false)
+    drafts.changePoll('p1/n1/s1:a', { picks: { 1: 'yes', 2: 1 } })
+    for (const count of [2, 3, 4]) {
+      vi.advanceTimersByTime(1_000)
+      drafts.changePoll(`p1/n1/s${count}:b`, { picks: { 1: 'yes', 2: 1 } })
+      drafts.pollsRenamed(`s${count}`, `s${count + 1}`, false)
+    }
+    drafts.changePoll('p1/n1/s5:b', { picks: { 1: 'yes' } })
+    drafts.flushPolls()
+    expect(Object.keys(stored()).filter((key) => key.startsWith('p1/n1/s1:'))).toEqual(['p1/n1/s1:a', 'p1/n1/s1:b'])
+  })
 })
 
 describe('a storage that refuses', () => {
@@ -309,6 +325,30 @@ describe('a Session that gets another id', () => {
       ['on the server', 'no', null],
       ['on the server', 'sent', 'the message'],
     ])
+  })
+
+  it('after /clear and Resume of the old Session: what goes on from its copy is no copy', async () => {
+    const drafts = await store()
+    drafts.changePoll(KEY, { words: { 1: 'on the server' } })
+    drafts.pollsRenamed('s1', 's2', false)
+    drafts.pollsRenamed('s1', 's3', true)
+    drafts.flushPolls()
+    expect(Object.fromEntries(Object.entries(stored()).map(([key, { copy }]) => [key, copy]))).toEqual({ [next]: undefined, 'p1/n1/s3:m1#abc': undefined })
+  })
+
+  it('resumed on another Node has them there: the old Node keeps none, and an answer given there counts', async () => {
+    const drafts = await store()
+    drafts.changePoll(KEY, { picks: { 2: 1 }, words: { 1: 'on the server' } })
+    drafts.changePoll('p2/n1/s1:m1#abc', { words: { 1: 'another Project' } })
+    drafts.changePoll('p1/n1/s11:m1#abc', { words: { 1: 'another Session' } })
+    drafts.changePoll('p1/n7/s1:m1#abc', { words: { 1: 'in S3' } })
+    drafts.flushPolls()
+    storage.log = []
+    drafts.noteLivePolls('temporary', 'p1/n7/s1')
+    drafts.flushPolls()
+    expect(storage.log).toEqual(['set p1/n7/s1:m1#abc', `remove ${KEY}`])
+    expect([drafts.pollDraft('p1/n7/s1:m1#abc').picks, drafts.pollDraft('p1/n7/s1:m1#abc').words]).toEqual([{ 2: 1 }, { 1: 'in S3' }])
+    expect([drafts.pollDraft('p2/n1/s1:m1#abc').words[1], drafts.pollDraft('p1/n1/s11:m1#abc').words[1]]).toEqual(['another Project', 'another Session'])
   })
 
   it('while an answer is on its way: main\'s word comes to the poll where it is by then', async () => {

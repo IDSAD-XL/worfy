@@ -266,8 +266,13 @@ const ENDS = /^(?:$| ?[-–—:;,.!(])/
 /** What joins the name of one option to the next one: «Card, balance», «(a), then (b)». */
 const JOINER = /^[ ,;]{1,2}(?:(?:and|or|then|plus|with|&|\+|\u0438|\u0438\u043b\u0438|\u043b\u0438\u0431\u043e|\u0437\u0430\u0442\u0435\u043c|\u043f\u043b\u044e\u0441) )?/
 
-/** What follows the letter of the option that is chosen over another, or for a reason: «(b) instead of (a)», «(b) because …». In Russian also "but not" and "so far". */
-const CHOSEN = /^(?:instead of|rather than|and not|because|for now|\u0432\u043c\u0435\u0441\u0442\u043e|\u0430 \u043d\u0435|\u043f\u043e\u0442\u043e\u043c\u0443 \u0447\u0442\u043e|\u0442\u0430\u043a \u043a\u0430\u043a|\u043f\u043e\u043a\u0430)(?=[ ,;:.!]|$)/
+/**
+ * What follows the letter of the option that is chosen for a reason, for now or over another: «(b) because …», «(b) for now.»,
+ * «(b) instead of (a)». In Russian also "since" and "but not". The last two choose only where they end: «(a) for now is too
+ * expensive» and «(a) instead of (b) makes no sense» advise something else.
+ */
+const CHOSEN =
+  /^(?:(?:because|\u043f\u043e\u0442\u043e\u043c\u0443 \u0447\u0442\u043e|\u0442\u0430\u043a \u043a\u0430\u043a) |(?:for now|\u043f\u043e\u043a\u0430)(?=[,;:.!]|$)|(?:instead of|rather than|and not|\u0432\u043c\u0435\u0441\u0442\u043e|\u0430 \u043d\u0435) \([a-h\u0430-\u0437]\)(?=[,;:.!]|$| (?:because|\u043f\u043e\u0442\u043e\u043c\u0443 \u0447\u0442\u043e|\u0442\u0430\u043a \u043a\u0430\u043a) ))/
 
 /**
  * The words that choose the option right after them, at the start of the advice: «Go with (b)», «I would take (b)», «Not (a),
@@ -292,7 +297,7 @@ const CHOOSES = new RegExp(
   'u',
 )
 
-/** An advice that answers yes or no, in English or Russian: what it says of a letter then is no choice. Not «No difference …». */
+/** An advice that answers yes or no, in English or Russian. Not «No difference …». */
 const YES_OR_NO = /^(?:yes|no|\u0434\u0430|\u043d\u0435\u0442)(?= ?(?:[-\u2013\u2014,.:;!(]|$))/
 
 /**
@@ -303,11 +308,11 @@ const YES_OR_NO = /^(?:yes|no|\u0434\u0430|\u043d\u0435\u0442)(?= ?(?:[-\u2013\u
 const AGAINST =
   /(?:^|[ ,:;(])(?:not(?! only)|never|without|than|unlike|instead of|against|drop|skip|avoid|except|[a-z]+n['\u2019]t|\u043d\u0435|\u0431\u0435\u0437|\u043a\u0440\u043e\u043c\u0435|\u0447\u0435\u043c|\u0432\u043c\u0435\u0441\u0442\u043e|\u043f\u0440\u043e\u0442\u0438\u0432|\u0432 \u043e\u0442\u043b\u0438\u0447\u0438\u0435 \u043e\u0442)(?: [^ ,:;.]{1,20}){0,2} $/u
 
-/** The options the first sentence of the advice names by a letter in brackets: `for` them, and `any` at all. */
-function lettersIn(advice: string, options: readonly PollOption[]): { for: ReadonlySet<number>; any: boolean } {
+/** The options the first sentence of the advice names by a letter in brackets, but for the ones it is set against. */
+function lettersIn(advice: string, options: readonly PollOption[]): number[] {
   const sentence = signs(plain(advice).split(/[.?!](?=\s|$)|[\u3002\uFF1F\uFF01\u061F]/, 1)[0]!)
-  const named = [...sentence.matchAll(/\(([a-h\u0430-\u0437])\)/gu)].map((mark) => ({ i: letterIndex(mark[1]!), against: AGAINST.test(sentence.slice(0, mark.index)) })).filter(({ i }) => i < options.length)
-  return { for: new Set(named.filter(({ against }) => !against).map(({ i }) => i)), any: named.length > 0 }
+  const named = [...sentence.matchAll(/\(([a-h\u0430-\u0437])\)/gu)].filter((mark) => !AGAINST.test(sentence.slice(0, mark.index)))
+  return named.map((mark) => letterIndex(mark[1]!)).filter((i) => i < options.length)
 }
 
 /**
@@ -334,14 +339,14 @@ function advised(advice: string, options: readonly PollOption[]): number | null 
   }
 
   const lettered = options.every(({ letter }) => letter !== null)
-  const letters: ReadonlySet<number> = lettered ? lettersIn(advice, options).for : new Set()
+  const letters = lettered ? lettersIn(advice, options) : []
   const chosen = said.slice(CHOOSES.exec(said)?.[0].length ?? 0)
   const bracket = /^(?:(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) )?(?:\(([a-h\u0430-\u0437])\)|([a-h\u0430-\u0437])\)) ?|^(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) ([a-h\u0430-\u0437])(?=$|[ ,:;.])/u.exec(chosen)
   if (lettered && bracket !== null) {
     const i = letterIndex((bracket[1] ?? bracket[2] ?? bracket[3])!)
     const rest = chosen.slice(bracket[0].length)
     const word = (text: string): string => text.trim().split(/[ ,.:;]/, 1)[0]!
-    if ([...letters].some((other) => other !== i)) return null
+    if (letters.some((other) => other !== i)) return null
     return i < options.length && (ENDS.test(rest) || CHOSEN.test(rest) || word(rest) === word(names[i]!)) ? alone(i, rest) : null
   }
   const name = named(said)
@@ -410,12 +415,12 @@ function lettered(body: string, lines: readonly string[], advice: string): Optio
   if (!usable(options)) return null
   const recommended = advised(advice, options)
   // «Two risks: (a) …, (b) …. Do we fix both?» asks something else than which one. Asked before them, by the last of them, or
-  // after them by a letter («do we take «a»?») is what makes facts a choice, when the advice names none. Advice that says yes
-  // or no answers another question than the one before them, and what letters it names then choose nothing.
+  // after them by a letter («do we take «a»?») is what makes facts a choice, when the advice chooses none: a letter it only
+  // names is no ground. Advice that says yes or no answers the last question, so one after them counts before the one above.
   const [before, upTo, after] = [text.slice(0, marks[0]!.index), text.slice(0, end), text.slice(end)].map(signs) as [string, string, string]
-  const answers = YES_OR_NO.test(plain(signs(advice)))
-  const asked = (!answers && /\?[^.!]*$/.test(before)) || /\?\s*$/.test(upTo) || /^\s*\?/.test(after) || /[(«"“'`][a-h\u0430-\u0437][)»"”'`][^.!?]*\?/iu.test(after)
-  if (recommended === null && !asked && (answers || !lettersIn(advice, options).any)) return null
+  const answersLast = after.includes('?') && YES_OR_NO.test(plain(signs(advice)))
+  const asked = (!answersLast && /\?[^.!]*$/.test(before)) || /\?\s*$/.test(upTo) || /^\s*\?/.test(after) || /[(«"“'`][a-h\u0430-\u0437][)»"”'`][^.!?]*\?/iu.test(after)
+  if (recommended === null && !asked) return null
   const place = inPlace(body, lines, options, (line) => letterLine(line)?.slice('(a) '.length) ?? null)
   return { options, recommended, ...(place ?? { body, after: '', listed: false }) }
 }

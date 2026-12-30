@@ -211,9 +211,17 @@ export function answerCameBack(session: string, message: string, inWords: (ancho
   if (key !== undefined) changePoll(key, { sending: 'no', message: null, reopened: inWords(key.slice(session.length + 1)) })
 }
 
-/** The view of the live Session `sessionId` keeps its polls under `session`. Writes the storage refused are tried again. */
+/**
+ * The view of the live Session `sessionId` keeps its polls under `session`. What was filled in under the same Session on
+ * another Node of the Project comes along: Resume of an older conversation makes a new Node (src/main/agent/node-sessions.ts,
+ * liveNode). Writes the storage refused are tried again.
+ */
 export function noteLivePolls(sessionId: string, session: string): void {
   liveSessions.set(sessionId, session)
+  const project = session.slice(0, session.indexOf('/') + 1)
+  const id = session.slice(session.lastIndexOf('/'))
+  const elsewhere = Object.keys(usePollDrafts.getState()).map(sessionOf).filter((each) => each !== session && each.startsWith(project) && each.endsWith(id))
+  movePolls(new Set(elsewhere), () => session, true)
   if (useRefused.getState().keys.size > 0) timer ??= setTimeout(flushPolls, WRITE_DELAY_MS)
 }
 
@@ -231,11 +239,16 @@ export function knownSession(projectId: string, sessionId: string, session: stri
 export function pollsRenamed(from: string, to: string, sameConversation: boolean): void {
   const viewed = liveSessions.get(from)
   liveSessions.delete(from)
+  const sessions = [...Object.keys(usePollDrafts.getState()), ...[...onTheirWay].map(({ key }) => key)].map(sessionOf).filter((session) => session.endsWith(`/${from}`) || session === viewed)
+  movePolls(new Set(sessions), (session) => `${nodeOf(session)}${to}`, sameConversation)
+}
+
+/** Takes the polls of `sessions` to where `target` says; without `sameConversation` each leaves a copy. */
+function movePolls(sessions: ReadonlySet<string>, target: (session: string) => string, sameConversation: boolean): void {
   const drafts = { ...usePollDrafts.getState() }
-  const sessions = new Set([...Object.keys(drafts), ...[...onTheirWay].map(({ key }) => key)].map(sessionOf).filter((session) => session.endsWith(`/${from}`) || session === viewed))
   const changed: string[] = []
   for (const session of sessions) {
-    const next = `${nodeOf(session)}${to}`
+    const next = target(session)
     if (next === session) continue
     for (const poll of onTheirWay) if (sessionOf(poll.key) === session) poll.key = pollKey(next, poll.key.slice(session.length + 1))
     for (const key of Object.keys(drafts).filter((each) => sessionOf(each) === session)) {

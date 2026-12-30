@@ -295,18 +295,14 @@ describe('options: the rows of the table in spec.md', () => {
 
   it('the advice names the option after other words: the options are there, and its letter is marked', () => {
     const ways = 'What we have:\n\n(a) Phone\n(b) SMS'
-    for (const [advice, place] of [
-      ['Go with (b).', 1],
-      ['Go with (b) because it is cheap.', 1],
-      ['\u0411\u0435\u0440\u0451\u043c (b): \u0431\u044b\u0441\u0442\u0440\u0435\u0435.', 1],
-      ['I would take (b). Unlike (a) it wakes nobody.', 1],
-      ['Drop (a), nobody answers it.', null],
-      ['Not (a): it rings at night.', null],
-      ['We can live without (a).', null],
-      ['Either (a) or (b) will do.', null],
-      ['(b) would cost more than we have.', null],
-    ] as const)
-      expect([advice, labels(one(ways, advice)), one(ways, advice).recommended]).toEqual([advice, ['Phone', 'SMS'], place])
+    for (const advice of ['Go with (b).', 'Go with (b) because it is cheap.', '\u0411\u0435\u0440\u0451\u043c (b): \u0431\u044b\u0441\u0442\u0440\u0435\u0435.', 'I would take (b). Unlike (a) it wakes nobody.'])
+      expect([advice, labels(one(ways, advice)), one(ways, advice).recommended]).toEqual([advice, ['Phone', 'SMS'], 1])
+    // One that marks none makes no options where nothing asks which one.
+    for (const advice of ['Drop (a), nobody answers it.', 'Not (a): it rings at night.', 'We can live without (a).', 'Either (a) or (b) will do.', '(b) would cost more than we have.']) {
+      expect([advice, one(ways, advice).options]).toEqual([advice, []])
+      const asked = one('Which?\n\n(a) Phone\n(b) SMS', advice)
+      expect([advice, labels(asked), asked.recommended]).toEqual([advice, ['Phone', 'SMS'], null])
+    }
     expect(one(ways, 'It is cheap either way.').options).toEqual([])
     expect(one(ways, 'See rule (h).').options).toEqual([])
     const letters = '\u0427\u0442\u043e \u0435\u0441\u0442\u044c:\n\n\u0430) \u0422\u0435\u043b\u0435\u0444\u043e\u043d\n\u0431) SMS'
@@ -315,8 +311,8 @@ describe('options: the rows of the table in spec.md', () => {
   })
 
   it('a letter inside the advice is marked only right after words that choose it, in English and in Russian', () => {
-    const ways = 'What we have:\n\n(a) Phone\n(b) SMS\n(c) Push'
-    const both = 'Что есть:\n\nа) Телефон\nб) SMS\nв) Push'
+    const ways = 'Which?\n\n(a) Phone\n(b) SMS\n(c) Push'
+    const both = 'Какой?\n\nа) Телефон\nб) SMS\nв) Push'
     for (const advice of [
       'Go with (b), it is cheap.',
       "Let's go with (b).",
@@ -349,6 +345,11 @@ describe('options: the rows of the table in spec.md', () => {
       'Better (a) than nothing.',
       'Go with (a)? No.',
       'Go with (a) and (b).',
+      '(a) for now is too expensive.',
+      '(a) for now is out.',
+      '(a) instead of (b) makes no sense.',
+      '(a) rather than (b) would be a mistake.',
+      '(a) and not (b) is what we tried.',
     ])
       expect([advice, labels(one(ways, advice)), one(ways, advice).recommended]).toEqual([advice, ['Phone', 'SMS', 'Push'], null])
     for (const advice of [
@@ -362,8 +363,35 @@ describe('options: the rows of the table in spec.md', () => {
       'Не берём (а).',
       'Лучше (а) убрать.',
       'Лучше (а), чем ничего, но (б) дешевле.',
+      '(а) пока не подходит.',
+      '(а) пока рано.',
+      '(а) пока не нужен, хватит SMS.',
+      'Вариант (а) пока не потянем.',
+      'Предлагаю (а) пока отложить.',
+      'Лучше (а) пока не трогать.',
+      '(а) вместо (б) не годится.',
+      '(а) а не (б) мы уже пробовали.',
     ])
       expect([advice, one(both, advice).recommended]).toEqual([advice, null])
+    // What the same words end with leaves the choice as it is.
+    for (const advice of ['(b) for now.', '(b) for now, it is cheap.', '(b) for now: it is cheap.', '(b) instead of (a).', 'Go with (b) rather than (a), it is cheap.', '(b) instead of (a) because it is cheap.', '(b) and not (a)!'])
+      expect([advice, one(ways, advice).recommended]).toEqual([advice, 1])
+    for (const advice of ['(б) пока.', 'Берём (б) пока, потом посмотрим.', '(б) вместо (а).', '(б) вместо (а), дешевле.', 'Берём (б) а не (а), потому что дешевле.', '(б) вместо (а) потому что дешевле.', '(б) так как дешевле.'])
+      expect([advice, one(both, advice).recommended]).toEqual([advice, 1])
+  })
+
+  it('a letter in the advice makes no options of facts the question does not choose among', () => {
+    for (const [body, advice] of [
+      ['Два риска: (а) утекут фото, (б) упадёт сервер. Чиним оба?', 'Оба, начать с (а).'],
+      ['Два риска: (а) утекут фото, (б) упадёт сервер. Чиним оба?', 'Чиним оба, (а) первым.'],
+      ['Two risks: (a) the photos leak, (b) the server dies. Do we fix both?', 'Both: (a) today, (b) next week.'],
+    ] as const)
+      expect([advice, one(body, advice)]).toMatchObject([advice, { options: [], recommended: null, body, after: '' }])
+  })
+
+  it('advice that begins with yes keeps the options of a question that asks which one and nothing after them', () => {
+    for (const advice of ['Yes, (b): it is cheap.', 'Да, (b).', 'No, (b).']) expect([advice, labels(one('Which?\n\n- (a) Phone\n- (b) SMS', advice))]).toEqual([advice, ['Phone', 'SMS']])
+    expect(labels(one('Which?\n\n- (a) Phone\n- (b) SMS\n\nBoth are there.', 'Yes, (b).'))).toEqual(['Phone', 'SMS'])
   })
 
   it('advice that begins with yes or no makes no choice out of facts with letters: the question keeps Yes', () => {
@@ -378,7 +406,7 @@ describe('options: the rows of the table in spec.md', () => {
     ] as const)
       expect([advice, one(body, advice)]).toMatchObject([advice, { options: [], recommended: null, body, after: '' }])
     // «No» of something is no such answer.
-    expect(one('What we have:\n\n(a) Phone\n(b) SMS', 'No difference between (a) and (b).').options).toHaveLength(2)
+    expect(one('Which?\n\n(a) Phone\n(b) SMS\n\nOr is it early?', 'No difference between (a) and (b).').options).toHaveLength(2)
   })
 
   it('another option in the first sentence of the advice: none is marked, but for one it is set against', () => {

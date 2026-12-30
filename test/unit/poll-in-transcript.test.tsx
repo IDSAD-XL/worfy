@@ -327,6 +327,26 @@ describe('what is filled in and not sent', () => {
     expect([inactive(), screen.getByTestId('poll-status').textContent]).toEqual(['true', 'Open this Session to answer'])
   })
 
+  it('is there on the new Node that Resume of an older conversation makes', async () => {
+    past = [SKILL, says(SKILL_ROUND)]
+    await live()
+    fireEvent.click(screen.getAllByTestId('poll-yes')[0]!)
+    cleanup()
+    // The Node went on with another Session; the older one is resumed from the history on a Node of its own.
+    answers['sessions.views'] = () => ({ views: [nodeView({ nodeId: 'node-2', version: 2 })] })
+    changeView({ nodeId: 'node-2', version: 2 })
+    const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+    render(<SessionPanel projectId={PROJECT} projectName="alpha" nodeId="node-2" blocks={[]} />)
+    await settle()
+    expect([answeredIn(), inactive()]).toEqual([['true', 'false'], null])
+    fireEvent.click(screen.getByRole('button', { name: 'Send answers' }))
+    await settle()
+    arrive(person(messages()[0]!.text))
+    await settle()
+    ;(await import('../../src/renderer/polls/poll-store')).flushPolls()
+    expect([states(), Object.keys(localStorage).filter((name) => name.startsWith('worfy.polls:'))]).toEqual([['answered'], []])
+  })
+
   it('stays in an archived Node, whose buttons are inactive with the reason', async () => {
     past = [SKILL, says(SKILL_ROUND)]
     await live()
