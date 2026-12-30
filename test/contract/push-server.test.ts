@@ -118,7 +118,8 @@ describe('the signature for Apple', () => {
   const claims = (at: number): unknown => JSON.parse(Buffer.from(apple.tokens[at]?.split('.')[1] ?? '', 'base64url').toString('utf8'))
 
   it('is made once and used again for 50 minutes, then made anew', async () => {
-    // Apple itself checks each of them: a wrong or an old one would not be `sent`.
+    const signs = vi.spyOn(crypto.subtle, 'sign')
+    // The stand-in checks each of them as Apple does: a wrong or an old one would not be `sent`.
     for (const after of [0, 1, 49 * MINUTE + 59_000, 50 * MINUTE, 99 * MINUTE]) {
       vi.setSystemTime(START + after)
       expect(await told(signed(push))).toEqual([200, null, { result: 'sent' }])
@@ -127,6 +128,7 @@ describe('the signature for Apple', () => {
     expect([second, third]).toEqual([first, first])
     expect(fourth).not.toBe(first)
     expect(fifth).toBe(fourth)
+    expect(signs).toHaveBeenCalledTimes(2)
     expect([claims(0), claims(3)]).toEqual([
       { iss: apple.teamId, iat: START / 1000 },
       { iss: apple.teamId, iat: START / 1000 + 50 * 60 },
@@ -191,6 +193,8 @@ describe('a server that is not set up', () => {
   it.each([
     ['APNS_KEY', undefined],
     ['APNS_KEY', 'not a key'],
+    // The form of a key, and none.
+    ['APNS_KEY', 'A'.repeat(180)],
     ['APNS_KEY_ID', ''],
     ['APNS_KEY_ID', 'too-long-for-an-id'],
     ['APNS_TEAM_ID', undefined],
