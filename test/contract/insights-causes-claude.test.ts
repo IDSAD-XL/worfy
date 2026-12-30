@@ -100,7 +100,10 @@ function standIn({ args, cwd }: SpawnOptions) {
     }
   }
 
+  let started = Promise.resolve()
   const turn = async (): Promise<void> => {
+    // The message may come before the start is over.
+    await started
     await hooksOf('Stop')
     for (const [index, call] of stand.calls.entries()) stand.refused.push(await guard(call, index))
     say({ type: 'result', subtype: 'success', is_error: false, session_id: 's', uuid: 'u', result: '', structured_output: stand.answer, usage: { input_tokens: 10, cache_creation_input_tokens: 200, cache_read_input_tokens: 3000, output_tokens: 40 } })
@@ -115,8 +118,10 @@ function standIn({ args, cwd }: SpawnOptions) {
       if (said.type === 'control_request') {
         if (said.request?.subtype === 'initialize') guards = (said.request.hooks?.PreToolUse ?? []).flatMap((each) => each.hookCallbackIds)
         const answers = (): void => say({ type: 'control_response', response: { subtype: 'success', request_id: said.request_id, response: { commands: [], models: [], agents: [], account: stand.account } } })
-        if (said.request?.subtype === 'initialize') void start().then(answers)
-        else answers()
+        if (said.request?.subtype === 'initialize') {
+          started = start()
+          void started.then(answers)
+        } else answers()
       } else if (said.type === 'control_response') waiting.get(said.response!.request_id)?.(said.response!.response ?? {})
       else if (said.type === 'user') void turn()
     }
