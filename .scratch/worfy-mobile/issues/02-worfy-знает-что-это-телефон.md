@@ -39,10 +39,13 @@ Assistant на телефоне (07), push (09, 10), сон компьютера
 
 - [ ] Contract test на настоящем Link-е (`test/contract/link-bench.ts`): телефон связан, назвался `ios`, ушёл и вернулся; компьютер ему не звонил; адреса получил только он.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts` exit 0 · mac - · aa9adcd32a9ca5f9e285062230b499cffcecbd9f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts` exit 0 · mac - · e8f65a014e07c852a370f24b6d159587cce17cd2
 - [ ] Unit test-ы: Autopilot, старт worfy, выбор дома Assistant-а и «что ждёт» телефон не трогают, а компьютер — как раньше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts test/contract/link-phone-app.test.ts test/unit/link-first-connection.test.ts` exit 0 · mac - · f473e99ff41bd5d570de40afda8049dd583e1258
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts test/contract/link-phone-app.test.ts test/unit/link-first-connection.test.ts` exit 0 · mac - · e8f65a014e07c852a370f24b6d159587cce17cd2
 - [ ] Старая сторона с новой в обе стороны: HELLO без новых полей и с незнакомыми.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts` exit 0 · mac - · aa9adcd32a9ca5f9e285062230b499cffcecbd9f
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts` exit 0 · mac - · e8f65a014e07c852a370f24b6d159587cce17cd2
 - [ ] Картинки Machines и окна связи с телефоном в обеих темах просмотрены.
   - evidence: screenshot pass · `../evidence/02-machines-light.png` · mac dev · aa9adcd32a9ca5f9e285062230b499cffcecbd9f · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/02-link-a-machine-dark.png` · mac dev · aa9adcd32a9ca5f9e285062230b499cffcecbd9f · scrub: 2026-12-30
