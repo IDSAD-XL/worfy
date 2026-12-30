@@ -181,10 +181,15 @@ export const RESULT_FILES_STORE = 'results'
 /**
  * The parts of a Result a Linked machine's window asks for (`results.file`): its picture in the light or the dark theme
  * — a Card's or a prototype's picture of that theme, an Evidence file (`light`) and its dark shot (`dark`) — or the
- * `.html` of a prototype (`prototype`), which the prototype viewer shows and worfy-image:// never serves.
+ * `.html` of a prototype (`prototype`), which the prototype viewer shows and worfy-image:// never serves. `light-small`
+ * and `dark-small` (worfy-mobile ticket 27) are the copy of the picture of that theme, at most SMALL_PICTURE_WIDTH wide,
+ * for the grid of a phone; worfy-image:// does not serve them either. A worfy that does not know a part refuses the call.
  */
-export const RESULT_FILE_PARTS = ['light', 'dark', 'prototype'] as const
+export const RESULT_FILE_PARTS = ['light', 'dark', 'prototype', 'light-small', 'dark-small'] as const
 export type ResultFilePart = (typeof RESULT_FILE_PARTS)[number]
+
+/** The width, in pixels, the smaller copy of a Result's picture is no wider than. */
+export const SMALL_PICTURE_WIDTH = 600
 
 /** The query parameters of a Result file's address: the Project's id, the part, and the version the window shows. */
 export const RESULT_PROJECT_PARAM = 'project'
