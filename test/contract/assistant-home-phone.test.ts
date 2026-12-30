@@ -116,10 +116,14 @@ async function world() {
   desk.service.settings.set({ projectsAccess: true })
   new RemoteCalls(desk.service)
 
-  /** A Machine linked to the desk with Full access there: its calls, and the screens it heard. */
-  const linked = async (label: string, platform: 'ios' | 'windows') => {
+  /** A Machine linked to the desk with Full access there: its calls, and the screens it heard. `late`: it says what it is only once it is connected. */
+  const linked = async (label: string, platform: 'ios' | 'windows', late = false) => {
     const machine = await bench.machine(label, { platform })
+    const own = machine.service as unknown as { hello(): object }
+    const real = own.hello.bind(machine.service)
+    if (late) own.hello = () => ({ ...real(), platform: undefined })
     await bench.link(machine, desk)
+    own.hello = real
     desk.service.settings.setLevel(idOf(machine), 'all')
     const calls = new RemoteCalls(machine.service)
     const heard: SentScreen[] = []
@@ -191,6 +195,12 @@ describe('the channels of the Assistant', () => {
     // Where the Assistant works on the other computer of the pair.
     state.record = { partner: laptop.id, home: laptop.id, on: true, version: 2 }
     for (const channel of OPEN) expect(await phone.call(channel, INPUTS[channel]), channel).toEqual(refused(worksOn(laptop.machine.service.machine.name)))
+  })
+
+  it('one that says it is a phone only over the connection has the screen over that connection already', async () => {
+    const { linked } = await world()
+    const phone = await linked('phone', 'ios', true)
+    expect(await phone.call('assistantHome.open')).toMatchObject({ ok: true })
   })
 
   it('a computer with Full access outside the pair is refused each of them, as before; only `join` asks no pair', async () => {

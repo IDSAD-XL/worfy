@@ -1679,9 +1679,11 @@ describe('a phone', () => {
     peer.setAccess('read')
     expect(await link.adapters.mac.call(peer, 'assistantHome.open', undefined, 'Mac')).toMatchObject({ ok: true })
     says = true
-    mac.pauseOver()
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
     const picked = asks(mac, 'rm -rf "$A"/*')
-    mac.pauseOver()
+    // What follows beside it has the question, so it went to whoever gets one.
+    await eventually(mac, () => expect(phone.screen()?.questions).toHaveLength(1))
     expect(heard).toEqual([])
     mac.questions.cancel()
     await picked
@@ -1695,9 +1697,11 @@ describe('a phone', () => {
     peer.setAccess('all')
     expect(await link.adapters.mac.call(peer, 'assistantHome.open', undefined, 'Mac')).toMatchObject({ ok: true })
     says = false
-    mac.pauseOver()
+    const other = phoneOf(link, 'mac')
+    await other.open()
+    const before = other.heard.length
     mac.core.ingest(question('later', SHOP))
-    mac.pauseOver()
+    await eventually(mac, () => expect(other.heard.length).toBeGreaterThan(before))
     expect(heard).toEqual([])
     expect(await link.adapters.mac.call(peer, 'assistantHome.open', undefined, 'Mac')).toEqual(refusal(NOT_THE_PAIR))
   })

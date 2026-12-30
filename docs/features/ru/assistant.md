@@ -589,7 +589,7 @@ Journal и Chat, с отставанием примерно до секунды.
 отправить нельзя, «Mac cannot be asked now», пока экран не вернётся. Поле уходит, когда из него уходит фокус.
 
 Что чату можно, он делает на home: с файлами и входами той Machine и по её выбору в «What the chat may do». На вопрос
-Claude Code отвечают лишь там. Другая Machine показывает карточку без кнопок «Assistant waits for your answer on Mac» и
+Claude Code отвечают лишь там или на [iPhone](#the-assistant-on-an-iphone). Другая Machine показывает карточку без кнопок «Assistant waits for your answer on Mac» и
 те же отметки; сама команда на неё не передаётся.
 
 Настройки Assistant-а принадлежат home: включить или выключить Duty, снять её с паузы, запустить проверку сейчас другая
@@ -668,6 +668,23 @@ Workflow, нити PR и Run-ы Autopilot-а в Project-ах той Machine он
 Masking на той Machine, приходит placeholder-ами, а когда Masking там не может узнать, что скрывать, вместо каждого текста
 приходит «Not shown here: worfy could not mask this text». Когда Machine не на связи или её доступ Off, Assistant так и говорит и не
 догадывается. Project-ы только для той машины, Session-ы вне её Project-ов и её Schedule-ы остаются там.
+
+#### The Assistant on an iPhone
+
+[iPhone](link.md#iphone), связанный с этим компьютером, может быть экраном его Assistant-а: тот же список того, что ждёт, те
+же Summary, Journal и чат, с одним Assistant-ом на две Machine или без этого. Для этого ему нужен Full access в Settings →
+Machines. С Read only или Off он не получает от Assistant-а ничего, даже списка: в чате бывают тексты Slack и Jira.
+
+- **Он может** делать со списком и Proposal-ами то же, что окно: Snooze, оценка, Start, Dismiss, Apply и Undo карточки
+  «before → after». Может писать в чат, остановить ответ и начать новый чат. Сделанное на нём видно и на компьютере.
+- **Он может ответить на вопрос чата**, например можно ли выполнить команду. Вопрос приходит целиком: команда, причина и
+  варианты, токены в нём — «[redacted]». Принимается один ответ, первый, откуда бы он ни пришёл. Более поздний получает
+  «Already answered», и по нему ничего не выполняется.
+- **Он не может** запускать самого Assistant-а у себя, делить его, переносить и открывать его настройки. От шагов ответа он получает имя,
+  состояние и время, а карточек того, что чат изменил в worfy, не получает.
+- **Assistant работает на другом компьютере из двух** — этот отвечает «The Assistant works on PC». С тем компьютером у iPhone
+  должна быть своя связь, и Full access нужен там.
+- **Full access забрали или нажали Remove** — с этого момента iPhone больше ничего не получает.
 
 ### How it works
 
@@ -748,7 +765,7 @@ Project, пункты которого она прочитать не может
 `assistantHome.changed`; `assistant.settings`, `assistant.waiting` и открытие раздела из системного уведомления остаются
 здесь; изменения настроек home и ответ на вопрос чата отказываются, от этих вопросов сюда приходит только их число,
 `asks`. `do` сверяет вход и ответ со схемами канала, вместо которого он работает, и выполняет обработчик этого канала на
-home. Третьей Linked machine отказано и при Full access.
+home. Третьей Linked machine отказано и при Full access, если это не телефон (см. ниже).
 
 - home отправляет экран целиком после изменения, не чаще раза в секунду и по одному, последний — всегда: на медленном
   соединении промежуточные экраны пропускаются. Чат уходит, только когда он изменился: полный чат — самая большая часть
@@ -761,6 +778,18 @@ home. Третьей Linked machine отказано и при Full access.
 - `assistant/home.json` отмечает переезд, который другая Machine ещё не подтвердила; до тех пор раздел говорит
   «Moving to …». Так же отмечена новая пара, которую home ещё не подтвердил: до тех пор Machine хранит свои сообщения
   без Project-а, но не показывает их.
+
+**Экран на телефоне.** Телефон с Full access вызывает те же `assistantHome.open`, `.steps` и `.do` и слышит `assistantHome.changed`, с парой и
+без неё. Его пропускает `screenCaller()`; любой другой обработчик `assistantHome.*` спрашивает `pairCaller()`, а тот отказывает телефону всегда, и
+`assistantHome.join` отказывает ему тоже. Пометка `read` у этих каналов относится к паре: телефону с Read only отказано.
+
+- `do` принимает от телефона операции из `SCREEN_OPS`, списка, выписанного поимённо: все операции окна, кроме `cardClosed`, и `answer`. От другой
+  Machine пары `answer` не принимается.
+- На экране вместо `asks` стоят `questions`: каждый вопрос со всеми полями, тексты — через `redactSecrets`. Значение, о котором только имя поля говорит,
+  что это секрет, например `password`, тоже скрыто. На `answer` к вопросу, которого уже нет, приходит ошибка `Already answered`.
+- Там, где Assistant не работает, `open`, `steps` и `do` отвечают ошибкой `The Assistant works on <name>`. Телефон, который смотрел, когда Assistant
+  уехал, получает один `assistantHome.changed` со `screen: null` и этим именем в `elsewhere`, а когда Assistant вернётся — экран целиком.
+- Уровень доступа ниже или Remove уничтожают клиент этой Machine, и подписка кончается в тот же момент.
 
 **Что делается на другой Machine пары.** Два канала, оба открыты лишь при Full access, и оба ещё раз проверяются в main
 той Machine, которая действует: вызывает Machine из пары, версия её записи о паре та же, Assistant включён, работает там
@@ -869,7 +898,7 @@ main через `assistant.pair`, `assistant.pairNotes` и `assistant.pairChange
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
 `test/contract/assistant-home-items.test.ts`, `test/contract/assistant-joined-app.test.ts`, `test/contract/assistant-home-wire.test.ts`,
 `test/unit/assistant-home-ids.test.ts`, `test/unit/assistant-partner-items.test.ts`,
-`test/contract/assistant-home-view.test.ts`, `test/unit/assistant-home-screen.test.ts`,
+`test/contract/assistant-home-view.test.ts`, `test/contract/assistant-home-phone.test.ts`, `test/unit/assistant-home-screen.test.ts`,
 `test/unit/assistant-home-routes.test.ts`, `test/unit/assistant-pair.test.tsx`,
 `test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
 `test/unit/assistant-home-serve.test.ts`, `test/contract/assistant-home-read.test.ts`,
