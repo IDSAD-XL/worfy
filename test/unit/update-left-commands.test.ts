@@ -15,7 +15,7 @@ import { ms } from '../time-scale'
 
 let root: string
 let file: string
-let children: ChildProcess[] = []
+const children: ChildProcess[] = []
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-left-commands-')))
