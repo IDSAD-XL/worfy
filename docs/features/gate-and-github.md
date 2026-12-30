@@ -898,8 +898,9 @@ the disk runs low.
 - **Which account gh runs as is kept.** It is asked only when a PR of a fork is met, again after 5 minutes, and once for a read of many
   branches. When gh refuses, the login known before stays. When none was ever known, worfy does not guess: the Pipeline board says
   "gh could not look up the PR of branch …" with gh's reason, [Run history](flight-recorder.md), [Work track](work-track.md) and the
-  Stable copy line of [Acceptance](acceptance.md) say that GitHub did not answer, and the next read asks again. All of them follow the
-  one rule of `src/main/github/own-pull.ts`; the runs of [Schedules](schedules.md) have no `PR:` line and go by the fork alone. On a
+  Stable copy line of [Acceptance](acceptance.md) say that GitHub did not answer, and the next read asks again. On the
+  board, in Run history and in the Stable copy line only a branch with no own PR beside the fork's says so, and the others keep their PRs. The merged lines of Insights are not
+  counted meanwhile when a merged PR of a fork is among those read, so that none is passed by for good. All of them follow the one rule of `src/main/github/own-pull.ts`; the runs of [Schedules](schedules.md) have no `PR:` line and go by the fork alone. On a
   GitHub Enterprise Server your own fork is not recognized: name its PR by a `PR:` line.
 - **What main accepts.** `checks.get` takes a Project root or one of its repositories, and branches that are `<epic>/<NN>` or named by the
   workflow model for that repository's Tickets. Any other refuses the whole call, so the renderer sends only branches that pass. At most 500

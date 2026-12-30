@@ -900,7 +900,9 @@ approvals, и tooltip его называет. На доске Pipeline у ка�
   на чтение многих веток. Когда gh отказал, остаётся логин, известный раньше. Когда логин ещё ни разу не был известен, worfy не гадает:
   доска Pipeline говорит «gh could not look up the PR of branch …» с причиной от gh, [Run history](flight-recorder.md),
   [Work track](work-track.md) и строка Stable copy в [Acceptance](acceptance.md) говорят, что GitHub не ответил, а следующее чтение
-  спрашивает снова. Все они следуют одному правилу из `src/main/github/own-pull.ts`; у запусков [Schedules](schedules.md) строки `PR:`
+  спрашивает снова. На доске, в Run history и в строке Stable copy так отвечает только ветка, на которой рядом с PR из fork-а нет своего; у остальных PR остаются.
+  Влитые строки в Insights тем временем не считаются, если среди прочитанных есть влитый PR из fork-а: иначе он был бы пропущен
+  навсегда. Все они следуют одному правилу из `src/main/github/own-pull.ts`; у запусков [Schedules](schedules.md) строки `PR:`
   нет, и для них решает только fork. На GitHub Enterprise Server собственный fork не узнаётся: назовите его PR строкой `PR:`.
 - **Что принимает main.** `checks.get` принимает корень Project-а или один из его репозиториев и ветки вида `<epic>/<NN>` или названные
   моделью workflow для Ticket-ов этого репозитория. Любая другая отклоняет весь вызов, поэтому renderer отправляет только подходящие ветки.
