@@ -127,8 +127,22 @@ const wholeText = (text: string | null | undefined): string | null => (typeof te
 
 const itemsOf = (thread: Thread): ThreadItem[] => (thread.turns ?? []).flatMap((turn) => turn.items)
 
-/** The last turn of the thread was interrupted: a Subagent it left running was cut off with it. */
-const lastTurnInterrupted = (thread: Thread): boolean => thread.turns?.at(-1)?.status === 'interrupted'
+/**
+ * Whether the last sign of a thread worfy started (`worfys`) is older than the worfy that reads it, `startedAt`: it ran in a
+ * Codex of the worfy before, which ended with it (deadTurns of history.ts). A thread of a terminal says nothing by its age.
+ */
+const deadBy = (sign: number | null, worfys: boolean, startedAt: number | null): boolean => worfys && startedAt !== null && sign !== null && sign < startedAt
+
+/**
+ * The last turn of the Session's thread was cut off, and a Subagent it left running with it: the turn was interrupted and
+ * has its end, or nothing runs it any more. An interrupted turn with no end is one that runs: the app-server worfy reads by
+ * does not run it, and gives it so (openTurn).
+ */
+function lastTurnCutOff(thread: Thread, startedAt: number | null): boolean {
+  const turns = thread.turns ?? []
+  const last = turns.at(-1)
+  return last?.status === 'interrupted' && (!openTurn(last) || deadBy(lastSign(turns), originOf(thread) === 'worfy', startedAt))
+}
 
 /** What tells the end of a Subagent its parent's thread has none of. */
 export interface OwnThreads {
@@ -145,15 +159,15 @@ const STATUS_OF_TURN: Readonly<Record<TurnStatus, SubagentStatus>> = { inProgres
  *
  * - The last turn of its thread has an end: that is its. Told something since (`toldAt`: send_message, followup_task), it may
  *   begin another while the turn of `parent` runs; after that it has ended as it did, as in the live chat (LiveSubagents).
- * - That turn has none, or there is no turn: it may run. In a thread of worfy (`worfys`) not when its last sign is older
- *   than this worfy, `startedAt`: it ran in a Codex of the worfy before, which ended with it (deadTurns of history.ts). Its
- *   end is not known then, and such a Subagent is `interrupted` (ADR-0085).
+ * - That turn has none, or there is no turn: it may run, unless it is dead (deadBy). Its end is not known then, and such a
+ *   Subagent is `interrupted` (ADR-0085).
  */
 function ownEnd(thread: Thread | undefined, { toldAt, parent, worfys, startedAt }: { toldAt: number | null; parent: Thread | undefined; worfys: boolean; startedAt: number | null }): { status: SubagentStatus; at: number | null } | null {
   const turns = thread?.turns ?? []
   const last = turns.at(-1)
-  const sign = Math.max(lastSign(turns) ?? -Infinity, toldAt ?? -Infinity)
-  const dead = worfys && startedAt !== null && Number.isFinite(sign) && sign < startedAt
+  const own = lastSign(turns)
+  const sign = own === null || toldAt === null ? (own ?? toldAt) : Math.max(own, toldAt)
+  const dead = deadBy(sign, worfys, startedAt)
   if (last === undefined || openTurn(last)) return dead ? { status: 'interrupted', at: sign } : null
   const end = lastSign([last])
   const parentTurn = parent?.turns?.at(-1)
@@ -188,7 +202,7 @@ export function codexSubagentTree(root: Thread, threads: readonly Thread[], item
 
   const seen = seenIn(itemsOf(root))
   for (const [parent, list] of items) if (shown.has(parent)) seenIn(list, seen)
-  const cutOff = lastTurnInterrupted(root)
+  const cutOff = lastTurnCutOff(root, own?.startedAt ?? null)
 
   const infos = new Map<string, SubagentInfo>()
   for (const childId of shown) {
@@ -270,6 +284,21 @@ async function subagentThreads(ask: CodexAsk, root: Thread): Promise<Thread[]> {
   return all
 }
 
+/**
+ * The threads of a Session's Subagents that need no second read, by id: the last turn of each has its end, and `updatedAt`
+ * is what `thread/list` said of it then. Codex moves that with every change, a second task too.
+ */
+type Settled = ReadonlyMap<string, { updatedAt: number; thread: Thread }>
+
+/** How many Sessions with a Subagent at work keep their Settled; the one asked for longest ago goes first. */
+const SETTLED_SESSIONS = 20
+
+/** What the tree uses of a settled thread: its turns, with the items about Subagents alone (seenIn), not their outputs. */
+const slim = (thread: Thread): Thread => ({
+  ...thread,
+  turns: thread.turns.map((turn) => ({ ...turn, items: turn.items.filter(({ type }) => type === 'subAgentActivity' || type === 'collabAgentToolCall') })),
+})
+
 const read = (ask: CodexAsk, threadId: string): Promise<Thread> =>
   ask.request<ThreadReadResponse, 'thread/read'>('thread/read', { threadId, includeTurns: true }, CODEX_ASK_TIMEOUT_MS).then((answer) => answer.thread)
 
@@ -292,33 +321,60 @@ export interface CodexSubagentsOptions {
 export function codexSubagentsPart(options: CodexSubagentsOptions = {}): CodexSubagentsPart {
   const start = options.start ?? appCodexStarter
   const homes = options.codexHomes ?? codexHomes
+  const settled = new Map<string, Settled>()
+  /** Keeps `next` for the next ask of the tree; with nothing at work none is due, and nothing is kept. */
+  const keep = (threadId: string, tree: readonly SubagentInfo[], next: Settled): void => {
+    settled.delete(threadId)
+    if (next.size === 0 || !flattenSubagents(tree).some(({ status }) => status === 'running')) return
+    settled.set(threadId, next)
+    for (const oldest of settled.keys()) if (settled.size > SETTLED_SESSIONS) settled.delete(oldest)
+  }
   return {
     async tree(threadId) {
       if (!(await codexThere(homes))) return []
       return withCodex(start, undefined, async (ask) => {
         const root = await read(ask, threadId)
         const threads = await subagentThreads(ask, root)
+        const updatedAt = new Map(threads.map((thread) => [thread.id, thread.updatedAt]))
+        const before = settled.get(threadId)
+        const next = new Map<string, { updatedAt: number; thread: Thread }>()
+        const readOwn = async (id: string): Promise<Thread> => {
+          const at = updatedAt.get(id)
+          const known = before?.get(id)
+          if (known !== undefined && known.updatedAt === at) {
+            next.set(id, known)
+            return known.thread
+          }
+          const thread = await read(ask, id)
+          if (at !== undefined && typeof thread.turns.at(-1)?.completedAt === 'number') next.set(id, { updatedAt: at, thread: slim(thread) })
+          return thread
+        }
         const own = new Map<string, Thread>()
         const items = new Map<string, ThreadItem[]>()
         let tree = codexSubagentTree(root, threads, items)
         const idsOf = (which: (info: SubagentInfo) => boolean): string[] => flattenSubagents(tree).flatMap((info) => (info.agentId !== null && which(info) ? [info.agentId] : []))
         // Those that spawned Subagents of their own: their items tell how those are doing.
         for (const parent of idsOf(({ children }) => children.length > 0)) {
-          const thread = await read(ask, parent)
+          const thread = await readOwn(parent)
           own.set(parent, thread)
           items.set(parent, itemsOf(thread))
         }
         if (items.size > 0) tree = codexSubagentTree(root, threads, items)
         // Those with no end there: their own threads may have it.
-        const open = idsOf(({ status }) => status === 'running' || (status === 'interrupted' && lastTurnInterrupted(root)))
-        if (open.length === 0) return tree
-        for (const id of open) {
+        for (const id of idsOf(({ status }) => status === 'running' || (status === 'interrupted' && lastTurnCutOff(root, null)))) {
           if (own.has(id)) continue
-          // One that cannot be read hides none of the others.
-          const thread = await read(ask, id).catch(() => null)
-          if (thread !== null) own.set(id, thread)
+          try {
+            own.set(id, await readOwn(id))
+          } catch (error) {
+            // One thread Codex refuses to read hides none of the others. A Codex that died or does not answer tells nothing of
+            // the rest either: without a tree the last one stays, and no Subagent that has ended runs again.
+            const { CodexRpcError } = await import('./rpc')
+            if (!(error instanceof CodexRpcError)) throw error
+          }
         }
-        return codexSubagentTree(root, threads, items, { threads: own, startedAt: options.startedAt ?? performance.timeOrigin })
+        tree = codexSubagentTree(root, threads, items, { threads: own, startedAt: options.startedAt ?? performance.timeOrigin })
+        keep(threadId, tree, next)
+        return tree
       })
     },
   }

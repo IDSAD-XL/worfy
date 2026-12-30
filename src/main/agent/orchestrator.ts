@@ -373,7 +373,7 @@ export const ORCHESTRATOR_HAS_TASKS = 'The Orchestrator\'s background tasks are 
  * another Vendor runs. An older one records nothing.
  */
 export const OWNER_CHECK_LIST_WAITS =
-  'worfy: a message with a list of accepted checks waits in the queue. An older Harness in Codex does not understand it, and none of the checks would be recorded: use "Update Harness in Codex" in the version popover, if it is there, before "Send queued".'
+  'worfy: a message with a list of accepted checks waits in the queue. An older Harness in Codex does not understand it, and none of the checks would be recorded: if the version popover shows "Update Harness in Codex" or "Install in Codex", use it before "Send queued".'
 
 /** Why the Orchestrator's Session cannot be started again now: a turn is running. */
 const inTurn = (state: string): boolean => state === 'busy' || state === 'needs_permission'
@@ -1262,12 +1262,13 @@ export class Orchestrators {
     void this.relaunch(entry, wanted)
   }
 
+  /** The waiting launch after the turn the last task's end starts, or after the grace time; at once on a Vendor that starts none (Session.reportTurn). */
   private relaunchAfterGrace(entry: Entry, run: Run): void {
     this.cancelGrace(entry)
     const timer = setTimeout(() => {
       if (entry.grace === timer) entry.grace = null
       this.relaunchIfFree(entry, run)
-    }, this.deps.returnGraceMs ?? RETURN_GRACE_MS)
+    }, run.session?.reportTurn === false ? 0 : (this.deps.returnGraceMs ?? RETURN_GRACE_MS))
     entry.grace = timer
     // A relaunch that never comes due must not keep the app (or a test) alive.
     ;(timer as { unref?: () => void }).unref?.()

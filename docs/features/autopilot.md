@@ -267,7 +267,8 @@ in the tool result that started it: when the hour runs out, the run looks at tho
 hour starts it over. That way a gate full in one silent background command, which prints a line at the end of each step,
 does not stop the run, and a task that stopped writing stops it within two hours of its last line. After the last task
 ends, the run waits up to 2 minutes for the turn its task-notification starts, then judges the Wave without that turn.
-On Codex, which starts no such turn, it judges the Wave at once.
+On Codex, which starts no such turn, it judges the Wave at once, or, when a request still
+waits for you, within 2 minutes of your answer.
 
 Every Wave after the run's first goes to a new SDK session of the Orchestrator, so the context does not grow from Wave to
 Wave. Its first prompt also tells the Orchestrator to run `wave-brief <epic>`. The Wave stays in the current session when the

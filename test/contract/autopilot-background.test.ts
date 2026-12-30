@@ -795,6 +795,65 @@ describe('Autopilot waits for the background tasks of its Orchestrator', () => {
     await until(async () => (await h.kinds()).includes('wave-finished'), 'Wave 1 to finish')
   })
 
+  // worfy-polish ticket 613: Codex starts no turn with the end of a task (Session.reportTurn), so none is waited for.
+  const noReportTurn = (session: object): void => void Object.defineProperty(session, 'reportTurn', { value: false })
+
+  it('on a Vendor that starts no turn with the end of a task the Wave is judged at once, and the next one goes to a new session', async () => {
+    const h = harness({ script: noLastTurn('no-report-turn') })
+    await waveWaitsForTasks(h)
+    noReportTurn(await h.session())
+    writeTicket(1, 'done — 2026-10-06')
+    writeTicket(2, 'done — 2026-10-06')
+    h.releases.release('tasks')
+    await until(async () => (await taskIds(h)).length === 1 && (await h.session()).state === 'idle', 'the turn after the first task')
+    h.releases.release('tasks')
+    await until(() => h.clock.pending().includes(0), 'the run to go on without a wait')
+    h.clock.fire(0)
+    // No turn may still come in the old session, so its context is not kept.
+    await until(() => h.requests.length === 3, 'Wave 2 in a new session')
+    expect(h.requests.map((request) => request.unattended)).toEqual([false, true, true])
+  })
+
+  it('there a request that waits for the person after the last task has ended is looked at once in two minutes, not without a pause', async () => {
+    const h = harness({ script: noLastTurn('no-report-turn-parked') })
+    await waveWaitsForTasks(h)
+    const session = await h.session()
+    noReportTurn(session)
+    let parked = 1
+    Object.defineProperty(session, 'parkedRequests', { value: () => parked })
+    h.releases.release('tasks')
+    await until(async () => (await taskIds(h)).length === 1 && (await h.session()).state === 'idle', 'the turn after the first task')
+    h.releases.release('tasks')
+    await until(async () => (await taskIds(h)).length === 0, 'the last task to end')
+    await until(() => h.clock.pending().length > 0 && !h.clock.pending().includes(BACKGROUND_STALL_MS), 'the wait after the last task')
+    expect(h.clock.pending()).toEqual([TASKS_GRACE_MS])
+    const waits = h.clock.sets
+    for (const looks of [1, 2, 3]) {
+      h.clock.fire(TASKS_GRACE_MS)
+      expect(h.clock.pending()).toEqual([TASKS_GRACE_MS])
+      expect(h.clock.sets - waits).toBe(looks)
+    }
+    expect(await h.kinds()).not.toContain('run-stopped')
+    parked = 0
+    h.clock.fire(TASKS_GRACE_MS)
+    await until(async () => (await h.kinds()).some((kind) => kind === 'wave-finished' || kind === 'run-stopped'), 'the Wave to be judged')
+  })
+
+  it('there a stopped run gives the Orchestrator back as soon as its last task has ended', async () => {
+    const h = harness({ script: noLastTurn('no-report-turn-return'), returnGraceMs: 60_000, refuseModeChange: true })
+    await pickMode(h, 'default')
+    await waveWaitsForTasks(h)
+    noReportTurn(await h.session())
+    h.clock.fire(BACKGROUND_STALL_MS)
+    await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to stop')
+    h.releases.release('tasks')
+    await until(async () => (await taskIds(h)).length === 1 && (await h.session()).state === 'idle', 'the turn after the first task')
+    expect(h.orchestrators.isUnattended(PROJECT)).toBe(true)
+    h.releases.release('tasks')
+    await until(() => !h.orchestrators.isUnattended(PROJECT), 'the attended Orchestrator')
+    await until(async () => (await h.kinds()).at(-1) === 'orchestrator-returned', 'the orchestrator-returned line')
+  })
+
   // "Interrupt" of the warning that the memory runs out (worfy-polish ticket 550): the tasks end, and the Wave is not sent again.
   it('an Interrupt that ends the background tasks between two turns stops the run as interrupted', async () => {
     const h = harness()

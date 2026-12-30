@@ -448,7 +448,7 @@ After **Stop autopilot**, should a turn or a background task still be alive, and
 not change the Session (the agent refused the change of permission mode), the old way holds: the status already says
 `stopped`, but the Orchestrator stays unattended and the display stays on until they end. The tasks may keep working
 during that time. After the last task the Orchestrator waits 30 seconds for the turn its task-notification starts, then
-goes back.
+goes back; on Codex, which starts no such turn, it goes back at once.
 
 A new run may start during that wait, from the Autopilot button or from `autopilot_start`, unless a turn is still running.
 It takes the same unattended Orchestrator over as it is. The Orchestrator is not started again, so its background tasks

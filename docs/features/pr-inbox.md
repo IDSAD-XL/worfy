@@ -359,7 +359,7 @@ of that turn come into the draft, and its end finishes the review. After a resta
 opened it again, this works once Review mode has read the draft with that Session open: open the pull request in it again.
 Before that the Session is told that the review was stopped.
 A review is still being written while the Session has a background task, such as a Subagent that checks something after the
-Session's turn ended. When the last task ends, worfy waits up to 2 minutes for the turn it starts. A task that never ends
+Session's turn ended. When the last task ends, worfy waits up to 2 minutes for the turn it starts; Codex starts none, so there the review is done at once. A task that never ends
 does not hold you: Stop and Take over work, and closing the Session ends the review.
 Stop and Take over end the turn and the background tasks, and the agent does not go on by itself, also when a task had just
 ended. When the Session had background tasks, worfy starts its agent again with the same conversation, which can take a few

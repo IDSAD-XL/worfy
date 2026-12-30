@@ -4958,7 +4958,9 @@ export class Autopilot {
     if (!tasks || restart) this.clearTasksTimer(run)
     if (!tasks || run.tasksTimer !== null) return
     const live = this.liveTasks(run)
-    const grace = run.session?.reportTurn === false ? 0 : (this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
+    // A request parked for the owner starts the limit over (below), so it needs the time there too.
+    const noWait = run.session?.reportTurn === false && (run.session.parkedRequests?.() ?? 0) === 0
+    const grace = noWait ? 0 : (this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
     const ms = live.length > 0 ? (this.deps.backgroundStallMs ?? BACKGROUND_STALL_MS) : grace
     // The output files of the live tasks as the limit starts; none in the grace time, when no task lives.
     const marks: OutputMarks | null = live.length > 0 ? outputMarks(run.taskOutputs, live) : null
@@ -4971,7 +4973,7 @@ export class Autopilot {
         // in one silent Bash, worfy-polish ticket 61): the limit starts over.
         if (marks !== null && outputChanged(marks, outputMarks(run.taskOutputs, this.liveTasks(run)))) return this.tasksTimer(run, false)
         return this.readAndFeed(run, 'stop', (tickets) => {
-          run.turnMayCome = true
+          run.turnMayCome = run.session?.reportTurn !== false
           return { type: 'tasks-timeout', tasks: this.liveTasks(run).length, tickets }
         }, 'claims')
       })

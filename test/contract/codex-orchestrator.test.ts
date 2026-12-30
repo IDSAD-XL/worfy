@@ -499,6 +499,8 @@ describe('Autopilot on a Codex Orchestrator (worfy-multi-vendor ticket 37)', () 
     expect(view.vendor).toBe(next)
     expect(h.registry.get(view.sessionId!).queued()).toMatchObject({ items: [{ text: list }], paused: true })
     expect(h.observed.flatMap((event) => (event.type === 'notice' && event.text === OWNER_CHECK_LIST_WAITS ? [event.kind] : []))).toEqual(Array<string>(told).fill('notification'))
+    // The buttons of the version popover, as they are for a Harness that is old in Codex and for one that is not there.
+    for (const button of ['"Update Harness in Codex"', '"Install in Codex"', '"Send queued"']) expect(OWNER_CHECK_LIST_WAITS).toContain(button)
   })
 
   it("starts on the Project's defaultVendor: a Node saved with a Claude Code session starts a new Codex thread on the Vendor's own model, and the next start resumes that thread", async () => {

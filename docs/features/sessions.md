@@ -1315,7 +1315,7 @@ transcript files are parsed into ([Vendors](vendors.md)). The
 events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. A Subagent's events
 (its calls, their answers, its text) are not among them: each Subagent keeps its own newest 100, so Subagents push none of
 the 5000 out. A list goes when the Subagent's task finishes or its tree says it ended (a live Codex Session sends no end of
-a Subagent's own Subagent), and every list when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
+a Subagent's own Subagent); an end in the tree older than the Subagent's last start is of a task before, and the list stays. Every list goes when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
 one that stepped longest ago going first. Its own Agent and Workflow calls and their answers are in both, for
 the Subagent tree. An approval of Auto-approval All is not among the 5000 either: the store keeps the ids of the approved
 calls beside them, for the marks. `queue`, `settings`,
