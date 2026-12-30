@@ -13,7 +13,7 @@
 // - pull_request and push: the files that differ between BASE and HEAD. When every one of them is a
 //   document (isDocument), only lint-typecheck runs: lint is the check that reads documents
 //   (HANDOFF.md, the lessons, Cyrillic in code) and it takes a minute. Otherwise a push to main runs
-//   every job, the whole suite in each. A pull request runs the Linux and Windows jobs and only the
+//   every job but mobile, the whole suite in each. A pull request runs the Linux and Windows jobs and only the
 //   macOS jobs its diff asks for: the free plan runs 5 macOS jobs at a time, and pull requests
 //   waited 26 to 67 minutes in that queue. macos-package runs when it changes a build input
 //   (isBuildInput) or a path whose packaged branch only the @packaged tests run (isPackagedPath,
@@ -49,6 +49,8 @@
 //   cannot be read, no file changed — leaves `tests-base` empty: the whole suite.
 //   harness-standalone runs on a pull request only when it changes a path of isStandalonePath
 //   (harness/, package.json, ci.yml); a push runs it with every other job.
+//   mobile runs on a pull request only when it changes a path of isMobilePath (src/shared/,
+//   scripts/hermes-check.mjs, package.json, ci.yml), and on no push.
 // - workflow_dispatch: JOB=check runs lint-typecheck and linux-tests, as the batch run of a Wave did
 //   before CI ran on pull requests; JOB=full-macos runs lint-typecheck and the macOS jobs.
 //
@@ -65,14 +67,23 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { listSpecs, readTimings } from './e2e-shard.mjs'
 
-const JOBS = ['lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'harness-standalone']
+const JOBS = ['lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'harness-standalone', 'mobile']
 const MACOS = ['macos-tests', 'macos-e2e', 'macos-package']
+// What a push to main runs: every job but mobile, which every pull request with such a change ran before
+// it; a push takes all the 20 Linux and Windows jobs the free plan runs at a time.
+const PUSH = JOBS.filter((name) => name !== 'mobile')
 
 // The paths whose change makes a pull request run harness-standalone, the Harness installed without the
 // app on three systems (worfy-harness-standalone ticket 02): the Harness with its practice project
 // (harness/), package.json (the job installs the Claude Code of the Agent SDK it pins) and the
 // workflow itself. Any other change leaves the job and its three runners, one of them macOS, alone.
 export const isStandalonePath = (path) => path.startsWith('harness/') || path === 'package.json' || path === '.github/workflows/ci.yml'
+
+// The paths whose change makes a pull request run mobile, the check that Hermes, the engine of the phone
+// app, takes the regular expressions of the shared code (worfy-mobile ticket 24): that code, the script,
+// package.json (the versions of the compiler and of the packages the shared code imports) and the workflow.
+const MOBILE_FILES = ['scripts/hermes-check.mjs', 'package.json', '.github/workflows/ci.yml']
+const isMobilePath = (path) => path.startsWith('src/shared/') || MOBILE_FILES.includes(path)
 
 // Folders whose every file counts as code, Markdown included: the app, the tests, the Harness, the
 // scripts and the design spec. Tests read Markdown from them: test/contract/harness-evals-outcome.test.ts
@@ -687,17 +698,22 @@ function decide(env) {
     return { error: `workflow_dispatch with job ${JSON.stringify(env.JOB ?? '')}: expected check or full-macos` }
   }
   if (event !== 'pull_request' && event !== 'push') return { error: `event ${JSON.stringify(event)}: expected pull_request, push or workflow_dispatch` }
+  const every = only(event === 'push' ? PUSH : JOBS)
   const files = changedFiles(env.BASE ?? '')
-  if (files === null) return { expect: only(JOBS), why: `the files changed since ${JSON.stringify(env.BASE ?? '')} could not be read` }
-  if (files.length === 0) return { expect: only(JOBS), why: 'no file changed' }
+  if (files === null) return { expect: every, why: `the files changed since ${JSON.stringify(env.BASE ?? '')} could not be read` }
+  if (files.length === 0) return { expect: every, why: 'no file changed' }
   const code = files.filter((file) => !isDocument(file))
   if (code.length === 0) return { expect: only(['lint-typecheck']), why: `documents only: ${files.join(' ')}` }
   const why = `code changed: ${code.slice(0, 20).join(' ')}${code.length > 20 ? ` and ${code.length - 20} more` : ''}`
-  if (event === 'push') return { expect: only(JOBS), why }
+  if (event === 'push') return { expect: every, why }
   const decided = pullRequest(code, code.includes(CI_WORKFLOW) ? ciPackaging(env.BASE) : null, env.BASE)
   if (!code.some(isStandalonePath)) {
     decided.expect['harness-standalone'] = false
     decided.notes.push('no path of harness/, package.json or ci.yml, so no harness-standalone')
+  }
+  if (!code.some(isMobilePath)) {
+    decided.expect.mobile = false
+    decided.notes.push('no path that scripts/hermes-check.mjs checks, so no mobile')
   }
   const testsBase = commitOf(env.BASE)
   const tests = testsBase ? `linux-tests and windows run the test files the diff touches since ${testsBase}` : 'the base commit could not be named, so linux-tests and windows run every test file'
