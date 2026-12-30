@@ -105,6 +105,16 @@ describe('the git rows of Health and the license of Xcode', () => {
     expect(checked).toEqual([])
   })
 
+  it('another failure after the refusal is not taken for a git that works', async () => {
+    git.answer = REFUSES
+    await runGit('/project', ['status']).catch(() => undefined)
+    await settle()
+    git.answer = { code: 128, stdout: '', stderr: 'fatal: not a git repository\n' }
+    await runGit('/project', ['status']).catch(() => undefined)
+    await settle()
+    expect(checked).toHaveLength(2)
+  })
+
   it('the focus of a window checks the rows at once while the license stops git, and only then', async () => {
     focus()
     await settle()
