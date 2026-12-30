@@ -62,14 +62,19 @@ Source: [spec.md](../spec.md), раздел 7; раздел 4, строки об
   - evidence: test-run pass · `node .scratch/worfy-live-blocks/check/run-tasks.mjs` exit 0 · mac - · 372467a091ee84732862ca3e4d240c9400f978a0
 - [ ] Unit test `test/unit/live-blocks-parse.test.ts`: верный блок; кавычки, `\n` и кириллица; цикл; ссылка в никуда; незнакомый компонент; предел; текст, оборванный на каждом знаке, не бросает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-blocks-parse.test.ts --repeats 9` exit 0 · mac - · 2ca1aca8a7837c26614762f02c9aec9dd28c9976
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/live-blocks-parse.test.ts --repeats 9` exit 0 · mac - · 9f6c66b38f3997d989e0793aad19914edc4bdade
 - [ ] Unit test `test/unit/assistant-live-blocks.test.tsx`: карточка берёт название и состояние из view, даже если текст ответа говорит другое; Snooze в беседе меняет вкладку дел и наоборот; ушедшее и незнакомое дело.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-live-blocks.test.tsx test/unit/assistant-window.test.ts test/contract/assistant-home-view.test.ts --repeats 9` exit 0 · mac - · 2ca1aca8a7837c26614762f02c9aec9dd28c9976
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-live-blocks.test.tsx test/unit/assistant-window.test.ts test/contract/assistant-home-view.test.ts --repeats 9` exit 0 · mac - · 9f6c66b38f3997d989e0793aad19914edc4bdade
 - [ ] Там же: опрос отвечен одним сообщением; после «New chat» прежний сложен; Assistant выключен — кнопки неактивны; тот же блок в чате обычной Session — code block.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-live-blocks.test.tsx --repeats 9` exit 0 · mac - · 2ca1aca8a7837c26614762f02c9aec9dd28c9976
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-live-blocks.test.tsx --repeats 9` exit 0 · mac - · 9f6c66b38f3997d989e0793aad19914edc4bdade
 - [ ] Contract test: раздел инструкции есть у чата и его нет у пробуждения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/worfy-app-tools.test.ts test/unit/assistant-query.test.ts --repeats 9` exit 0 · mac - · 2ca1aca8a7837c26614762f02c9aec9dd28c9976
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/worfy-app-tools.test.ts test/unit/assistant-query.test.ts --repeats 9` exit 0 · mac - · 9f6c66b38f3997d989e0793aad19914edc4bdade
 - [ ] Contract test: ни один компонент записи не ведёт к каналу `invoke` из данных блока, кроме действий `ItemCard` над делом, которое есть в view.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/live-blocks-channels.test.tsx --repeats 9` exit 0 · mac - · 2ca1aca8a7837c26614762f02c9aec9dd28c9976
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/live-blocks-channels.test.tsx --repeats 9` exit 0 · mac - · 9f6c66b38f3997d989e0793aad19914edc4bdade
 - [ ] E2E `test/e2e/assistant.spec.ts`: список дел в беседе, Dismiss, карточка изменилась, строка есть в Journal.
 - [ ] Снимки в обеих темах: пять дел, ушедшее дело, опрос, узкая панель.
   - evidence: screenshot pass · `../evidence/08-five-light-360.png` · mac dev · 2ca1aca8a7837c26614762f02c9aec9dd28c9976 · scrub: 2026-12-30
@@ -82,6 +87,18 @@ Source: [spec.md](../spec.md), раздел 7; раздел 4, строки об
   - evidence: screenshot pass · `../evidence/08-pollfolded-dark-216.png` · mac dev · 2ca1aca8a7837c26614762f02c9aec9dd28c9976 · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/08-polloff-light-172.png` · mac dev · 2ca1aca8a7837c26614762f02c9aec9dd28c9976 · scrub: 2026-12-30
   - evidence: screenshot pass · `../evidence/08-polloff-dark-216.png` · mac dev · 2ca1aca8a7837c26614762f02c9aec9dd28c9976 · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-five-light-360.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-five-dark-216.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-gone-light-216.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-gone-dark-360.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-poll-light-216.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-poll-dark-360.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-pollfolded-light-360.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-pollfolded-dark-216.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-polloff-light-172.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-polloff-dark-216.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-failed-light-360.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/08-failed-dark-216.png` · mac dev · 9f6c66b38f3997d989e0793aad19914edc4bdade · scrub: 2026-12-30
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
