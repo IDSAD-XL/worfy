@@ -358,6 +358,8 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   private readonly endpoints = new WeakMap<LinkConnection, string>()
   /** Connections this side closed for an address set by hand; their journal line is already written. */
   private readonly replaced = new WeakSet<LinkConnection>()
+  /** When each Machine was last heard over its connections that ended while another stayed open. */
+  private readonly heardBefore = new Map<string, number>()
   /** Machines removed here that may not know it yet, each with the timer that ends the wait for its dial. */
   private readonly refusing = new Map<string, NodeJS.Timeout>()
   private server: LinkServer | null = null
@@ -487,14 +489,14 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
   /**
    * Addresses another worfy may type to reach this one, `host:port` (IPv6 in brackets): the listen
    * address when it is a single one, else the machine's addresses as linkAddresses lists them.
-   * Empty while the server does not listen.
+   * Empty while the server does not listen. `tailscaleFirst`: whether those of Tailscale come first; as the switch says by default.
    */
-  addresses(): string[] {
+  addresses(tailscaleFirst = this.settings.get().tailscale): string[] {
     const port = this.listeningPort()
     if (port === null) return []
     const host = this.options.listenHost
     if (host !== undefined && host !== ALL_INTERFACES && host !== '0.0.0.0' && this.options.listInterfaces !== true) return [host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`]
-    return linkAddresses(this.interfaces(), port, this.settings.get().tailscale)
+    return linkAddresses(this.interfaces(), port, tailscaleFirst)
   }
 
   // ---- "Link a machine" on this side (B) -------------------------------------------------------
@@ -1187,6 +1189,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     }
     const connection = new LinkConnection(ws, record.id, direction, {
       ...(this.options.pingIntervalMs === undefined ? {} : { pingIntervalMs: this.options.pingIntervalMs }),
+      now: () => this.now(),
       warn: this.warn,
     })
     const stream = new EventStream(connection)
@@ -1225,8 +1228,14 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       if (code === CLOSE_REPLACED && !this.replaced.has(connection)) this.logReplaced(record.id, connection, this.openConnection(record.id))
       const now = this.store.get(record.id)
       const name = now?.name ?? record.name
-      if (this.isConnected(record.id)) return
-      if (isPhone(now?.platform)) this.store.touch(record.id, { lastSeen: this.now() })
+      const heardAt = Math.max(connection.heardAt, this.heardBefore.get(record.id) ?? 0)
+      if (this.isConnected(record.id)) {
+        this.heardBefore.set(record.id, heardAt)
+        return
+      }
+      this.heardBefore.delete(record.id)
+      // Not this moment: a computer that slept, or whose network went, notices the end long after the phone left.
+      if (isPhone(now?.platform)) this.store.touch(record.id, { lastSeen: heardAt })
       this.emit('disconnected', { id: record.id, name, reason })
     })
     this.sendHello(connection)
@@ -1239,8 +1248,9 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
     const hello: Hello = { ...this.hello(), accepts: this.messages.names().slice(0, MAX_ACCEPTS), patches: [...PATCHED_PUSHES] }
     const side = this.sides.get(connection)
     if (side !== undefined) hello.stream = side.stream.id
-    // Whole whatever "Link through Tailscale" says: turned on later, the phone need not come home to learn the address.
-    if (isPhone(this.store.get(connection.machineId)?.platform)) hello.addresses = this.addresses().slice(0, MAX_ADDRESSES)
+    // Whole whatever "Link through Tailscale" says: turned on later, the phone need not come home to learn the address. Those
+    // of Tailscale first: they work at home and away, and no list of local ones cuts them off.
+    if (isPhone(this.store.get(connection.machineId)?.platform)) hello.addresses = this.addresses(true).slice(0, MAX_ADDRESSES)
     connection.send({ t: 'msg', name: helloMessage.name, payload: this.messages.outgoing(helloMessage, hello) })
   }
 

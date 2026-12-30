@@ -109,10 +109,11 @@ to merge. The steps tick themselves off when done, and the list can be skipped a
 a Project that worfy creates itself for Getting started: a small local git repository without GitHub, in Full mode, with one
 Epic and one Ticket. Agents really work in it, and a button on the screen Done deletes it along with its Profile.
 
-A **Machine** is a computer of the user with worfy installed. More exactly, a Machine is tied to a worfy data folder, so
-two installs with different data folders on one computer, such as a dev build and the Stable copy, are two Machines. A
-Project lives on exactly one Machine, where its folder is and its Sessions, worktrees and Gate run. A repository connected
-on two Machines is two Projects, each with its own Canvas.
+A **Machine** is a computer of the user with worfy installed, or an iPhone with the worfy app; an iPhone is only a client
+and holds no Projects. More exactly, a computer is a Machine by its worfy data folder, so two installs with different data
+folders on one computer, such as a dev build and the Stable copy, are two Machines. A Project lives on exactly one
+Machine, where its folder is and its Sessions, worktrees and Gate run. A repository connected on two Machines is two
+Projects, each with its own Canvas.
 
 A **Linked machine** is a Machine connected to this one by a 6-digit code. The link is two-way, and either side can remove
 it (Remove). If access "Linked machines can work with my Projects" is on here (it is off by default), the Linked machine

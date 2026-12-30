@@ -99,7 +99,10 @@ function useNameOf(projectId: string, orchestrator: ReadonlySet<string>): (ask: 
     if (ask.target.kind !== 'session') return ask.title
     if (orchestrator.has(ask.target.sessionId)) return ORCHESTRATOR_TITLE
     const id = ask.target.sessionId
-    return askSessionTitle(id, nodes?.find((node) => node.id === sessionNodeOf(projectId, nodes, id))?.data.name)
+    const own = nodes?.find((node) => node.id === sessionNodeOf(projectId, nodes, id))?.data.name
+    if (typeof own === 'string' && own !== '') return own
+    // The Node of a Session worfy runs keeps no name: main gives the title of its history. A worfy of before gave the id.
+    return askSessionTitle(id, ask.title === id ? null : ask.title)
   }
 }
 

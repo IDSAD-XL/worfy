@@ -18,8 +18,8 @@
 //   sees the Machine at now, when it sees one elsewhere (`seenAt`).
 //
 // A phone is never dialled (worfy-mobile ticket 02; ADR-0133): it listens nowhere, dials by itself and is away most of
-// the day. Each dial goes to one of LinkService.linkedComputers(), and only they count as unavailable. A Machine that
-// says it is a phone only in a `hello` stops being dialled then.
+// the day. Each dial goes to one of LinkService.linkedComputers(), and only they count as unavailable. That is read
+// before each dial, so a Machine that says it is a phone only in a `hello` is not dialled from then on.
 //
 // Both sides dial: each keeps its own connections, and a Machine counts as online while any
 // connection to it, made by either side, is open (LinkService.isConnected). A refusal for another
@@ -114,9 +114,6 @@ export class LinkConnections extends EventEmitter<{ changed: [] }> {
       this.emit('changed')
     })
     this.listen('unlinked', ({ id }: { id: string }) => this.drop(id))
-    this.listen('hello', ({ id }: { id: string }) => {
-      if (this.peers.has(id) && !this.isDialled(id)) this.drop(id)
-    })
     this.listen('certificate-changed', () => this.emit('changed'))
     for (const machine of this.service.linkedComputers()) this.dial(machine.id)
   }

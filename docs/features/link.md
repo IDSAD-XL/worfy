@@ -44,7 +44,7 @@ Settings → Machines. Both are described under [Linked machine](#linked-machine
 - **A Machine belongs to a data folder.** The first check of the link had to work with a dev build and the Stable copy
   on one Mac, so a Machine cannot be recognised by its computer's name, and two worfy cannot share a port
   ([ADR-0052](../adr/0052-machines-and-linking.md), [ADR-0023](../adr/0023-separate-data-roots-packaged-and-dev.md)).
-  The roles host and client belong to one connection. Any Machine plays both.
+  The roles host and client belong to one connection. Any computer plays both; an iPhone is only a client.
 - **Self-signed certificate, no certificate authority.** The certificate is ECDSA P-256, valid for 20 years, and
   starts a day in the past. Trust rests on the fingerprint remembered at linking, so no root certificate is installed
   anywhere.
@@ -155,12 +155,14 @@ worfy is open on it, and leaves when that is closed.
   it, no wait for it at the start, and it is not offered as the second computer of the Assistant. Projects
   in the sidebar has no group for it, "Add project" does not list it, and the Command palette has only "Remove
   machine…" for it.
-- **Its row in Machines** says `iPhone`, and while it is away `iPhone, last connected 5 min ago`. Offline is its usual
-  state and not a fault. It has Remove, without Reconnect and Change address….
+- **Its row in Machines** says `iPhone`, and while it is away `iPhone, last connected 5 min ago`, counted from its
+  last answer. Offline is its usual state and not a fault. It has Remove, without Reconnect and Change address….
 - **It learns the addresses of this computer.** Once connected it gets the local-network addresses and the Tailscale
   ones, and gets them again when they change, so an iPhone linked at home finds the computer on the road too. No other
   Linked machine gets that list, and no log has it. "Link through Tailscale" has to be on here for a connection over
-  Tailscale; the iPhone has no such setting.
+  Tailscale; the iPhone has no such setting. Known limit: when the port of worfy was taken at its start and the system
+  picked another, an iPhone that was away does not know it. It stays Offline until the new address is typed on it, for
+  worfy does not call it.
 
 A Machine says of itself that it is an iPhone. No right depends on it.
 
@@ -315,7 +317,7 @@ of network or a restart of worfy. The Tailscale address works in both cases.
 
 This is what a window on this Machine does with a Project of another one.
 
-**Opening.** With at least one Linked machine, the Projects section groups Projects by Machine: this one first, then
+**Opening.** With at least one linked computer, the Projects section groups Projects by Machine: this one first, then
 the others by name. Each Linked machine has its state: Online or Unavailable, and "Read only" beside Online when it
 shares that way. A Machine with access off shows the line `<name> doesn't share its Projects`. A click on a Project of
 another Machine loads the window again on that Machine. A window shows the Projects of one Machine, and the toolbar
@@ -351,7 +353,7 @@ does: there the Sent mark of the item says that the decision has gone. The line 
 shows for a message sent while the Machine was already known to be unreachable, which did not go. A refusal of the
 Session reads as its own reason.
 
-**Add project.** With Linked machines, "Add project" first asks for the Machine. On this Machine it opens the system
+**Add project.** With a linked computer, "Add project" first asks for the Machine. On this Machine it opens the system
 folder picker. On a Linked machine the folders are browsed inside worfy, up to 2000 per folder, and the Project is
 added over there without changing its active Project. On a Windows machine Up from `C:\` leads to "This PC", the list of
 its drives; a drive that does not answer within 2 seconds is not in it. A draft of the Profile, or a write of it, longer than the 30 seconds

@@ -231,7 +231,7 @@ tooltip «⋯». Идущую очередь меняет только чело�
 - Session использует только Browser profile с отметкой «Available to Autopilot», при открытии Browser обязана назвать
   Ticket этого Epic-а и никогда не входит в аккаунт. Подробности — на [странице Browser](browser.md).
 - worfy просит систему держать экран включённым от начала run-а до конца, в том числе во время ожиданий ([Autopilot faults and recovery](autopilot-faults.md)).
-- Если есть Linked machines, chip «on <Machine>» под кнопкой говорит, какая Machine ведёт run. Linked machine с полным
+- Если связан компьютер, chip «on <Machine>» под кнопкой говорит, какая Machine ведёт run. Linked machine с полным
   доступом может запускать и останавливать run. С доступом read-only она видит состояние, а её кнопки неактивны. Run
   всегда выполняется на Machine Project-а.
 - Когда в `main` собственного репозитория worfy в Harness есть изменения, которых нет в этой сборке, под кнопкой стоит

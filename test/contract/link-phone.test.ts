@@ -6,9 +6,10 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AutopilotRunsLink } from '../../src/main/link/autopilot-runs'
+import type { LinkConnection } from '../../src/main/link/connection'
 import { LinkConnections } from '../../src/main/link/connections'
 import { linkedMachinesMet } from '../../src/main/link/first-connection'
-import { defineLinkMessage, helloMessage } from '../../src/main/link/messages'
+import { defineLinkMessage, helloMessage, MAX_ADDRESSES } from '../../src/main/link/messages'
 import { wireAppLink } from '../../src/main/link/service'
 import { LinkedMachineStore, PORT_OF_NONE } from '../../src/main/link/store'
 import { ms } from '../time-scale'
@@ -38,6 +39,8 @@ function keep(machine: BenchMachine): LinkConnections {
 }
 
 const online = (from: BenchMachine, to: BenchMachine): boolean => from.service.isConnected(to.service.machine.id)
+/** Resolves once `from` has told of the end of its last connection: what it keeps of it is written by then. */
+const ended = (from: BenchMachine): Promise<void> => new Promise((resolve) => from.service.once('disconnected', () => resolve()))
 const recordOf = (from: BenchMachine, to: BenchMachine) => from.service.linkedMachines().find(({ id }) => id === to.service.machine.id)
 /** What `machine` sends in each `hello` from now on. */
 function hellosOf(machine: BenchMachine): { to: string; addresses: unknown; platform: unknown }[] {
@@ -109,14 +112,83 @@ describe('a phone is linked', () => {
     await bench.link(phone, desk)
     await until(() => online(desk, phone) && recordOf(desk, phone)?.lastSeen !== undefined)
     phones.stop()
-    bench.advance(60_000)
-    const gone = bench.now
+    // The computer slept through the end of the connection: it notices hours after the phone last answered.
+    const answered = bench.now
+    bench.advance(9 * 3_600_000)
+    const end = ended(desk)
     await phone.service.stop()
-    await until(() => !online(desk, phone))
-    expect(recordOf(desk, phone)).toMatchObject({ platform: 'ios', lastSeen: gone, connected: false })
+    await end
+    expect(recordOf(desk, phone)).toMatchObject({ platform: 'ios', lastSeen: answered, connected: false })
     await bench.restart(desk)
-    expect(recordOf(desk, phone)).toMatchObject({ platform: 'ios', lastSeen: gone, connected: false })
+    expect(recordOf(desk, phone)).toMatchObject({ platform: 'ios', lastSeen: answered, connected: false })
     expect(desk.service.linkedComputers()).toEqual([])
+  })
+
+  it('a pong counts as an answer of the phone: the time is kept at the end of the connection, and no pong writes the record', async () => {
+    await bench.close()
+    bench = new LinkBench({ pingIntervalMs: 25 })
+    const desk = await bench.machine('desk', { platform: 'mac' })
+    const phone = await bench.machine('phone', { platform: 'ios' })
+    const phones = keep(phone)
+    await bench.link(phone, desk)
+    await until(() => online(desk, phone) && recordOf(desk, phone)?.lastSeen !== undefined)
+    const linked = bench.now
+    const file = join(desk.dataDir, 'link', 'linked.json')
+    const written = readFileSync(file, 'utf8')
+    bench.advance(60_000)
+    const [connection] = (desk.service as unknown as { connections: Map<string, Set<LinkConnection>> }).connections.get(phone.service.machine.id)!
+    await until(() => connection!.heardAt === bench.now)
+    expect(readFileSync(file, 'utf8')).toBe(written)
+    expect(recordOf(desk, phone)?.lastSeen).toBe(linked)
+    phones.stop()
+    const end = ended(desk)
+    await phone.service.stop()
+    await end
+    expect(recordOf(desk, phone)?.lastSeen).toBe(linked + 60_000)
+  })
+
+  it('of two connections the later answer counts, whichever ends last', async () => {
+    const desk = await bench.machine('desk', { platform: 'mac' })
+    const phone = await bench.machine('phone', { platform: 'ios' })
+    await bench.link(phone, desk)
+    await phone.service.connect(desk.service.machine.id)
+    await until(() => recordOf(desk, phone)?.lastSeen !== undefined)
+    const connections = (desk.service as unknown as { connections: Map<string, Set<LinkConnection>> }).connections.get(phone.service.machine.id)!
+    const [first] = connections
+    bench.advance(60_000)
+    const answered = bench.now
+    // A second one, while the first stays open and silent.
+    const phoneSide = phone.service as unknown as { connections: Map<string, Set<LinkConnection>> }
+    const own = phoneSide.connections.get(desk.service.machine.id)!
+    phoneSide.connections.delete(desk.service.machine.id)
+    await phone.service.connect(desk.service.machine.id)
+    await until(() => connections.size === 2 && [...connections].at(-1)!.heardAt === answered)
+    bench.advance(60_000)
+    ;[...connections].at(-1)!.terminate()
+    await until(() => connections.size === 1)
+    // The one left heard nothing since the first minute.
+    expect([...connections]).toEqual([first])
+    expect(first!.heardAt).toBeLessThan(answered)
+    const end = ended(desk)
+    first!.terminate()
+    for (const each of own) each.terminate()
+    await end
+    expect(recordOf(desk, phone)?.lastSeen).toBe(answered)
+  })
+
+  it('of more addresses than a `hello` holds the ones through Tailscale stay, also while «Link through Tailscale» is off', async () => {
+    const entry = (address: string) => ({ address, netmask: '255.255.255.0', family: 'IPv4' as const, mac: '00:00:00:00:00:00', internal: false, cidr: `${address}/24` })
+    const local = Array.from({ length: MAX_ADDRESSES + 10 }, (_, index) => entry(`10.0.0.${index + 1}`))
+    const desk = await bench.machine('desk', { platform: 'mac', listInterfaces: true, networkInterfaces: () => ({ en0: local, utun4: [entry('100.64.0.7')] }) })
+    const phone = await bench.machine('phone', { platform: 'ios' })
+    const heard = heardBy(phone)
+    keep(phone)
+    await bench.link(phone, desk)
+    await until(() => heard.length > 0)
+    expect(desk.service.settings.get().tailscale).toBe(false)
+    const port = bench.portOf(desk)
+    expect(heard[0]).toHaveLength(MAX_ADDRESSES)
+    expect((heard[0] as string[]).slice(0, 2)).toEqual([`100.64.0.7:${port}`, `10.0.0.1:${port}`])
   })
 
   it('alone it gets the addresses of the computer, at once and after a change of network, and no line of the log has them', async () => {
@@ -176,6 +248,42 @@ describe('a phone is linked', () => {
     await until(() => !online(desk, phone))
     expect(dials).not.toHaveBeenCalled()
     expect(desk.service.linkedComputers()).toEqual([])
+  })
+
+  it('one that was dialled as a computer until its `hello` said what it is is dialled no more, a dial under way included', async () => {
+    const desk = await bench.machine('desk', { platform: 'mac' })
+    const attic = await bench.machine('attic', { platform: 'windows' })
+    const phone = await bench.machine('phone', { platform: 'ios' })
+    const own = phone.service as unknown as { hello(): object }
+    const real = own.hello.bind(phone.service)
+    own.hello = () => ({ ...real(), platform: undefined, port: 9 })
+    const dialled = vi.spyOn(desk.service, 'connect')
+    const dialsTo = (machine: BenchMachine): number => dialled.mock.calls.filter(([id]) => id === machine.service.machine.id).length
+    const keeper = keep(desk)
+    await bench.link(phone, desk)
+    await bench.link(desk, attic)
+    own.hello = real
+    await until(() => dialsTo(phone) >= 2)
+    // A dial that hangs, as to a port behind a firewall, until the phone has come and gone.
+    let fail: () => void = () => undefined
+    const connect = desk.service.connect.bind(desk.service)
+    dialled.mockImplementation((id, ...rest) => (id === phone.service.machine.id ? new Promise((_resolve, reject) => (fail = () => reject(new Error('timed out')))) : connect(id, ...rest)))
+    const before = dialsTo(phone)
+    await until(() => dialsTo(phone) > before)
+    const phones = keep(phone)
+    await until(() => recordOf(desk, phone)?.platform === 'ios')
+    phones.stop()
+    const end = ended(desk)
+    await phone.service.stop()
+    await end
+    const last = dialsTo(phone)
+    fail()
+    await until(() => !keeper.isDialing(phone.service.machine.id))
+    await attic.service.stop()
+    const there = dialsTo(attic)
+    await until(() => dialsTo(attic) >= there + 3)
+    expect(dialsTo(phone)).toBe(last)
+    expect(keeper.lastError(phone.service.machine.id)).toBeNull()
   })
 
   it('one whose `hello` names no platform stays a phone, and that it was connected counts', async () => {

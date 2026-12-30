@@ -450,13 +450,13 @@ Read only так же, как с Full access, а с Off — нет ([Link](link.
 #### One Assistant for two machines
 
 У двух Linked machines может быть один общий Assistant ([ADR-0129](../../adr/0129-one-assistant-for-a-pair-of-machines.md)).
-Он работает на одной Machine из двух, это его home, для Project-ов обеих, и может переехать на другую. Пока есть
-Linked machine, верх Settings → Assistant говорит, как обстоят дела:
+Он работает на одной Machine из двух, это его home, для Project-ов обеих, и может переехать на другую. Пока связан
+компьютер, верх Settings → Assistant говорит, как обстоят дела:
 
 | Состояние | Что показано |
 |---|---|
-| Linked machine нет | ничего нового |
-| Пары нет | для каждой Linked machine «PC has its own Assistant» и **Use one for both…** |
+| Связанного компьютера нет | ничего нового |
+| Пары нет | для каждого связанного компьютера «PC has its own Assistant» и **Use one for both…** |
 | Пары нет, а здешний Assistant выключен ради пары, которая не получилась | ещё и «Assistant is off on this PC», причина и **Turn on** |
 | Пара, Assistant здесь | «Assistant runs on this Mac, for this Mac and PC», **Move to PC** и **Separate…** |
 | Пара, Assistant там | «Assistant runs on PC, for this Mac and PC», **Run here** и **Separate…** |

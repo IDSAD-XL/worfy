@@ -104,12 +104,13 @@ it('a phone in the windows: its platform, when it was last connected, no hint, a
   const { id } = phone.service.machine
   await expect.poll(() => row()).toMatchObject({ id, state: 'online', platform: 'ios' })
 
-  // The iPhone is put away: the row says since when.
+  // The iPhone is put away: the row says when it last answered, not when its connection ended a minute later.
   keeper.stop()
+  const heardAt = bench.now
   bench.advance(60_000)
   await phone.service.stop()
   await expect.poll(() => row()?.state).toBe('unavailable')
-  expect(row()).toMatchObject({ platform: 'ios', lastSeen: bench.now })
+  expect(row()).toMatchObject({ platform: 'ios', lastSeen: heardAt })
   expect(row()?.hint).toBeUndefined()
 
   const dials = vi.spyOn(desk.service, 'connect')

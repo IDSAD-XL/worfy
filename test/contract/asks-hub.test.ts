@@ -1741,7 +1741,8 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect([viewListeners.size, layoutListeners.size]).toEqual([0, 0])
   })
 
-  it("names a Session as the window does: by the Node that names it, the one its view is of, the one a window made for it; the Orchestrator's by its role (worfy-mobile ticket 02)", async () => {
+  // The Nodes the real NodeSessions makes keep no name: test/contract/asks-session-titles.test.ts.
+  it("finds the Node of a Session as the window does — the one that names it, the one its view is of, the one a window made for it — and reads its own name, or what it saves of the Session; the Orchestrator's by its role (worfy-mobile ticket 02)", async () => {
     const { appAskNodes } = await import('../../src/main/asks/app')
     const nodes = [
       { id: 'node-a', kind: 'session', data: { sessionId: 'own', name: 'fix login' } },
@@ -1749,7 +1750,9 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       { id: 'node-b', kind: 'session', data: { name: 'New session' } },
       { id: 'session:outside', kind: 'session', data: { name: 'in a terminal' } },
       { id: 'node-o', kind: 'orchestrator', data: { sessionId: 'orch-saved', name: 'Orchestrator of demo' } },
-      { id: 'node-n', kind: 'session', data: { sessionId: 'nameless' } },
+      // As worfy makes them: identifiers alone; the older ones name no Vendor.
+      { id: 'node-n', kind: 'session', data: { origin: 'worfy', vendor: 'codex', sessionId: 'nameless' } },
+      { id: 'node-m', kind: 'session', data: { origin: 'worfy', sessionId: 'older', name: '' } },
     ]
     const app = appAskNodes({
       list: (projectId) => (projectId === ALPHA ? [{ nodeId: 'node-b', sessionId: 'pending-1', sdkSessionId: 'sdk-1', state: 'closed' }] : []) as never,
@@ -1757,8 +1760,9 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
       layout: () => ({ get: () => ({ layout: { nodes } }), onChange: () => () => undefined }) as never,
       orchestrator: (projectId) => (projectId === ALPHA ? 'orch-live' : null),
     })
-    const names = ['own', 'pending-1', 'sdk-1', 'outside', 'orch-saved', 'orch-live', 'nameless', 'nowhere'].map((id) => app.name(ALPHA, id))
-    expect(names).toEqual(['fix login', 'New session', 'New session', 'in a terminal', 'Orchestrator', 'Orchestrator', null, null])
+    const names = ['own', 'pending-1', 'sdk-1', 'outside', 'orch-saved', 'orch-live', 'nameless', 'older', 'nowhere'].map((id) => app.name(ALPHA, id))
+    expect(names).toEqual(['fix login', 'New session', 'New session', 'in a terminal', 'Orchestrator', 'Orchestrator', null, null, null])
+    expect(['nameless', 'older', 'pending-1', 'nowhere'].map((id) => app.saved?.(ALPHA, id))).toEqual([{ vendor: 'codex', id: 'nameless' }, { vendor: 'claude', id: 'older' }, null, null])
   })
 
   it('the title of an Ask of a Session is its name, else the beginning of its id; a new name is a new list; a Session that asks nothing is not looked up (worfy-mobile ticket 02)', async () => {

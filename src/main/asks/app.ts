@@ -6,9 +6,9 @@ import type { AgentEvent } from '../../shared/agent/events'
 import { ORCHESTRATOR_TITLE } from '../../shared/asks/asks'
 import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { SESSION_NODE_KIND, sessionNodeId } from '../../shared/ipc/sessions'
-import { isArchived } from '../../shared/layout/types'
+import { isArchived, type LayoutNode } from '../../shared/layout/types'
 import { mainThreadEvents } from '../../shared/transcript/parse'
-import type { VendorId } from '../../shared/vendors/vendor'
+import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { onSessionNodeView, sharedNodeSessions } from '../agent/app-node-sessions'
 import { sharedOrchestrators } from '../agent/app-orchestrators'
 import { sharedRegistry } from '../agent/app-registry'
@@ -47,6 +47,8 @@ export function appAskParts(): AppAskParts {
     schedules: scheduleStore(),
     nodes: appAskNodes(),
     pollHistory: appPollHistory,
+    // The registry and the list of the Codex threads of the Canvas itself: what they have read is not read again.
+    titles: { read: async (root, session) => (await import('../ipc/claude-home')).appSessionTitle(root, session) },
     now: () => Date.now(),
   }
 }
@@ -109,22 +111,29 @@ const APP_NODE_SOURCES: AskNodeSources = {
  * so the text of a streaming Session builds nothing.
  */
 export function appAskNodes(app: AskNodeSources = APP_NODE_SOURCES): NonNullable<AppAskParts['nodes']> {
+  /** The Session's Node, found as the window finds it (sessionNodeOf, src/renderer/project-panel/in-work-sources.ts): the one that names the Session, the one its view is of, else the one a window made for it. */
+  const nodeOf = (projectId: string, sessionId: string): LayoutNode | undefined => {
+    const { nodes } = app.layout().get(projectId).layout
+    const naming = nodes.find((node) => node.data.sessionId === sessionId)
+    if (naming !== undefined) return naming
+    const id = app.list(projectId).find((view) => view.sessionId === sessionId || view.sdkSessionId === sessionId)?.nodeId ?? sessionNodeId(sessionId)
+    return nodes.find((node) => node.id === id)
+  }
   return {
     list: app.list,
     archived: (projectId, nodeId) => {
       const node = app.layout().get(projectId).layout.nodes.find((each) => each.id === nodeId)
       return node !== undefined && isArchived(node)
     },
-    // Found as the window finds it (sessionNodeOf, src/renderer/project-panel/in-work-sources.ts): the Node that names the
-    // Session, the one its view is of, else the one a window made for it.
     name: (projectId, sessionId) => {
       if (app.orchestrator(projectId) === sessionId) return ORCHESTRATOR_TITLE
-      const { nodes } = app.layout().get(projectId).layout
-      const naming = nodes.find((node) => node.data.sessionId === sessionId)
-      if (naming?.kind === ORCHESTRATOR_KIND) return ORCHESTRATOR_TITLE
-      const id = naming?.id ?? app.list(projectId).find((view) => view.sessionId === sessionId || view.sdkSessionId === sessionId)?.nodeId ?? sessionNodeId(sessionId)
-      const name = nodes.find((node) => node.id === id)?.data.name
-      return typeof name === 'string' ? name : null
+      const node = nodeOf(projectId, sessionId)
+      if (node?.kind === ORCHESTRATOR_KIND) return ORCHESTRATOR_TITLE
+      return typeof node?.data.name === 'string' && node.data.name !== '' ? node.data.name : null
+    },
+    saved: (projectId, sessionId) => {
+      const { sessionId: id, vendor } = nodeOf(projectId, sessionId)?.data ?? {}
+      return typeof id === 'string' && id !== '' ? { vendor: typeof vendor === 'string' ? vendor : UNNAMED_VENDOR, id } : null
     },
     onChange: (listener) => {
       const changes = askNodeChanges(listener)

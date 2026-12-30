@@ -218,6 +218,31 @@ describe('the Asks of a Project', () => {
     expect(heard.get(LINKED)!.at(-1)?.asks[0]?.title).toBe(`${head}…`)
   })
 
+  it('the title main read from the history is whole: masked first, then cut to the length the Canvas shows (worfy-mobile ticket 02)', async () => {
+    live.get(ID)!.requests = [question('Go on?')]
+    // The value stands where the cut falls: cut first, a piece of it would stay.
+    const head = 'word '.repeat(38)
+    read = () => ({ ...nothing, sessions: [{ ...asking(), title: `${head}${TOKEN} and more` }] })
+    expect((await one(WINDOW)).title).toBe(`${head}${TOKEN.slice(0, 199 - head.length)}…`)
+    expect((await one(LINKED)).title).toBe(`${head}…`)
+    // Without a space the title is cut all the same, and stays.
+    read = () => ({ ...nothing, sessions: [{ ...asking(), title: 'x'.repeat(260) }] })
+    changed(PROJECT)
+    await vi.waitFor(() => expect(heard.get(LINKED)!.at(-1)?.asks[0]?.title).toBe(`${'x'.repeat(199)}…`))
+    expect(heard.get(WINDOW)!.at(-1)?.asks[0]?.title).toBe(`${'x'.repeat(199)}…`)
+  })
+
+  it.each([
+    ['of 199 characters', `${'word '.repeat(38)}goes on…`.padStart(199, 'w')],
+    ['of 200 characters', `${'word '.repeat(38)}goes on…`.padStart(200, 'w')],
+    ['of 200 characters without a space', `${'x'.repeat(199)}…`],
+  ])('a question %s that ends with «…» keeps its last word there: only a title is cut by a list (worfy-mobile ticket 02)', async (_name, text) => {
+    expect([199, 200]).toContain(text.length)
+    live.get(ID)!.requests = [question(text)]
+    expect((await one(WINDOW)).text).toBe(text)
+    expect((await one(LINKED)).text).toBe(text)
+  })
+
   it('masks the name of a tool and its command apart: a command that begins with a table is known as one', async () => {
     live.get(ID)!.requests = [permission({ command: 'password,id\nhunter2-Zq81,1' }, `mcp__${BY_HAND}`)]
     expect((await one(WINDOW)).text).toBe(`mcp__${BY_HAND}: password,id\nhunter2-Zq81,1`)

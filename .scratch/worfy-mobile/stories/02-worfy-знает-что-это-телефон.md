@@ -11,7 +11,7 @@ worfy считал связанный iPhone ещё одним компьюте�
 
 ## 2. Кто из связанных — компьютер
 
-Code: `src/main/link/service.ts:461-468` · key lines: 464, 467
+Code: `src/main/link/service.ts:463-470` · key lines: 466, 469
 
 ```ts
   /**
@@ -32,7 +32,7 @@ Code: `src/main/link/service.ts:461-468` · key lines: 464, 467
 
 ## 3. Платформа остаётся в записи
 
-Code: `src/main/link/service.ts:1300-1311` · key lines: 1302, 1307, 1310
+Code: `src/main/link/service.ts:1310-1321` · key lines: 1312, 1317, 1320
 
 ```ts
     const before = this.store.get(machineId)?.platform
@@ -57,15 +57,16 @@ Code: `src/main/link/service.ts:1300-1311` · key lines: 1302, 1307, 1310
 
 ## 4. Адреса компьютера — только телефону
 
-Code: `src/main/link/service.ts:1242-1244` · key lines: 1243
+Code: `src/main/link/service.ts:1251-1254` · key lines: 1253
 
 ```ts
-    // Whole whatever "Link through Tailscale" says: turned on later, the phone need not come home to learn the address.
-    if (isPhone(this.store.get(connection.machineId)?.platform)) hello.addresses = this.addresses().slice(0, MAX_ADDRESSES)
+    // Whole whatever "Link through Tailscale" says: turned on later, the phone need not come home to learn the address. Those
+    // of Tailscale first: they work at home and away, and no list of local ones cuts them off.
+    if (isPhone(this.store.get(connection.machineId)?.platform)) hello.addresses = this.addresses(true).slice(0, MAX_ADDRESSES)
     connection.send({ t: 'msg', name: helloMessage.name, payload: this.messages.outgoing(helloMessage, hello) })
 ```
 
-- Что делает: кладёт в `hello` локальные адреса и адреса Tailscale, если на другом конце телефон.
+- Что делает: кладёт в `hello` адреса Tailscale, потом локальные, не больше 50, если на другом конце телефон.
 - Почему здесь: `hello` уходит по соединению, которое уже прошло проверку сертификата и токена, а ticket требует отдавать адреса только телефону.
 - Без него: телефон знал бы один адрес, который ввёл человек, и вне дома не нашёл бы компьютер.
 - Требование: [Что строить, пункт 5](../issues/02-worfy-знает-что-это-телефон.md#что-строить)
@@ -89,29 +90,30 @@ export const PORT_OF_NONE = 9
 - Требование: [Что строить, пункт 3](../issues/02-worfy-знает-что-это-телефон.md#что-строить)
 - Риски и пробелы test-ов: старая сборка не запускалась, test читает запись её правилом для порта.
 
-## 6. Имя Session-а в Ask даёт main
+## 6. Заголовок Session-а в Ask даёт main
 
-Code: `src/main/asks/app.ts:118-128` · key lines: 121, 125
+Code: `src/main/asks/sources.ts:326-337` · key lines: 329, 331, 332
 
 ```ts
-    // Found as the window finds it (sessionNodeOf, src/renderer/project-panel/in-work-sources.ts): the Node that names the
-    // Session, the one its view is of, else the one a window made for it.
-    name: (projectId, sessionId) => {
-      if (app.orchestrator(projectId) === sessionId) return ORCHESTRATOR_TITLE
-      const { nodes } = app.layout().get(projectId).layout
-      const naming = nodes.find((node) => node.data.sessionId === sessionId)
-      if (naming?.kind === ORCHESTRATOR_KIND) return ORCHESTRATOR_TITLE
-      const id = naming?.id ?? app.list(projectId).find((view) => view.sessionId === sessionId || view.sdkSessionId === sessionId)?.nodeId ?? sessionNodeId(sessionId)
-      const name = nodes.find((node) => node.id === id)?.data.name
-      return typeof name === 'string' ? name : null
-    },
+  const titleOf = (projectId: string, sessionId: string): string => {
+    let name: string | null = null
+    try {
+      name = parts.nodes?.name(projectId, sessionId) ?? null
+      // Not when nobody listens: a title found later would reach nobody.
+      const saved = name === null && listening && parts.titles !== undefined ? (parts.nodes?.saved?.(projectId, sessionId) ?? null) : null
+      if (saved !== null) name = titles.of(projectId, sessionId, saved)
+    } catch (error) {
+      log(`[asks] the layout of ${projectId} could not be read`, error)
+    }
+    return askSessionTitle(sessionId, name)
+  }
 ```
 
-- Что делает: ищет Node Session-а в Layout и берёт его имя.
-- Почему здесь: Layout-а у телефона нет, а ticket требует то же имя, что раньше давало окно.
-- Без него: в списке на телефоне вместо имени стоял бы id.
+- Что делает: берёт своё имя Node, а без него — последний известный заголовок из истории Claude Code или Codex.
+- Почему здесь: ни Layout-а, ни истории у телефона нет, а Node Session-а, которую ведёт worfy, имени в Layout не хранит.
+- Без него: у такого Session-а и в окне, и на телефоне стояло бы «Session» и начало id.
 - Требование: [Что строить, пункт 6](../issues/02-worfy-знает-что-это-телефон.md#что-строить)
-- Риски и пробелы test-ов: правило поиска стоит и здесь, и в окне; если одно изменится, имена разойдутся.
+- Риски и пробелы test-ов: `titles.of` не ждёт чтения истории, поэтому первый список может прийти ещё с «Session <начало id>». Правило поиска Node стоит и в main, и в окне; если одно изменится, заголовки разойдутся. С настоящими `claude` и `codex` не проверялось.
 
 ## 7. Что сознательно не меняли
 
@@ -121,7 +123,8 @@ Code: `src/main/asks/app.ts:118-128` · key lines: 121, 125
 ## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs test/contract/link-phone.test.ts` — exit 0: настоящая связь двух и трёх сервисов на этой машине, старая сторона с новой в обе стороны.
-- Восемь правил сломаны по очереди, каждый раз красный test.
+- `node scripts/vitest-electron.mjs test/contract/asks-session-titles.test.ts` — exit 0: заголовок в Ask у Node, которые создал настоящий `NodeSessions`, для Claude Code и для Codex, с программами-заменителями.
+- Одиннадцать правил сломаны по очереди, каждый раз красный test.
 - eslint изменённых файлов и проверка типов — exit 0.
 - Machines, Settings, окно связи и Remove сняты в headless Chrome в обеих темах и просмотрены.
 - Окно Electron, e2e и настоящий iPhone здесь не проверялись.
@@ -130,10 +133,10 @@ Code: `src/main/asks/app.ts:118-128` · key lines: 121, 125
 
 1. Телефон назвался в `hello` компьютером. Что он получит сверх прежнего?
    - Ответ: никаких прав. worfy начнёт зря ему звонить и ждать его при старте, а адресов больше не пришлёт: платформа решает только это.
-   - Строки: `src/main/link/service.ts:463-467`
+   - Строки: `src/main/link/service.ts:465-469`
 2. Почему `hello` уходит второй раз, когда Machine впервые назвалась телефоном?
    - Ответ: первый ушёл при открытии соединения, когда worfy ещё не знал о телефоне, и адресов в нём не было.
-   - Строки: `src/main/link/service.ts:1309-1310`
+   - Строки: `src/main/link/service.ts:1319-1320`
 3. Почему порт телефона — 9, а не пусто?
    - Ответ: сборка до этой требует число и при пустом порте отложила бы весь список; на порте 9 никто не отвечает, и новая сборка туда не звонит.
    - Строки: `src/main/link/store.ts:21-25`

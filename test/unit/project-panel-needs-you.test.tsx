@@ -269,6 +269,15 @@ describe('Needs you in the Project panel', () => {
     expect(screen.queryByTestId('project-panel-need-you')).toBeNull()
   })
 
+  it('names a Session by its Node, else by the title main gives, else by the beginning of its id, as with a worfy of before (worfy-mobile ticket 02)', async () => {
+    const own = { ...permission('s-2', 'r2'), title: 'Release notes, as main had it' }
+    const titled = { ...permission('7c1d2e3f-aaaa', 'r3'), title: 'Tidy up the build output' }
+    await mount([pullRequests(1), own, titled, permission('0123456789abcdef', 'r4')])
+    const named = [own, titled, permission('0123456789abcdef', 'r4')].map(({ id }) => within(lineOf(id)).getAllByRole('button')[0]!.textContent)
+    expect(named).toEqual([expect.stringContaining('Release notes'), expect.stringContaining('Tidy up the build output'), expect.stringContaining('Session 01234567')])
+    expect(named[0]).not.toContain('as main had it')
+  })
+
   it('one Ask stands open, the others are one line each; a line opens its Ask in place of the one open; the number on the tab Work', async () => {
     await mount([question('s-1', 'q-1'), permission('s-2', 'req-1'), pullRequests(2)])
     expect(section()).not.toBeNull()
