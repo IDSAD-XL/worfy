@@ -16,7 +16,7 @@ const PRICES: Readonly<Record<Model, { input: number; output: number }>> = {
 export const MONTH_MAX = 50_000_000
 export const CALLS_PER_DAY = 20
 
-/** A token of source has three characters or more; with two the reserve is above any real price. */
+/** A token of source has two and a half characters or more; with two the reserve is above any real price. */
 const BYTES_PER_TOKEN = 2
 
 export const costOf = (model: Model, { input, output }: Usage): number => Math.ceil(input * PRICES[model].input + output * PRICES[model].output)
