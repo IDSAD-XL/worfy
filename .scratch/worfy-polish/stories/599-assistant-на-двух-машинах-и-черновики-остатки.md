@@ -38,7 +38,7 @@ export async function reaches(service: Pick<LinkService, 'connectionTo' | 'on' |
 
 ## 3. Потерянный ответ — повод спросить ещё раз
 
-Code: `src/main/assistant/home/tell.ts:92-106` · key lines: 103, 105
+Code: `src/main/assistant/home/tell.ts:107-121` · key lines: 118, 120
 
 ```ts
 async function ask(deps: TellThereDeps, partner: string, note: Pick<ToldNote, 'itemId' | 'body'>, again = true): Promise<boolean> {
@@ -107,7 +107,7 @@ Code: `src/main/agent/client-events.ts:327-336` · key lines: 330, 334
 
 ## 6. Файл, путь которого скрыл Masking, узнаётся по остатку имени
 
-Code: `src/renderer/session/drafts.ts:532-536` · key lines: 534, 535
+Code: `src/renderer/session/drafts.ts:535-539` · key lines: 537, 538
 
 ```ts
 function isMaskedPath(seen: string, path: string): boolean {
@@ -121,7 +121,7 @@ function isMaskedPath(seen: string, path: string): boolean {
 - Почему здесь: ticket называет `drafts.ts`; поле хранит настоящий путь, а очередь Linked machine — скрытый.
 - Без него: путь не совпадал ни с чем, и после Close текст стоял в поле второй раз со строкой «Attached files».
 - Требование: [Что случилось](../issues/599-assistant-на-двух-машинах-и-черновики-остатки.md#что-случилось)
-- Риски и пробелы test-ов: совпадение засчитывается, только если подходит ровно одно место (`src/renderer/session/drafts.ts:621`). В сомнении текст стоит дважды. Что решили ticket-ы 592 и 595 о картинках, не менялось.
+- Риски и пробелы test-ов: совпадение засчитывается, только если подходит ровно одно место (`src/renderer/session/drafts.ts:624`). В сомнении текст стоит дважды. Что решили ticket-ы 592 и 595 о картинках, не менялось.
 
 ## 7. Голый номер PR при двух репозиториях ничей
 
@@ -143,19 +143,20 @@ export const ticketNaming = <T extends PrLines>(row: Pick<PrInboxRow, 'repo' | '
 - Почему здесь: ticket называет `rows.ts`; это правило читают PR inbox, карточки, доска Pipeline, Run history и Work track.
 - Без него: `PR: #41` в Ticket-е двух репозиториев привязывал #41 обоих, то есть и чужой PR.
 - Требование: [Что случилось](../issues/599-assistant-на-двух-машинах-и-черновики-остатки.md#что-случилось)
-- Риски и пробелы test-ов: свой PR такой Ticket по-прежнему получает по ветке. Harness такую строку и не принимает, но её можно написать руками.
+- Риски и пробелы test-ов: свой PR такой Ticket по-прежнему получает по ветке. `ticket pr` такую строку не пишет, но её можно написать руками, и `wave-brief` читает её по-старому.
 
 ## 8. Как Project называет свой репозиторий, знает main
 
-Code: `src/main/github/in-project.ts:20-27` · key lines: 24, 25
+Code: `src/main/github/in-project.ts:20-28` · key lines: 25, 26
 
 ```ts
   const known = (await Promise.all(layout.repos.map(async ({ name, path }) => (await remotes(path)).map((repo) => ({ name, repo }))))).flat()
   for (const { repo } of known) {
     const names = known.filter((each) => same(each.repo, repo)).map(({ name }) => name)
     const onGithub = repo.slice(repo.indexOf('/') + 1)
-    const isAnothers = known.some((each) => !same(each.repo, repo) && (same(each.name, onGithub) || same(each.repo.slice(each.repo.indexOf('/') + 1), onGithub)))
-    found.set(repo.toLowerCase(), { ...(layout.repos.length === 1 ? { only: true } : {}), names: [...new Set(isAnothers ? names : [...names, onGithub])] })
+    // By every folder of the layout: one without a repository on GitHub has its name too.
+    const isTaken = layout.repos.some(({ name }) => same(name, onGithub)) || known.some((each) => !same(each.repo, repo) && same(each.repo.slice(each.repo.indexOf('/') + 1), onGithub))
+    found.set(repo.toLowerCase(), { ...(layout.repos.length === 1 ? { only: true } : {}), names: isTaken ? names : [...names, onGithub] })
   }
   return found
 ```
@@ -164,7 +165,7 @@ Code: `src/main/github/in-project.ts:20-27` · key lines: 24, 25
 - Почему здесь: имя даёт layout, а репозиторий — `origin` папки; вместе они есть только в main. В renderer имена приходят необязательным полем строки `inProject`.
 - Без него: Ticket с `Repo: core` не находил PR репозитория `demo/shared-lib`.
 - Требование: [Что случилось](../issues/599-assistant-на-двух-машинах-и-черновики-остатки.md#что-случилось)
-- Риски и пробелы test-ов: старая сборка на другой Machine поля не шлёт, и всё идёт по имени на GitHub, как раньше. Проводка трёх читателей корня (`src/main/ipc/runs.ts:140` и такие же строки в `ticket-path.ts` и `work-track.ts`) своего test-а не имеет.
+- Риски и пробелы test-ов: старая сборка на другой Machine поля не шлёт, и всё идёт по имени на GitHub, как раньше. Проводка трёх читателей корня (`src/main/ipc/runs.ts:149` и такие же строки в `ticket-path.ts` и `work-track.ts`) своего test-а не имеет.
 
 ## 9. Аккаунт без пользователя не задерживает счёт
 
@@ -179,11 +180,11 @@ Code: `src/main/github/prs.ts:613-618` · key lines: 614, 616
     }
 ```
 
-- Что делает: когда GitHub отказывает назвать аккаунт навсегда (token GitHub App: HTTP 403 или 404), отдаёт свои PR без тех, что из fork-ов, и один раз говорит об этом в log-е.
+- Что делает: когда GitHub отказывает назвать аккаунт навсегда (token GitHub App: «Resource not accessible by integration»), отдаёт свои PR без тех, что из fork-ов, и один раз говорит об этом в log-е.
 - Почему здесь: Insights берёт влитые PR из этого списка; `src/main/insights/` — другой ticket Wave, и там ничего не менялось.
 - Без него: один влитый PR из fork-а оставлял Insights без единой строки, и причины не было нигде.
 - Требование: [Что случилось](../issues/599-assistant-на-двух-машинах-и-черновики-остатки.md#что-случилось)
-- Риски и пробелы test-ов: rate limit, обрыв и просроченный token задерживают счёт, как раньше. Если аккаунт потом сменят, старые PR из fork-ов уже не посчитаются.
+- Риски и пробелы test-ов: rate limit, обрыв, просроченный token и любой другой 403 задерживают счёт, как раньше: в сомнении отказ не постоянный. Если аккаунт потом сменят, старые PR из fork-ов уже не посчитаются.
 
 ## 10. Что сознательно не меняли
 
@@ -195,7 +196,7 @@ Code: `src/main/github/prs.ts:613-618` · key lines: 614, 616
 
 ## 11. Как проверено
 
-- Каждое правило убрано по одному, и его test краснеет: 62 mutant-а и ещё 5 на пункты 4, 5 и 6, список — в «Итоге» ticket-а.
+- Каждое правило убрано по одному, и его test краснеет: 62 mutant-а, ещё 5 на пункты 4, 5 и 6 и 25 после review, список — в «Итоге» ticket-а.
 - Test-ы, которые называет diff, все test-ы Masking, `assistant-home-*`, `app-user-model-id` и `main-ipc-wiring`: exit 0. Проверка типов и eslint: exit 0.
 - На двух компьютерах, на настоящем GitHub и в окне приложения не проверялось.
 
@@ -205,7 +206,7 @@ Code: `src/main/github/prs.ts:613-618` · key lines: 614, 616
 
 1. Почему home спрашивает второй раз, а не показывает уведомление сразу, когда ответ потерян?
    - Ответ: другая Machine, скорее всего, показала его и помнит это. Второй вопрос отличает «показано» от «не дошло», и уведомление чаще всего остаётся одним.
-   - Строки: `src/main/assistant/home/tell.ts:103-105`
+   - Строки: `src/main/assistant/home/tell.ts:118-120`
 2. Почему пункт, который перестал ждать за время вопроса, забывается, а не отмечается сообщённым?
    - Ответ: о нём не сообщил никто. Когда он снова начнёт ждать, человек должен о нём узнать.
    - Строки: `src/main/assistant/window/notices.ts:69-71`

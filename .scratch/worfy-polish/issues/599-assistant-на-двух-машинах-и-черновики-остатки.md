@@ -28,10 +28,13 @@ Source: замечания review Ticket-ов worfy-assistant-home 06 и 07, wor
 
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/contract/linked-answers.test.ts test/unit/message-drafts.test.tsx test/contract/pr-inbox.test.ts -t "ticket 599" --repeats 9` exit 0 · mac - · 77e68022f51414b241b5292b16c50dd29d302176
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/contract/linked-answers.test.ts test/contract/pr-inbox.test.ts test/contract/pr-search.test.ts test/contract/card-bridge.test.ts test/unit/message-drafts.test.tsx test/unit/checks-badges.test.tsx test/unit/canvas-actions.test.tsx test/unit/card-bridge-overlay.test.tsx -t "ticket 599" --repeats 9` exit 0 · mac - · 929792632a615466f06f08765bec0eb525741f75
 - [ ] Старая сборка worfy на второй Machine работает как прежде: новых обязательных полей в сообщениях Link нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/unit/pr-inbox-view.test.tsx test/contract/link-short-drop.test.ts` exit 0 · mac - · 77e68022f51414b241b5292b16c50dd29d302176
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/unit/pr-inbox-view.test.tsx test/contract/link-short-drop.test.ts test/contract/masking-unreadable.test.ts test/contract/app-user-model-id.test.ts test/contract/main-ipc-wiring.test.ts test/contract/assistant-home-*.test.ts` exit 0 · mac - · 929792632a615466f06f08765bec0eb525741f75
 - [ ] `test/contract/masking-unreadable.test.ts`, все test-ы Masking, `assistant-home-*`, `app-user-model-id`, `main-ipc-wiring` — exit 0.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-unreadable.test.ts test/contract/app-user-model-id.test.ts test/contract/main-ipc-wiring.test.ts test/contract/assistant-home-*.test.ts` exit 0 · mac - · 77e68022f51414b241b5292b16c50dd29d302176
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/unit/pr-inbox-view.test.tsx test/contract/link-short-drop.test.ts test/contract/masking-unreadable.test.ts test/contract/app-user-model-id.test.ts test/contract/main-ipc-wiring.test.ts test/contract/assistant-home-*.test.ts` exit 0 · mac - · 929792632a615466f06f08765bec0eb525741f75
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -64,10 +67,10 @@ Source: замечания review Ticket-ов worfy-assistant-home 06 и 07, wor
 - Пункт 7: у run-а с одной Session имена те же, что в её чате. Переименовывается только значение, чьё имя в этом run-е уже занято. Session, чью таблицу нельзя прочесть, закрывает свои
   тексты и те, о которых неизвестно, чьи они.
 - Пункт 8: путь узнаётся по остатку, только если подходит ровно один файл и от имени файла что-то видно. Иначе текст стоит дважды: повтор лучше потери. Решения 592 и 595 о вставленных картинках не менялись.
-- Пункт 9, голый `PR: #N` при двух `Repo:`: не называет ни одного PR, как и в Harness (`harness/bin/TICKETS.md`, «Header»). Свой PR такой Ticket получает по ветке.
+- Пункт 9, голый `PR: #N` при двух `Repo:`: не называет ни одного PR; `ticket pr` такую строку и не пишет (`harness/bin/TICKETS.md`, «Header»). Свой PR такой Ticket получает по ветке.
 - Пункт 9, имена: их знает только main, поэтому строка PR inbox и поиска несёт необязательное поле `inProject`. Старая сборка его не шлёт и не читает, и всё идёт по имени на GitHub, как раньше.
   Имя из Profile важнее имени на GitHub; имя, которое на GitHub есть у двух репозиториев Project-а, не называет ни одного. В Project-е одного репозитория строка `Repo:` ничего не решает.
-- Пункт 9, `gh api user`: постоянным считается отказ с HTTP 403 или 404 (не rate limit) и отсутствие входа на github.com. Всё остальное, как раньше, задерживает счёт, чтобы PR из своего fork-а не был пропущен навсегда.
+- Пункт 9, `gh api user`: постоянным считается отказ «Resource not accessible by …» и отсутствие входа на github.com («To get started with GitHub CLI»: список PR gh только что прочёл, значит, вошли на другой сервер). Всё остальное, как раньше, задерживает счёт, чтобы PR из своего fork-а не был пропущен навсегда.
   Строка в log-е — без слов gh: строки log-а уходят в Report. На доске причина стоит словами gh, как и раньше.
 - qmd: запрета на эти решения не нашлось (ADR-0129, `assistant.md`, `masking.md`, `sessions.md`, ticket-ы 311 и 377, worfy-assistant-home 03 и 07).
 
@@ -85,6 +88,19 @@ Source: замечания review Ticket-ов worfy-assistant-home 06 и 07, wor
   проводка PR inbox; поиск (2); `pullOfTicket` (2); карточка; «Open PR»; доска (2); отказ навсегда и временный (2); строка log-а каждый раз; rate limit; нет входа.
 - Один mutant выжил, потому что условие было лишним: ждать соединения именно с этой Machine не нужно, `reaches` и так смотрит заново. Условие убрано.
 
+**После review** (оба reviewer-а VERIFIED; десять мелких замечаний, сначала красный test)
+
+- 1 и 2. Имя на GitHub не берётся, если так Profile называет другой репозиторий: на карточке, в «Open PR» и на доске, а в PR inbox — и когда у того репозитория нет `origin` на GitHub.
+- 3. Card получает PR Ticket-а в Project-е одного репозитория так же, как badge.
+- 4. Комментарий в `rows.ts` исправлен: такую строку не пишет `ticket pr`, а читают её по-разному. **Осталось:** `harness/bin/wave-brief:300` и `src/main/mcp/app-reads.ts:102` читают голый `PR: #N` при двух `Repo:` по-старому.
+- 5. 401, 403 из-за SAML, из-за списка IP-адресов, голый 403 и 404 больше не считаются постоянным отказом. Проверка rate limit при этом стала лишней и убрана.
+- 6. В комментарии `isMaskedPath` названо условие: файл с Linked machine лежит в папке с UUID. **Предел:** если Project скрывает Identifiers, скрыта и эта папка, и два файла с одним именем под одним текстом считаются одним.
+- 7. Run, который не открылся, не оставляет после себя имён; у уже открытого имена остаются.
+- 8. Двенадцать пунктов ждут связь с одним listener-ом, и после ожидания его нет.
+- 9. На странице Flight Recorder и в `linked.ts` сказано: placeholder, который агент написал сам в тексте неизвестной Session, остаётся как есть.
+- 10. Test-ы на четыре выживших mutant-а: `draft.taken`, `.catch` в `pr-search.ts`, `off('connected')`, `linkedRuns.delete(id)`.
+- Mutant-ов в этом круге 25, все красные: пункт 1 — 5, 2 — 3, 3 — 4, 5 — 5, 7 — 2, 8 — 2, 10 — 4. Ещё три выжили на лишних условиях, и условия убраны.
+
 **Известные пределы**
 
 - worfy закрыли через мгновение после того, как другой компьютер показал уведомление, а запись ещё не сделана: после запуска home спросит снова, и другой компьютер ответит, что показал. Если он тоже перезапущен — уведомление
@@ -98,4 +114,5 @@ Source: замечания review Ticket-ов worfy-assistant-home 06 и 07, wor
 
 - 365 файлов test-ов в десяти частях: все, что называют изменённые файлы, все test-ы Masking, `assistant-home-*`, `app-user-model-id`, `main-ipc-wiring` и test-ы, которые читают весь репозиторий. Каждая часть — exit 0, с `WORFY_TEST_TIMEOUT_SCALE=6`.
 - Новые test-ы с `--repeats 9`, проверка типов, eslint изменённых файлов, `plugin-neutral.test.sh`, `check-feature-docs.mjs`, `story-check` — exit 0.
+- После review: 142 файла test-ов в четырёх частях (все, что называют изменённые файлы, все test-ы Masking, `assistant-home-*`, `app-user-model-id`, `main-ipc-wiring`), изменённые test-ы с `--repeats 9`, проверка типов, eslint, `check-feature-docs.mjs` — exit 0.
 - **Не проверено:** окно приложения, e2e, gate fast (весь набор test-ов на этом Mac агентам запрещён), Windows.
