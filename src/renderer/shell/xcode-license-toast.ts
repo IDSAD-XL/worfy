@@ -1,6 +1,6 @@
 // The one message of a window that the license of Xcode stops git (worfy-polish ticket 593): the row `git` of Health says
 // so, and every screen that reads a repository is empty or shows an error of its own. The toast names the command and
-// what it does — it accepts the license of Apple — and copies it; worfy runs nothing. It goes by itself once the row
+// what it does - it accepts the license of Apple - and copies it; worfy runs nothing. It goes by itself once the row
 // passes. Closed by the person, it stays away until git has worked again.
 import type { FirstRunReport } from '../../shared/ipc/first-run'
 import { saysXcodeLicense, XCODE_LICENSE_COMMAND } from '../../shared/health/xcode-license'

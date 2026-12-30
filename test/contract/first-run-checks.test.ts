@@ -318,7 +318,7 @@ describe('first-run checks', () => {
   /** /usr/bin/git of a Mac whose Xcode updated itself: every call answers this with exit code 69 (worfy-polish 593). */
   const REFUSED: ToolRun = { code: 69, stdout: '', stderr: XCODE_LICENSE, missing: false }
 
-  it('git stopped by the license of Xcode: the cause and the command, what it accepts, and no «Reinstall it» (worfy-polish 593)', async () => {
+  it('git stopped by the license of Xcode: the cause and the command, what it accepts, and no "Reinstall it" (worfy-polish 593)', async () => {
     tools(...ALL_TOOLS)
     const report = await runChecks(deps(loginEnv(), { probes: { run: (name, args, env, limit, cwd) => (name === 'git' ? Promise.resolve(REFUSED) : runTool(name, args, env, limit, { cwd })) } }))
     const git = checkOf(report, 'git')

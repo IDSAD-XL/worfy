@@ -18,7 +18,7 @@ export const OWN_PULL_FIELDS = 'isCrossRepository,headRepositoryOwner'
 /** The gh call that says which account gh runs as. */
 export const LOGIN_ARGS = ['api', 'user', '--jq', '.login'] as const
 
-/** What gh gives of where a PR comes from; a field absent — gh did not give it. */
+/** What gh gives of where a PR comes from; a field absent - gh did not give it. */
 export interface PullHead {
   isCrossRepository?: boolean | null | undefined
   headRepositoryOwner?: { login?: string | null | undefined } | null | undefined
@@ -30,13 +30,13 @@ export const pullHeadShape = {
   headRepositoryOwner: z.object({ login: z.string().nullish() }).nullish().catch(undefined),
 }
 
-/** The owner of the fork a PR comes from: null — the fork is deleted, undefined — not from a fork, or gh does not say whose. */
+/** The owner of the fork a PR comes from: null - the fork is deleted, undefined - not from a fork, or gh does not say whose. */
 export function forkOwnerOf(pull: PullHead): string | null | undefined {
   if (pull.isCrossRepository !== true || pull.headRepositoryOwner === undefined) return undefined
   return pull.headRepositoryOwner?.login || null
 }
 
-/** Whether what comes from the fork of `owner` (forkOwnerOf) belongs to the Project whose account is `login`; null — not known. */
+/** Whether what comes from the fork of `owner` (forkOwnerOf) belongs to the Project whose account is `login`; null - not known. */
 export const isOwnFork = (owner: string | null | undefined, login: string | null): boolean => owner === undefined || (login !== null && same(owner, login))
 
 /** Asks gh which account it runs as; null when it does not say. */

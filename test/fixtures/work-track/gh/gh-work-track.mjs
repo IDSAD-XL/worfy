@@ -4,7 +4,7 @@
 //
 // - WT_GH_DATA: a JSON file `{ "repo": "<owner>/<name>", "prs": [...], "runs": [...] }`. A PR is
 //   `{ number, title, headRefName, createdAt, mergedAt, mergeOid, headOid, fork? }` (`fork`: the owner of the fork it
-//   comes from; null — the fork is deleted); a run is a workflow run as the
+//   comes from; null - the fork is deleted); a run is a workflow run as the
 //   REST API gives it (`id`, `name`, `head_branch`, `head_sha`, `status`, `conclusion`, `created_at`,
 //   `run_started_at`, `updated_at`, `pull_requests`, `repository`, `head_repository`).
 // - `api user --jq .login`: WT_GH_ACCOUNT.

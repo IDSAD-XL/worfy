@@ -36,7 +36,7 @@ interface Pr {
   mergedAt: string
   mergeOid: string
   headOid: string
-  /** The owner of the fork it comes from; null — the fork is deleted; absent — a branch of the repository itself. */
+  /** The owner of the fork it comes from; null - the fork is deleted; absent - a branch of the repository itself. */
   fork?: string | null
 }
 

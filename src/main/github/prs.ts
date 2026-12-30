@@ -471,7 +471,7 @@ const realTime = (time: string | null | undefined): string | null => (time == nu
 /** Parses the JSON of `gh pr list --json …`; entries that are not PRs are dropped one by one. */
 export const parsePrList = (stdout: string): TrackedPull[] => parsePulls(stdout).map(({ pull }) => pull)
 
-/** The PRs of `gh pr list --json …`, each with where it comes from. */
+/** The PRs of `gh pr list --json ...`, each with where it comes from. */
 function parsePulls(stdout: string): (PullHead & { pull: TrackedPull })[] {
   const raw: unknown = JSON.parse(stdout)
   if (!Array.isArray(raw)) throw new Error('gh pr list did not print a list')

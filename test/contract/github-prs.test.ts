@@ -454,7 +454,7 @@ describe('PrTracker over the gh stub', () => {
       return { run, calls, logins: () => calls.filter((args) => args[0] === 'api').length }
     }
 
-    it('the PR of somebody else’s fork is not the PR of the Ticket, open or not; the own one stays', async () => {
+    it('the PR of somebody else\'s fork is not the PR of the Ticket, open or not; the own one stays', async () => {
       const gh = ghOf([pull(12, 'demo/01', fork('stranger')), pull(11, 'demo/02', fork('stranger')), pull(10, 'demo/01', { state: 'MERGED', isCrossRepository: false, headRepositoryOwner: { login: 'example' } })])
       const tracker = new PrTracker({ run: gh.run, now: () => 0 })
       const { pulls } = await tracker.read('/r', ['demo/01', 'demo/02'])
@@ -490,7 +490,7 @@ describe('PrTracker over the gh stub', () => {
       expect(gh.logins()).toBe(0)
     })
 
-    it('a fork that is deleted, and any fork while gh does not say who it is, is nobody’s own; the read goes on', async () => {
+    it('a fork that is deleted, and any fork while gh does not say who it is, is nobody\'s own; the read goes on', async () => {
       const gh = ghOf([pull(13, 'demo/03', { isCrossRepository: true, headRepositoryOwner: null }), pull(12, 'demo/01', fork('octo-user')), pull(11, 'demo/02')], null)
       const read = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/02'])
       expect(read.gh.available).toBe(true)

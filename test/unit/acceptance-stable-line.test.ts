@@ -71,7 +71,7 @@ interface Pr {
   merge: string | null
   /** gh's `state`; by default MERGED with a merge commit, OPEN without one. */
   state?: string
-  /** The owner of the fork the PR comes from; absent — a branch of the repository itself. */
+  /** The owner of the fork the PR comes from; absent - a branch of the repository itself. */
   fork?: string
 }
 
