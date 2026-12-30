@@ -6,7 +6,10 @@ Blocked by: 08
 Source: [spec.md](../spec.md), «Решено владельцем» 2026-12-29; «Digest и Promise»
 
 Кто: агент. Глубина review — `medium`. Вид экрана выбирает владелец из трёх вариантов: это первый настоящий набор `/worfy:variants` (`worfy-variants/08`). Набор делает
-Orchestrator до начала Ticket-а, на настоящих числах; выбранное записывается сюда.
+Orchestrator до начала Ticket-а; выбранное записывается сюда.
+
+**Набор готов 2026-12-30, ждёт выбора владельца:** Card-ы «A · One at a time», «B · Areas», «C · Table» на Canvas. Числа выдуманные (`test/fixtures/insights/week.json`): настоящих нет, пока сервер не развёрнут.
+Части: Week, Errors, Promises, Usage, Totals, Details.
 
 ## Что получает человек
 
@@ -19,7 +22,7 @@ Orchestrator до начала Ticket-а, на настоящих числах; 
    через `safeStorage`, как остальные ключи worfy; в окно, log, Report и Assistant не попадает. «Remove» убирает и ключ, и вид.
 2. **Чтение.** `src/main/insights/week/`: `GET /v1/week` из main, схема `src/shared/insights/week.ts`. Прошлые недели хранятся на диске, поэтому без сети видна последняя прочитанная, с её датой.
    401 — «The key does not fit», вид остаётся. Сервер новее схемы — незнакомые поля пропускаются.
-3. **Экран.** Разделы: Errors, Features, Code, Promises, Diagnoses, Server. Шаблон ошибки — plain text. Номер issue ведёт в приватный репозиторий. Предложение по Promise показано словами;
+3. **Экран.** Feature с нулём в `used` — «кто-то пользовался один день», а не «никто»: на карточках набора это не показано. Разделы: Errors, Features, Code, Promises, Diagnoses, Server. Шаблон ошибки — plain text. Номер issue ведёт в приватный репозиторий. Предложение по Promise показано словами;
    решает владелец, экран ничего не меняет.
 4. Вид есть только в окне своей Machine: через Link он не открывается.
 

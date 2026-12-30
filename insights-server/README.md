@@ -199,6 +199,8 @@ D1 → `worfy-insights` → **Console**, paste, **Execute**.
 | Since when does GitHub refuse the token | `SELECT value FROM settings WHERE name = 'github_failed'` |
 | Let the server look for causes | `UPDATE settings SET value = 'server' WHERE name = 'diagnosis'` |
 | Look for no causes | `UPDATE settings SET value = 'off' WHERE name = 'diagnosis'` |
+| This is my own computer: its worfy looks for causes itself, with my Claude | `UPDATE installs SET known = 1, diagnosis = 'local' WHERE id = '…'` |
+| My computer again as every other one | `UPDATE installs SET diagnosis = NULL WHERE id = '…'` |
 | What the search for causes has cost, by month | `SELECT substr(day, 1, 7) AS month, model, count(*) AS calls, sum(microdollars) / 1000000.0 AS dollars FROM spend GROUP BY month, model` |
 | What came of the calls | `SELECT day, result, count(*) AS calls FROM spend GROUP BY day, result ORDER BY day DESC` |
 | Which errors wait for a cause, and until when at least: also for the new day after a refusal | `SELECT groups.label, groups.template, step, max(after, coalesce((SELECT value FROM settings WHERE name = 'diagnose_pause'), '')) AS after, tries FROM diagnose_jobs JOIN groups USING (fingerprint) WHERE step <> 'ended'` |
