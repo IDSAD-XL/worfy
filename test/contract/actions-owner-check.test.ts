@@ -272,7 +272,7 @@ describe('a list of checks in one message (worfy-polish ticket 602)', () => {
   })
 
   it('a data folder whose path the single quotes of the command cannot hold gets no list', () => {
-    expect(canNameLists("/home/o'user/worfy")).toBe(false)
+    expect(canNameLists("/home/user/it's worfy")).toBe(false)
     expect(canNameLists('/home/user/Application Support/worfy')).toBe(true)
   })
 })

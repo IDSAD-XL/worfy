@@ -28,6 +28,7 @@ import { evidenceItems } from '../../src/shared/workflow/evidence'
 import type { Ticket, WorkflowDelta, WorkflowModel } from '../../src/shared/workflow/types'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
+import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({
@@ -562,7 +563,7 @@ describe('Accept in one message (worfy-polish ticket 602)', () => {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: scratch, USERPROFILE: scratch, HARNESS_HOME: home }
     for (const name of ['CLAUDE_GATE_CONFIG', 'CLAUDE_PROFILES_DIR', 'CLAUDE_PROFILE_BIN', 'CLAUDE_TICKET_BIN']) delete env[name]
     const plugin = join(import.meta.dirname, '..', '..', 'harness')
-    const record = (): string => execFileSync(process.execPath, [join(plugin, 'skills', 'owner-check', 'record-list.cjs'), plugin, file], { cwd: root, env, encoding: 'utf8' })
+    const record = (): string => execFileSync(scriptNode(), [join(plugin, 'skills', 'owner-check', 'record-list.cjs'), plugin, file], { cwd: root, env, encoding: 'utf8' })
     const written = (): string[] => rows.map((row) => readFileSync(join(issues, fileOf(row)), 'utf8'))
     expect(record()).toContain('3 items: 3 recorded, 0 already recorded, 0 refused')
     const after = written()
