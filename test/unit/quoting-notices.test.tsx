@@ -70,6 +70,8 @@ describe('a notice that names a time', () => {
     inZone('America/New_York', () => {
       expect(shown(event({ time: undefined }))[0]).toBe('worfy: waiting for the Limits, they reset at 23:32')
       expect(shown(event({ time: { at: AT, words: '11:11' } }))[0]).toBe('worfy: waiting for the Limits, they reset at 23:32')
+      // As a Linked machine gets it when Masking cannot read its settings.
+      expect(shown(event({ text: 'Not shown here', time: { at: AT, words: 'Not shown here' } }))[0]).toBe('Not shown here')
     })
   })
 

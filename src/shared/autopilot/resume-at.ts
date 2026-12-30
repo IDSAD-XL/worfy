@@ -74,7 +74,7 @@ export interface LimitsHit {
 }
 
 /** Whether nothing the Session was told in its turn names the window of the refusal: its error text alone tells of it. */
-export const namesNoWindowNow = ({ window, resetsAt, byText, rateLimited }: LimitsHit): boolean => rateLimited !== true && (byText === true || (window === null && resetsAt === null))
+const byTextAlone = ({ window, resetsAt, byText }: LimitsHit): boolean => byText === true || (window === null && resetsAt === null)
 
 /** A passing 429 in the words of a status line, beside «API error 529 (overloaded)» of the retries. */
 export const RATE_LIMITED_WORDS = 'API error (rate limited)'
@@ -107,7 +107,7 @@ export interface ResumeInput {
   since: number
   /** Both the Limits and a passing 429 refused since `since`: the reason of a stop names both (worfy-polish ticket 425). */
   mixed?: true
-  /** A try after RECHECK_MS that followed a refusal by its text alone (namesNoWindowNow) was refused too: another window may be the one that refuses. */
+  /** A try after RECHECK_MS of this wait was refused too: with a refusal by its text alone (byTextAlone), another window may be the one that refuses. */
   retried?: true
   /**
    * `wait`: Auto-continue is on for the Project (worfy-retry ticket 05) — a known reset more than
@@ -182,7 +182,7 @@ export function resumeAt({ hit: told, limits: all, model = null, now, since, mix
   // A refusal told before the turn may have been lifted since: with room in its window, its reset is not waited for.
   const lifted = hit.byText === true && own !== undefined && refusesNothing(own)
   const past = reported !== null || hit.byText === true
-  const again = retried === true && namesNoWindowNow(hit)
+  const again = retried === true && byTextAlone(hit)
   let known = reported !== null && reported > now && !lifted ? { resetsAt: reported, window: hit.window } : resetFromLimits(limits, hit.window, now, past, again)
   if (known === null && again) {
     // Past the deadline only once the tries until then were refused: they may go through, and that reset may be days away.

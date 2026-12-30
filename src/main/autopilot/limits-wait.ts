@@ -33,7 +33,7 @@
 // wake after it (the wall-clock timer).
 import { limitsOfModel, refusesNow, type LimitsState, type LimitWindow } from '../../shared/agent/limits'
 import { listsWindows } from '../../shared/autopilot/budget-window'
-import { MAX_WAIT_MS, namesNoWindowNow, RECHECK_MS, RESUME_MARGIN_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
+import { MAX_WAIT_MS, RECHECK_MS, RESUME_MARGIN_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
 import type { LimitsSource, SessionLimitsStatus } from '../agent/limits'
 import { limitsCheck } from '../agent/limits-gate'
 import { refusalOf, type TurnEnd } from '../agent/limits-refusal'
@@ -141,7 +141,7 @@ export class LimitsWait {
   private rateLimitedValue = false
   /** Whether the last plan is a try again after RECHECK_MS, with no reset time known. */
   private recheck = false
-  /** Whether a refusal by its text alone got a try after RECHECK_MS in the current wait (ResumeInput.retried). */
+  /** Whether a refusal of the Limits got a try after RECHECK_MS in the current wait (ResumeInput.retried). */
   private retried = false
   /** When the refusal of a restored wait came (restore), in ms; null for a wait of this run of the app, or when not known. */
   private restoredRefusal: number | null = null
@@ -235,7 +235,7 @@ export class LimitsWait {
     this.windowValue = plan.kind === 'at' ? plan.window : null
     this.farValue = plan.kind === 'at' && plan.far === true
     this.recheck = plan.kind === 'recheck'
-    if (this.recheck && namesNoWindowNow(hit)) this.retried = true
+    if (this.recheck && !this.rateLimitedValue) this.retried = true
     this.restoredRefusal = null
     return plan
   }

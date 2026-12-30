@@ -1706,6 +1706,12 @@ describe('LimitsWait', () => {
     expect(sooner()).toBe(false)
     windows = { seven_day_opus: opus, seven_day: { ...week, utilization: 0.1, status: null, receivedAt: now, source: 'usage' } }
     expect(sooner()).toBe(true)
+    // The event of the turn named the week of Opus, refused to a Subagent say: one try, then the window that may refuse.
+    subject.passed()
+    windows = { seven_day_opus: opus, five_hour: { ...opus, utilization: 0.4, resetsAt: S(START_MS + 3 * H), status: null } }
+    const named = { window: 'seven_day_opus', resetsAt: opus.resetsAt }
+    expect(subject.plan(named)).toEqual({ kind: 'recheck', at: now + RECHECK_MS })
+    expect(subject.plan(named)).toMatchObject({ kind: 'at', window: 'five_hour' })
   })
 
   // worfy-polish ticket 603: the refusal of a Session that was told nothing names no window.

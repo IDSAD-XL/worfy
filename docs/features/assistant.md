@@ -884,13 +884,13 @@ four modes.
 
 - **Continue the Session.** While the Assistant is on, a Session on the Canvas whose turn the Limits refused — not an
   Orchestrator and not a Session an Autopilot Run owns — waits for their reset, and its chat says "worfy: waiting for
-  the Limits, they reset at 06:02". A message from the user ends the wait, and so do Limits reset before their time. With On its own or Pre-approved, worfy sends
+  the Limits, they reset at 06:02", by the clock of the computer that shows the chat. A message from the user ends the wait, and so do Limits reset before their time. With On its own or Pre-approved, worfy sends
   the Session a fixed text once the reset has passed ("Continue from where you stopped: the Limits refused your previous
   turn, and they have reset."). After a passing 429 of the API ([A passing 429](autopilot-faults.md#waiting-for-the-limits))
   it tries again in 30 minutes, and both the chat and the text speak of the API, not of the Limits. An Orchestrator is continued by Auto-continue instead ([Orchestrator
   modes](orchestrator-modes.md)).
 - **Wake the Orchestrator.** With On its own or Pre-approved, an Orchestrator that is idle, has no background task
-  alive, is not owned by a Run, is not waited for by Auto-continue, and whose Limits allow work gets a fixed text from
+  alive, is not owned by a Run, is not waited for by Auto-continue, and whose Limits (those of the account it runs under) allow work gets a fixed text from
   worfy: the Limits allow work now; check the Subagents that stopped and continue each by SendMessage to the same agent.
   One Orchestrator is woken at most 6 times in 24 hours this way. When it stands again without starting a Subagent and
   without anyone writing to it, the closed list did not help, and the item wakes the Assistant at once, one time per

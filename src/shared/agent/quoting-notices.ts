@@ -38,10 +38,11 @@ export const notStartedNotice = (call: string): string =>
 
 /**
  * The text of a notice as a window shows it: one that quotes on one line with nothing hidden, the time one names by the
- * clock of this window (its last words of it: the text ends with the time), any other as it is.
+ * clock of this window (its last words of it: the text ends with the time), any other as it is. Masking that could not read
+ * its settings puts one line in place of the text and of the words: that line stays.
  */
 export function shownNotice({ text, quotes, time, at }: Pick<Notice, 'text' | 'quotes' | 'time' | 'at'>): string {
   if (quotes === true) return visible(text)
-  const from = time === undefined ? -1 : text.lastIndexOf(time.words)
-  return time === undefined || from === -1 ? text : text.slice(0, from) + clockText(time.at, at ?? time.at) + text.slice(from + time.words.length)
+  const from = time === undefined ? 0 : text.lastIndexOf(time.words)
+  return time === undefined || from <= 0 ? text : text.slice(0, from) + clockText(time.at, at ?? time.at) + text.slice(from + time.words.length)
 }

@@ -499,6 +499,7 @@ export const EVENT_SHAPE: HistoryShape = {
     attachments: { keep: new Set(['kind', 'mediaType', 'ref', 'ext']) },
     hook: { keep: new Set(['id', 'phase']) },
     tasks: { keep: new Set(['taskId', 'taskType']) },
+    time: { keep: NONE },
     usage: { keep: NONE },
   },
 }
