@@ -29,10 +29,12 @@ git остановлен лицензией — worfy говорит это пр
 - [ ] Test на каждый пункт, красный без исправления; ответ git взят дословно из «Что случилось».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/health-git-row.test.ts test/unit/xcode-license-toast.test.tsx test/contract/first-run-checks.test.ts test/contract/git-environment.test.ts test/contract/harness-migrate.test.ts test/contract/github-prs.test.ts test/unit/acceptance-stable-line.test.ts test/contract/flight-recorder-github.test.ts test/contract/work-track-github.test.ts test/unit/schedule-run-lines.test.ts test/contract/pr-inbox.test.ts` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
   - evidence: test-run pass · `bash harness/bin/tests/machine-check.test.sh` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <file> --repeats 9`, each alone: test/contract/github-prs.test.ts, flight-recorder-github, flight-recorder-service, health-git-row, ticket-path-reader, work-track-github, test/unit/acceptance-stable-line.test.ts, autopilot-run exit 0 · mac - · 70e4c32dcc16224ca3ec766d2422d57059b28c10
 - [ ] Проверено поиском, что других вызовов git с окружением worfy целиком не осталось, или они названы в «Итог» с причиной.
   - evidence: commit pass · worfy-polish/593: git of worfy never goes to the repository a GIT_DIR of the shell names · - - · 07ac64059
 - [ ] Страницы `docs/features` и русские верны.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · a9be5d679703d40366b70cb9723dce8dd3a278b2
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 70e4c32dcc16224ca3ec766d2422d57059b28c10
 - [ ] CI PR-а зелёный.
 
 ## Итог
@@ -54,4 +56,5 @@ git остановлен лицензией — worfy говорит это пр
 - **Страницы.** `onboarding.md`, `gate-and-github.md`, `acceptance.md`, `schedules.md`, `flight-recorder.md`, `work-track.md` и русские.
 - **Известные границы.** На GitHub Enterprise Server собственный fork не узнаётся: `gh api user` отвечает за github.com. Fork организации своим не считается. Больше десяти чужих PR с тем же именем ветки закрывают свой. Свой влитый PR теряется, если fork потом удалён: gh не говорит, чей он был (строка `PR:` его возвращает). После смены аккаунта Project-а прежний логин держится до 5 минут, а при отказе gh — до первого ответа. Run history ищет PR по ветке Ticket-а: чужой PR с другим именем ветки туда не попадёт и по `PR:`. У запусков Schedules строки `PR:` нет, там решает только fork. Окно старой сборки на Linked machine отметки `foreignFork` не знает и показывает такой PR по ветке, как раньше.
 - **Не проверено.** Настоящая лицензия Xcode, настоящий GitHub с fork-ом, Windows, e2e, окно Electron (снимки сообщения в обеих темах сделаны в браузере), gate fast (весь набор test-ов на этом Mac агентам запрещён).
-- **Красные на этом Mac.** Прогнаны все test-ы, которые называют изменённые файлы. Красны только те, что ждут событий файлов (служба событий этого Mac перегружена): `acceptance-service`, `acceptance-stable-copy`, `docs`, `harness-script-env`, `profile-move`, `results-list`, `workflow-reader`, `workflow-stages`. `acceptance-stable-copy` и `workflow-stages` прогнаны и на прежнем коде: красны те же test-ы.
+- **После review.** Исправлены две находки med (отказ `gh api user` стирал логин; PR коллеги из fork-а терялся и при строке `PR:`) и две low (CI своего PR, commit-ы которого взяли в fork; fetch другим git снимал отказ). Каждое правило сломано по одному, 19 раз, и каждый раз краснел его test.
+- **Test-ы на этом Mac.** 121 файл test-ов, которые берут изменённые модули, прогнан по одному, все зелёные. Восемь файлов, которые в первом круге были красными, потому что ждут событий файлов, теперь зелёные; один test в `results-list` раз не дождался события за 45 секунд, следующий запуск файла зелёный.
