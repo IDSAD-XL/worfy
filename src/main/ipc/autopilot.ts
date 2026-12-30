@@ -26,7 +26,6 @@
 // Resume (`autopilot.resume`) or Discard (`autopilot.discard`) (worfy-continuity ticket 06, continueCutOffRuns); the
 // external calls of its cut-off Wave are read from the Orchestrator's transcript first (held-tickets.ts). A Ticket they
 // leave to a person is given back with "Checked, include" (`autopilot.include`, worfy-continuity ticket 07).
-import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { LimitsState } from '../../shared/agent/limits'
@@ -78,6 +77,7 @@ import { appSettingsStore, autoApprovalMode, autoContinueOn } from '../settings/
 import { claudeHome, dataRoot, harnessHome } from '../storage/paths'
 import { claudeHomes } from '../storage/vendor-homes'
 import { readProjectLayout } from '../workflow/folder'
+import { runGit } from '../workflow/main-ref'
 import { readWorkflow } from '../workflow/reader'
 import type { WorkflowHub } from '../workflow/watch'
 import { sharedLauncher } from './actions'
@@ -173,11 +173,11 @@ export function autopilotHandlers(
 }
 
 /** The repository's common git folder of `dir`, absolute; null outside git. */
-export function gitCommonDir(dir: string): Promise<string | null> {
-  return new Promise((done) => {
-    execFile('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: dir, encoding: 'utf8' }, (error, stdout) => done(error ? null : stdout.trim() || null))
-  })
-}
+export const gitCommonDir = (dir: string): Promise<string | null> =>
+  runGit(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).then(
+    (stdout) => stdout.trim() || null,
+    () => null,
+  )
 
 /** Subscribers of the workflow watch get ids of their own, apart from the windows' webContents ids. */
 let watchIds = 0

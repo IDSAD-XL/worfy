@@ -46,8 +46,10 @@ import { gateOutcomeSchema, type GateOutcome, type GateState } from '../../share
 import { isWindowsAbsolutePath } from '../../shared/paths'
 import { projectDirName } from '../claude-home/registry'
 import { rebasedBranch } from '../git/rebase'
+import { parseWorktreeList } from '../git/worktree-list'
 import { harnessHomes, locateHarness } from '../harness/locate'
 import { readNewLines, type TailCursor } from '../claude-home/tail'
+import { gitEnv } from '../workflow/main-ref'
 import { treeFingerprint } from './fingerprint'
 
 const run = promisify(execFile)
@@ -490,24 +492,13 @@ export interface Worktree {
   head?: string | null
 }
 
-/** Variables that would point git at another repository than the one `-C` names. */
-const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']
-
 /** Every worktree of the repository at `root`, the checkout first; just the root outside git. One in the middle of a rebase has the branch the rebase holds. */
 export async function listWorktrees(root: string): Promise<Worktree[]> {
   try {
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !GIT_LOCATION_VARS.includes(name)))
     // `worktree list` only reads the repository; it prunes nothing.
-    const { stdout } = await run('git', ['-C', root, 'worktree', 'list', '--porcelain'], { env, timeout: 10_000, encoding: 'utf8' })
+    const { stdout } = await run('git', ['-C', root, 'worktree', 'list', '--porcelain'], { env: gitEnv(process.env), timeout: 10_000, encoding: 'utf8' })
     const result: Worktree[] = []
-    for (const block of stdout.split(/\n\n+/)) {
-      const lines = block.split('\n')
-      const path = lines.find((line) => line.startsWith('worktree '))?.slice('worktree '.length)
-      if (!path) continue
-      const ref = lines.find((line) => line.startsWith('branch '))?.slice('branch '.length)
-      const head = lines.find((line) => line.startsWith('HEAD '))?.slice('HEAD '.length)
-      result.push({ path, branch: ref ? ref.replace(/^refs\/heads\//, '') : ((await rebasedBranch(path))?.branch ?? null), head: head || null })
-    }
+    for (const each of parseWorktreeList(stdout)) result.push({ ...each, branch: each.branch ?? (await rebasedBranch(each.path))?.branch ?? null })
     return result.length ? result : [{ path: root, branch: null }]
   } catch {
     return [{ path: root, branch: null }]

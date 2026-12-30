@@ -42,7 +42,7 @@ const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OB
 
 /**
  * `env` without the variables that point git elsewhere, with no password prompt and no optional lock. Every git worfy
- * runs for the workflow and its releases (release.ts) gets it.
+ * runs for the workflow, its releases (release.ts), the Gate and the list of Sessions gets it.
  */
 export function gitEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
   const clean = Object.fromEntries(Object.entries(env).filter(([name]) => !GIT_LOCATION_VARS.includes(name.toUpperCase())))

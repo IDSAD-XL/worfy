@@ -52,14 +52,20 @@ function isFile(path: string): boolean {
   }
 }
 
-/** Whether `<pluginDir>/.claude-plugin/plugin.json` is a JSON object whose `name` is `worfy`. */
-function isWorfyPlugin(pluginDir: string): boolean {
+/** `<dir>/.claude-plugin/plugin.json`; null when it is unreadable or no JSON object. */
+export function readManifest(dir: string): Record<string, unknown> | null {
   try {
-    const manifest: unknown = JSON.parse(readFileSync(join(pluginDir, '.claude-plugin', 'plugin.json'), 'utf8'))
-    return typeof manifest === 'object' && manifest !== null && (manifest as { name?: unknown }).name === HARNESS_PLUGIN_NAME
+    const parsed: unknown = JSON.parse(readFileSync(join(dir, '.claude-plugin', 'plugin.json'), 'utf8'))
+    return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : null
   } catch {
-    return false
+    return null
   }
+}
+
+/** `version` of `<dir>/.claude-plugin/plugin.json`; null when the file or the field is unreadable. */
+export function manifestVersion(dir: string): string | null {
+  const manifest = readManifest(dir)
+  return typeof manifest?.version === 'string' && manifest.version !== '' ? manifest.version : null
 }
 
 /** Which Harness is under these homes; see the header of this file. */
@@ -70,7 +76,7 @@ export function locateHarness(homes: HarnessHomes): HarnessLocation {
   const checked: HarnessLocation['checked'] = [join(legacyBin, 'epic-status'), join(pluginBin, 'epic-status')]
   const legacy = { binDir: legacyBin, gateDir: join(homes.claudeHome, 'gate'), harnessHome: homes.harnessHome, checked }
   if (isFile(checked[0])) return { kind: 'legacy', ...legacy }
-  if (isFile(checked[1]) && isWorfyPlugin(pluginDir)) {
+  if (isFile(checked[1]) && readManifest(pluginDir)?.name === HARNESS_PLUGIN_NAME) {
     return { kind: 'plugin', binDir: pluginBin, gateDir: join(homes.harnessHome, 'gate'), harnessHome: homes.harnessHome, checked }
   }
   return { kind: 'none', ...legacy }

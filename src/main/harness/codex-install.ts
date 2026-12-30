@@ -58,7 +58,8 @@ import { codexExecutablePath, type CodexPackageResolver, type CodexRuntime } fro
 import { CODEX_ABSENT } from '../vendors/codex/launch'
 import { codexAgentFiles, codexAgentsDrift, writeCodexAgents, type CodexAgentsDrift } from './codex-agents'
 import { installTimeOf, recordDependencyInstall, retireDependencies } from './dependency-cleanup'
-import { compareHarnessVersions, DEPENDENCY_MARKETPLACE, DEPENDENCY_MARKETPLACE_SOURCE, DOWNLOAD_TIMEOUT_MS, HARNESS_MARKETPLACE, HARNESS_PLUGIN_ID, runTool, type Tool } from './install'
+import { compareHarnessVersions, dependenciesOf, DEPENDENCY_MARKETPLACE, DEPENDENCY_MARKETPLACE_SOURCE, DOWNLOAD_TIMEOUT_MS, HARNESS_MARKETPLACE, HARNESS_PLUGIN_ID, runTool, type Tool } from './install'
+import { manifestVersion } from './locate'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -221,29 +222,6 @@ export function codexMarketplacesOf(parsed: unknown): Set<string> | null {
   if (list === null) return null
   const names = list.map((item) => text(record(item)?.name))
   return names.every((name) => name !== null) ? new Set(names as string[]) : null
-}
-
-/** `name@marketplace` of each dependency of plugin.json. */
-function dependenciesOf(dir: string): string[] {
-  try {
-    const deps = (JSON.parse(readFileSync(join(dir, '.claude-plugin', 'plugin.json'), 'utf8')) as { dependencies?: unknown }).dependencies
-    if (!Array.isArray(deps)) return []
-    return deps.flatMap((dep: unknown) => {
-      if (typeof dep === 'string') return [dep]
-      const { name, marketplace } = record(dep) ?? {}
-      return typeof name === 'string' ? [typeof marketplace === 'string' ? `${name}@${marketplace}` : name] : []
-    })
-  } catch {
-    return []
-  }
-}
-
-function manifestVersion(dir: string): string | null {
-  try {
-    return text((JSON.parse(readFileSync(join(dir, '.claude-plugin', 'plugin.json'), 'utf8')) as { version?: unknown }).version)
-  } catch {
-    return null
-  }
 }
 
 const PLUGIN_ROOT = '${CLAUDE_PLUGIN_ROOT}'

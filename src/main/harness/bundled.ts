@@ -3,12 +3,9 @@
 // into its .claude-plugin/plugin.json; electron-builder puts out/harness/ into
 // Contents/Resources/harness/, outside app.asar, because a script inside app.asar cannot be run
 // (ADR-0008).
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { z } from 'zod'
-
-const manifestSchema = z.object({ version: z.string().min(1) })
+import { manifestVersion } from './locate'
 
 /**
  * The folder of the Harness copy: `<process.resourcesPath>/harness` in the packaged app, otherwise
@@ -23,16 +20,5 @@ export function bundledHarnessDir(): string {
  * or the field is missing or unreadable (unit tests, `pnpm dev` before the first build).
  */
 export function bundledHarnessVersion(dir: string = bundledHarnessDir()): string | undefined {
-  let text: string
-  try {
-    text = readFileSync(join(dir, '.claude-plugin', 'plugin.json'), 'utf8')
-  } catch {
-    return undefined
-  }
-  try {
-    const parsed = manifestSchema.safeParse(JSON.parse(text))
-    return parsed.success ? parsed.data.version : undefined
-  } catch {
-    return undefined
-  }
+  return manifestVersion(dir) ?? undefined
 }

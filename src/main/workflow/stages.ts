@@ -33,6 +33,7 @@ import { repoOfPullUrl, type DeploymentReader, type Deployed } from '../github/d
 import type { PrRead, TrackedPull } from '../github/prs'
 import type { PathRules } from '../remote-links'
 import { ancestryFor, type GitAncestry } from './git-ancestry'
+import { gitEnv } from './main-ref'
 import { marksFromStatuses, SilentMarks } from './marks'
 import type { PipelineProfile } from './profile'
 import { isTopLevel, ticketBranches } from './reader'
@@ -42,16 +43,12 @@ import { labelled } from '../perf/watchdog'
 
 const run = promisify(execFile)
 
-/** Variables that would point git at another repository than the one `-C` names. */
-const GIT_LOCATION_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']
-
 /** Runs a read-only git command in `cwd`: its exit code and stdout; a git that cannot start is code null. */
 export type GitRunner = (cwd: string, args: readonly string[]) => Promise<{ code: number | null; stdout: string }>
 
 export const gitRunner: GitRunner = async (cwd, args) => {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !GIT_LOCATION_VARS.includes(name)))
   try {
-    const { stdout } = await run('git', ['-C', cwd, ...args], { env, timeout: 10_000, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
+    const { stdout } = await run('git', ['-C', cwd, ...args], { env: gitEnv(process.env), timeout: 10_000, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
     return { code: 0, stdout }
   } catch (error) {
     const code = (error as { code?: unknown }).code

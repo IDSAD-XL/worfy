@@ -1070,6 +1070,15 @@ describe('selfProjectRefusal with the git of this machine', () => {
     expect(await gitCommonDir(space)).toBeNull()
   })
 
+  it('gitCommonDir names the repository of the folder also when GIT_DIR of the environment names another one', async () => {
+    vi.stubEnv('GIT_DIR', join(other, '.git'))
+    try {
+      expect(realpathSync((await gitCommonDir(worktree))!)).toBe(join(worfy, '.git'))
+    } finally {
+      vi.stubEnv('GIT_DIR', undefined)
+    }
+  })
+
   it('a development build refuses the checkout, a worktree and a folder inside one, whichever of them the app runs from', async () => {
     for (const appPath of [worfy, worktree]) {
       for (const projectRoot of [worfy, worktree, join(worktree, 'deep')]) {

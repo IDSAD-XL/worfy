@@ -24,7 +24,7 @@ import {
   type RunningElsewhereRefusal,
 } from '../../../shared/ipc/autopilot'
 import { failureReason } from '../../../shared/ipc/channels'
-import { askStart, runAllAccepted } from '../../autopilot/start-modal'
+import { askStart, runAllAccepted, startRefused } from '../../autopilot/start-modal'
 import { StartNowModal, type OrchestratorBusy } from '../../autopilot/StartNowModal'
 import { takeMarks, toastNewMarks, useSideEffectsMarks, type SideEffectsMark } from '../../autopilot/unknown-side-effects'
 import { invoke, subscribe, windowMachine } from '../../ipc'
@@ -334,26 +334,13 @@ function useAutopilot(projectId: string): AutopilotState | undefined {
 async function start(projectId: string, epic: string, override = false, mode?: RunMode): Promise<string | undefined> {
   setElsewhere(projectId, null)
   const result = await invoke('autopilot.start', { projectId, epic, ...(override ? { override } : {}), ...(mode === undefined ? {} : { mode }) })
-  if (!result.ok) return refused(projectId, failureReason('autopilot.start', result.error))
+  if (!result.ok) return startRefused(projectId, failureReason('autopilot.start', result.error))
   if ('runningElsewhere' in result.value) {
     setElsewhere(projectId, result.value.runningElsewhere)
-    return refused(projectId, result.value.runningElsewhere.message)
+    return startRefused(projectId, result.value.runningElsewhere.message)
   }
   take(result.value)
   return undefined
-}
-
-/** The key and `data-testid` of the toast of a refused start (worfy-polish ticket 50). */
-const START_REFUSED_TOAST = 'autopilot-start-refused'
-
-/**
- * A refused start is an error toast with main's reason too, not only the button's tooltip, which
- * no one sees without hovering (worfy-polish ticket 50). One toast per Project: a new refusal
- * replaces it.
- */
-function refused(projectId: string, reason: string): string {
-  showToast({ kind: 'error', key: `${START_REFUSED_TOAST}:${projectId}`, testId: START_REFUSED_TOAST, projectId, text: reason })
-  return reason
 }
 
 /** What the chip of the run's Machine says on hover; the Linked machines not asked, when any. */

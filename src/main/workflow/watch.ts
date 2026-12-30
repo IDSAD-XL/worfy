@@ -74,7 +74,6 @@
 // repository — keeps its handle and sends events without end that name the folder by its full path
 // (worfy-windows ticket 37; the rule is watch-gone.ts's). The first such name closes the watch of
 // the branches and makes it anew on the same paths.
-import { execFile } from 'node:child_process'
 import { realpath, stat } from 'node:fs/promises'
 import * as nativePath from 'node:path'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -89,7 +88,7 @@ import type { LinkFs, PathRules } from '../remote-links'
 import { failedLayout, readProjectLayout, type ProjectLayout } from './folder'
 import { FolderWatch, refsFolderWatch, ticketsFolderWatch } from './folder-watch'
 import { FetchSchedule, NoRemoteBranch, type FetchRunner } from './fetch'
-import { FETCH_STALE_AFTER_MS, forgetPlace, mainRefMoved, resolveSource, sourceKey, sourceView, type WorkflowSource } from './main-ref'
+import { FETCH_STALE_AFTER_MS, forgetPlace, mainRefMoved, resolveSource, runGit, sourceKey, sourceView, type WorkflowSource } from './main-ref'
 import {
   applyBranches,
   epicStatusRunner,
@@ -313,14 +312,10 @@ export function ticketsWatch(options: TicketsWatchOptions): LinkSafeWatch {
  * code is a number).
  */
 function gitCommonDir(root: string): Promise<string | null | undefined> {
-  return new Promise<string | null | undefined>((done) => {
-    execFile('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8' }, (error, stdout) => {
-      if (error) return done(typeof error.code === 'string' ? undefined : null)
-      const dir = stdout.trim()
-      done(isAbsolute(dir) ? dir : resolve(root, dir))
-    })
-    // Some codes of a failed start (ENOTDIR) node throws from execFile itself.
-  }).catch(() => undefined)
+  return runGit(root, ['rev-parse', '--git-common-dir']).then(
+    (stdout) => resolve(root, stdout.trim()),
+    (error: unknown) => (typeof (error as { code?: unknown }).code === 'string' ? undefined : null),
+  )
 }
 
 /**
