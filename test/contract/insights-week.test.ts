@@ -314,6 +314,8 @@ describe('the weeks', () => {
     await report(a, '2027-02-21')
     goTo('2027-03-01', '06:07')
     await schedule('2027-03-01')
+    // By the schedule, before anybody asks.
+    expect(rows("SELECT counted FROM weeks WHERE week = '2027-W07'")).toEqual([{ counted: '2027-03-01T06:07:00.000Z' }])
     expect(await week('2027-W07')).toMatchObject({ counted: '2027-03-01T06:07:00.000Z', installs: { sent: 1 } })
     await report(a, '2027-02-20', { code: { added: NO_LINES, deleted: NO_LINES, branches: 1, tickets: 0 } })
     goTo('2027-03-20')
@@ -349,9 +351,11 @@ describe('the weeks', () => {
     for (const name of ['2027-W09', '2026-W48']) expect((await ask(`?week=${name}`)).status).toBe(404)
     expect((await ask('?week=2026-W49')).status).toBe(200)
     expect(rows('SELECT week FROM weeks')).toEqual([{ week: '2026-W49' }])
-    // Counted while it could be, it is still there a year later.
+    // Counted while it could be, it is still there a year later, as it was: too early or not, its data is gone.
+    await schedule('2027-02-15')
     goTo('2028-02-22')
     expect((await ask('?week=2026-W49')).status).toBe(200)
+    expect((await week('2027-W06')).counted).toBe('2027-02-15T06:07:00.000Z')
   })
 
   it.each(['2027-W53', '2027-W7', '', 'x%22'])('with a name that is none are refused: %s', async (name) => {
