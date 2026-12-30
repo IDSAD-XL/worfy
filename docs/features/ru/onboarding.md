@@ -148,7 +148,7 @@ GitHub. Строка, которую не удалось проверить (н�
 **«Start Getting started»** стоит рядом с «Close» у нового пользователя, пока шаг 6 Getting started не отмечен. Кнопка закрывает
 First run так же, как «Close», и показывает панель Getting started, развёрнутую и с фокусом на её заголовке.
 
-**Что отправляет worfy.** Пока у worfy есть адрес для [ежедневного Report-а](storage-and-diagnostics.md#ежедневный-report) и включён switch «Send
+**Что отправляет worfy.** Пока у worfy есть адрес для [ежедневного Report-а](insights.md) и включён switch «Send
 daily reports», между проверками и кнопками стоит «worfy now reports its own errors», всегда на виду. Это текст notice-а, который остальные
 видят после старта; «Close» или 3 секунды на переднем плане значат, что человек предупреждён.
 
