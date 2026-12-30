@@ -50,6 +50,7 @@ export const ENV_RUNS: readonly string[] = [
   'env -S "-u" X @',
   'env -S "-S \'@\'"',
   "env -S 'A=\"b c\" @ # and a comment'",
+  "env -S 'A=1 # a comment ends with the text' @",
   "env -S 'A=${HOME}/x @'",
   "env -S 'A=1\\_@'",
   // One env after another, and other wrappers around.
