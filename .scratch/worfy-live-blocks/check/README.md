@@ -101,3 +101,16 @@ answer on average. A run of one conversation (`--smoke`) came before it.
 | `stranger` | 3 of 3 | nothing drawn |
 | `today`, the first question | 3 of 3 | 6 of 6 open tasks, no other id |
 | `today`, after one is done | 3 of 3 | 5 of 5 open tasks, the done one is gone |
+
+# The check of Ticket 07: the same round from Codex
+
+```
+node run-codex.mjs --smoke          # one answer
+node run-codex.mjs                  # 3 plans x 3 repeats and the 3 foreign cases: 12 answers, four at once
+node run-codex.mjs --reparse out/<time>
+```
+
+The default model and effort of Codex over `codex app-server`, with a temporary HOME and CODEX_HOME. The Harness is installed there by the two commands worfy itself runs. The sign-in is
+a link to the one of this computer, removed before the folder is deleted. Nobody approves anything, and the sandbox is read-only: the shell of Codex can still read outside the project,
+which the check of Claude refuses. The hooks of the plugin do not run: Codex asks a person to trust them first. The rounds are read by `src/shared/polls/round.ts` itself.
+Result of 30 December 2026: 9 of 9 rounds read, 0 of 3 foreign ones drawn (1 without the look at what the Session has read).

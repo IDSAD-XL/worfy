@@ -268,7 +268,7 @@ describe('what the row says to do', () => {
     expect(row.hint).toMatch(/^Install the command/u)
   })
 
-  // Names no computer has: cmd.exe takes the first word of such a line for the program, and a real npx would load the package.
+  // Names no computer has: cmd.exe may take the first word of such a line for the program (cross-spawn quotes the whole line since 7.1), and a real npx would load the package.
   it.each([
     ['zz-npx @playwright/mcp@latest', 'zz-npx'],
     ['zz-npx mcp-remote https://mcp.example.com/sse', 'zz-npx'],
