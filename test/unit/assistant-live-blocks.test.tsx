@@ -307,25 +307,13 @@ describe('the place of the chat', () => {
       // A poll of its own for each: what is picked in one is kept by the id of its message.
       let round = ''
       beforeEach(() => void (round = `r-${crypto.randomUUID()}`))
-      // A pick brings the next question of the poll into sight by itself.
-      const toEnd = () => scroll.filter(({ to }) => to !== 'poll-question')
       const later = (time: number) => act(() => void vi.advanceTimersByTime(time))
       const tall = (row: Element, height: number): void => void Object.defineProperty(row, 'offsetHeight', { configurable: true, value: height })
       const rowOf = (inside: Element): Element => [...document.querySelector('.w-asst-chat')!.children].find((row) => row.contains(inside))!
 
-      it.each<[string, () => Element]>([
-        ['Change', () => {
-          chat(said(round, 'assistant', ROUND))
-          fireEvent.click(screen.getAllByRole('radio')[0]!)
-          later(1000)
-          return screen.getByTestId('poll-change')
-        }],
-        ['Open again', () => {
-          chat(said(round, 'assistant', ROUND), said('m3', 'you', 'In my own words'), said('m4', 'assistant', 'Fine.'))
-          return screen.getByTestId('poll-reopen')
-        }],
-      ])('what %s opens is read from its start, whenever the rest of it comes', (_, control) => {
-        const button = control()
+      it('what Open again opens is read from its start, whenever the rest of it comes', () => {
+        chat(said(round, 'assistant', ROUND), said('m3', 'you', 'In my own words'), said('m4', 'assistant', 'Fine.'))
+        const button = screen.getByTestId('poll-reopen')
         const row = rowOf(button)
         tall(row, 100)
         above(0)
@@ -337,14 +325,14 @@ describe('the place of the chat', () => {
         tall(row, 500)
         grows(400)
         later(1000)
-        expect(toEnd()).toEqual([])
+        expect(scroll).toEqual([])
         // It stays so until the person is at the end again.
         grows(500)
         wake('w1')
-        expect(toEnd()).toEqual([])
+        expect(scroll).toEqual([])
         above(0)
         grows(100)
-        expect(toEnd()).toHaveLength(1)
+        expect(scroll).toHaveLength(1)
       })
 
       it.each<[string, () => void]>([
@@ -360,11 +348,11 @@ describe('the place of the chat', () => {
         grows(200)
         later(999)
         wake('w1')
-        expect(toEnd()).toEqual([])
+        expect(scroll).toEqual([])
         later(1)
-        expect(toEnd()).toHaveLength(1)
+        expect(scroll).toHaveLength(1)
         grows(100)
-        expect(toEnd()).toHaveLength(2)
+        expect(scroll).toHaveLength(2)
       })
 
       it('their own message goes to its end at once', () => {
@@ -373,7 +361,7 @@ describe('the place of the chat', () => {
         scroll.length = 0
         fireEvent.click(screen.getAllByRole('radio')[0]!)
         act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('m9', 'you', 'And now?'), PENDING('m10')] })))
-        expect(toEnd()).toHaveLength(1)
+        expect(scroll).toHaveLength(1)
       })
 
       it('what they send in the same second as Open again takes them to its end, and on with the answer', () => {
@@ -386,12 +374,12 @@ describe('the place of the chat', () => {
         grows(300)
         scroll.length = 0
         act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('m9', 'you', 'And now?'), PENDING('m10')] })))
-        expect(toEnd()).toHaveLength(1)
+        expect(scroll).toHaveLength(1)
         grows(100)
-        expect(toEnd()).toHaveLength(2)
+        expect(scroll).toHaveLength(2)
         later(1000)
         grows(100)
-        expect(toEnd().length).toBeGreaterThan(2)
+        expect(scroll.length).toBeGreaterThan(2)
       })
 
       it('of two presses the first keeps what it opened', () => {
@@ -406,7 +394,7 @@ describe('the place of the chat', () => {
         fireEvent.click(rowOf(screen.getByText('Fine.')))
         later(1000)
         grows(400)
-        expect(toEnd()).toEqual([])
+        expect(scroll).toEqual([])
       })
     })
   })
