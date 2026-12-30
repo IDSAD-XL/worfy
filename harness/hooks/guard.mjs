@@ -222,16 +222,10 @@ const ENV_ASSIGNMENT = /^[^-=][^=]*=/
 const shellVars = {}
 const AREA_VARS = new Set(["APPDATA", "USERPROFILE", "XDG_CONFIG_HOME"])
 
-// The leading word of the command — skipping environment assignments and wrappers.
+// The leading word of the command — past environment assignments and wrappers.
 const leadingWord = (s) => {
-    let env = false
-    for (const t of s.trim().split(/\s+/)) {
-        if ((env ? ENV_ASSIGNMENT : ASSIGNMENT).test(t)) continue
-        env = t === "env"
-        if (/^(sudo|env|command|nohup|time|xargs)$/.test(t)) continue
-        return t.slice(t.lastIndexOf("/") + 1)
-    }
-    return ""
+    const word = pastWrappers(s.trim().split(/\s+/))[0] ?? ""
+    return word.slice(word.lastIndexOf("/") + 1)
 }
 
 // For search and text utilities the contents of quotes are data: searching for a string about
@@ -255,7 +249,6 @@ const MULTIPLEXERS = /^(tmux|screen|script)$/
 const SHELL_GIVEN = /^(-c|-command|-file|-encodedcommand|\/c)$/i
 const INTERPRETER_GIVEN = /^(-c|-e|-p|-m|--eval|--print)$/
 const NO_PROMPT = /^(-v|-V|--version|-h|--help|--test|-n)$/
-const WRAPPERS = /^(sudo|env|command|nohup|time|exec|nice|stdbuf|caffeinate)$/
 // `form` is the command with each quoted string as the word Q: a quoted script is an operand, and a
 // quoted text is no command.
 const interactiveStart = (form) => {
@@ -263,13 +256,10 @@ const interactiveStart = (form) => {
         // Only the first stage of a pipeline reads the session's input, and not when it is redirected.
         const first = command.split("|")[0]
         if (/<<data>>|<<<|(^|\s)\d*<(?!<)/.test(first)) continue
-        const words = first.trim().split(/\s+/).filter(Boolean)
-        let env = false
-        while (words.length && ((env ? ENV_ASSIGNMENT : ASSIGNMENT).test(words[0]) || WRAPPERS.test(words[0]))) {
-            const word = words.shift()
-            if (WRAPPERS.test(word)) env = word === "env"
-        }
-        if (!words.length) continue
+        const all = first.trim().split(/\s+/).filter(Boolean)
+        const words = pastWrappers(all)
+        // `command -v bash` prints where bash is.
+        if (!words.length || /(^|\s)command\s+-[pvV]*[vV](\s|$)/.test(all.slice(0, all.length - words.length).join(" "))) continue
         const name = lastPart(words[0]).replace(/\.exe$/i, "")
         const args = words.slice(1)
         if (MULTIPLEXERS.test(name)) return name

@@ -1925,8 +1925,10 @@ function openDocsPr(file, st, d) {
             .join("\n\n")
         // Without the hooks of the project: this new worktree has none of the files its install step makes, and a hook that
         // reads one (husky 8: .husky/_/husky.sh) would stop a commit of the tickets root alone, which land has checked above.
-        git(["-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", title], tree)
-        git(["push", "-q", "-f", remote, `HEAD:refs/heads/${d.branch}`], tree)
+        // The push goes without them too, but for a commit with a file of git-lfs: its pre-push hook sends the objects.
+        const noHooks = ["-c", "core.hooksPath=/dev/null"]
+        git([...noHooks, "commit", "-q", "-m", title], tree)
+        git([...(throughLfs(tree) ? [] : noHooks), "push", "-q", "-f", remote, `HEAD:refs/heads/${d.branch}`], tree)
         const found = ghJson(st, ["pr", "list", "--head", d.branch, "--state", "open", "--json", "number"], "gh pr list")
         if (Array.isArray(found) && found.length) d.pr = found[0].number
         else {
@@ -1940,6 +1942,12 @@ function openDocsPr(file, st, d) {
         run([GIT, []], ["worktree", "remove", "--force", tree], st.repo)
         save(file, st)
     }
+}
+// Whether a file the head commit of `tree` changes goes through git-lfs (`filter=lfs` in .gitattributes).
+function throughLfs(tree) {
+    const files = gitOut(["diff-tree", "-r", "--no-commit-id", "--name-only", "--no-renames", "-z", "HEAD"], tree)
+    // <path> NUL <attribute> NUL <value> NUL
+    return gitOut(["check-attr", "-z", "--stdin", "filter"], tree, files).split("\0").some((word, k) => k % 3 === 2 && word === "lfs")
 }
 // The PRs and the queued edits of documents PR d whose files hold every finding of evidence-check (its lines
 // `<file>:<line>: <rule>: <masked>`, file relative to the repository): {entries, edits} — the numbers of the PRs whose ticket

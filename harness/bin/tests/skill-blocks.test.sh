@@ -198,7 +198,8 @@ echo z >"$SW/new.md"; got="$(wfc env GIT_DIR="$OP/.git" GIT_WORK_TREE="$OP")"; r
 cp "$T/config.one" "$SHH/gate/config.json"
 # A merge a person has not finished stays theirs.
 swgit() { "${SENV[@]}" git -C "$SW" "$@"; }
-both="$(printf 'both-\320\270')"
+# (with a tab in the name too, which Windows takes in none)
+both="$(printf 'both-\320\270')"; command -v cygpath >/dev/null 2>&1 || both="$(printf 'both-\320\270\tand')"
 swgit switch -q -c side; echo a >"$SW/both.md"; echo a >"$SW/$both"; swgit add both.md "$both"; swgit commit -q -m side
 swgit switch -q main; echo b >"$SW/both.md"; echo b >"$SW/$both"; swgit add both.md "$both"; swgit commit -q -m main; swgit merge -q side >/dev/null 2>&1
 head="$(git -C "$SW" rev-parse HEAD)"; got="$(wfc env)"; rc=$?

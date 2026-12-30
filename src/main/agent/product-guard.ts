@@ -549,7 +549,8 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
     // `function name {`, `function name()`, `coproc NAME {`: the word is the name.
     else if (leading === 'function' || (leading === 'coproc' && words[at + 1] === '{')) leading = ''
     else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word)
-    else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith('-') && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break
+    // env takes any name before the `=` (`env A-B=x git push`), a shell does not.
+    else if (!(leading === 'env' ? /^[^-=][^=]*=/ : /^[A-Za-z_][A-Za-z0-9_]*=/).test(word) && !word.startsWith('-') && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break
   }
   if (at >= words.length) return null
   const program = programOf(words[at] ?? '')

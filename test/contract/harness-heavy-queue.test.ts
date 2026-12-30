@@ -268,7 +268,9 @@ describe('heavy <command>', () => {
     const alive = spawn(NODE, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
     started.push(alive)
     const since = Date.now() - 5000
-    const place = join(queue, `h-${String(since).padStart(15, '0')}-x-${dead}-1.json`)
+    const placeOf = (name: string): string => join(queue, `h-${String(since).padStart(15, '0')}-x-${dead}-${name}.json`)
+    const place = placeOf('1')
+    const line = (pid: number, created = since + 20, name = 'node.exe', parent = dead): string => `echo "${parent} ${pid} ${created} ${name}"`
     const asked = join(root, 'asked')
     const shell = join(root, 'windows', 'System32', 'WindowsPowerShell', 'v1.0')
     const answer = (text: string): void => {
@@ -285,27 +287,36 @@ describe('heavy <command>', () => {
       for (const name of files('w')) unlinkSync(join(queue, name))
       return answered
     }
-    const hold = (): void => writeFileSync(place, JSON.stringify({ pid: dead, label: 'pnpm lint', child: dead }))
+    const hold = (at = place, child = dead): void => writeFileSync(at, JSON.stringify({ pid: dead, label: 'pnpm lint', child }))
+    const calls = (): string[] => readFileSync(asked, 'utf8').trim().split('\n')
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
     process.env.SystemRoot = join(root, 'windows')
     try {
+      // Two places in one question: the second one's cmd.exe left nothing behind. The console of a check is no check.
+      const other = dead + 1_000_000
       hold()
-      answer(`echo ${alive.pid}`)
+      hold(placeOf('2'), other)
+      answer([line(process.pid, since + 10, 'conhost.exe'), line(alive.pid!)].join('\n'))
+      expect((await ask()).refused).toMatch(/running now: pnpm lint \([^)]*\)[;)]/)
+      expect(files('h')).toHaveLength(1)
       expect((await ask()).refused).toMatch(/running now: pnpm lint/)
+      expect(calls()).toHaveLength(1)
+      expect(calls()[0]).toContain(`ParentProcessId=${dead} OR ParentProcessId=${other}`)
+      // Another one that waits got the answer while this one's PowerShell failed: its answer stays.
+      hold()
+      answer(`printf '%s' '${JSON.stringify({ check: alive.pid, label: 'pnpm lint' })}' >"${place}"; exit 1`)
       expect((await ask()).refused).toMatch(/running now: pnpm lint/)
-      const calls = readFileSync(asked, 'utf8').trim().split('\n')
-      expect(calls).toHaveLength(1)
-      expect(calls[0]).toContain(`ParentProcessId=${dead}`)
-      expect(calls[0]).toContain(String(since))
+      expect(existsSync(place)).toBe(true)
+      expect(calls()).toHaveLength(2)
       // The check has ended: nothing more is asked, and the place is free.
       alive.kill('SIGKILL')
       await vi.waitFor(() => expect(alive.signalCode).toBe('SIGKILL'), WAIT)
       const next = await ask()
       expect(next.refused).toBeUndefined()
       next.release()
-      expect(readFileSync(asked, 'utf8').trim().split('\n')).toHaveLength(1)
-      // No child is left, or PowerShell does not answer: the place is free.
-      for (const text of ['', 'echo 0', `echo ${process.pid}; exit 1`]) {
+      expect(calls()).toHaveLength(2)
+      // No child is left, only one of an older process of that number or of another, only a console, or PowerShell fails: the place is free.
+      for (const text of ['', line(dead), line(process.pid, since - 1), line(process.pid, since + 20, 'conhost.exe'), line(process.pid, since + 20, 'node.exe', other), `${line(process.pid)}; exit 1`]) {
         hold()
         answer(text)
         const free = await ask()

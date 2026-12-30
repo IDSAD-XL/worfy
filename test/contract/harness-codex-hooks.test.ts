@@ -581,12 +581,12 @@ describe('read-only reviewer and scout, the guards with the matchers of Codex', 
   it('denies an agent of the Harness an interactive shell or interpreter, whose later input no hook sees', async () => {
     const { work } = project()
     // For a shell only -c gives the command: `bash -e` is still an interactive bash.
-    for (const command of ['bash', 'cd sub && zsh -i', 'node', 'python3', 'sh -s', 'pwsh -NoExit', 'bash -e', 'sh -m', 'env A-B=x bash']) {
+    for (const command of ['bash', 'cd sub && zsh -i', 'node', 'python3', 'sh -s', 'pwsh -NoExit', 'bash -e', 'sh -m', 'env A-B=x bash', 'env -u X A-B=x bash', '/usr/bin/env A-B=x bash', 'timeout 60 bash', 'command -p bash']) {
       const denied = await toolOf(work, 'Bash', { command }, 'worfy-implementer')
       expect(denied.block, command).toMatch(/^On Codex an agent of the Harness opens no interactive `/)
     }
     // A command given (-c for a shell), a script, a redirected input, a flag that opens no prompt.
-    for (const command of ['bash -c "ls"', 'bash ./run.sh', 'node script.mjs', 'python3 -c "print(1)"', 'cat steps.sh | bash', 'bash < steps.sh', 'echo "then bash -i"', 'cmd /c dir', 'node -v', 'node --test', 'bash --version', 'bash -n', 'python3 -V']) {
+    for (const command of ['bash -c "ls"', 'bash ./run.sh', 'node script.mjs', 'python3 -c "print(1)"', 'cat steps.sh | bash', 'bash < steps.sh', 'echo "then bash -i"', 'cmd /c dir', 'node -v', 'node --test', 'bash --version', 'bash -n', 'python3 -V', 'command -v bash', 'env A-B=x command -pV bash', 'env -u X bash run.sh']) {
       const allowed = await toolOf(work, 'Bash', { command }, 'worfy-implementer')
       expect(allowed.block, command).toBeUndefined()
     }
