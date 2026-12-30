@@ -9,9 +9,10 @@
 // changes with every build, so the Keychain would ask for access after each update of the stable
 // copy; tests and CI have no safeStorage at all. The choice sits behind SecretStore, so a store over
 // safeStorage (or DPAPI on Windows) replaces this one without touching the rest of the link.
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { z } from 'zod'
+import { moveWhenFree } from '../storage/move'
 import { removeFile } from '../storage/remove'
 
 /** A key-value store of secret strings. Keys name what the secret is (`machine-key`, `outgoing:<id>`). */
@@ -108,7 +109,7 @@ export class FileSecretStore implements ListedSecretStore {
   private startAfter(damaged: string): Record<string, string> {
     const target = asideName(this.file)
     const secrets = this.afterSetAside(damaged, basename(target))
-    if (Object.keys(secrets).length === 0) renameSync(this.file, target)
+    if (Object.keys(secrets).length === 0) moveWhenFree(this.file, target)
     else {
       copyFileSync(this.file, target, constants.COPYFILE_EXCL)
       try {
@@ -164,7 +165,7 @@ export class FileSecretStore implements ListedSecretStore {
     try {
       writeFileSync(temporary, `${JSON.stringify({ version: 1, secrets }, null, 2)}\n`, { mode: SECRET_FILE_MODE })
       chmodSync(temporary, SECRET_FILE_MODE)
-      renameSync(temporary, this.file)
+      moveWhenFree(temporary, this.file)
     } catch (error) {
       removeFile(temporary)
       throw new Error(`could not write the ${this.owner} secrets file ${this.file}: ${error instanceof Error && 'code' in error ? String(error.code) : 'write failed'}`, { cause: error })

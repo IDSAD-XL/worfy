@@ -2,11 +2,12 @@
 // 2026-12-28): <data folder>/insights/outbox/, one file `<day>-<id>.json` a day and one `<day>-<id>.diagnosis.json` for each
 // Diagnosis, as it will go to the server but for the id of the installation, which is added when it is sent (./send.ts).
 // Nothing here sends anything. At most OUTBOX_FILES files of the last OUTBOX_DAYS days; the oldest go first.
-import { chmodSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { z } from 'zod'
 import { outboxDiagnosisSchema, outboxReportSchema, REPORT_BYTES_MAX, type OutboxDiagnosis, type OutboxReport } from '../../shared/insights/schema'
 import { writeJsonFile } from '../storage/json-file'
+import { moveWhenFree } from '../storage/move'
 import { removeFile } from '../storage/remove'
 
 export const OUTBOX_FILES = 30
@@ -26,7 +27,7 @@ export function writePrivate<S extends z.ZodType>(folder: string, name: string, 
     compact: true,
     rename: (from, to) => {
       chmodSync(from, 0o600)
-      renameSync(from, to)
+      moveWhenFree(from, to)
     },
   })
   return file
@@ -38,7 +39,7 @@ export function writePrivateText(folder: string, name: string, text: string): vo
   const temporary = join(folder, `.${name}.${process.pid}.tmp`)
   try {
     writeFileSync(temporary, text, { mode: 0o600 })
-    renameSync(temporary, join(folder, name))
+    moveWhenFree(temporary, join(folder, name))
   } catch (error) {
     removeFile(temporary)
     throw error
