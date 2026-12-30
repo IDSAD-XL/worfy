@@ -363,6 +363,15 @@ describe('while something stands against it', () => {
     expect(asked).toHaveLength(1)
   })
 
+  it('the three days begin when the person was told of the search: before that nobody looked', async () => {
+    const made = causes()
+    made.take(report(error()), answer('local', FINGERPRINT))
+    now += 4 * DAY
+    made.start()
+    await made.look()
+    expect([asked.length, warned]).toEqual([1, []])
+  })
+
   it('looks once more right before the call: the sources may take minutes', async () => {
     const made = causes({
       sources: () => {
@@ -376,12 +385,14 @@ describe('while something stands against it', () => {
     expect((JSON.parse(readFileSync(at('diagnose.json'), 'utf8')) as { calls: number[] }).calls).toEqual([])
   })
 
-  it('nobody signed in to Claude Code: the error is forgotten, with a line in the log', async () => {
-    const made = causes()
-    here.signedIn = false
-    wanted(made)
+  it('nobody signed in to Claude Code: every error is forgotten after one question, with a line in the log', async () => {
+    let questions = 0
+    const made = causes({ signedIn: () => Promise.resolve((questions += 1) > 100) })
+    wanted(made, ...others(4))
     await made.look()
-    here.signedIn = true
+    await made.look()
+    expect(questions).toBe(1)
+    questions = 100
     now += DAY
     await made.look()
     expect(asked).toEqual([])
@@ -429,6 +440,20 @@ describe('while something stands against it', () => {
     now += 1
     await next.look()
     expect([fetched, asked.length]).toEqual([2, 1])
+  })
+
+  it('and the next build, with other sources, does not wait for that day', async () => {
+    const made = causes()
+    here.sources = new ArchiveTooLarge()
+    wanted(made)
+    await made.look()
+    made.stop()
+    here.sources = null
+    const next = causes({ build: 3500 })
+    next.take(report(error(FINGERPRINT, { lastBuild: 3500 })), answer('local', FINGERPRINT))
+    next.start()
+    await next.look()
+    expect(asked).toHaveLength(1)
   })
 
   it('what stands against it, who is signed in, or the names to hide cannot be read: half an hour', async () => {
@@ -485,6 +510,16 @@ describe('when it is over in the middle of a call', () => {
     now += DAY
     made.drop()
     expect(readdirSync(at())).toEqual([])
+  })
+
+  it('the switch right after an Update: nothing stays of the errors of the build before', async () => {
+    const before = causes()
+    wanted(before, ...others(2))
+    await before.look()
+    before.stop()
+    expect(readFileSync(at('diagnose.json'), 'utf8')).toContain('stopped after')
+    causes({ build: 3500 }).drop()
+    expect(JSON.parse(readFileSync(at('diagnose.json'), 'utf8'))).toEqual({ v: 1, calls: [NOON], jobs: [] })
   })
 
   it('five minutes without an answer: it is cut off, and asked again on the next day', async () => {
@@ -642,6 +677,7 @@ describe('an answer', () => {
     'An I/O error of the read/write/close kind ends the copy.',
     'Windows answers with EPERM/EBUSY, which the timer takes for (the end/exit) of the process.',
     'It is asked with HTTP/2 at 30 requests/s, and start()/stop() race.',
+    'The client-side/server-side split fails in read_file/write_file.',
   ])('keeps a slash between plain words: %s', async (cause) => {
     expect((await answered({ ...CAUSE, cause })).cause).toBe(cause)
   })
@@ -654,6 +690,7 @@ describe('an answer', () => {
     ['the home folder', 'It reads ~/notes and stops.', 'It reads <path>'],
     ['a Project beside a plain word', `It reads ${MAC.project}/notes and stops.`, 'It reads <project>/notes and stops.'],
     ['a path with a name in it', `It reads home/${MAC.user}/plan and stops.`, 'It reads <path>'],
+    ['a Project beside a word with a hyphen', `It reads ${MAC.project}/api-server and stops.`, 'It reads <project>/api-server and stops.'],
     ['a branch, whose name has a slash', `It reads ${MAC.branch} and stops.`, 'It reads <branch> and stops.'],
     ['a sign that looks like a slash', 'It reads \u2215srv\u2215notes and stops.', 'It reads <path>'],
   ])('hides %s', async (_name, cause, told) => {

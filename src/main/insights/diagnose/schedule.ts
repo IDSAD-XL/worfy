@@ -71,12 +71,12 @@ const fileSchema = z.object({
   /** The times of the calls of the last 24 hours. */
   calls: z.array(z.number()),
   jobs: z.array(jobSchema),
-  /** The sources did not come: nobody asks for them before this moment. */
-  noSources: z.number().optional(),
+  /** The sources of `build` did not come: nobody asks for them before `until`. */
+  noSources: z.object({ build: z.number().nullable(), until: z.number() }).optional(),
 })
 type Kept = z.infer<typeof fileSchema>
 /** The same as it is read: a job another worfy wrote may have another form, and takes neither the others nor the calls with it. */
-const readSchema = fileSchema.extend({ jobs: z.array(jobSchema.nullable().catch(null)).catch([]), noSources: z.number().optional().catch(undefined) })
+const readSchema = fileSchema.extend({ jobs: z.array(jobSchema.nullable().catch(null)).catch([]), noSources: fileSchema.shape.noSources.catch(undefined) })
 
 export interface CausesOptions {
   /** <data folder>/insights. */
@@ -123,6 +123,7 @@ export class Causes implements CausesHere {
     if (this.abort !== undefined) return
     this.abort = new AbortController()
     this.lines = new KeptLines(this.options.folder)
+    this.begin()
     // Of a worfy that ended in the middle of a call.
     this.remove(join(this.options.folder, RUN_FOLDER))
     this.timer = setInterval(() => void this.look(), LOOK_MS)
@@ -143,9 +144,10 @@ export class Causes implements CausesHere {
     if (!existsSync(folder)) return
     try {
       if (this.kept !== undefined || existsSync(join(folder, DIAGNOSE_FILE))) {
-        const { calls, jobs, noSources } = this.state()
+        const { calls } = this.state()
         if (this.today(calls).length === 0) removeFile(join(folder, DIAGNOSE_FILE))
-        else if (jobs.length > 0 || noSources !== undefined) this.save({ v: 1, calls, jobs: [] })
+        // Always: the file may have work that state() leaves out.
+        else this.save({ v: 1, calls, jobs: [] })
         this.kept = undefined
       }
       for (const name of readdirSync(folder)) if (KEPT_LINES.test(name) || OWN_FILES.test(name)) removeFile(join(folder, name))
@@ -197,13 +199,13 @@ export class Causes implements CausesHere {
     const now = this.now()
     // The clock was set back: these were calls of today. Kept as they are, they would count for as long as it was ahead.
     if (this.state().calls.some((at) => at > now)) this.save({ ...this.state(), calls: this.today(this.state().calls) })
-    const { calls, jobs, noSources } = this.state()
-    const waiting = jobs.filter(({ step }) => step === 'ask' || step === 'weak')
+    const { calls, noSources } = this.state()
+    const waiting = this.waiting()
     const old = waiting.find(({ since }) => Math.abs(now - since) >= FORGET_MS)
-    if (old !== undefined) return this.forget(old, 'for three days there was no moment for it')
+    if (old !== undefined) return this.forget([old], 'for three days there was no moment for it')
     // For the same reason never longer than a day.
     const waits = (until: number): boolean => until > now && until <= now + DAY_MS
-    if (noSources !== undefined && waits(noSources)) return
+    if (noSources?.build === this.options.build && waits(noSources.until)) return
     const job = waiting.find(({ next }) => !waits(next))
     if (job === undefined) return
     const today = this.today(calls)
@@ -222,7 +224,7 @@ export class Causes implements CausesHere {
     if (!(await this.options.free())) return this.wait(job, signal)
     const signedIn = await this.options.signedIn(signal)
     if (signal.aborted) return
-    if (!signedIn) return this.forget(job, 'nobody is signed in to Claude Code')
+    if (!signedIn) return this.forget(this.waiting(), 'nobody is signed in to Claude Code')
     let sources: string
     try {
       sources = await this.options.sources(signal)
@@ -230,7 +232,7 @@ export class Causes implements CausesHere {
       if (signal.aborted) return
       this.warn(`a cause is looked for tomorrow: the sources of this build did not come: ${reasonOf(error)}`)
       // For every error: each would else ask for the same ones, one a minute.
-      return this.save({ ...this.state(), noSources: this.nextDay() })
+      return this.save({ ...this.state(), noSources: { build: this.options.build, until: this.nextDay() } })
     }
     await this.ask(job, sources, signal)
   }
@@ -287,6 +289,23 @@ export class Causes implements CausesHere {
     this.kept = kept
   }
 
+  private waiting(): Job[] {
+    return this.state().jobs.filter(({ step }) => step === 'ask' || step === 'weak')
+  }
+
+  /** The three days of an error begin here when nobody looked at it yet: the person may have been told of the search days after the server asked. */
+  private begin(): void {
+    const now = this.now()
+    try {
+      const kept = this.state()
+      const jobs = kept.jobs.map((job) => (job.step === 'ask' && !job.waited && job.next === job.since && job.since !== now ? { ...job, since: now, next: now } : job))
+      if (jobs.some((job, index) => job !== kept.jobs[index])) this.save({ ...kept, jobs })
+    } catch (error) {
+      // They are forgotten sooner.
+      this.warn(`that the search for causes began could not be written: ${reasonOf(error)}`)
+    }
+  }
+
   /** The calls of the last 24 hours; one of a time to come, before the clock was set back, is of now. */
   private today(calls: readonly number[]): number[] {
     const now = this.now()
@@ -314,10 +333,10 @@ export class Causes implements CausesHere {
   }
 
   /** The server may ask again, with a later Report. */
-  private forget(job: Job, why: string): void {
+  private forget(forgotten: readonly Job[], why: string): void {
     this.warn(`the cause of an error is not looked for: ${why}`)
     const kept = this.state()
-    this.save({ ...kept, jobs: kept.jobs.filter(({ group }) => group.fingerprint !== job.group.fingerprint) })
+    this.save({ ...kept, jobs: kept.jobs.filter((job) => !forgotten.includes(job)) })
   }
 
   /** Deletes a folder without holding main up. */

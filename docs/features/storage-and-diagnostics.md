@@ -496,7 +496,7 @@ reports go on.
 
 - worfy asks at most 3 times in 24 hours, over a restart too, and never by itself while more than 80 % of the 5-hour limit is used
   or a limit warns, while Autopilot runs in any Project, or while more than one Session works. Then it tries once more after 30
-  minutes, and after that on the next day by UTC. An error that waited three days is dropped, and so it is when nobody is signed in to Claude Code.
+  minutes, and after that on the next day by UTC. An error that waited three days, from the notice on, is dropped, and all of them are when nobody is signed in to Claude Code.
 - The model reads two folders and nothing else: the error with up to 200 lines of worfy's log around it, cleaned twice, the tasks
   that blocked the main thread that day and the versions; and `src/`, `harness/` and `docs/features/` of worfy at the commit of this
   build, so it is asked only about errors that came in this build. The sources come from the clone of the Update, which is only read,
