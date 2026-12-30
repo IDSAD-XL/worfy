@@ -110,6 +110,8 @@ export class PlaceholderTable {
   private readonly sought = new Set<string>()
   /** PlaceholderTableSnapshot.byHand. */
   private readonly byHand = new Set<string>()
+  /** The types a value has in a table that was joined to this one, where it has another one here (alsoAs). Not in the snapshot. */
+  private readonly others = new Map<string, Set<ValueType>>()
   /** PlaceholderTableSnapshot.copies. */
   readonly copies = new Set<string>()
 
@@ -171,6 +173,11 @@ export class PlaceholderTable {
   /** The type the value of `placeholder` is looked for by in a later text: a word that was a SECRET as well is looked for as one. */
   soughtAs(placeholder: string): ValueType | undefined {
     return this.sought.has(placeholder) ? 'SECRET' : parsePlaceholder(placeholder)?.type
+  }
+
+  /** The other types the value of `placeholder` is looked for by, for an answer that quotes another Session too (join): its own word may be a SECRET here. */
+  alsoAs(placeholder: string): readonly ValueType[] {
+    return [...(this.others.get(placeholder) ?? [])]
   }
 
   /** The placeholders of the values that `placeholder`, one of a rest, followed; undefined for a value by itself. */
@@ -269,7 +276,10 @@ export class PlaceholderTable {
     }
     for (const [placeholder, value] of Object.entries(snapshot.values)) {
       const type = parsePlaceholder(placeholder)?.type
-      if (type !== undefined) names.set(placeholder, this.spelled(type, value))
+      if (type === undefined) continue
+      const name = this.spelled(type, value)
+      names.set(placeholder, name)
+      if (parsePlaceholder(name)?.type !== type) this.others.set(name, new Set([...this.alsoAs(name), type]))
     }
     // A rest that is a value by itself in the other table is one here.
     for (const [placeholder, after] of Object.entries(snapshot.rests ?? {})) {

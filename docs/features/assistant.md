@@ -404,6 +404,10 @@ the top of Settings → Assistant says how things stand:
 
 On a PC the texts say "this PC".
 
+**Which machine to choose.** Take the computer that does not sleep: while it sleeps or is off, the Assistant works on neither.
+Its Claude login pays for the Assistant, and Slack and Jira are read through the connectors of that login, so the ones you
+need have to be connected there in claude.ai. You see the same list and the same chat on both computers.
+
 Both machines have to be connected for each of these clicks, with a worfy that knows them. A button that cannot work now is inactive,
 and the reason stands beside it: "PC is offline", "Update worfy on PC", "PC gives this Mac read-only access: Settings →
 Machines there". What a click needs:
@@ -494,7 +498,11 @@ says why and shows these two alone. It asks anew after each change it hears of, 
 ratings of the other machine's Projects and items; a duty chosen for those Projects alone is turned off. The conversation, the text of
 Summary and the note of what it was woken for stay as they are, and may name them. The other machine's own Assistant is off, and you can turn it on at
 once: it works by the last duties it had from the home. **Remove** in Settings → Machines ends the pair too, on each of the
-two as soon as it knows; that is the way when a machine is gone for good.
+two as soon as it knows.
+
+**When a computer is gone for good**, broken or given away, and the Assistant worked there: press **Remove** for it in Settings →
+Machines on the computer you still have, then turn the Assistant on in Settings → Assistant. It works by the last duties and rules it
+had from the other one. The chat, the proposals and the snoozed items that were only there are gone with it.
 
 The list at the home holds the items of both Machines, each under its own Project; a Project both have under the
 same folder path stays two. An item and a line of the Journal of the other Machine have its name in a chip, and the
@@ -720,11 +728,13 @@ what is hidden and the name of the Machine.
   local-only Project, one that is not there and a Session of neither get one answer, which does not say which it is. All this
   is checked again once the read is over: a Session closed meanwhile is not sent, and nothing is once the access is Off.
 - Reads go there one at a time, in the order they came, for a transcript may be large. Four may wait; the next one is told to
-  try again in a moment. One that does not end holds the others for 30 seconds, as long as the home waits for an answer.
+  try again in a moment. One that does not end holds the others for 30 seconds, as long as the home waits for an answer. A
+  read the home waits for no longer, or whose connection is gone, is skipped when its turn comes.
 - Texts are masked there, before they leave: those of a Session by its own table, the others by the rules of the Project. A
   Session is known by every id it has or had: the temporary one before its agent said its own, and the one before `/clear`. The
   texts of Runs go by the tables of all the Sessions their journals name, joined into one for the answer: two values have
   two names in it, and one value one. The names of the first Session are those of its chat; another Session's may differ.
+  A placeholder that stands in a text by itself, as a person wrote it, stays as written, and no value of the answer gets its name.
   A temporary id no live Session has goes by the rules of the Project. Logins and links are masked as well. Then tokens are cut out, at Masking Off too. The names of Epics
   and repositories, numbers, ids and times go as they are, for the next question needs them.
 - At the home each text stands in a data block whose source names the Machine ("session on PC"). What that Machine gives as the
@@ -1344,7 +1354,20 @@ notifications ([Notifications](notifications.md)). Both kinds come only while th
   came outside the work hours waits for them. The switch "System notifications" (on by default) turns them off; an item that came while they were off is not
   told of once they are on again.
 
-Items of a Linked machine never notify.
+Items of a Linked machine with an Assistant of its own never notify here.
+
+**One notification for two computers.** When two Machines share one Assistant, an urgent item of either comes as one system notification, on
+the computer you used last: the one where a key or the mouse was touched most recently, in any app. A click on it opens the
+section on that computer.
+
+- When worfy is in front on that computer, no notification shows on either: you see the list there.
+- When its "System notifications" are off, the other computer shows it by its own switch. When they are off on both, none shows.
+- When the two are not connected, or the access given to the other computer is Off, the computer where the Assistant works
+  shows it. Read only is enough for the other one to show it.
+- When the connection breaks off just as the notification is handed over, it may show on neither. worfy never shows it twice; the item is in
+  the list all the same.
+- The text has placeholders in place of the values Masking hides in the Project of the item. An item of a local-only Project shows only
+  where the Assistant works.
 
 ### How it works
 
@@ -1352,15 +1375,28 @@ main decides the system notifications from the same view the window draws; the w
 the user's choice and whether the section is in front. A card or a list on Waits is what counts an item as shown to its
 duty.
 
+**The one notification of a pair.** The home decides what to tell of, as without a pair, and notes the item as told before
+anything else. It then calls `assistantHome.tell` on the other Machine with the text and the seconds since the last input at
+the home. This comes before the home's own two rules, its focus and its switch, so neither keeps the other Machine from showing it. The other Machine
+answers whether it showed the notification, or that worfy is in front there; on any other answer the home goes on by its two rules.
+
+- The channel is a `read`, so it goes with Read only too. The other Machine refuses a caller that is not the Machine of its pair, and one the Assistant does not
+  work on.
+- Reads are asked again after a short drop; this one is not, for it would show a second notification. Lost after it went, or answered
+  outside the contract, it counts as shown. When it did not go, or was refused, as by a worfy too old for it, the home shows the notification.
+- The other Machine keeps in memory which items it showed. A home that could not write what it told of and asks again after its restart gets no second one.
+- When both were used at the same moment, the home shows it.
+
 ### Implementation
 
 | What | Where |
 |---|---|
 | The speech card and the rail badge | `src/renderer/assistant/AssistantSpeech.tsx`, `src/renderer/assistant/speech.ts` |
 | System notifications | `src/main/assistant/window/notices.ts`, `src/main/assistant/window/reveal.ts` |
+| The one notification of a pair | `src/main/assistant/home/tell.ts`, `src/main/assistant/window/app.ts`, `src/main/ipc/assistant-home-view.ts`, `src/shared/ipc/assistant-home-view.ts` |
 
 Main tests: `test/unit/assistant-speech.test.tsx`, `test/unit/assistant-speech-card.test.tsx`,
-`test/unit/assistant-window.test.ts`, `test/unit/assistant-window-app.test.ts`, `test/contract/assistant-card-closed.test.ts`.
+`test/unit/assistant-window.test.ts`, `test/unit/assistant-window-app.test.ts`, `test/contract/assistant-card-closed.test.ts`, `test/contract/assistant-home-tell.test.ts`.
 
 ## What the Assistant never does
 

@@ -9,7 +9,10 @@
 //
 // The user may turn them off (Settings → Assistant → System notifications, ticket 25): off, none shows, urgent or not,
 // and an item that came while they were off is not told of once they are on again — it is in the window's list.
-import { ASSISTANT_NOTE_TITLE, type AssistantView } from '../../../shared/assistant/window'
+//
+// Of a pair of Machines with one Assistant, the one the person used last shows it: the other Machine is asked first
+// (../home/tell.ts; worfy-assistant-home ticket 07), before the two rules of this Machine alone, its focus and that switch.
+import { ASSISTANT_NOTE_TITLE, type AssistantView, type WindowItem } from '../../../shared/assistant/window'
 
 /** The longest text of a notification: the lock screen shows little more. */
 const BODY_LIMIT = 160
@@ -24,6 +27,8 @@ export interface AssistantNoticeDeps {
   allowed?(): boolean
   /** The ids of the items told of, or seen in front, before this start; `write` adds to them. Absent: kept in memory only. */
   told?: { read(): readonly string[]; write(ids: readonly string[]): void }
+  /** Asks the other Machine of the pair to show it (tellThere): true when nothing is left to show here; null: nobody is asked. Never rejects. */
+  there?(item: WindowItem): Promise<boolean> | null
 }
 
 export function assistantNoteBody(item: AssistantView['items'][number]): string {
@@ -51,9 +56,19 @@ export class AssistantNotices {
     } catch (error) {
       console.warn('[assistant] which items a notification told of was not kept: a restart may tell of them again', error)
     }
+    const own = due.filter((item) => {
+      const asked = this.deps.there?.(item) ?? null
+      asked?.then((done) => (done ? undefined : this.show([item]))).catch((error: unknown) => console.warn('[assistant] a notification was not shown', error))
+      return asked === null
+    })
+    if (own.length > 0) this.show(own)
+  }
+
+  /** Tells of `items` on this Machine, when its own rules allow. */
+  private show(items: readonly WindowItem[]): void {
     if (this.deps.allowed?.() === false) return
     const tell = (): void => {
-      for (const item of due) this.deps.show({ title: ASSISTANT_NOTE_TITLE, body: assistantNoteBody(item) }, () => this.deps.reveal())
+      for (const item of items) this.deps.show({ title: ASSISTANT_NOTE_TITLE, body: assistantNoteBody(item) }, () => this.deps.reveal())
     }
     const focused = this.deps.focused()
     if (typeof focused === 'boolean') {

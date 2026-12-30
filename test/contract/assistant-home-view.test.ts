@@ -21,6 +21,7 @@ import { joinedCore, joinedProjects } from '../../src/main/assistant/home/joined
 import { PartnerItems, type PartnerFile } from '../../src/main/assistant/home/partner-items'
 import { isHomeHere, type HomeRecord } from '../../src/main/assistant/home/record'
 import { MAY_HAVE_BEEN_STARTED, nodeThere, startThere } from '../../src/main/assistant/home/start-there'
+import { noteForOther } from '../../src/main/assistant/home/tell'
 import { ProposalBook } from '../../src/main/assistant/proposals/book'
 import type { MessageFollower } from '../../src/main/assistant/session/chat'
 import type { StepEvent } from '../../src/main/assistant/session/chat-steps'
@@ -356,6 +357,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
           sessions: () => masking.sessions,
           summary: () => summary,
           operations: () => own1,
+          tell: () => Promise.reject(new Error('no notification in this test')),
           later: (run, ms) => {
             expect(ms).toBe(SCREEN_SPACING_MS)
             screens.push(run)
@@ -903,6 +905,15 @@ describe('Masking on the way', () => {
     const opened = await link.call('mac', 'assistantHome.open')
     expect(opened.ok).toBe(true)
     expect(leaks([view, refused, opened, link.heard.pc])).toEqual([])
+  })
+
+  it('the text of a system notification for the other Machine: masked, under the name the item has there; none of an item of the Demo project (ticket 07)', async () => {
+    const { mac, onMac, demo } = await pair()
+    mac.core.ingest(question('sess-mac', SHOP, { revision: 'r-2', text: `Push with ${TOKEN}?` }))
+    const [own, local] = [onMac, demo].map((of) => mac.section.view().items.find((item) => item.id === of.id)!)
+    const note = noteForOther(mac.section, mac.masking.sessions, MAC, own!)
+    expect(note).toEqual({ itemId: idOn(MAC, digestOf(onMac.id)), body: expect.stringMatching(/^shop: .*Push with ‹[A-Z_]+_\d+›\?$/u) as string })
+    expect(noteForOther(mac.section, mac.masking.sessions, MAC, local!)).toBeNull()
   })
 
   it('the author and the address of a message, its raw id, the rows of a change and the text of a rule: hidden with the Masking of the Project off too', async () => {

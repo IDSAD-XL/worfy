@@ -19,7 +19,7 @@ import { PLACEHOLDER } from '../../src/shared/masking/placeholders'
 import type { WorkflowModel } from '../../src/shared/workflow/types'
 import { projectDirName } from '../../src/main/claude-home/registry'
 import { hasExited } from '../../src/main/agent/session/process'
-import type { MaskedSessions } from '../../src/main/agent/client-events'
+import { textsOfSeveral, type MaskedSessions } from '../../src/main/agent/client-events'
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { SessionRegistry, STATIC_CLAUDE_PARTS } from '../../src/main/agent/session'
 import { NOT_SHOWN, SessionMasker } from '../../src/main/agent/session/masking'
@@ -28,7 +28,7 @@ import { NOT_THE_PAIR } from '../../src/main/assistant/home/caller'
 import { idOn } from '../../src/main/assistant/home/ids'
 import { readThere } from '../../src/main/assistant/home/read-there'
 import type { HomeRecord } from '../../src/main/assistant/home/record'
-import appHandlers, { assistantHomeActsHandlers, NOT_SHARED, READS_NOT_NOW, READS_ON_ITS_WAY, READS_WAITING_MAX, TOO_MANY_READS } from '../../src/main/ipc/assistant-home-acts'
+import appHandlers, { assistantHomeActsHandlers, NOBODY_WAITS, NOT_SHARED, READS_NOT_NOW, READS_ON_ITS_WAY, READS_WAITING_MAX, TOO_MANY_READS } from '../../src/main/ipc/assistant-home-acts'
 import { CALL_TIMEOUT_MS } from '../../src/main/link/connection'
 import { accessOffRefusal, createLinkIpc, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
 import { appReadDeps, type AppReadDeps } from '../../src/main/mcp/app-reads'
@@ -558,7 +558,7 @@ describe('an answer that quotes two Sessions', () => {
   const OTHER = 'Kestrel'
   const SECOND_TOKEN = ['ghp', 'Zq7W'.repeat(9)].join('_')
   /** The texts of the runs: `Nightjar` is hidden by hand in both Sessions, `Kestrel` in the closed one. */
-  async function texts(broken = false): Promise<string[]> {
+  async function texts(broken = false, more = ''): Promise<string[]> {
     const w = await pair()
     const masker = new SessionMasker(w.stand.sessions.masking!, 'claude', w.state.projects[0]!.path, undefined)
     masker.maskPiece(OTHER, CLOSED)
@@ -567,7 +567,7 @@ describe('an answer that quotes two Sessions', () => {
     expect(w.stand.store.table({ vendor: 'claude', id: CLAUDE }).snapshot().values).toEqual({ [taken]: BY_HAND })
     const line = (kind: string, more: object): object => ({ ...event, at: '2026-11-25T09:00:00.000Z', kind, ...more })
     w.state.runs = [
-      [line('wave-started', { session: CLAUDE }), line('session-error', { session: CLAUDE, message: `the agent wrote ${taken}` }), line('wave-started', { session: CLOSED }), line('session-error', { session: CLOSED, message: `the agent wrote ${taken}` }), line('run-stopped', { reason: 'error', lastText: `${BY_HAND} left, ${OTHER} came, ${TOKEN} stays` })],
+      [line('wave-started', { session: CLAUDE }), line('session-error', { session: CLAUDE, message: `the agent wrote ${taken}${more}` }), line('wave-started', { session: CLOSED }), line('session-error', { session: CLOSED, message: `the agent wrote ${taken}` }), line('run-stopped', { reason: 'error', lastText: `${BY_HAND} left, ${OTHER} came, ${TOKEN} stays` })],
       [line('wave-started', { session: CLOSED }), line('run-stopped', { reason: 'error', lastText: `${BY_HAND} left, ${OTHER} came, ${SECOND_TOKEN} stays` })],
     ] as unknown as JournalEvent[][]
     if (broken) w.stand.sessions.masking!.settings = () => { throw new Error('settings.json is broken') }
@@ -583,6 +583,33 @@ describe('an answer that quotes two Sessions', () => {
     expect(second!.slice(0, 2)).toEqual([nightjar, kestrel])
     expect(new Set([nightjar, kestrel, token, second![2]]).size).toBe(4)
     expect(said.flatMap((text) => /the agent wrote (‹\w+›)/u.exec(text)?.[1] ?? [])).toEqual([nightjar, kestrel])
+  })
+
+  it('a placeholder that means nothing in a text is the name of no value of the other Session', async () => {
+    const nothing = '\u2039SECRET_2\u203a'
+    const said = (await texts(false, `, ${nothing}`)).join('\n')
+    expect(said.split(nothing)).toHaveLength(2)
+    expect(said).toMatch(/left, \u2039SECRET_3\u203a came/u)
+  })
+
+  it.each([
+    ['WORD', BY_HAND, BY_HAND.toUpperCase()],
+    ['EMAIL', 'robin@example.com', 'Robin@Example.com'],
+    ['PHONE', '+44 20 7946 0958', '+442079460958'],
+  ] as const)('a %s one Session has, hidden by hand in the other: its other spelling is hidden too with Masking off', (type, value, other) => {
+    const stand = maskedSessions(root)
+    const store = stand.sessions.masking!.store
+    for (const [id, as] of [['by-hand', null], ['found', type]] as const) {
+      const table = store.table({ vendor: 'claude', id })
+      if (as === null) table.hide(value)
+      else table.placeholderFor(as, value)
+      store.saveTable({ vendor: 'claude', id }, table)
+    }
+    stand.settings = { level: 'off' }
+    for (const ids of [['by-hand', 'found'], ['found', 'by-hand']]) {
+      const said = textsOfSeveral(stand.sessions, ids, root)((mask) => mask(`Tell ${other} and ${value}.`), null)
+      expect(said).toMatch(/^Tell (\u2039[A-Z]+_1\u203a) and \1\.$/u)
+    }
   })
 
   it('with settings of Masking that cannot be read, no text goes out', async () => {
@@ -638,6 +665,32 @@ describe('the reads of the pair go one at a time', () => {
     expect(await failed).toEqual({ ok: true, value: { ok: false, reason: 'disk full' } })
     expect(await waited).toEqual({ ok: true, value: { ok: false, reason: NOT_SHARED } })
     expect(w.reads).toHaveBeenCalledTimes(1)
+  })
+
+  it('one whose answer nobody waits for any more is not read at its turn: its time is over, or its connection gone', async () => {
+    const w = await pair()
+    const [ask, left] = [w.calls(MAC, 'read'), w.calls(MAC, 'read')]
+    const gone = peers.at(-1)!
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      w.state.meanwhile = () => new Promise<void>(() => undefined)
+      void ask('assistantHome.read', input)
+      await vi.advanceTimersByTimeAsync(CALL_TIMEOUT_MS / 2)
+      void ask('assistantHome.read', input)
+      const late = ask('assistantHome.read', input)
+      await vi.advanceTimersByTimeAsync(CALL_TIMEOUT_MS)
+      const closed = left('assistantHome.read', input)
+      gone.close()
+      // The first read holds the turn for its whole time, and the second one for its own after it: the time of `closed` is not over then.
+      await vi.advanceTimersByTimeAsync(CALL_TIMEOUT_MS / 2)
+      const refusal = { ok: true, value: { ok: false, reason: NOBODY_WAITS } }
+      expect(await Promise.all([late, closed])).toEqual([refusal, refusal])
+      expect(w.reads).toHaveBeenCalledTimes(2)
+      w.state.meanwhile = () => undefined
+      expect(await ask('assistantHome.read', input)).toMatchObject({ ok: true, value: { ok: true } })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('one that does not end holds the others no longer than the other Machine waits for it', async () => {

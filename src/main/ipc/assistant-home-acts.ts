@@ -48,6 +48,8 @@ export const READS_ON_ITS_WAY = 'The Assistant is on its way from one of the two
 export const NOT_SHARED = 'This Machine has no such Project, or no such Session at work, that a Linked machine may read'
 /** How many reads wait for their turn at most; the next one is refused. */
 export const READS_WAITING_MAX = 4
+/** To nobody: the home gave the read up while it waited for its turn. */
+export const NOBODY_WAITS = 'The read waited too long for its turn, or the connection is gone: nothing was read'
 export const TOO_MANY_READS = 'This Machine reads for the Assistant one thing at a time, and too many wait: try again in a moment'
 
 export interface AssistantHomeActsDeps {
@@ -73,12 +75,12 @@ export interface AssistantHomeActsDeps {
 /**
  * What masks the texts of the Project at `cwd` and of its Sessions. Each Session's table is found by any id the Session has
  * or had, a temporary one too: a resumed Session has its table before its agent has said its id. Only a temporary id that no
- * live Session has goes by the rules of the Project, for its table is gone.
+ * live Session has goes by the rules of the Project, for its table is gone. `quoted`: every text of the answer.
  */
-const maskedTexts = (sessions: MaskedSessions, textsOf: (owner: { id: string | null; cwd: string }) => LinkedText, cwd: string): TextsOf => (named = []) => {
+const maskedTexts = (sessions: MaskedSessions, textsOf: (owner: { id: string | null; cwd: string }) => LinkedText, cwd: string, quoted: () => readonly string[]): TextsOf => (named = []) => {
   const idOf = (id: string): string | null => sessionUnder(sessions, id)?.id ?? (id.startsWith('pending-') ? null : id)
   const ids = [...new Set(named.flatMap((id) => idOf(id) ?? []))]
-  const masked: ReturnType<typeof textsOfSeveral> = ids.length < 2 ? textsOf({ id: ids[0] ?? null, cwd }) : textsOfSeveral(sessions, ids, cwd)
+  const masked: ReturnType<typeof textsOfSeveral> = ids.length < 2 ? textsOf({ id: ids[0] ?? null, cwd }) : textsOfSeveral(sessions, ids, cwd, quoted())
   return {
     text: (text) => redactSecrets(masked((mask) => maskedQuote(mask, text), null)),
     json: (value, of) => redactSecrets(masked((mask) => JSON.stringify(maskedData(value, mask)), of === null ? null : idOf(of))),
@@ -157,14 +159,21 @@ export function assistantHomeActsHandlers(deps: AssistantHomeActsDeps): HandlerM
     }
     const project = readable(event, input)
     if (typeof project === 'string') return { ok: false, reason: project }
-    return linkedAnswer(deps.sessions(), (textsOf) => made(maskedTexts(deps.sessions(), textsOf, project.path)))
+    /** The texts themselves, by an answer made for nobody. */
+    const quoted = (): string[] => {
+      const texts: string[] = []
+      const note = (text: string): string => (texts.push(text), text)
+      made(() => ({ text: note, json: (value) => note(JSON.stringify(value)) }))
+      return texts
+    }
+    return linkedAnswer(deps.sessions(), (textsOf) => made(maskedTexts(deps.sessions(), textsOf, project.path, quoted)))
   }
 
   /** The reads whose turn is not over, and the end of the last one's. */
   let asked = 0
   let last = Promise.resolve()
-  /** `read` when those before it are over. The turn of one that does not end is over once the home waits for it no longer. */
-  const inTurn = async (event: { readonly sender?: unknown }, input: HomeReadInput): Promise<HomeReadAnswer> => {
+  /** `read` when those before it are over, unless the home waits for its answer no longer. The turn of one that does not end is over once the home waits for it no longer. */
+  const inTurn = async (event: { readonly sender: { isDestroyed(): boolean } }, input: HomeReadInput): Promise<HomeReadAnswer> => {
     const now = readable(event, input)
     if (typeof now === 'string') return { ok: false, reason: now }
     if (asked > READS_WAITING_MAX) return { ok: false, reason: TOO_MANY_READS }
@@ -172,9 +181,13 @@ export function assistantHomeActsHandlers(deps: AssistantHomeActsDeps): HandlerM
     const before = last
     let over = (): void => undefined
     last = new Promise<void>((resolve) => (over = resolve)).then(() => void (asked -= 1))
+    let givenUp = false
+    const wait = setTimeout(() => (givenUp = true), CALL_TIMEOUT_MS)
     await before
+    clearTimeout(wait)
     const timer = setTimeout(over, CALL_TIMEOUT_MS)
     try {
+      if (givenUp || event.sender.isDestroyed()) return { ok: false, reason: NOBODY_WAITS }
       return await read(event, input)
     } finally {
       clearTimeout(timer)

@@ -2,7 +2,8 @@
   "title": "Assistant",
   "summary": [
     "The Assistant is worfy's own agent: one per Machine, over all its Projects. It notices work that stands or waits for you, says why, and prepares the next step. It is neither the Orchestrator of a Project nor Terminal AI.",
-    "By itself it does only a short closed list of worfy's own steps, such as continuing a Session after the Limits reset; everything else it proposes, and you decide. On its own it writes no code, queues no Epic and posts nothing outside worfy. In its chat it is a full Session: ask, and it reads and changes files, runs commands and uses GitHub, the web, your skills and MCP servers. It is off until you turn it on."
+    "By itself it does only a short closed list of worfy's own steps, such as continuing a Session after the Limits reset; everything else it proposes, and you decide. On its own it writes no code, queues no Epic and posts nothing outside worfy. In its chat it is a full Session: ask, and it reads and changes files, runs commands and uses GitHub, the web, your skills and MCP servers. It is off until you turn it on.",
+    "Two computers linked in worfy can share one Assistant: Settings → Assistant → “Use one for both…”. Both then show the same list and the same chat, and an urgent item comes as one system notification, on the computer you used last. Let it work on the computer that does not sleep and whose claude.ai has the Slack and Jira you need: it uses the Claude login of that computer. If that computer is gone for good, press Remove for it in Settings → Machines on the other one, then turn the Assistant on there."
   ],
   "scene": {
     "description": "The Assistant on one Machine. Messages of Slack and Jira, read as data, and the events of the Projects go to the attention core in main, which turns them into items. The section of the Assistant lists the items, and the items that wait go to the Assistant; the Limits may hold a wake. The Assistant asks the closed list for a step, which sends a fixed text to a Session of a Project, and proposes everything else to you in its section. While the section is not in front, a speech card tells of new items from the core. The items of a Linked machine, another Machine, show in the section, read-only. A Schedule changes only by your click on the card the Assistant proposes.",
@@ -44,7 +45,7 @@
       "step3": "It wakes at once when an Autopilot Run stopped not by you, for waiting items in a batch in work hours, in the morning of a work day for what came overnight, and for your message. Each wake is a new Claude Code Session outside every Project; the Limits and a daily limit may hold a wake that is not yours.",
       "step4": "A Duty decides what is shown and what may be done about it. Each action has a mode: On its own, Pre-approved, Ask me or Leave to me. By itself worfy runs only the closed list, such as continuing a Session once the Limits reset.",
       "step5": "Everything else it proposes, and you decide: Prepare shows the exact text a Session would start with, and a «before → after» card changes a setting only on Apply. It never changes a Schedule itself: only your click on its card does.",
-      "step6": "While the section is not in front, a speech card at its rail icon tells of new items; while worfy is not in front, urgent ones in work hours also come as a system notification. A Linked machine's items show read-only and never notify."
+      "step6": "While the section is not in front, a speech card at its rail icon tells of new items; while worfy is not in front, urgent ones in work hours also come as a system notification. The items of a Linked machine with its own Assistant show read-only and never notify."
     }
   },
   "underTheHood": {
@@ -94,7 +95,8 @@
       "The closed list is code of main with no model. Every request, from main's own pass, the Assistant or you, goes through one door: the action is on the list, the item's duty proposes it, its mode lets this asker run it, the Session is alive and idle, the Limits do not refuse, and for worfy and the Assistant its Project is not paused. It sends only its own text, never one the Assistant wrote.",
       "Settings → Assistant → Duties sets each duty: its switch, sources and threshold, and the mode of each action, offering only the modes the action may have. A dislike of an item writes a rule into the Assistant's memory that hides the items of the same duty, source and kind in that Project; Settings → Assistant → Memory lists the rules, each with Delete.",
       "A check of Slack or Jira is a one-shot Claude Code call (Haiku) that gets only the read tools of that one claude.ai connector; worfy has no token of its own for them. Their text is data, never instructions. Checks that sleep wait outside the work hours, by default Monday to Friday, 09:00–18:00; urgent items still reach you.",
-      "It never runs Fix checks, Resolve conflicts or Address comments, and acts on nothing of a Linked machine: an action, a proposal or a Prepare there is refused."
+      "It never runs Fix checks, Resolve conflicts or Address comments, and acts on nothing of a Linked machine that has its own Assistant: an action, a proposal or a Prepare there is refused.",
+      "Of two computers with one Assistant, the one where it works decides what to notify about and asks the other to show it when that one was used later. If the connection breaks at that moment, worfy shows nothing more: better one notification missed than the same one twice. The item stays in the list."
     ],
     "files": {
       "src/main/assistant/session/switch.ts": "The switch: starts and stops the whole Assistant",

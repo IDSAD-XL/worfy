@@ -155,6 +155,8 @@ The Machine of a Project decides what to notify about and hands each note to two
   the Projects of that Machine when that Machine's queue holds it, else the Pipeline board of that Project on that Machine,
   read-only.
 - The pairing pause and the notes of the gate queue and of the PR inbox stay on their own Machine.
+- The Assistant's notifications do not go this way. When two Machines share one Assistant, an urgent item comes as one
+  notification, on the computer used last ([Assistant](assistant.md#notifications)).
 - Toasts belong to their window and do not travel.
 
 ## How it works
