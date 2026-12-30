@@ -5,7 +5,7 @@
 // schedule on Monday, once more a week later, and in between when the owner asks.
 import { FEATURE_IDS } from '../../src/shared/insights/schema'
 import { mondayOf, weekOf, type Digest, type PromiseRow, type Week } from '../../src/shared/insights/week'
-import { ACTIVE_DAYS, proposalOf,REPEAT_DAYS, WINDOW_DAYS, type Promised } from './promises'
+import { ACTIVE_DAYS, proposalOf, REPEAT_DAYS, WINDOW_DAYS, type Promised } from './promises'
 import { MONTH_MAX } from './spend'
 import { bestDiagnosis, dayBefore, monthOf, spentIn, whatWaits, type Database, type Result, type Statement } from './store'
 

@@ -176,7 +176,7 @@ An Epic that brings something new says what it is to change, and the numbers of 
 { "id": "worfy-sleep", "measure": "error", "fingerprint": "a1b2c3d4e5f60718", "atMost": 2, "released": "2027-01-11", "build": 3600 }
 ```
 
-`feature`: so many installations use it on two different days. Take a Feature of `FEATURE_IDS` in `src/shared/insights/schema.ts`; a new one is counted there first. `error`: it comes at most so often in that build or a newer one, on all together.
+`feature`: so many installations use it on two different days. Take a Feature of `FEATURE_IDS` in `src/shared/insights/schema.ts`; a new one is counted there first. `error`: it comes at most so often in that build or a newer one, on all together. For an error of the kind `main-thread` (worfy stood still) the day of the update counts whole, the hours before it too: be generous with `atMost`.
 The 14 days start with the release, for each installation with its first Report of that build. Then the week says `KEEP` (kept), `REWORK` (half or more; an error up to twice as often) or `REMOVE`. With fewer
 than 8 installations that sent a Report on 7 of their days it says `NOT ENOUGH DATA`, up to 28 days after the release. You decide; the server switches nothing off. It reads the file from `main` once a night,
 so no deploy is needed. A file it cannot read changes nothing, and the week says why. No promise is made up for an Epic of the past.
