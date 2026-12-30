@@ -25,6 +25,7 @@ Sidebar обычной ширины (264 px, `src/shared/settings/app-settings.t
 
 - [ ] Картинки при 220, 264 и 400 px в обеих темах: ничего не обрезано.
 - [ ] Test красный на нынешних стилях.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-narrow.test.ts` exit 0; 11 of 11 red on the styles before the change · mac - · 3720a03a044cb691f5f35110a4c118dfa5c5b6de
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
