@@ -607,17 +607,17 @@ function revertedIn(st, head, sha) {
 const changedFiles = (st, from, to) => readChange(st, ["diff", "--name-only", "--no-renames", from, to, "--"]).split("\n").filter(Boolean)
 // The files the commit sha changed, on the way to head: {names, maybe, replaced}. names — every name they got; maybe — the
 // files that came in one commit with the removal of one of them, where a file renamed and mostly rewritten reads as one
-// removed and another added; replaced — the names at which another file stands at head, the one of sha removed or renamed away.
+// removed and another added; replaced — the names another file took, the one of sha removed or renamed away.
 function filesOf(st, sha, head) {
-    // One commit as [{status, old, blob, from, path}]. -B: a file moved away and another written at its place in one commit
+    // One commit as [{status, blob, from, path}]. -B: a file moved away and another written at its place in one commit
     // read as a rename and a rewrite (git does not tell it of a file under 400 bytes).
     const lines = (text) =>
-        [...text.matchAll(/^:\d+ \d+ (\w+) (\w+) (\w+)\t([^\t\n]+)(?:\t([^\t\n]+))?$/gm)].map(([, old, blob, status, from, to]) => ({ status, old, blob, from, path: to || from }))
+        [...text.matchAll(/^:\d+ \d+ \w+ (\w+) (\w+)\t([^\t\n]+)(?:\t([^\t\n]+))?$/gm)].map(([, blob, status, from, to]) => ({ status, blob, from, path: to || from }))
     const first = lines(readChange(st, ["diff", "--raw", "--no-abbrev", "--no-renames", `${sha}^`, sha, "--"]))
     const names = new Set(first.map((l) => l.path))
     const maybe = new Set()
     const replaced = new Set()
-    // The blob of each file by the name it has now, and by the names it left.
+    // The blob of each file by the name it has now, and the last one at each name it left.
     let here = new Map(first.filter((l) => l.status !== "D").map((l) => [l.path, l.blob]))
     const left = new Map()
     const history = readChange(st, ["log", "--no-show-signature", "--reverse", "--topo-order", "-M", "-B", "--raw", "--no-abbrev", "--format=%x00", `${sha}..${head}`])
@@ -628,11 +628,9 @@ function filesOf(st, sha, head) {
         for (const { from } of [...moved, ...gone]) {
             if (here.has(from)) left.set(from, here.get(from))
             next.delete(from)
-            replaced.delete(from)
         }
         for (const { path: to, blob } of moved) {
             next.set(to, blob)
-            left.delete(to)
             replaced.delete(to)
             names.add(to)
         }
@@ -644,9 +642,8 @@ function filesOf(st, sha, head) {
             }
             if (next.has(l.path)) next.set(l.path, l.blob)
             else if (left.has(l.path)) {
-                if (l.status === "M" || alike(st, left.get(l.path), l.blob)) {
+                if (alike(st, left.get(l.path), l.blob)) {
                     next.set(l.path, l.blob)
-                    left.delete(l.path)
                     replaced.delete(l.path)
                 } else replaced.add(l.path)
             }

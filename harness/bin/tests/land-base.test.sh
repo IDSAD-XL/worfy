@@ -210,6 +210,7 @@ rework renamed rename; back "the file of PR 2 renamed in the branch of PR 1" g2.
 rework renamed-gone rename drop; gone "the file of PR 2 renamed, then removed with no word of a revert"
 # another file at the place it left is not the file of PR 2
 rework replaced remove fill:f2.txt:other say:other; gone "the file of PR 2 removed, then another file under its name" kept
+rework replaced-edited remove fill:f2.txt:other say:other change:f2.txt say:more; gone "the file of PR 2 removed, another file under its name edited" kept
 rework renamed-replaced rename fill:f2.txt:other say:other drop; gone "the file of PR 2 renamed and removed, another file under its first name" kept
 rework renamed-beside rename fill:f2.txt:other say:other; back "the file of PR 2 renamed, another file under its first name" g2.txt
 rework at-once fill:f2.txt:two say:longer move:f2.txt:g2.txt fill:f2.txt:other say:both drop; gone "renamed and replaced in one commit, then removed" kept
@@ -219,6 +220,7 @@ rework overwritten fill:h2.txt:other say:h2 move:h2.txt:f2.txt say:over; gone "a
 rework restored remove revert; back "the file of PR 2 removed and restored"
 rework came-back fill:f2.txt:two say:longer remove fill:f2.txt:two change:f2.txt say:again; back "the file of PR 2 removed and written again with one line more"
 rework moved-back rename move:g2.txt:f2.txt say:back; back "the file of PR 2 renamed and renamed back"
+rework back-over fill:f2.txt:two say:longer rename fill:f2.txt:other say:other move:g2.txt:f2.txt say:back; back "the file of PR 2 renamed back over another file"
 rework rewritten fill:f2.txt:two say:longer fill:f2.txt:other say:other; back "the file of PR 2 rewritten in its place"
 # a file renamed and mostly rewritten in one commit may be any file that commit adds
 EDITS=base.txt rework rewritten-away take:base.txt fill:k.txt:new say:rewritten move:k.txt:m.txt say:moved change:m.txt "say:Revert it
