@@ -319,6 +319,57 @@ describe('the answers of the server', () => {
     expect(outbox()).toEqual([])
   })
 
+  // A folder in the place of a file stands in for the refusal of the system, on Windows too.
+  const locked = (name: string): string => {
+    const text = readFileSync(at(name), 'utf8')
+    rmSync(at(name))
+    mkdirSync(at(name))
+    return text
+  }
+
+  it('the last answer cannot be read: worfy starts all the same, and the next answer takes its place', async () => {
+    install()
+    waits()
+    await insights().send()
+    const answer = locked('answers.json')
+    const made = insights()
+    expect(made.state()).toMatchObject({ on: true, stopped: false, causesHere: false, lastSent: null })
+    expect(made.fixed()).toBeNull()
+    expect(warned).toEqual([expect.stringMatching(/^the last answer of the server could not be read: E[A-Z]+$/)])
+    rmdirSync(at('answers.json'))
+    writeFileSync(at('answers.json'), answer)
+    await made.send()
+    expect(made.state().lastSent).toBe((JSON.parse(answer) as { at: string }).at)
+  })
+
+  it('the last answer cannot be read after a sending: that of before holds, and the sending does not reject', async () => {
+    install()
+    waits()
+    reply = () => taken({ diagnosis: 'local' })
+    const made = insights()
+    await made.send()
+    const before = made.state()
+    expect(before.causesHere).toBe(true)
+    locked('answers.json')
+    await made.send()
+    expect(made.state()).toEqual(before)
+  })
+
+  it.each(['install.json', 'sending.json'])('%s cannot be read: the state is told without it, and no other installation is asked for', async (name) => {
+    const first = insights()
+    waits()
+    await first.send()
+    const requests = asked.length
+    locked(name)
+    waits({ day: '2027-02-13' })
+    const made = insights()
+    expect(made.state()).toMatchObject({ on: true, refused: null, withoutTexts: false, ...(name === 'install.json' ? { install: null } : {}) })
+    await made.send()
+    expect(asked).toHaveLength(requests)
+    expect(outbox()).toHaveLength(1)
+    expect(warned).toContainEqual(expect.stringMatching(/^the sending of the reports stopped short: E[A-Z]+$/))
+  })
+
   it('a registration nobody answered is tried again in an hour', async () => {
     const made = insights()
     waits()
