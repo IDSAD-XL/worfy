@@ -34,7 +34,7 @@ import { noteGit } from '../git/xcode-license'
 import { remotePageUrl, type SshHost } from '../github/ssh-host'
 import { versionOf } from '../docs/watch'
 import { branchNamesTicket, parseTicketBranch } from '../../shared/workflow/ticket-ref'
-import { harnessHomes, locateHarness, notFoundPaths, scriptEnv, type HarnessLocation } from '../harness/locate'
+import { harnessHomes, locateHarness, scriptEnv, type HarnessLocation } from '../harness/locate'
 import { runLabelled } from '../perf/watchdog'
 import type { HarnessScriptEnv, HarnessScriptEnvSource } from '../harness/script-env'
 import { cachedLinks, leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
@@ -231,16 +231,18 @@ function refAnswersOf(refs: readonly string[], stdout: string): RefAnswer[] | nu
   })
 }
 
+/** What the sidebar's Epics section shows where there is no Harness; the window may show a Project of a Linked machine. */
+const HARNESS_MISSING = "The Harness is not installed on the Project's machine, and worfy reads the Epics with it. Install it there in Settings → Health."
+
 /**
  * One run of `epic-status` of `harness` with the environment `base`; the plugin's gets HARNESS_HOME
  * on top. The script runs as `node <script>`, node from the PATH of that environment, or by itself
  * when it is an older Harness's bash script on macOS or Linux (harnessScriptCommand). A missing
- * script is `not-found` naming where it was looked for, a missing node is `not-found` saying so, an
+ * script is `not-found` saying what to install and where (HARNESS_MISSING), a missing node is `not-found` saying so, an
  * older Harness's script on Windows is `failed` saying to update it; none of them starts a process.
  */
 async function runEpicStatus(harness: HarnessLocation, base: HarnessScriptEnv, cwd: string, refs: readonly string[]): Promise<string> {
   const script = join(harness.binDir, 'epic-status')
-  const where = harness.kind === 'none' ? notFoundPaths(harness, 'epic-status') : script
   const env = scriptEnv(harness, base)
   const args = ['--json', ...refs.flatMap((ref) => ['--ref', ref])]
   let command: HarnessScriptCommand
@@ -249,7 +251,7 @@ async function runEpicStatus(harness: HarnessLocation, base: HarnessScriptEnv, c
   } catch (error) {
     const code = error instanceof HarnessScriptStartError ? error.code : 'ENOENT'
     if (code === 'NOT_NODE') throw new EpicStatusError({ code: 'failed', message: (error as Error).message })
-    const message = code === 'NODE_NOT_FOUND' ? `${NODE_NOT_FOUND}: epic-status is not run (${script})` : `epic-status not found: ${where}`
+    const message = code === 'NODE_NOT_FOUND' ? `${NODE_NOT_FOUND}: epic-status is not run (${script})` : HARNESS_MISSING
     throw new EpicStatusError({ code: 'not-found', message })
   }
   return new Promise((resolvePromise, reject) => {

@@ -6,7 +6,7 @@
 // things of another one: there the view is not offered at all.
 import { useEffect } from 'react'
 import { create } from 'zustand'
-import type { Week } from '../../../shared/insights/week'
+import { precedingWeek, type Week } from '../../../shared/insights/week'
 import type { WeekProblem } from '../../../shared/ipc/insights-week'
 import { hasPreloadBridge, invoke, readableReason, subscribe, windowMachine } from '../../ipc'
 import { offerView } from '../../session/navigation'
@@ -21,8 +21,6 @@ export interface WeekStore {
   keys: number
   /** The week that was pressed, by its name: it stays until another one is. Null before that: the last one that has ended, whichever it is then. */
   chosen: string | null
-  /** The last week that has ended, as the server named it when it was asked without a name. It may not be in `list` yet. */
-  newest: string | null
   reading: boolean
   /** What the last read answered: numbers, or why there are none, or both. */
   shown: { numbers: Week | null; read: string | null; problem: WeekProblem | null } | null
@@ -30,11 +28,11 @@ export interface WeekStore {
   failed: string | null
   /** The weeks read since the window was loaded, by name, each with the time the server gave them. */
   weeks: Readonly<Record<string, { numbers: Week; read: string }>>
-  /** The weeks the server has counted by its schedule, the newest first. */
+  /** The week that runs now, by the last answer of the server whichever week it was for, and the weeks its schedule has counted, the newest first. */
   list: Pick<Week, 'running' | 'weeks'> | null
 }
 
-const nothing = { chosen: null, newest: null, reading: false, shown: null, failed: null, weeks: {}, list: null } satisfies Partial<WeekStore>
+const nothing = { chosen: null, reading: false, shown: null, failed: null, weeks: {}, list: null } satisfies Partial<WeekStore>
 
 export const useWeeks = create<WeekStore>(() => ({ has: null, asked: false, keys: 0, ...nothing }))
 
@@ -96,14 +94,15 @@ export function askForKey(): void {
 export async function readWeek(week: string | null): Promise<void> {
   latest += 1
   const turn = latest
-  const { weeks, chosen, shown, newest } = useWeeks.getState()
+  const { weeks, chosen, shown, list } = useWeeks.getState()
+  const newest = lastEnded(list)
   const known = weeks[week ?? newest ?? '']
   useWeeks.setState({ chosen: week, reading: true, failed: null, shown: known !== undefined ? { ...known, problem: null } : week === chosen ? shown : null })
   let result = await invoke('insights.week.read', week === newest ? null : week)
   if (turn !== latest) return
   if ((week === null || week === newest) && result.ok) {
     const { numbers, problem } = result.value
-    if (numbers !== null && problem === null) useWeeks.setState({ newest: numbers.week, list: { running: numbers.running, weeks: numbers.weeks } })
+    if (numbers !== null && problem === null) useWeeks.setState({ list: { running: numbers.running, weeks: numbers.weeks } })
     if (week !== null && numbers?.week !== week) {
       result = await invoke('insights.week.read', week)
       if (turn !== latest) return
@@ -125,8 +124,14 @@ export async function readWeek(week: string | null): Promise<void> {
   if (numbers !== null) void readBefore(numbers.week)
 }
 
-/** The weeks to choose from, the newest first: those of the server, and the newest one also while its schedule has not counted it. */
-export const weeksOffered = ({ list, newest }: Pick<WeekStore, 'list' | 'newest'>): readonly string[] => [...new Set([...(list?.weeks ?? []), ...(newest === null ? [] : [newest])])].sort().reverse()
+/** The last week that has ended, by the one that runs now. It may not be in `list.weeks` yet. */
+const lastEnded = (list: WeekStore['list']): string | null => (list === null ? null : (precedingWeek(list.running) ?? null))
+
+/** The weeks to choose from, the newest first: those of the server, and the last one that has ended also while its schedule has not counted it. */
+export function weeksOffered(list: WeekStore['list']): readonly string[] {
+  const newest = lastEnded(list)
+  return [...new Set([...(list?.weeks ?? []), ...(newest === null ? [] : [newest])])].sort().reverse()
+}
 
 /** The week before `week` on the list of the server; undefined when it has none. */
 export const weekBefore = (list: WeekStore['list'], week: string): string | undefined => list?.weeks.find((each) => each < week)

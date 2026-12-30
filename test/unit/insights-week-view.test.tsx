@@ -460,6 +460,19 @@ describe('the weeks', () => {
     expect(title()).toContain('Week 8,')
   })
 
+  // worfy-polish ticket 612: the answer for an older week says which week runs now, so also which one has ended.
+  it('have a button for the week that has just ended while an older one is read again, before the schedule has counted it', async () => {
+    await open()
+    await press('W06')
+    answers = (week) => fresh({ ...sample, week: week ?? '2027-W08', running: '2027-W09' })
+    await press('Read again')
+    expect(title()).toContain('Week 6,')
+    expect(within(screen.getByRole('group', { name: 'Week' })).getAllByRole('button').map((each) => each.textContent)).toEqual(['W08', 'W07', 'W06', 'W05', 'W04'])
+    asked = []
+    await press('W08')
+    expect([asked[0], title()]).toEqual([null, 'Week 8, 22 – 28 Feb 2027'])
+  })
+
   it('go on to the next one by themselves while none was pressed', async () => {
     await open()
     answers = (week) => fresh({ ...sample, week: week ?? '2027-W08', running: '2027-W09', weeks: ['2027-W08', ...sample.weeks] })

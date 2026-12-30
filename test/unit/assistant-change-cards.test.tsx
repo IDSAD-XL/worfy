@@ -91,6 +91,13 @@ describe('a card that waits', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('This card does not wait any more')
   })
 
+  // The least width of the sidebar cuts the placeholder (worfy-polish ticket 612).
+  it('says in a tooltip the whole of what its field asks', () => {
+    render(<ChangesCard card={card()} />)
+    const field = screen.getByLabelText<HTMLInputElement>('What should be different?')
+    expect([field.placeholder, field.title]).toEqual(['What should be different?', 'What should be different?'])
+  })
+
   it('Dismiss drops it; the words of the person go along when they write some', async () => {
     render(<ChangesCard card={card()} />)
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true)

@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Chip, type ChipVariant, type Status } from '../../src/renderer/theme/Chip'
 import { StatusChip } from '../../src/renderer/theme/primitives'
@@ -167,6 +167,14 @@ describe('the look of the variants (chip.css)', () => {
 
   it('the chip rules live in chip.css only: primitives.css no longer styles .w-chip', () => {
     expect(rules(source('theme/primitives.css')).flatMap((each) => each.selectors).filter((each) => each.includes('w-chip'))).toEqual([])
+  })
+
+  // A second rule of an area file won or lost by the order the stylesheets happened to load in (worfy-polish ticket 612).
+  it('the look of the neutral chip is written in one stylesheet', () => {
+    const root = join(__dirname, '../../src/renderer')
+    const sheets = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((path) => path.endsWith('.css'))
+    expect(sheets.length).toBeGreaterThan(50)
+    expect(sheets.filter((path) => rules(readFileSync(join(root, path), 'utf8')).some((each) => each.selectors.includes('.w-chip--open'))).map((path) => basename(path))).toEqual(['chip.css'])
   })
 
   it('the neutral rule colours old bare markup too: .w-chip--open is written by at least one area file', () => {

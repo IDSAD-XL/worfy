@@ -268,6 +268,8 @@ describe('what the row says to do', () => {
     expect(row.hint).toMatch(/^Install the command/u)
   })
 
+  const WHOLE_LINE = ': the command is the program alone, and what stands after it goes in Arguments'
+
   // Names no computer has: cmd.exe may take the first word of such a line for the program (cross-spawn quotes the whole line since 7.1), and a real npx would load the package.
   it.each([
     ['zz-npx @playwright/mcp@latest', 'zz-npx'],
@@ -293,10 +295,14 @@ describe('what the row says to do', () => {
     ['/Volumes/Work Disk/mcp2/zz-server.js', 'zz-server.js'],
     ['/Volumes/Work Disk/mcp2/zz-server.js --port 80', 'zz-server.js'],
     ['C:/Program Files/zzjs20/zz-node.exe', 'zz-node.exe'],
+    ['"/opt/my tools/zz-server" line-key-5d1c9e20', 'zz-server'],
   ])('a whole command line in the place of the command, %s: the name of the program alone', async (line, name) => {
     const row = await failed(stdio(line))
-    expect(row.title).toBe(`Local: the command "${name}" was not found`)
+    // Of a path that is not there nobody knows where it ends: only of the others is it sure that arguments follow (worfy-polish ticket 612).
+    const sure = !/^[/C]/u.test(line)
+    expect(row.title).toBe(`Local: the command "${name}" was not found${sure ? WHOLE_LINE : ''}`)
     expect(row.said).toBe(row.title)
+    expect(row.hint).toMatch(sure ? /^Add the Integration again with the program alone in Command and the rest in Arguments, then press Test/u : /^Install the command/u)
   })
 
   it('a whole command line with a program that is there: what stands behind it is no part of its path, and a folder with a space is', async () => {
@@ -304,7 +310,7 @@ describe('what the row says to do', () => {
     const program = join(folder, 'zz-server')
     mkdirSync(join(folder, 'v1 b2'), { recursive: true })
     writeFileSync(program, '')
-    expect((await failed(stdio(`${program} plain/words`))).title).toBe('Local: the command "zz-server" was not found')
+    expect((await failed(stdio(`${program} plain/words`))).title).toBe(`Local: the command "zz-server" was not found${WHOLE_LINE}`)
     // As a key looks, but its folder is there.
     const spaced = { ...stdio(join(folder, 'v1 b2', 'server2026abc')), label: 'Spaced' }
     expect((await failed(spaced)).title).toBe('Spaced: the command "server2026abc" was not found')

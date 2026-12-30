@@ -482,6 +482,55 @@ describe('the form of a service', () => {
     expect(JSON.stringify(asked('integrations.add'))).not.toContain('typed-value')
   })
 
+  // worfy-polish ticket 612: worfy starts the command by its name, so a whole line pasted there finds no program.
+  describe('a whole line in Command', () => {
+    const field = (name: string): HTMLInputElement => within(form()).getByLabelText<HTMLInputElement>(name)
+    const typeIn = (name: string, value: string): void => {
+      fireEvent.change(field(name), { target: { value } })
+    }
+    const stdio = (command: string): void => {
+      open()
+      pick('Custom server')
+      fireEvent.click(within(form()).getByRole('radio', { name: 'Command worfy starts (stdio)' }))
+      typeIn('Command', command)
+    }
+
+    it('says where the arguments go, and moves them there with one press, before the ones that are there; nothing is added by it', async () => {
+      stdio('npx -y @example/server "/srv/my files"')
+      expect(screen.getByTestId('add-integration-whole-line').textContent).toContain('Command takes the program alone')
+      expect(document.getElementById(field('Command').getAttribute('aria-describedby')!)?.textContent).toContain('Command takes the program alone')
+      typeIn('Arguments', '--read-only')
+      fireEvent.click(within(form()).getByRole('button', { name: 'Move to Arguments' }))
+      expect([field('Command').value, field('Arguments').value]).toEqual(['npx', '-y @example/server "/srv/my files" --read-only'])
+      expect(document.activeElement).toBe(field('Arguments'))
+      expect(screen.queryByTestId('add-integration-whole-line')).toBeNull()
+      expect(field('Command').getAttribute('aria-describedby')).toBeNull()
+      await flush()
+      expect(asked('integrations.add')).toEqual([])
+      await save()
+      expect(asked('integrations.add')).toMatchObject([{ transport: { command: 'npx', args: ['-y', '@example/server', '/srv/my files', '--read-only'] } }])
+    })
+
+    it('moves a command of several lines from a README without the breaks', async () => {
+      // As the field has it after a paste: a space for each line break.
+      stdio('docker run -i --rm \\   -e TOKEN \\   example/server')
+      fireEvent.click(within(form()).getByRole('button', { name: 'Move to Arguments' }))
+      await save()
+      expect(asked('integrations.add')).toMatchObject([{ transport: { command: 'docker', args: ['run', '-i', '--rm', '-e', 'TOKEN', 'example/server'] } }])
+    })
+
+    it('leaves a path with spaces whole, also while its quote is not closed, and a line the person keeps as they wrote it', async () => {
+      stdio('/opt/my tools/server')
+      expect(screen.queryByTestId('add-integration-whole-line')).toBeNull()
+      typeIn('Command', '"/opt/my tools/ser')
+      expect(screen.queryByTestId('add-integration-whole-line')).toBeNull()
+      expect(within(form()).getByText('Separated by spaces. One with a space in it goes in quotes.')).toBeTruthy()
+      typeIn('Command', 'npx -y server')
+      await save()
+      expect(asked('integrations.add')).toMatchObject([{ transport: { command: 'npx -y server', args: [] } }])
+    })
+  })
+
   it('asks the service nothing when keeping the token failed', async () => {
     main.answers['integrations.setSecret'] = { ok: false, error: handlerFailure('integrations.setSecret', 'the secret store could not be written') }
     open()

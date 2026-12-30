@@ -37,7 +37,7 @@ export function WeekView({ shown }: { shown: boolean }): ReactElement {
   )
 }
 
-function Header({ store: { shown, reading, failed, list, newest, chosen }, numbers }: { store: WeekStore; numbers: Week | null }): ReactElement {
+function Header({ store: { shown, reading, failed, list, chosen }, numbers }: { store: WeekStore; numbers: Week | null }): ReactElement {
   const headingId = useId()
   const week = numbers?.week ?? chosen
   const problem = shown?.problem ?? null
@@ -46,7 +46,7 @@ function Header({ store: { shown, reading, failed, list, newest, chosen }, numbe
       <h1 id={headingId} className="w-week-head__title">
         {week === null ? 'Weekly analytics' : weekTitle(week)}
       </h1>
-      {list === null ? null : <Weeks weeks={weeksOffered({ list, newest })} running={list.running} week={week} />}
+      {list === null ? null : <Weeks weeks={weeksOffered(list)} running={list.running} week={week} />}
       <Button className="w-week-head__again" aria-disabled={reading} onClick={() => void readWeek(chosen)}>
         {reading ? 'Reading…' : 'Read again'}
       </Button>

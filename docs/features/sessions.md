@@ -689,7 +689,7 @@ or lower by it, at any width. A screen reader hears which answer was taken and h
 questions have one; words are read once, when the person leaves the field.
 
 "Yes to all advice" fills the questions that have no answer and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
-ordinary message with every question, the ones left out as "no answer"; Enter held down sends once. The input field and its comments stay as they are.
+ordinary message with every question, the ones left out as "no answer"; Enter held down sends once, and does not open the poll that has folded meanwhile. The input field and its comments stay as they are.
 An answer typed in the input field works as before.
 
 | After that | The poll |
@@ -704,7 +704,8 @@ A Session that waits with a poll stands in Needs you of the [Project panel](proj
 Storage, Retries, …", and a click there opens the Session and scrolls to the poll. A system notification and the Session's
 Node on the Canvas say the round in the same words.
 
-A click on the line of a folded poll shows the message as the agent wrote it. The history alone tells the state, so another
+A click on the line of a folded poll shows the message as the agent wrote it. Where a narrow chat cuts the names of the
+questions in that line, their tooltip has them whole. The history alone tells the state, so another
 window and another Machine show the same. Before an answer goes, the poll looks once more whether one has come from
 elsewhere; then it folds and sends nothing. Two answers sent in the same second both go, and the chat shows both.
 
