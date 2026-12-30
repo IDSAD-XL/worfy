@@ -9,6 +9,7 @@ import type { KeptCase } from '../../src/main/insights/collect'
 import { blocksOf } from '../../src/main/insights/diagnose/app-causes'
 import { KeptLines, PACKET_LINES } from '../../src/main/insights/diagnose/packet'
 import { AGAIN_MS, CALLS_A_DAY, Causes, LOOK_MS, type CausesOptions } from '../../src/main/insights/diagnose/schedule'
+import { ArchiveTooLarge } from '../../src/main/insights/diagnose/source'
 import type { OneShot, OneShotAnswer, OneShotOptions } from '../../src/main/vendors/one-shot'
 import { blockLine } from '../../src/main/perf/watchdog'
 import { outboxDiagnosisSchema, type Answer, type ErrorGroup, type OutboxDiagnosis, type OutboxReport } from '../../src/shared/insights/schema'
@@ -243,20 +244,81 @@ describe('a model is asked', () => {
     expect(asked[3]!.options.model).toBe('claude-haiku-5-5')
   })
 
-  it('anew in another build, about what waits; what the build before found out is not taken over', async () => {
-    answers = [NOT_FOUND]
+  it('only about an error of the build that runs, whose sources it reads: after an Update what waited is forgotten', async () => {
     const before = causes()
-    wanted(before, FINGERPRINT, ...others(1))
-    await before.look()
+    wanted(before)
     before.stop()
     const made = causes({ build: 3500 })
     made.start()
-    now += 1_000
-    made.keep(kept())
+    await made.look()
+    // The Report of the build before is answered after the Update.
+    wanted(made)
+    await made.look()
+    expect([asked, warned]).toEqual([[], []])
+
+    const [again] = others(1)
+    made.take(report(error(), error(again, { lastBuild: 3500 })), answer('local', FINGERPRINT, again!))
     await made.look()
     await made.look()
-    expect(asked.map(({ options }) => options.model)).toEqual(['claude-sonnet-5-6', 'claude-sonnet-5-6'])
-    expect(diagnoses().map(({ build }) => build).sort()).toEqual([3490, 3500])
+    expect(asked.map(({ packet }) => (JSON.parse(packet['error.json']!) as ErrorGroup).fingerprint)).toEqual([again])
+    expect(diagnoses().map(({ build }) => build)).toEqual([3500])
+  })
+
+  it('and the number of the calls outlives work that cannot be read, as after a roll back', async () => {
+    const made = causes()
+    wanted(made, ...others(4))
+    for (let look = 0; look < 3; look += 1) await made.look()
+    made.stop()
+    const { jobs, ...rest } = JSON.parse(readFileSync(at('diagnose.json'), 'utf8')) as { calls: number[]; jobs: Record<string, unknown>[] }
+    // One job of a later worfy; the others are as this one wrote them.
+    writeFileSync(at('diagnose.json'), JSON.stringify({ ...rest, jobs: jobs.map((job, index) => (index === 0 ? { ...job, step: 'later' } : job)) }))
+    const next = causes()
+    next.start()
+    await next.look()
+    expect(asked).toHaveLength(3)
+    now += DAY
+    await next.look()
+    await next.look()
+    expect(asked).toHaveLength(4)
+    next.stop()
+
+    writeFileSync(at('diagnose.json'), JSON.stringify({ v: 1, calls: [now, now, now], jobs: 'none' }))
+    const last = causes()
+    wanted(last, others(6)[5]!)
+    await last.look()
+    expect(asked).toHaveLength(4)
+  })
+})
+
+describe('when the clock is set', () => {
+  it('forward and back, a time to come is a call of today: no more than three for each day the clock showed', async () => {
+    const made = causes()
+    wanted(made, ...others(9))
+    const looks = async (): Promise<void> => {
+      for (let look = 0; look < 5; look += 1) await made.look()
+    }
+    await looks()
+    now += 2 * DAY
+    await looks()
+    expect(asked).toHaveLength(6)
+    now -= 2 * DAY
+    await looks()
+    expect(asked).toHaveLength(6)
+    // And they do not stand in the way until that day comes.
+    now += DAY
+    await looks()
+    expect(asked).toHaveLength(9)
+  })
+
+  it('back, an error that waited for tomorrow does not wait for longer than a day', async () => {
+    const made = causes()
+    here.sources = new Error('GitHub answered 503')
+    wanted(made)
+    await made.look()
+    here.sources = null
+    now -= 2 * DAY
+    await made.look()
+    expect(asked).toHaveLength(1)
   })
 })
 
@@ -340,12 +402,41 @@ describe('while something stands against it', () => {
     expect([asked.length, diagnoses().length]).toEqual([calls + 1, 1])
   })
 
-  it('whether somebody is signed in, or the names to hide, cannot be read: half an hour', async () => {
-    for (const over of [{ signedIn: () => Promise.reject(new Error('no answer')) }, { cleaner: () => Promise.reject(new Error('git did not name the branches of a Project')) }]) {
+  it('the sources do not come: nobody asks for them before the next day, for any error and after a restart too', async () => {
+    let fetched = 0
+    const sourcesOf = (): Promise<string> => {
+      fetched += 1
+      return here.sources === null ? Promise.resolve(sources()) : Promise.reject(here.sources)
+    }
+    const made = causes({ sources: sourcesOf })
+    here.sources = new ArchiveTooLarge()
+    wanted(made, ...others(4))
+    for (let look = 0; look < 4; look += 1) await made.look()
+    expect([fetched, warned]).toEqual([1, ['a cause is looked for tomorrow: the sources of this build did not come: ArchiveTooLarge']])
+    made.stop()
+
+    const next = causes({ sources: sourcesOf })
+    next.start()
+    // Another Report of that day.
+    wanted(next, others(5)[4]!)
+    now += DAY / 2 - 1
+    for (let look = 0; look < 4; look += 1) await next.look()
+    expect(fetched).toBe(1)
+    here.sources = null
+    now += 1
+    await next.look()
+    expect([fetched, asked.length]).toEqual([2, 1])
+  })
+
+  it('what stands against it, who is signed in, or the names to hide cannot be read: half an hour', async () => {
+    for (const over of [{ free: () => Promise.reject(new Error('the settings cannot be read')) }, { signedIn: () => Promise.reject(new Error('no answer')) }, { cleaner: () => Promise.reject(new Error('git did not name the branches of a Project')) }]) {
       const broken = causes(over)
       wanted(broken)
+      warned = []
+      await broken.look()
       await broken.look()
       expect(asked).toEqual([])
+      expect(warned).toEqual([expect.stringMatching(/^the search for a cause waits: /)])
       broken.stop()
       now += AGAIN_MS
       const made = causes()

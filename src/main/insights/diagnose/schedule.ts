@@ -3,19 +3,19 @@
 // server with `diagnosis: 'local'`, which it gives to the installation of its owner alone, brings work and starts the clock
 // (../service.ts).
 //
-// - The work is an error of a Report the server marked with `diagnose: true`. It is asked about once in a build. When nothing
-//   was found and the error comes again, a smaller model is asked, once, and its answer is `weak`.
+// - The work is an error of a Report the server marked with `diagnose: true`, and one that came in the build that runs: the
+//   sources a model reads are of that build. It is asked about once in a build. When nothing was found and the error comes
+//   again, a smaller model is asked, once, and its answer is `weak`.
 // - At most CALLS_A_DAY calls in 24 hours, the second ones among them. The place is taken on the disk before the call, so a
 //   restart in the middle gives none back.
 // - It waits while the Limits are above the threshold of the automatic calls, an Autopilot runs or more than one Session is at
 //   work: once more after 30 minutes, then on the next day by UTC. After three days the error is forgotten, and so it is when
-//   nobody is signed in to Claude Code.
+//   nobody is signed in to Claude Code. When the sources do not come, all errors wait for the next day.
 //
 // `insights/diagnose.json` holds the work and the times of the calls. What the packets need lies in `insights/lines.jsonl`
-// (./packet.ts), the sources in `insights/source/` (./source.ts), the folder of a call in `insights/run/<id>/`. When the server
+// (./packet.ts), the sources in `insights/source/` (./source.ts), the files of a call in `insights/run/packet/`. When the server
 // asks no more, or the person turns the reports off, all of it is deleted but the times of the calls: the switch gives no new
 // ones.
-import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -40,7 +40,12 @@ export const LOOK_MS = 60_000
 const JOBS_MAX = 100
 
 export const DIAGNOSE_FILE = 'diagnose.json'
+/**
+ * The folder of a call, always the same one: there is one call at a time, and Claude Code may keep a record of each folder it
+ * was started in.
+ */
 const RUN_FOLDER = 'run'
+const PACKET_FOLDER = 'packet'
 export const SOURCE_FOLDER = 'source'
 const OWN_FILES = /^\.?diagnose\.json(?:\.unreadable-|\.[\d.]+\.tmp$)/
 
@@ -61,8 +66,17 @@ const jobSchema = z.object({
   waited: z.boolean(),
 })
 type Job = z.infer<typeof jobSchema>
-const fileSchema = z.object({ v: z.literal(1), calls: z.array(z.number()), jobs: z.array(jobSchema) })
+const fileSchema = z.object({
+  v: z.literal(1),
+  /** The times of the calls of the last 24 hours. */
+  calls: z.array(z.number()),
+  jobs: z.array(jobSchema),
+  /** The sources did not come: nobody asks for them before this moment. */
+  noSources: z.number().optional(),
+})
 type Kept = z.infer<typeof fileSchema>
+/** The same as it is read: a job another worfy wrote may have another form, and takes neither the others nor the calls with it. */
+const readSchema = fileSchema.extend({ jobs: z.array(jobSchema.nullable().catch(null)).catch([]), noSources: z.number().optional().catch(undefined) })
 
 export interface CausesOptions {
   /** <data folder>/insights. */
@@ -129,9 +143,9 @@ export class Causes implements CausesHere {
     if (!existsSync(folder)) return
     try {
       if (this.kept !== undefined || existsSync(join(folder, DIAGNOSE_FILE))) {
-        const { calls, jobs } = this.state()
+        const { calls, jobs, noSources } = this.state()
         if (this.today(calls).length === 0) removeFile(join(folder, DIAGNOSE_FILE))
-        else if (jobs.length > 0) this.save({ v: 1, calls, jobs: [] })
+        else if (jobs.length > 0 || noSources !== undefined) this.save({ v: 1, calls, jobs: [] })
         this.kept = undefined
       }
       for (const name of readdirSync(folder)) if (KEPT_LINES.test(name) || OWN_FILES.test(name)) removeFile(join(folder, name))
@@ -144,13 +158,14 @@ export class Causes implements CausesHere {
   take(report: OutboxReport, { diagnosis, groups }: Answer): void {
     if (diagnosis !== 'local') return
     const { build } = this.options
-    const { calls, jobs } = this.state()
-    const known = new Set(jobs.map(({ group }) => group.fingerprint))
-    const wanted = groups.filter(({ fingerprint, diagnose }) => diagnose === true && !known.has(fingerprint)).map(({ fingerprint }) => fingerprint)
+    const kept = this.state()
+    const known = new Set(kept.jobs.map(({ group }) => group.fingerprint))
+    const wanted = new Set(groups.filter(({ fingerprint, diagnose }) => diagnose === true && !known.has(fingerprint)).map(({ fingerprint }) => fingerprint))
     const now = this.now()
-    const made = report.errors.flatMap((group): Job[] => (wanted.includes(group.fingerprint) ? [{ group, day: report.day, build, step: 'ask', since: now, next: now, waited: false }] : []))
+    // The sources are those of this build. An error of another one is asked about when it comes in this one too.
+    const made = report.errors.filter(({ fingerprint, lastBuild }) => wanted.has(fingerprint) && lastBuild === build).map((group): Job => ({ group, day: report.day, build, step: 'ask', since: now, next: now, waited: false }))
     if (made.length === 0) return
-    this.save({ v: 1, calls, jobs: [...jobs, ...made].slice(-JOBS_MAX) })
+    this.save({ ...kept, jobs: [...kept.jobs, ...made].slice(-JOBS_MAX) })
   }
 
   /** A case of an error, as ../collect.ts cleaned it. */
@@ -180,21 +195,32 @@ export class Causes implements CausesHere {
   private async work(signal: AbortSignal): Promise<void> {
     if (signal.aborted) return
     const now = this.now()
-    const waiting = this.state().jobs.filter(({ step }) => step === 'ask' || step === 'weak')
+    // The clock was set back: these were calls of today. Kept as they are, they would count for as long as it was ahead.
+    if (this.state().calls.some((at) => at > now)) this.save({ ...this.state(), calls: this.today(this.state().calls) })
+    const { calls, jobs, noSources } = this.state()
+    const waiting = jobs.filter(({ step }) => step === 'ask' || step === 'weak')
     const old = waiting.find(({ since }) => Math.abs(now - since) >= FORGET_MS)
     if (old !== undefined) return this.forget(old, 'for three days there was no moment for it')
-    // The clock may have been set back: never longer than a day.
-    const job = waiting.find(({ next }) => next <= now || next > now + DAY_MS)
+    // For the same reason never longer than a day.
+    const waits = (until: number): boolean => until > now && until <= now + DAY_MS
+    if (noSources !== undefined && waits(noSources)) return
+    const job = waiting.find(({ next }) => !waits(next))
     if (job === undefined) return
-    const calls = this.today(this.state().calls)
-    if (calls.length >= CALLS_A_DAY) return this.change(job, { next: Math.min(...calls) + DAY_MS })
-    if (!(await this.options.free())) return this.wait(job, signal)
-    let signedIn: boolean
+    const today = this.today(calls)
+    if (today.length >= CALLS_A_DAY) return this.change(job, { next: Math.min(...today) + DAY_MS })
     try {
-      signedIn = await this.options.signedIn(signal)
-    } catch {
-      return this.wait(job, signal)
+      await this.lookInto(job, signal)
+    } catch (error) {
+      if (signal.aborted) return
+      this.warn(`the search for a cause waits: ${reasonOf(error)}`)
+      this.wait(job, signal)
     }
+  }
+
+  /** Rejects when something that has to be known before the call cannot be read. */
+  private async lookInto(job: Job, signal: AbortSignal): Promise<void> {
+    if (!(await this.options.free())) return this.wait(job, signal)
+    const signedIn = await this.options.signedIn(signal)
     if (signal.aborted) return
     if (!signedIn) return this.forget(job, 'nobody is signed in to Claude Code')
     let sources: string
@@ -203,7 +229,8 @@ export class Causes implements CausesHere {
     } catch (error) {
       if (signal.aborted) return
       this.warn(`a cause is looked for tomorrow: the sources of this build did not come: ${reasonOf(error)}`)
-      return this.tomorrow(job)
+      // For every error: each would else ask for the same ones, one a minute.
+      return this.save({ ...this.state(), noSources: this.nextDay() })
     }
     await this.ask(job, sources, signal)
   }
@@ -213,26 +240,20 @@ export class Causes implements CausesHere {
     const { group, day } = job
     const around = new KeptLines(folder).around(group.fingerprint)
     const blocks = await this.options.blocks(around === null ? day : dayOf(around.at))
-    let cleaner: Cleaner
-    try {
-      cleaner = await this.options.cleaner()
-    } catch (error) {
-      this.warn(`the search for a cause waits: ${reasonOf(error)}`)
-      return this.wait(job, signal)
-    }
+    const cleaner = await this.options.cleaner()
     if (signal.aborted) return
     // An error of before the server asked: what its Report said of it.
     const log = around?.lines ?? group.context ?? group.examples
     const packet = packetCleanedAgain({ group, log, app: this.options.app(), blocks }, cleaner)
-    const run = join(folder, RUN_FOLDER, randomUUID())
+    // The sources may have taken minutes.
+    if (!(await this.options.free())) return this.wait(job, signal)
+    if (signal.aborted) return
+    const run = join(folder, RUN_FOLDER)
     try {
-      const packetFolder = join(run, 'packet')
+      const packetFolder = join(run, PACKET_FOLDER)
       writePacket(packetFolder, packet)
-      // The sources may have taken minutes.
-      if (!(await this.options.free())) return this.wait(job, signal)
-      if (signal.aborted) return
-      const { calls, jobs } = this.state()
-      this.save({ v: 1, calls: [...this.today(calls), this.now()], jobs })
+      const kept = this.state()
+      this.save({ ...kept, calls: [...this.today(kept.calls), this.now()] })
       const weak = job.step === 'weak'
       const diagnosis = await askForCause({ oneShot, model: weak ? models.weak : models.first, weak, folder: packetFolder, sources, packet, cleaner, build, signal })
       if (signal.aborted) return
@@ -251,12 +272,11 @@ export class Causes implements CausesHere {
 
   // ---- the work and the calls ----
 
-  /** What diagnose.json says, for the build that runs: of another build only what still waits for its first call goes on. */
+  /** What diagnose.json says, without the work of another build. */
   private state(): Kept {
     if (this.kept === undefined) {
-      const { calls, jobs } = readJsonFile(join(this.options.folder, DIAGNOSE_FILE), fileSchema) ?? { calls: [], jobs: [] }
-      const { build } = this.options
-      this.kept = { v: 1, calls, jobs: jobs.flatMap((job) => (job.build === build ? [job] : job.step === 'ask' ? [{ ...job, build }] : [])) }
+      const kept = readJsonFile(join(this.options.folder, DIAGNOSE_FILE), readSchema) ?? { v: 1, calls: [], jobs: [] }
+      this.kept = { ...kept, jobs: kept.jobs.flatMap((job) => (job !== null && job.build === this.options.build ? [job] : [])) }
     }
     return this.kept
   }
@@ -267,15 +287,15 @@ export class Causes implements CausesHere {
     this.kept = kept
   }
 
-  /** The calls of the last 24 hours; the clock may have been set back. */
+  /** The calls of the last 24 hours; one of a time to come, before the clock was set back, is of now. */
   private today(calls: readonly number[]): number[] {
     const now = this.now()
-    return calls.filter((at) => Math.abs(now - at) < DAY_MS)
+    return calls.filter((at) => now - at < DAY_MS).map((at) => Math.min(at, now))
   }
 
   private change({ group: { fingerprint } }: Job, to: Partial<Job>): void {
-    const { calls, jobs } = this.state()
-    this.save({ v: 1, calls, jobs: jobs.map((job) => (job.group.fingerprint === fingerprint ? { ...job, ...to } : job)) })
+    const kept = this.state()
+    this.save({ ...kept, jobs: kept.jobs.map((job) => (job.group.fingerprint === fingerprint ? { ...job, ...to } : job)) })
   }
 
   /** Not now: once more in half an hour, and after that tomorrow. */
@@ -286,14 +306,18 @@ export class Causes implements CausesHere {
   }
 
   private tomorrow(job: Job): void {
-    this.change(job, { next: Date.parse(dayOf(this.now() + DAY_MS)), waited: false })
+    this.change(job, { next: this.nextDay(), waited: false })
+  }
+
+  private nextDay(): number {
+    return Date.parse(dayOf(this.now() + DAY_MS))
   }
 
   /** The server may ask again, with a later Report. */
   private forget(job: Job, why: string): void {
     this.warn(`the cause of an error is not looked for: ${why}`)
-    const { calls, jobs } = this.state()
-    this.save({ v: 1, calls, jobs: jobs.filter(({ group }) => group.fingerprint !== job.group.fingerprint) })
+    const kept = this.state()
+    this.save({ ...kept, jobs: kept.jobs.filter(({ group }) => group.fingerprint !== job.group.fingerprint) })
   }
 
   /** Deletes a folder without holding main up. */

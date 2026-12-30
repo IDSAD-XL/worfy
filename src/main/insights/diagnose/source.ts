@@ -17,11 +17,12 @@ import { removeTreeAsync } from '../../storage/remove'
 import { gitEnv } from '../names'
 
 export const SOURCE_FOLDERS = ['src', 'harness', 'docs/features'] as const
-/** The most that is downloaded, and how long it may take. */
-export const DOWNLOAD_BYTES_MAX = 100 * 1024 * 1024
-const DOWNLOAD_MS = 2 * 60_000
-/** The most that is written: today it is a third of it. */
+/** The most that is downloaded, and how long it may take: the whole repository, with 205 MB at the end of 2026, comes for the three folders. */
+const DOWNLOAD_BYTES_MAX = 400 * 1024 * 1024
+const DOWNLOAD_MS = 10 * 60_000
+/** The most that is written: today it is a third of it. Files are counted too, for an empty one has no size. */
 const WRITTEN_BYTES_MAX = 150 * 1024 * 1024
+const WRITTEN_FILES_MAX = 40_000
 /** The attributes of an entry: a longer block is no archive of git. */
 const ATTRIBUTES_MAX = 1024 * 1024
 const BLOCK = 512
@@ -35,6 +36,11 @@ export interface SourceOptions {
   signal: AbortSignal
   fetch?: typeof fetch
   bytesMax?: number
+}
+
+/** An archive past one of the limits above. Its name is what app.log says of it (reasonOf, ../collect.ts). */
+export class ArchiveTooLarge extends Error {
+  override readonly name = 'ArchiveTooLarge'
 }
 
 /** Whether `path`, as an archive or a model names it, is of a file in one of the three folders. */
@@ -102,10 +108,11 @@ function pathOf(attributes: Buffer): string | undefined {
  * Writes the sources in the tar `stream` into the folder `to`; `inside`: they lie in one folder of the archive. Throws when
  * the archive does not come to its end, has none of them, or is larger than it may be.
  */
-export async function unpackSources(stream: AsyncIterable<Uint8Array>, to: string, { inside = false, bytesMax = WRITTEN_BYTES_MAX } = {}): Promise<void> {
+export async function unpackSources(stream: AsyncIterable<Uint8Array>, to: string, { inside = false, bytesMax = WRITTEN_BYTES_MAX, filesMax = WRITTEN_FILES_MAX } = {}): Promise<void> {
   const bytes = new Bytes(stream)
   let long: string | undefined
   let written = 0
+  let files = 0
   for (;;) {
     const header = await bytes.read(BLOCK)
     if (header.every((byte) => byte === 0)) break
@@ -130,13 +137,14 @@ export async function unpackSources(stream: AsyncIterable<Uint8Array>, to: strin
       continue
     }
     written += size
-    if (written > bytesMax) throw new Error('the archive is too large')
+    files += 1
+    if (written > bytesMax || files > filesMax) throw new ArchiveTooLarge()
     const file = join(to, ...path.split('/'))
     await mkdir(join(file, '..'), { recursive: true })
     await writeFile(file, await bytes.read(size))
     await bytes.skip(padding)
   }
-  if (written === 0) throw new Error('the archive has none of the sources')
+  if (files === 0) throw new Error('the archive has none of the sources')
 }
 
 // `core.autocrlf`: as on Windows, where git would else write other line ends than GitHub has.
@@ -169,7 +177,7 @@ async function* limited(stream: AsyncIterable<Uint8Array>, max: number): AsyncGe
   let read = 0
   for await (const piece of stream) {
     read += piece.length
-    if (read > max) throw new Error('the archive is too large')
+    if (read > max) throw new ArchiveTooLarge()
     yield piece
   }
 }

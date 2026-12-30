@@ -59,7 +59,7 @@ export function appCauses({ folder, version, app, cleaner, written }: AppCausesO
     models: { first: FIRST_MODEL, weak: HAIKU_MODEL_ID },
     // Of the first account of Claude Code, whatever account a Project has: the environment of the request names no other.
     oneShot: async (prompt, options) => (await claude()).oneShot(prompt, options),
-    signedIn: async (signal) => (await (await claude()).account.check(signal)).some((connection) => connection.signedIn),
+    signedIn: async (signal) => (await (await claude()).account.check(signal, { isolated: true })).some((connection) => connection.signedIn),
     free: () => nothingInTheWay(),
     sources: async (signal) => {
       const commit = /\+([0-9a-f]{7,40})/.exec(version)?.[1]

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { sourcesOf, unpackSources, type SourceOptions } from '../../src/main/insights/diagnose/source'
+import { ArchiveTooLarge, sourcesOf, unpackSources, type SourceOptions } from '../../src/main/insights/diagnose/source'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -201,9 +201,30 @@ describe('out of an archive', () => {
 
   it('larger than it may be, packed or not', async () => {
     archive = gzipSync(tar({ name: 'w/src/a.ts', text: 'a' }))
-    await expect(sources({ bytesMax: archive.length - 1 })).rejects.toThrow('too large')
-    await expect(unpackSources(pieces(tar({ name: 'src/a.ts', text: 'a'.repeat(100) }), 512), join(root, 'to'), { bytesMax: 99 })).rejects.toThrow('too large')
+    // By its name: app.log says that and never a message, which may quote a path.
+    await expect(sources({ bytesMax: archive.length - 1 })).rejects.toThrow(expect.objectContaining({ name: 'ArchiveTooLarge' }))
+    await expect(unpackSources(pieces(tar({ name: 'src/a.ts', text: 'a'.repeat(100) }), 512), join(root, 'to'), { bytesMax: 99 })).rejects.toThrow(ArchiveTooLarge)
     expect(await sources({ bytesMax: archive.length })).toBe(join(folder(), '71e3506'))
+  })
+
+  it('as large as the repository is today comes from GitHub: most of it are files nobody needs here', async () => {
+    const MiB = 1024 * 1024
+    const [size, piece] = [205, gzipSync(Buffer.alloc(MiB, 'x'), { level: 0 })]
+    const picture = tar({ name: 'w/design/film.mov' }).subarray(0, 512)
+    picture.write(`${(size * MiB).toString(8).padStart(11, '0')}\0`, 124)
+    async function* packed(): AsyncGenerator<Uint8Array> {
+      yield gzipSync(picture)
+      for (let index = 0; index < size; index += 1) yield piece
+      yield gzipSync(tar({ name: 'w/src/a.ts', text: 'a\n' }))
+    }
+    expect(filesOf(await sources({ fetch: () => Promise.resolve(new Response(ReadableStream.from(packed()))) }))).toEqual({ 'src/a.ts': 'a\n' })
+  })
+
+  it('of too many files: empty ones have no size that would tell', async () => {
+    const files = (count: number): Entry[] => Array.from({ length: count }, (_, index) => ({ name: `src/${index}.ts` }))
+    await expect(unpackSources(pieces(tar(...files(4)), 512), join(root, 'to'), { filesMax: 3 })).rejects.toThrow(ArchiveTooLarge)
+    await unpackSources(pieces(tar(...files(3)), 512), join(root, 'as-many'), { filesMax: 3 })
+    expect(Object.keys(filesOf(join(root, 'as-many')))).toHaveLength(3)
   })
 
   it('that never comes to its end: the switch cuts it off', async () => {

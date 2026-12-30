@@ -2,7 +2,7 @@
 // first-run sign-in check asks it (src/main/ipc/first-run.ts), the one rule that reads a sign-in in
 // its answer, and the sign-in that check names. Also the version of Claude Code this build carries,
 // which the first-run check compares with the one in the terminal.
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import type { AccountInfoLike } from '../../agent/session'
@@ -35,11 +35,35 @@ export function bundledClaudeCodeVersion(): string | null {
   }
 }
 
+/**
+ * accountInfo() of the first account from a process with nothing of the person's: no settings, so no hook and no plugin, no
+ * MCP server, in worfy's own folder, as the ask for the Limits runs (usageOptions). The API keys of the environment stay: a
+ * oneShot has them too, so who is signed in by one alone can be asked.
+ */
+async function isolatedAccount(signal: AbortSignal | undefined): Promise<AccountInfoLike> {
+  const [{ query }, { app }, { agentEnv }, { ACCOUNT_TIMEOUT_MS, askAccount }, { dataRoot }, { assistDir }, { usageOptions }, { claudeExecutablePath }] = await Promise.all([
+    import('@anthropic-ai/claude-agent-sdk'),
+    import('electron'),
+    import('../../agent/env'),
+    import('../../first-run/checks'),
+    import('../../storage/paths'),
+    import('../../terminal-ai/options'),
+    import('./limits'),
+    import('./options'),
+  ])
+  const env = { ...(await agentEnv()).env, DISABLE_TELEMETRY: '1' }
+  const cwd = assistDir(dataRoot())
+  mkdirSync(cwd, { recursive: true })
+  const executable = claudeExecutablePath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, platform: process.platform, arch: process.arch })
+  // A prompt that never yields: the process answers the question alone.
+  const prompt: AsyncIterable<never> = { [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => undefined) }) }
+  return askAccount(() => Promise.resolve(query({ prompt, options: { ...usageOptions({ env, cwd, executable }), env } })), ACCOUNT_TIMEOUT_MS, signal)
+}
+
 export const claudeAccount: AccountPart = {
-  async check(signal) {
+  async check(signal, { isolated = false } = {}) {
     // Loaded at the call: the first-run module and its imports stay out of the Session registry's.
-    const { askSignedInAccount } = await import('../../ipc/first-run')
-    const account = await askSignedInAccount(signal)
+    const account = isolated ? await isolatedAccount(signal) : await (await import('../../ipc/first-run')).askSignedInAccount(signal)
     return [{ provider: 'anthropic', signedIn: claudeSignedIn(account), email: account.email ?? null, plan: account.subscriptionType ?? null }]
   },
   // The user signs in themselves: `claude` in a Terminal Node, then /login (the first-run check's

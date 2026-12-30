@@ -1,5 +1,5 @@
 // What a model on this computer gets to read of one error of worfy (worfy-insights ticket 06): the folder
-// `insights/run/<id>/packet/`, which goes with the answer.
+// `insights/run/packet/`, which goes with the answer.
 //
 //   error.json        the error as it stood in the Report
 //   log.txt           up to PACKET_LINES lines of worfy's log around the last case

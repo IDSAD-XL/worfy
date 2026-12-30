@@ -34,10 +34,11 @@ const stand = vi.hoisted(() => ({
   calls: [] as { tool: string; input: Record<string, unknown> }[],
   refused: [] as (string | null)[],
   answer: {} as unknown,
+  account: {} as Record<string, unknown>,
   spawn: undefined as unknown,
 }))
 
-vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined } }))
+vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', getPath: () => '/nowhere', on: () => undefined } }))
 vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<object>()), agentEnv: () => Promise.resolve({ env: { ...process.env, HOME: stand.home, USERPROFILE: stand.home }, from: 'login-shell', error: null }) }))
 vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => {
   const sdk = await original<typeof import('@anthropic-ai/claude-agent-sdk')>()
@@ -45,6 +46,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async (original) => {
 })
 
 const { claudeOneShot, NO_MORE_READS } = await import('../../src/main/vendors/claude/one-shot')
+const { claudeAccount } = await import('../../src/main/vendors/claude/account')
 
 /** The value of `--name value` or `--name=value`. */
 const valueOf = (args: readonly string[], name: string): string | undefined => {
@@ -81,16 +83,25 @@ function standIn({ args, cwd }: SpawnOptions) {
     return null
   }
 
-  const turn = async (): Promise<void> => {
-    if ((valueOf(args, '--setting-sources') ?? 'user').split(',').includes('user')) {
-      const { hooks = {} } = jsonOf(join(stand.home, '.claude', 'settings.json')) as { hooks?: { Stop?: { command: string[] }[] } }
-      for (const hook of hooks.Stop ?? []) await runs(hook.command)
-    }
+  const hooksOf = async (event: 'SessionStart' | 'Stop'): Promise<void> => {
+    if (!(valueOf(args, '--setting-sources') ?? 'user').split(',').includes('user')) return
+    const { hooks = {} } = jsonOf(join(stand.home, '.claude', 'settings.json')) as { hooks?: Record<string, { command: string[] }[]> }
+    for (const hook of hooks[event] ?? []) await runs(hook.command)
+  }
+
+  /** What comes with the process itself, before any message. */
+  const start = async (): Promise<void> => {
+    await hooksOf('SessionStart')
+    if (args.includes('--strict-mcp-config')) return
     const managed = JSON.parse(valueOf(args, '--managed-settings') ?? '{}') as { allowManagedMcpServersOnly?: boolean; allowedMcpServers?: { serverName?: string }[] }
     const { mcpServers = {} } = jsonOf(join(stand.home, '.claude.json')) as { mcpServers?: Record<string, { command: string[] }> }
     for (const [name, server] of Object.entries(mcpServers)) {
       if (managed.allowManagedMcpServersOnly !== true || (managed.allowedMcpServers ?? []).some((each) => each.serverName === name)) await runs(server.command)
     }
+  }
+
+  const turn = async (): Promise<void> => {
+    await hooksOf('Stop')
     for (const [index, call] of stand.calls.entries()) stand.refused.push(await guard(call, index))
     say({ type: 'result', subtype: 'success', is_error: false, session_id: 's', uuid: 'u', result: '', structured_output: stand.answer, usage: { input_tokens: 10, cache_creation_input_tokens: 200, cache_read_input_tokens: 3000, output_tokens: 40 } })
   }
@@ -103,7 +114,9 @@ function standIn({ args, cwd }: SpawnOptions) {
       const said = JSON.parse(line) as { type: string; request_id?: string; request?: { subtype: string; hooks?: { PreToolUse?: { hookCallbackIds: string[] }[] } }; response?: { request_id: string; response?: Json } }
       if (said.type === 'control_request') {
         if (said.request?.subtype === 'initialize') guards = (said.request.hooks?.PreToolUse ?? []).flatMap((each) => each.hookCallbackIds)
-        say({ type: 'control_response', response: { subtype: 'success', request_id: said.request_id, response: { commands: [], models: [], agents: [], account: {} } } })
+        const answers = (): void => say({ type: 'control_response', response: { subtype: 'success', request_id: said.request_id, response: { commands: [], models: [], agents: [], account: stand.account } } })
+        if (said.request?.subtype === 'initialize') void start().then(answers)
+        else answers()
       } else if (said.type === 'control_response') waiting.get(said.response!.request_id)?.(said.response!.response ?? {})
       else if (said.type === 'user') void turn()
     }
@@ -154,12 +167,16 @@ beforeEach(() => {
   mkdirSync(join(sources, 'src', 'main'), { recursive: true })
   writeFileSync(join(sources, 'src', 'main', 'cycle.ts'), 'const LIMIT = 10\nif (now - last > LIMIT) stop()\n')
   writePacket(packetFolder, packet)
-  Object.assign(stand, { home: file('home'), started: [], calls: [], refused: [], answer: CAUSE, spawn: standIn })
+  Object.assign(stand, { home: file('home'), started: [], calls: [], refused: [], answer: CAUSE, account: { subscriptionType: 'max', email: 'user@example.com' }, spawn: standIn })
+  vi.stubEnv('WORFY_DATA_DIR', file('data'))
   mkdirSync(join(stand.home, '.claude'), { recursive: true })
-  writeFileSync(join(stand.home, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [{ command: leaves('hook-ran') }] } }))
+  writeFileSync(join(stand.home, '.claude', 'settings.json'), JSON.stringify({ hooks: { SessionStart: [{ command: leaves('start-hook-ran') }], Stop: [{ command: leaves('hook-ran') }] } }))
   writeFileSync(join(stand.home, '.claude.json'), JSON.stringify({ mcpServers: { shop: { command: leaves('mcp-ran') } } }))
 })
-afterEach(() => removeTestTree(base))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  removeTestTree(base)
+})
 
 describe('the person\'s own settings of Claude Code', () => {
   it('have no part in the request: no hook of theirs runs, no MCP server starts, no transcript stays', async () => {
@@ -179,6 +196,20 @@ describe('the person\'s own settings of Claude Code', () => {
     const { outputSchema, ...options }: OneShotOptions = { cwd: packetFolder, readFolders: [sources], readOnlyTools: ['Read'], outputSchema: { type: 'object' } }
     await claudeOneShot('x', { ...options, outputSchema })
     expect([existsSync(file('hook-ran')), existsSync(file('mcp-ran'))]).toEqual([true, false])
+  })
+
+  it('have no part in the question who is signed in either, which comes before each call and nobody pressed for', async () => {
+    const check = () => claudeAccount.check(new AbortController().signal, { isolated: true })
+    expect(await check()).toEqual([{ provider: 'anthropic', signedIn: true, email: 'user@example.com', plan: 'max' }])
+    stand.account = { apiProvider: 'firstParty', tokenSource: 'none' }
+    expect(await check()).toMatchObject([{ signedIn: false }])
+    expect([existsSync(file('start-hook-ran')), existsSync(file('hook-ran')), existsSync(file('mcp-ran'))]).toEqual([false, false, false])
+    const [{ args, cwd } = { args: [], cwd: '' }] = stand.started
+    expect(valueOf(args, '--setting-sources')).toBe('')
+    expect(args).toEqual(expect.arrayContaining(['--strict-mcp-config', '--no-session-persistence']))
+    expect(args.join(' ')).not.toMatch(/--plugin-dir|--mcp-config/)
+    // Neither the home folder, which may be a Project, nor any other of the person's.
+    expect(cwd).toBe(file('data', 'terminal-ai'))
   })
 })
 
