@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Cleaner } from '../../src/main/insights/clean'
 import type { KeptCase } from '../../src/main/insights/collect'
 import { blocksOf } from '../../src/main/insights/diagnose/app-causes'
-import { KeptLines, PACKET_LINES } from '../../src/main/insights/diagnose/packet'
+import { KeptLines, PACKET_LINES, type Packet } from '../../src/main/insights/diagnose/packet'
+import { askForCause } from '../../src/main/insights/diagnose/run'
 import { AGAIN_MS, CALLS_A_DAY, Causes, LOOK_MS, type CausesOptions } from '../../src/main/insights/diagnose/schedule'
 import { ArchiveTooLarge } from '../../src/main/insights/diagnose/source'
 import type { OneShot, OneShotAnswer, OneShotOptions } from '../../src/main/vendors/one-shot'
@@ -15,6 +16,7 @@ import { blockLine } from '../../src/main/perf/watchdog'
 import { outboxDiagnosisSchema, type Answer, type ErrorGroup, type OutboxDiagnosis, type OutboxReport } from '../../src/shared/insights/schema'
 import { linesOf, MAC, secretsOf } from '../insights-people'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/app', getPath: () => '/nowhere', on: () => undefined } }))
 
@@ -484,6 +486,26 @@ describe('when it is over in the middle of a call', () => {
     expect(readdirSync(at())).toEqual([])
   })
 
+  it('five minutes without an answer: it is cut off, and asked again on the next day', async () => {
+    const limits: number[] = []
+    const over = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((time) => (limits.push(time), over.signal))
+    try {
+      const { made, signal } = hanging()
+      wanted(made)
+      const looking = made.look()
+      await vi.waitFor(() => expect(asked).toHaveLength(1), { timeout: ms(10_000) })
+      expect(limits).toEqual([5 * 60_000])
+      expect(signal()!.aborted).toBe(false)
+      over.abort()
+      await looking
+      expect(signal()!.aborted).toBe(true)
+      expect([diagnoses(), runs(), warned]).toEqual([[], [], ['a cause is looked for again tomorrow, the call failed: Error']])
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+
   it('the switch turned off and on gives no new calls', async () => {
     const made = causes()
     wanted(made, ...others(3))
@@ -612,6 +634,38 @@ describe('an answer', () => {
     expect(outcome).toBe('cause')
     expect(quotes).toMatchObject([{ file: FILE }])
     expect(quotes[0]!.quote.trim()).toBe('if (quiet > LIMIT) this.stop()')
+  })
+
+  it.each([
+    'The try/catch around the parser does not await the read, so its error ends the process.',
+    'An I/O error of the read/write/close kind ends the copy.',
+    'Windows answers with EPERM/EBUSY, which the timer takes for (the end/exit) of the process.',
+    'It is asked with HTTP/2 at 30 requests/s, and start()/stop() race.',
+  ])('keeps a slash between plain words: %s', async (cause) => {
+    expect((await answered({ ...CAUSE, cause })).cause).toBe(cause)
+  })
+
+  it.each([
+    ['a path', 'It reads /srv/notes/plan and stops.', 'It reads <path>'],
+    ['a path of Windows', String.raw`It reads D:\notes\plan and stops.`, 'It reads <path>'],
+    ['a path from the folder it is in', 'It reads ./notes/plan and stops.', 'It reads <path>'],
+    ['the file of a path', 'It reads notes/plan.html and stops.', 'It reads <path>'],
+    ['the home folder', 'It reads ~/notes and stops.', 'It reads <path>'],
+    ['a Project beside a plain word', `It reads ${MAC.project}/notes and stops.`, 'It reads <project>/notes and stops.'],
+    ['a path with a name in it', `It reads home/${MAC.user}/plan and stops.`, 'It reads <path>'],
+    ['a branch, whose name has a slash', `It reads ${MAC.branch} and stops.`, 'It reads <branch> and stops.'],
+    ['a sign that looks like a slash', 'It reads \u2215srv\u2215notes and stops.', 'It reads <path>'],
+  ])('hides %s', async (_name, cause, told) => {
+    expect((await answered({ ...CAUSE, cause })).cause).toBe(told)
+  })
+
+  it('has the lines of the log it quotes cleaned of what a model may have put beside them', async () => {
+    // The packet is of before the name of the Project was known, and the quote stands in it word for word.
+    const quote = `stopped after 12 s in ${MAC.project}`
+    const packet: Packet = { group: error(), log: [`2027-02-14T08:00:00.000Z 3490 error [autopilot] ${quote}`], app: APP, blocks: [] }
+    const oneShot: OneShot = () => Promise.resolve({ text: '', structured: { ...CAUSE, log: [quote] } })
+    const found = await askForCause({ oneShot, model: 'claude-sonnet-5-6', weak: false, folder: root, sources: sources(), packet, cleaner: new Cleaner(MAC.names, MAC.app), build: APP.build, signal: new AbortController().signal })
+    expect(found).toMatchObject({ outcome: 'cause', log: ['stopped after 12 s in <project>'] })
   })
 
   it('keeps the words of worfy in the cause, quoted or not, and cuts what is too long', async () => {

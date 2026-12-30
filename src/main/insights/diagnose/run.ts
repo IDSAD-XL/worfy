@@ -14,12 +14,12 @@ import { outboxDiagnosisSchema, TEXT_MAX, type OutboxDiagnosis } from '../../../
 import type { OneShot } from '../../vendors/one-shot'
 import type { Cleaner } from '../clean'
 import { lineCleanedAgain } from '../send'
+import { causeCleaned } from './cause'
 import type { Packet } from './packet'
 import { CAUSE_SCHEMA, causeAnswerSchema, causePrompt, READS_MAX, type CauseAnswer } from './prompt'
 import { isSourcePath } from './source'
 
-export const ANSWER_MS = 5 * 60_000
-const CAUSE_MAX = 600
+const ANSWER_MS = 5 * 60_000
 const QUOTES_MAX = 3
 
 export interface Question {
@@ -61,14 +61,6 @@ async function readSource(sources: string, path: string): Promise<string | undef
 /** The number Read and Grep put before a line, which a model may copy. */
 const unnumbered = (quote: string): string => quote.replace(/^\s*\d+(?:\u2192|\t|[:|] ?)/gm, '')
 
-const QUOTATION_MARKS = /[`"\u201c\u201d\u00ab\u00bb]|(?<![\p{L}\p{N}])['\u2018\u2019]|['\u2018\u2019](?![\p{L}\p{N}])/gu
-
-/** What of a cause may be told: without quotation marks, which hide all between them, and with the names of files alone. */
-const cleanCause = (cause: string, cleaner: Cleaner): string =>
-  cleaner
-    .clean(cause.replace(QUOTATION_MARKS, '').replace(/(?<![\w./\\-])(?:src|harness|docs\/features)\/(?:[\w.-]+\/)*([\w-]+\.\w+)/g, '$1').replace(/\s+/g, ' ').trim())
-    .text.slice(0, CAUSE_MAX)
-
 async function causeOf(answer: CauseAnswer, { sources, packet, cleaner }: Question): Promise<Found> {
   const source = answer.source.map(({ file, line, quote }) => ({ file: sourcePath(file, sources), line, quote: unnumbered(quote) }))
   const files = new Map<string, string>()
@@ -79,7 +71,7 @@ async function causeOf(answer: CauseAnswer, { sources, packet, cleaner }: Questi
   if (answer.cause.trim() === '' || !quotesStand({ source, log: answer.log }, { files, log: [...packet.log, ...packet.group.examples] })) return NOTHING
   return {
     outcome: 'cause',
-    cause: cleanCause(answer.cause, cleaner),
+    cause: causeCleaned(answer.cause, cleaner),
     source: source.slice(0, QUOTES_MAX).map((each) => ({ ...each, quote: each.quote.slice(0, TEXT_MAX) })),
     log: answer.log.slice(0, QUOTES_MAX).map((quote) => lineCleanedAgain(quote, cleaner)),
   }

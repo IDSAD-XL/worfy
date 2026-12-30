@@ -32,6 +32,9 @@ let paths: string[]
 /** The status the test answers a Diagnosis with in place of the Worker. */
 let refusal: number | null
 let on: boolean
+/** The names worfy hides, and whether they cannot be read. */
+let projects: string[]
+let lost: boolean
 let calls: OneShotOptions[]
 let model: (options: OneShotOptions) => Promise<OneShotAnswer>
 let warned: string[]
@@ -49,6 +52,8 @@ beforeEach(async () => {
   paths = []
   refusal = null
   on = true
+  projects = []
+  lost = false
   calls = []
   model = () => Promise.resolve({ text: '', structured: CAUSE, usage: { input: 10, output: 1 } })
   warned = []
@@ -80,7 +85,8 @@ afterEach(async () => {
 
 /** A worfy that starts, of a person who was told. */
 function start(build = 3490): void {
-  const cleaner = (): Promise<Cleaner> => Promise.resolve(new Cleaner({ folders: [], names: { project: [], branch: [], user: [], machine: [] }, ownWords: [] }, '/app'))
+  const cleaner = (): Promise<Cleaner> =>
+    lost ? Promise.reject(new Error('git did not name the branches of a Project')) : Promise.resolve(new Cleaner({ folders: [], names: { project: projects, branch: [], user: [], machine: [] }, ownWords: [] }, '/app'))
   const warn = (message: string): void => void warned.push(message)
   causes = new Causes({
     folder,
@@ -265,6 +271,48 @@ describe('a cause that waits to be sent', () => {
     await insights.send()
     expect(filesIn('outbox')).toEqual([])
     expect(db.dump().diagnoses).toHaveLength(1)
+  })
+
+  it.each([404, 409, 500])('answered with %i it waits, and the Report behind it goes', async (status) => {
+    await ready()
+    refusal = status
+    waits('2027-02-16')
+    await insights.send()
+    expect(filesIn('outbox')).toEqual([expect.stringMatching(/\.diagnosis\.json$/)])
+    expect(JSON.parse(insights.lastSent()!)).toMatchObject({ day: '2027-02-16' })
+    expect(warned).toEqual([`the cause of 2027-02-15 waits: the server answered ${status}`])
+    refusal = null
+    await insights.send()
+    expect([filesIn('outbox'), db.dump().diagnoses?.length]).toEqual([[], 1])
+  })
+
+  it.each([401, 429])('answered with %i nothing more goes', async (status) => {
+    await ready()
+    refusal = status
+    waits('2027-02-16')
+    await insights.send()
+    expect([filesIn('outbox').length, paths.filter((path) => path === '/v1/report').length]).toEqual([2, 2])
+  })
+
+  it('is cleaned once more before it goes: a Project may have been added since', async () => {
+    model = () => Promise.resolve({ text: '', structured: { ...CAUSE, cause: 'The try/catch of harbor hides it.', log: ['stopped after 12 s'] }, usage: { input: 10, output: 1 } })
+    await ready()
+    const [name] = filesIn('outbox')
+    const made = JSON.parse(readFileSync(at('outbox', name!), 'utf8')) as OutboxDiagnosis
+    expect(made.cause).toBe('The try/catch of harbor hides it.')
+    writeFileSync(at('outbox', name!), JSON.stringify({ ...made, log: ['stopped after 12 s in harbor'] }))
+    insights.stop()
+    projects = ['harbor']
+    lost = true
+    start()
+    // While the names cannot be read it waits, and holds no Report back.
+    waits('2027-02-16')
+    await insights.send()
+    expect([filesIn('outbox').length, paths.includes('/v1/diagnosis'), warned]).toEqual([2, false, ['the reports wait: git did not name the branches of a Project']])
+
+    lost = false
+    await insights.send()
+    expect(JSON.parse(insights.lastDiagnosis()!)).toMatchObject({ cause: 'The try/catch of <project> hides it.', source: CAUSE.source, log: ['stopped after 12 s in <project>'] })
   })
 
   it.each([400, 413])('is deleted when the server refuses it with %i, and holds no Report back', async (status) => {

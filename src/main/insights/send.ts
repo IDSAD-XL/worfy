@@ -14,15 +14,17 @@
 // A Report was cleaned as it was counted. Before it goes its texts are cleaned once more, for a name may have become known
 // since: a Project that was added, a branch that was read later. The file in `outbox/` stays as it is; last.json is what went.
 // The names may not be there to read, one Project whose git answers with an error is enough: then a Report with such texts
-// waits, TEXTS_WAIT_MS at most, and goes without them. One without them needs no names and does not wait.
+// waits, TEXTS_WAIT_MS at most, and goes without them. One without them needs no names and does not wait. A Diagnosis is
+// cleaned once more in the same way, and waits for the names.
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { answerReadSchema, diagnosisSchema, outboxDiagnosisSchema, outboxReportSchema, registerAnswerReadSchema, reportSchema, TEXT_MAX, type Answer, type ErrorGroup, type OutboxReport, type RegisterAnswer } from '../../shared/insights/schema'
+import { answerReadSchema, diagnosisSchema, outboxDiagnosisSchema, outboxReportSchema, registerAnswerReadSchema, reportSchema, TEXT_MAX, type Answer, type ErrorGroup, type OutboxDiagnosis, type OutboxReport, type RegisterAnswer } from '../../shared/insights/schema'
 import { readJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
 import type { Cleaner } from './clean'
 import { reasonOf } from './collect'
+import { causeCleaned } from './diagnose/cause'
 import { DAY_MS, dayOf, fitted, isDiagnosis, outboxFiles, writePrivate, writePrivateText } from './outbox'
 
 export const REQUEST_TIMEOUT_MS = 15_000
@@ -122,7 +124,7 @@ export class Sender {
 
   /** False when the next file has to wait too. */
   private async sendFile(file: string, day: string, cleaner: () => Promise<Cleaner>, signal: AbortSignal): Promise<boolean> {
-    if (isDiagnosis(file)) return this.sendDiagnosis(file, day, signal)
+    if (isDiagnosis(file)) return this.sendDiagnosis(file, day, cleaner, signal)
     const ready = await this.read(file, day, cleaner)
     if (signal.aborted) return false
     if (ready === null) return true
@@ -154,10 +156,23 @@ export class Sender {
     return answer.data.stop !== true
   }
 
-  /** The same of a Diagnosis: its texts were cleaned as it was made, and the server has nothing to answer. */
-  private async sendDiagnosis(file: string, day: string, signal: AbortSignal): Promise<boolean> {
-    const diagnosis = this.readAs(outboxDiagnosisSchema, file, `the cause of ${day}`)
-    if (diagnosis === null) return true
+  /**
+   * The same of a Diagnosis. The server has nothing to answer to it. One it does not take now waits by itself: the Reports
+   * behind it are of more use. It waits for the names too, and is never sent without its texts, which are all it is.
+   */
+  private async sendDiagnosis(file: string, day: string, cleaner: () => Promise<Cleaner>, signal: AbortSignal): Promise<boolean> {
+    const read = this.readAs(outboxDiagnosisSchema, file, `the cause of ${day}`)
+    if (read === null) return true
+    let diagnosis = read.value
+    if (diagnosis.outcome === 'cause') {
+      try {
+        diagnosis = diagnosisCleanedAgain(diagnosis, await cleaner())
+      } catch (error) {
+        this.sayOnce(`the reports wait: ${reasonOf(error)}`)
+        return true
+      }
+      if (signal.aborted) return false
+    }
     const delivered = await this.deliver('/v1/diagnosis', ({ id }) => JSON.stringify(diagnosisSchema.parse({ ...diagnosis, install: id })), signal)
     if (delivered === null) return false
     const { sent, body } = delivered
@@ -166,9 +181,14 @@ export class Sender {
       removeFile(file)
       return true
     }
-    if (sent?.status !== 204) {
+    if (sent === null || sent.status === 401 || sent.status === 429) {
+      // These hold for every file.
       this.wait(sent)
       return false
+    }
+    if (sent.status !== 204) {
+      this.sayOnce(`the cause of ${day} waits: the server answered ${sent.status}`)
+      return true
     }
     try {
       writePrivateText(join(this.options.folder, SENT_FOLDER), LAST_DIAGNOSIS_FILE, body)
@@ -195,17 +215,19 @@ export class Sender {
     return signal.aborted ? null : { sent, body }
   }
 
-  /** What stands in `file`; null when it cannot be read now, and one without the form of `schema` is deleted. */
-  private readAs<S extends z.ZodType>(schema: S, file: string, what: string): z.output<S> | null {
+  /** What stands in `file`, and when it was written; null when it cannot be read now, and one without the form of `schema` is deleted. */
+  private readAs<S extends z.ZodType>(schema: S, file: string, what: string): { value: z.output<S>; written: number } | null {
     let text: string
+    let written: number
     try {
       text = readFileSync(file, 'utf8')
+      written = statSync(file).mtimeMs
     } catch (error) {
       this.sayOnce(`${what} could not be read: ${reasonOf(error)}`)
       return null
     }
     try {
-      return schema.parse(JSON.parse(text))
+      return { value: schema.parse(JSON.parse(text)), written }
     } catch {
       this.options.warn(`${what} was deleted: it does not have the form the server takes`)
       removeFile(file)
@@ -215,8 +237,9 @@ export class Sender {
 
   /** The Report in `file` as it is to go; null when it is not to go now, and one that is no Report is deleted. */
   private async read(file: string, day: string, cleaner: () => Promise<Cleaner>): Promise<{ report: OutboxReport; withoutTexts: boolean } | null> {
-    const report = this.readAs(outboxReportSchema, file, `the report of ${day}`)
-    if (report === null) return null
+    const read = this.readAs(outboxReportSchema, file, `the report of ${day}`)
+    if (read === null) return null
+    const { value: report, written } = read
     if (!report.errors.some((group) => hasTexts(group))) return { report, withoutTexts: false }
     try {
       const cleaned = cleanedAgain(report, await cleaner())
@@ -224,7 +247,7 @@ export class Sender {
       return { report: fitted(this.options.withoutConnectors(cleaned)), withoutTexts: false }
     } catch (error) {
       // Either way of the clock: it may have been set back.
-      if (Math.abs(this.options.now() - statSync(file).mtimeMs) < TEXTS_WAIT_MS) {
+      if (Math.abs(this.options.now() - written) < TEXTS_WAIT_MS) {
         this.sayOnce(`the reports wait: ${reasonOf(error)}`)
         return null
       }
@@ -348,6 +371,13 @@ export function groupCleanedAgain(group: ErrorGroup, cleaner: Cleaner): ErrorGro
 
 /** `report` with its texts cleaned by what `cleaner` knows. The fingerprints stay, and so do the texts that are words of worfy's own. */
 export const cleanedAgain = (report: OutboxReport, cleaner: Cleaner): OutboxReport => ({ ...report, errors: report.errors.map((group) => groupCleanedAgain(group, cleaner)) })
+
+/** The same of a Diagnosis. The quotes of the source stand in a public file word for word. */
+const diagnosisCleanedAgain = (diagnosis: OutboxDiagnosis, cleaner: Cleaner): OutboxDiagnosis => ({
+  ...diagnosis,
+  cause: causeCleaned(diagnosis.cause, cleaner),
+  log: diagnosis.log.map((line) => lineCleanedAgain(line, cleaner)),
+})
 
 function parsed(text: string): unknown {
   try {

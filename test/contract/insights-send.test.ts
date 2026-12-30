@@ -875,6 +875,23 @@ describe('while the names cannot be read', () => {
   const own = { ...report().errors[0]!, kind: 'autopilot-stop' as const, template: 'stopped: no-progress', examples: ['stopped: no-progress'] }
   const bodies = () => asked.filter(({ path }) => path === '/v1/report').map(({ body }) => reportSchema.parse(JSON.parse(body)))
 
+  it('a file that is gone by then stops nothing: git may take its time', async () => {
+    install()
+    reply = () => taken()
+    waits({ day: '2027-02-12' })
+    waits({ errors: [] })
+    const [first] = outbox()
+    const made = insights({
+      cleaner: () => {
+        rmSync(at('outbox', first!))
+        return Promise.reject(new Error(LOST))
+      },
+    })
+    await made.send()
+    expect(bodies().map(({ day }) => day)).toEqual(['2027-02-14'])
+    expect(warned).toEqual([`the reports wait: ${LOST}`])
+  })
+
   it('a Report without a text to clean goes at once, and one with texts does not hold it back', async () => {
     install()
     reply = () => taken()
