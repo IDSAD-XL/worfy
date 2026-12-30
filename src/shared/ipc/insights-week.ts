@@ -1,5 +1,5 @@
 // The weekly analytics (worfy-insights ticket 12): the numbers of a week, which the server gives the developer of worfy for a
-// key of his. Without that key nothing of this is on the screen. Handled in src/main/ipc/insights-week.ts over
+// key of their own. Without that key nothing of this is on the screen. Handled in src/main/ipc/insights-week.ts over
 // src/main/insights/week/; the window is src/renderer/insights/week/.
 //
 // The key goes one way, from the field into main: no channel answers it, only whether there is one. Every channel is `local`,

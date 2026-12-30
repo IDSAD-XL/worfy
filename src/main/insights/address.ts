@@ -1,7 +1,7 @@
 // Where the daily Reports go (worfy-insights ticket 05; ADR-0130, point 7). While INSIGHTS_URL is empty the address is the
 // one of WORFY_INSIGHTS_URL, else there is none, and without an address nothing is counted, shown or sent.
 
-/** The server of the developer. Empty until its owner has read seven of his own Reports: it comes in a pull request of its own. */
+/** The server of the developer. Empty until its owner has read seven of their own Reports: it comes in a pull request of its own. */
 export const INSIGHTS_URL: string = ''
 
 export interface InsightsBuild {

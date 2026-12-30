@@ -12,7 +12,7 @@ import { Button } from '../../theme/Button'
 import { SegmentedControl } from '../../theme/primitives'
 import { Select } from '../../theme/Select'
 import { errorsOf, promisesOf, totalsOf, usageOf, type AreaContent, type Row } from './rows'
-import { askForKey, readWeek, useWeeks, weekBefore, type WeekStore } from './store'
+import { askForKey, readWeek, useWeeks, weekBefore, weeksOffered, type WeekStore } from './store'
 import { calendarBefore, num, problemText, readAt, shortWeek, signed, waitText, weekDates, weekTitle } from './words'
 import './week.css'
 
@@ -37,7 +37,7 @@ export function WeekView({ shown }: { shown: boolean }): ReactElement {
   )
 }
 
-function Header({ store: { shown, reading, failed, list, chosen }, numbers }: { store: WeekStore; numbers: Week | null }): ReactElement {
+function Header({ store: { shown, reading, failed, list, newest, chosen }, numbers }: { store: WeekStore; numbers: Week | null }): ReactElement {
   const headingId = useId()
   const week = numbers?.week ?? chosen
   const problem = shown?.problem ?? null
@@ -46,7 +46,7 @@ function Header({ store: { shown, reading, failed, list, chosen }, numbers }: { 
       <h1 id={headingId} className="w-week-head__title">
         {week === null ? 'Weekly analytics' : weekTitle(week)}
       </h1>
-      {list === null ? null : <Weeks list={list} week={week} />}
+      {list === null ? null : <Weeks weeks={weeksOffered({ list, newest })} running={list.running} week={week} />}
       <Button className="w-week-head__again" aria-disabled={reading} onClick={() => void readWeek(chosen)}>
         {reading ? 'Reading…' : 'Read again'}
       </Button>
@@ -77,8 +77,8 @@ function Header({ store: { shown, reading, failed, list, chosen }, numbers }: { 
 }
 
 /** The newest weeks a button each, the older ones in a list. */
-function Weeks({ list, week }: { list: NonNullable<WeekStore['list']>; week: string | null }): ReactElement {
-  const [newest, older] = [list.weeks.slice(0, BUTTONS), list.weeks.slice(BUTTONS)]
+function Weeks({ weeks, running, week }: { weeks: readonly string[]; running: string; week: string | null }): ReactElement {
+  const [newest, older] = [weeks.slice(0, BUTTONS), weeks.slice(BUTTONS)]
   const inOlder = week !== null && older.includes(week)
   return (
     <div className="w-week-head__weeks">
@@ -87,7 +87,7 @@ function Weeks({ list, week }: { list: NonNullable<WeekStore['list']>; week: str
           label="Week"
           options={newest.map((each) => ({ value: each, label: shortWeek(each), title: weekTitle(each) }))}
           value={week ?? ''}
-          onChange={(next) => void readWeek(next === list.weeks[0] ? null : next)}
+          onChange={(next) => void readWeek(next)}
         />
       )}
       {older.length === 0 ? null : (
@@ -98,7 +98,7 @@ function Weeks({ list, week }: { list: NonNullable<WeekStore['list']>; week: str
           onChange={(next) => void readWeek(next)}
         />
       )}
-      <span className="w-week-head__running">{shortWeek(list.running)} is not over yet</span>
+      <span className="w-week-head__running">{shortWeek(running)} is not over yet</span>
     </div>
   )
 }

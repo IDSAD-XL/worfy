@@ -8,7 +8,7 @@
  *
  * It is never taken from the person: not when it stands somewhere else by then, not when they pressed anything after it
  * was lost, and not when the last press was the mouse's — a click leaves the focus nowhere, as before, so the keys of
- * the Canvas and of the lists go on working.
+ * the Canvas and of the lists go on working — unless the place asks for that too (`afterClick`).
  */
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react'
 
@@ -22,6 +22,8 @@ export interface KeptFocus {
    * Null leaves it nowhere: something else will take it.
    */
   or: (lost: HTMLElement) => HTMLElement | null | undefined
+  /** Also after a click: for a place in a modal window, where no key of the page behind it waits for a free focus. */
+  afterClick?: true
 }
 
 interface Held {
@@ -55,7 +57,7 @@ function nextRow(row: number, rows: string | undefined): HTMLElement | undefined
 }
 
 /** Call it in the component that draws `in`, above whatever goes away: it looks after each of that component's renders. */
-export function useKeptFocus({ in: place, rows, or }: KeptFocus): void {
+export function useKeptFocus({ in: place, rows, or, afterClick }: KeptFocus): void {
   const held = useRef<Held | null>(null)
   const byMouse = useRef(false)
   /** The focus was moved, and no key was pressed anew since: a repeat is of the press that moved it. */
@@ -108,7 +110,7 @@ export function useKeptFocus({ in: place, rows, or }: KeptFocus): void {
     }
     // Still held, so nothing else has taken the focus since: `onFocusIn` would have heard of it.
     held.current = null
-    if (byMouse.current) return
+    if (byMouse.current && afterClick !== true) return
     const next = nextRow(was.row, rows) ?? or(was.control)
     if (next === null || next === undefined) return
     moved.current = true

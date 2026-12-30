@@ -9,7 +9,7 @@ import { create } from 'zustand'
 import type { Week } from '../../../shared/insights/week'
 import type { WeekProblem } from '../../../shared/ipc/insights-week'
 import { hasPreloadBridge, invoke, readableReason, subscribe, windowMachine } from '../../ipc'
-import { setView, useNavigation } from '../../session/navigation'
+import { offerView } from '../../session/navigation'
 import { openSettingsField, useSettingsWindow } from '../../settings/settings-window'
 
 export interface WeekStore {
@@ -19,8 +19,10 @@ export interface WeekStore {
   asked: boolean
   /** Counts the keys that were kept: the view reads again with a new one. */
   keys: number
-  /** The week that is shown, by its name; null: the last one that has ended, whichever it is then. */
+  /** The week that was pressed, by its name: it stays until another one is. Null before that: the last one that has ended, whichever it is then. */
   chosen: string | null
+  /** The last week that has ended, as the server named it when it was asked without a name. It may not be in `list` yet. */
+  newest: string | null
   reading: boolean
   /** What the last read answered: numbers, or why there are none, or both. */
   shown: { numbers: Week | null; read: string | null; problem: WeekProblem | null } | null
@@ -28,18 +30,18 @@ export interface WeekStore {
   failed: string | null
   /** The weeks read since the window was loaded, by name, each with the time the server gave them. */
   weeks: Readonly<Record<string, { numbers: Week; read: string }>>
-  /** The weeks the server has, the newest first. */
+  /** The weeks the server has counted by its schedule, the newest first. */
   list: Pick<Week, 'running' | 'weeks'> | null
 }
 
-const nothing = { chosen: null, reading: false, shown: null, failed: null, weeks: {}, list: null } satisfies Partial<WeekStore>
+const nothing = { chosen: null, newest: null, reading: false, shown: null, failed: null, weeks: {}, list: null } satisfies Partial<WeekStore>
 
 export const useWeeks = create<WeekStore>(() => ({ has: null, asked: false, keys: 0, ...nothing }))
 
 let started = false
 /** The number of the last read: the answer to an earlier one is dropped. */
 let latest = 0
-/** The weeks asked for only to compare with. */
+/** The weeks that are being asked for only to compare with. */
 const compared = new Set<string>()
 
 /** Asks main once per window load, and follows it. */
@@ -52,8 +54,8 @@ export function followWeeks(): void {
     latest += 1
     compared.clear()
     const { keys, chosen } = useWeeks.getState()
-    // The view goes with the key.
-    if (!has && useNavigation.getState().view === 'week') setView('canvas')
+    // The view goes with the key, and every way back to it.
+    offerView('week', has)
     // Of numbers read by the key that is gone nothing stays.
     useWeeks.setState(has ? { has, keys: keys + 1, reading: false, chosen } : { has, ...nothing })
   })
@@ -87,15 +89,26 @@ export function askForKey(): void {
   })
 }
 
-/** Reads a week and shows it; until the answer the numbers this window has of it, if any. */
+/**
+ * Reads a week and shows it; until the answer the numbers this window has of it, if any. The newest one is asked for without its
+ * name, so the window hears of the next week as soon as this one is not the newest any more; what was pressed stays all the same.
+ */
 export async function readWeek(week: string | null): Promise<void> {
   latest += 1
   const turn = latest
-  const { weeks, chosen, shown, list } = useWeeks.getState()
-  const known = weeks[week ?? list?.weeks[0] ?? '']
+  const { weeks, chosen, shown, newest } = useWeeks.getState()
+  const known = weeks[week ?? newest ?? '']
   useWeeks.setState({ chosen: week, reading: true, failed: null, shown: known !== undefined ? { ...known, problem: null } : week === chosen ? shown : null })
-  const result = await invoke('insights.week.read', week)
+  let result = await invoke('insights.week.read', week === newest ? null : week)
   if (turn !== latest) return
+  if ((week === null || week === newest) && result.ok) {
+    const { numbers, problem } = result.value
+    if (numbers !== null && problem === null) useWeeks.setState({ newest: numbers.week, list: { running: numbers.running, weeks: numbers.weeks } })
+    if (week !== null && numbers?.week !== week) {
+      result = await invoke('insights.week.read', week)
+      if (turn !== latest) return
+    }
+  }
   if (!result.ok) {
     useWeeks.setState({ reading: false, failed: readableReason(result.error) })
     return
@@ -112,16 +125,20 @@ export async function readWeek(week: string | null): Promise<void> {
   if (numbers !== null) void readBefore(numbers.week)
 }
 
+/** The weeks to choose from, the newest first: those of the server, and the newest one also while its schedule has not counted it. */
+export const weeksOffered = ({ list, newest }: Pick<WeekStore, 'list' | 'newest'>): readonly string[] => [...new Set([...(list?.weeks ?? []), ...(newest === null ? [] : [newest])])].sort().reverse()
+
 /** The week before `week` on the list of the server; undefined when it has none. */
 export const weekBefore = (list: WeekStore['list'], week: string): string | undefined => list?.weeks.find((each) => each < week)
 
-/** Reads the week before without showing it, once: the details of a Feature name both. */
+/** Reads the week before without showing it, until it was read once: the details of a Feature name both. */
 async function readBefore(week: string): Promise<void> {
   const before = weekBefore(useWeeks.getState().list, week)
   if (before === undefined || compared.has(before) || useWeeks.getState().weeks[before] !== undefined) return
   compared.add(before)
   const { keys, has } = useWeeks.getState()
   const result = await invoke('insights.week.read', before)
+  compared.delete(before)
   const now = useWeeks.getState()
   if (now.keys !== keys || now.has !== has || !result.ok) return
   const { numbers, read } = result.value

@@ -59,7 +59,7 @@ export const CLOSED: readonly ClosedGroup[] = [
     channels: ['insights.turn'],
   },
   {
-    reason: 'it belongs to the developer of worfy, and only his own window shows it',
+    reason: 'it belongs to the developer of worfy, and only their own window shows it',
     channels: ['insights.week.'],
     unnamed: true,
   },

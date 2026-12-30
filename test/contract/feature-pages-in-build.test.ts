@@ -105,4 +105,18 @@ describe('the feature pages in the packaged build', () => {
     const files = await readFeaturePages(join(REPO, 'docs', 'features'))
     for (const language of ['en', 'ru'] as const) expect(searchFeaturePages(files, query, 5, { language, version: null }).map((hit) => hit.page)).toEqual([])
   })
+
+  // The view of the numbers of a week is for the developer of worfy alone (worfy-insights ticket 12): nobody else is to hear of it
+  // from their Assistant, so it is described in insights-server/README.md, which is not in the build.
+  it.each(['weekly analytics', 'show weekly analytics', 'analytics', 'owner key', 'аналитика', 'аналитика недели'])('a search for %s finds nothing of the view that is for the developer of worfy', async (query) => {
+    const { readFeaturePages, searchFeaturePages } = await import('../../src/main/assistant/help/feature-pages')
+    const files = await readFeaturePages(join(REPO, 'docs', 'features'))
+    // Other pages may have the words of a question for reasons of their own: the owner of a Ticket, a key of a file.
+    for (const language of ['en', 'ru'] as const) {
+      const pages = searchFeaturePages(files, query, 20, { language, version: null }).map((hit) => hit.page)
+      expect(pages.filter((page) => ['storage-and-diagnostics', 'app-shell', 'assistant'].includes(page))).toEqual([])
+    }
+    const named = /weekly\s+analytics|owner\s+key|аналитик\p{L}*\s+недели|(?:main|renderer)\/insights\/week|insights\.week|insights-week-|numbers\.json/iu
+    expect(files.filter(({ text }) => named.test(text)).map(({ name }) => name)).toEqual([])
+  })
 })

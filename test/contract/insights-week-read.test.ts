@@ -1,4 +1,4 @@
-// The key of the owner and the reading of his weeks (worfy-insights ticket 12): the real handlers over a data folder of their own, and
+// The key of the owner and the reading of their weeks (worfy-insights ticket 12): the real handlers over a data folder of their own, and
 // the Worker of insights-server/ over the stand-in for its database, asked in this process. No request leaves it.
 import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'

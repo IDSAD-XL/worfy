@@ -230,8 +230,7 @@ requests** (см. [Pull requests](pr-inbox.md)), **Jira** — Jira epic-и от�
 [Open epics в Jira](#open-epics-в-jira)), а также Triage и Research epic-а In work (см.
 [Triage Jira epic-а](#triage-jira-epic-а) и [Research Jira epic-а](#research-jira-epic-а)), — **Acceptance** (см.
 [Acceptance](acceptance.md)) и **Schedules** — Schedule-ы всех Project-ов Machine, каждый со своей историей (см. [Schedules](schedules.md)). У Code story и у
-Changes Ticket-а кнопки нет: они открываются из своего Ticket-а. У разработчика worfy кнопкой больше, с постоянным местом после кнопок зоны
-Sidebar: [аналитика недели](storage-and-diagnostics.md#ежедневный-report).
+Changes Ticket-а кнопки нет: они открываются из своего Ticket-а.
 
 Каждая кнопка стоит в одной из трёх зон, в своём порядке:
 
@@ -313,8 +312,8 @@ Alt+← и Alt+→, а на rail Alt+↑ и Alt+↓ двигают кнопку.
 
 ### How it works
 
-Один registry хранит двенадцать видов main area, среди них восемь с кнопкой из layout-а; Code story, Changes Ticket-а и Epic overview
-открываются из того, что они показывают, а кнопка аналитики недели есть только с ключом разработчика worfy. Имя каждого вида, tooltip, иконка, badge, нужен
+Один registry хранит виды main area, среди них восемь с кнопкой; Code story, Changes Ticket-а и Epic overview
+открываются из того, что они показывают. Имя каждого вида, tooltip, иконка, badge, нужен
 ли ему Project и что открывает нажатие записаны там один раз, и из него же строятся строки View в Command palette. Badge
 читает тот источник, который уже читает его вид: каждый вид остаётся смонтированным, поэтому badge ничего нового не
 запрашивает ни у main, ни у GitHub.
@@ -919,8 +918,6 @@ Command palette. Settings, открытые поверх неё по ⌘,, ле�
 - Reconnect machine…: только для Linked machine, которая не online или у которой сменился сертификат. Remove machine…: для
   каждой Linked machine. Имя Machine стоит в подробностях строки.
 - Show all Nodes: только пока включён фильтр по тегу.
-- Show weekly analytics: только с ключом разработчика worfy; без него — только пока в поле стоит это имя целиком
-  ([аналитика недели](storage-and-diagnostics.md#ежедневный-report)).
 - Guide: `<Topic>`: только после ввода. Открывает [worfy Guide](#worfy-guide) на этом Topic-е.
 - Update worfy: только там, где Update включён, с Project-ом и без. Перезапускает в собранный Update, собирает Available
   update или проверяет, есть ли он; подробности строки говорят, что именно: см. [Updates](updates.md).

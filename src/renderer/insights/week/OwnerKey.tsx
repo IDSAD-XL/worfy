@@ -1,11 +1,12 @@
-// The row "Owner key" of Settings → Diagnostics (worfy-insights ticket 12): the developer of worfy pastes the key of his server
+// The row "Owner key" of Settings → Diagnostics (worfy-insights ticket 12): the developer of worfy pastes the key of their server
 // here, once. The row is on the page while there is a key, and while it was asked for from the Command palette. What is typed
 // goes to main and is forgotten here; what main kept is never shown.
-import { useEffect, useState, type FormEvent, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react'
 import { invoke, readableReason } from '../../ipc'
 import { SettingRow } from '../../settings/controls'
 import { useUnsavedEdits } from '../../settings/settings-window'
 import { Button } from '../../theme/Button'
+import { useKeptFocus } from '../../theme/kept-focus'
 import { keyRowShown, ownerKeyRow } from './key-row'
 import { followWeeks, useWeeks } from './store'
 import './week.css'
@@ -13,11 +14,14 @@ import './week.css'
 export function OwnerKey(): ReactElement | null {
   useEffect(followWeeks, [])
   const shown = useWeeks(keyRowShown)
-  return shown ? <KeyRow /> : null
+  const has = useWeeks((store) => store.has === true)
+  // Remove takes its button away, and most often the whole row: the row that stands in the place then has the focus.
+  useKeptFocus({ in: '.w-week-key', rows: '.w-setting-row:not([hidden])', or: () => null, afterClick: true })
+  return shown ? <KeyRow has={has} /> : null
 }
 
-function KeyRow(): ReactElement {
-  const has = useWeeks((store) => store.has === true)
+function KeyRow({ has }: { has: boolean }): ReactElement {
+  const field = useRef<HTMLInputElement>(null)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string>()
@@ -44,9 +48,12 @@ function KeyRow(): ReactElement {
     setEdits(null)
     setSaved(key !== null)
   }
-  const save = (event: FormEvent): void => {
-    event.preventDefault()
-    if (text.trim() !== '' && !busy) void send(text)
+  const save = (event?: FormEvent): void => {
+    event?.preventDefault()
+    if (text.trim() === '' || busy) return
+    // Save is inactive from here on: the field has the focus, also to mend a key that was not kept.
+    field.current?.focus()
+    void send(text)
   }
   return (
     <SettingRow
@@ -68,6 +75,7 @@ function KeyRow(): ReactElement {
     >
       <form className="w-week-key" onSubmit={save}>
         <input
+          ref={field}
           type="password"
           className="w-week-key__input"
           aria-label={ownerKeyRow.label}
@@ -79,11 +87,11 @@ function KeyRow(): ReactElement {
           value={text}
           onChange={(event) => type(event.target.value)}
         />
-        <Button variant="primary" disabled={busy || text.trim() === ''} onClick={() => void send(text)}>
+        <Button variant="primary" disabled={busy || text.trim() === ''} onClick={() => save()}>
           Save
         </Button>
         {has ? (
-          <Button variant="danger" quiet disabled={busy} onClick={() => void send(null)}>
+          <Button variant="danger" quiet aria-disabled={busy} onClick={() => void send(null)}>
             Remove
           </Button>
         ) : null}

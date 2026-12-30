@@ -1,5 +1,5 @@
-// The weekly analytics of the developer (worfy-insights ticket 12): his key and the weeks he has read. Both lie in a folder of
-// their own, `<data folder>/insights/week/` (0700, ADR-0005), which is there only while he has a key:
+// The weekly analytics of the developer (worfy-insights ticket 12): their key and the weeks they have read. Both lie in one folder,
+// `<data folder>/insights/week/` (0700, ADR-0005), which is there only while there is a key:
 //
 // - `key.json`: the key, in a FileSecretStore as the other keys of worfy (ADR-0052, ADR-0111);
 // - `numbers.json`: the last answer of the server about each week, so that they can be seen without a network.

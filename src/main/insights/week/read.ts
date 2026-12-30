@@ -1,4 +1,4 @@
-// The one request of the weekly analytics (worfy-insights ticket 12): `GET /v1/week` of the developer's server, with his key.
+// The one request of the weekly analytics (worfy-insights ticket 12): `GET /v1/week` of the developer's server, with their key.
 // Nothing goes with it but the name of the week. No error is thrown or logged here: its message may quote a header.
 import { weekSchema, type Week } from '../../../shared/insights/week'
 import type { WeekProblem } from '../../../shared/ipc/insights-week'

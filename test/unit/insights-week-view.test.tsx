@@ -9,12 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Week } from '../../src/shared/insights/week'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { WeekProblem, WeekRead } from '../../src/shared/ipc/insights-week'
-import { useNavigation } from '../../src/renderer/session/navigation'
+import { leaveReturnable, openReturnable, setView, useNavigation } from '../../src/renderer/session/navigation'
+import { SettingRow } from '../../src/renderer/settings/controls'
 import { closeSettings, useSettingsWindow } from '../../src/renderer/settings/settings-window'
 import { AppShell } from '../../src/renderer/shell/AppShell'
 import { ToolbarView } from '../../src/renderer/shell/Toolbar'
 import { OwnerKey } from '../../src/renderer/insights/week/OwnerKey'
-import { useWeeks } from '../../src/renderer/insights/week/store'
+import { askForKey, useWeeks } from '../../src/renderer/insights/week/store'
 import { WeekView } from '../../src/renderer/insights/week/WeekView'
 import { ms } from '../time-scale'
 
@@ -174,6 +175,26 @@ describe('who sees it', () => {
     expect(screen.getByText('[false,null]')).toBeTruthy()
   })
 
+  it('nobody who goes back to it after the key was removed', async () => {
+    act(() => tell(true))
+    render(<OwnerKey />)
+    const back = (): string => {
+      act(() => {
+        setView('week')
+        openReturnable('history')
+      })
+      return useNavigation.getState().view
+    }
+    expect(back()).toBe('history')
+    act(() => leaveReturnable('history'))
+    expect(useNavigation.getState().view).toBe('week')
+    back()
+    act(() => tell(false))
+    expect(useNavigation.getState().view).toBe('history')
+    act(() => leaveReturnable('history'))
+    expect(useNavigation.getState().view).toBe('canvas')
+  })
+
   it('without a rail it is the last button of the header, after the line, and only there', async () => {
     render(<ToolbarView items={[]} view="week" onViewChange={() => {}} sidebarVisible={false} onToggleSidebar={() => {}} layout={{ header: ['canvas'], rail: [], footer: ['session'] }} />)
     expect(button()).toBeNull()
@@ -208,6 +229,61 @@ describe('the field of the key', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     await settle()
     expect(screen.getByRole('alert').textContent).toContain('Not removed')
+  })
+
+  // jsdom keeps the focus on a button that turned inactive, Chromium drops it to the page: so where it is has to be a control that works.
+  it.each([
+    ['is kept', { ok: true, value: undefined } as IpcResult<void>, ''],
+    ['is not kept', { ok: false, error: 'the disk is full' } as IpcResult<void>, KEY],
+  ])('has the focus after Save, whether the key %s', async (_, answer, left) => {
+    setKey = () => {
+      if (answer.ok) tell(true)
+      return answer
+    }
+    act(() => {
+      tell(false)
+      askForKey()
+    })
+    render(<OwnerKey />)
+    fireEvent.change(field()!, { target: { value: KEY } })
+    const save = screen.getByRole('button', { name: 'Save' })
+    act(() => save.focus())
+    fireEvent.click(save)
+    expect(document.activeElement).toBe(field())
+    await settle()
+    expect([document.activeElement, (field() as HTMLInputElement).value]).toEqual([field(), left])
+  })
+
+  it.each(['the keyboard', 'the mouse'])('Remove by %s leaves the focus on the next row of the page, or on its own while that stays', async (by) => {
+    act(() => tell(true))
+    const page = (
+      <>
+        <SettingRow label="Before">
+          <button type="button">Send</button>
+        </SettingRow>
+        <OwnerKey />
+        <SettingRow label="After" testId="after">
+          <button type="button">Open</button>
+        </SettingRow>
+      </>
+    )
+    render(page)
+    const remove = async (): Promise<void> => {
+      const own = screen.getByRole('button', { name: 'Remove' })
+      if (by === 'the mouse') fireEvent.pointerDown(own)
+      act(() => own.focus())
+      fireEvent.click(own)
+      await settle()
+    }
+    await remove()
+    expect([field(), document.activeElement]).toEqual([null, screen.getByTestId('after')])
+    act(() => {
+      askForKey()
+      tell(true)
+    })
+    await remove()
+    expect(field()).not.toBeNull()
+    expect(document.activeElement).toBe(screen.getByTestId('settings-owner-key'))
   })
 })
 
@@ -347,10 +423,62 @@ describe('the weeks', () => {
     await settle()
     expect(area('Week 53, 28 Dec 2026 – 3 Jan 2027')).toBeTruthy()
     expect(group.getAllByRole('button').every((each) => each.getAttribute('aria-pressed') === 'false')).toBe(true)
-    // The newest is asked for as "the last one", so the next Monday brings the next week.
+    // The newest is asked for as "the last one", so the window hears of the next week when there is one.
+    asked = []
     fireEvent.click(group.getByRole('button', { name: 'W07' }))
     await settle()
-    expect(useWeeks.getState().chosen).toBeNull()
+    expect([asked, screen.getByRole('heading', { level: 1 }).textContent]).toEqual([[null], 'Week 7, 15 – 21 Feb 2027'])
+  })
+
+  const title = (): string | null => screen.getByRole('heading', { level: 1 }).textContent
+  const press = async (name: string): Promise<void> => {
+    fireEvent.click(screen.getByRole('button', { name }))
+    await settle()
+  }
+
+  it('that the schedule has not counted yet has a button too, and each button opens its own week', async () => {
+    // On a Monday before 06:07 UTC the server names week 7 as the last one, and its list ends with week 6.
+    answers = (week) => fresh({ ...sample, week: week ?? '2027-W07', weeks: ['2027-W06', '2027-W05'] })
+    await open()
+    expect(within(screen.getByRole('group', { name: 'Week' })).getAllByRole('button').map((each) => each.textContent)).toEqual(['W07', 'W06', 'W05'])
+    await press('W06')
+    expect(title()).toContain('Week 6,')
+    await press('Read again')
+    expect(title()).toContain('Week 6,')
+    await press('W07')
+    expect(title()).toContain('Week 7,')
+  })
+
+  it('stay the one that was pressed when the next week begins, which then has a button', async () => {
+    await open()
+    await press('W07')
+    answers = (week) => fresh({ ...sample, week: week ?? '2027-W08', running: '2027-W09', weeks: ['2027-W08', ...sample.weeks] })
+    await press('Read again')
+    expect(title()).toContain('Week 7,')
+    expect(screen.getByRole('status').parentElement?.textContent).toContain('W09 is not over yet')
+    await press('W08')
+    expect(title()).toContain('Week 8,')
+  })
+
+  it('go on to the next one by themselves while none was pressed', async () => {
+    await open()
+    answers = (week) => fresh({ ...sample, week: week ?? '2027-W08', running: '2027-W09', weeks: ['2027-W08', ...sample.weeks] })
+    await press('Read again')
+    expect(title()).toContain('Week 8,')
+  })
+
+  it('ask again for the week before when it could not be read', async () => {
+    const whole = answers
+    answers = (week) => (week === null ? whole(null) : { problem: { kind: 'offline' }, numbers: null, read: null })
+    await open()
+    fireEvent.click(row('feature:terminal'))
+    expect(details().textContent).not.toContain('in W06')
+    answers = whole
+    await press('Read again')
+    expect(details().textContent).toContain('in W06')
+    asked = []
+    await press('Read again')
+    expect(asked).toEqual([null])
   })
 
   it('show the one chosen last, whichever answer comes last', async () => {

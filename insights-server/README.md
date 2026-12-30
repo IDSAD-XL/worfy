@@ -145,7 +145,7 @@ the server asks again after midnight UTC. After you have put it right, paste the
 ## The numbers of a week
 
 What breaks, what is used, how much code was merged, what the new features brought: the server adds it up for each week, from Monday to Sunday by UTC, of known installations only. It answers
-to you alone, by a key you make up. worfy shows it in a view of its own: type `Show weekly analytics` in its Command palette, all of it, and paste the key into **Owner key**.
+to you alone, by a key you make up. worfy shows it in a view of its own, see "The view in worfy" below.
 
 **The key, once**
 
@@ -163,6 +163,23 @@ to you alone, by a key you make up. worfy shows it in a view of its own: type `S
 - **When it is counted.** On Monday at 06:07 UTC, and once more a week later: a computer that was off sends its Reports late. In between, and for the week that goes on, whenever you ask, every ten minutes at most.
 - **`weeks`** has the weeks the schedule has counted. An empty week is there too, so one that is missing means: the schedule did not run. You can still ask for it, up to 12 weeks back.
 - **What each number means** stands beside it in `src/shared/insights/week.ts`. A label `cause-right` or `cause-wrong` counts in the week the server reads it, at 03:20 UTC of the night after you put it on: one of a Sunday evening is in the next week. Both together say nothing.
+
+### The view in worfy
+
+The view is for you alone. That is why it is described here and not in `docs/features`: those pages are in every build, and the Assistant of everybody reads them. A test keeps it so (`test/contract/feature-pages-in-build.test.ts`).
+
+1. In worfy open the Command palette and type `Show weekly analytics`, all of it: a part of the name finds nothing while there is no key. You see: Settings → Diagnostics with the field **Owner key**.
+2. Paste the key, press **Save**. You see: `The key is kept`, and a button **Analytics** after the other views. "Not kept: …" names the reason.
+
+- **Without a key** there is no button, no command but by its whole name, no field, and nothing the Assistant would name. A window on a Project of a Linked machine has no such view either.
+- **The key** lies in `insights/week/key.json` of the data folder of this computer, for you alone (0600). No window, log, Report or call of the Assistant gets it back. **Remove** deletes the key, the view and every number that was read.
+- **Six areas.** Week across the top, with a button for each of the last six weeks and a list of the older ones; Errors beside Promises; Usage beside Totals; and Details of the row you chose. ↑, ↓, Home and End go through the rows. In a view narrower than 640 pixels they stand one under another.
+- **Usage** tells three things apart: used on two or more days, "Used on one day at most", and "Nobody used". A Feature this worfy does not know yet has the name the server gives it.
+- **The text of an error** came from the computers of others and is shown as plain text. "Open issue #…" opens its issue in the browser. Without `GITHUB_REPO` the number stands alone.
+- **When it reads.** Each time the view is shown, and with "Read again". It starts with the last week that has ended; a week you pressed stays until you press another one.
+- **Without the server** it shows the numbers read last, with their date: the last answer about each week, 26 weeks at most, is in `insights/week/numbers.json`. A key the server refuses: "The key does not fit". A build without the address of a server says that it is not set up yet.
+
+Its code: `src/main/insights/week/` (the key, the weeks on the disk, the one request), `src/shared/ipc/insights-week.ts` and `src/main/ipc/insights-week.ts` (the channels), `src/renderer/insights/week/` (the view and the field).
 
 ### Promise
 

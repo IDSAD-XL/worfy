@@ -315,12 +315,6 @@
   .w-week-area--wide {
     grid-column: 1 / -1;
   }
-  .w-week-head {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-  .w-week-head__weeks {
-    grid-area: 1 / 2;
-  }
   .w-week-area__list {
     flex: 1;
     min-height: 0;
@@ -330,6 +324,17 @@
     position: static;
     max-height: none;
     box-shadow: none;
+  }
+}
+
+/* The longest title, six buttons and "Read again" stand in one line from here on; before that the buttons have a line of their
+   own. They never get narrower than they are: the title breaks first. */
+@container w-week (min-width: 840px) {
+  .w-week-head {
+    grid-template-columns: auto minmax(min-content, 1fr) auto;
+  }
+  .w-week-head__weeks {
+    grid-area: 1 / 2;
   }
 }
 

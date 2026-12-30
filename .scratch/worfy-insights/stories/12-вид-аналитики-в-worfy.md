@@ -108,7 +108,7 @@ export async function askWeek({ address, key, version, fetch: doFetch = fetch, t
 Code: `src/main/assistant/calls/closed.ts:62-65` · key lines: 64
 
 ```ts
-    reason: 'it belongs to the developer of worfy, and only his own window shows it',
+    reason: 'it belongs to the developer of worfy, and only their own window shows it',
     channels: ['insights.week.'],
     unnamed: true,
   },
@@ -118,11 +118,11 @@ Code: `src/main/assistant/calls/closed.ts:62-65` · key lines: 64
 - Почему здесь: `closed.ts` назван в Ticket-е; там же лежат остальные закрытые функции.
 - Без него: Assistant друга не смог бы вызвать канал, но назвал бы его и рассказал о виде.
 - Требование: [Что получает человек](../issues/12-вид-аналитики-в-worfy.md#что-получает-человек)
-- Риски и пробелы test-ов: для Linked machine те же каналы закрывает `access: 'local'` в `src/shared/ipc/insights-week.ts`; проверено настоящим `LinkPeer`.
+- Риски и пробелы test-ов: для Linked machine те же каналы закрывает `access: 'local'` в `src/shared/ipc/insights-week.ts`; проверено настоящим `LinkPeer`. Страницы `docs/features` тоже читает Assistant, поэтому вид описан в `insights-server/README.md`, а test ищет его по этим страницам и не находит.
 
 ## 6. Есть ключ — есть вид
 
-Code: `src/renderer/insights/week/store.ts:46-64` · key lines: 47, 56, 58
+Code: `src/renderer/insights/week/store.ts:48-66` · key lines: 49, 58, 60
 
 ```ts
 export function followWeeks(): void {
@@ -134,8 +134,8 @@ export function followWeeks(): void {
     latest += 1
     compared.clear()
     const { keys, chosen } = useWeeks.getState()
-    // The view goes with the key.
-    if (!has && useNavigation.getState().view === 'week') setView('canvas')
+    // The view goes with the key, and every way back to it.
+    offerView('week', has)
     // Of numbers read by the key that is gone nothing stays.
     useWeeks.setState(has ? { has, keys: keys + 1, reading: false, chosen } : { has, ...nothing })
   })
@@ -148,7 +148,7 @@ export function followWeeks(): void {
 
 - Что делает: один раз спрашивает main, есть ли ключ, и слушает перемены; когда ключа не стало, закрывает вид и забывает числа.
 - Почему здесь: кнопка, Command palette, Settings и сам вид читают один store, поэтому появляются и исчезают вместе.
-- Без него: после «Remove» в открытом окне остались бы числа или пустой вид без кнопки.
+- Без него: после «Remove» в открытом окне остались бы числа или пустой вид без кнопки, и Esc из другого вида вёл бы туда же.
 - Требование: [Что строить](../issues/12-вид-аналитики-в-worfy.md#что-строить)
 - Риски и пробелы test-ов: окно Project-а Linked machine не спрашивает вовсе: каналы локальные и показали бы числа не той Machine.
 
@@ -200,17 +200,25 @@ Code: `src/renderer/insights/week/rows.tsx:175-190` · key lines: 176, 186
 
 ## 9. Неделя, выбранная последней
 
-Code: `src/renderer/insights/week/store.ts:91-113` · key lines: 98, 110
+Code: `src/renderer/insights/week/store.ts:96-126` · key lines: 102, 103, 107
 
 ```ts
 export async function readWeek(week: string | null): Promise<void> {
   latest += 1
   const turn = latest
-  const { weeks, chosen, shown, list } = useWeeks.getState()
-  const known = weeks[week ?? list?.weeks[0] ?? '']
+  const { weeks, chosen, shown, newest } = useWeeks.getState()
+  const known = weeks[week ?? newest ?? '']
   useWeeks.setState({ chosen: week, reading: true, failed: null, shown: known !== undefined ? { ...known, problem: null } : week === chosen ? shown : null })
-  const result = await invoke('insights.week.read', week)
+  let result = await invoke('insights.week.read', week === newest ? null : week)
   if (turn !== latest) return
+  if ((week === null || week === newest) && result.ok) {
+    const { numbers, problem } = result.value
+    if (numbers !== null && problem === null) useWeeks.setState({ newest: numbers.week, list: { running: numbers.running, weeks: numbers.weeks } })
+    if (week !== null && numbers?.week !== week) {
+      result = await invoke('insights.week.read', week)
+      if (turn !== latest) return
+    }
+  }
   if (!result.ok) {
     useWeeks.setState({ reading: false, failed: readableReason(result.error) })
     return
@@ -228,9 +236,9 @@ export async function readWeek(week: string | null): Promise<void> {
 }
 ```
 
-- Что делает: показывает то, что окно уже знает, читает заново и берёт только ответ на последний выбор.
+- Что делает: показывает то, что окно уже знает, читает заново и берёт только ответ на последний выбор. Самую новую неделю спрашивает без имени, чтобы узнать о следующей; если ответ о другой неделе, спрашивает нажатую по имени.
 - Почему здесь: недели переключают быстрее, чем отвечает сервер; порядок знает только окно.
-- Без него: медленный ответ о W06 встал бы поверх выбранной W07.
+- Без него: медленный ответ о W06 встал бы поверх выбранной W07, а в понедельник утром кнопка W06 открывала бы W07.
 - Требование: [Что получает человек](../issues/12-вид-аналитики-в-worfy.md#что-получает-человек)
 - Риски и пробелы test-ов: числа с диска могут быть старыми, поэтому список недель из них берётся, только если другого нет.
 
@@ -266,7 +274,8 @@ export const weekSchema = digestSchema.extend({
 - `node scripts/vitest-electron.mjs test/contract/insights-week-read.test.ts` exit 0: ключ, недели и каналы над настоящим Worker-ом; с `--repeats 9` тоже exit 0.
 - `node scripts/vitest-electron.mjs test/unit/insights-week-view.test.tsx` exit 0: кому виден вид, что он показывает и что говорит без свежих чисел; с `--repeats 9` тоже exit 0.
 - 23 mutant-а, все красные; список — в «Итог» Ticket-а.
-- Снимки 900 и 1440 px в обеих темах: HTML настоящего `AppShell`, не снимок приложения.
+- `node scripts/vitest-electron.mjs test/contract/feature-pages-in-build.test.ts` exit 0: поиск Assistant-а по страницам сборки не находит вид.
+- Снимки 900 и 1440 px в обеих темах: HTML настоящего `AppShell`, не снимок приложения. Место «Read again» измерено в Chrome на каждой ширине вида от 380 до 1300 px.
 
 ## Проверить себя
 
@@ -277,5 +286,5 @@ export const weekSchema = digestSchema.extend({
    - Ответ: «The key does not fit», числа, прочитанные последними, с их датой, и кнопку «Change the key»; вид остаётся.
    - Строки: `src/main/insights/week/read.ts:19-41`
 3. Друг спросил своего Assistant-а, что умеет worfy. Узнает ли он о виде?
-   - Ответ: нет: `worfy_find` пропускает группу с `unnamed`, а настройки кнопку не называют.
+   - Ответ: нет: `worfy_find` пропускает группу с `unnamed`, настройки кнопку не называют, а на страницах `docs/features` вида нет.
    - Строки: `src/main/assistant/calls/closed.ts:62-65`
