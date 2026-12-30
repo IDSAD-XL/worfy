@@ -1,0 +1,23 @@
+{
+  "name": "worfy-push-server",
+  "private": true,
+  "type": "module",
+  "description": "Hands the push notifications of worfy to Apple: a Cloudflare Worker that stores nothing",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "scripts": {
+    "dev": "cf dev",
+    "check": "cf workers types && tsc --noEmit",
+    "dry-run": "cf deploy --dry-run",
+    "deploy": "cf deploy",
+    "try-apns": "node scripts/try-apns.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.3",
+    "cf": "1.4.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "zod": "4.6.7"
+  }
+}

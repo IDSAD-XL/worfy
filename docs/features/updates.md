@@ -21,7 +21,7 @@ public repository `IDSAD-XL/worfy`, without sign-in. The head is an Available up
 - GitHub's comparison says it is ahead of the commit the copy runs. A copy built from a branch GitHub does not have gets
   no Update;
 - the commits between the two change at least one path outside `docs/`, `.scratch/`, `test/`, `.github/`,
-  `insights-server/` (it runs at Cloudflare, not in the app), `mobile/` (the app on the iPhone) and the Markdown files of the repository root. A list of 300 files, where GitHub cuts it, counts as a change.
+  `insights-server/`, `push-server/` (the two run at Cloudflare, not in the app), `mobile/` (the app on the iPhone) and the Markdown files of the repository root. A list of 300 files, where GitHub cuts it, counts as a change.
 
 Texts name a version by its build number, as the version chip does: `<major>.<minor>.<N>`, where N counts the commits from the
 start of the history to that commit ([Settings → General → Version](app-shell.md#settings)). The number of the new
