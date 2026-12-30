@@ -27,6 +27,8 @@ Schedule и Autopilot не отправят commit-ы в обход правил
 ## Готово, когда
 
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
+  - evidence: test-run pass · the shared list env-commands.ts: 65 cases red on the old code in vitest, 1 in land-docs-queue.test.sh; 23 mutants red · mac - · 9da753f278bad88c2b311cd53a51da9574afc338
+  - evidence: test-run pass · 37 .test.sh files that name a changed file, plugin-neutral, start-context and hook-cost among them, and 49 vitest files: exit 0 · mac - · 9da753f278bad88c2b311cd53a51da9574afc338
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог

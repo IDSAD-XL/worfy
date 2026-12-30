@@ -531,18 +531,22 @@ for by in hook remote; do
     git -C "$W/repo" pull -q --ff-only origin main
     mkdir -p "$W/repo/.git/hooks"
     case $by in
-    hook) printf '#!/bin/sh\n. "$(dirname -- "$0")/_/husky.sh"\n' >"$W/repo/.git/hooks/pre-push" ;;
+    hook) # as husky 8 keeps it: in the repository, by core.hooksPath
+        mkdir -p "$W/seed/.husky"; printf '#!/bin/sh\n. "$(dirname -- "$0")/_/husky.sh"\n' >"$W/seed/.husky/pre-push"; chmod +x "$W/seed/.husky/pre-push"
+        git -C "$W/seed" add .husky/pre-push; git -C "$W/seed" update-index --chmod=+x .husky/pre-push
+        git -C "$W/seed" commit -q -m husky && git -C "$W/seed" push -q origin HEAD:main; git -C "$W/repo" pull -q --ff-only origin main
+        git -C "$W/repo" config core.hooksPath .husky ;;
     remote)
         printf '#!/bin/sh\nexit 0\n' >"$W/repo/.git/hooks/pre-push"
         bare="$(git -C "$W/repo" remote get-url --push origin)"
         mkdir -p "$bare/hooks"; printf '#!/bin/sh\nexit 1\n' >"$bare/hooks/pre-receive"; chmod +x "$bare/hooks/pre-receive"
-        ;;
+        chmod +x "$W/repo/.git/hooks/pre-push" ;;
     esac
-    chmod +x "$W/repo/.git/hooks/pre-push"
     state 1
     "$LAND" "$S" >/dev/null 2>&1
     "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
-    said=no; grep -q "the project's own pre-push hook (.*pre-push) stopped the push" "$W/out" && grep -q "git-lfs" "$W/out" && grep -q "land --docs-flush" "$W/out" && said=yes
+    said=no; grep -q "pre-push hook" "$W/out" && said=other
+    grep -q "the project's own pre-push hook (.husky/pre-push) stopped the push.*git-lfs.*land --docs-flush" "$W/out" && said=yes
     want=yes; [ "$by" = remote ] && want=no
     [ "$rc" != 0 ] && [ "$(creates)" = 0 ] && [ "$said" = "$want" ] \
         && ok "a push of documents stopped by the $by: its hook is named: $want" || bad "push stopped by the $by: exit $rc, hook named: $said: $(cat "$W/out")"

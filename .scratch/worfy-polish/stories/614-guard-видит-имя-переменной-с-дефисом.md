@@ -95,8 +95,8 @@ function pushWithHooks(push, tree) {
     const r = run([GIT, []], push, tree)
     if (r.code === 0) return
     const said = `git ${push.join(" ")} (exit ${r.code}): ${firstLine(r.err)}`
-    const hook = path.resolve(tree, git(["rev-parse", "--git-path", "hooks/pre-push"], tree))
-    if (r.code !== 1 || /^ ! \[/m.test(r.err) || !fs.existsSync(hook)) throw unread(said)
+    const hook = git(["rev-parse", "--git-path", "hooks/pre-push"], tree)
+    if (r.code !== 1 || /^ ! \[/m.test(r.err) || !fs.existsSync(path.resolve(tree, hook))) throw unread(said)
     throw unread(
         `the project's own pre-push hook (${hook}) stopped the push of the documents: ${firstLine(r.err) || "it printed nothing"}. land runs it because a document goes through git-lfs, whose files that hook sends, ` +
             "and it runs in a new worktree with nothing installed. Make the hook work there (husky 8 reads .husky/_/husky.sh, which only the install step makes) or take the documents out of git-lfs, then run land --docs-flush again"
