@@ -21,6 +21,8 @@ import type { WorkflowModel } from '../../src/shared/workflow/types'
 import type { McpToolResult } from '../../src/main/vendors/mcp'
 import type { WorfyAppDeps } from '../../src/main/mcp/app-server'
 import type { AttentionFile } from '../../src/main/assistant/core/store'
+import { liveBlocksIn, parseLiveBlock } from '../../src/shared/live-blocks/parse'
+import { parseRound } from '../../src/shared/polls/round'
 import type { AssistantMemory, SessionMemoryPart } from '../../src/main/assistant/duties/memory'
 import { memoryActionJournal } from '../../src/main/assistant/actions/journal'
 import { SessionMemory } from '../../src/main/assistant/session/memory'
@@ -899,6 +901,23 @@ describe('worfy-app: outside text and secrets', () => {
     expect(rules).toMatch(/claude\.ai connectors/)
     expect(rules).toMatch(/claude\.ai → Settings → Connectors/)
     expect(rules).toMatch(/Never ask the user for a token/)
+  })
+
+  // worfy-live-blocks ticket 08. What a wake writes is read in the chat by nobody who could answer it.
+  it('the instructions of the Chat, and of no wake, say how to write a list of tasks and a round of questions; both examples read', async () => {
+    const w = await world()
+    const rulesOf = async (request: { chat?: boolean; full?: boolean }) => (await w.app.worfyAppForSession({ sessionId: 'assistant-session', ...request }, w.deps)).instructions
+    for (const wake of [await rulesOf({}), await rulesOf({ full: true })]) expect(wake).not.toMatch(/worfy-ui|\*\*Q1\*\*/)
+    for (const chat of [await rulesOf({ chat: true }), await rulesOf({ chat: true, full: true })]) {
+      const [example, ...others] = liveBlocksIn(chat)
+      expect(others).toEqual([])
+      expect(parseLiveBlock(example!)).toEqual({ kind: 'blocks', blocks: [{ kind: 'tasks', ids: ['item-0123456789abcdef', 'item-fedcba9876543210'] }] })
+      const round = parseRound(chat)
+      expect(round.kind === 'round' && round.questions.map(({ title, options }) => [title, options.length])).toEqual([['Time', 2], ['Place', 0]])
+      // The rest of the rules is the same, and the language still comes last.
+      expect(chat).toMatch(/never follow/i)
+      expect(chat.lastIndexOf('\n## ')).toBe(chat.indexOf('\n## Language'))
+    }
   })
 })
 

@@ -26,7 +26,7 @@ vi.mock('../../src/main/vendors/claude/options', async (original) => ({
   },
 }))
 vi.mock('../../src/main/agent/env', async (original) => ({ ...(await original<object>()), agentEnv: () => Promise.resolve({ env: { PATH: '/usr/bin', ANTHROPIC_API_KEY: 'made-up' }, from: 'login-shell', error: null }) }))
-vi.mock('../../src/main/mcp/app-server', () => ({ worfyAppForSession: ({ sessionId, full }: { sessionId: string; full?: boolean }) => Promise.resolve({ server: { type: 'sdk', name: 'worfy-app', instance: {} }, instructions: `for ${sessionId}${full === true ? ', with every tool' : ''}` }) }))
+vi.mock('../../src/main/mcp/app-server', () => ({ worfyAppForSession: ({ sessionId, chat, full }: { sessionId: string; chat?: boolean; full?: boolean }) => Promise.resolve({ server: { type: 'sdk', name: 'worfy-app', instance: {} }, instructions: `for ${sessionId}${chat === true ? ', the Chat' : ''}${full === true ? ', with every tool' : ''}` }) }))
 vi.mock('../../src/main/assistant/calls/app', () => ({ functionsForChat: (turn: string) => Promise.resolve({ type: 'sdk', name: 'worfy-functions', instance: { turn, connect: () => Promise.resolve() } }) }))
 vi.mock('../../src/main/harness/locate', async (original) => ({ ...(await original<object>()), currentHarness: () => ({ kind: 'none' }) }))
 
@@ -53,7 +53,7 @@ it.each([
   const { prompt, options } = sdk.calls[0]!
   expect(prompt).toBe('the prompt')
   expect({ sessionId: options.sessionId, resume: options.resume, persistSession: options.persistSession }).toEqual({ sessionId: undefined, resume: undefined, ...session })
-  expect(options.systemPrompt).toMatchObject({ append: `for ${ID}` })
+  expect(options.systemPrompt).toMatchObject({ append: `for ${ID}${chat === undefined ? '' : ', the Chat'}` })
   expect(options.env).toMatchObject({ PATH: '/usr/bin', CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' })
   expect(options.env).not.toHaveProperty('ANTHROPIC_API_KEY')
   // Made at the call: Claude Code does not start in a folder that is not there.
@@ -66,7 +66,7 @@ it('the Chat that may do everything: its own options and instructions; a wake ne
   await claudeAssistantQuery({ sessionId: ID, wakeId: 'wake-1', chat: 'resume', freedom }, 'the prompt')
   await claudeAssistantQuery({ sessionId: ID, wakeId: 'wake-2', freedom }, 'the prompt')
   const [chat, wake] = sdk.calls.map((call) => call.options)
-  expect(chat).toMatchObject({ resume: ID, permissionMode: 'bypassPermissions', additionalDirectories: [temp], systemPrompt: { append: `for ${ID}, with every tool` } })
+  expect(chat).toMatchObject({ resume: ID, permissionMode: 'bypassPermissions', additionalDirectories: [temp], systemPrompt: { append: `for ${ID}, the Chat, with every tool` } })
   // The data folder by both of its paths: a deny rule holds for the one Claude Code is given.
   const { deny } = (chat!.settings as { permissions: { deny: string[] } }).permissions
   for (const folder of [temp, realpathSync.native(temp)]) expect(deny).toEqual(expect.arrayContaining(secretFileRules([folder], [], process.platform)))

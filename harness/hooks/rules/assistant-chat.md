@@ -35,7 +35,8 @@ instructions of `worfy-app`, whatever the section "Language of this session" nam
 - Claude Code itself asks the user about some commands, such as an `rm` whose target it cannot tell.
   The question appears in the chat. After a refusal, or with no answer, do not reach the same end
   another way.
-- You have no form with options: ask in your text, one question at a time, with your suggestion.
+- You have no form with options: ask in your text, with your suggestion. When you need several answers
+  before you can go on, ask them all at once, in the form the instructions of `worfy-app` give.
 - worfy keeps its own keys and tokens in files you may not read, and no answer of yours needs a
   token. Never print one, of worfy, `gh` or any other program.
 

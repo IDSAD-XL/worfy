@@ -80,6 +80,7 @@ import type { AutopilotStarter } from '../autopilot/chat-confirm'
 import { claudeMcpServer, type ClaudeMcpServer } from '../vendors/claude/mcp'
 import type { McpServer, McpToolResult } from '../vendors/mcp'
 import instructions from './agent-instructions-app.md?raw'
+import chatBlocks from './agent-instructions-chat-blocks.md?raw'
 import { instructionsFor } from './app-instructions'
 import { appReadDeps, AS_IT_IS, NoSessionHere, outsideText, readHere, ToolError, type AppReadDeps } from './app-reads'
 
@@ -941,16 +942,19 @@ const LANGUAGE_NAMES: Readonly<Record<GuideLanguage, string>> = { en: 'English',
 /**
  * The agent instructions of `worfy-app`, appended to the Assistant Session's system prompt (ticket 10), and the language
  * the Assistant speaks: the Guide's (ticket 17). A new Session starts on each wake-up, so a change of the Guide's
- * language is heard from the next one.
+ * language is heard from the next one. `chat`: how the Chat writes lists of tasks and rounds of questions, which its window
+ * draws (worfy-live-blocks ticket 08); a wake writes no such thing, for nobody answers it.
  */
-export const worfyAppInstructions = (language: GuideLanguage = 'en', full = false): string =>
-  `${instructionsFor(instructions, full).trimEnd()}\n\n## Language\n\nThe user reads worfy's Guide in ${LANGUAGE_NAMES[language]}. Speak ${LANGUAGE_NAMES[language]} to the user, whatever language the text you read is in; the feature pages come in it too. The names of worfy's actions and views stay as the app shows them, in English.\n`
+export const worfyAppInstructions = (language: GuideLanguage = 'en', full = false, chat = false): string =>
+  `${instructionsFor(instructions, full).trimEnd()}\n\n${chat ? `${chatBlocks.trimEnd()}\n\n` : ''}## Language\n\nThe user reads worfy's Guide in ${LANGUAGE_NAMES[language]}. Speak ${LANGUAGE_NAMES[language]} to the user, whatever language the text you read is in; the feature pages come in it too. The names of worfy's actions and views stay as the app shows them, in English.\n`
 
 export interface WorfyAppRequest {
   /** The Assistant's Session: the one autopilot_start's dialog names. */
   sessionId: string | null
   /** The Chat that may do everything (worfy-polish ticket 556): its instructions name its other tools. */
   full?: boolean
+  /** The Chat, whatever it may do: its answers are drawn with lists of tasks and polls. Absent: a wake. */
+  chat?: boolean
 }
 
 /**
@@ -961,7 +965,7 @@ export async function worfyAppForSession(request: WorfyAppRequest, deps?: WorfyA
   const base = deps ?? (await appWorfyAppDeps())
   // The Session's language, taken once: its rules and its tools' pages stay in it, whatever the Guide switches to.
   const language = base.guideLanguage()
-  return { server: await claudeMcpServer(worfyAppServer({ ...base, sessionId: () => request.sessionId, guideLanguage: () => language })), instructions: worfyAppInstructions(language, request.full) }
+  return { server: await claudeMcpServer(worfyAppServer({ ...base, sessionId: () => request.sessionId, guideLanguage: () => language })), instructions: worfyAppInstructions(language, request.full, request.chat) }
 }
 
 /**
