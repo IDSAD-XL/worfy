@@ -83,7 +83,7 @@ the Orchestrator's stay `orch`.
 
 **A Codex Session's chat.** It works as a Claude Code Session does ([Sessions](sessions.md)). A message sent during a turn
 waits in the Session's queue and goes after the turn's result. Interrupt cancels the open approval requests and stops the
-turn. The end of a turn leaves the approval of a Subagent's thread open: it ends with that thread's own turn. Closing, a crash and Resume behave as for Claude Code; Resume continues the same Codex thread. Codex's
+turn; right after `/compact`, before Codex has named its turn, it stops that turn as soon as it is named. The end of a turn leaves the approval of a Subagent's thread open: it ends with that thread's own turn. Closing, a crash and Resume behave as for Claude Code; Resume continues the same Codex thread. Codex's
 thinking shows as the summary Codex gives of it. A turn ends when Codex says it completed, in any status, or reports
 an error it does not retry; the Session is then idle. A turn waits for Codex's Stop hooks after the
 answer, and under Codex the Harness's Stop hook runs the gate, which may take minutes: while a Stop hook runs, the
@@ -95,7 +95,8 @@ one that blocked, failed or said something stays, as a hook of Claude Code does.
 Codex's web search and its look at an image file are calls in the chat too, a search with what it searched for or the page it
 opened. A call Codex never ends, as of an MCP tool that an Interrupt cut off, ends with its turn and says `Cut off before it
 had a result: it may or may not have run.` A command of a turn that completed may run on in the background and ends when
-Codex says so. A notice tells when Codex runs a turn on another model than the picked one, when it could not take a setting
+Codex says so. When Codex runs a turn on another model than the picked one, a notice tells it once for each such model, and the model picker's
+tooltip and the usage of that turn name the model that answers; the next turn is on the picked one again. A notice tells too when it could not take a setting
 of its own, and when it asked a question with a form, which worfy does not show: Codex goes on without the answer, and the
 notice repeats the question. The plan Codex keeps of a turn is not shown.
 
@@ -203,6 +204,14 @@ neither is anything under them. A Codex Subagent has no transcript worfy reads, 
 them runs, worfy asks for the tree again every 5 seconds, and each ask starts a short-lived Codex process; two windows on
 one Session share the asks.
 
+While the Session's turn runs, its Sequence shows a lane for each Subagent the Session itself started, and its transcript a row,
+as for Claude Code and as the history shows them later. A Subagent that still works when the turn ends is a background task
+of the Session: Autopilot, "Restart when idle", Close and Restart wait for it or ask about it. It is one until its own turn or
+its thread ends, the Session's next turn is interrupted or the process of Codex ends; one that gives no sign for 90
+minutes is given up, so an end Codex never sends holds nothing for ever. The others end with the turn. Codex records no end of a Subagent
+that worked on after the turn, so the history shows it as running, and as stopped after a restart of worfy, though the
+conversation goes on. One the agent gives a new task works again in the same row and the same lane, and ends as that task does.
+
 **Binding of a Codex Session.** A Codex Session binds to a Ticket by the same rules as a Claude Code Session
 ([Workflow, Binding](workflow.md#binding)). Its signals come from the commands of its Codex thread: the last
 `ticket claim`, the folder of the last command (else the thread's own folder), and the branch checked out in that folder
@@ -308,9 +317,9 @@ opens Settings → Vendors ([Onboarding](onboarding.md)).
   command or a file change, up to three for a call of an MCP tool, which Codex sends as an elicitation (`mcpServer/elicitation/request`). The events of
   other threads of the process, a Subagent's, are not shown in the Session's transcript: only that Subagent's commands, file
   changes and MCP calls go out, as `tool_use` and `tool_result` under its thread's id, for its status line (Sessions,
-  Subagent). The tree of Subagents is read from the threads (`thread/list`, `thread/read`) in a short-lived process of its own. In a thread read back from the history,
+  Subagent), and its start and end, as `subagent` events (`subagent-events.ts`). The tree of Subagents is read from the threads (`thread/list`, `thread/read`) in a short-lived process of its own. In a thread read back from the history,
   Codex's items about Subagents become `subagent` events, so the Session's history shows a row per Subagent, and a turn
-  that failed or was interrupted gives its `result`, but not the last turn while its end is not recorded; the turn inside a `/review`, which Codex always records as interrupted, gives none.
+  that failed or was interrupted gives its `result`, but not the last turn while its end is not recorded, unless worfy started the thread and it gave no sign since this worfy started (its `updatedAt` is no such sign: a resume may move it); the turn inside a `/review`, which Codex always records as interrupted, gives none.
 - **The queue is worfy's.** A Codex Session queues messages in main as a Claude Code Session does. Codex's own queue is an
   experimental method. The driver can steer a running turn (`turn/steer`), but the Session hands it a message only between
   turns.
@@ -360,7 +369,7 @@ The binary is `codex.exe` from the package of the platform, x64 or arm64. The pr
 | Vendor accounts: the list, the New folder and Copy settings, the sign-in read in an account's folder, the Terminal of a sign-in | `src/main/vendors/accounts-store.ts`, `src/main/vendors/account-folders.ts`, `src/main/vendors/account-sign-in.ts`, `src/main/vendors/claude/account-folder.ts`, `src/renderer/settings/sign-in-terminal.ts` (tests: `test/contract/vendor-account-folders.test.ts`, `test/contract/vendors-accounts-ipc.test.ts`, `test/unit/settings-vendor-accounts.test.tsx`, `test/e2e/vendor-accounts.spec.ts`) |
 | Pickers, permission card and slash menu by capabilities | `src/renderer/session/useCapabilities.ts`, `src/renderer/session/composer/Pickers.tsx`, `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/SlashMenu.tsx` |
 | Codex Sessions of the Project | `src/main/vendors/codex/sessions-on-canvas.ts` |
-| Subagents of a Codex Session | `src/main/vendors/codex/subagents.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/subagents.ts` |
+| Subagents of a Codex Session | `src/main/vendors/codex/subagents.ts`, `src/main/vendors/codex/subagent-events.ts`, `src/main/ipc/claude-home.ts`, `src/renderer/claude-home/subagents.ts` |
 | Binding signals of a Codex Session | `src/main/vendors/codex/binding.ts`, `src/main/ipc/bindings.ts`, `src/main/layout/archive.ts` |
 | The Vendor of the Orchestrator, the refusal of a Codex run | `src/main/agent/app-orchestrators.ts`, `src/main/agent/orchestrator.ts`, `src/shared/ipc/orchestrator.ts` |
 | The Harness in Codex | `src/main/harness/codex-install.ts`, `src/main/harness/codex-agents.ts`, `src/renderer/harness/CodexHooksStep.tsx` |

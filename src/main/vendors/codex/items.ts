@@ -2,7 +2,8 @@
 // events and how Codex maps to them). A pure module: the Codex SessionHandle (session.ts) gives it every notification of
 // its thread, in order, and sends on what comes out; those of the process's other threads (Subagents)
 // only through follow(), which keeps their running tools for their approvals and gives only their steps,
-// as calls under the Subagent's thread (worfy-agent-activity ticket 04).
+// as calls under the Subagent's thread (worfy-agent-activity ticket 04), and their starts and ends (worfy-polish
+// ticket 601, subagent-events.ts).
 //
 // - `item/agentMessage/delta` → `delta` (text); `item/reasoning/summaryTextDelta` → `delta` (thinking);
 // - a completed `agentMessage` → `text`, and so a completed `exitedReviewMode` (the review of `/review`,
@@ -35,7 +36,8 @@
 //   is a new response, so neither gives a record;
 // - a completed `contextCompaction` (Codex compacted the thread) → `notice` "Context compacted"
 //   (worfy-continuity ticket 12);
-// - `model/rerouted` and `configWarning` → `notice` (worfy-polish ticket 529). A `warning` stays `unknown`: Codex 0.166.0
+// - `model/rerouted` → an `init` with the model the turn runs on, which its usage records name too (worfy-polish ticket 601);
+//   it and `configWarning` → `notice` (worfy-polish ticket 529). A `warning` stays `unknown`: Codex 0.166.0
 //   sends one about its own hook files at each start (codex-messages/turn.jsonl), which tells the person nothing;
 // - a notification or an item of a kind worfy does not know → `unknown`, named by its method or
 //   `item/<type>`. Those that only repeat what the events above already say give nothing.
@@ -56,6 +58,7 @@ import type { ThreadTokenUsage } from './protocol/ts/v2/ThreadTokenUsage'
 import type { ThreadTokenUsageUpdatedNotification } from './protocol/ts/v2/ThreadTokenUsageUpdatedNotification'
 import type { Turn } from './protocol/ts/v2/Turn'
 import type { TurnError } from './protocol/ts/v2/TurnError'
+import { LiveSubagents } from './subagent-events'
 
 /** The Session view's line for a `contextCompaction` item: the Claude driver's line without the trigger and the tokens. */
 export const CODEX_COMPACTED_TEXT = 'Context compacted'
@@ -291,6 +294,10 @@ export class CodexItems {
   private readonly cutOff = new Set<string>()
   /** The model Codex last said it runs a turn on in place of the one asked for: said once (rerouted). */
   private reroutedTo: string | null = null
+  /** The model each turn Codex moved to another one runs on, by the turn: of the thread and of its Subagents'. */
+  private readonly turnModels = new Map<string, string>()
+  /** The Subagents of the thread: their starts and ends. */
+  readonly subagents = new LiveSubagents()
   /** The text of the last agent message of each running turn: its `result` carries it. */
   private readonly answers = new Map<string, string>()
   /** The usage of the last request of each running turn. */
@@ -309,6 +316,8 @@ export class CodexItems {
   private readonly innerTurns = new Map<string, string>()
   /** The turn the last `result` ended. */
   private endedLast: string | null = null
+  /** The turn `turn/started` named last, until its `result`: inside a review the inner one. */
+  private runningTurn: string | null = null
   /** The hook runs shown as running (Stop), by their id: their end closes the row. */
   private readonly runningHooks = new Set<string>()
   /** The turns of this thread and its Subagents' that started while worfy listened: only their usage is a new response. */
@@ -401,15 +410,21 @@ export class CodexItems {
    * 04, by the spike of ticket 01): a command, a file change or an MCP call is a `tool_use` when it starts
    * and a `tool_result` when it completes, with the thread's id as `parentToolUseId` — the id its Subagent
    * Node knows it by (subagents.ts, `agentId`), as a Claude Code Subagent's steps carry its Agent call's id.
-   * Anything else of that thread — its text, its turns — gives none.
+   * Its turns start and end the Subagent (LiveSubagents); its text gives nothing.
    */
   follow(notification: ServerNotification): AgentEvent[] {
+    const { threadId } = notification.params as { threadId: string }
+    return [...this.steps(notification), ...this.subagents.own(threadId, notification)]
+  }
+
+  private steps(notification: ServerNotification): AgentEvent[] {
     const cut = this.endCalls(notification)
     if (cut.length > 0) {
       const { threadId } = notification.params as { threadId: string }
       return cut.filter((item) => SUBAGENT_STEPS.has(item.type)).flatMap(cutOffResult).map((result) => ({ ...result, parentToolUseId: threadId }))
     }
     if (notification.method === 'turn/started') this.startedTurns.add(notification.params.turn.id)
+    if (notification.method === 'model/rerouted') this.turnModels.set(notification.params.turnId, notification.params.toModel)
     if (notification.method === 'item/started' || notification.method === 'item/completed') this.rememberModel(notification.params.item)
     if (notification.method === 'thread/tokenUsage/updated') {
       const thread = notification.params.threadId
@@ -434,7 +449,9 @@ export class CodexItems {
 
   take(notification: ServerNotification): AgentEvent[] {
     // Before the `result` of the turn they are of.
-    return [...this.endCalls(notification).flatMap(cutOffResult), ...this.taken(notification)]
+    const events = [...this.endCalls(notification).flatMap(cutOffResult), ...this.taken(notification)]
+    if (notification.method === 'turn/started') this.subagents.turnStarted()
+    return events.flatMap((event) => (event.type === 'result' ? [...this.subagents.turnEnded(event.interrupted), event] : [event]))
   }
 
   private taken(notification: ServerNotification): AgentEvent[] {
@@ -443,11 +460,12 @@ export class CodexItems {
       case 'turn/started': {
         const { id, rootTurnId } = notification.params.turn
         this.startedTurns.add(id)
+        this.runningTurn = id
         if (typeof rootTurnId === 'string' && rootTurnId !== id) {
           this.lastRooted = { id, root: rootTurnId }
           if (rootTurnId === this.review) this.innerTurns.set(id, rootTurnId)
         }
-        return [this.init()]
+        return [this.init(id)]
       }
       case 'turn/completed':
         return this.completed(notification.params.turn)
@@ -504,7 +522,7 @@ export class CodexItems {
       subagent,
       id: `${params.threadId}:${String(total.totalTokens)}`,
       ts: Date.now(),
-      model,
+      model: this.turnModels.get(this.turnOf(params.turnId)) ?? model,
       fast: false,
       input: Math.max(0, last.inputTokens - last.cachedInputTokens - write),
       output: last.outputTokens,
@@ -530,12 +548,12 @@ export class CodexItems {
     for (const thread of item.receiverThreadIds) if (this.subagentModels.get(thread)?.resolved !== true) this.subagentModels.set(thread, { model: item.model, resolved: false })
   }
 
-  private init(): AgentEvent {
+  private init(turnId: string): AgentEvent {
     const { context } = this
     return {
       type: 'init',
       sdkSessionId: context.threadId(),
-      model: context.model(),
+      model: this.turnModels.get(this.turnOf(turnId)) ?? context.model(),
       permissionMode: context.preset(),
       apiKeySource: 'none',
       cwd: context.cwd(),
@@ -547,6 +565,7 @@ export class CodexItems {
   /** A tool's start is its `tool_use`; any other item says what it is when it completes. */
   private itemStarted({ item, threadId, turnId }: ItemStartedNotification): AgentEvent[] {
     if (item.type === 'enteredReviewMode') this.reviewStarted(turnId)
+    if (item.type === 'subAgentActivity') return this.subagents.item(item)
     const use = toolUse(item)
     if (use === null) return []
     this.started.set(item.id, { item, threadId, turnId })
@@ -577,20 +596,33 @@ export class CodexItems {
         // Codex compacted the thread, by /compact or by itself (worfy-continuity ticket 12): the Session view's line.
         // The item tells neither the trigger nor the tokens, so the line has neither.
         return [{ type: 'notice', kind: 'notification', text: CODEX_COMPACTED_TEXT }]
+      case 'subAgentActivity':
+        return this.subagents.item(item)
       default: {
         const result = toolResult(item)
         if (result === null) return [{ type: 'unknown', sdkType: `item/${item.type}` }]
         const use = wasStarted ? null : toolUse(item)
-        return use === null ? [result] : [use, result]
+        return [...(use === null ? [] : [use]), result, ...this.subagents.item(item)]
       }
     }
   }
 
-  /** Codex runs a turn on another model than the one asked for: said once for each such model, not at every request. */
-  private rerouted({ fromModel, toModel }: ModelReroutedNotification): AgentEvent[] {
-    if (toModel === this.reroutedTo) return []
+  /**
+   * Codex runs a turn on another model than the one asked for: the notice comes once for each such model, not at every
+   * request, and an `init` tells what runs the turn, once a turn. The next turn's own `init` names the model asked for again.
+   */
+  private rerouted({ turnId, fromModel, toModel }: ModelReroutedNotification): AgentEvent[] {
+    const turn = this.turnOf(turnId)
+    // Only while the turn runs: an `init` makes the Session busy, and no result would follow one that came late. A
+    // /review runs in the turn inside it, the only one `turn/started` names. Not by startedTurns: a turn that ended stays
+    // there, for the usage told after its end.
+    const runs = this.runningTurn !== null && this.turnOf(this.runningTurn) === turn
+    const init = runs && this.turnModels.get(turn) !== toModel
+    this.turnModels.set(turn, toModel)
+    const events = init ? [this.init(turnId)] : []
+    if (toModel === this.reroutedTo) return events
     this.reroutedTo = toModel
-    return [{ type: 'notice', kind: 'notification', text: boundedText(`Codex runs this on ${toModel} in place of ${fromModel}: its safety check moved the request to another model.`) }]
+    return [...events, { type: 'notice', kind: 'notification', text: boundedText(`Codex runs this on ${toModel} in place of ${fromModel}: its safety check moved the request to another model.`) }]
   }
 
   private error(params: ErrorNotification): AgentEvent[] {
@@ -658,6 +690,7 @@ export class CodexItems {
     this.answers.delete(turnId)
     this.usages.delete(turnId)
     this.endedLast = turnId
+    if (this.runningTurn !== null && this.turnOf(this.runningTurn) === turnId) this.runningTurn = null
     if (turnId === this.review) this.review = null
     return {
       type: 'result',

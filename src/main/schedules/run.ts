@@ -43,7 +43,7 @@
 //   the run again; with no task left and no such turn within TASKS_GRACE_MS the last turn's end is the run's. A task that
 //   ended inside a turn may start one after it as well: the same wait. A task that never ends runs into the 2 hours. A
 //   restart while a task lives is a run cut off, as in a turn; one in the wait after the last task finds the run over, by
-//   its last turn (worfy-polish ticket 403).
+//   its last turn (worfy-polish ticket 403). A Vendor that starts no turn with the end of a task (Codex) is not waited for.
 // - A person takes the run over (worfy-polish 316): their Interrupt, a message of theirs that waits in the queue at the end
 //   of a turn, or one that starts a turn while the run waits for its tasks. Needs you, at once. The run's own message is
 //   worfy's (SendOptions.own): an agent that dies before its first turn leaves it out of the queue, and the run is Error.
@@ -905,6 +905,8 @@ export interface RunSession {
   observe(listener: (sessionId: string, event: AgentEvent) => void): () => void
   /** The queue of the Session as it is now; absent: empty. */
   queued?(): QueueSnapshot
+  /** Whether a turn may start with the end of a background task (Session.reportTurn); absent: it may. */
+  reportTurn?(): boolean
   /**
    * Gives the live Session to a person: attended from now on, in the Node's own picks. What waits in its queue as this is
    * called, or is written meanwhile, goes only after that, so no message of theirs starts an unattended turn: it is held in the queue, where
@@ -1422,8 +1424,10 @@ export class ScheduledRuns {
     this.follow(run, sessionId, run.watch.take(event))
     if (!run.watch.turnDue) run.tasksKilled = false
     else if (event.type === 'background_tasks' && this.deps.departing?.() === true) run.tasksKilled = true
-    if (!run.watch.turnDue) this.stopGrace(run)
-    else run.grace ??= setTimeout(() => this.follow(run, run.session.sessionId(), run.watch.noTurnCame()), this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
+    if (!run.watch.turnDue) return this.stopGrace(run)
+    // Not at once with no turn to wait for either: the end of a process follows the end of its tasks, and says more of the run.
+    const grace = run.session.reportTurn?.() === false ? 0 : (this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
+    run.grace ??= setTimeout(() => this.follow(run, run.session.sessionId(), run.watch.noTurnCame()), grace)
   }
 
   private follow(run: Running, sessionId: string, signals: readonly RunSignal[]): void {
@@ -1856,6 +1860,7 @@ async function runSessionOf(start: (events: ScheduledStart['events']) => ReturnT
     account: session.account,
     sessionId: () => session.id,
     queued: () => session.queued(),
+    reportTurn: () => session.reportTurn,
     observe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

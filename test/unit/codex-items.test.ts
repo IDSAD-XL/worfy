@@ -651,6 +651,88 @@ describe('what Codex 0.166.0 sends that no chat showed (worfy-polish ticket 529)
     expect(play([to('model-b'), to('model-b'), to('model-c')]).map(([, events]) => events)).toEqual([notice('model-b'), [], notice('model-c')])
   })
 
+  // The header and the usage ledger named the model asked for, whatever answered (worfy-polish ticket 601).
+  describe('the model a turn runs on', () => {
+    const to = (toModel: string, turnId = 'turn_1', threadId = 'thr_fake_1') => said('model/rerouted', { threadId, turnId, fromModel: 'gpt-5.5-codex', toModel, reason: 'highRiskCyberActivity' })
+    const over = (id: string) => said('turn/completed', { threadId: 'thr_fake_1', turn: { id, items: [], status: 'completed' } })
+    const models = (events: readonly AgentEvent[]) => events.flatMap((event) => (event.type === 'init' ? [event.model] : []))
+
+    it('an init names it, once a turn, and the init of the next turn the one asked for', () => {
+      const items = new CodexItems(CONTEXT)
+      expect(models(items.take(turnStarted('thr_fake_1', 'turn_1')))).toEqual(['gpt-5.5-codex'])
+      expect(items.take(to('model-b'))[0]).toEqual({ ...INIT, model: 'model-b' })
+      expect(items.take(to('model-b'))).toEqual([])
+      items.take(over('turn_1'))
+      expect(models(items.take(turnStarted('thr_fake_1', 'turn_2')))).toEqual(['gpt-5.5-codex'])
+      // The next turn moved too: the header follows, the notice was said.
+      expect(items.take(to('model-b', 'turn_2'))).toEqual([{ ...INIT, model: 'model-b' }])
+    })
+
+    it('known before the turn starts, its first init names it; after the turn is over it gives no init, which would make the Session busy', () => {
+      const items = new CodexItems(CONTEXT)
+      expect(models(items.take(to('model-b')))).toEqual([])
+      expect(models(items.take(turnStarted('thr_fake_1', 'turn_1')))).toEqual(['model-b'])
+      items.take(over('turn_1'))
+      expect(models(items.take(to('model-c')))).toEqual([])
+    })
+
+    it('a /review runs in a turn inside its own: named by either, the init comes, once, and none after the review', () => {
+      const inner = (method: string) => said(method, { threadId: 'thr_fake_1', turn: { id: 'inner', rootTurnId: 'r', items: [], status: 'inProgress' } })
+      const items = new CodexItems(CONTEXT)
+      items.reviewStarted('r')
+      // Nothing runs before the turn inside it starts: its first init names the model.
+      expect(models(items.take(to('model-a', 'r')))).toEqual([])
+      expect(models(items.take(inner('turn/started')))).toEqual(['model-a'])
+      expect(items.take(to('model-b', 'r'))[0]).toEqual({ ...INIT, model: 'model-b' })
+      expect(models(items.take(to('model-b', 'inner')))).toEqual([])
+      items.take(over('r'))
+      expect(models(items.take(to('model-c', 'r')))).toEqual([])
+      // Nor later, once another turn ran and ended.
+      items.take(turnStarted('thr_fake_1', 'turn_2'))
+      expect(models(items.take(to('model-d', 'r')))).toEqual([])
+      items.take(over('turn_2'))
+      for (const id of ['r', 'inner', 'turn_2']) expect(models(items.take(to('model-e', id)))).toEqual([])
+    })
+
+    it('a turn that ended before the last one gets no init: nothing would end what it begins', () => {
+      const items = new CodexItems(CONTEXT)
+      for (const id of ['turn_1', 'turn_2']) {
+        items.take(turnStarted('thr_fake_1', id))
+        items.take(over(id))
+      }
+      expect(models(items.take(to('model-b', 'turn_1')))).toEqual([])
+      // The end of a turn worfy no longer follows leaves the running one its init.
+      items.take(turnStarted('thr_fake_1', 'turn_3'))
+      items.take(over('turn_2'))
+      expect(models(items.take(to('model-c', 'turn_3')))).toEqual(['model-c'])
+    })
+
+    it('the usage told after the end of its turn still counts, on the model that ran it', () => {
+      const counts = { input: 100, cached: 0, write: 0, output: 5 }
+      const records = usageOf([turnStarted('thr_main', 'turn_1'), to('model-b', 'turn_1', 'thr_main'), said('turn/completed', { threadId: 'thr_main', turn: { id: 'turn_1', items: [], status: 'completed' } }), tokenUsage('thr_main', 'turn_1', counts, 105)], 'thr_main')
+      expect(records.map((record) => record.model)).toEqual(['model-b'])
+    })
+
+    it('the usage of the turn is on it, a Subagent\'s own too, and the next turn is on the one asked for', () => {
+      const counts = { input: 100, cached: 0, write: 0, output: 5 }
+      const records = usageOf(
+        [
+          turnStarted('thr_main', 'turn_1'),
+          to('model-b', 'turn_1', 'thr_main'),
+          tokenUsage('thr_main', 'turn_1', counts, 105),
+          turnStarted('thr_sub', 'turn_s'),
+          to('model-c', 'turn_s', 'thr_sub'),
+          tokenUsage('thr_sub', 'turn_s', counts, 105),
+          said('turn/completed', { threadId: 'thr_main', turn: { id: 'turn_1', items: [], status: 'completed' } }),
+          turnStarted('thr_main', 'turn_2'),
+          tokenUsage('thr_main', 'turn_2', counts, 210),
+        ],
+        'thr_main',
+      )
+      expect(records.map((record) => record.model)).toEqual(['model-b', 'model-c', 'parent-model'])
+    })
+  })
+
   it('a warning about Codex\'s settings is a notice that quotes it; its warning about its own hooks stays unknown', () => {
     expect(play([said('configWarning', { summary: 'Unknown key "colour".', details: null, path: '/home/user/.codex/config.toml' })])[0]?.[1]).toEqual([
       { type: 'notice', kind: 'notification', text: 'Codex, about its settings: Unknown key "colour". \u00b7 /home/user/.codex/config.toml', quotes: true },

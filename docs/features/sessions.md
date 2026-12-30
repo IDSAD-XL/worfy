@@ -376,9 +376,10 @@ does not say what works, changes nothing.
 
 The
 rule is the same for the buttons of the header and the input field, in the Orchestrator's chat and a Product Session too, for the Interrupt of a Session
-Node, and for both buttons of a quiet turn. Force stop of Autopilot has a window of its own. Codex names no background tasks:
-worfy asks by its running Subagents, as their tree shows them, and says that Interrupt "may stop" them, because what Codex does
-with them is not known. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
+Node, and for both buttons of a quiet turn. Force stop of Autopilot has a window of its own. In a Codex Session
+worfy asks by its running Subagents, as their tree shows them, with those that work on after an earlier turn, each once. It says that Interrupt
+"may stop" them, because what Codex does with them is not known; worfy itself counts them as stopped once the turn is interrupted.
+It says the same of a Session whose Project this window has not opened, as the warning of low memory may name one: which agent runs it is not known there. From a Linked machine the names come with placeholders for the hidden values. An older worfy there
 does not say which tasks live; worfy then goes by the events that came since the window opened, and with none of them Interrupt acts at once.
 An Interrupt that the chat of the Assistant proposes says the number on its card ([Assistant](assistant.md)); on a Linked machine with an older worfy, which does not know that
 question, it goes through without it.
@@ -410,8 +411,7 @@ It fills the Node, its text scrolls and its two buttons stay in view on the smal
 closes, neither takes another press. A close that would lose the messages, from a caller that does not take them back, is refused: "2 messages wait
 in the queue: send or remove them before closing the Session". worfy's own closes
 do not ask: Autopilot, a scheduled run, Remove project, a change of the Vendor account (it names the Sessions and their queued
-messages itself) and Quit. worfy does not know of the Subagents
-of Codex that work after the turn, so there Close asks nothing.
+messages itself) and Quit. A Subagent of Codex that works on after the turn is such a task too ([Vendors](vendors.md)).
 
 **An Orchestrator Session that did not start.** Its view says why, "The Session did not start: …", with **Retry**. A Retry that
 fails too leaves the line there with its own reason.
@@ -547,6 +547,8 @@ its last turn the same way. When the Session goes live in the open view, its thr
 chat goes by the live events. A turn that failed or was interrupted says so at its end, with Codex's reason, also after a
 restart. The last turn of a thread may have no recorded end: Codex says the same of a turn that works in a terminal and of
 one that was killed. worfy shows such a turn as one that works, its open call as running, until the next turn of the thread.
+In a thread worfy started, a turn with no sign since this worfy started is over: its Codex went with the worfy before. Its open
+call was cut off, and its open Subagents were stopped.
 
 **Model, effort and permission mode.** Three pickers sit under the input field; the header does not repeat them. A
 picker's tooltip has what the Session told of itself: the whole name of the model it runs on (`claude-opus-5-6`), and the level
@@ -755,8 +757,8 @@ turn that starts meanwhile is at `needs_permission` until the answer, but works 
 ("A quiet turn" above). The request goes without an answer when its Subagent ends or is stopped, when the last Subagent in the
 background ends and no turn runs, on Interrupt of a later turn, on `/clear`, and when the Session closes, restarts or
 crashes. A request worfy cannot match to a Subagent waits as long as any of them lives; a proposed Profile change is
-always such a request, since the tool is not told who calls it. Codex does not list its
-Subagents: a request of one waits until its own turn or thread ends, or Codex withdraws it.
+always such a request, since the tool is not told who calls it. A request of a Codex Subagent waits until its own turn or
+thread ends, until worfy counts it as stopped, or until Codex withdraws it.
 
 **Attachments.** "+", a drop anywhere on the chat and a pasted image all add an attachment to the field. A message
 takes 20 attachments. In the field of the Session view and of a Session Node, an image shows as a 48-pixel square
@@ -1312,7 +1314,7 @@ transcript files are parsed into ([Vendors](vendors.md)). The
 events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. A Subagent's events
 (its calls, their answers, its text) are not among them: each Subagent keeps its own newest 100, so Subagents push none of
 the 5000 out. A list goes when the Subagent's task finishes or its tree says it ended (a live Codex Session sends no end of
-a Subagent), and every list when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
+a Subagent's own Subagent), and every list when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
 one that stepped longest ago going first. Its own Agent and Workflow calls and their answers are in both, for
 the Subagent tree. An approval of Auto-approval All is not among the 5000 either: the store keeps the ids of the approved
 calls beside them, for the marks. `queue`, `settings`,
@@ -1426,8 +1428,8 @@ Space into its latest steps, up to 10, live: each call with the time it began (`
 status line, and a mark of how it ended — a spinner while it runs, a check when done, a cross on an error, each named for a
 screen reader. With none yet the row says "No steps yet". The row of an Agent call shows the call's input under the steps.
 When the Subagent ends, the row is closed and looks and opens as before. A Session worfy does not hold has no steps to open:
-its Subagent's own transcript, opened from the rail, shows them. In a Codex Session the live call that starts a Subagent is
-a plain tool row, with no line and no steps: that Subagent's line is on its Node and in the rail.
+its Subagent's own transcript, opened from the rail, shows them. A Codex Subagent has a
+row of its own, with the same line and steps; the call that started it, when Codex shows one, stays a plain tool row.
 
 **Status.**
 

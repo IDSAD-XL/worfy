@@ -3,6 +3,7 @@
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 import type { SubagentInfo } from '../../shared/transcript/subagents'
+import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 
 type Kind = 'agent' | 'command' | 'workflow' | 'other task'
 const KINDS: readonly Kind[] = ['agent', 'command', 'workflow', 'other task']
@@ -14,18 +15,29 @@ interface Work {
   name: string | null
 }
 
-/** What works in the background of a Session; `sure`: an Interrupt ends it. */
+/** What works in the background of a Session; `sure`: an Interrupt ends it; `tasks`: how many of it main counts (`endTasks`). */
 export interface BackgroundWork {
   items: readonly Work[]
   sure: boolean
+  tasks: number
 }
 
-/** The live background tasks of a Session; without any, the running Subagents of a Vendor that names no tasks. */
-export function workOf(tasks: readonly BackgroundTask[] | undefined, subagents: readonly SubagentInfo[]): BackgroundWork {
-  if (tasks !== undefined && tasks.length > 0) {
-    return { sure: true, items: tasks.map((task) => ({ id: task.taskId, kind: KIND_OF_TASK[task.taskType ?? ''] ?? 'other task', name: task.description })) }
+/**
+ * The live background tasks of a Session, with the running Subagents of a Vendor whose tree main builds (Codex), each once:
+ * its tasks are only the Subagents that work on after a turn (worfy-polish ticket 601), and its tree is asked for once in
+ * a while. `vendor`: whose agent runs the Session, null when the caller does not know it. Only Claude Code is known to end
+ * them all at an Interrupt (ADR-0050).
+ */
+export function workOf(tasks: readonly BackgroundTask[] = [], subagents: readonly SubagentInfo[], vendor: string | null = null): BackgroundWork {
+  const inTree = new Set(subagents.map((info) => info.agentId))
+  return {
+    sure: vendor === UNNAMED_VENDOR,
+    tasks: tasks.length,
+    items: [
+      ...subagents.map((info): Work => ({ id: info.id, kind: 'agent', name: info.description ?? info.name ?? subagentTypeLabel(info.subagentType) })),
+      ...tasks.filter((task) => !inTree.has(task.taskId)).map((task): Work => ({ id: task.taskId, kind: KIND_OF_TASK[task.taskType ?? ''] ?? 'other task', name: task.description })),
+    ],
   }
-  return { sure: false, items: subagents.map((info) => ({ id: info.id, kind: 'agent', name: info.description ?? info.name ?? subagentTypeLabel(info.subagentType) })) }
 }
 
 /** `2 agents, 1 command and 1 workflow`. */

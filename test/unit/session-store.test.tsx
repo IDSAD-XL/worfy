@@ -502,6 +502,21 @@ describe('the steps of Subagents', () => {
     expect([...store.stepsEndedWhileHeld(A)]).toEqual([])
   })
 
+  it('held, a Subagent that starts again is no ended one: its status line may stand, and its steps outlive the hold until its next end (worfy-polish ticket 601)', async () => {
+    const { store, accept, logOf } = await open()
+    const release = store.holdSubagentSteps(A)
+    const task = (phase: 'started' | 'finished', id: string): AgentEvent => ({ type: 'subagent', phase, taskId: id, toolUseId: id, description: null, subagentType: null, status: phase === 'started' ? null : 'completed', summary: null, at: 1 })
+    accept(A, step('s-1', 'thr-again'), step('s-2', 'thr-done'), task('finished', 'thr-again'), task('finished', 'thr-done'))
+    expect([...store.stepsEndedWhileHeld(A)]).toEqual(['thr-again', 'thr-done'])
+    accept(A, task('started', 'thr-again'))
+    expect([...store.stepsEndedWhileHeld(A)]).toEqual(['thr-done'])
+    accept(A, step('s-3', 'thr-again'))
+    act(() => release())
+    expect(logOf(A)?.steps).toEqual({ 'thr-again': [step('s-1', 'thr-again'), step('s-3', 'thr-again')] })
+    accept(A, task('finished', 'thr-again'))
+    expect(logOf(A)?.steps).toEqual({})
+  })
+
   it('a renamed Session keeps the steps of both its logs', async () => {
     const { store, accept, logOf } = await open()
     accept('pending-1', prompt('go'), step('s-1', 'toolu_a'))
