@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { NoticeTime } from '../../src/shared/agent/quoting-notices'
-import type { LimitsState } from '../../src/shared/agent/limits'
+import { limitsOfModel, modelsWaiting, type LimitsState } from '../../src/shared/agent/limits'
 import { CLOSED_ACTIONS, CONTINUE_SESSION_RATE_LIMITED_TEXT, CONTINUE_SESSION_TEXT, continueSessionText, WAKE_ORCHESTRATOR_TEXT, type ActionRequest } from '../../src/shared/assistant/actions'
 import type { DutyActionMode, ShownItem } from '../../src/shared/assistant/duties'
 import { RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
@@ -34,6 +34,7 @@ afterAll(() => removeTree(temp))
 const PROJECT = 'p-alpha'
 const PROJECT_PATH = join(temp, 'work', 'alpha')
 const ORCH = 'orch-1'
+const ORCH_MODEL = 'claude-opus-5-5'
 const CANVAS = 'canvas-1'
 const MIN = 60_000
 /** 2026-11-13T00:29:29Z: the refusal of the Orchestrator's turn that night. */
@@ -127,7 +128,6 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
     return () => void (timer.cancelled = true)
   }
   const waits = new LimitsWaits({ observe, isOrchestrator: (id) => id === ORCH, session: (id) => sessions.get(id) ?? null, vendor: () => options.vendor ?? 'claude', limits: () => limits, now, schedule })
-  duties.useWaits((id) => waits.wait(id))
   const escalated: string[] = []
   const journal = options.journal ?? actionJournalFile(actionJournalPath(root), now)
   const shown = (): readonly ShownItem[] => duties.look([...core.items(null), ...core.items(PROJECT)]).shown
@@ -138,25 +138,17 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
       shown,
       orchestratorOf: (projectId) => (projectId === PROJECT ? ORCH : null),
       session: (id) => sessions.get(id) ?? null,
-      limits: () => limits,
+      // As the app reads them (src/main/assistant/actions/app.ts), for a Session on Opus.
+      limits: () => limitsOfModel(limits, ORCH_MODEL),
+      modelsWait: () => modelsWaiting(limits, ORCH_MODEL, now()),
       continuing: () => continuing,
       paused: (projectId) => projectId === PROJECT && paused,
       waits,
       journal,
       escalate: (id) => void escalated.push(id),
     })
-  const list = new ClosedList({
-    now,
-    shown,
-    orchestratorOf: (projectId) => (projectId === PROJECT ? ORCH : null),
-    session: (id) => sessions.get(id) ?? null,
-    limits: () => limits,
-    continuing: () => continuing,
-    paused: (projectId) => projectId === PROJECT && paused,
-    waits,
-    journal,
-    escalate: (id) => void escalated.push(id),
-  })
+  const list = makeList()
+  duties.useWaits((id) => waits.wait(id), (id) => list.wakeText(id))
   const emit = (sessionId: string, event: Record<string, unknown>): void => {
     // The fake Session's state follows its events, as a live one's does.
     const session = sessions.get(sessionId)
@@ -194,7 +186,7 @@ function world(start = REFUSED_AT - 30 * MIN, options: { journal?: ActionJournal
     shown,
     observe,
     emit,
-    setLimits: (next: LimitsState) => (limits = next),
+    setLimits: (next: LimitsState): void => void (limits = next),
     setContinuing: (value: boolean) => (continuing = value),
     setPaused: (value: boolean) => (paused = value),
     /** Fires the timers that are due by the clock, as the wall-clock timer does after a sleep of the Mac too. */
@@ -238,8 +230,8 @@ afterAll(() => {
 })
 
 /** The automatic pass of main over a world; its timer is the test's own: it runs only when the test calls look(). */
-function auto(w: World): ClosedListAuto {
-  const loop = runClosedListAuto({ list: w.list, shown: w.shown, observe: w.observe, changes: [], now: w.now, setTimer: () => 0, clearTimer: () => undefined })
+function auto(w: World, list: ClosedList = w.list): ClosedListAuto {
+  const loop = runClosedListAuto({ list, shown: w.shown, observe: w.observe, changes: [], now: w.now, setTimer: () => 0, clearTimer: () => undefined })
   loops.push(loop)
   return loop
 }
@@ -410,6 +402,131 @@ describe('wake an idle Orchestrator (the night of 2026-11-13)', () => {
       w.emit(ORCH, { type: 'subagent', phase: 'started', taskId: `t${round}`, toolUseId: null, description: 'implementer', subagentType: null, status: null })
     }
     expect(w.session(ORCH).sent).toHaveLength(WAKES_PER_DAY)
+    expect(w.escalated).toHaveLength(1)
+  })
+})
+
+// worfy-polish ticket 610: the Orchestrator is on Opus and may work, its Subagents are on a model whose week is used up.
+describe('wake an Orchestrator while the week of another model is used up', () => {
+  /** The week of each model, used up until that many minutes after `w.now()`; null: no reset time is known. */
+  const usedUp = (w: World, weeks: Record<string, number | null>): void =>
+    w.setLimits({
+      windows: Object.fromEntries(
+        Object.entries(weeks).map(([model, minutes]) => [`seven_day_${model}`, { utilization: 1, resetsAt: minutes === null ? null : (w.now() + minutes * MIN) / 1000, status: 'rejected', receivedAt: w.now(), source: 'sdk' }]),
+      ),
+    })
+  const started = (w: World): void => w.emit(ORCH, { type: 'subagent', phase: 'started', taskId: `t${w.now()}`, toolUseId: null, description: 'verifier', subagentType: null, status: null })
+  /** Idle since minute 0, and awake to nobody yet. */
+  const standing = (): World => {
+    const w = world()
+    w.mode('wake-orchestrator', 'self')
+    w.open(ORCH)
+    w.endTurn(ORCH)
+    return w
+  }
+  /**
+   * `minutes` of main's pass, a look a minute; answers the minutes of the wakes. Woken, the Orchestrator ends its turn at
+   * once: `continues`, after it sent its Subagents on, which are refused again until minute `free` and work on after it.
+   */
+  const pass = (w: World, minutes: number, { continues, free, restartAt }: { continues: boolean; free: number; restartAt?: number }): number[] => {
+    const from = w.now()
+    const woken: number[] = []
+    let loop = auto(w)
+    for (let minute = 1; minute <= minutes; minute += 1) {
+      w.set(from + minute * MIN)
+      if (minute === restartAt) {
+        loop.stop()
+        loop = auto(w, w.makeList())
+      }
+      w.core.tick()
+      const before = w.session(ORCH).sent.length
+      loop.look()
+      if (w.session(ORCH).sent.length === before) continue
+      woken.push(minute)
+      w.took(ORCH, w.session(ORCH).sent.at(-1)!)
+      if (continues) started(w)
+      if (continues && minute >= free) w.session(ORCH).tasks = ['a8645efde45bd0de3']
+      w.endTurn(ORCH)
+    }
+    loop.stop()
+    return woken
+  }
+
+  it.each([
+    ['it continues its Subagents, which are refused again', true, undefined],
+    ['it answers that it waits', false, undefined],
+    ['it continues its Subagents, and worfy starts again meanwhile', true, 100],
+    ['it answers that it waits, and worfy starts again meanwhile', false, 100],
+  ])('one wake at the start and one at the reset, no more in 30 hours: %s', (_name, continues, restartAt) => {
+    const w = standing()
+    usedUp(w, { sonnet: 180 })
+    expect(pass(w, 30 * 60, { continues, free: 180, ...(restartAt === undefined ? {} : { restartAt }) })).toEqual([15, 180])
+  })
+
+  it('the text names the model that waits and its reset, and promises nothing for every model; the one at the reset is the usual text', () => {
+    const w = standing()
+    usedUp(w, { sonnet: 180 })
+    const reset = new Date(w.now() + 180 * MIN).toISOString()
+    pass(w, 60, { continues: false, free: 180 })
+    // What the item proposes to the user is what a click sends now.
+    const proposed = w.shown().find((each) => each.item.subject.id === ORCH)?.proposals.find((each) => each.action === 'wake-orchestrator')?.text
+    pass(w, 140, { continues: false, free: 180 })
+    const [first, second] = w.session(ORCH).sent
+    expect(first).toContain(`used up: Sonnet until ${reset}`)
+    expect(first).toContain('Do not continue a Subagent on Sonnet before that time')
+    expect(first).not.toContain('The Limits allow work now')
+    expect(proposed).toBe(first)
+    expect(second).toBe(WAKE_ORCHESTRATOR_TEXT)
+  })
+
+  it('neither the cap nor the wakes before it take the wake at the reset away', () => {
+    const w = standing()
+    const loop = auto(w)
+    for (let round = 0; round < WAKES_PER_DAY - 1; round += 1) {
+      w.add(16 * MIN)
+      w.core.tick()
+      loop.look()
+      w.took(ORCH, WAKE_ORCHESTRATOR_TEXT)
+      started(w)
+      w.endTurn(ORCH)
+    }
+    loop.stop()
+    expect(w.session(ORCH).sent).toHaveLength(WAKES_PER_DAY - 1)
+    usedUp(w, { sonnet: 180 })
+    expect(pass(w, 300, { continues: true, free: 180 })).toEqual([15, 180])
+  })
+
+  it('two models that wait: a wake at the reset of each', () => {
+    const w = standing()
+    usedUp(w, { sonnet: 120, haiku: 300 })
+    expect(pass(w, 12 * 60, { continues: false, free: 300 })).toEqual([15, 120, 300])
+    expect(w.session(ORCH).sent[0]).toMatch(/Sonnet until \S+Z, Haiku until \S+Z/u)
+    expect(w.session(ORCH).sent[1]).toMatch(/used up: Haiku until/u)
+  })
+
+  it('Limits reset before their time end the hold at once', () => {
+    const w = standing()
+    usedUp(w, { sonnet: 180 })
+    expect(pass(w, 60, { continues: false, free: 180 })).toEqual([15])
+    w.setLimits({ windows: {} })
+    expect(pass(w, 60, { continues: false, free: 180 })).toEqual([1])
+  })
+
+  it('until the reset the Assistant is refused as main is; the click of the user goes, with the same text', () => {
+    const w = standing()
+    usedUp(w, { sonnet: 180 })
+    pass(w, 60, { continues: false, free: 180 })
+    const itemId = w.itemOf(ORCH)!.id
+    expect(w.list.check({ action: 'wake-orchestrator', itemId, by: 'assistant' })).toBe('limits')
+    expect(w.list.act({ action: 'wake-orchestrator', itemId, by: 'user' }).ok).toBe(true)
+    expect(w.session(ORCH).sent.at(-1)).toContain('Sonnet until')
+  })
+
+  it('without a reset time there is nothing to wait for: woken once, then the Assistant is asked, as after any wake that did not help', () => {
+    const w = standing()
+    usedUp(w, { sonnet: null })
+    expect(pass(w, 60, { continues: false, free: 180 })).toEqual([15])
+    expect(w.session(ORCH).sent).toEqual([WAKE_ORCHESTRATOR_TEXT])
     expect(w.escalated).toHaveLength(1)
   })
 })

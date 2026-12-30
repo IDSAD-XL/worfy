@@ -8,7 +8,7 @@
 // On the other Machine of a pair with one Assistant it runs without one (`forPair`; worfy-assistant-home ticket 04,
 // ../home/serve.ts): an escalation is then a line of the journal, which the home reads. One runs at a time: when the
 // Assistant moves here, its own takes the place of that one, whichever of the two hears of the move first.
-import { limitsOfModel, limitsOfWindows, type LimitsState } from '../../../shared/agent/limits'
+import { limitsOfModel, limitsOfWindows, modelsWaiting, type LimitsState, type ModelWait } from '../../../shared/agent/limits'
 import { listsWindows } from '../../../shared/autopilot/budget-window'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import { sharedOrchestratorContinue } from '../../agent/app-orchestrators'
@@ -81,6 +81,8 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     const { vendor, model } = liveSession(sessionId, (session) => ({ vendor: vendorOf(session), model: session.model })) ?? { vendor: 'claude', model: null }
     return listsWindows(vendor) ? limitsOfWindows(limits.windowsOf(vendor) ?? []) : limitsOfModel(limits.snapshot(), model)
   }
+  // None for a Session on Codex: its model is of no family of Claude's, and Codex tells of no window of one model.
+  const modelsWait = (sessionId: string): ModelWait[] => modelsWaiting(sessionLimits(sessionId).snapshot(), liveSession(sessionId, (session) => session.model), appNow())
   const continuer = sharedOrchestratorContinue()
   const observe = registry.observe.bind(registry)
   // The closed list counts nothing as shown: only what the user saw does (worfy-assistant ticket 14, assistant.shown).
@@ -94,20 +96,21 @@ export function startClosedList(options: { escalate?: (itemId: string) => void; 
     limits: (sessionId) => sessionLimits(sessionId).snapshot(),
     now: appNow,
   })
-  // The proposal to continue a Session names what refused its turn by the same wait as the message sent.
-  appDuties().useWaits((sessionId) => waits.wait(sessionId))
   const list = new ClosedList({
     now: appNow,
     shown,
     orchestratorOf: (projectId) => continuer.sessionOf(projectId),
     session: (sessionId) => liveSession<ActionTarget>(sessionId, (session) => session),
     limits: turnLimits,
+    modelsWait,
     continuing: (projectId) => continuer.wait(projectId) !== null,
     paused: (projectId) => projects.paused(projectId),
     waits,
     journal: actionJournalFile(actionJournalPath(dataRoot()), appNow),
     ...(options.escalate === undefined ? {} : { escalate: options.escalate }),
   })
+  // The proposals to continue a Session and to wake an Orchestrator show the message that would be sent.
+  appDuties().useWaits((sessionId) => waits.wait(sessionId), (sessionId) => list.wakeText(sessionId))
   const loop = runClosedListAuto({
     list,
     shown,

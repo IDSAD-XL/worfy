@@ -6,11 +6,12 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WAKE_ORCHESTRATOR_TEXT } from '../../src/shared/assistant/actions'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { WAKE_ORCHESTRATOR_TEXT, wakeOrchestratorText } from '../../src/shared/assistant/actions'
 import type { ShownItem } from '../../src/shared/assistant/duties'
 import type { LimitWindow } from '../../src/shared/agent/limits'
 import type { LimitsByAccount } from '../../src/main/agent/limits'
+import { writeProjectVendorAccounts } from '../../src/main/projects/settings'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -36,6 +37,10 @@ const stand = vi.hoisted(() => ({
   model: null as string | null,
   /** What the duties read a Session's Limits wait with (Duties.useWaits). */
   waitOf: null as ((sessionId: string) => unknown) | null,
+  /** The text of a wake the duties propose. */
+  wakeText: undefined as ((sessionId: string) => string) | undefined,
+  /** The folder every Session runs in. */
+  cwd: '/nowhere',
 }))
 vi.mock('../../src/main/assistant/core/app', () => ({
   appAttentionCore: () => ({
@@ -52,7 +57,7 @@ vi.mock('../../src/main/assistant/duties/app', () => ({
       stand.looks += 1
       return { shown: stand.shown }
     },
-    useWaits: (waitOf: typeof stand.waitOf) => void (stand.waitOf = waitOf),
+    useWaits: (waitOf: typeof stand.waitOf, wakeText?: (sessionId: string) => string) => void Object.assign(stand, { waitOf, wakeText }),
   }),
 }))
 vi.mock('../../src/main/agent/limits', async (original) => ({
@@ -66,7 +71,7 @@ vi.mock('../../src/main/agent/app-registry', () => ({
     vendorOf: () => stand.vendor,
     get: (id: string) => {
       if (id === PROJECT) throw new Error(`no Session ${id}`)
-      return { account: stand.account, model: stand.model, info: () => ({ cwd: '/nowhere' }), state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }
+      return { account: stand.account, model: stand.model, info: () => ({ cwd: stand.cwd }), state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }
     },
   }),
 }))
@@ -95,6 +100,7 @@ beforeEach(() => {
   stand.account = null
   stand.vendor = 'claude'
   stand.model = null
+  stand.cwd = '/nowhere'
 })
 
 afterEach(() => {
@@ -226,6 +232,42 @@ describe('the Limits a wake of the Orchestrator goes by', () => {
   ])('%s: used up, it holds only who uses it', async (_what, model, refusal) => {
     const state = { utilization: 1, resetsAt: inHours(72), status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
     expect(await heldBy('claude', model, (limits, account) => limits.of(account).record([{ window: 'seven_day_opus', state }]))).toBe(refusal)
+  })
+
+  it.each<['claude' | 'codex', string]>([
+    ['claude', 'claude-sonnet-5-5'],
+    ['codex', 'gpt-example'],
+  ])('the week of Opus, used up, an Orchestrator on %s is told of it only when its Subagents may be on Opus, and the proposal shows that text', async (vendor, model) => {
+    const { appClosedList } = await import('../../src/main/assistant/actions/app')
+    const resetsAt = inHours(72)
+    const state = { utilization: 1, resetsAt, status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+    expect(await heldBy(vendor, model, (limits, account) => limits.of(account).record([{ window: 'seven_day_opus', state }]))).toBeNull()
+    expect(stand.wakeText?.(ORCH)).toBe(vendor === 'claude' ? wakeOrchestratorText([{ model: 'Opus', until: resetsAt * 1000 }]) : WAKE_ORCHESTRATOR_TEXT)
+    const proposed = stand.wakeText?.(ORCH)
+    expect(appClosedList()?.act(REQUEST).ok).toBe(true)
+    expect(stand.sent).toEqual([proposed])
+    expect(appClosedList()?.check(REQUEST)).toBe(vendor === 'claude' ? 'limits' : null)
+  })
+
+  it('a Session on Codex that records no account goes by the Codex account its Project names, not by the Claude one', async () => {
+    const { appClosedList, startClosedList } = await import('../../src/main/assistant/actions/app')
+    const { appAccountLimits } = await import('../../src/main/agent/limits')
+    const { projectStore } = await import('../../src/main/projects/store')
+    const run = randomUUID()
+    const [cwd, data] = [join(scratch, 'repo'), join(scratch, 'data', PROJECT)]
+    writeProjectVendorAccounts(data, { claude: `claude-${run}`, codex: `codex-${run}` })
+    Object.assign(stand, { vendor: 'codex', model: 'gpt-example', cwd })
+    // The store is one per process and keeps the data folder of the first test that asked for it.
+    const list = vi.spyOn(projectStore(), 'list').mockReturnValue([{ id: PROJECT, name: 'repo', path: cwd }])
+    const dataDir = vi.spyOn(projectStore(), 'dataDir').mockReturnValue(data)
+    onTestFinished(() => (list.mockRestore(), dataDir.mockRestore()))
+    appAccountLimits().of(`claude-${run}`).setWindows('codex', [codex(1, inHours(1))])
+    appAccountLimits().of(`codex-${run}`).setWindows('codex', [codex(100, inHours(1))])
+    stop = startClosedList({ power: { on: () => undefined } as never })
+    expect(appClosedList()?.check(REQUEST)).toBe('limits')
+    appAccountLimits().of(`codex-${run}`).setWindows('codex', [codex(1, inHours(1))])
+    expect(appClosedList()?.check(REQUEST)).toBeNull()
+    appAccountLimits().stop()
   })
 
   it('the week of every model holds an Orchestrator on Sonnet as before', async () => {

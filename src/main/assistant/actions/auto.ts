@@ -8,12 +8,14 @@
 //   helped when the Orchestrator starts a Subagent after it, or a person writes to it: its next stop is a new one. When
 //   it stands again with neither — or the closed list refuses the wake by its cap (WAKES_PER_DAY wakes in 24 hours,
 //   closed-list.ts) — the closed list did not help: the item is escalated (the model of the Assistant wakes for it,
-//   ticket 06; the closed list escalates an item once), and no further wake goes.
+//   ticket 06; the closed list escalates an item once), and no further wake goes. A wake while the Limits of another model
+//   are used up (its Subagents may be on it) is not that one: the closed list holds the next until their reset, and lets
+//   it go then (worfy-polish ticket 610).
 //
 // A look runs after each change of what main follows (the items, the Limits, the waits, the Mac's wake) and every
 // AUTO_LOOK_MS: the reset of the Limits comes by the clock, with no event.
 import type { AgentEvent } from '../../../shared/agent/events'
-import { isClosedAction, WAKE_ORCHESTRATOR_TEXT, type ActionRequest } from '../../../shared/assistant/actions'
+import { isClosedAction, isWakeOrchestratorText, type ActionRequest } from '../../../shared/assistant/actions'
 import type { ShownItem } from '../../../shared/assistant/duties'
 import type { EventSink } from '../../agent/session/types'
 import type { ClosedList } from './closed-list'
@@ -53,7 +55,7 @@ export function runClosedListAuto(deps: ClosedListAutoDeps): ClosedListAuto {
 
   const helped = (sessionId: string, event: AgentEvent): void => {
     if (!woken.has(sessionId)) return
-    const person = event.type === 'prompt' && event.text !== WAKE_ORCHESTRATOR_TEXT
+    const person = event.type === 'prompt' && !isWakeOrchestratorText(event.text)
     const started = (event.type === 'subagent' && event.phase === 'started') || (event.type === 'background_tasks_changed' && event.tasks.some((task) => !task.ambient))
     if (person || started) woken.delete(sessionId)
   }
@@ -74,7 +76,10 @@ export function runClosedListAuto(deps: ClosedListAutoDeps): ClosedListAuto {
           deps.list.escalate(shown.item.id)
           continue
         }
-        if (refusal === null && deps.list.act(request).ok) woken.add(target)
+        if (refusal !== null) continue
+        const result = deps.list.act(request)
+        // Sent while the Limits of another model were used up, it could not help yet: another one goes at their reset.
+        if (result.ok && result.line.modelsWaitUntil === undefined) woken.add(target)
       }
     }
   }

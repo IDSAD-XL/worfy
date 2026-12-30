@@ -14,6 +14,7 @@ import {
   limitsStampedBy,
   limitWindows,
   mergeLimits,
+  modelsWaiting,
   roomToldSince,
   vendorLimitBars,
   withoutAnswer,
@@ -402,8 +403,8 @@ describe('mergeLimits', () => {
       const line = mergeLimits(emptyLimits(), at(0.9, reset, AT + 5000))
       expect(mergeLimits(line, at(0.1, earlier, AT, 'usage')).windows.seven_day).toMatchObject({ utilization: 0.1, resetsAt: earlier })
       expect(mergeLimits(line, at(0.1, reset + 24 * 3600, AT, 'usage')).windows.seven_day).toMatchObject({ utilization: 0.1, resetsAt: reset + 24 * 3600 })
-      // The same window: the status line is newer. A window that was over by then: the status line tells of the next one.
-      expect(mergeLimits(line, at(0.1, reset, AT, 'usage'))).toBe(line)
+      // The same window: the status line is newer, and its numbers stay. A window that was over by then: the status line tells of the next one.
+      expect(mergeLimits(line, at(0.1, reset, AT, 'usage')).windows.seven_day).toMatchObject({ utilization: 0.9, source: 'statusline', receivedAt: AT + 5000 })
       expect(mergeLimits(line, at(0.95, (AT + 4000) / 1000, AT, 'usage'))).toBe(line)
       expect(mergeLimits(line, at(0.1, null, AT, 'usage'))).toBe(line)
       expect(mergeLimits(line, at(0.1, earlier, AT, 'sdk'))).toBe(line)
@@ -473,6 +474,29 @@ describe('mergeLimits', () => {
     })
   })
 
+  // worfy-polish ticket 610: who else waits while a Session may work.
+  it('modelsWaiting: the models whose own week is known to refuse, each until its last reset, the first to reset first; none for a model not known', () => {
+    const [now, day] = [AT, 24 * 3600]
+    const window = (utilization: number, resetsAt: number | null, status: string | null = null): LimitWindowState => ({ utilization, resetsAt, status, receivedAt: AT, source: 'usage' })
+    const state: LimitsState = {
+      windows: {
+        seven_day: window(1, AT / 1000 + day, 'rejected'),
+        seven_day_opus: window(1, AT / 1000 + 5 * day, 'rejected'),
+        seven_day_sonnet: window(1, AT / 1000 + 3 * day),
+        five_hour_haiku: window(1, AT / 1000 + day, 'rejected'),
+        seven_day_haiku: window(1, AT / 1000 + 2 * day, 'rejected'),
+        seven_day_fable: window(0.9, AT / 1000 + day, 'allowed_warning'),
+      },
+    }
+    expect(modelsWaiting(state, 'claude-opus-5-5', now)).toEqual([
+      { model: 'Haiku', until: AT + 2 * day * 1000 },
+      { model: 'Sonnet', until: AT + 3 * day * 1000 },
+    ])
+    expect(modelsWaiting(state, null, now)).toEqual([])
+    expect(modelsWaiting(state, 'claude-opus-5-5', AT + 2 * day * 1000)).toEqual([{ model: 'Sonnet', until: AT + 3 * day * 1000 }])
+    expect(modelsWaiting({ windows: { seven_day_sonnet: window(1, null, 'rejected') } }, 'claude-opus-5-5', now)).toEqual([])
+  })
+
   // worfy-polish ticket 610: a terminal draws its numbers anew all the time, over what the agent or the usage request told.
   describe('the word of a live source that a window has room, and the status line after it', () => {
     const reset = AT / 1000 + 4 * 3600
@@ -498,6 +522,23 @@ describe('mergeLimits', () => {
       ['a live source that told of 100 % since', mergeLimits(mergeLimits(told, at(1, reset, AT + 1000, 'usage')), at(0.9, reset, AT + 2000))],
     ])('is not there for %s', (_what, state) => {
       expect(roomSince(state, AT)).toBe(false)
+    })
+
+    // An answer of the usage request is stamped when it was asked: a status line may have come since.
+    it('stands also when the status line came while the answer was on its way: the numbers are of the status line', () => {
+      const drawn = mergeLimits(emptyLimits(), at(0.5, reset, AT + 1000))
+      const answered = mergeLimits(drawn, at(0.4, reset, AT, 'usage'))
+      expect(answered.windows.five_hour).toEqual({ ...drawn.windows.five_hour, roomToldAt: AT })
+      expect(mergeLimits(answered, at(0.4, reset, AT - 1000, 'usage'))).toBe(answered)
+    })
+
+    it.each<[string, LimitsState, number | null, number]>([
+      ['the agent was refused meanwhile', mergeLimits(mergeLimits(emptyLimits(), at(1, reset, AT + 500, 'sdk', 'rejected')), at(0.9, reset, AT + 1000)), 0.4, reset],
+      ['the answer tells of 100 %', mergeLimits(emptyLimits(), at(0.5, reset, AT + 1000)), 1, reset],
+      ['the answer is of the window before', mergeLimits(emptyLimits(), at(0.5, reset, AT + 1000)), 0.4, reset - 5 * 3600],
+      ['the agent told something newer itself', mergeLimits(emptyLimits(), at(0.5, reset, AT + 1000, 'sdk')), 0.4, reset],
+    ])('a late answer changes nothing when %s', (_what, known, utilization, resetsAt) => {
+      expect(mergeLimits(known, at(utilization, resetsAt, AT, 'usage'))).toBe(known)
     })
 
     it('told by a clock that was ahead, comes back with the stamp', () => {

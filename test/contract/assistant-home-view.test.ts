@@ -522,6 +522,15 @@ describe('the same screen on both Machines', () => {
     expect([mac.chat.asked, link.done('send'), pc.chat.asked]).toEqual([['What waits?'], 1, []])
   })
 
+  // worfy-polish ticket 610: each window writes the time by its own clock (src/renderer/assistant/Answer.tsx).
+  it('an answer the Limits refused comes with the moment of their reset', async () => {
+    const { mac, pc, until } = await pair()
+    mac.chat.answer = Promise.resolve({ outcome: 'failed', text: null, trouble: { kind: 'limits', until: T0 + HOUR } } as AssistantRunLike)
+    await pc.window.ask('assistant.send', { text: 'What waits?' })
+    await until(() => expect([mac.window.view(), pc.window.view()].map((view) => view.conversation[1]?.time?.at)).toEqual([T0 + HOUR, T0 + HOUR]))
+    expect(pc.window.view().conversation[1]!.text).toContain(`They reset at ${pc.window.view().conversation[1]!.time!.words}:`)
+  })
+
   // worfy-polish ticket 558.
   it('the steps of an answer, a message that waits, its × and Stop: seen and done from the other Machine too', async () => {
     const { link, mac, pc, until } = await pair()

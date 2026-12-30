@@ -903,11 +903,17 @@ four modes.
   worfy: the Limits allow work now; check the Subagents that stopped and continue each by SendMessage to the same agent.
   Only the windows it works by count: those of its own Vendor, so a used-up window of Claude does not hold an Orchestrator
   on Codex; and for Claude not the week of a model other than its own. While worfy does not know the model, before the first
-  turn on the default one, every window counts. Limits worfy does not know hold nothing. A window of Codex that is used up
-  holds until its reset, or for an hour after worfy read it when Codex names no reset.
+  turn on the default one, and after a restart of worfy too, every window counts. Limits worfy does not know hold nothing. A window of Codex that is used up
+  holds until its reset, or for an hour after worfy read it when Codex names no reset. It holds also when Codex could go on by
+  bought credits: worfy does not take them into account here, and neither does the user's own click.
   One Orchestrator is woken at most 6 times in 24 hours this way. When it stands again without starting a Subagent and
   without anyone writing to it, the closed list did not help, and the item wakes the Assistant at once, one time per
   item.
+  - *When the week of another Claude model is used up,* the Orchestrator can work, but its Subagents on that model cannot. It is woken once,
+    and the text names the model and the time of its reset, and says not to continue its Subagents on that model before then. Until that
+    reset neither worfy nor the Assistant wakes it again, after a restart of worfy too; the user's click does. After the reset it
+    is woken once more, and of the two only that wake counts among the 6. When several models wait, there is one wake at the reset
+    of each. When the Limits name no time of the reset, there is nothing to wait for, and the ordinary rules apply.
 - **In a paused Project** ([the pause of a Project](projects.md#the-pause-of-a-project)) neither of the two above starts by itself, whoever
   asks, worfy or the Assistant: it is refused with "the Project is paused". The user's own click goes. Once the pause is
   lifted both start again as before.

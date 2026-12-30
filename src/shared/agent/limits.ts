@@ -162,6 +162,27 @@ export function usesWindow(id: string, model: string | null): boolean {
 /** `state` with the windows a Session on `model` uses (usesWindow). */
 export const limitsOfModel = (state: LimitsState, model: string | null): LimitsState => ({ ...state, windows: Object.fromEntries(Object.entries(state.windows).filter(([id]) => usesWindow(id, model))) })
 
+/** A model whose own window of the Limits is used up: its name, and when that window resets (ms). */
+export interface ModelWait {
+  model: string
+  until: number
+}
+
+/**
+ * The models a Session on `model` does not run on whose own windows are known to refuse at `now` (ms), the first to reset
+ * first: its Subagents on them would be refused (worfy-polish ticket 610). A window without a reset time is left out: there
+ * is no time to wait for. None when `model` is not known, for every window counts for it then (usesWindow).
+ */
+export function modelsWaiting(state: LimitsState, model: string | null, now: number): ModelWait[] {
+  const until = new Map<string, number>()
+  for (const [id, window] of Object.entries(state.windows)) {
+    const family = familyIn(id)
+    if (family === null || window.resetsAt === null || window.resetsAt * 1000 <= now || usesWindow(id, model) || !refusesNow(window)) continue
+    until.set(family, Math.max(until.get(family) ?? 0, window.resetsAt * 1000))
+  }
+  return [...until].map(([family, at]) => ({ model: family.charAt(0).toUpperCase() + family.slice(1), until: at })).sort((a, b) => a.until - b.until)
+}
+
 /** The windows of another Vendor as a state, for a check that reads one (limitsCheck): the inverse of limitWindows. */
 export const limitsOfWindows = (windows: readonly LimitWindow[]): LimitsState => ({
   windows: Object.fromEntries(
@@ -360,7 +381,11 @@ export function mergeLimits(state: LimitsState, updates: readonly LimitUpdate[])
       absent = { ...absent, [window]: update.absentAt }
       continue
     }
-    if (known !== undefined && known.receivedAt > update.state.receivedAt && !answersMeanwhile(known, update.state)) continue
+    if (known !== undefined && known.receivedAt > update.state.receivedAt && !answersMeanwhile(known, update.state)) {
+      const told = withLateRoom(known, update.state)
+      if (told !== known) windows = { ...windows, [window]: told }
+      continue
+    }
     if (absentAt !== undefined && absentAt > update.state.receivedAt) continue
     if (known !== undefined && (ofAnEarlierWindow(known, update.state) || ofAReplacedWindow(known, update.state))) continue
     const next = keepRoom(known, keepReplaced(known, keepLift(known, keepKnownStatus(known, keepKnownReset(known, update.state)))))
@@ -480,6 +505,13 @@ function keepRoom(known: LimitWindowState | undefined, next: LimitWindowState): 
   const told = roomToldAt(known)
   return told === null || known.resetsAt * 1000 <= next.receivedAt || apart(known.resetsAt, next.resetsAt) ? next : { ...next, roomToldAt: told }
 }
+
+/**
+ * `known`, a status line that came while the answer `late` was on its way, with the word of that answer that the window has
+ * room (keepRoom); `known` itself when a newer word stands there. The answer is stamped when it was asked, so a wait that
+ * began since hears nothing of it.
+ */
+const withLateRoom = (known: LimitWindowState, late: LimitWindowState): LimitWindowState => ((known.roomToldAt ?? -Infinity) >= late.receivedAt ? known : keepRoom(late, known))
 
 /** A status line that was left out although it names another window than the known one (doubtsOf). */
 export interface LimitDoubt extends LimitWindowUpdate {

@@ -7,6 +7,7 @@
 // itself). The `worfy-app` server (ticket 09) calls act() with `by: 'assistant'`, the window (ticket 14) with
 // `by: 'user'`.
 import { z } from 'zod'
+import type { ModelWait } from '../agent/limits'
 import { dutyActionModeSchema } from './duties'
 
 /**
@@ -22,16 +23,31 @@ export function isClosedAction(action: string): action is ClosedAction {
   return (CLOSED_ACTIONS as readonly string[]).includes(action)
 }
 
+const STOOD_STILL = 'worfy: this Project has stood still. You are idle, and no background task of yours is alive.'
+const CHECK_SUBAGENTS = 'Check the Subagents you started that stopped — by the Limits, an API error or a restart of worfy — and continue each from where it stopped: SendMessage to the same agent, not a new one.'
+const NONE_STOPPED = 'If none stopped, go on with your plan, or say what you are waiting for.'
+
 /**
  * What an idle Orchestrator gets. The Limits allow work when main sends it (auto.ts and closed-list.ts check them):
  * the text says so, because on 2026-11-13 the Orchestrator took the reset time of an old refusal for one still ahead and
  * kept three implementers stopped (ticket 08, result section).
  */
-export const WAKE_ORCHESTRATOR_TEXT = [
-  'worfy: this Project has stood still. You are idle, and no background task of yours is alive. The Limits allow work now.',
-  'Check the Subagents you started that stopped — by the Limits, an API error or a restart of worfy — and continue each from where it stopped: SendMessage to the same agent, not a new one.',
-  'If none stopped, go on with your plan, or say what you are waiting for.',
-].join('\n')
+export const WAKE_ORCHESTRATOR_TEXT = [`${STOOD_STILL} The Limits allow work now.`, CHECK_SUBAGENTS, NONE_STOPPED].join('\n')
+
+/** The same while the Limits of other models, `waiting`, are used up: they allow work to the Orchestrator, not to its Subagents on those (worfy-polish ticket 610). */
+export function wakeOrchestratorText(waiting: readonly ModelWait[]): string {
+  if (waiting.length === 0) return WAKE_ORCHESTRATOR_TEXT
+  const times = waiting.map(({ model, until }) => `${model} until ${new Date(until).toISOString()}`).join(', ')
+  return [
+    `${STOOD_STILL} The Limits of your own model allow work now; those of other models are used up: ${times}.`,
+    CHECK_SUBAGENTS,
+    `Do not continue a Subagent on ${waiting.map(({ model }) => model).join(' or ')} before ${waiting.length === 1 ? 'that time' : 'the time of its model'}: the Limits would refuse it again.`,
+    NONE_STOPPED,
+  ].join('\n')
+}
+
+/** Whether `text` is one of the texts that wake an Orchestrator. */
+export const isWakeOrchestratorText = (text: string): boolean => text.startsWith(STOOD_STILL)
 
 /** The start of what a Session on the Canvas gets after the reset of the Limits that refused its turn. */
 export const CONTINUE_SESSION_TEXT = 'Continue from where you stopped: the Limits refused your previous turn, and they have reset.'
@@ -63,7 +79,8 @@ export type ActionActor = (typeof ACTION_ACTORS)[number]
  * - `run-owns` — an Autopilot run owns the Session;
  * - `busy` — the Session is in a turn, or a background task of it is alive, or Auto-continue waits to continue it, or
  *   it queued the message (worfy quits, a turn is held back) and the message was taken back;
- * - `limits` — the Limits still refuse: for continue-session, the wait for their reset is not over;
+ * - `limits` — the Limits still refuse: for continue-session, the wait for their reset is not over; for wake-orchestrator,
+ *   also those of another model since the last wake, for anyone but the user;
  * - `cap` — the Orchestrator was woken WAKES_PER_DAY times in 24 hours (src/main/assistant/actions/closed-list.ts); only
  *   the user may wake it again;
  * - `failed` — the Session did not take the message.
@@ -94,6 +111,8 @@ export const actionJournalLineSchema = z.object({
   reason: z.enum(ACTION_REFUSALS).optional(),
   /** The text sent: only main's own. */
   text: z.string().optional(),
+  /** Of a wake sent while the Limits of other models were used up: when the first of them resets (ms). Until then no wake follows it by itself (worfy-polish ticket 610). */
+  modelsWaitUntil: z.number().optional(),
   /**
    * What main's own function answered for an action outside the closed list that the Assistant asked for through
    * `worfy-app` (pr-follow, autopilot-start; ticket 10): what it did, or why it refused.
