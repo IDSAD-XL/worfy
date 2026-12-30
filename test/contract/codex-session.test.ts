@@ -1934,12 +1934,17 @@ describe('the Subagents of a Codex Session while its turn runs and after it', ()
 
   it('one that gives no sign for longer than Autopilot waits is given up; each sign starts the count again', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const at = fake('subagents-turn')
-    const { session, results } = await started(at)
+    const steps = scriptOf('subagents-turn')
+    // After the first request the Subagent works on, and nothing comes from it any more.
+    const at = fakeOf([...steps.slice(0, steps.findIndex((step) => step['after'] !== undefined) + 1), { expect: 'skills/list', result: { data: [] } }])
+    const { session, events, results } = await started(at)
     try {
       session.send('Do it')
       await eventually(() => results() === 1 && session.state === 'idle', 'the end of the turn')
       expect(SUBAGENT_LOOKS * SUBAGENT_LOOK_MS).toBeGreaterThan(BACKGROUND_STALL_MS)
+      vi.advanceTimersByTime((SUBAGENT_LOOKS - 1) * SUBAGENT_LOOK_MS)
+      await session.commands()
+      await eventually(() => events.some((event) => event.type === 'tool_use' && event.parentToolUseId === 'thr_sub_b'), 'a sign of the Subagent')
       vi.advanceTimersByTime((SUBAGENT_LOOKS - 1) * SUBAGENT_LOOK_MS)
       await new Promise((resolve) => setTimeout(resolve, 50))
       expect(session.backgroundTasks()).toHaveLength(1)

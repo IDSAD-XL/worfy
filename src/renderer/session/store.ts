@@ -97,8 +97,8 @@ export const KEEP_EVENTS = 5000
 export const KEEP_SUBAGENT_EVENTS = 100
 
 /**
- * Subagents whose steps a Session keeps at most (SessionLog.steps): the one that stepped longest ago goes first. A live
- * Codex Session sends no end of its Subagents; its lists go by this cap, or when their tree says they ended
+ * Subagents whose steps a Session keeps at most (SessionLog.steps): the one that stepped longest ago goes first. A
+ * Subagent of a Codex Subagent sends no end; its list goes by this cap, or when its tree says it ended
  * (dropSubagentSteps).
  */
 export const KEEP_SUBAGENT_LISTS = 20
@@ -255,7 +255,7 @@ function treeSignal(own: readonly AgentEvent[], event: AgentEvent): boolean {
 const stepHolds = new Map<string, number>()
 /**
  * The lists a held Session would have let go — their Subagent finished, their tree says it ended, the Session ended —,
- * by Session: they go once it is let go. A store of its own, so a view reads it: a Codex Subagent sends no end, and its
+ * by Session: they go once it is let go. A store of its own, so a view reads it: a Subagent of a Codex Subagent sends no end, and its
  * kept steps alone would keep its status line (agent-status.ts) after its tree said it ended.
  */
 const useHeldEnded = create<{ bySession: Readonly<Record<string, ReadonlySet<string>>> }>(() => ({ bySession: {} }))
@@ -857,7 +857,7 @@ export function ensureAgentEvents(): void {
 
 /**
  * Lets the kept steps of Subagents `ids` of a Session go: their tree says they ended (claude-home/subagents.ts). A live
- * Codex Session sends no event at a Subagent's end, so only its tree tells. Nothing changes while none of them is kept;
+ * Codex Session sends no event at the end of a Subagent's own Subagent, so only its tree tells. Nothing changes while none of them is kept;
  * while a Sequence view holds the Session's steps, they go when it lets go.
  */
 export function dropSubagentSteps(sessionId: string, ids: readonly string[]): void {

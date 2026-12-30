@@ -1509,8 +1509,6 @@ export class Session {
    * for it, and the caller starts the next one, which resumes the same conversation once this one has exited (begin()).
    * Not while background tasks live or a Subagent's request is open (workLives): the
    * message goes there, and the chat says so once. Nor while the process is still being started: consume() replaces it.
-   * shortcut: a Subagent of Codex that works on after the turn is no background task worfy knows (background-tasks.ts), so
-   * it ends with the process, as with a Restart. Redo when Codex names its live Subagents.
    */
   private renewed(run: Run, message: MaskedOutgoing): boolean {
     if (run.handle === null || !this.outlivesItsRun(run, message)) return false
