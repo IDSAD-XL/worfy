@@ -54,6 +54,11 @@ export const limitWindowStateSchema = z.object({
    * ahead, the last REPLACED_KEPT of them; absent when there is none.
    */
   replacedResets: z.array(z.number()).optional(),
+  /**
+   * When a live source last told that this window has room (ms), under the numbers a status line has drawn over it since
+   * (keepRoom, worfy-polish ticket 610). Absent when none told so of this window; for the word itself `receivedAt` says when.
+   */
+  roomToldAt: z.number().optional(),
 })
 export type LimitWindowState = z.infer<typeof limitWindowStateSchema>
 
@@ -157,14 +162,52 @@ export function usesWindow(id: string, model: string | null): boolean {
 /** `state` with the windows a Session on `model` uses (usesWindow). */
 export const limitsOfModel = (state: LimitsState, model: string | null): LimitsState => ({ ...state, windows: Object.fromEntries(Object.entries(state.windows).filter(([id]) => usesWindow(id, model))) })
 
+/** A model whose own window of the Limits is used up: its name, and when that window resets (ms). */
+export interface ModelWait {
+  model: string
+  until: number
+}
+
+/**
+ * The models a Session on `model` does not run on whose own windows are known to refuse at `now` (ms), the first to reset
+ * first: its Subagents on them would be refused (worfy-polish ticket 610). A window without a reset time is left out: there
+ * is no time to wait for. None when `model` is not known, for every window counts for it then (usesWindow).
+ */
+export function modelsWaiting(state: LimitsState, model: string | null, now: number): ModelWait[] {
+  const until = new Map<string, number>()
+  for (const [id, window] of Object.entries(state.windows)) {
+    const family = familyIn(id)
+    if (family === null || window.resetsAt === null || window.resetsAt * 1000 <= now || usesWindow(id, model) || !refusesNow(window)) continue
+    until.set(family, Math.max(until.get(family) ?? 0, window.resetsAt * 1000))
+  }
+  return [...until].map(([family, at]) => ({ model: family.charAt(0).toUpperCase() + family.slice(1), until: at })).sort((a, b) => a.until - b.until)
+}
+
+/** The windows of another Vendor as a state, for a check that reads one (limitsCheck): the inverse of limitWindows. */
+export const limitsOfWindows = (windows: readonly LimitWindow[]): LimitsState => ({
+  windows: Object.fromEntries(
+    windows.map(({ id, usedPercent, resetsAt, state, receivedAt, source }) => [
+      id,
+      { utilization: usedPercent === null ? null : usedPercent / 100, resetsAt, status: state === null ? null : limitStatusOf(state), receivedAt, source },
+    ]),
+  ),
+})
+
 /** Whether the window is known to refuse: by its status, or used up when no status came. */
 export const refusesNow = ({ status, utilization }: LimitWindowState): boolean => (status === null ? (utilization ?? 0) >= 1 : status === 'rejected')
 
+/** When the agent itself or the usage request last told that the window has room, by its share alone (ms); null when they did not. */
+const roomToldAt = (window: LimitWindowState): number | null => {
+  if (window.utilization === null || window.utilization >= 1) return null
+  return isLive(window) ? window.receivedAt : (window.roomToldAt ?? null)
+}
+
 /**
- * Whether the agent itself or the usage request told at `since` (ms) or later that the window has room, by its share alone. A
- * status line tells nothing: a terminal draws the numbers of its own last answer, which may be of before (LIVE_SOURCES).
+ * Whether the agent itself or the usage request told at `since` (ms) or later that the window has room. A status line
+ * tells nothing: a terminal draws the numbers of its own last answer, which may be of before (LIVE_SOURCES); nor does it
+ * take back what they told (keepRoom).
  */
-export const roomToldSince = (window: LimitWindowState, since: number): boolean => isLive(window) && window.receivedAt >= since && window.utilization !== null && window.utilization < 1
+export const roomToldSince = (window: LimitWindowState, since: number): boolean => (roomToldAt(window) ?? -Infinity) >= since
 
 /**
  * One stored Claude window in the neutral view. The length comes from the name (`five_hour`,
@@ -338,10 +381,14 @@ export function mergeLimits(state: LimitsState, updates: readonly LimitUpdate[])
       absent = { ...absent, [window]: update.absentAt }
       continue
     }
-    if (known !== undefined && known.receivedAt > update.state.receivedAt && !answersMeanwhile(known, update.state)) continue
+    if (known !== undefined && known.receivedAt > update.state.receivedAt && !answersMeanwhile(known, update.state)) {
+      const told = withLateRoom(known, update.state)
+      if (told !== known) windows = { ...windows, [window]: told }
+      continue
+    }
     if (absentAt !== undefined && absentAt > update.state.receivedAt) continue
     if (known !== undefined && (ofAnEarlierWindow(known, update.state) || ofAReplacedWindow(known, update.state))) continue
-    const next = keepReplaced(known, keepLift(known, keepKnownStatus(known, keepKnownReset(known, update.state))))
+    const next = keepRoom(known, keepReplaced(known, keepLift(known, keepKnownStatus(known, keepKnownReset(known, update.state)))))
     if (known !== undefined && sameWindow(known, next)) continue
     windows = { ...windows, [window]: next }
     if (absentAt !== undefined) absent = Object.fromEntries(Object.entries(absent).filter(([id]) => id !== window))
@@ -449,6 +496,23 @@ function keepReplaced(known: LimitWindowState | undefined, next: LimitWindowStat
   return resets.length === 0 ? next : { ...next, replacedResets: resets }
 }
 
+/**
+ * `next`, a status line, with the time of the last word of a live source that this window has room (LimitWindowState.roomToldAt).
+ * Only of the same window, by a reset both name and that is still ahead: of any other the word says nothing.
+ */
+function keepRoom(known: LimitWindowState | undefined, next: LimitWindowState): LimitWindowState {
+  if (known === undefined || isLive(next) || known.resetsAt === null || next.resetsAt === null) return next
+  const told = roomToldAt(known)
+  return told === null || known.resetsAt * 1000 <= next.receivedAt || apart(known.resetsAt, next.resetsAt) ? next : { ...next, roomToldAt: told }
+}
+
+/**
+ * `known`, a status line that came while the answer `late` was on its way, with the word of that answer that the window has
+ * room (keepRoom); `known` itself when a newer word stands there. The answer is stamped when it was asked, so a wait that
+ * began since hears nothing of it.
+ */
+const withLateRoom = (known: LimitWindowState, late: LimitWindowState): LimitWindowState => ((known.roomToldAt ?? -Infinity) >= late.receivedAt ? known : keepRoom(late, known))
+
 /** A status line that was left out although it names another window than the known one (doubtsOf). */
 export interface LimitDoubt extends LimitWindowUpdate {
   /** It names a window a live source replaced: an old terminal, unless the person is back on the plan of before. */
@@ -551,12 +615,13 @@ export function limitsStampedBy(state: LimitsState, now: number, to = now): Limi
  */
 function stampedAt(window: LimitWindowState, to: number): LimitWindowState {
   const until = window.liftedUntil
-  if (until === undefined || until > window.receivedAt + LIMITS_STATUS_TTL_MS || until === (window.resetsAt ?? 0) * 1000) return { ...window, receivedAt: to }
-  return { ...window, receivedAt: to, liftedUntil: to + until - window.receivedAt }
+  const stamped = { ...window, receivedAt: to, ...(window.roomToldAt === undefined ? {} : { roomToldAt: Math.min(window.roomToldAt, to) }) }
+  if (until === undefined || until > window.receivedAt + LIMITS_STATUS_TTL_MS || until === (window.resetsAt ?? 0) * 1000) return stamped
+  return { ...stamped, liftedUntil: to + until - window.receivedAt }
 }
 
 function sameWindow(a: LimitWindowState, b: LimitWindowState): boolean {
-  return a.utilization === b.utilization && a.resetsAt === b.resetsAt && a.status === b.status && a.receivedAt === b.receivedAt && a.source === b.source && a.liftedUntil === b.liftedUntil && a.replacedResets?.join() === b.replacedResets?.join()
+  return a.utilization === b.utilization && a.resetsAt === b.resetsAt && a.status === b.status && a.receivedAt === b.receivedAt && a.source === b.source && a.liftedUntil === b.liftedUntil && a.roomToldAt === b.roomToldAt && a.replacedResets?.join() === b.replacedResets?.join()
 }
 
 // ---------------------------------------------------------------------------------------------

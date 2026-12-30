@@ -106,8 +106,15 @@ Session. Add to claude.ai is on the Project's machine only, like Add integration
   the window does nothing, and Cancel, Esc and «← Catalogue» ask «Close without saving your edits?» with Keep editing
   and Discard edits. Once the form is sent, Cancel and Esc close it without a question. Rename, Choose tools and the
   window of a token do the same; a token worfy has already kept is not asked about.
-- **A custom server** takes an address and a way to sign in, or a command with its arguments (separated by spaces) and
-  its environment variables. A variable marked Secret goes to worfy's secret store, not into the Integration's list.
+- **A custom server** takes an address and a way to sign in, or a command with its arguments and its environment
+  variables. A variable marked Secret goes to worfy's secret store, not into the Integration's list.
+- **Command takes the program alone**, and Arguments what stands after it, separated by spaces. An argument with spaces goes
+  in quotes, which the program does not get: `"/srv/my files"`, `--dir="C:\My Files\"`. Quotes count at the beginning of an
+  argument and after `=` or `:`; elsewhere they stay, as in `O'Brien` and `{"a":1}`. The `\` at the end of the lines of a
+  pasted command goes. No shell reads them, so `$NAME` and `*` stay as they are. With a whole line in Command, such as
+  `npx -y some-server`, the window says so, and **Move to Arguments** puts the rest of the line there, before what Arguments
+  already has; nothing is added until the person presses Add. The window does not look at the disk: a path without
+  quotes that has a space in it stays whole, and so does a line that begins with a variable (`LEVEL=info npx …`).
 
 #### A row from Claude plugins
 
@@ -298,7 +305,7 @@ failed: «<label>: sign-in needed» or «<label>: <what failed>», tokens hidden
 | The service refused the sign-in | «sign-in needed» | Sign in, for an Integration that signs in through the service's page; a new token otherwise |
 | No answer: no network, a wrong address, a connection that was lost, a TLS handshake that failed | «Could not reach <host>: <code>», «No answer from <host>: <code>» or «No secure connection to <host>: <code>» | Check the network and the address, then Test; the sign-in is kept |
 | The certificate of the service is not accepted: out of date, of an unknown issuer, of another host | «The certificate of <host> was not accepted: <code>» | Check the date of this computer and the address, and whether a proxy or a VPN stands between, then Test; the sign-in is kept |
-| The command of a local server is not there | «the command "<name>" was not found»: the program alone, `npx` of a whole line typed as the command | Install it, or add the Integration again with another command |
+| The command of a local server is not there | «the command "<name>" was not found»: the program alone, `npx` of a whole line typed as the command. When a whole line surely stands there, the message goes on: «the command is the program alone, and what stands after it goes in Arguments» | Install it, or add the Integration again with another command; for a whole line, add it again with the program alone in Command and the rest in Arguments |
 | The token has a character a header does not take: a masked copy, a letter of another alphabet | «The token has a character that cannot be sent: copy it whole, not masked, and put it in again»; no request is sent | As for anything else: «New token…» |
 | The service does not let the token in (HTTP 403) | The service's text | Another token, with «New token…» |
 | Anything else | The service's text | Test again; then Sign in, or «New token…» if the service refuses the token |
@@ -333,7 +340,7 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   connection too. So does, in an error and in the answer of a tool that failed, a key that stands in the address, the
   arguments or the environment of a custom server: a password, the value of `api_key=…`, `--token …`, `x-api-key: …` or
   the like, what stands after `Bearer`, and a long mix of letters and digits, also one that ends with `=`; as the address
-  has it (`%3D`) and decoded, and inside a value in JSON. A word such as `true`, `none` or `local` is no key under any
+  has it (`%3D`) and decoded, inside a value in JSON, and inside an argument with spaces, such as `-c "npx some-server --api-key …"`. A word such as `true`, `none` or `local` is no key under any
   name. An
   argument of letters only, with no such name before it, is not known for a key. Two accounts on one address are two servers with two names, so the limit of one
   connector per service and account does not apply. While worfy is closed, the tools of the Integrations do not work.
@@ -470,6 +477,7 @@ row. A sign-in that works again, or a Remove, takes the rows away.
 | The model and the catalogue | `src/shared/integrations/types.ts`, `src/shared/integrations/catalogue.ts`, `src/shared/integrations/plugin-catalogue.ts`, `src/shared/integrations/claude-plugins.json` |
 | The import of the rows from Claude plugins; their licence and notice in the app | `scripts/import-claude-plugins.mjs`, `build/claude-plugins-official/LICENSE`, `build/claude-plugins-official/NOTICE`, `electron-builder.yml` |
 | The catalogue row main adds from; the stand-in rows of the e2e (`WORFY_CLAUDE_PLUGINS_FILE`, a test override, not a setting) | `src/main/integrations/service-entry.ts` |
+| The words of Arguments, and a whole line in Command | `src/shared/integrations/command-line.ts` |
 | The Machine's list and secret store; the Project's field `integrations` | `src/main/integrations/store.ts`, `src/main/link/secrets.ts`, `src/main/projects/settings.ts` |
 | Sign-in with a token, the `gh` account's token | `src/main/integrations/auth/tokens.ts` |
 | Sign-in with OAuth, the listener and the page of the browser, its window, Sign out; how a row from Claude plugins signs in (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
@@ -532,6 +540,7 @@ server per Integration. The proxy tells each change of status to the Health chec
 | `test/unit/settings-integrations.test.tsx` | Settings → Integrations: the line of a set-aside list, Sign in through a Project that uses the Integration; On in and Accounts without a Project, «All Projects», an error on its own line; the hint once and the row no account is allowed for; in a window on a Linked machine every change goes to this Machine. |
 | `test/contract/integrations-session-set.test.ts` | The table of what a Claude Code and a Codex Session get: On in, Accounts per Vendor, the Project's entry, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot gets only the Integrations «Available to Autopilot», its set fixed for the Wave, no sign-in window. |
+| `test/unit/integration-command-line.test.ts` | A line cut into words with quotes and `\`, also in a path of Windows; which line in Command is cut into the program and the rest, and which stays whole. |
 | `test/contract/integrations-health.test.ts` | The Health check rows: non-critical, one per Project that has the Integration on, Sign in for OAuth, no token, back to OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Read only, full access with Sign in on the Project's machine, the channels never open to a Linked machine; no key of an address, an argument, a variable or a header in any answer there, the own window's records whole, the real key kept after a change made there; no other channel or event with an Integration's record. |
 | `test/contract/integrations-key-in-address.test.ts`, `test/unit/integrations-private-parts.test.ts` | A key of the address or the arguments that a service quotes back: hidden in the errors of a call, the answer of a tool that failed, a token check and an OAuth sign-in; which parts are taken for a key. |

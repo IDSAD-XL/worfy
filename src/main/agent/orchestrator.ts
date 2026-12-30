@@ -84,6 +84,7 @@
 // answer is not read. When the Project's facts change without an event of the Session (a Stage moved), the app calls
 // statusChanged (worfy-adaptive-rules ticket 15). A saved session opens with the block of its transcript
 // (orchestrator-transcript.ts) until the first one is built.
+import { isOwnerCheckList } from '../../shared/actions/render-template'
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import type { AgentEvent } from '../../shared/agent/events'
 import { buildStatusBlock, NO_PROJECT_FACTS, type Mask, type ProjectStatusFacts, type SessionActivity, type StatusFacts } from '../../shared/agent/app-status'
@@ -366,6 +367,14 @@ export const ORCHESTRATOR_HAS_QUEUE = 'Messages wait in the Orchestrator\'s queu
 /** Why Autopilot cannot take the Orchestrator while its background tasks live: starting its Session again would kill them. */
 export const ORCHESTRATOR_HAS_TASKS = 'The Orchestrator\'s background tasks are still running: wait for them to end before starting Autopilot'
 
+/**
+ * What the chat says when a list of checks ("Accept by use") waits in the queue of an Orchestrator that is not on Claude Code
+ * any more (worfy-polish ticket 613): only the Harness of this build surely reads one, and worfy does not know which version
+ * another Vendor runs. An older one records nothing.
+ */
+export const OWNER_CHECK_LIST_WAITS =
+  'worfy: a message with a list of accepted checks waits in the queue. An older Harness in Codex does not understand it, and none of the checks would be recorded: if the version popover shows "Update Harness in Codex" or "Install in Codex", use it before "Send queued".'
+
 /** Why the Orchestrator's Session cannot be started again now: a turn is running. */
 const inTurn = (state: string): boolean => state === 'busy' || state === 'needs_permission'
 
@@ -623,10 +632,12 @@ export class Orchestrators {
   /**
    * Whether a turn has run in the Orchestrator's current Session since its background tasks last went to none
    * (worfy-polish ticket 65): a run that waits takes the Orchestrator once it is free, rather than wait the grace time
-   * for the turn of the last task's task-notification when that turn has already ended.
+   * for the turn of the last task's task-notification when that turn has already ended. True too on a Vendor that starts
+   * no such turn (Session.reportTurn): there is none to wait for (worfy-polish ticket 613).
    */
   turnSinceLastTask(projectId: string): boolean {
-    return this.entries.get(projectId)?.run?.turnSinceTasks === true
+    const run = this.entries.get(projectId)?.run
+    return run?.turnSinceTasks === true || run?.session?.reportTurn === false
   }
 
   /**
@@ -713,6 +724,7 @@ export class Orchestrators {
     try {
       session.adoptQueue({ items: kept.items, paused: true, ...interruptIn([kept]) })
       this.forgetKept(entry.projectId)
+      if (entry.vendor !== 'claude' && kept.items.some(({ text }) => isOwnerCheckList(text))) session.notice(OWNER_CHECK_LIST_WAITS)
     } catch (error) {
       console.warn(`[orchestrator] could not give the queue kept aside back to the Session of ${entry.projectId}`, error)
     }
@@ -1250,12 +1262,13 @@ export class Orchestrators {
     void this.relaunch(entry, wanted)
   }
 
+  /** The waiting launch after the turn the last task's end starts, or after the grace time; at once on a Vendor that starts none (Session.reportTurn). */
   private relaunchAfterGrace(entry: Entry, run: Run): void {
     this.cancelGrace(entry)
     const timer = setTimeout(() => {
       if (entry.grace === timer) entry.grace = null
       this.relaunchIfFree(entry, run)
-    }, this.deps.returnGraceMs ?? RETURN_GRACE_MS)
+    }, run.session?.reportTurn === false ? 0 : (this.deps.returnGraceMs ?? RETURN_GRACE_MS))
     entry.grace = timer
     // A relaunch that never comes due must not keep the app (or a test) alive.
     ;(timer as { unref?: () => void }).unref?.()

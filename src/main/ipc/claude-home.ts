@@ -33,6 +33,7 @@ import { resolve } from 'node:path'
 import { imageRef } from '../agent/attachments'
 import { sessionStatesFolder } from '../agent/session-states'
 import { cutMasked, cutToLimits, EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, type HistoryShape } from '../agent/session/masking'
+import { historyTitles } from '../asks/session-titles'
 import { HiddenSubagents } from '../claude-home/hidden-subagents'
 import { ClaudeHomeRegistry, oneLineTitle, processGoneNow, rootPath, type ClaudeHomeChange, type ClaudeHomeWatch, type RegistryRoot } from '../claude-home/registry'
 import { SEARCH_LIMITS, TranscriptSearch, type VendorThreads } from '../claude-home/search'
@@ -839,6 +840,9 @@ export function claudeHomeHandlers(
 const appRegistry = new ClaudeHomeRegistry({ homes: claudeHomeFolders })
 followTranscripts(appPush)
 const appCodex = appCodexSessions((root) => appRegistry.roots({ path: root, local: true }))
+
+/** The title of a Session as the Canvas shows it, for its Ask (src/main/asks/app.ts). */
+export const appSessionTitle = historyTitles(appRegistry, appCodex)
 
 /** The Masking of the app's Sessions, for the history a Linked machine reads; imported on its first call. */
 const appHistoryMasking = (): Promise<HistoryMasking> => import('../agent/app-registry').then(({ appSessionMasking }) => appSessionMasking())

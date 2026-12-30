@@ -283,7 +283,7 @@ an old answer is up to date, and what is done on it shows in Waits, and the othe
 
 **Questions in an answer.** When the Assistant needs two answers or more before it can go on, it asks for all of them in one
 message, and the chat draws them as a poll, the one a Session's chat has ([Sessions](sessions.md), "Polls"): options, the advice,
-"Answer in your own words", "Yes to all advice". "Send answers" sends one message. An answer typed in the box works too.
+"Yes" and "No" where there are no options, "Answer in your own words", "Yes to all advice". "Send answers" sends one message. An answer typed in the box works too.
 
 - **New chat** folds the polls above its line, "A new chat began below", and they cannot be answered any more; what was
   filled in stays to read. One answered before stays answered.
@@ -339,7 +339,7 @@ whatever is chosen.
   message has that line too. When worfy cannot start Claude Code at all, twice in a row, no new one begins: the
   conversation stays for the next message.
 - A message that got no answer says why, in worfy's own words, and what to do: the Limits are used up, with the time they
-  reset if worfy knows it; Claude cannot be reached, or is busy; Claude Code is not signed in, or its account was refused;
+  reset if worfy knows it, by the clock of the computer that shows the chat; Claude cannot be reached, or is busy; Claude Code is not signed in, or its account was refused;
   Claude Code did not start; the user stopped it; nothing went on in it for 15 minutes. **New chat** is named only when worfy knows no such reason, as when Claude refuses the
   conversation itself: another conversation can help then, and none of the others. When the Assistant had already used a
   tool for that message, the text ends with "What I did until then stays.": worfy takes nothing back.
@@ -433,13 +433,13 @@ place of the values Masking hides ([Masking](masking.md)).
 #### One Assistant for two machines
 
 Two Linked machines can share one Assistant ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). It works
-on one Machine of the two, its home, for the Projects of both, and can move to the other one. While a machine is linked,
+on one Machine of the two, its home, for the Projects of both, and can move to the other one. While a computer is linked,
 the top of Settings → Assistant says how things stand:
 
 | State | What is shown |
 |---|---|
-| No Linked machine | nothing new |
-| No pair | for each Linked machine "PC has its own Assistant" and **Use one for both…** |
+| No linked computer | nothing new |
+| No pair | for each linked computer "PC has its own Assistant" and **Use one for both…** |
 | No pair, and the Assistant here was turned off for one that was not made | also "Assistant is off on this PC", why, and **Turn on** |
 | A pair, the Assistant here | "Assistant runs on this Mac, for this Mac and PC", **Move to PC** and **Separate…** |
 | A pair, the Assistant there | "Assistant runs on PC, for this Mac and PC", **Run here** and **Separate…** |
@@ -901,9 +901,19 @@ four modes.
 - **Wake the Orchestrator.** With On its own or Pre-approved, an Orchestrator that is idle, has no background task
   alive, is not owned by a Run, is not waited for by Auto-continue, and whose Limits (those of the account it runs under) allow work gets a fixed text from
   worfy: the Limits allow work now; check the Subagents that stopped and continue each by SendMessage to the same agent.
+  Only the windows it works by count: those of its own Vendor, so a used-up window of Claude does not hold an Orchestrator
+  on Codex; and for Claude not the week of a model other than its own. While worfy does not know the model, before the first
+  turn on the default one, and after a restart of worfy too, every window counts. Limits worfy does not know hold nothing. A window of Codex that is used up
+  holds until its reset, or for an hour after worfy read it when Codex names no reset. It holds also when Codex could go on by
+  bought credits: worfy does not take them into account here, and neither does the user's own click.
   One Orchestrator is woken at most 6 times in 24 hours this way. When it stands again without starting a Subagent and
   without anyone writing to it, the closed list did not help, and the item wakes the Assistant at once, one time per
   item.
+  - *When the week of another Claude model is used up,* the Orchestrator can work, but its Subagents on that model cannot. It is woken once,
+    and the text names the model and the time of its reset, and says not to continue its Subagents on that model before then. Until that
+    reset neither worfy nor the Assistant wakes it again, after a restart of worfy too; the user's click does. After the reset it
+    is woken once more, and of the two only that wake counts among the 6. When several models wait, there is one wake at the reset
+    of each. When the Limits name no time of the reset, there is nothing to wait for, and the ordinary rules apply.
 - **In a paused Project** ([the pause of a Project](projects.md#the-pause-of-a-project)) neither of the two above starts by itself, whoever
   asks, worfy or the Assistant: it is refused with "the Project is paused". The user's own click goes. Once the pause is
   lifted both start again as before.
@@ -1163,7 +1173,7 @@ Project cannot be read, the items of its own rules wait; they go within an hour 
 for the batch.
 
 **The checks before a wake.** Before each wake that is not the user's message, worfy asks the Limits and the daily
-limit. A wake that is not urgent waits while the 5-hour window is used above 80 % or a window warns; an urgent one waits
+limit; the week of a model the Assistant does not run on does not count. A wake that is not urgent waits while the 5-hour window is used above 80 % or a window warns; an urgent one waits
 only while the Limits refuse. At most 20 wakes a local day are automatic ("Daily limit of automatic wakes", 1 to 200),
 urgent ones included; the user's messages do not count, and a compaction of the chat counts as one that is not urgent. A held wake goes by itself when the window resets or at local
 midnight. A wake counts once it goes, also when its Session gives no answer; the tries after an outside cause are the exception, and one stamped on

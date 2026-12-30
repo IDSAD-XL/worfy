@@ -39,7 +39,7 @@ these folders alone: upstream links the files of a skill relatively, not through
 
 Every file is the 1.3.1 file byte for byte, except the references, the ticket header, the two
 pointers to the profile, the Agent review section of `code-review` and one sentence of its step 4, the manual-item rule of `to-tickets`, the Waves section of
-`to-spec` and `to-tickets`, the place of the ticket files of `to-tickets` and the `description` of five skills below. Nothing else in the text changed: words such as issue, label,
+`to-spec` and `to-tickets`, the place of the ticket files of `to-tickets`, the two kinds of questions of `grilling` and the `description` of five skills below. Nothing else in the text changed: words such as issue, label,
 `resolved` and `GLOSSARY.md` stay upstream's, and `bin/TICKETS.md`, section "Wayfinding operations", reads them in worfy's terms.
 
 - A call of the Skill tool names the skill `worfy:<name>` instead of `<name>`.
@@ -78,6 +78,11 @@ pointers to the profile, the Agent review section of `code-review` and one sente
   draft through `bin/pr-review-draft`, suggests the verdict only, and posts nothing to GitHub.
 - `code-review` says in step 4 that both sub-agents run for a diff of any size: with the 1.3.1 text
   `claude-sonnet-5-5` reviewed a diff of three lines itself (`skill-code-review`, 6 runs of 6).
+- `grilling` shows a filled-in round in place of the one with placeholders, and names two kinds of questions: a choice,
+  with every option on a line of its own and an advice that starts with the letter of one, and a question of yes or no.
+  With the 1.3.1 text the model left the alternative inside a sentence, and the user saw no option to pick. The marks of a
+  round are upstream's. The titles of the example are ones no real plan is likely to have: worfy takes a question whose
+  number and title the session has read for a copy, and draws no poll.
 - `diagnosing-bugs` has another `description`, short and trigger first: it names the complaints about slow
   work ("got slower", "takes longer since", "find out why"), because with the 1.3.1 text the model did not
   call the skill on a request to find a performance regression. The text below the frontmatter is upstream's.
@@ -100,6 +105,7 @@ pointers to the profile, the Agent review section of `code-review` and one sente
 | `skills/domain-modeling/SKILL.md` | 12 | the glossary and the ADR folder of the profile |
 | `skills/grill-me/SKILL.md` | 7 | Skill tool: `"worfy:grilling"` |
 | `skills/grill-with-docs/SKILL.md` | 7 | Skill tool: `"worfy:grilling"`, `"worfy:domain-modeling"` |
+| `skills/grilling/SKILL.md` | 13-30 | the example round; the two kinds of questions |
 | `skills/improve-codebase-architecture/SKILL.md` | 13, 71 | Skill tool: `"worfy:codebase-design"` |
 | `skills/improve-codebase-architecture/SKILL.md` | 54 | `/worfy:codebase-design` |
 | `skills/improve-codebase-architecture/SKILL.md` | 64 | Skill tool: `"worfy:grilling"` |

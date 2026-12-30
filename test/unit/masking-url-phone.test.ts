@@ -27,6 +27,10 @@ function roundTrip(texts: readonly string[], settings: MaskingSettings): string[
 /** A made-up password in two parts around `mark`. */
 const secret = (mark: string): string => `Kq9x${mark}7Wz2`
 
+/** `word` in every mix of capital and small letters. */
+const everyCase = (word: string): string[] =>
+  [...word].reduce<string[]>((starts, letter) => starts.flatMap((start) => [...new Set([letter.toLowerCase(), letter.toUpperCase()])].map((each) => start + each)), [''])
+
 describe('the password of a URL', () => {
   const TEXTS: [string, string][] = [
     [`postgres://app:${secret('@')}@db.example.com/shop`, 'postgres://app:\u2039\u203a@db.example.com/shop'],
@@ -141,6 +145,20 @@ describe('the password of a URL', () => {
     expect(shown(text, SECRETS)).toBe(text)
     expect(redactSecrets(text)).toBe(text)
     expect(journalCommand(text, '/projects/demo')).toBe(text)
+  })
+
+  // The expression has both cases of each letter of its own (worfy-mobile ticket 24). `aB` around the word keeps out the words of
+  // capitals or of small letters alone, which are a port whatever they say.
+  it('takes a word with port in it for a port in every case of its letters, and no other word', () => {
+    for (const port of everyCase('port')) {
+      for (const word of [`aB${port}`, `${port}aB`, `aB_-${port}_9z`]) {
+        const text = `http://localhost:${word}/@vite/client`
+        expect(shown(text, SECRETS)).toBe(text)
+      }
+    }
+    for (const other of [...everyCase('pont'), ...everyCase('por'), 'p0rt', 'po_rt']) {
+      expect(shown(`x://u:aB${other}/x@h.example.com`, SECRETS), other).toBe('x://u:\u2039\u203a@h.example.com')
+    }
   })
 
   it.each(['12345a/Kq9', '123456/Kq9', '%40dm1n/Kq9', 'kq!7/x', 'Portal7!/x'])('takes %s for a password with a slash, not for a port', (password) => {
@@ -298,7 +316,31 @@ describe('a document number and a birth date', () => {
     expect(roundTrip([text, text], PEOPLE)).toEqual([text, text])
   })
 
-  it.each(['passport.initialize()', 'passport-local v2.1.0', 'the PASSPORT_SECRET and ABCDEFGH', 'born on a Monday in 1984', 'PASSPORTS: 12345'])('leaves %s as it is', (text) => {
+  // The expression has both cases of each letter of its own (worfy-mobile ticket 24).
+  it.each([
+    'passport',
+    'ssn',
+    'tax id',
+    // pasport, inn, snils.
+    '\u043f\u0430\u0441\u043f\u043e\u0440\u0442',
+    '\u0438\u043d\u043d',
+    '\u0441\u043d\u0438\u043b\u0441',
+  ])('is found behind %s in every case of its letters', (keyword) => {
+    const words = everyCase(keyword)
+    expect(words).toHaveLength(2 ** keyword.replace(' ', '').length)
+    for (const word of words) {
+      expect(shown(`${word} 4510 123456`, PEOPLE)).toBe(`${word} \u2039\u203a`)
+      expect(shown(`${word}: C01X00T47.`, PEOPLE)).toBe(`${word}: \u2039\u203a.`)
+    }
+  })
+
+  it('is found behind a keyword with the older shapes of o, s and t in Cyrillic, which are the same letters without case', () => {
+    for (const word of ['\u043f\u0430\u1c83\u043f\u1c82\u0440\u1c84', '\u041f\u0410\u1c83\u041f\u1c82\u0420\u1c85', '\u1c83\u043d\u0438\u043b\u1c83']) {
+      expect(shown(`${word} 4510 123456`, PEOPLE)).toBe(`${word} \u2039\u203a`)
+    }
+  })
+
+  it.each(['passport.initialize()', 'passport-local v2.1.0', 'PASSPOR 4510 123456', 'tax_id: AB1234567', 'the PASSPORT_SECRET and ABCDEFGH', 'born on a Monday in 1984', 'PASSPORTS: 12345'])('leaves %s as it is', (text) => {
     expect(shown(text, PEOPLE)).toBe(text)
   })
 })

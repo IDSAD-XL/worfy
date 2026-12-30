@@ -27,6 +27,7 @@ import { SNAPSHOT_PARTITION, VIEWER_PARTITION } from '../browser/attach-policy'
 import { cardDataStore, onCardDataSet } from '../cards/data'
 import { cardStore } from '../cards/store'
 import { ClientHolders, clientOf } from '../clients'
+import { appOffMainOnlyResizer } from '../images/protocol'
 import { appImageStore } from '../images/stores'
 import { layoutStore } from '../layout/store'
 import { isRemoteCall } from '../link/caller'
@@ -191,6 +192,7 @@ export function appResultFile(request: ResultFileRequest): ReturnType<typeof rea
         return store === null ? null : appImageStore(store)
       },
       prototypeTopic: async (projectId, topic) => prototypeTopicFolder(await projectLayouts().get(projectStore().get(projectId).path), topic),
+      resize: appOffMainOnlyResizer,
     },
     request,
   )

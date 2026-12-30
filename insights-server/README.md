@@ -142,6 +142,18 @@ the server asks again after midnight UTC. After you have put it right, paste the
 
 **Switch it off:** the line "Look for no causes" of the table below. What waits is not asked about any more.
 
+## Every week
+
+1. Look at the numbers of the week: "The view in worfy" below. They are there on Monday, after 06:07 UTC.
+2. Read each new issue with a cause and put a label on it. `cause-right`: it names both the place and what to change there. `cause-wrong`: anything less.
+3. A fix is out: write `Fixed in` and `Tell users` into its issue, see "The issues".
+4. A friend has installed worfy: ask for their **Installation ID** (Settings → Diagnostics) and mark it as known, "By hand, in the dashboard".
+5. Open `<address>/v1/health`. `ok, issues wait` may mean that the token of GitHub has ended; it lasts a year, see "A new token".
+
+**Six weeks after the first build with an address**, two lines of the table "By hand, in the dashboard" answer whether the search for causes stays. Of the first 15 causes 8 or more are right: it stays. 5 to 7: you decide.
+Fewer than 5: paste "No computer looks for causes itself any more". The rest stays as it is. Fewer than 15 causes by then: no share is counted, go on until there are 15.
+The other signs that it works: 80 % of the known installations sent a Report in the week, no cause with an invented quote, and 5 errors fixed that nobody had written about.
+
 ## The numbers of a week
 
 What breaks, what is used, how much code was merged, what the new features brought: the server adds it up for each week, from Monday to Sunday by UTC, of known installations only. It answers
@@ -206,6 +218,9 @@ D1 → `worfy-insights` → **Console**, paste, **Execute**.
 |---|---|
 | Who is waiting in the quarantine | `SELECT id, platform, created, last_seen, last_build FROM installs WHERE known = 0` |
 | This installation is a friend's | `UPDATE installs SET known = 1 WHERE id = '…'` |
+| Known installations, and how many of them sent a Report about one of the last 7 days | `SELECT count(*) AS known, count(week.install) AS sent, round(100.0 * count(week.install) / count(*)) AS percent FROM installs LEFT JOIN (SELECT DISTINCT install FROM code_days WHERE day >= date('now', '-7 days')) AS week ON week.install = installs.id WHERE known = 1` |
+| The first 15 issues with a cause, and your marks | `SELECT number, label, template, coalesce(verdict, 'no mark yet') AS mark FROM issues JOIN groups USING (fingerprint) WHERE number IS NOT NULL AND (verdict IS NOT NULL OR EXISTS (SELECT 1 FROM diagnoses JOIN installs ON installs.id = install AND installs.known = 1 WHERE diagnoses.fingerprint = issues.fingerprint AND json ->> 'outcome' = 'cause')) ORDER BY issues.created, number LIMIT 15` |
+| No computer looks for causes itself any more; the server's own search goes on | `UPDATE installs SET diagnosis = NULL WHERE diagnosis = 'local'` |
 | Take the token of an installation away | `DELETE FROM installs WHERE id = '…'` |
 | Remove what installations without a token left | `DELETE FROM reports WHERE install NOT IN (SELECT id FROM installs)` |
 | The same for the other tables, one at a time: `diagnoses`, `group_days`, `usage_days`, `code_days` | `DELETE FROM diagnoses WHERE install NOT IN (SELECT id FROM installs)` |

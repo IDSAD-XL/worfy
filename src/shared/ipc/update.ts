@@ -197,6 +197,8 @@ export const updateStateSchema = z.object({
           window: z.string().nullable(),
           far: z.boolean(),
           rateLimited: z.boolean(),
+          /** LimitsWait.tried, in ms; absent when nothing was tried, and in the state of an older build. */
+          triedAt: z.number().optional().catch(undefined),
         }),
       ),
     })

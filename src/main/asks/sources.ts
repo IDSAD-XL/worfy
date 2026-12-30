@@ -5,7 +5,9 @@
 //
 // - Sessions: the app's SessionRegistry — its open questions and permission requests (Session.openRequests), its state
 //   `error` with the text of the `state` event that set it. Its question, permission, state and rename events tell.
-//   A Session's title is its id: the window names it by its Node.
+//   A Session's title is the one its Node shows (worfy-mobile ticket 02), for a phone has no Layout and no history to
+//   look it up in: the name the Node keeps, else, for a Session worfy runs, the title of its history (session-titles.ts),
+//   read beside the build; a new title tells.
 // - Tickets: the workflow model of every Project of the list, followed through the workflow hub as the notifications
 //   of waits do (followWorkflows, src/main/workflow/waits-notify.ts), fields only. While they cannot be read
 //   (`epic-status` failed or timed out) those of the last good read stay (worfy-polish ticket 428): an Ask that went and
@@ -22,7 +24,7 @@
 // - Session Nodes (worfy-project-panel ticket 08): the app's NodeSessions — the closed view of a Node a restart cut off
 //   that worfy did not continue (its `restart`, src/main/agent/continuity.ts), and which live Session is a Product
 //   Session's; whether that Node is archived. A change of what the hub reads of a view (its state, kind, Session id or
-//   `restart` — askNodeChanges; not the text a Session streams), and an archive or a restore of the layout, tell.
+//   `restart` — askNodeChanges; not the text a Session streams), and an archive, a restore or a new name in the layout, tell.
 // - A Product Session's turn (ticket 08; Q51): folded from its events as they come — the owner's messages, its last
 //   answer, the end of its turn, and the topic of its last successful `mind_map_*` call that names one (as its Mind map
 //   pane picks it, worfy-polish ticket 173) — and its live background tasks at the build. Its events and changes of its
@@ -40,7 +42,7 @@
 // error of a Session already in `error`), kept while it stays open: a build for another reason gives the same list.
 import { codexRequestWords, isMcpCallTitle } from '../../shared/agent/codex-request'
 import { personsQueued, type AgentEvent, type OpenRequestEvent, type SessionState } from '../../shared/agent/events'
-import type { AskSourceRequest, AskSourceRun, AskSourceSchedule, AskSourceSession, AskSourceAutopilot } from '../../shared/asks/asks'
+import { askSessionTitle, productWaits, type AskSourceRequest, type AskSourceRun, type AskSourceSchedule, type AskSourceSession, type AskSourceAutopilot } from '../../shared/asks/asks'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { MIND_MAP_TOOL_NAMES, mindMapToolUseName } from '../../shared/product/tools'
 import { AUTOPILOT_STOP_REASONS, type AutopilotStopReason } from '../../shared/autopilot/cycle'
@@ -58,6 +60,7 @@ import { followWorkflows, type WaitsHub } from '../workflow/waits-notify'
 import type { WorkflowHub } from '../workflow/watch'
 import type { AsksHubSources, AsksProject, ProjectAskSources } from './hub'
 import { SessionPolls, type PollHistory } from './session-polls'
+import { SessionTitles, titleAgainMs, type ReadSessionTitle, type SavedSession } from './session-titles'
 
 /** The words of a Session in `error` whose `state` event the hub did not see (it was in error before the hub started). */
 const SESSION_ERROR = 'The Session stopped with an error'
@@ -115,7 +118,7 @@ function productAfter(fold: ProductFold, event: AgentEvent, now: number): Produc
 }
 
 /** A Session Node's view as the hub reads it (src/main/agent/node-sessions.ts). */
-export type AskNodeView = Pick<SessionNodeView, 'nodeId' | 'kind' | 'sessionId' | 'state' | 'restart'>
+export type AskNodeView = Pick<SessionNodeView, 'nodeId' | 'kind' | 'sessionId' | 'sdkSessionId' | 'state' | 'restart'>
 
 /** What the hub reads of a published view: its Node's Project, and the fields of AskNodeView. */
 export type AskViewChange = AskNodeView & Pick<SessionNodeView, 'projectId'>
@@ -145,7 +148,11 @@ export interface AskNodeParts {
   list(projectId: string): readonly AskNodeView[]
   /** Whether the Node is archived. */
   archived(projectId: string, nodeId: string): boolean
-  /** Calls the listener with the Project of each change of what the hub reads of a view (askNodeChanges) and of each archive or restore; answers the unsubscribe. */
+  /** The name of the Session's Node, or the Orchestrator's; null when neither is there. */
+  name(projectId: string, sessionId: string): string | null
+  /** What the Session's Node saves of it, for the title of its history; null before it saves an id. Absent: no title is looked for. */
+  saved?(projectId: string, sessionId: string): SavedSession | null
+  /** Calls the listener with the Project of each change of what the hub reads of a view (askNodeChanges) and of each archive, restore or new name; answers the unsubscribe. */
   onChange(listener: (projectId: string) => void): () => void
 }
 
@@ -210,6 +217,8 @@ export interface AppAskParts {
   nodes?: AskNodeParts
   /** Where the history of a live Session is; null for one whose chat shows no polls (a Product Session). Absent: no round of questions is an Ask. */
   pollHistory?: (sessionId: string) => PollHistory | null
+  /** The titles of the Sessions whose Nodes keep no name (session-titles.ts); absent: such a Session is named by its id. `againMs`: titleAgainMs by default. */
+  titles?: { read: ReadSessionTitle; againMs?: (vendor: string) => number }
   now: () => number
   log?: (message: string, error: unknown) => void
 }
@@ -259,6 +268,16 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     now: parts.now,
     log,
   })
+  /** The titles of the Sessions with an Ask whose Nodes keep no name. */
+  const titles = new SessionTitles({
+    read: (projectId, session) => {
+      const root = parts.projects().find((project) => project.id === projectId)?.path
+      return parts.titles === undefined || root === undefined ? Promise.resolve(null) : parts.titles.read(root, session)
+    },
+    againMs: parts.titles?.againMs ?? titleAgainMs,
+    changed: (projectId) => tellHub?.(projectId),
+    log,
+  })
   /** Whether the sources are listened to: only then does an event clear what a read keeps. */
   let listening = false
   /** What `read` answers; `otherwise` when that source cannot be read, which the log says: the other sources still give their Asks. */
@@ -282,6 +301,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     journalAgain.clear()
     turns.clear()
     polls.clear()
+    titles.clear()
   }
 
   /** The Product Session Node whose live Session is `sessionId`, in Project `projectId`; undefined for any other Session. */
@@ -300,6 +320,20 @@ export function askSources(parts: AppAskParts): AsksHubSources {
       log(`[asks] the layout of ${projectId} could not be read`, error)
       return false
     }
+  }
+
+  /** The title a Session's Node shows, in its Ask: its own name, else the last title known of its history; by its id without either, or when the layout cannot be read. */
+  const titleOf = (projectId: string, sessionId: string): string => {
+    let name: string | null = null
+    try {
+      name = parts.nodes?.name(projectId, sessionId) ?? null
+      // Not when nobody listens: a title found later would reach nobody.
+      const saved = name === null && listening && parts.titles !== undefined ? (parts.nodes?.saved?.(projectId, sessionId) ?? null) : null
+      if (saved !== null) name = titles.of(projectId, sessionId, saved)
+    } catch (error) {
+      log(`[asks] the layout of ${projectId} could not be read`, error)
+    }
+    return askSessionTitle(sessionId, name)
   }
 
   /**
@@ -344,7 +378,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
    */
   const cutOffOf = (projectId: string, live: ReadonlySet<string>): AskSourceSession[] =>
     (parts.nodes?.list(projectId) ?? []).flatMap((view) =>
-      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) && !isArchived(projectId, view.nodeId) ? [{ id: view.sessionId, title: view.sessionId, requests: [], error: null, restart: view.restart, product: null, poll: null }] : [],
+      view.state === 'closed' && view.restart !== undefined && !live.has(view.sessionId) && !isArchived(projectId, view.nodeId) ? [{ id: view.sessionId, title: titleOf(projectId, view.sessionId), requests: [], error: null, restart: view.restart, product: null, poll: null }] : [],
     )
 
   const projectOf = (cwd: string): string | null => {
@@ -380,9 +414,15 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         errors.set(info.sessionId, error)
       } else errors.delete(info.sessionId)
       const node = productNode(project.id, info.sessionId)
-      return { id: info.sessionId, title: info.sessionId, requests, error, restart: null, product: node === undefined ? null : turnOf(project.id, node, info.state), poll: node === undefined ? pollOf(project.id, info.sessionId, info.state) : null }
+      const product = node === undefined ? null : turnOf(project.id, node, info.state)
+      const poll = node === undefined ? pollOf(project.id, info.sessionId, info.state) : null
+      // The name is looked up for a Session with an Ask only: most have none, and a build comes with each turn.
+      const asks = requests.length > 0 || error !== null || poll !== null || (product !== null && productWaits(product))
+      return { id: info.sessionId, title: asks ? titleOf(project.id, info.sessionId) : info.sessionId, requests, error, restart: null, product, poll }
     })
-    return [...live, ...cutOffOf(project.id, new Set(infos.map((info) => info.sessionId)))]
+    const cutOff = cutOffOf(project.id, new Set(infos.map((info) => info.sessionId)))
+    titles.keep(project.id, new Set([...live, ...cutOff].map(({ id }) => id)))
+    return [...live, ...cutOff]
   }
 
   /** One more build of the Project, once until its journals can be read: a file that never can is no reason to poll. */

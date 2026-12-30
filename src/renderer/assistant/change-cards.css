@@ -115,6 +115,7 @@
   color: var(--text);
   font: inherit;
   font-size: var(--text-12);
+  text-overflow: ellipsis;
 }
 .w-asst-changes__correct input::placeholder {
   color: var(--text-muted);

@@ -25,7 +25,7 @@ import type { ArchiveBatchEvent, LayoutChangeEvent } from '../../shared/ipc/layo
 import { stillInBatch } from '../../shared/layout/derived'
 import { invoke, showSubscribeError, subscribe } from '../ipc'
 import { readOnlyNow } from '../projects/read-only-now'
-import { dismissToast, showToast } from '../toast/toasts'
+import { dismissToast, settleToast, showToast, toasts } from '../toast/toasts'
 
 /** The key of a Project's archive toast: one per Project. */
 export const archiveToastKey = (projectId: string): string => `archive:${projectId}`
@@ -37,9 +37,17 @@ const archivedText = (count: number): string => `Archived ${count} finished sess
 const shownBatch = new Map<string, string>()
 
 /** Asks main to bring the batch back; a refusal (read-only access given meanwhile, a failed write) is told in an error toast. */
-async function undoBatch({ projectId, batch }: ArchiveBatchEvent): Promise<void> {
-  const answer = await invoke('layout.restoreBatch', { projectId, batch })
-  if (!answer.ok) showToast({ kind: 'error', key: `archive-undo:${projectId}`, projectId, text: `Could not undo the archive: ${shownReason('layout.restoreBatch', answer.error)}` })
+async function undoBatch(event: ArchiveBatchEvent): Promise<void> {
+  const answer = await invoke('layout.restoreBatch', { projectId: event.projectId, batch: event.batch })
+  tellUndo(event, answer.ok ? undefined : shownReason('layout.restoreBatch', answer.error))
+}
+
+const undoToastKey = (projectId: string): string => `archive-undo:${projectId}`
+
+/** Says why the Undo of a batch did not go through; without a reason it did, and what was said of the same batch goes. */
+function tellUndo({ projectId, batch }: ArchiveBatchEvent, refused: string | undefined): void {
+  if (refused === undefined) settleToast(undoToastKey(projectId), batch)
+  else showToast({ kind: 'error', key: undoToastKey(projectId), about: batch, projectId, text: `Could not undo the archive: ${refused}` })
 }
 
 /** Undoes the step of an archive this window made; resolves to false when the history has no such step any more. */
@@ -49,7 +57,7 @@ type UndoStep = () => Promise<string | undefined | false>
 async function undoArchived(event: ArchiveBatchEvent, undoStep: UndoStep): Promise<void> {
   const refused = await undoStep()
   if (refused === false) await undoBatch(event)
-  else if (refused !== undefined) showToast({ kind: 'error', key: `archive-undo:${event.projectId}`, projectId: event.projectId, text: `Could not undo the archive: ${refused}` })
+  else tellUndo(event, refused)
 }
 
 /** The toast of a batch this window archived by «Archive all». */
@@ -66,8 +74,10 @@ function showBatch(event: ArchiveBatchEvent, undo: () => void = () => void undoB
   else showToast({ ...toast, kind: 'action', actions: [{ label: 'Undo', run: undo }] })
 }
 
-/** Closes a Project's toast once nothing of its batch is archived any more. */
+/** Closes a Project's toast once nothing of its batch is archived any more, and so the one of an Undo that failed: it may be of an earlier batch. */
 function noteChange({ projectId, layout }: Pick<LayoutChangeEvent, 'projectId' | 'layout'>): void {
+  const failed = toasts.getState().toasts.find(({ id }) => id === undoToastKey(projectId))
+  if (failed?.about !== undefined && stillInBatch(layout.nodes, failed.about).length === 0) dismissToast(failed.id)
   const batch = shownBatch.get(projectId)
   if (batch === undefined || stillInBatch(layout.nodes, batch).length > 0) return
   shownBatch.delete(projectId)

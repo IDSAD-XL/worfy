@@ -311,7 +311,7 @@ removes a message; Esc or a click elsewhere closes the list. An Interrupt or a c
 goes until "Send queued". The list title is "Held after Interrupt" then, or "Held" when nobody interrupted: after a crash, a
 restart of worfy, or while a scheduled run gives you its Session. Two queues put together, for example yours after an Autopilot run and the
 one from before it, say "Held after Interrupt" when an Interrupt held one of them. A queue an older worfy left says "Held". One message goes all the same: yours to a run you took over, when it waits for the report of a
-background task (see [Schedules](schedules.md)). When worfy cannot send the queue or remove a message, a toast says why. An empty queue is never held. A queue ends with its Session, but your messages in it do not:
+background task (see [Schedules](schedules.md)). When worfy cannot send the queue or remove a message, a toast says why; it goes once the queue is sent, or that message removed, after all. An empty queue is never held. A queue ends with its Session, but your messages in it do not:
 
 - **"New Orchestrator Session"** gives them to the new Session, in their order, with their files, what Masking hides in them and
   "Send as is". They are held there, as they were written for the conversation before: "Send queued" sends them. When
@@ -674,12 +674,15 @@ agent's advice. Options stand one under another as lines of text, and only the c
 advice names carries the mark "Advice", with the reason under it, without the option's letter. Advice
 that names no option, or belongs to a question without options, stands on a line of its own.
 
-A press on an option answers the question. "Yes" takes the advice, and stands only where there are no options. "Answer in
+A press on an option answers the question. Where there are no options, "Yes" takes the advice and "No" turns it down; the
+agent reads "yes, as you advise" or "no, not as you advise". A question without advice has neither. "Answer in
 your own words" opens a field. The last action replaces the one before it. Words typed before a button was pressed stay in
 the field, struck through: they are not in the answer, as the tooltip of the field says under the pointer and at the focus of
 the keyboard, and an edit of them makes them the answer again. "Clear answer" takes a pressed answer back. In a narrow chat the two links read "Own words" and "Clear". An option is a
 button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
-points of its own under a point, a code block, facts the question does not choose among.
+points of its own under a point, a code block, facts the question does not choose among. The skill `grilling` tells the agent
+to write each option of a real choice on a line of its own, `(a) …`, `(b) …`, a short name first, and to ask for a yes or a no
+where there is no alternative. The text of a question that begins with an ordinary word gets a capital letter in the poll; `package.json` or iOS stays.
 Nothing is chosen in advance.
 
 An answered question stays as it was, with all its options and the chosen one marked, and another option is one press away.
@@ -689,7 +692,7 @@ or lower by it, at any width. A screen reader hears which answer was taken and h
 questions have one; words are read once, when the person leaves the field.
 
 "Yes to all advice" fills the questions that have no answer and sends nothing. "Send answers" (⌘↩, Ctrl+Enter) sends one
-ordinary message with every question, the ones left out as "no answer"; Enter held down sends once. The input field and its comments stay as they are.
+ordinary message with every question, the ones left out as "no answer"; Enter held down sends once, and does not open the poll that has folded meanwhile. The input field and its comments stay as they are.
 An answer typed in the input field works as before.
 
 | After that | The poll |
@@ -704,7 +707,8 @@ A Session that waits with a poll stands in Needs you of the [Project panel](proj
 Storage, Retries, …", and a click there opens the Session and scrolls to the poll. A system notification and the Session's
 Node on the Canvas say the round in the same words.
 
-A click on the line of a folded poll shows the message as the agent wrote it. The history alone tells the state, so another
+A click on the line of a folded poll shows the message as the agent wrote it. Where a narrow chat cuts the names of the
+questions in that line, their tooltip has them whole. The history alone tells the state, so another
 window and another Machine show the same. Before an answer goes, the poll looks once more whether one has come from
 elsewhere; then it folds and sends nothing. Two answers sent in the same second both go, and the chat shows both.
 
@@ -1315,7 +1319,7 @@ transcript files are parsed into ([Vendors](vendors.md)). The
 events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. A Subagent's events
 (its calls, their answers, its text) are not among them: each Subagent keeps its own newest 100, so Subagents push none of
 the 5000 out. A list goes when the Subagent's task finishes or its tree says it ended (a live Codex Session sends no end of
-a Subagent's own Subagent), and every list when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
+a Subagent's own Subagent); an end in the tree older than the Subagent's last start is of a task before, and the list stays. Every list goes when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
 one that stepped longest ago going first. Its own Agent and Workflow calls and their answers are in both, for
 the Subagent tree. An approval of Auto-approval All is not among the 5000 either: the store keeps the ids of the approved
 calls beside them, for the marks. `queue`, `settings`,
@@ -1454,7 +1458,7 @@ Elapsed time reads `45s`, `6m 05s`, `1h 02m`.
 it. A run resumed under the same id is shown once, by its latest call.
 
 **Hide.** "Hide" on an entry hides it, whatever its status. Its children take its place. "Hide finished" hides everything that
-has ended, and "Show hidden Subagents (N)" brings a Session's entries back. When worfy cannot do either, a toast says why. The rail says "Every Subagent is hidden" when
+has ended, and "Show hidden Subagents (N)" brings a Session's entries back. When worfy cannot do either, a toast says why, until the same is done after all. The rail says "Every Subagent is hidden" when
 nothing is left. Hidden entries survive a restart, up to the latest 20 000 per Session.
 
 #### On a Linked machine

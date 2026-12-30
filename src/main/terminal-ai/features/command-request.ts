@@ -16,6 +16,7 @@
 // (src/main/terminal-ai/input.ts), and the line typed in the shell: for `# …` the line itself is the
 // request, so the line in the context is empty; the panel sends what is typed in the line while it
 // is open. Nothing here writes a log line: the words, the line and the answer stay out of the log.
+import { limitsNote } from '../../../shared/terminal-ai/limits-note'
 import type { AssistAnswer, AssistService } from '../assist'
 import { terminalAiInput } from '../input'
 import type { ShellState } from '../../terminal/osc'
@@ -49,24 +50,13 @@ export async function requestCommand(context: RequestContext, terminal: string, 
 /** The note of a shell that has not told its folder yet. */
 export const NOT_READY = 'The shell is not ready yet'
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** `14:20` today, `Oct 16, 14:20` on another day; the time of this Machine. */
-export function clockText(at: number, now: number): string {
-  const date = new Date(at)
-  const today = new Date(now)
-  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-  const sameDay = date.getFullYear() === today.getFullYear() && date.getMonth() === today.getMonth() && date.getDate() === today.getDate()
-  return sameDay ? time : `${MONTHS[date.getMonth()] ?? ''} ${date.getDate()}, ${time}`
-}
-
 /** The short grey note of a refusal; null for a request the user cancelled, which needs none. */
 export function refusalText(answer: Extract<AssistAnswer, { ok: false }>, now: number = Date.now()): string | null {
   switch (answer.reason) {
     case 'cancelled':
       return null
     case 'limits':
-      return answer.until === undefined ? 'Limits reached' : `Limits reached until ${clockText(answer.until, now)}`
+      return limitsNote(answer.until ?? null, now)
     case 'off':
       return 'Terminal AI is off'
     case 'command-running':
@@ -79,6 +69,11 @@ export function refusalText(answer: Extract<AssistAnswer, { ok: false }>, now: n
     default:
       return 'Claude could not answer'
   }
+}
+
+/** A refusal for a window: the note, or `cancelled` for a request that was, and the moment the Limits last until (refusalHere). */
+export function refusalOf(answer: Extract<AssistAnswer, { ok: false }>, cancelled: string): { ok: false; message: string; until?: number } {
+  return { ok: false, message: refusalText(answer) ?? cancelled, ...(answer.until === undefined ? {} : { until: answer.until }) }
 }
 
 const commandRequest: ShellFeature = {

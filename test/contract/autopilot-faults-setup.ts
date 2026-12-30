@@ -215,6 +215,8 @@ export interface FaultRunOptions {
   budget?: AutopilotBudget
   /** The Project's "Run wave" template, given the Project's root; the default template when absent. */
   runWave?: (repo: string) => string
+  /** The system the run is told it runs on (AutopilotDeps.platform); that of the test by default. */
+  platform?: NodeJS.Platform
 }
 
 // ── the clock of the test ────────────────────────────────────────────────────
@@ -708,6 +710,7 @@ export function faultRun(options: FaultRunOptions = {}) {
     reopenJournal: (run) => reopenRun(run, { env }),
     aliveAt: (run) => readAlive(run, { env }),
     ...(options.aliveEveryMs === undefined ? {} : { aliveEveryMs: options.aliveEveryMs }),
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
     heldTickets: (cut) =>
       heldTickets(
         {

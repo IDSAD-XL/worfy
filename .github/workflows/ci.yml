@@ -6,7 +6,7 @@ name: CI
 # cost nothing.
 #
 # - changes: which jobs this run needs (scripts/ci-scope.mjs). A change of documents only runs
-#   lint-typecheck and skips the rest. A push to main runs every job. A pull request runs only the
+#   lint-typecheck and skips the rest. A push to main runs every job but mobile. A pull request runs only the
 #   macOS jobs its diff asks for: macos-e2e when it changes the app (harness/ included, which the app
 #   carries), with the smoke list, the spec files of its layout list that windows-e2e runs and the spec
 #   files of its macOS paths, macos-tests when it touches a macOS path (a macOS-only test file, a path
@@ -99,6 +99,10 @@ name: CI
 #   green and epic-status (worfy-harness-standalone ticket 02). A pull request runs it only when it
 #   changes harness/, package.json or this file (isStandalonePath of scripts/ci-scope.mjs); a push to
 #   main always.
+# - mobile: whether Hermes, the JavaScript engine of the phone app, takes the regular expressions of the
+#   code the app shares with worfy (scripts/hermes-check.mjs, worfy-mobile ticket 24), on Linux. Only on a
+#   pull request that changes src/shared/, that script, package.json or this file (isMobilePath of
+#   scripts/ci-scope.mjs), never on a push.
 # - ci-ok: green when every job the run needs succeeded (scripts/ci-ok.mjs). A merge reads this check.
 #
 # The Electron binary. Electron 44 downloads it on the first require('electron'), not at install, and
@@ -140,7 +144,8 @@ name: CI
 # them all: 8 macOS jobs (3 macos-tests, 3 macos-e2e, macos-package, harness-standalone), three of
 # which wait for a free runner. Windows and Linux jobs share a limit of 20 at a time: one run asks for
 # at most 20 of them (lint-typecheck, 3 linux-tests, 6 windows, 8 windows-e2e and the Linux and
-# Windows parts of harness-standalone); test/contract/ci-workflow.test.ts counts them.
+# Windows parts of harness-standalone), and a pull request that asks for all of them may ask for mobile
+# too, so one waits about a minute; test/contract/ci-workflow.test.ts counts them.
 #
 # The macOS jobs of a push. With a run per merge those 8 jobs queued behind each other: on 2026-12-04
 # macos-e2e (1/3) of push run 47429696673 waited 4 h 17 min for a runner, its red reached main hours
@@ -864,6 +869,25 @@ jobs:
           cat "$QMD_WORK/mcp.err"
           [ "$code" = 3 ] && grep -qF 'qmd.fallback_grep' "$QMD_WORK/mcp.err" || { echo "qmd-mcp without the models: exit $code, not 3 with the grep fallback"; exit 1; }
 
+  # The regular expressions of src/shared/ given to the compiler of Hermes (scripts/hermes-check.mjs). The
+  # install runs no script: the check needs neither Electron nor node-pty.
+  mobile:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.expect)['mobile']
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/hermes-check.mjs
+
   # Runs whatever happened before it (always()), so the check reports on every run; a cancelled run
   # reads as red, never as a skipped check.
   ci-ok:
@@ -877,6 +901,7 @@ jobs:
       - windows
       - windows-e2e
       - harness-standalone
+      - mobile
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5

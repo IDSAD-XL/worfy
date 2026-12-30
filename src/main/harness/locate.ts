@@ -118,8 +118,3 @@ export function profileRegistryFiles(env: Readonly<Record<string, string | undef
   const claude = join(homedirIn(env, platform), '.claude')
   return [join(env.HARNESS_HOME || join(claude, 'worfy-harness'), 'gate', 'config.json'), join(claude, 'gate', 'config.json')]
 }
-
-/** "not found" text naming both scripts looked for. */
-export function notFoundPaths(location: HarnessLocation, script: string): string {
-  return location.checked.map((path) => join(path, '..', script)).join(' or ')
-}

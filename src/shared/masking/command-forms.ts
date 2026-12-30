@@ -32,8 +32,9 @@ const URL_AS_NODE = String.raw`[^\s/:'"?#]*:(?=[^\s/'"?#]+@)`
 /**
  * What stands for a port: up to five digits and a mark behind them (`3000](/docs/@scope`), a word with `port` in it (`PORT`,
  * `devPort`), a word of capitals or of small letters alone (`XXXX`), or a reference (`$PORT`, `${port}`, `<port>`, `%d`).
+ * Both cases of each letter of `port` stand there: Hermes, the engine of the phone app, knows no `(?i:...)` (scripts/hermes-check.mjs).
  */
-const NO_PORT = String.raw`(?![0-9]{1,5}(?![A-Za-z0-9])|(?:(?i:[a-z_-]{0,32}port[a-z0-9_]{0,32})|[A-Z_-]{1,64}|[a-z_-]{1,64})[/'\])}>,;]|[$<{\[(\u2039${'`'}]|%(?![0-9A-Fa-f]{2}))`
+const NO_PORT = String.raw`(?![0-9]{1,5}(?![A-Za-z0-9])|(?:[A-Za-z_-]{0,32}[Pp][Oo][Rr][Tt][A-Za-z0-9_]{0,32}|[A-Z_-]{1,64}|[a-z_-]{1,64})[/'\])}>,;]|[$<{\[(\u2039${'`'}]|%(?![0-9A-Fa-f]{2}))`
 const URL_WITH_SLASH = String.raw`${NO_PORT}[^\s/@'"?#]+(?:(?:/(?!/)|'(?![\s,;:.)\]}+&|'"\\]|$))[^\s/@'"?#]*)+(?:@[^\s/@'"?#]*)*(?=@[\w[$\u2039{<%])`
 export const URL_PASSWORD = new RegExp(
   String.raw`(?<=[A-Za-z0-9+.-])://(?!\[[0-9A-Fa-f.]*:)(?:${URL_AS_NODE}|[^\s/:@'"]*:)(?<value>[^\s/'"?#]+(?=@)|[^\s/@'"]+(?=@)|${URL_WITH_SLASH})`,

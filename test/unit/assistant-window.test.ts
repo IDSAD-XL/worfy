@@ -1091,10 +1091,12 @@ describe('the lines of the conversation (worfy-polish ticket 371)', () => {
     await say(w, 'First')
     const time = new Date(T0 + HOUR)
     const reset = `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`
-    expect(w.window.view().conversation.at(-1)).toMatchObject({ state: 'failed', text: expect.stringContaining(`They reset at ${reset}:`) as unknown })
+    // The moment goes with the words: a window on a Linked machine writes it by its own clock (worfy-polish ticket 610).
+    expect(w.window.view().conversation.at(-1)).toMatchObject({ state: 'failed', text: expect.stringContaining(`They reset at ${reset}:`) as unknown, time: { at: T0 + HOUR, words: reset } })
     w.assistant = run({ outcome: 'answered', text: ' ' })
     await say(w, 'Second')
     expect(w.window.view().conversation.at(-1)).toMatchObject({ state: 'failed', text: expect.stringMatching(/New chat above starts another conversation\.$/u) as unknown })
+    expect(w.window.view().conversation.at(-1)).not.toHaveProperty('time')
   })
 
   it('a conversation that could not go on: one line, above the message the new Session took', async () => {

@@ -980,6 +980,17 @@ describe('an Agent review whose Session has a background task', () => {
     expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' })
   })
 
+  // worfy-polish ticket 613: Codex starts no turn with the end of a task (Session.reportTurn).
+  it('on a Vendor that starts no turn with the end of a task the review is written while the task lives, and done at its end', { timeout: ms(30_000) }, async () => {
+    const { s, sessionId } = await inBackground()
+    Object.defineProperty(s.registry.get(sessionId), 'reportTurn', { value: false })
+    await looks(s)
+    expect(s.onDisk().agent?.state).toBe('writing')
+    s.releases.release('task')
+    await vi.waitFor(() => expect(s.agent.watching()).toBe(0), { timeout: ms(10_000) })
+    expect(s.onDisk().agent).toEqual({ sessionId, state: 'done' })
+  })
+
   it('a task that never ends: the Session that closes ends the review', { timeout: ms(30_000) }, async () => {
     const { s, sessionId } = await inBackground()
     s.registry.get(sessionId).close()

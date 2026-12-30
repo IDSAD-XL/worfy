@@ -29,7 +29,7 @@ import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../session/agent-status'
 import { dropSubagentSteps, useSessionLogs, useSessions, type SessionLog, type SessionLogs } from '../session/store'
-import { showToast } from '../toast/toasts'
+import { dismissToast, showToast, toasts } from '../toast/toasts'
 import { useClaudeHome } from './useClaudeHome'
 
 export interface SessionFiles {
@@ -213,6 +213,23 @@ function cachedTree(key: string, files: SessionFiles | undefined, events: readon
   return tree
 }
 
+/** When each Subagent of a live Session last started, by the ids its steps may name it by. */
+function lastStarts(events: readonly AgentEvent[]): ReadonlyMap<string, number> {
+  const starts = new Map<string, number>()
+  for (const event of events) {
+    if (event.type !== 'subagent' || event.phase !== 'started' || event.at === undefined) continue
+    for (const id of [event.toolUseId, event.taskId]) if (id !== null) starts.set(id, event.at)
+  }
+  return starts
+}
+
+/**
+ * Whether the end the tree has of a Subagent is of a task before the one that started at `startedAt`: Codex names a Subagent
+ * by its thread whatever the number of its tasks, and the tree may have been read before the last (worfy-polish ticket 613).
+ */
+const endedBefore = ({ startedAt: first, durationMs }: SubagentInfo, startedAt: number | undefined): boolean =>
+  startedAt !== undefined && first !== null && durationMs !== null && first + durationMs < startedAt
+
 /**
  * The Subagent trees of several Sessions of the Project at `root`, by Session id, kept current
  * while the calling component is mounted. The same object while nothing changed.
@@ -259,9 +276,12 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
   // Codex Session sends no event at the end of a Subagent's own Subagent, so only its tree tells.
   useEffect(() => {
     for (const [sessionId, tree] of trees) {
+      const log = useSessionLogs.getState().logs[sessionId]
+      if (log?.steps === undefined) continue
+      const startedAt = lastStarts(log.events)
       const ended = flattenSubagents(tree).flatMap((info) => {
         const key = info.status === 'running' ? null : subagentLineKey(info)
-        return key === null ? [] : [key]
+        return key === null || endedBefore(info, startedAt.get(key)) ? [] : [key]
       })
       if (ended.length > 0) dropSubagentSteps(sessionId, ended)
     }
@@ -474,15 +494,24 @@ export function useHiddenSubagents(projectId: string | undefined): HiddenSubagen
 export async function hideSubagents(projectId: string, sessionId: string, ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return
   const result = await invoke('claudeHome.hideSubagents', { projectId, sessionId, ids: [...ids] })
-  if (result.ok) changedHidden(projectId, result.value.sessions)
-  else showToast({ kind: 'error', key: `subagents-hide:${sessionId}`, projectId, text: `Could not hide the Subagents: ${shownReason('claudeHome.hideSubagents', result.error)}` })
+  const key = `subagents-hide:${sessionId}`
+  if (result.ok) {
+    // What was refused before is hidden now, also one by one or with others that have finished since.
+    const hidden = new Set(result.value.sessions[sessionId])
+    const refused = toasts.getState().toasts.find(({ id }) => id === key)?.about
+    if (refused?.split('\n').every((id) => hidden.has(id)) === true) dismissToast(key)
+    changedHidden(projectId, result.value.sessions)
+  } else showToast({ kind: 'error', key, about: ids.join('\n'), projectId, text: `Could not hide the Subagents: ${shownReason('claudeHome.hideSubagents', result.error)}` })
 }
 
 /** «Show hidden Subagents»: every hidden entry of the Session shows again. */
 export async function showHiddenSubagents(projectId: string, sessionId: string): Promise<void> {
   const result = await invoke('claudeHome.showSubagents', { projectId, sessionId })
-  if (result.ok) changedHidden(projectId, result.value.sessions)
-  else showToast({ kind: 'error', key: `subagents-show:${sessionId}`, projectId, text: `Could not show the hidden Subagents: ${shownReason('claudeHome.showSubagents', result.error)}` })
+  const key = `subagents-show:${sessionId}`
+  if (result.ok) {
+    dismissToast(key)
+    changedHidden(projectId, result.value.sessions)
+  } else showToast({ kind: 'error', key, projectId, text: `Could not show the hidden Subagents: ${shownReason('claudeHome.showSubagents', result.error)}` })
 }
 
 /** The hidden ids of one Session as a set. */

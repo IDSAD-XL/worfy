@@ -2230,7 +2230,7 @@ describe('the question about Autopilot runs over the link (worfy-link ticket 15,
     deliver(name: string, payload: unknown, from: string): Promise<void> {
       return this.registry.dispatch(name, payload, { machineId: from }, () => undefined)
     }
-    linkedMachines() {
+    linkedComputers() {
       return [...this.peers.values()].map((peer) => ({ id: peer.id, name: peer.name, connected: this.connected.has(peer.id) }))
     }
   }

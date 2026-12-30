@@ -6,12 +6,14 @@
 // ticket 10. That ticket calls startAssistantWake() with the function that starts a Session on each wake; the closed
 // list of actions (ticket 08) calls escalate() of the answer, the conversation (ticket 14) userMessage().
 import { join } from 'node:path'
+import { limitsOfModel } from '../../../shared/agent/limits'
 import { workHoursOf } from '../../../shared/assistant/schedule/settings'
 import { dailyWakeLimitOf } from '../../../shared/assistant/settings'
 import { appLimits } from '../../agent/limits'
 import { appNow } from '../../clock'
 import { appSettingsStore } from '../../settings/store'
 import { dataRoot } from '../../storage/paths'
+import { ASSISTANT_SESSION_MODEL } from '../../vendors/claude/assistant-session'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
 import { appJoinedAway, appJoinedCore, appJoinedItems, appJoinedUnread } from '../home/joined-app'
@@ -34,7 +36,7 @@ export function startAssistantWake(onWake: WakeLoopOptions['onWake'], power: Pow
     visible: (items) => duties.visible(items),
     away: (id) => appJoinedAway(core, id),
     workHours: () => workHoursOf(appSettingsStore().get()),
-    limits: () => limits.snapshot(),
+    limits: () => limitsOfModel(limits.snapshot(), ASSISTANT_SESSION_MODEL),
     ledger: appAssistantUsage(),
     store: fileWakeStore(join(dataRoot(), WAKE_FILE)),
     dailyWakeLimit: () => dailyWakeLimitOf(appSettingsStore().get()),

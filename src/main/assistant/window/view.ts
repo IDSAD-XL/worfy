@@ -78,7 +78,7 @@ import type { MessageFollower } from '../session/chat'
 import type { StepEvent } from '../session/chat-steps'
 import { chatWorkStarted } from '../session/chat-work'
 import type { AssistantRun } from '../session/runner'
-import { noAnswerText, stuckText } from './no-answer'
+import { noAnswerText, noAnswerTime, stuckText } from './no-answer'
 import { AnswerSteps, memoryChatSteps, type StepsStore } from './steps'
 import { CONVERSATION_KEEP, type Snooze, type StartedOf, type WindowState, type WindowStateStore } from './store'
 
@@ -1315,7 +1315,11 @@ export class AssistantWindow {
       // One that was taken back is gone from the chat; any other has an answer, whatever it says.
       this.begin(id, answer)
       const said = run.outcome === 'answered' && run.text !== null && run.text.trim() !== '' ? run.text : null
-      if (said === null) return this.answer(answer, { text: noAnswerText(run, this.deps.now()), state: 'failed' })
+      if (said === null) {
+        const now = this.deps.now()
+        const time = noAnswerTime(run, now)
+        return this.answer(answer, { text: noAnswerText(run, now), state: 'failed', ...(time === null ? {} : { time }) })
+      }
       const round = parseRound(said)
       if (round.kind !== 'round') return this.answer(answer, { text: said, state: 'done' })
       // Known before the answer shows: no button stands on somebody else's questions, not for a moment.
@@ -1383,7 +1387,7 @@ export class AssistantWindow {
   }
 
   /** The pending answer ends in any case. */
-  private answer(id: string, change: Pick<ConversationMessage, 'text' | 'state' | 'copied'>): void {
+  private answer(id: string, change: Pick<ConversationMessage, 'text' | 'state' | 'copied' | 'time'>): void {
     this.keep((state) => {
       const message = state.conversation.find((each) => each.id === id)
       if (message !== undefined) Object.assign(message, change, { at: this.deps.now() })

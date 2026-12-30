@@ -8,7 +8,24 @@
 // code, which only this Machine's screen may show. Tokens and certificate fingerprints never
 // appear in this contract.
 import { z } from 'zod'
+import { OWNER_CHECK_PLATFORMS } from '../projects/action-templates'
 import { eventChannel, invokeChannel } from './channels'
+
+/**
+ * The platforms a Machine names in its `hello` (src/main/link/messages.ts): the ones an item of Acceptance is checked on
+ * (src/shared/projects/action-templates.ts), and `ios`, a phone (worfy-mobile ticket 02, ADR-0133), on which none is.
+ */
+export const LINK_PLATFORMS = [...OWNER_CHECK_PLATFORMS, 'ios'] as const
+export type LinkPlatform = (typeof LINK_PLATFORMS)[number]
+
+/**
+ * Whether a Machine of `platform` is a phone. One that named none is a computer: a build before worfy-acceptance ticket 07.
+ * The platform is what the Machine says of itself: it decides whom worfy dials, waits for and offers, and what a row
+ * says, never a right (ADR-0133).
+ */
+export function isPhone(platform: LinkPlatform | undefined): boolean {
+  return platform === 'ios'
+}
 
 /** This Machine: its id and name, the link protocol it speaks and its build version. */
 export const linkMachineSchema = z.object({
@@ -139,6 +156,10 @@ export const linkedMachineViewSchema = z.object({
   hint: z.string().min(1).optional(),
   /** A dial to it runs now (worfy-link ticket 37): the row's "Reconnect" waits for it. Absent: none. */
   dialing: z.boolean().optional(),
+  /** The platform it named last, connected or not; absent when it named none, and it is a computer then (isPhone). */
+  platform: z.enum(LINK_PLATFORMS).optional(),
+  /** When a phone was last connected (ms since epoch); a computer has none. */
+  lastSeen: z.number().optional(),
 })
 export type LinkedMachineView = z.output<typeof linkedMachineViewSchema>
 

@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { HarnessClaudeCheck, type HarnessClaudeDeps } from '../../src/main/first-run/harness-claude'
 import { writePrivate, writePrivateText } from '../../src/main/insights/outbox'
 import { FileSecretStore } from '../../src/main/link/secrets'
 import { moveWhenFree } from '../../src/main/storage/move'
+import { restartFile, Restarts, type RestartsOptions } from '../../src/main/update/restart'
 import { removeTestTree } from '../remove'
 
 vi.mock('../../src/main/storage/move', async (original) => {
@@ -41,12 +43,9 @@ const OWN_MOVES: Readonly<Record<string, readonly [times: number, why: string]>>
   'results/card-pictures.ts': [1, 'a picture'],
   'terminal/shell-integration.ts': [1, 'a folder of scripts'],
   'vendors/account-folders.ts': [1, 'a file of a Vendor account'],
-  // JSON of worfy that has no second try yet.
-  'agent/live-sessions.ts': [1, 'written again at the next change of a Session'],
-  'first-run/harness-claude.ts': [1, 'a cache'],
-  'github/pr-review-draft.ts': [2, 'the draft of a review: the first has a second try of its own, the one at the quit has none'],
-  'update/restart.ts': [1, 'the record of a restart that did not start'],
-  'usage/transcript-index/store.ts': [2, 'a cache'],
+  // JSON of worfy with a second try of its own, whose pauses do not stop main.
+  'agent/live-sessions.ts': [1, 'tried again 100 ms later and on, until it is written (tryAgain)'],
+  'github/pr-review-draft.ts': [1, 'the draft of a review; the write at the quit goes through moveWhenFree'],
 }
 
 const FS = String.raw`["'](?:node:)?fs(?:/promises)?["']`
@@ -163,5 +162,21 @@ describe('a file that another program holds for a moment on Windows', () => {
     expect(store.keys()).toEqual([])
     expect(waited).toBe(2)
     expect(readdirSync(folder)).toEqual([store.setAside])
+  })
+
+  // Of these two the owner of the write is private: what calls it needs a Claude Code, or a helper that starts.
+  it('does not lose the answer of the checks of the Harness', () => {
+    const file = join(folder, 'harness-claude.json')
+    const check = new HarnessClaudeCheck({ cacheFile: file } as HarnessClaudeDeps) as unknown as { write(entry: object): void }
+    check.write({ claudeVersion: '2.1.330', harnessVersion: '0.4.12', at: '2026-12-30T10:00:00.000Z', outcomes: [], warnings: [] })
+    expect(waited).toBe(2)
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ entries: [{ claudeVersion: '2.1.330' }] })
+  })
+
+  it('does not lose the record that a restart which did not start had replaced', () => {
+    const restarts = new Restarts({ dir: folder } as RestartsOptions) as unknown as { restoreRecord(before: string): void }
+    restarts.restoreRecord('{"v":1}')
+    expect(waited).toBe(2)
+    expect(readFileSync(restartFile(folder), 'utf8')).toBe('{"v":1}')
   })
 })

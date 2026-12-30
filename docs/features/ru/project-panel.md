@@ -98,7 +98,8 @@ Project panel открывается на Work; после окна Subagent-а 
 #### Needs you
 
 То, что ждёт вас в Project-е, по одному Ask-у на строку, каждый начинается со своего глагола. Когда ничего не ждёт,
-раздела нет совсем. Ask-и, в порядке списка:
+раздела нет совсем. У Ask-а Session тот же заголовок, что показывает её Node на Canvas; заголовок, который worfy ещё не
+прочитал, появляется чуть позже, а до того в строке стоит «Session» и начало id. Ask-и, в порядке списка:
 
 | Глагол | Что ждёт | Что показывает Ask | Куда идёт ответ |
 |---|---|---|---|
@@ -316,7 +317,7 @@ Unpin неактивны при любом доступе ([Results and Library]
 | Ask, список Ask-ов Project-а, их порядок и счёт | `src/shared/asks/asks.ts` |
 | Кого ждёт Ticket | `src/shared/asks/who-waits.ts` |
 | Stage → шаг In work | `src/shared/asks/stage-step.ts` |
-| Hub Ask-ов, его источники в приложении, его записи | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (раунды вопросов), `src/main/asks/history-reads.ts` (сколько историй Codex читается сразу), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
+| Hub Ask-ов, его источники в приложении, его записи | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (раунды вопросов), `src/main/asks/history-reads.ts` (сколько историй Codex читается сразу), `src/main/asks/session-titles.ts` (заголовки Session-ов), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
 | Каналы `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
 | Ask-и в окне | `src/renderer/project-panel/asks-store.ts` |
 | Project panel, её вкладки, её место, полоса | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
@@ -330,7 +331,8 @@ Unpin неактивны при любом доступе ([Results and Library]
 Главные test-ы: `test/unit/asks.test.ts` (каждая строка таблицы, порядок, «Sent» и «Not recorded yet», остановки run-а,
 Product Session с работающим Subagent-ом и без, Stage → шаг, кого ждёт Ticket); `test/contract/asks-hub.test.ts`
 (изменение источника доходит до окна, один и тот же список не отправляется дважды, Linked machine видит только свои
-Project-ы, записи переживают перезапуск, в репозиторий ничего не попадает); `test/unit/session-polls.test.ts` (с каким раундом Session
+Project-ы, записи переживают перезапуск, в репозиторий ничего не попадает); `test/contract/asks-session-titles.test.ts`
+(заголовок Session, которую ведёт worfy, на Claude Code и на Codex); `test/unit/session-polls.test.ts` (с каким раундом Session
 ждёт, как далеко назад его ищут, что текст его не хранится и когда непрочитанную историю читают снова); `test/contract/main-thread-budget.test.ts`
 (hub в пределах бюджета); `test/unit/project-panel.test.tsx` (вкладки, ширина, полоса, узкое окно);
 `test/unit/project-panel-needs-you.test.tsx` и `test/unit/project-panel-resume.test.tsx` (ответы, один раскрытый Ask,

@@ -72,7 +72,7 @@ import type { HistorySession } from '../../shared/ipc/claude-home'
 import type { GateQueueView } from '../../shared/ipc/gate-queue'
 import type { PrInboxRow, PrInboxSnapshot } from '../../shared/ipc/pr-inbox'
 import type { PrFollowAction } from '../../shared/projects/action-templates'
-import type { LinkedMachineView } from '../../shared/ipc/link'
+import { isPhone, type LinkedMachineView } from '../../shared/ipc/link'
 import type { UpdateSnapshot } from '../../shared/ipc/update'
 import { failureReason } from '../../shared/ipc/channels'
 import { epicNodeId, shownOnCanvas, SOURCE_NODE_KINDS, ticketNodeId } from '../../shared/layout/derived'
@@ -741,12 +741,12 @@ function manualCheckCommands({ project, model }: CommandContext): PaletteCommand
   return commands
 }
 
-/** "Reconnect machine…" for each Linked machine without a connection, "Remove machine…" for each one. */
+/** "Reconnect machine…" for each linked computer without a connection (worfy dials no phone), "Remove machine…" for each Linked machine. */
 function machineCommands({ linked }: CommandContext): PaletteCommand[] {
   const machines = linked ?? linkStateNow()?.linked ?? []
   const commands: PaletteCommand[] = []
   for (const machine of machines) {
-    if (machine.certificateChanged || machine.state !== 'online') {
+    if (!isPhone(machine.platform) && (machine.certificateChanged || machine.state !== 'online')) {
       commands.push({
         id: `machine-reconnect:${machine.id}`,
         group: 'Action',

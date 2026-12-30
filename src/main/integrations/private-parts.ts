@@ -4,6 +4,7 @@
 // - a Linked machine never gets them (integrationForLinked): it reads the host and the command alone;
 // - an error's text hides them as it hides the kept secrets (keysOf goes to scrubServiceText): a service quotes the path it
 //   was asked for, and the text goes to the statuses, the Health check rows, the agent and a Linked machine.
+import { commandWords } from '../../shared/integrations/command-line'
 import type { Integration, IntegrationTransport } from '../../shared/integrations/types'
 
 /** What a Linked machine reads in place of a stdio server's arguments and of each variable's value. */
@@ -117,6 +118,21 @@ function keysOfAddress(url: URL, depth = 0): string[] {
 }
 
 /**
+ * The keys among `args`, the first of which stands after `before`. An argument with spaces — a command for a shell, a
+ * connection string — is looked into as a whole and by its words, those the field Arguments would read and those between
+ * the spaces (worfy-polish ticket 612).
+ */
+function keysOfArguments(args: readonly string[], before = '', depth = 0): string[] {
+  return args.flatMap((arg, at) => {
+    const previous = args[at - 1] ?? before
+    const inside = depth < DEPTH && /\s/u.test(arg) ? [commandWords(arg), arg.trim().split(/\s+/u)] : []
+    // `--token <value>`: the option before names the argument, unless it has its value: `--token=<value>`.
+    const name = !arg.startsWith('-') && /^-[^=]*$/u.test(previous) ? previous : ''
+    return [...keysIn(arg, name), ...inside.flatMap((words) => keysOfArguments(words, previous, depth + 1))]
+  })
+}
+
+/**
  * The parts of `transport` that are, or look like, a key: what no text may carry, the longest first, so one that holds
  * another goes whole.
  *
@@ -129,8 +145,7 @@ export function keysOf(transport: IntegrationTransport): string[] {
     transport.kind === 'http'
       ? keysOfAddress(new URL(transport.url))
       : [
-          // `--token <value>`: the option before names the argument, unless it has its value: `--token=<value>`.
-          ...transport.args.flatMap((arg, at) => keysIn(arg, !arg.startsWith('-') && /^-[^=]*$/u.test(transport.args[at - 1] ?? '') ? transport.args[at - 1]! : '')),
+          ...keysOfArguments(transport.args),
           ...Object.entries(transport.env).flatMap(([name, value]) => keysIn(value, name)),
         ]
   return [...new Set(keys)].sort((a, b) => b.length - a.length)

@@ -46,8 +46,14 @@ export interface CopyJob {
 /** The page's answer: the copy, null for a picture no wider than the width, or why there is none. */
 export type CopyAnswer = { id: number; copy: Rendition | null } | { id: number; error: string }
 
-/** A copy the hidden renderer was not asked for: it is not ready, or never got ready. Main makes it at once. */
+/** A copy the hidden renderer was not asked for: it is not ready, never got ready, or the app quits. Main makes it at once. */
 export class CopyNotReady extends Error {}
+
+/** The hidden renderer ended before it answered: the next copy gets a new one. */
+export class CopyRendererGone extends Error {}
+
+/** A copy of more bytes than its picture: a small flat PNG may grow as a JPEG. It is not taken. */
+export class CopyLarger extends Error {}
 
 /** The types a copy may have: those encodeRendition gives in main. */
 const COPY_TYPES = new Set(['image/jpeg', 'image/png'])
@@ -100,9 +106,15 @@ function copyRendererPage(quality: number): string {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
 
-/** The hidden renderer of one app: `resize` sends it a job, `close` closes it, `pending` counts the jobs it waits for. */
+/**
+ * The hidden renderer of one app: `resize` sends it a job, `close` closes it, `pending` counts the jobs it waits for.
+ * `ready` makes it when there is none, and resolves once its page is ready, or never will be: a copy that main must not
+ * make itself waits for it (offMainOnlyResizer of protocol.ts); it rejects when the renderer ends meanwhile. After `close`,
+ * at the end of the app, no renderer is made any more: `ready` and `resize` reject.
+ */
 export interface CopyRenderer {
   resize: OffMainResize
+  ready(): Promise<void>
   close(): void
   pending(): number
 }
@@ -112,12 +124,14 @@ const own = (bytes: Uint8Array): Uint8Array => (bytes.byteOffset === 0 && bytes.
 
 /**
  * The hidden renderer: its view, kept here so it is not collected while it lives, and whether its page said it is
- * ready (`ready`), has not yet (`starting`), or never will (`failed`: it did not load, or not in time).
+ * ready (`ready`), has not yet (`starting`), or never will (`failed`: it did not load, or not in time). `started`
+ * resolves once it is not `starting` any more, and rejects when it ends before.
  */
 interface OpenRenderer {
   view: WebContentsView
   contents: WebContents
   state: 'starting' | 'ready' | 'failed'
+  started: Promise<void>
 }
 
 /**
@@ -127,6 +141,7 @@ interface OpenRenderer {
 export function createCopyRenderer(quality: number, preload = join(import.meta.dirname, '../preload/index.cjs')): CopyRenderer {
   let open: OpenRenderer | null = null
   let closeOnQuit = false
+  let closed = false
   const jobs = new Map<number, { resolve: (copy: Rendition | null) => void; reject: (error: Error) => void; limit: number }>()
   let next = 1
 
@@ -143,7 +158,7 @@ export function createCopyRenderer(quality: number, preload = join(import.meta.d
       return job.reject(new Error('the renderer of the copies answered something other than a JPEG or a PNG'))
     }
     // A copy is smaller than its picture: a larger answer is no copy main asked for.
-    if (copy.bytes.byteLength > job.limit) return job.reject(new Error(`the renderer of the copies answered ${copy.bytes.byteLength} bytes for a picture of ${job.limit}`))
+    if (copy.bytes.byteLength > job.limit) return job.reject(new CopyLarger(`the renderer of the copies answered ${copy.bytes.byteLength} bytes for a picture of ${job.limit}`))
     job.resolve({ bytes: copy.bytes, type: copy.type })
   }
 
@@ -157,9 +172,18 @@ export function createCopyRenderer(quality: number, preload = join(import.meta.d
       webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, session: copies, backgroundThrottling: false, spellcheck: false },
     })
     const contents = view.webContents
-    const made: OpenRenderer = { view, contents, state: 'starting' }
+    let startEnded = (): void => undefined
+    let endedEarly: (gone: CopyRendererGone) => void = () => undefined
+    const started = new Promise<void>((resolve, reject) => {
+      startEnded = resolve
+      endedEarly = reject
+    })
+    // Nobody may be waiting for it (resize does not).
+    started.catch(() => undefined)
+    const made: OpenRenderer = { view, contents, state: 'starting', started }
     const fail = (): void => {
       if (made.state === 'starting') made.state = 'failed'
+      startEnded()
     }
     const late = setTimeout(fail, COPY_RENDERER_READY_LIMIT_MS)
     late.unref?.()
@@ -169,14 +193,17 @@ export function createCopyRenderer(quality: number, preload = join(import.meta.d
     contents.ipc.handle(IPC_CHANNEL_PREFIX + COPY_READY_CHANNEL, () => {
       clearTimeout(late)
       if (made.state === 'starting') made.state = 'ready'
+      startEnded()
     })
     contents.on('render-process-gone', () => contents.close())
     contents.once('destroyed', () => {
       clearTimeout(late)
       if (open === made) open = null
+      const gone = new CopyRendererGone('the renderer of the copies is gone')
+      endedEarly(gone)
       for (const [id, job] of jobs) {
         jobs.delete(id)
-        job.reject(new Error('the renderer of the copies is gone'))
+        job.reject(gone)
       }
     })
     if (!closeOnQuit) {
@@ -188,10 +215,16 @@ export function createCopyRenderer(quality: number, preload = join(import.meta.d
     return made
   }
 
+  /** The renderer, made when there is none; throws once closed: one made while the app quits would be closed by nobody. */
+  const opened = (): OpenRenderer => {
+    if (closed) throw new CopyNotReady('the renderer of the copies is closed')
+    return (open ??= start())
+  }
+
   const renderer: CopyRenderer = {
     async resize(bytes, width, signal) {
       signal.throwIfAborted()
-      const current = (open ??= start())
+      const current = opened()
       if (current.state !== 'ready' || current.contents.isDestroyed()) {
         throw new CopyNotReady(current.state === 'failed' ? 'the renderer of the copies did not get ready' : 'the renderer of the copies is not ready yet')
       }
@@ -202,7 +235,9 @@ export function createCopyRenderer(quality: number, preload = join(import.meta.d
         current.contents.send(IPC_CHANNEL_PREFIX + COPY_JOB_CHANNEL, { id, width, bytes: own(bytes) } satisfies CopyJob)
       })
     },
+    ready: async () => opened().started,
     close() {
+      closed = true
       const current = open
       open = null
       if (current !== null && !current.contents.isDestroyed()) current.contents.close()

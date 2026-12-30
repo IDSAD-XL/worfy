@@ -61,7 +61,7 @@ version comes in only as a PR of its own.
 | `to-tickets` | `/worfy:to-tickets`, by hand only | Cuts a plan into Tickets, each with its `Blocked by` |
 | `wayfinder` | `/worfy:wayfinder`, by hand only | A map of decision Tickets for work larger than one Session, resolved one at a time |
 | `grill-me` | `/worfy:grill-me`, by hand only | A grilling of a plan, through `grilling` |
-| `grilling` | The model | Questions about a plan, one at a time |
+| `grilling` | The model | Questions about a plan, in rounds: each with advice, as a choice of lettered options or as a yes or no |
 | `handoff` | `/worfy:handoff`, by hand only | Compacts the conversation into a document for the next agent |
 | `teach` | `/worfy:teach`, by hand only | Teaches a topic inside the working folder |
 | `to-questionnaire` | `/worfy:to-questionnaire`, by hand only | A questionnaire for the person who knows the answer |
@@ -531,7 +531,9 @@ the status's context is read from the body, which gh sends, not from a `-f conte
 case. With `workflow.merge: null` (people merge) every agent's
 `gh pr merge` is refused (`merge-by-people`); with `workflow.ci: batch` `land` is not asked: the main Session merges, a
 Subagent is refused, and the other rules hold. The check reads commands behind `env`, `timeout`, `xargs` (with their
-options and the values of those: `timeout -s KILL 60`, `xargs -I {}`), `sudo`, in a shell's `-c` script, in the script
+options and the values of those: `timeout -s KILL 60`, `xargs -I {}`; the words after `env` by its own rules, so
+`env A-B=x …` and the text of `env -S "…"` too, and when they cannot be read, a command that looks like a merge, a push or
+a mark is refused, and for the other rules the options are skipped), `sudo` with its options and assignments, in a shell's `-c` script, in the script
 PowerShell gets with `-Command` or `-EncodedCommand` and `cmd` with `/c` or `/k` (`powershell "…"` with no option is not
 read, and what follows `-File x.ps1` is that script's arguments), in `eval` and `$( … )`, and past the shell's keywords (`if … then`, `for … do`, `{ … }`, `!`,
 `time`, `coproc`, a function body, and zsh's `noglob`, `nocorrect`, `repeat <N>`) — sections of the guard that judge paths and system settings read the same; it is lexical, so a script that runs `gh` or `git` itself passes. A folder

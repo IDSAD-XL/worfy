@@ -21,7 +21,7 @@ public repository `IDSAD-XL/worfy`, without sign-in. The head is an Available up
 - GitHub's comparison says it is ahead of the commit the copy runs. A copy built from a branch GitHub does not have gets
   no Update;
 - the commits between the two change at least one path outside `docs/`, `.scratch/`, `test/`, `.github/`,
-  `insights-server/` (it runs at Cloudflare, not in the app) and the Markdown files of the repository root. A list of 300 files, where GitHub cuts it, counts as a change.
+  `insights-server/`, `push-server/` (the two run at Cloudflare, not in the app), `mobile/` (the app on the iPhone) and the Markdown files of the repository root. A list of 300 files, where GitHub cuts it, counts as a change.
 
 Texts name a version by its build number, as the version chip does: `<major>.<minor>.<N>`, where N counts the commits from the
 start of the history to that commit ([Settings → General → Version](app-shell.md#settings)). The number of the new
@@ -54,7 +54,7 @@ The dot and the Health row stay until the Update is installed. The toasts:
 | "The update did not start: <reason>" | Show log, when a build left a log | "Update worfy" was refused: there is no new version to build, or this update is being built already |
 | "Harness out of date: <from> → <to>" | Update, Later | The installed Harness is behind this copy's |
 | "worfy updated to <version>. The new Harness applies from the next Session." | None | The first start after a restart into an Update |
-| "Fixed: <text>. You hit this <N> times.", up to three such lines | Got it | Under "worfy updated to …", when this build fixes errors you had. Only while worfy sends its daily Reports: see [Storage and diagnostics](storage-and-diagnostics.md#the-daily-report) |
+| "Fixed: <text>. You hit this <N> times.", up to three such lines | Got it | Under "worfy updated to …", when this build fixes errors you had. Only while worfy sends its daily Reports: see [Daily reports](insights.md#fixed--after-an-update) |
 | "worfy is back to <version>. Automatic updates wait for the next commit on main." | None | The first start after a roll back |
 | "worfy was not updated to <version>: <reason>", or "rolled back" in place of "updated" | None | The restart or the roll back did not happen, or the new copy does not run after it |
 | "The Harness was not updated" | Open Health | The Harness of the new copy did not install |

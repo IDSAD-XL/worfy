@@ -325,6 +325,8 @@ export interface RunSession {
   removeQueued(id: string): boolean
   /** The Session's live background tasks, ambient ones left out (ADR-0029). */
   backgroundTasks(): BackgroundTask[]
+  /** Whether a turn may start with the end of a background task (Session.reportTurn); absent: it may. False: nothing waits for one. */
+  readonly reportTurn?: boolean
   /** Force stop: holds the queue, interrupts a running turn and waits for it, `timeoutMs` at most (Session.halt). */
   halt(timeoutMs?: number): Promise<unknown>
   /**
@@ -403,6 +405,8 @@ export interface RunJournalLike {
   append(fields: JournalEventFields, epic?: string): Promise<void>
   /** Marks that the run is alive now (journal.ts, RunJournal.alive); absent: no mark is kept. */
   alive?(): Promise<void>
+  /** Each line is on the disk as append() returns, from now on (journal.ts, RunJournal.writeAtOnce); absent: it never is. */
+  writeAtOnce?(): void
 }
 
 /**
@@ -565,6 +569,8 @@ export interface AutopilotDeps {
   aliveAt?(run: string): Promise<string | null>
   /** How often a run marks that it is alive (default ALIVE_EVERY_MS). */
   aliveEveryMs?: number
+  /** The system worfy runs on (default that of this process): at a shutdown of Windows the last lines are written at once (recordQuit). */
+  platform?: NodeJS.Platform
   /** Whether the Project is paused now (ProjectStore.paused, worfy-polish ticket 183): a Run a restart cut off is not continued by itself then. */
   paused?(projectId: string): boolean
   /**
@@ -617,7 +623,7 @@ export interface AutopilotDeps {
   endReadMs?: number
   /** The key of the origin of the Project's root (origin.ts, readOriginKey), null without one. Without it no start asks. */
   origin?(root: string): Promise<string | null>
-  /** Asks every Linked machine for its runs (src/main/link/autopilot-runs.ts); without it no Linked machine is asked. */
+  /** Asks every Linked machine but a phone for its runs (src/main/link/autopilot-runs.ts); without it none is asked. */
   linkedRuns?(): Promise<readonly LinkedRuns[]>
   /** This Machine as the link knows it, for the state of its runs; null while it has no Linked machines or the link does not run. */
   machine?(): { id: string; name: string } | null
@@ -1605,6 +1611,8 @@ export class Autopilot {
   private readonly starting = new Map<string, { epic: string; origin: string | null; run?: Run }>()
   /** Set by stopAll(): a start still asking the Linked machines does not go. */
   private quitting = false
+  /** Windows shuts down: no line of a journal waits for a later turn of the event loop (recordQuit). */
+  private atOnce = false
   /** Stopped runs whose Orchestrator still waits for its background tasks; each one's app-quit. */
   private readonly lingering = new Set<() => Promise<void>>()
   /** The same stopped runs by Project: ends one's wait without a journal line, when a new run takes its Orchestrator over. */
@@ -3474,9 +3482,17 @@ export class Autopilot {
    * every Session). A stopped run still waiting for its Orchestrator's background tasks — after a shutdown of the
    * system, which skips the halt and so recordKilled — journals them as killed (`tasks-killed`, ADR-0029). Settles
    * once every line is written.
+   *
+   * Windows may end worfy as soon as the listener of a window's `session-end` returns (worfy-polish ticket 611): after its
+   * shutdown the lines are written synchronously, all of them before the first await. macOS and Linux wait for worfy.
    */
   async recordQuit(cause: SuspendCause): Promise<void> {
     this.quitting = true
+    if (cause === 'shutdown' && (this.deps.platform ?? process.platform) === 'win32') {
+      this.atOnce = true
+      // Also what a run has on its way already, its `run-stopped` say.
+      for (const run of this.runs.values()) run.journal?.writeAtOnce?.()
+    }
     await Promise.all([...[...this.runs.values()].filter((run) => run.running).map((run) => this.suspendEnd(run, cause)), ...[...this.lingering].map((quit) => quit())])
   }
 
@@ -4946,7 +4962,7 @@ export class Autopilot {
 
   /**
    * In phase `tasks`, the wait for the background tasks: their limit while any lives, the grace
-   * time for the task-notification turn once none does. Set when the phase begins and, with
+   * time for the task-notification turn once none does, none on a Vendor that starts no such turn. Set when the phase begins and, with
    * `restart`, set again on every task event; cleared in every other phase. When the limit runs
    * out, a live task whose output file changed since it was set starts it over.
    */
@@ -4956,7 +4972,10 @@ export class Autopilot {
     if (!tasks || restart) this.clearTasksTimer(run)
     if (!tasks || run.tasksTimer !== null) return
     const live = this.liveTasks(run)
-    const ms = live.length > 0 ? (this.deps.backgroundStallMs ?? BACKGROUND_STALL_MS) : (this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
+    // A request parked for the owner starts the limit over (below), so it needs the time there too.
+    const noWait = run.session?.reportTurn === false && (run.session.parkedRequests?.() ?? 0) === 0
+    const grace = noWait ? 0 : (this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
+    const ms = live.length > 0 ? (this.deps.backgroundStallMs ?? BACKGROUND_STALL_MS) : grace
     // The output files of the live tasks as the limit starts; none in the grace time, when no task lives.
     const marks: OutputMarks | null = live.length > 0 ? outputMarks(run.taskOutputs, live) : null
     run.tasksTimer = this.awakeLimit(ms, () => {
@@ -4968,7 +4987,7 @@ export class Autopilot {
         // in one silent Bash, worfy-polish ticket 61): the limit starts over.
         if (marks !== null && outputChanged(marks, outputMarks(run.taskOutputs, this.liveTasks(run)))) return this.tasksTimer(run, false)
         return this.readAndFeed(run, 'stop', (tickets) => {
-          run.turnMayCome = true
+          run.turnMayCome = run.session?.reportTurn !== false
           return { type: 'tasks-timeout', tasks: this.liveTasks(run).length, tickets }
         }, 'claims')
       })
@@ -5590,6 +5609,8 @@ export class Autopilot {
 
   /** The line of write() in `journal`. */
   private async append(run: Run, journal: RunJournalLike, fields: JournalEventFields, epic: string): Promise<void> {
+    // A stopped run that waits for its tasks is not among `runs`.
+    if (this.atOnce) journal.writeAtOnce?.()
     try {
       await journal.append(fields, epic)
     } catch (error) {

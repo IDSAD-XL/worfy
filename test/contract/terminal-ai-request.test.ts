@@ -23,12 +23,13 @@ import { spawnShellPty, TerminalRegistry, type SpawnPty, type TerminalSink } fro
 import { ShellIntegration } from '../../src/main/terminal/shell-integration'
 import { AssistService, type AssistBackend } from '../../src/main/terminal-ai/assist'
 import { fakeAssistBackend, type FakeAnswer, type FakeLogEntry } from '../../src/main/terminal-ai/fake-backend'
-import { clockText, refusalText, requestWords } from '../../src/main/terminal-ai/features/command-request'
+import { refusalText, requestWords } from '../../src/main/terminal-ai/features/command-request'
 import { featureModules, ShellLink, type FeatureLoader, type ShellAsk, type ShellFeature, type ShellReply } from '../../src/main/terminal-ai/shell-link'
 import { TerminalAiSettingsStore } from '../../src/main/terminal-ai/settings'
 import type { LimitWindowState } from '../../src/shared/agent/limits'
 import { accessOf, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { MAX_FIELD_CHARS } from '../../src/shared/terminal-ai/context'
+import { limitsNote } from '../../src/shared/terminal-ai/limits-note'
 import type { TerminalAiSettingsPatch } from '../../src/shared/terminal-ai/settings'
 import { APP_URL, INDEX_HTML } from '../app-url'
 import { removeTestTree } from '../remove'
@@ -627,7 +628,7 @@ describe('the Limits', () => {
     const s = await start({ world: w })
     const from = s.t.text().length
     s.t.type(`${REQUEST_LINE}\r`)
-    const note = `Limits reached until ${clockText(resetsAt * 1000, Date.now())}`
+    const note = limitsNote(resetsAt * 1000, Date.now())
     await vi.waitFor(() => expect(hasGreyNote(s.t.text().slice(from), note), JSON.stringify(s.t.text().slice(from))).toBe(true), WAIT)
     await sleep(300)
     expect(w.requests()).toEqual([])
@@ -806,6 +807,17 @@ describe('the channels of the ⌘I panel', () => {
     expect(existsSync(join(root, MARK_FILE))).toBe(false)
     expect(p.written).toEqual(p.t.typed)
     expect(p.requests()).toMatchObject([{ feature: 'request', model: 'sonnet', context: { request: WORDS, line: '', cwd: root } }])
+  })
+
+  it('Limits rejected: a refusal with the moment they reset, for the clock of the window, and no request', async (context) => {
+    needsZsh(context)
+    const w = world()
+    w.answers(answering())
+    const resetsAt = Math.round(Date.now() / 1000) + 2 * 3600
+    w.limits.record([{ window: 'five_hour', state: limitWindow({ status: 'rejected', utilization: 1, resetsAt }) }])
+    const p = await panel({ world: w })
+    expect(await p.call('terminalAi.request', { projectId: PROJECT, nodeId: NODE, text: WORDS })).toEqual({ ok: true, value: { ok: false, message: limitsNote(resetsAt * 1000, Date.now()), until: resetsAt * 1000 } })
+    expect(p.requests()).toEqual([])
   })
 
   it('the line the panel read off the screen goes into the context, redacted; a line with a space at its start does not', async (context) => {

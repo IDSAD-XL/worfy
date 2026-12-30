@@ -138,6 +138,8 @@ function Change({ card, change, several }: { card: ChangeCardView; change: CardC
   )
 }
 
+const ASKS = 'What should be different?'
+
 /** What should be different, in the person's words: it goes to the chat, and the card with it. */
 function Correction({ cardId, onRefused }: { cardId: string; onRefused(reason: string | null): void }): ReactElement {
   const [text, setText] = useState('')
@@ -153,7 +155,8 @@ function Correction({ cardId, onRefused }: { cardId: string; onRefused(reason: s
         void send()
       }}
     >
-      <input id={id} type="text" value={text} maxLength={4_000} placeholder="What should be different?" aria-label="What should be different?" autoComplete="off" onChange={(event) => setText(event.target.value)} />
+      {/* The tooltip: the least width of the sidebar cuts the placeholder. */}
+      <input id={id} type="text" value={text} maxLength={4_000} placeholder={ASKS} aria-label={ASKS} title={ASKS} autoComplete="off" onChange={(event) => setText(event.target.value)} />
       <button type="submit" className="w-asst-button" disabled={text.trim() === ''}>
         Send
       </button>

@@ -16,11 +16,13 @@
 // - A file that cannot be removed (no permission; on Windows, open in another program) stops nothing: a warning, the
 //   other files are read, and the next start judges it again by the same rules and tries again.
 // - A file that cannot be saved (no space; on Windows, open in another program) does not stop the save of the others: it
-//   stays unsaved for the next save, with one warning until it is saved.
+//   stays unsaved for the next save, with one warning until it is saved. One that is open only for a moment is waited for,
+//   half a second at most for all the files of one save, or of one load.
 import { createHash } from 'node:crypto'
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { moveWhenFree, sharedWait } from '../../storage/move'
 import { removeFile } from '../../storage/remove'
 import { AGENT_FILE, SESSION_FILE, statOf, type Kept, type Rest, type TranscriptCache } from '../../work-track/transcripts'
 import { indexKey, TranscriptIndex, type OtherProjectsAnswer, type TranscriptIndexOptions } from './index'
@@ -134,6 +136,8 @@ export class SavedIndex implements IndexAnswers {
   private readonly loading: string
   private timer: ReturnType<typeof setTimeout> | null = null
   private loaded: Promise<void> | null = null
+  /** The wait for the files another program holds, one for each save and for the load. */
+  private wait = sharedWait()
 
   constructor(options: SavedIndexOptions) {
     this.folder = options.folder
@@ -165,6 +169,7 @@ export class SavedIndex implements IndexAnswers {
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = null
     this.firstUnsaved = null
+    this.wait = sharedWait()
     const horizon = this.now() - HORIZON_MS
     // The files that fail for the first time, and why the first of them did.
     const failed: string[] = []
@@ -197,17 +202,17 @@ export class SavedIndex implements IndexAnswers {
       if (saved !== null) parses.push(saved)
     }
     if (parses.length === 0) {
-      removeFile(target)
+      removeFile(target, { wait: this.wait })
       return
     }
     const temporary = `${target}.${process.pid}.tmp`
     try {
       writeFileSync(temporary, JSON.stringify({ version: INDEX_VERSION, dir, name, parses } satisfies SavedFile))
-      renameSync(temporary, target)
+      moveWhenFree(temporary, target, { wait: this.wait })
     } catch (error) {
       try {
         // On a full disk the half written files of a whole save would take the space that is left.
-        removeFile(temporary)
+        removeFile(temporary, { wait: this.wait })
       } catch {
         // Not there, or not to be removed now: a start removes it once it is old (removeOld).
       }
@@ -344,7 +349,7 @@ export class SavedIndex implements IndexAnswers {
       at: (file) => void quietly(() => writeSync(fd, `${file}\n`, 0)),
       done: () => {
         quietly(() => closeSync(fd))
-        quietly(() => removeFile(this.loading))
+        quietly(() => removeFile(this.loading, { wait: this.wait }))
       },
     }
   }
@@ -360,7 +365,7 @@ export class SavedIndex implements IndexAnswers {
     for (const name of names) {
       const path = join(folder, name)
       try {
-        if (statSync(path).mtimeMs < this.now() - KEEP_ASIDE_MS) removeFile(path)
+        if (statSync(path).mtimeMs < this.now() - KEEP_ASIDE_MS) removeFile(path, { wait: this.wait })
       } catch {
         // Gone already, or not to be removed now: the next start tries again.
       }
@@ -373,7 +378,7 @@ export class SavedIndex implements IndexAnswers {
    */
   private remove(path: string): boolean {
     try {
-      removeFile(path)
+      removeFile(path, { wait: this.wait })
       return true
     } catch (error) {
       this.warn(`worfy: a file of the transcript index was not removed, the next start tries again: ${basename(path)}: ${error instanceof Error ? error.message : String(error)}`)
@@ -387,7 +392,7 @@ export class SavedIndex implements IndexAnswers {
     try {
       mkdirSync(folder, { recursive: true })
       const aside = join(folder, `${basename(path, '.json')}.${new Date(this.now()).toISOString().replace(/[:.]/gu, '-')}.json`)
-      renameSync(path, aside)
+      moveWhenFree(path, aside, { wait: this.wait })
       // Dated when it was set aside: its age is counted from then (removeOld).
       const now = new Date(this.now())
       utimesSync(aside, now, now)

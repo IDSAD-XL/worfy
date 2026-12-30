@@ -4,8 +4,8 @@ import { ESLint } from 'eslint'
 import { describe, expect, it } from 'vitest'
 
 // The repository's own ESLint config is the guard for the process boundaries in spec.md:
-// src/renderer, src/card-runtime and src/shared never import Electron, Node or src/main, and neither does the
-// insights server (insights-server/src), which runs in the Workers runtime.
+// src/renderer, src/card-runtime and src/shared never import Electron, Node or src/main, and neither do the
+// two servers (insights-server/src, push-server/src), which run in the Workers runtime.
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const eslint = new ESLint({ cwd: repoRoot })
 
@@ -41,6 +41,8 @@ describe('process boundary lint rule', () => {
     ['insights-server/src/probe.ts', "import { dataRoot } from '../../src/main/storage/paths'\nexport { dataRoot }"],
     ['insights-server/src/probe.ts', "export const later = () => import('../../src/main/storage/paths')"],
     ['insights-server/src/jobs/probe.ts', "export type T = typeof import('../../../src/renderer/main')"],
+    ['push-server/src/probe.ts', "import { createSign } from 'node:crypto'\nexport { createSign }"],
+    ['push-server/src/probe.ts', "import { dataRoot } from '../../src/main/storage/paths'\nexport { dataRoot }"],
   ])('rejects %s: %s', async (file, code) => {
     expect(await boundaryErrors(file, code)).toHaveLength(1)
   })

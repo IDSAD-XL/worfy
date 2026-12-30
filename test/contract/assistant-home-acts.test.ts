@@ -205,6 +205,7 @@ class Wire extends EventEmitter {
   private take: (payload: { record: HomeRecord | null }, from: { machineId: string }) => void | Promise<void> = () => undefined
 
   linkedMachines = () => [{ id: MAC, name: 'Mac' }, { id: LAPTOP, name: 'Laptop' }]
+  linkedComputers = this.linkedMachines
   // What the PC knows of the Mac is of no account here: only the Mac calls.
   connectionTo = () => undefined
   isLinked = () => true

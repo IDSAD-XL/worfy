@@ -68,6 +68,21 @@ it('a header given as one argument: its value, and what stands after «Bearer»;
   expect(stdio(['--image', 'node:20', '--listen', 'localhost:8080'])).toEqual([])
 })
 
+// One argument may be a whole line, in quotes when it was typed (worfy-polish ticket 612).
+it('the keys inside an argument with spaces: of a command for a shell, a connection string, a header', () => {
+  const key = ['made', 'upletters'].join('')
+  expect(stdio(['-lc', `npx -y server --api-key ${key}`])).toEqual([key])
+  expect(stdio(['-c', `npx -y server --api-key "${key}" --all`])).toContain(key)
+  expect(stdio(['-c', `sh -c 'npx -y server --header "X-Api-Key: ${key}"'`])).toContain(key)
+  expect(stdio(['-c', `API_KEY=${key} npx -y server`])).toContain(key)
+  expect(stdio(['--dsn', `host=db.example.com password=${key} dbname=shop`])).toEqual([key])
+  expect(stdio([`--dsn=host=db.example.com password='${key}'`])).toContain(key)
+  expect(stdio(['--header', `Authorization: Bearer ${key}`])).toEqual([`Bearer ${key}`, key])
+  // The whole value, as before, and the first word of it, which the option names too.
+  expect(stdio(['--password', `${key} and more`])).toEqual([`${key} and more`, key])
+  expect(stdio(['-c', 'npx -y server --port 8080 --mode streamable'])).toEqual([])
+})
+
 it('the keys of the variables, by their names and by their look', () => {
   expect(stdio([], { LOG_LEVEL: 'debug', DB_PASSWORD: 'opened', HOST: 'db.example.com', LICENCE: 'c40bd1177e93' })).toEqual(['c40bd1177e93', 'opened'])
 })
@@ -90,6 +105,6 @@ it('the longest key first: one that holds another is hidden whole', () => {
 
 it('an argument of 100 000 characters, equal or with an address in an address, is read at once', () => {
   const started = performance.now()
-  for (const text of ['a', '1', '"', '=', '/', '-', '%', ':', ' ', 'a=', 'a:', '[', '{"a":', 'bearer ', 'https://a/?a=', 'https://a/?a%3D=']) stdio([text.repeat(100_000 / text.length)], { KEY: text.repeat(100_000 / text.length) })
+  for (const text of ['a', '1', '"', '=', '/', '-', '%', ':', ' ', 'a=', 'a:', '[', '{"a":', 'bearer ', 'https://a/?a=', 'https://a/?a%3D=', 'a ', '" ', '\' "', '\\" "', '="\\"', '\\ ']) stdio([text.repeat(100_000 / text.length)], { KEY: text.repeat(100_000 / text.length) })
   expect(performance.now() - started).toBeLessThan(5_000)
 })

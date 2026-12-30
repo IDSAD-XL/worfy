@@ -13,7 +13,7 @@
 // the one way not to mix two Projects up.
 import { useEffect } from 'react'
 import { create } from 'zustand'
-import type { LinkState } from '../../shared/ipc/link'
+import { isPhone, type LinkedMachineView, type LinkState } from '../../shared/ipc/link'
 import type { LinkedState } from '../../shared/ipc/linked'
 import type { ProjectsState, ProjectView } from '../../shared/ipc/projects'
 import { invoke, invokeOn, MACHINE_PARAM, subscribe, subscribeOn, windowMachine } from '../ipc'
@@ -424,13 +424,16 @@ export interface GroupInput {
   lists: LinkedStore['lists']
 }
 
+/** The Linked machines that may have Projects: the computers, no phone (worfy-mobile ticket 02). */
+export const machinesWithProjects = (link: LinkState | undefined): LinkedMachineView[] => (link?.linked ?? []).filter((machine) => !isPhone(machine.platform))
+
 /**
- * The sidebar's Projects by Machine; null while there is nothing to group (no Linked machine, and
+ * The sidebar's Projects by Machine; null while there is nothing to group (no linked computer, and
  * the window on this Machine): the list is then the window's list, as before worfy-link.
  * This Machine first, then the Linked machines by name.
  */
 export function groupProjects({ windowMachine: shownMachine, windowState, link, linked, lists }: GroupInput): ProjectGroup[] | null {
-  const linkedMachines = link?.linked ?? []
+  const linkedMachines = machinesWithProjects(link)
   if (linkedMachines.length === 0 && shownMachine === null) return null
   const listOf = (machine: string | null): { state?: ProjectsState; error?: string } =>
     machine === shownMachine ? (windowState === undefined ? {} : { state: windowState }) : (lists[listKey(machine)] ?? {})
@@ -480,7 +483,7 @@ export function useProjectGroups(link: LinkState | undefined): ProjectGroup[] | 
   // What to follow, as one string, so the effect runs when it changes and not on every render.
   const wanted = JSON.stringify([
     ...(shownMachine === null ? [] : [['', 'this']]),
-    ...(link?.linked ?? [])
+    ...machinesWithProjects(link)
       .filter((machine) => machine.id !== shownMachine && machine.state === 'online')
       .map((machine) => {
         const info = linked?.machines.find((candidate) => candidate.id === machine.id)

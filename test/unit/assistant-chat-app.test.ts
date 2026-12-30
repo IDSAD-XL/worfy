@@ -121,6 +121,13 @@ describe('the Chat of the running app', () => {
     expect(compactions()).toBe(0)
   })
 
+  it('the week of another model, used up, holds no compaction (worfy-polish ticket 610)', async () => {
+    app.limits = { windows: { seven_day_sonnet: { utilization: 1, resetsAt: Date.now() / 1000 + 72 * 3600, status: 'rejected', receivedAt: Date.now(), source: 'sdk' } } } as LimitsState
+    expect(await say('Hi')).toMatchObject({ outcome: 'answered' })
+    await vi.advanceTimersByTimeAsync(CHAT_COMPACT_AFTER_MS)
+    expect(compactions()).toBe(1)
+  })
+
   it('a message the Limits refuse tells when they reset, by what the app knows of them', async () => {
     const resetsAt = Date.now() / 1000 + 3 * 3600
     app.limits = { windows: { five_hour: { utilization: 1, resetsAt, status: 'rejected', receivedAt: Date.now(), source: 'sdk' } } } as LimitsState

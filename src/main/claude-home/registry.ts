@@ -1010,6 +1010,19 @@ class ClaudeFolderRegistry {
     return { live, history }
   }
 
+  /** The Session's entry of the history of the Project at `projectRoot`, as `sessions` lists it, no other transcript read; undefined without one. */
+  async historyOf(projectRoot: RegistryRoot, sessionId: string): Promise<HistoryRecord | undefined> {
+    const name = `${sessionId}.jsonl`
+    if (!TRANSCRIPT.test(name)) return undefined
+    const roots = await this.roots(projectRoot)
+    const strict = strictOf(projectRoot)
+    for (const { path: dir, match } of await this.transcriptDirs(roots)) {
+      const entry = await this.historyCache.entry(dir, name, sessionId, this.watchedSince(dir))
+      if (entry !== undefined && belongs(entry.cwd, roots, strict, match)) return entry
+    }
+    return undefined
+  }
+
   /** Only the live Sessions of the Project at `projectRoot`; the history is not read. */
   async live(projectRoot: RegistryRoot): Promise<LiveSession[]> {
     return liveSessions(this.home, await this.roots(projectRoot), this.isAlive)
@@ -1339,6 +1352,15 @@ export class ClaudeHomeRegistry {
       .map((entry) => ({ ...entry, live: liveIds.has(entry.sessionId) }))
       .sort((a, b) => b.modifiedAt - a.modifiedAt || a.sessionId.localeCompare(b.sessionId))
     return { live, history }
+  }
+
+  /**
+   * The whole title of a Session of the Project, as `sessions` lists it (by its newest transcript); null without one. A
+   * transcript a list or the last call read is not read again until it changes (HistoryCache).
+   */
+  async title(projectRoot: RegistryRoot, sessionId: string): Promise<string | null> {
+    const found = (await Promise.all((await this.each()).map((folder) => folder.historyOf(projectRoot, sessionId)))).filter((entry) => entry !== undefined)
+    return found.sort((a, b) => b.modifiedAt - a.modifiedAt)[0]?.title ?? null
   }
 
   /** Only the live Sessions of the Project at `projectRoot`, in every folder of the list; the history is not read. */

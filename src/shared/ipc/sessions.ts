@@ -20,6 +20,9 @@ import { eventChannel, invokeChannel } from './channels'
 /** The `kind` of a Session Node in the Layout (the read-only ones of ticket 14 too). */
 export const SESSION_NODE_KIND = 'session'
 
+/** The id of the Session Node a window puts on the Canvas for a Session of the list. */
+export const sessionNodeId = (sessionId: string): string => `session:${sessionId}`
+
 /**
  * The kinds of Session besides a plain one (worfy-product-session ticket 01): `product` — a Product
  * Session, the Product owner's advisor. A Session without a kind is a plain one. The kind lives in the

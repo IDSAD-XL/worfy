@@ -39,6 +39,7 @@ import { statSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { StreamableHTTPClientTransportOptions } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { splitCommand } from '../../shared/integrations/command-line'
 import type { Integration, IntegrationSecretPart, IntegrationStatus, IntegrationTools, ProjectIntegration } from '../../shared/integrations/types'
 import type { McpJsonSchema, McpServer, McpTool, McpToolContent, McpToolResult } from '../vendors/mcp'
 import { agentEnv } from '../agent/env'
@@ -131,9 +132,9 @@ export function filterTools<T extends ServiceTool>(tools: readonly T[], filter: 
 /**
  * What failed under an error status, for the advice of Health check (health.ts): the service gave no answer
  * (`unreachable`), its certificate was not accepted (`certificate`), the command of a local server is not there
- * (`command`), or the service refused the sign-in's access, HTTP 403 (`access`).
+ * (`command`) or has its arguments in it (`whole-line`), or the service refused the sign-in's access, HTTP 403 (`access`).
  */
-export type Trouble = 'unreachable' | 'certificate' | 'command' | 'access'
+export type Trouble = 'unreachable' | 'certificate' | 'command' | 'whole-line' | 'access'
 
 /** What the proxy knows of an Integration: its sign-in, the price of its tools, and the tools no agent sees. */
 export interface IntegrationProxyStatus {
@@ -286,21 +287,22 @@ const KEY_WITH_SLASH = /^(?=.*\d)(?=.*[A-Za-z])[\w.~+/=-]{12,}$/u
 /** How the file of a program ends. */
 const PROGRAM_FILE = /\.(?:[cm]?[jt]s|py|rb|pl|jar|sh|ps1|exe|cmd|bat)$/iu
 
+function onDisk(path: string): 'file' | 'folder' | null {
+  try {
+    return statSync(path).isDirectory() ? 'folder' : 'file'
+  } catch {
+    return null
+  }
+}
+
 /**
  * What `word`, with a slash in it, is after the path `before`: more of the path, whose folder has a space in its name, an argument, or
  * maybe a key, which may have a slash too. The disk says it. When neither the program nor the folder is there, a word that looks like
  * a key is taken for one, but for a program's file that is the `last` of the path.
  */
 function whatFollows(before: string, word: string, last: boolean): 'path' | 'argument' | 'key' {
-  const is = (path: string): 'file' | 'folder' | null => {
-    try {
-      return statSync(path).isDirectory() ? 'folder' : 'file'
-    } catch {
-      return null
-    }
-  }
-  if (is(`${before} ${word.split(/[\\/]/u)[0]!}`) === 'folder') return 'path'
-  if (is(before) === 'file') return 'argument'
+  if (onDisk(`${before} ${word.split(/[\\/]/u)[0]!}`) === 'folder') return 'path'
+  if (onDisk(before) === 'file') return 'argument'
   return KEY_WITH_SLASH.test(word) && !(last && PROGRAM_FILE.test(word)) ? 'key' : 'path'
 }
 
@@ -311,6 +313,8 @@ function whatFollows(before: string, word: string, last: boolean): 'path' | 'arg
  * Where a word may be a key, the words before it may be keys as well: then only the first word counts.
  */
 function programName(command: string): string {
+  const line = splitCommand(command)
+  if (line !== null) return basename(line.command.replaceAll('\\', '/'))
   const words = command.trim().split(/\s+/u)
   if (!/[\\/]/u.test(words[0]!)) return words[0]!
   const ofPath = (count: number): string => basename(words.slice(0, count).join(' ').replaceAll('\\', '/')).split(' ')[0]!
@@ -323,6 +327,16 @@ function programName(command: string): string {
     if (it !== 'path') return ofPath(it === 'key' ? 1 : index)
   }
   return ofPath(words.length)
+}
+
+/**
+ * Whether arguments surely stand in the place of the command `command` (worfy-polish ticket 612): it reads as a whole line, or
+ * its first words are the path of a file. worfy starts the command by its name, all of it, so such a one is never found.
+ */
+function wholeLine(command: string): boolean {
+  if (splitCommand(command) !== null) return true
+  const words = command.trim().split(/\s+/u)
+  return words.some((_, index) => index > 0 && onDisk(words.slice(0, index).join(' ')) === 'file')
 }
 
 /**
@@ -793,8 +807,10 @@ export class IntegrationProxy {
     const transport = this.store.get(id)?.transport
     const { syscall, code } = (error instanceof Error ? error : {}) as NodeJS.ErrnoException
     if (transport?.kind === 'stdio' && syscall?.startsWith('spawn') === true) {
-      const failed = code === 'ENOENT' ? 'was not found' : `could not be started: ${String(code)}`
-      return { kind: 'connection', message: scrubServiceText(`the command "${programName(transport.command)}" ${failed}`, hidden), trouble: 'command' }
+      const { command } = transport
+      const line = code === 'ENOENT' && wholeLine(command)
+      const failed = code !== 'ENOENT' ? `could not be started: ${String(code)}` : `was not found${line ? ': the command is the program alone, and what stands after it goes in Arguments' : ''}`
+      return { kind: 'connection', message: scrubServiceText(`the command "${programName(command)}" ${failed}`, hidden), trouble: line ? 'whole-line' : 'command' }
     }
     // Without the «MCP error -32000: » the MCP SDK puts before it. Cut while it opened, no call went out on it.
     if (error instanceof sdk.McpError && error.message.endsWith(CUT_MESSAGE)) {

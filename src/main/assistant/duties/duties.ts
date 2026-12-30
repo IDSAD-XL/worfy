@@ -96,14 +96,14 @@ function fixText(item: AttentionItem): string {
   return `The CI of the ${branch} branch of ${repo} is red${since}. Find the check that fails and its cause, fix it on a new branch and open a PR.`
 }
 
-/** The text of an action on an item, `wait` being the Limits wait of the item's Session; null when the action does not fit the item. */
-function proposalText(action: DutyAction, item: AttentionItem, wait: SessionLimitsWait | null): string | null {
+/** The text of an action on an item, `wait` being the Limits wait of the item's Session and `wake` the text that wakes it; null when the action does not fit the item. */
+function proposalText(action: DutyAction, item: AttentionItem, wait: SessionLimitsWait | null, wake: string): string | null {
   switch (action) {
     case 'open':
       return `Open ${item.subject.label}`
     // The texts of the closed list (ticket 08): the proposal shows what main will send.
     case 'wake-orchestrator':
-      return item.subject.kind === 'session' ? WAKE_ORCHESTRATOR_TEXT : null
+      return item.subject.kind === 'session' ? wake : null
     case 'continue-session':
       // By the wait, as the message sent is (ClosedList); with no wait nothing is sent.
       return item.subject.kind === 'session' ? (wait?.rateLimited === true ? CONTINUE_SESSION_RATE_LIMITED_TEXT : CONTINUE_SESSION_TEXT) : null
@@ -128,9 +128,13 @@ export class Duties {
 
   constructor(private readonly options: DutiesOptions) {}
 
-  /** The closed list of actions gives its Limits waits as it starts and takes them back, with null, as it stops. */
-  useWaits(waitOf: ((sessionId: string) => SessionLimitsWait | null) | null): void {
+  /** What the closed list would wake a Session with now (ClosedList.wakeText). */
+  private wakeText: (sessionId: string) => string = () => WAKE_ORCHESTRATOR_TEXT
+
+  /** The closed list of actions gives its Limits waits, and its text of a wake, as it starts and takes them back, with null, as it stops. */
+  useWaits(waitOf: ((sessionId: string) => SessionLimitsWait | null) | null, wakeText: (sessionId: string) => string = () => WAKE_ORCHESTRATOR_TEXT): void {
     this.waitOf = waitOf
+    this.wakeText = wakeText
   }
 
   private load(): AssistantMemory {
@@ -489,7 +493,7 @@ export class Duties {
     const modes = { ...definition.actions, ...this.load().duties[definition.id]?.modes }
     const proposals: DutyProposal[] = []
     for (const [action, mode] of Object.entries(modes) as [DutyAction, DutyActionMode][]) {
-      const text = proposalText(action, item, this.waitOf?.(item.subject.id) ?? null)
+      const text = proposalText(action, item, this.waitOf?.(item.subject.id) ?? null, action === 'wake-orchestrator' && item.subject.kind === 'session' ? this.wakeText(item.subject.id) : '')
       if (text !== null) proposals.push({ action, mode, text })
     }
     return proposals

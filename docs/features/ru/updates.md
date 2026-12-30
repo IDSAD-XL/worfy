@@ -23,8 +23,8 @@ Dev-сборка, копия установщика и упакованная с
   проверки;
 - сравнение GitHub говорит, что она впереди запущенного commit-а. Копия, собранная с ветки, которой на GitHub нет, Update
   не получает;
-- commit-ы между ними меняют хотя бы один путь вне `docs/`, `.scratch/`, `test/`, `.github/`, `insights-server/`
-  (он работает в Cloudflare, а не в приложении) и Markdown-файлов корня репозитория. Список из 300 файлов, на котором GitHub его обрезает, считается изменением.
+- commit-ы между ними меняют хотя бы один путь вне `docs/`, `.scratch/`, `test/`, `.github/`, `insights-server/`, `push-server/`
+  (они работают в Cloudflare, а не в приложении), `mobile/` (приложение на iPhone) и Markdown-файлов корня репозитория. Список из 300 файлов, на котором GitHub его обрезает, считается изменением.
 
 Тексты называют версию по номеру сборки, как version chip: `<major>.<minor>.<N>`, где N — число commit-ов от начала истории
 до этого commit-а ([Settings → General → Version](app-shell.md#settings)). Номер новой версии — номер запущенной копии
@@ -57,7 +57,7 @@ main process. Плановая проверка на экране ничего �
 | «The update did not start: <reason>» | Show log, если сборка оставила log | «Update worfy» получил отказ: новой версии для сборки нет, или этот Update уже собирается |
 | «Harness out of date: <from> → <to>» | Update, Later | Установленный Harness отстаёт от Harness этой копии |
 | «worfy updated to <version>. The new Harness applies from the next Session.» | Нет | Первый старт после перезапуска в Update |
-| «Fixed: <text>. You hit this <N> times.», до трёх таких строк | Got it | Под «worfy updated to …», когда эта сборка исправляет ошибки, которые у вас были. Только пока worfy отправляет ежедневные Report-ы: см. [Хранение и диагностика](storage-and-diagnostics.md#ежедневный-report) |
+| «Fixed: <text>. You hit this <N> times.», до трёх таких строк | Got it | Под «worfy updated to …», когда эта сборка исправляет ошибки, которые у вас были. Только пока worfy отправляет ежедневные Report-ы: см. [Ежедневные Report-ы](insights.md#fixed--после-update) |
 | «worfy is back to <version>. Automatic updates wait for the next commit on main.» | Нет | Первый старт после отката |
 | «worfy was not updated to <version>: <reason>» или «rolled back» вместо «updated» | Нет | Перезапуск или откат не случился, или после него не запускается новая копия |
 | «The Harness was not updated» | Open Health | Harness новой копии не встал |

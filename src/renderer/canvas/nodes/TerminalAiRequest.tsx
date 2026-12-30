@@ -4,6 +4,7 @@ import { label } from '../../shortcuts/match'
 import { failureReason } from '../../../shared/ipc/channels'
 import { MAX_REQUEST_CHARS, REQUEST_CANCELLED } from '../../../shared/ipc/terminal-ai-request'
 import { SHORTCUTS } from '../../../shared/shortcuts'
+import { refusalHere } from '../../../shared/terminal-ai/limits-note'
 import { focusIsNowhere } from './terminal-focus'
 import { keepRequestDraft, readRequestDraft } from './terminal-request-draft'
 
@@ -86,7 +87,7 @@ export default function TerminalAiRequest({ projectId, nodeId, busy, top, draftK
       // The user may have gone on to another field meanwhile: the focus stays there.
       onClose(focusIsNowhere(panel.current) || panel.current?.contains(document.activeElement) === true)
     } else if (panel.current !== null) {
-      say(result.ok ? (result.value.ok ? null : result.value.message) : failureReason('terminalAi.request', result.error))
+      say(result.ok ? (result.value.ok ? null : refusalHere(result.value)) : failureReason('terminalAi.request', result.error))
     }
   }
 

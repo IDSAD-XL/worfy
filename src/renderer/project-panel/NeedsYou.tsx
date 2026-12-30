@@ -38,7 +38,7 @@
 // not hide it (Q42): nothing here reads the Assistant. On a read-only screen of a Linked machine (worfy-link ticket 25)
 // the Asks show and every answer is inactive, its tooltip saying why (projects/read-only.ts).
 import { useContext, useEffect, useId, useMemo, useState } from 'react'
-import { needYouCount, ticketForm, type Ask } from '../../shared/asks/asks'
+import { askSessionTitle, needYouCount, ORCHESTRATOR_TITLE, ticketForm, type Ask } from '../../shared/asks/asks'
 import { sendProblem } from '../../shared/ipc/linked'
 import { saysRound } from '../../shared/polls/text'
 import type { Ticket } from '../../shared/workflow/types'
@@ -87,7 +87,7 @@ function lead(ask: Ask, actions: NeedsYouActions, orchestrator: ReadonlySet<stri
   return null
 }
 
-/** The name of the work an Ask is of: the hub names a Session by its id, the window by its Node. */
+/** The name of the work an Ask is of. A Session's Node is asked here too: its new name shows at once, and a worfy of a Linked machine may be of before the hub gave names (worfy-mobile ticket 02). */
 function useNameOf(projectId: string, orchestrator: ReadonlySet<string>): (ask: Ask) => string {
   const nodes = useLayout(projectId).state?.layout.nodes
   // main's views, which sessionNodeOf reads here and in Continue: asked for, and the names drawn again as they come.
@@ -97,10 +97,12 @@ function useNameOf(projectId: string, orchestrator: ReadonlySet<string>): (ask: 
   useSessionNodeViews()
   return (ask) => {
     if (ask.target.kind !== 'session') return ask.title
-    if (orchestrator.has(ask.target.sessionId)) return 'Orchestrator'
+    if (orchestrator.has(ask.target.sessionId)) return ORCHESTRATOR_TITLE
     const id = ask.target.sessionId
-    const name = nodes?.find((node) => node.id === sessionNodeOf(projectId, nodes, id))?.data.name
-    return typeof name === 'string' && name !== '' ? name : `Session ${id.slice(0, 8)}`
+    const own = nodes?.find((node) => node.id === sessionNodeOf(projectId, nodes, id))?.data.name
+    if (typeof own === 'string' && own !== '') return own
+    // The Node of a Session worfy runs keeps no name: main gives the title of its history. A worfy of before gave the id.
+    return askSessionTitle(id, ask.title === id ? null : ask.title)
   }
 }
 

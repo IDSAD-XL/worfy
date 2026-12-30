@@ -29,6 +29,10 @@ describe('the text of an answer', () => {
     )
   })
 
+  it('says no to the advice, not to the question: the agent asked something of its own', () => {
+    expect(answerText([{ n: 1, title: 'Logo', given: { kind: 'no' } }])).toBe('Answers to your questions (1 of 1):\n\nQ1. Logo: no, not as you advise')
+  })
+
   it('indents the later lines of the person’s own words by three spaces', () => {
     expect(answerText(answers(own('one\n\n  two  \r\nthree'))).split('\n').slice(2)).toEqual(['Q1. Title 1: «one', '', '     two', '   three»'])
   })
@@ -36,12 +40,12 @@ describe('the text of an answer', () => {
 
 describe('an answer read back', () => {
   it('is what was sent, for every kind of answer', () => {
-    const list = answers({ kind: 'yes' }, { kind: 'option', letter: 'b', label: 'the balance: at once' }, { kind: 'option', letter: 'б', label: 'на баланс' }, { kind: 'option', letter: null, label: 'Telegram' }, own('later'))
+    const list = answers({ kind: 'yes' }, { kind: 'no' }, { kind: 'option', letter: 'b', label: 'the balance: at once' }, { kind: 'option', letter: 'б', label: 'на баланс' }, { kind: 'option', letter: null, label: 'Telegram' }, own('later'))
     expect(back(list)).toEqual(list)
   })
 
   it('is what was sent, for own words of several lines, some of them like the message itself', () => {
-    const list = answers(own('first\n\nQ2. Title 2: no answer\n   deeper\nlast»'), own('no answer'), own('yes, as you advise'), own('(a) one'), own('«quoted»'))
+    const list = answers(own('first\n\nQ2. Title 2: no answer\n   deeper\nlast»'), own('no answer'), own('yes, as you advise'), own('no, not as you advise'), own('(a) one'), own('«quoted»'))
     expect(back(list)).toEqual(list)
   })
 

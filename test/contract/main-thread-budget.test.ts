@@ -40,6 +40,7 @@ import { PushScheduler } from '../../src/main/push/scheduler'
 import { touchSession } from '../../src/main/push/transcripts'
 import { DocsWatcher } from '../../src/main/docs/watch'
 import { ResultsHub } from '../../src/main/results/hub'
+import { readResultFileChunk, type ResultFilesDeps } from '../../src/main/results/result-files'
 import { ResultSources } from '../../src/main/results/sources'
 import { FlightRecorder, type RunProfile } from '../../src/main/flight-recorder/service'
 import { POLL_INTERVAL_MS, TicketPathReader } from '../../src/main/flight-recorder/ticket-path-reader'
@@ -66,7 +67,10 @@ import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './per
 import { BIG_TURN, writeBigTurn, type BigTurn } from './perf/big-turn'
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { localTurnIndex } from '../../src/main/usage/transcript-index/turns'
+import { CARD_PICTURE_FILE_PATTERN } from '../../src/shared/images'
+import { CARD_FILE_CHUNK_BYTES } from '../../src/shared/ipc/cards'
 import type { AgentTurnAnswer } from '../../src/shared/ipc/claude-home'
+import { RESULT_FILE_LIMIT_BYTES } from '../../src/shared/ipc/results'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -652,6 +656,44 @@ async function resultsList(): Promise<void> {
   }
 }
 
+/**
+ * The smaller copies of a phone's grid (worfy-mobile ticket 27): `results.file` for 60 Card pictures of 1 MB in one go,
+ * again and again; the heaviest screenshot of this repository's evidence/ has 0.9 MB. The hidden renderer is a stand-in: main
+ * copies the bytes into its message, and gets a copy of 80 KB back after 20 ms. Each answer is put into a message of the Link.
+ */
+async function smallPictures(): Promise<void> {
+  const id = 'grid-0000000b'
+  const stamp = '0123456789abcdef'
+  const dir = join(await mkdtemp(join(base, 'small-pictures-')), 'card-pictures')
+  await mkdir(dir)
+  const picture = Buffer.alloc(1024 * 1024, 7)
+  const image = (n: number) => ({ status: 'picture', stamp, light: `c${n}.${stamp}.light.png`, dark: null, gaveUp: false }) as const
+  for (let n = 0; n < 60; n++) await writeFile(join(dir, image(n).light), picture)
+  const origin = { session: null, epic: null, ticket: null, pr: null, topic: null }
+  const deps: ResultFilesDeps = {
+    hasProject: () => true,
+    result: async (_projectId, resultId) => ({ id: resultId, kind: 'card', title: resultId, at: new Date(HEAVY_NOW).toISOString(), origin, image: image(Number(resultId.slice(6))), open: { kind: 'card', cardId: resultId.slice(5) } }),
+    cardPictures: async () => ({ dir, names: CARD_PICTURE_FILE_PATTERN, limit: RESULT_FILE_LIMIT_BYTES }),
+    evidence: async () => null,
+    prototypeTopic: async () => null,
+    resize: async (bytes, width) => {
+      serialize({ id: 1, width, bytes })
+      await delay(20)
+      return { bytes: new Uint8Array(80 * 1024), type: 'image/jpeg' }
+    },
+  }
+  await poll(100, POLL_FOR_MS, async () => {
+    const sent = await Promise.all(
+      Array.from({ length: 60 }, async (_, n) => {
+        const answer = await readResultFileChunk(deps, { projectId: id, resultId: `card:c${n}`, part: 'light-small', offset: 0, length: CARD_FILE_CHUNK_BYTES })
+        expect(answer.status).toBe('file')
+        return JSON.stringify(answer).length
+      }),
+    )
+    expect(Math.max(...sent)).toBeLessThan(120 * 1024)
+  })
+}
+
 /** Every source at once, on live streaming. */
 async function allAtOnce(): Promise<void> {
   // Settled, not raced: a source that fails leaves none of the others running into the next test.
@@ -672,6 +714,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['asks-hub', asksHub],
   ['ticket-path', ticketPaths],
   ['results-list', resultsList],
+  ['results-small-pictures', smallPictures],
   ['all-at-once', allAtOnce],
 ]
 

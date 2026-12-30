@@ -33,8 +33,8 @@ export const terminalAiFixChanged = eventChannel('terminalAi.fix.changed', z.obj
 export const terminalAiFixResultSchema = z.discriminatedUnion('ok', [
   /** The corrected command is in the line of the shell; nothing ran. */
   z.object({ ok: z.literal(true) }),
-  /** Nothing was put into the line; `message` says why, for the header ("Limits reached until 14:20"). */
-  z.object({ ok: z.literal(false), message: z.string() }),
+  /** Nothing was put into the line; `message` says why, for the header ("Limits reached until 14:20"); `until` (ms): refusalHere. */
+  z.object({ ok: z.literal(false), message: z.string(), until: z.number().optional() }),
 ])
 export type TerminalAiFixResult = z.output<typeof terminalAiFixResultSchema>
 

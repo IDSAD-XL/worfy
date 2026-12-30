@@ -31,7 +31,9 @@ import {
   linkSetTailscale,
   linkState,
   linkTailscalePeers,
+  isPhone,
   parseLinkAddress,
+  type LinkPlatform,
   type LinkState,
 } from '../../shared/ipc/link'
 import { ClientHolders, clientOf, type Client, type ClientId } from '../clients'
@@ -112,7 +114,7 @@ function follow(): void {
   if (link === undefined || followed === link) return
   followed = link
   const { service, connections, discovery } = link
-  for (const event of ['status', 'pairing-code', 'pairing-paused', 'unlinked', 'connected', 'disconnected', 'certificate-changed', 'settings', 'addresses'] as const) {
+  for (const event of ['status', 'pairing-code', 'pairing-paused', 'unlinked', 'connected', 'disconnected', 'certificate-changed', 'settings', 'addresses', 'hello'] as const) {
     service.on(event, changed)
   }
   service.on('pairing-failed', ({ message }) => {
@@ -127,6 +129,12 @@ function follow(): void {
   connections.on('changed', changed)
   discovery?.on('changed', changed)
   link.sleep.on('changed', changed)
+}
+
+/** What a phone is refused where a computer is dialled: `link.reconnect` and `link.setAddress`. */
+function dialledOnly(service: AppLink['service'], id: string): void {
+  if (!service.isLinked(id)) throw new Error(`Machine ${id} is not linked`)
+  if (!service.linkedComputers().some((machine) => machine.id === id)) throw new Error('An iPhone connects by itself: open worfy on it')
 }
 
 /** Something changed: one broadcast per turn of the event loop, however many changes came. */
@@ -177,13 +185,17 @@ export function firewallHint(input: { platform: NodeJS.Platform; bonjour: boolea
   return `worfy does not find this machine on the network: it may be off, asleep or on another network. If it is on and nearby, check that Windows firewall lets ${input.program} receive connections (UDP 5353 for finding machines, ${port} for the link).`
 }
 
-/** firewallHint of Linked machine `machine`'s row, from what this Machine's Bonjour sees now. */
+/**
+ * firewallHint of Linked machine `machine`'s row, from what this Machine's Bonjour sees now. None for a phone: Bonjour
+ * never sees one, and it is away more often than not (worfy-mobile ticket 02).
+ */
 export function rowHint(
   discovery: Pick<NonNullable<AppLink['discovery']>, 'browsing' | 'answeredRecently'> | null,
-  machine: { id: string; connected: boolean },
+  machine: { id: string; connected: boolean; platform?: LinkPlatform },
   port: number | null,
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
+  if (isPhone(machine.platform)) return undefined
   return firewallHint({
     platform,
     bonjour: discovery?.browsing === true,
@@ -198,6 +210,7 @@ export function rowHint(
 /**
  * The hint of a Linked machine that answered and refused this worfy's link protocol (worfy-polish ticket
  * 383). The words are this Machine's own: the refusal is text from the other side and stays in the journal.
+ * Only a dial meets that refusal, and a phone is not dialled: the other side is always a computer.
  */
 export const OTHER_PROTOCOL_HINT = 'This machine answers, but it runs another version of worfy, so the two cannot connect. Update worfy on both computers.'
 
@@ -250,6 +263,8 @@ function buildState(): LinkState {
         access: settings.machines[machine.id] ?? 'off',
         ...(hint === undefined ? {} : { hint }),
         ...(connections.isDialing(machine.id) ? { dialing: true } : {}),
+        ...(machine.platform === undefined ? {} : { platform: machine.platform }),
+        ...(machine.lastSeen === undefined ? {} : { lastSeen: machine.lastSeen }),
       }
     }),
     discovered: discovery === null || openers.size === 0 ? [] : discovery.list(),
@@ -328,14 +343,14 @@ export default [
 
   defineHandler(linkReconnect, ({ id }) => {
     const { service, connections } = requireLink()
-    if (!service.isLinked(id)) throw new Error(`Machine ${id} is not linked`)
+    dialledOnly(service, id)
     connections.reconnect(id)
     return buildState()
   }),
 
   defineHandler(linkSetAddress, async ({ id, address }) => {
     const { service } = requireLink()
-    if (!service.isLinked(id)) throw new Error(`Machine ${id} is not linked`)
+    dialledOnly(service, id)
     const parsed = parseLinkAddress(address)
     if (!parsed.ok) return { status: 'failed' as const, reason: parsed.error, state: buildState() }
     try {

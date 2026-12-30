@@ -189,7 +189,8 @@ A transcript that tells no time counts from the Node's last touch. The last reco
 of its thread, which worfy asks Codex for in the folder of every Vendor account, and only when the rule has a Codex Node
 to decide on. While Codex does not answer within 10 seconds, or cannot be read in one of the folders, its Nodes stay; the
 rule takes the others meanwhile and asks again 10 minutes later. A toast says "Archived N finished sessions" with
-Undo, which brings back that batch alone and is not a step of ⌘Z. "Archive N" next to the Trash lists archived Sessions
+Undo, which brings back that batch alone and is not a step of ⌘Z. An Undo that failed says so in a toast, which goes once
+the Sessions of that batch are back. "Archive N" next to the Trash lists archived Sessions
 without a Binding, newest first, with a search by title, Restore on each row and "Restore all from today". Those with a
 Binding are in the history of their Ticket or Epic. A Session that resumes comes back. Codex does not say which
 of its Sessions run, so an archived one comes back when its thread changed after the archive and worfy lists the threads:

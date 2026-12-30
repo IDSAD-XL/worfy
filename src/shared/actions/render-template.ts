@@ -261,6 +261,12 @@ export function ownerCheckState(input: { template: string; decision: OwnerCheckD
   return { enabled: true, text: `${rendered.text.trim()}${hash}\n\n${ownerWordsParagraph(decision.words)}` }
 }
 
+/** How a message with a list of checks begins (ownerCheckListText). */
+const OWNER_CHECK_LIST = '/worfy:owner-check list'
+
+/** Whether a message is a list of checks: only a Harness with the skill's list form understands it. */
+export const isOwnerCheckList = (text: string): boolean => text.startsWith(`${OWNER_CHECK_LIST} `)
+
 /**
  * Many checks in one message (worfy-polish ticket 602): the skill's list form with the file that holds them
  * (src/main/acceptance/list-file.ts), which checks they are, by number alone, and the owner's words as in the form with
@@ -271,7 +277,7 @@ export function ownerCheckListText(input: { template: string; file: string; item
   const { template, file, items, words } = input
   if (template.trim() !== PLUGIN_HARNESS_TEMPLATES.ownerCheck) return null
   const named = items.map(({ epic, num, item }) => `${epic} ${ticketNumber(num)} item ${item}`).join(', ')
-  return `/worfy:owner-check list ${file}\n\nThe list has ${items.length} checks: ${named}.\n\n${ownerWordsParagraph(words)}`
+  return `${OWNER_CHECK_LIST} ${file}\n\nThe list has ${items.length} checks: ${named}.\n\n${ownerWordsParagraph(words)}`
 }
 
 /**

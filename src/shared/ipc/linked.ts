@@ -12,8 +12,8 @@
 // platform it announces (worfy-acceptance ticket 07); no token, certificate or address appears in
 // this contract.
 import { z } from 'zod'
-import { OWNER_CHECK_PLATFORMS } from '../projects/action-templates'
 import { eventChannel, invokeChannel, shownReason } from './channels'
+import { LINK_PLATFORMS } from './link'
 
 /**
  * What a channel answered on the Linked machine, as `invoke` resolves on this one. `value` is typed
@@ -96,7 +96,7 @@ export const linkedMachineSchema = z.object({
    */
   build: z.string().min(1).max(200).optional(),
   /** Its platform, from the same `hello`; absent while it is offline, and for a build before ticket 07. */
-  platform: z.enum(OWNER_CHECK_PLATFORMS).optional(),
+  platform: z.enum(LINK_PLATFORMS).optional(),
 })
 export type LinkedMachineInfo = z.output<typeof linkedMachineSchema>
 

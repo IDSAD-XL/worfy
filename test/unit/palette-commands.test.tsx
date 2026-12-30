@@ -939,6 +939,9 @@ describe('Machine commands', () => {
     // Without a Project too: they concern this Machine's link.
     expect(buildCommands(context({ project: undefined, model: undefined, linked: machines })).filter((command) => command.id.startsWith('machine-'))).toHaveLength(3)
     expect(buildCommands(context({ linked: [] })).filter((command) => command.id.startsWith('machine-'))).toEqual([])
+    // worfy does not dial a phone (worfy-mobile ticket 02).
+    const phone: LinkedMachineView = { ...linkedMachine(MINI, 'Pocket', 'unavailable'), platform: 'ios' }
+    expect(buildCommands(context({ linked: [phone] })).filter((command) => command.id.startsWith('machine-')).map((command) => command.id)).toEqual([`machine-remove:${MINI}`])
   })
 
   it('typing the Machine picks it: "reconnect mini" finds its row, which calls link.reconnect for it', async () => {

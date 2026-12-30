@@ -331,6 +331,36 @@ describe('hidden Subagent entries', () => {
       { kind: 'error', projectId: 'p-refused', text: 'Could not show the hidden Subagents: The disk is full.' },
     ])
   })
+
+  // worfy-polish ticket 611.
+  it('each refusal goes once the same was done; another Hide leaves it', async () => {
+    let refuses = true
+    const hidden: string[] = []
+    ;(globalThis as { worfy?: WorfyBridge }).worfy = {
+      invoke: (_channel: string, { ids }: { ids?: string[] }) => {
+        if (refuses) return Promise.resolve({ ok: false, error: 'The disk is full.' })
+        hidden.push(...(ids ?? []))
+        return Promise.resolve({ ok: true, value: { sessions: { [A]: [...hidden] } } })
+      },
+      on: () => 1,
+      off: () => undefined,
+    } as unknown as WorfyBridge
+    const store = await import('../../src/renderer/claude-home/subagents')
+    const { resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
+    const said = (): string[] => toasts.getState().toasts.map(({ text }) => text.replace(/:.*/, ''))
+    resetToasts()
+    await store.hideSubagents('p-again', A, ['toolu_x', 'toolu_y'])
+    await store.showHiddenSubagents('p-again', A)
+    expect(said()).toEqual(['Could not hide the Subagents', 'Could not show the hidden Subagents'])
+    refuses = false
+    await store.hideSubagents('p-again', A, ['toolu_y'])
+    expect(said()).toHaveLength(2)
+    // «Hide finished» again: one more has finished meanwhile.
+    await store.hideSubagents('p-again', A, ['toolu_x', 'toolu_z'])
+    expect(said()).toEqual(['Could not show the hidden Subagents'])
+    await store.showHiddenSubagents('p-again', A)
+    expect(said()).toEqual([])
+  })
 })
 
 describe('useSubagentTrees: events of a live Session (worfy-perf ticket 06)', () => {
@@ -470,6 +500,29 @@ describe('useSubagentTrees: a tree main builds (a Codex Session)', () => {
     expect(hook.result.current.get(A)?.[0]?.status).toBe('done')
     await vi.waitFor(() => expect(readsOf(A)).toBe(2))
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  // worfy-polish ticket 613: Codex names a Subagent by its thread, so its second task has the id of the first.
+  it('a tree read before the second task of a Subagent does not let its steps go; one that has the end of that task does', async () => {
+    const { acceptAgentEvent, useSessionLogs } = await import('../../src/renderer/session/store')
+    const live = (at: number, event: AgentEvent) => act(() => acceptAgentEvent({ sessionId: A, event: { ...event, at } }))
+    const task = (phase: 'started' | 'finished'): AgentEvent => ({ type: 'subagent', phase, taskId: 'thr-ada', toolUseId: 'thr-ada', description: null, subagentType: null, status: phase === 'started' ? null : 'completed', summary: null })
+    const step = (id: string): AgentEvent => ({ type: 'tool_use', id, name: 'Bash', input: { command: 'pnpm lint' }, parentToolUseId: 'thr-ada' })
+    const steps = () => useSessionLogs.getState().logs[A]?.steps?.['thr-ada']?.length ?? 0
+    /** The tree with Ada's end `durationMs` after her first start, at 1000. */
+    const ended = (durationMs: number) => ({ signals: [], files: [], found: true, tree: [{ ...entry('done'), durationMs }] })
+    filesOf = () => ({ signals: [], files: [], found: true, tree: [entry('running')] })
+    const { hook } = await mount([A])
+    await vi.waitFor(() => expect(hook.result.current.get(A)).toHaveLength(1))
+    live(1000, task('started'))
+    live(6000, task('finished'))
+    live(9000, task('started'))
+    live(9500, step('cmd_1'))
+    // Read before the second task, and here only now.
+    push(A, ended(5000))
+    expect(steps()).toBe(1)
+    push(A, ended(11_000))
+    expect(steps()).toBe(0)
   })
 
   it('asks again when the history shows the Session changed, and so for a Session main did not find yet', async () => {

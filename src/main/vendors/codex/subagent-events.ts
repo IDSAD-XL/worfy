@@ -10,6 +10,13 @@ import type { TurnStatus } from './protocol/ts/v2/TurnStatus'
 
 export type SubagentEvent = Extract<AgentEvent, { type: 'subagent' }>
 
+/**
+ * How long a Subagent at work may give no sign before worfy gives it up: in a live Session (session.ts) and in the tree of the
+ * Canvas (subagents.ts). Longer than Autopilot waits for a quiet background task (BACKGROUND_STALL_MS): its own rule, which
+ * tells the person, comes first.
+ */
+export const SUBAGENT_SILENT_MS = 90 * 60_000
+
 /** The name the model gave a Subagent: the last part of its agent path (`/root/impl_40` → `impl_40`). */
 const agentName = (path: string): string | null => path.split('/').filter((part) => part !== '').at(-1) ?? null
 

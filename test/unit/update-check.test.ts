@@ -73,6 +73,20 @@ describe('the Update check', () => {
     expect(changesApp(['src/insights-server/index.ts'])).toBe(true)
   })
 
+  it('finds no Update in a commit of the app on the iPhone alone (worfy-mobile ticket 02)', async () => {
+    const phone = ['mobile/package.json', 'mobile/src/link/client.ts', 'mobile/README.md']
+    expect((await check({ files: phone })).available).toBeNull()
+    expect((await check({ files: [...phone, 'src/shared/ipc/link.ts'] })).available).not.toBeNull()
+    expect(changesApp(['src/renderer/mobile/index.ts'])).toBe(true)
+  })
+
+  it('finds no Update in a commit of the push server alone', async () => {
+    const server = ['push-server/src/index.ts', 'push-server/package.json', 'push-server/README.md']
+    expect((await check({ files: server })).available).toBeNull()
+    expect((await check({ files: [...server, 'src/main/index.ts'] })).available).not.toBeNull()
+    expect(changesApp(['src/push-server/index.ts'])).toBe(true)
+  })
+
   it('finds no Update when the head of main is the running commit, after one read', async () => {
     const client = fakeClient({ head: RUNNING })
     const outcome = await checkForUpdate({ client, running: RUNNING, rolledBackFrom: null, manual: false, now: () => AT })

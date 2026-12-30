@@ -2,13 +2,14 @@
 // right after the first window, before the link has started, and would ask the Linked machines for their runs
 // (autopilot-runs.ts) while none is connected. linkedMachinesMet() is what they wait for (Autopilot.followLink).
 import { join } from 'node:path'
+import { isPhone } from '../../shared/ipc/link'
 import { dataRoot } from '../storage/paths'
 import { appLinkProblem, appLinkService, onAppLinkStart } from './service'
 import { LinkedMachineStore } from './store'
 
 /** The part of the link service (service.ts, LinkService) the wait uses. */
 export interface MeetingService {
-  linkedMachines(): readonly { connected: boolean }[]
+  linkedComputers(): readonly { connected: boolean }[]
   on(event: 'connected' | 'unlinked', listener: () => void): unknown
   off(event: 'connected' | 'unlinked', listener: () => void): unknown
 }
@@ -21,7 +22,7 @@ export interface MeetingLink {
   failed(): boolean
   /** Calls `listener` when the link has started or failed to; answers the unsubscribe. */
   onStart(listener: () => void): () => void
-  /** Whether any Machine is linked, by the file, which is there before the link has started. */
+  /** Whether any computer is linked, by the file, which is there before the link has started. */
   anyLinked(): boolean
 }
 
@@ -29,12 +30,13 @@ const appMeetingLink: MeetingLink = {
   service: appLinkService,
   failed: () => appLinkProblem() !== undefined,
   onStart: onAppLinkStart,
-  anyLinked: () => new LinkedMachineStore(join(dataRoot(), 'link')).list().length > 0,
+  anyLinked: () => new LinkedMachineStore(join(dataRoot(), 'link')).list().some(({ platform }) => !isPhone(platform)),
 }
 
 /**
  * Settles once every Linked machine is connected, after `limitMs` at most: one that is off or away holds nobody longer.
- * At once with no Linked machine, and when the link could not start.
+ * At once with no Linked machine, and when the link could not start. A phone counts for nothing here: it has no runs, and
+ * is away more often than not (worfy-mobile ticket 02).
  */
 export async function linkedMachinesMet(limitMs: number, link: MeetingLink = appMeetingLink): Promise<void> {
   if (!link.anyLinked()) return
@@ -58,7 +60,7 @@ export async function linkedMachinesMet(limitMs: number, link: MeetingLink = app
         service.on('connected', look)
         service.on('unlinked', look)
       }
-      if (service.linkedMachines().every((machine) => machine.connected)) done()
+      if (service.linkedComputers().every((machine) => machine.connected)) done()
     }
     const timer = setTimeout(done, limitMs)
     const unsubscribe = link.onStart(look)

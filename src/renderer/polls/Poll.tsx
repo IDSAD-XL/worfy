@@ -1,7 +1,7 @@
 import { memo, useContext, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { answerText, type GivenAnswer, type PollAnswer } from '../../shared/polls/answer'
 import type { PollQuestion, Round } from '../../shared/polls/round'
-import { roundInWords, withoutLetter } from '../../shared/polls/text'
+import { asSentence, roundInWords, withoutLetter } from '../../shared/polls/text'
 import { isNotMasked } from '../../shared/masking/unreadable'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
@@ -25,7 +25,7 @@ import './poll.css'
 //
 // One frame holds every question of the round, so it is read whole, without Back and Next. A question has its number and
 // title, its text, its options as lines where the text shows them (../../shared/polls/round.ts), and one answer: an option,
-// «Yes» to the advice where there are no options, or the person's own words, in a field a link opens. The advice stands
+// «Yes» or «No» to the advice where there are no options, or the person's own words, in a field a link opens. The advice stands
 // under the option it names, else on a line of its own. The last action replaces the one before it.
 //
 // An answered question stays as it was (ticket 13, the owner's word): its options, its text and the focus are where they
@@ -92,6 +92,13 @@ const Said = ({ text, className, find, ...rest }: TextProps & { text: string; cl
       <Markdown text={text} showLinkHost {...rest} />
     </div>
   )
+
+/** One press of Enter does one thing: held, it would press again what it has just pressed, or what took the focus from it. */
+const onePress = (event: KeyboardEvent<HTMLElement>): void => {
+  if (!event.repeat || event.key !== 'Enter') return
+  event.preventDefault()
+  event.stopPropagation()
+}
 
 /** What a control gets: `act` on a press; inactive with the reason `hint`, or without one while `off`. */
 const control = <E,>(hint: string | null, off: boolean, act: (event: E) => void, title?: string) => ({
@@ -214,7 +221,7 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
     return (
       <section className="w-poll w-poll--folded" aria-label={name} data-no-quote="" data-testid="poll" data-state={waiting ? 'waiting' : answers !== null ? 'answered' : state.kind}>
         <div className="w-poll__line">
-          <button ref={fold} type="button" className="w-poll__fold" aria-expanded={draft.unfolded} title={draft.unfolded ? 'Hide the questions' : 'Show the questions as the agent wrote them'} data-testid="poll-fold" onClick={() => changePoll(key, { unfolded: !draft.unfolded })}>
+          <button ref={fold} type="button" className="w-poll__fold" aria-expanded={draft.unfolded} title={draft.unfolded ? 'Hide the questions' : 'Show the questions as the agent wrote them'} data-testid="poll-fold" onKeyDown={onePress} onClick={() => changePoll(key, { unfolded: !draft.unfolded })}>
             <Chevron open={draft.unfolded} />
             <span className="w-poll__says">{says}</span>
             {answers === null ? <Words round={round} /> : <span className="w-poll__count">{countOf(answers)}</span>}
@@ -270,10 +277,8 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
       onKeyDownCapture={(event: KeyboardEvent<HTMLElement>) => {
         // The reason stands among the options: the kit would choose one by the arrows of a link in it. Here they scroll.
         if (event.key.startsWith('Arrow') && event.target instanceof Element && event.target.closest('.w-poll__reason') !== null) event.stopPropagation()
-        // One press of Enter does one thing: held, it would send again while main refuses, and write into the field it opened.
-        if (!event.repeat || event.key !== 'Enter') return
-        event.preventDefault()
-        event.stopPropagation()
+        // Held, Enter would send again while main refuses, and write into the field it opened.
+        onePress(event)
       }}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         if (event.nativeEvent.isComposing || !matchesShortcut(event.nativeEvent, SHORTCUTS.pollSend)) return
@@ -359,7 +364,7 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
   const typed = useRef(false)
   const { n, options, recommended, advice } = question
   const pick = draft.picks[n]
-  const chosen = pick === 'yes' ? recommended : (pick ?? null)
+  const chosen = pick === 'yes' ? recommended : typeof pick === 'number' ? pick : null
   // Words typed before a button was pressed stay in sight, and an edit of them is the answer again.
   const words = draft.words[n] ?? ''
   const idle = pick !== undefined && words.trim() !== ''
@@ -384,7 +389,7 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
           {maskedText(question.title, shown)}
         </span>
       </div>
-      <Said text={question.body} find={row + pollPart.of(n, 'body')} {...text} />
+      <Said text={asSentence(question.body)} find={row + pollPart.of(n, 'body')} {...text} />
       {options.length === 0 ? null : (
         <RadioGroup
           className="w-poll__options"
@@ -432,9 +437,14 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
       )}
       <div className="w-poll__answer">
         {advice === '' || options.length > 0 ? null : (
-          <Button className="w-poll__yes" data-testid="poll-yes" aria-pressed={pick === 'yes'} {...control(hint, busy, () => acts.pick(n, 'yes'), 'Take the advice')}>
-            Yes
-          </Button>
+          <>
+            <Button className="w-poll__yes" data-testid="poll-yes" aria-pressed={pick === 'yes'} {...control(hint, busy, () => acts.pick(n, 'yes'), 'Take the advice')}>
+              Yes
+            </Button>
+            <Button className="w-poll__yes" data-testid="poll-no" aria-pressed={pick === 'no'} {...control(hint, busy, () => acts.pick(n, 'no'), 'Turn the advice down')}>
+              No
+            </Button>
+          </>
         )}
         {hasField ? (
           <textarea
@@ -488,14 +498,20 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
 
 const countOf = (answers: readonly PollAnswer[]): string => `${answers.filter(({ given }) => given !== null).length} of ${answers.length}`
 
-/** What the round asks, in words, cut to the line. */
+/** What the round asks, in words, cut to the line; its tooltip has all of them. */
 function Words({ round }: { round: Round }) {
   const { shown } = useContext(MaskingContext)
-  return <span className="w-poll__words">{maskedText(roundInWords(round), shown)}</span>
+  const words = roundInWords(round)
+  return (
+    <span className="w-poll__words" title={unmask(words, shown)}>
+      {maskedText(words, shown)}
+    </span>
+  )
 }
 
 function givenWords(given: GivenAnswer): string {
   if (given.kind === 'yes') return 'Yes, as advised'
+  if (given.kind === 'no') return 'No, not as advised'
   return given.kind === 'option' ? given.label : given.text.trim()
 }
 

@@ -5,9 +5,10 @@
 // dialog. One subscription and one state call serve them all.
 import { useEffect } from 'react'
 import { create } from 'zustand'
-import type { AccessLevel, LinkedMachineView, LinkState } from '../../shared/ipc/link'
+import { isPhone, type AccessLevel, type LinkedMachineView, type LinkState } from '../../shared/ipc/link'
 import type { LinkedMachineInfo } from '../../shared/ipc/linked'
 import { invoke, subscribe } from '../ipc'
+import { timeAgo } from '../session/format'
 
 interface MachinesStore {
   state: LinkState | undefined
@@ -102,19 +103,28 @@ export async function setMachineAddress(id: string, address: string): Promise<{ 
 }
 
 /**
+ * What the row of a phone says of it at `now` (worfy-mobile ticket 02): an iPhone, and when it was last connected while it
+ * is away. null for a computer.
+ */
+export function phoneLine(machine: Pick<LinkedMachineView, 'platform' | 'state' | 'lastSeen'>, now: number): string | null {
+  if (!isPhone(machine.platform)) return null
+  return machine.state === 'online' || machine.lastSeen === undefined ? 'iPhone' : `iPhone, last connected ${timeAgo(machine.lastSeen, now)}`
+}
+
+/**
  * The two access lines of a Linked machine's row (worfy-link ticket 37): whether it shares its
  * Projects with this Machine — only while it is connected and has said so over the link (`sharing`
  * of `linked.state`, src/shared/ipc/linked.ts, keeps the last value it said after the connection
  * closes) — and whether it may work with the Projects of this one: the switch "Linked machines can
- * work with my Projects" and its own level.
+ * work with my Projects" and its own level. A phone has no Projects to share (worfy-mobile ticket 02).
  */
 export function machineAccessLines(
-  machine: Pick<LinkedMachineView, 'access' | 'state' | 'certificateChanged'>,
+  machine: Pick<LinkedMachineView, 'access' | 'state' | 'certificateChanged' | 'platform'>,
   projectsAccess: boolean,
   sharing: LinkedMachineInfo['sharing'] | undefined,
 ): string[] {
   const lines: string[] = []
-  const connected = machine.state === 'online' && !machine.certificateChanged
+  const connected = machine.state === 'online' && !machine.certificateChanged && !isPhone(machine.platform)
   if (!connected) {
     // Not known now: what it said last may have changed since.
   } else if (sharing === 'yes') lines.push('Shares its Projects with you')

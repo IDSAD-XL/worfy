@@ -96,7 +96,8 @@ described on [Results and Library](results.md).
 #### Needs you
 
 What waits for you in the Project, one Ask per line, each starting with its verb. There is no section at all when nothing
-waits. The Asks, in the order of the list:
+waits. An Ask of a Session has the title its Node shows on the Canvas; a title that worfy has not read yet comes a moment
+later, and until then the line says "Session" and the beginning of its id. The Asks, in the order of the list:
 
 | Verb | What waits | What the Ask shows | Where the answer goes |
 |---|---|---|---|
@@ -310,7 +311,7 @@ at any access ([Results and Library](results.md)).
 | The Ask, the list of Asks of a Project, their order and count | `src/shared/asks/asks.ts` |
 | Who a Ticket waits for | `src/shared/asks/who-waits.ts` |
 | Stage → step of In work | `src/shared/asks/stage-step.ts` |
-| The hub of Asks, its sources in the app, its records | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (the rounds of questions), `src/main/asks/history-reads.ts` (how many histories of Codex are read at a time), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
+| The hub of Asks, its sources in the app, its records | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (the rounds of questions), `src/main/asks/history-reads.ts` (how many histories of Codex are read at a time), `src/main/asks/session-titles.ts` (the titles of the Sessions), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
 | The channels `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
 | The Asks in a window | `src/renderer/project-panel/asks-store.ts` |
 | The panel, its tabs, its place, the strip | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
@@ -325,6 +326,7 @@ Main tests: `test/unit/asks.test.ts` (every row of the table, the order, "Sent" 
 run, a Product Session with and without a working Subagent, Stage → step, who a Ticket waits for);
 `test/contract/asks-hub.test.ts` (a source's change reaches the window, the same list is never sent twice, a Linked
 machine sees only its Projects, the records survive a restart, nothing goes into the repository);
+`test/contract/asks-session-titles.test.ts` (the title of a Session worfy runs, on Claude Code and on Codex);
 `test/unit/session-polls.test.ts` (which round a Session waits with, how far back it is looked for, that its text is not kept, and when a history that could not be read is read again);
 `test/contract/main-thread-budget.test.ts` (the hub within the budget); `test/unit/project-panel.test.tsx` (tabs, width,
 strip, a narrow window); `test/unit/project-panel-needs-you.test.tsx` and `test/unit/project-panel-resume.test.tsx`

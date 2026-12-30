@@ -22,7 +22,7 @@ import { linkedAnswer, masks, NOT_SHOWN, type MaskedSessions } from '../agent/cl
 const CUT_LENGTHS: readonly number[] = [199, 200]
 
 /** A cut title may end inside a value, which no Masking finds in part: its last word goes. */
-const withoutCutWord = (name: string): string => (CUT_LENGTHS.includes(name.length) && name.endsWith('…') ? name.replace(/\S*$/u, '…') : name)
+export const withoutCutWord = (name: string): string => (CUT_LENGTHS.includes(name.length) && name.endsWith('…') ? name.replace(/\S*$/u, '…') : name)
 
 type NamedNode = Pick<LayoutNode, 'kind' | 'data'>
 

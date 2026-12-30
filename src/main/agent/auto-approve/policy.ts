@@ -27,6 +27,7 @@
 // item 8). Git facts come from ShellAction.git, never from the words of the command; the URL a
 // remote name stands for is in the repository's git config, which is not read here, so a push is
 // never allowed (at most parked).
+import { bothEnvs, pastEnv } from '../env-words'
 import type { SessionInfo } from '../session/types'
 import { analyze, REPOSITORY, UNKNOWN, type ShellAction } from './shell'
 import { copiedTree, gitDirectoryBelow, isGitDirectoryFileName, isGitFileName, joinPath, keyOf, normalizePath, realPathOf, repositoryTop, resolveTarget, rootsOf, within as isWithin, type FileSystem, type Placement, type Roots, type TargetUse } from './roots'
@@ -275,10 +276,9 @@ export const OS_SETTINGS_SOME: ReadonlySet<string> = new Set(['defaults', 'schta
 export const DEFAULTS_READS: ReadonlySet<string> = new Set(['read', 'read-type', 'domains', 'find', 'help'])
 const CHANGES_OWNER = new Set(['chmod', 'chown', 'chgrp'])
 // The wrappers that run a word of theirs, each with its options that take the next word as their value: those of the
-// guard (harness/hooks/guard.mjs, pastRunners), and macOS's `env -P <path>`. test/contract/guard-policy-parity.test.ts
-// compares what the two make of them.
+// guard (harness/hooks/guard.mjs, pastRunners). test/contract/guard-policy-parity.test.ts compares what the two make of
+// them. env, which reads its words its own way, is not here: pastEnv.
 const RUNNERS: Readonly<Record<string, RegExp>> = {
-  env: /^(-u|-C|-P|--unset|--chdir)$/,
   command: /^$/,
   builtin: /^$/,
   nohup: /^$/,
@@ -529,17 +529,22 @@ interface ProgramRun {
   wrapped: boolean
 }
 
-/** `words` past the wrappers that run the next word, with their options and values, assignments and numbers (`nice -n 5`, `env -u X A=1`). */
+/**
+ * `words` past the wrappers that run the next word, with their options and values, assignments and numbers (`nice -n 5`,
+ * `env -u X A=1`); `words` itself when there is none, [] when what env runs cannot be told.
+ */
 function pastRunners(words: readonly string[]): readonly string[] {
   let rest = words
   for (;;) {
     const runner = programName(rest[0] ?? '')
+    if (runner === 'env') {
+      rest = pastEnv(rest.slice(1)) ?? []
+      continue
+    }
     const valued = Object.hasOwn(RUNNERS, runner) ? RUNNERS[runner] : undefined
     if (valued === undefined) return rest
     rest = rest.slice(1)
-    // env takes any name before the `=` (`env A-B=x sudo`), a shell does not.
-    const assigns = runner === 'env' ? /^[^-=][^=]*=/ : /^[A-Za-z_][A-Za-z0-9_]*=/
-    while (rest[0] !== undefined && (rest[0].startsWith('-') || assigns.test(rest[0]) || /^\d+(\.\d+)?[smhd]?$/.test(rest[0]))) rest = rest.slice(valued.test(rest[0]) ? 2 : 1)
+    while (rest[0] !== undefined && (rest[0].startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(rest[0]) || /^\d+(\.\d+)?[smhd]?$/.test(rest[0]))) rest = rest.slice(valued.test(rest[0]) ? 2 : 1)
   }
 }
 
@@ -549,10 +554,11 @@ function pastRunners(words: readonly string[]): readonly string[] {
  * downloads in it counts here, as it leaves by the shell's output (`bash -c "curl …" | sh`).
  */
 function programRuns(words: readonly string[], parsed = false, depth = 0): ProgramRun[] {
-  const [program, ...args] = pastRunners(words)
+  const past = pastRunners(words)
+  const [program, ...args] = past
   if (program === undefined) return []
   const name = programName(program)
-  const wrapped = args.length + 1 < words.length
+  const wrapped = past !== words
   const own = { name, args, wrapped }
   if (name === 'find') {
     if (depth >= SCRIPT_DEPTH) return [own]
@@ -619,7 +625,7 @@ function hardOfCommand(actions: ShellAction[], acts: Act[], prepared: Prepared):
   for (const act of acts) {
     for (const target of act.targets) if (target.placement.kind === 'hard') return target.placement.category
   }
-  const runs = actions.map((action) => programRuns([action.program, ...action.args], true))
+  const runs = actions.map((action) => bothEnvs([action.program, ...action.args]).flatMap((words) => programRuns(words, true)))
   // What was downloaded, read by a shell or an interpreter, directly or through a pipe; whatever else reads it is for the
   // owner. A push downloads nothing.
   const carries = new Set<number>()

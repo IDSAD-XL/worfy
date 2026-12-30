@@ -52,7 +52,7 @@ afterEach(async () => {
 type Handler = (event: IpcMainInvokeEvent, input: unknown) => Promise<IpcResult<unknown>>
 
 /** Makes `service` the app's link and opens `channel` as a window does: from then on app.told records what main sends. */
-async function windowOn(service: LinkService, channel: 'link.open' | 'link.state', options: Partial<WireAppLinkOptions> = {}): Promise<{ link: AppLink; state: LinkState }> {
+async function windowOn(service: LinkService, channel: 'link.open' | 'link.state', options: Partial<WireAppLinkOptions> = {}): Promise<{ link: AppLink; state: LinkState; call: (name: string, input?: unknown) => Promise<IpcResult<unknown>> }> {
   const link = wireAppLink(service, { bonjour: false, ...options })
   app.link = link
   const handlers = new Map<string, Handler>()
@@ -61,9 +61,14 @@ async function windowOn(service: LinkService, channel: 'link.open' | 'link.state
     { modules: { './link.ts': () => import('../../src/main/ipc/link').then((module) => module.default) }, isTrustedSender: () => true },
   )
   const sender = { id: 1, send: () => undefined, isDestroyed: () => false, once: () => undefined }
-  const result = await handlers.get(`${IPC_CHANNEL_PREFIX}${channel}`)?.({ senderFrame: { url: 'app://worfy/index.html' }, sender } as unknown as IpcMainInvokeEvent, undefined)
-  if (result?.ok !== true) throw new Error(`${channel}: ${result?.ok === false ? result.error : 'not registered'}`)
-  return { link, state: result.value as LinkState }
+  const call = (name: string, input?: unknown): Promise<IpcResult<unknown>> => {
+    const handler = handlers.get(`${IPC_CHANNEL_PREFIX}${name}`)
+    if (handler === undefined) throw new Error(`${name}: not registered`)
+    return handler({ senderFrame: { url: 'app://worfy/index.html' }, sender } as unknown as IpcMainInvokeEvent, input)
+  }
+  const result = await call(channel)
+  if (!result.ok) throw new Error(`${channel}: ${result.error}`)
+  return { link, state: result.value as LinkState, call }
 }
 
 /** The row of the one Linked machine in the last state the window was sent. */
@@ -87,6 +92,35 @@ it('the open "Link a machine" gets the new address of this Machine after a chang
   address = '10.0.0.7'
   await expect.poll(() => app.told.at(-1)?.addresses).toEqual([`10.0.0.7:${port}`])
   expect(app.told.at(-1)?.linking).toMatchObject({ open: true, code: a.service.pairingCode()?.code })
+})
+
+it('a phone in the windows: its platform, when it was last connected, no hint, and no dial at the person\'s wish (worfy-mobile ticket 02)', async () => {
+  const desk = await bench.machine('desk', { platform: 'windows' })
+  const phone = await bench.machine('phone', { platform: 'ios' })
+  await bench.link(phone, desk)
+  const { call } = await windowOn(desk.service, 'link.state')
+  const keeper = new LinkConnections(phone.service, { firstDelayMs: 10, maxDelayMs: 20 })
+  keeper.start()
+  const { id } = phone.service.machine
+  await expect.poll(() => row()).toMatchObject({ id, state: 'online', platform: 'ios' })
+
+  // The iPhone is put away: the row says when it last answered, not when its connection ended a minute later.
+  keeper.stop()
+  const heardAt = bench.now
+  bench.advance(60_000)
+  await phone.service.stop()
+  await expect.poll(() => row()?.state).toBe('unavailable')
+  expect(row()).toMatchObject({ platform: 'ios', lastSeen: heardAt })
+  expect(row()?.hint).toBeUndefined()
+
+  const dials = vi.spyOn(desk.service, 'connect')
+  for (const [channel, input] of [['link.reconnect', { id }], ['link.setAddress', { id, address: '127.0.0.1:9' }]] as const) {
+    const answer = await call(channel, input)
+    expect(answer.ok ? null : answer.error).toContain('An iPhone connects by itself: open worfy on it')
+  }
+  expect(dials).not.toHaveBeenCalled()
+  const removed = await call('link.revoke', { id })
+  expect(removed).toMatchObject({ ok: true, value: { linked: [] } })
 })
 
 /** The words of a refusal, which the other side chooses. */

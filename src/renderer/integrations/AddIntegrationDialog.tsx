@@ -40,6 +40,7 @@
 // press outside the window does nothing. The token stays in the state of the form: no store, no log.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { CLAUDE_AI_ONLY, CLAUDE_MARKETPLACE_URL, type CatalogueEntry, type ClaudeAiOnlyEntry } from '../../shared/integrations/catalogue'
+import { commandWords, splitCommand } from '../../shared/integrations/command-line'
 import { serviceEntry } from '../../shared/integrations/plugin-catalogue'
 import type { IntegrationAuth, IntegrationSecretPart, IntegrationStatus, IntegrationTransport } from '../../shared/integrations/types'
 import type { ClaudeAiAccount, IntegrationListItem, MachineIntegration, SignInWay } from '../../shared/ipc/integrations'
@@ -456,6 +457,16 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
   const authNow: IntegrationAuth = auth === 'gh' ? 'bearer' : stdio ? 'none' : auth
   const urlProblem = custom && kind === 'http' && url !== '' ? addressProblem(url) : null
 
+  /** A whole line pasted as the command: worfy starts the command by its name, so it would find no such program. */
+  const line = stdio ? splitCommand(command) : null
+  const argsField = useRef<HTMLInputElement>(null)
+  const moveArguments = (whole: { command: string; args: string }): void => {
+    setCommand(whole.command)
+    setArgs([whole.args, args.trim()].filter((part) => part !== '').join(' '))
+    // The button goes with the line: the focus stays on what it moved.
+    argsField.current?.focus()
+  }
+
   const submit = async (): Promise<void> => {
     if (label.trim() === '') return setProblem('Needs a label.')
     if (taken !== undefined) return setProblem(`${taken} is already on this Machine. Labels are unique on the Machine.`)
@@ -472,7 +483,7 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
       transport = {
         kind: 'stdio',
         command: command.trim(),
-        args: args.split(/\s+/u).filter((arg) => arg !== ''),
+        args: commandWords(args),
         env: Object.fromEntries(named.filter((row) => !row.secret).map((row) => [row.name.trim(), row.value])),
         secretEnv: named.filter((row) => row.secret).map((row) => row.name.trim()),
       }
@@ -595,10 +606,25 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
           {field(
             'command',
             'Command',
-            <input id={`${id}-command`} className="w-int-field__input w-mono" value={command} onChange={(event) => setCommand(event.target.value)} />,
+            <>
+              <input id={`${id}-command`} className="w-int-field__input w-mono" value={command} aria-describedby={line === null ? undefined : `${id}-line`} onChange={(event) => setCommand(event.target.value)} />
+              {line === null ? null : (
+                <span className="w-int__warn" data-testid="add-integration-whole-line">
+                  <span id={`${id}-line`}>Command takes the program alone; what stands after it goes in Arguments.</span>{' '}
+                  <Button variant="link" onClick={() => moveArguments(line)}>
+                    Move to Arguments
+                  </Button>
+                </span>
+              )}
+            </>,
             'worfy starts the process itself; secrets go into its environment, never into its arguments.',
           )}
-          {field('args', 'Arguments', <input id={`${id}-args`} className="w-int-field__input w-mono" value={args} onChange={(event) => setArgs(event.target.value)} />, 'Separated by spaces.')}
+          {field(
+            'args',
+            'Arguments',
+            <input ref={argsField} id={`${id}-args`} className="w-int-field__input w-mono" value={args} onChange={(event) => setArgs(event.target.value)} />,
+            'Separated by spaces. One with a space in it goes in quotes.',
+          )}
           <div className="w-int-field" aria-label="Environment variables" role="group">
             <span className="w-int-field__label">Environment variables</span>
             {env.map((row, index) => (
