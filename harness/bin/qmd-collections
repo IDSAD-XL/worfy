@@ -68,6 +68,7 @@ const os = require("node:os")
 const { spawn, spawnSync } = require("node:child_process")
 const q = require("../lib/qmd-common.cjs")
 const { copyOf, keepFolders, missingFolders, ownCopy, passOver, putClone, readCollections, within, withoutUser } = require("../lib/qmd-copy.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 const HOME = q.home()
 const CLAUDE = path.join(os.homedir(), ".claude")
@@ -207,7 +208,12 @@ const writeProfile = (raw, before) => {
     if (after === before) return false
     const tmp = `${PROFILE_FILE}.tmp-${process.pid}`
     fs.writeFileSync(tmp, after)
-    fs.renameSync(tmp, PROFILE_FILE)
+    try {
+        renameBusy(tmp, PROFILE_FILE)
+    } catch (e) {
+        fs.rmSync(tmp, { force: true })
+        throw e
+    }
     return true
 }
 // qmd.covers of a connected project after retargetMemory: the folder it named before, replaced by the new one.

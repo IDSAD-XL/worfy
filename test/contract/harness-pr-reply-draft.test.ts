@@ -25,6 +25,26 @@ fs.renameSync = (from, to) => {
   throw Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" })
 }
 `
+/**
+ * Loaded into the script before it starts: after the script's first read of the draft file the next HELD reads are refused
+ * with HELD_CODE. The first of them finds the text of the file EDITED there, when one is named. HELD_LOG gets a line for each
+ * refused read and for each rename onto the draft file.
+ */
+const HELD_WHILE_READ = `const fs = require("node:fs"), read = fs.readFileSync, rename = fs.renameSync
+const draft = (file) => String(file).endsWith("example-org-app-118.json")
+const log = (what) => fs.appendFileSync(process.env.HELD_LOG, what + "\\n")
+let reads = 0
+fs.readFileSync = (file, ...rest) => {
+  if (!draft(file) || ++reads === 1 || reads > Number(process.env.HELD) + 1) return read(file, ...rest)
+  if (reads === 2 && process.env.EDITED) fs.copyFileSync(process.env.EDITED, file)
+  log("held")
+  throw Object.assign(new Error(process.env.HELD_CODE + ": the file is held"), { code: process.env.HELD_CODE })
+}
+fs.renameSync = (from, to) => {
+  if (draft(to)) log("rename")
+  return rename(from, to)
+}
+`
 
 let root: string
 let home: string
@@ -292,6 +312,44 @@ describe('pr-reply-draft', () => {
     const run = write(replies([thread('PRRT_a', 'Fine.')]), [], repo, { NODE_OPTIONS: `--require ${preload(edits)}`, EDITED: mine })
     expect(run.status, run.stdout + run.stderr).toBe(0)
     expect(saved().items[0]?.body).toBe('My own words.')
+    expect(leftovers()).toEqual([])
+  })
+
+  /** A run in which the draft file cannot be read `held` times once the replies were merged (HELD_WHILE_READ). */
+  function whileHeld(held: number, code: string, edited?: Item): { run: Run; log: string[] } {
+    reset(replies([thread('PRRT_a', 'Earlier draft.')]))
+    const [log, hold, mine] = [join(root, 'held.log'), join(root, 'held.cjs'), join(root, 'mine.json')]
+    writeFileSync(log, '')
+    writeFileSync(hold, HELD_WHILE_READ)
+    if (edited !== undefined) writeFileSync(mine, JSON.stringify(replies([edited])))
+    const run = write(replies([thread('PRRT_a', 'Fine.')]), [], repo, { NODE_OPTIONS: `--require ${preload(hold)}`, HELD: String(held), HELD_CODE: code, HELD_LOG: log, EDITED: edited === undefined ? '' : mine })
+    return { run, log: readFileSync(log, 'utf8').split('\n').filter(Boolean) }
+  }
+
+  it.each(['EPERM', 'EACCES', 'EBUSY'])('waits while the draft file cannot be read (%s), and renames only once it was read', { timeout: ms(30_000) }, (code) => {
+    const { run, log } = whileHeld(3, code)
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(log).toEqual(['held', 'held', 'held', 'rename'])
+    expect(saved().items[0]?.body).toBe('Fine.')
+    expect(leftovers()).toEqual([])
+  })
+
+  it('keeps what the person wrote while the draft file could not be read', { timeout: ms(30_000) }, () => {
+    const { run } = whileHeld(3, 'EBUSY', thread('PRRT_a', 'My own words.', { edited: true }))
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(saved().items[0]?.body).toBe('My own words.')
+    expect(leftovers()).toEqual([])
+  })
+
+  it.each([
+    ['stays held for longer than the tries last', 'EBUSY', 50],
+    ['fails for another reason, at once', 'EIO', 1],
+  ])('a draft file that %s: exit 2, the file as it was and no temporary file', { timeout: ms(30_000) }, (_what, code, reads) => {
+    const { run, log } = whileHeld(1_000, code)
+    expect(run.status, run.stdout + run.stderr).toBe(2)
+    expect(run.stderr).toContain(code)
+    expect(log).toEqual(Array.from({ length: reads }, () => 'held'))
+    expect(saved().items[0]?.body).toBe('Earlier draft.')
     expect(leftovers()).toEqual([])
   })
 

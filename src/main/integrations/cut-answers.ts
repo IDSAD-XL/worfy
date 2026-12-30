@@ -37,7 +37,7 @@ export const afterRefusal = (error: unknown): boolean => typeof error === 'objec
 
 /** A request whose answer has not come. */
 interface Waiting {
-  /** The service answered its last POST with 401 or 403. */
+  /** The service answered its POST with 401 or 403; the request sent again has an entry of its own. */
   refused: boolean
   /** The last event id of its streams: what the SDK resumes from. */
   token: string | null
@@ -92,7 +92,6 @@ export function cutAnswers(inner: Fetch, withinOrigin: (inner: Fetch) => Fetch):
       if (init?.method === 'POST') {
         const id = requestId(init.body)
         const request = id === null ? undefined : waiting.get(id)
-        if (request !== undefined) request.refused = false
         const response = await inner(url, init)
         if (request !== undefined) request.refused = response.status === 401 || response.status === 403
         // The body of an HTTP error is the text the agent reads: nothing is put after it.

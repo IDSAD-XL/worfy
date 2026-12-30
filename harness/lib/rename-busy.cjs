@@ -6,7 +6,8 @@
 //   renameBusy(from, to[, still])
 //       tries for about half a second, then throws the last error. Any other error is thrown at once.
 //       `still` is asked before each try: with false nothing is renamed and the answer is false, for a target that
-//       another writer may have changed during the wait. Else the answer is true.
+//       another writer may have changed during the wait. Else the answer is true. A `still` that throws one of the
+//       three errors, because the target cannot be read either, counts as a busy try: nothing is renamed in it.
 "use strict"
 
 const fs = require("node:fs")
@@ -17,8 +18,8 @@ const PAUSE_MS = 10
 
 function renameBusy(from, to, still = () => true) {
     for (let attempt = 1; ; attempt++) {
-        if (!still()) return false
         try {
+            if (!still()) return false
             fs.renameSync(from, to)
             return true
         } catch (e) {

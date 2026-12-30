@@ -178,8 +178,8 @@ interface Ran {
   stderr: string
 }
 
-function cli(w: World, args: string[]): Ran {
-  const run = spawnSync(scriptNode(), [CLI, 'rerun', ...args], { cwd: w.repo, encoding: 'utf8', env: env(w) })
+function cli(w: World, args: string[], extra: Record<string, string> = {}): Ran {
+  const run = spawnSync(scriptNode(), [CLI, 'rerun', ...args], { cwd: w.repo, encoding: 'utf8', env: env(w, extra) })
   return { status: run.status, stdout: run.stdout, stderr: run.stderr }
 }
 
@@ -255,6 +255,34 @@ async function errorText(): Promise<ErrorText> {
   const url = pathToFileURL(join(process.cwd(), 'harness', 'lib', 'gate-failures', 'rerun.mjs')).href
   return ((await import(url)) as { errorText: ErrorText }).errorText
 }
+
+// On Windows a rename onto a file another process has open answers EPERM for that moment (harness/lib/rename-busy.cjs).
+describe('a rerun file another process has open', () => {
+  function busyRerun(renames: number): { w: World; run: Ran; tries: number } {
+    const w = world('busy')
+    put(w, runRecord(w, [stubFailure(w, 'alone', 0)]))
+    const log = join(w.trace, 'busy.log')
+    writeFileSync(log, '')
+    const fixture = join(process.cwd(), 'harness', 'bin', 'tests', 'fixtures', 'busy-rename.cjs').replaceAll('\\', '/')
+    const run = cli(w, ['--last'], { NODE_OPTIONS: `--require "${fixture}"`, BUSY_RENAMES: String(renames), BUSY_TARGET: '.json', BUSY_LOG: log })
+    return { w, run, tries: readFileSync(log, 'utf8').split('\n').filter(Boolean).length }
+  }
+
+  it('is written once the rename goes through', { timeout: ms(30_000) }, () => {
+    const { w, run, tries } = busyRerun(5)
+    expect(run.status, run.stdout + run.stderr).toBe(0)
+    expect(tries).toBe(6)
+    expect(rerunFile(w).results).toHaveLength(1)
+  })
+
+  it('that stays busy: the rerun fails and leaves no temporary file', { timeout: ms(30_000) }, () => {
+    const { w, run, tries } = busyRerun(1_000)
+    expect(run.status, run.stdout + run.stderr).not.toBe(0)
+    expect(run.stderr).toContain('EPERM')
+    expect(tries).toBeGreaterThan(1)
+    expect(rerunFiles(w)).toEqual([])
+  })
+})
 
 describe('the error line of a red rerun', () => {
   it('writes a path under a Windows root from the root with "/", in every spelling of that root, on any OS', async () => {

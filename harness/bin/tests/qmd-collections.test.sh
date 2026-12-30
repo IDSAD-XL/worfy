@@ -224,6 +224,18 @@ cp "$C/profile.bom" "$PROFILE"; collect x; rc=$?
 [ "$rc" -eq 0 ] && [ "$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).qmd.collections.length' "$PROFILE")" -gt 0 ] \
     && ok "a profile with a byte order mark: its collections are set up and named in it" || bad "a byte order mark: rc=$rc out=[$(cat "$C/out")]"
 
+# --- a profile another process has open (Windows: rename answers EPERM for that moment) --------
+. "$(dirname "$0")/busy-rename.sh"
+setup busy x "$FULL"
+busy_rename 5 projects/x/profile.json "$C/busy.log" collect x; rc=$?
+[ "$rc" -eq 0 ] && [ "$(busy_tries "$C/busy.log")" -eq 6 ] && [ "$(jq '.qmd.collections | length' "$PROFILE")" -gt 0 ] \
+    && ok "a busy profile: five renames refused, the sixth writes" || bad "a busy profile: rc=$rc, $(busy_tries "$C/busy.log") tries, out=[$(cat "$C/out")]"
+setup held x "$FULL"
+cp "$PROFILE" "$C/profile.0"
+busy_rename 1000 projects/x/profile.json "$C/busy.log" collect x; rc=$?
+[ "$rc" -ne 0 ] && [ "$(busy_tries "$C/busy.log")" -gt 1 ] && cmp -s "$PROFILE" "$C/profile.0" && [ "$(ls "$HH/projects/x")" = profile.json ] \
+    && ok "a profile that stays busy: exit $rc, the profile as it was, no temporary file" || bad "a profile that stays busy: rc=$rc, $(busy_tries "$C/busy.log") tries, files [$(ls "$HH/projects/x")]"
+
 # --- a profile like acme's: only update: moves to the plugin -------------------------------
 setup acme x "$(printf '%s' "$FULL" | sed 's/"collections": \[\]/"collections": ["acme", "tickets", "memory"]/')"
 mkdir -p "$H/.config/qmd" "$HH/plugin/bin"
