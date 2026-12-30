@@ -10,52 +10,52 @@ Session, которая спросила текстом и ждёт, в Needs yo
 
 ## 2. Строка в Needs you без нового вида Ask-а
 
-Code: `src/shared/asks/asks.ts:422-425` · key lines: 423, 425
+Code: `src/shared/asks/asks.ts:415-419` · key lines: 416, 418
 
 ```ts
     // No kind of its own: an older worfy on a Linked machine refuses a whole list with a kind it does not know.
-    if (product === null && poll !== null && turnWaits(poll)) {
-      const words = roundInWords({ questions: poll.titles.map((title) => ({ title })) })
-      push({ id: `session:${session.id}:poll`, kind: 'session-question', title: session.title, text: (mask) => mask(words), since: poll.turnEndedAt, target: { kind: 'session', sessionId: session.id }, answerHere: false, sent: null })
+    if (product === null && poll !== null) {
+      const words = roundInWords(poll)
+      push({ id: `session:${session.id}:poll`, kind: 'session-question', title: session.title, text: (mask) => mask(words), since: poll.since, target: { kind: 'session', sessionId: session.id }, answerHere: false, sent: null })
+    }
 ```
 
-- Что делает: Session с раундом, которая ждёт, даёт строку «5 questions: Storage, Retries, …». Ждёт ли она, решает та же функция, что у Product Session. Слова проходят через `mask` читателя.
+- Что делает: Session, чей чат показывает открытый опрос, даёт строку «5 questions: Storage, Retries, …». Слова проходят через `mask` читателя. У Product Session строка своя, второй нет.
 - Почему здесь: Ticket называет этот файл; здесь складываются все Ask-и Session.
 - Без него: с новым видом старый worfy на Linked machine отверг бы весь список, а не одну строку.
 - Требование: [Ask](../issues/06-опрос-в-needs-you.md#1-ask)
 - Риски и пробелы test-ов: старый worfy не запускался; test проверяет список прежней схемой видов.
 
-## 3. От раунда остаются заголовки и время
+## 3. Раунд стоит, пока человек не ответил
 
-Code: `src/main/asks/session-polls.ts:54-68` · key lines: 59, 64, 66
+Code: `src/main/asks/session-polls.ts:65-78` · key lines: 69, 74, 77
 
 ```ts
 export function pollAfter(fold: PollFold, event: AgentEvent, now: number): PollFold {
   if (!fold.called && callsSkill(event)) return { ...fold, called: true }
   if (isOwnText(event)) {
     const round = roundIn(event)
-    // Claude Code tells a message block by block: what comes after the round in the same message is its end.
-    if (round !== null || (fold.round !== null && fold.round.messageId !== event.messageId && event.text.trim() !== '')) return { ...fold, round }
-    return fold
+    return round === null ? fold : { ...fold, asked: [...fold.asked, round] }
   }
-  if (fold.round === null) return fold
-  if (event.type === 'prompt') return saidInPrompt(event) === null ? fold : { ...fold, round: null }
-  if (event.type === 'result' && fold.round.turnEndedAt === null) {
-    return { ...fold, round: event.isError || event.interrupted === true ? null : { ...fold.round, turnEndedAt: event.at ?? now } }
+  if (fold.asked.length === 0) return fold
+  if (event.type === 'prompt') {
+    const said = saidInPrompt(event)
+    return said === null ? fold : { ...fold, asked: leftAfter(fold.asked, said) }
   }
-  return fold
+  if (!endsTurn(event)) return fold
+  return { ...fold, asked: fold.asked.map((round) => (round.turnEndedAt === null ? { ...round, turnEndedAt: event.at ?? now } : round)) }
 }
 ```
 
-- Что делает: события Session сворачиваются в одно: какой раунд задан последним и кончился ли его turn. Следующее сообщение агента и слова человека раунд убирают, прерванный turn и ошибка тоже.
+- Что делает: события Session сворачиваются в список раундов, на которые не ответили. Слова человека их убирают, конец turn-а даёт время. Всё остальное, что пишет агент, ничего не меняет.
 - Почему здесь: Ticket велит хранить не весь текст, а заголовки и время.
 - Без него: main держал бы текст каждой Session либо показывал вопросы, на которые уже ответили.
-- Требование: [Ask](../issues/06-опрос-в-needs-you.md#1-ask)
-- Риски и пробелы test-ов: в чате опрос остаётся открытым под следующим сообщением агента, а строки уже нет. Так решено в Ticket-е.
+- Требование: [Готово, когда](../issues/06-опрос-в-needs-you.md#готово-когда)
+- Риски и пробелы test-ов: правило изменил Orchestrator, причина в первом пункте «Готово, когда».
 
 ## 4. Раунд узнаёт тот же код, что в чате
 
-Code: `src/main/asks/session-polls.ts:90-94` · key lines: 93
+Code: `src/main/asks/session-polls.ts:123-127` · key lines: 126
 
 ```ts
 export async function showsPoll(path: string | null, event: TextEvent, called: boolean): Promise<boolean> {
@@ -71,49 +71,73 @@ export async function showsPoll(path: string | null, event: TextEvent, called: b
 - Требование: [Ask](../issues/06-опрос-в-needs-you.md#1-ask)
 - Риски и пробелы test-ов: чат, который загрузил длинную историю не целиком, знает меньше main и может нарисовать опрос без строки.
 
-## 5. Ответ, который ждёт в очереди, — тоже ответ
+## 5. Раунд, который worfy не слышало
 
-Code: `src/main/asks/sources.ts:334-344` · key lines: 340, 343
+Code: `src/main/asks/session-polls.ts:175-179` · key lines: 175, 177
+
+```ts
+  const tail = await lastLinesOf(path, (window) => read(window).some(settles), SEARCHED_BYTES, 'stop')
+  // Without the beginning the reader takes a round for a poll sooner, never later: none here is none at all.
+  if (tail === null || ![...pollReader()(read(tail.lines), false).values()].some(({ state }) => state.kind === 'open')) return []
+  const turns = turnsOf(tail.lines)
+  const events = await pollEvents(path, own)
+```
+
+- Что делает: после Resume или Update ищет раунд в последних мегабайтах transcript-а. Целиком файл читается, только если в конце нашёлся открытый раунд.
+- Почему здесь: transcript Orchestrator-а бывает в сотни мегабайт, и читать его на каждый старт незачем.
+- Без него: после Update, обычного случая, строки не было бы до следующего раунда.
+- Требование: [Готово, когда](../issues/06-опрос-в-needs-you.md#готово-когда)
+- Риски и пробелы test-ов: раунд дальше 4–8 MB от конца не находится. Время измерено на файле в кеше диска.
+
+## 6. Ответ, который ждёт в очереди, — тоже ответ
+
+Code: `src/main/asks/sources.ts:330-338` · key lines: 334, 337
 
 ```ts
   const pollOf = (projectId: string, sessionId: string, state: SessionState): AskSourceSession['poll'] => {
-    // Read again at the next event when nobody listens: nothing would tell of what is found.
-    if (state === 'idle' && listening) polls.see(sessionId)
-    const round = polls.of(sessionId)
-    if (round === null) return null
-    const queued = parts.sessions.find(sessionId)?.queued().items ?? []
-    if (queued.some(({ text, own, run }) => own !== true && run === undefined && saidIn({ type: 'notice', kind: 'user', text }) !== null)) return null
+    // Read again at the next event when nobody listens: nothing would tell of what is found. A Session that starts has no id
+    // of its transcript yet.
+    if (state !== 'starting' && listening) polls.see(sessionId, state === 'busy' || state === 'needs_permission')
+    const round = polls.of(sessionId, personsQueued(parts.sessions.find(sessionId)?.queued() ?? null).map(({ text }) => text))
+    if (round === null || round.turnEndedAt === null) return null
     // The Orchestrator has no Session Node, and is in no archive.
     const node = parts.nodes?.list(projectId).find((view) => view.sessionId === sessionId)
-    return { titles: round.titles, turnEndedAt: state === 'idle' ? round.turnEndedAt : null, ...atWork(sessionId), ownerMessageAt: null, archived: node !== undefined && isArchived(projectId, node.nodeId) }
-  }
+    return node !== undefined && isArchived(projectId, node.nodeId) ? null : { questions: round.questions, since: round.turnEndedAt }
 ```
 
-- Что делает: берёт раунд Session и убирает его, если в очереди лежит сообщение человека. Команды и слова самого worfy не считаются.
-- Почему здесь: Ticket называет этот файл; очередь и задачи в фоне читаются в момент сборки списка.
+- Что делает: берёт открытый раунд Session с учётом сообщений человека в очереди. Команды и слова самого worfy не считаются. До конца turn-а и у Node-а в архиве строки нет.
+- Почему здесь: Ticket называет этот файл; очередь и архив читаются в момент сборки списка.
 - Без него: человек ответил, пока агент занят или стоит на паузе, а строка просила бы ответить ещё раз.
 - Требование: [Ask](../issues/06-опрос-в-needs-you.md#1-ask)
 - Риски и пробелы test-ов: проверено на подставных частях приложения, не в приложении.
 
-## 6. Нажатие ведёт к открытому опросу
+## 7. Нажатие ведёт к открытому опросу, даже далеко вверху
 
-Code: `src/renderer/polls/poll-jump.ts:47-51` · key lines: 48, 50
+Code: `src/renderer/polls/poll-jump.ts:51-63` · key lines: 52, 58, 61
 
 ```ts
-  if (ask !== null && polls !== null && ask.sessionId === polls.sessionId && ask.seq !== mine?.ask) {
+  // The agent may have written much since it asked: read on until a poll comes. The last one is the only one that may be open.
+  const readsOn = isAsked && polls.polls.size === 0 && earlier?.loading === false
+  const load = useRef(earlier?.load)
+  useEffect(() => {
+    load.current = earlier?.load
+  })
+  useEffect(() => {
+    if (readsOn) load.current?.()
+  }, [readsOn])
+  if (isAsked) {
     const anchor = openPoll(polls)
     // Between the whole numbers: never the `seq` of a jump of the comments, nor of a call (session-mode.ts).
     if (anchor !== null) setMine({ ask: ask.seq, jump: { seq: ask.seq + 0.5, anchor }, over: otherJump })
-  }
 ```
 
-- Что делает: когда чат этой Session узнал свои опросы, просит Transcript прокрутить к открытому. Открытого нет — прокрутки нет.
-- Почему здесь: чат открывается раньше, чем прочитает историю, поэтому просьба ждёт до десяти секунд.
-- Без него: чат открывался бы в конце, и длинный раунд начинался бы выше экрана.
+- Что делает: просит Transcript прокрутить к открытому опросу. Опросов в загруженной части нет — читает более ранние сообщения, пока опрос не придёт.
+- Почему здесь: чат открывается на конце истории, а отчёты агентов стоят под вопросами. Просьба живёт до десяти секунд.
+- Без него: чат открывался бы в конце, и опрос человек искал бы сам.
 - Требование: [Переход](../issues/06-опрос-в-needs-you.md#2-переход)
 - Риски и пробелы test-ов: сама прокрутка проверяется в E2E, которого здесь не запускали.
 
-## 7. Слова человека, которые отправил worfy
+## 8. Слова человека, которые отправил worfy
 
 Code: `src/shared/polls/read-polls.ts:67-70` · key lines: 68
 
@@ -130,27 +154,29 @@ export function saidIn(event: AgentEvent): string | null {
 - Требование: [Ask](../issues/06-опрос-в-needs-you.md#1-ask)
 - Риски и пробелы test-ов: сборка без метки узнаётся только по ответу кнопками, как раньше.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - Ответа прямо в Needs you, нового звука и уведомления нет; Session Codex — Ticket 07.
+- Product Session живёт по своему правилу, как раньше.
 - Поиск по transcript-ам показывает исходный текст: человек ищет именно его.
 - Два остатка Ticket-а 04 отклонены с причиной в «Итог»: их правка создавала бы кнопки из фактов.
 
-## 9. Как проверено
+## 10. Как проверено
 
-- Типы и lint изменённых файлов: exit 0. Test-ы, которые называют изменённые файлы, читают CSS или весь репозиторий: exit 0.
-- 34 правила сломаны по одному; двум не хватало проверки, она добавлена, один mutant ничего не меняет.
-- Снимки Needs you 320 и 640 px в обеих темах агент посмотрел; в ветке их нет, пока их не проверил человек.
+- Типы и lint изменённых файлов: exit 0. Test-ы, которые называют изменённые файлы: exit 0.
+- 54 правила сломаны по одному; шести не хватало проверки, она добавлена, одно оказалось лишним и убрано.
+- Файл 201 MB читается целиком за 170 ms, main задерживается не дольше 6 ms.
+- Снимки Needs you 320 и 640 px в обеих темах лежат в `evidence/`.
 - E2E написан и не запускался: его гоняет CI.
 
 ## Проверить себя
 
-1. Агент задал раунд, потом сам прислал ещё одно сообщение. Что видно в чате и в Needs you?
-   - Ответ: в чате опрос открыт, строки нет: агент пошёл дальше и не ждёт.
-   - Строки: `src/main/asks/session-polls.ts:59`
+1. Агент задал раунд, а потом сам прислал ещё три сообщения и запустил Subagent-ов. Что видно в чате и в Needs you?
+   - Ответ: опрос открыт, и строка стоит: их убирают слова человека или новый раунд.
+   - Строки: `src/main/asks/session-polls.ts:69`
 2. Почему строке не дали собственного вида Ask-а?
    - Ответ: старый worfy на Linked machine не знает его и отверг бы весь список.
-   - Строки: `src/shared/asks/asks.ts:422`
+   - Строки: `src/shared/asks/asks.ts:415`
 3. worfy перезапустили, и он сам отправил слова, которые ждали в очереди. Почему опрос складывается?
    - Ответ: у сообщения метка `waited`, а она значит, что слова человека.
    - Строки: `src/shared/polls/read-polls.ts:68`

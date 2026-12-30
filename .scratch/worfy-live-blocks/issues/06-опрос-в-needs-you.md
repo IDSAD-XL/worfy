@@ -48,32 +48,56 @@ Session, которая прислала раунд вопросов и ждёт
 
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
 
-- [ ] Unit test `asksOf`: раунд даёт один Ask; прерванный turn, раунд не в последнем сообщении, раунд из прочитанного файла, работающий Subagent и архив — ни одного; у Product Session Ask один.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts --repeats 9` exit 0 · mac - · 41f1ec056
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-polls.test.ts --repeats 9` exit 0 · mac - · 41f1ec056
+- [ ] Unit test `asksOf`: раунд даёт один Ask; у Product Session Ask один. Когда он стоит и когда уходит — `test/unit/session-polls.test.ts` и contract test источников: он стоит, пока чат показывает открытый опрос, — под следующими сообщениями и turn-ами агента, при работающих Subagent-ах и задачах в фоне, после прерванного turn-а и ошибки; раунд из прочитанного файла и архив — ни одного. Правило изменил Orchestrator 2026-12-30. Раньше Ask уходил, пока работают Subagent-ы, и после следующего сообщения агента, и у самого Orchestrator-а строки почти никогда не было бы: его агенты работают часами, и каждый их отчёт приносит новое сообщение под вопросами, хотя опрос открыт и ответа ждут.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/asks.test.ts --repeats 9` exit 0 · mac - · 46cf1e6c34cd71490a14445f297859ffb8c54e3b
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-polls.test.ts --repeats 9` exit 0 · mac - · 46cf1e6c34cd71490a14445f297859ffb8c54e3b
 - [ ] Contract test источников: Ask появился после конца turn-а, ушёл после ответа кнопками, после ответа текстом и после ответа с другой Machine.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts --repeats 9` exit 0 · mac - · 41f1ec056
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/asks-hub.test.ts --repeats 9` exit 0 · mac - · 46cf1e6c34cd71490a14445f297859ffb8c54e3b
 - [ ] Contract test: список с этим Ask-ом проходит схему без изменений `ASK_KINDS`; значение Masking в заголовке вопроса на Linked machine не видно.
-  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts --repeats 9` exit 0 · mac - · 41f1ec056
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/linked-texts.test.ts --repeats 9` exit 0 · mac - · 46cf1e6c34cd71490a14445f297859ffb8c54e3b
 - [ ] Unit test: ни одно место из списка пункта 3 не показывает разметку раунда.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/notify.test.ts --repeats 9` exit 0 · mac - · 41f1ec056
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-history-tail.test.tsx --repeats 9` exit 0 · mac - · 41f1ec056
 - [ ] E2E `test/e2e/poll.spec.ts`: нажатие в Needs you открывает Session на опросе; после ответа строки нет.
 - [ ] Снимки Needs you в обеих темах, широкая и узкая панель.
+  - evidence: screenshot pass · `../evidence/06-needs-you-light-320.png` · mac dev · 46cf1e6c34cd71490a14445f297859ffb8c54e3b · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/06-needs-you-light-640.png` · mac dev · 46cf1e6c34cd71490a14445f297859ffb8c54e3b · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/06-needs-you-dark-320.png` · mac dev · 46cf1e6c34cd71490a14445f297859ffb8c54e3b · scrub: 2026-12-30
+  - evidence: screenshot pass · `../evidence/06-needs-you-dark-640.png` · mac dev · 46cf1e6c34cd71490a14445f297859ffb8c54e3b · scrub: 2026-12-30
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
 
-Session, которая прислала раунд вопросов и ждёт, стоит в Needs you: «Answer · 5 questions: Storage, Retries, …». Нажатие открывает её и прокручивает к опросу. После ответа строка уходит. Так же и у Orchestrator-а.
+Session, которая прислала раунд вопросов, стоит в Needs you, пока её чат показывает открытый опрос: «Answer · 5 questions: Storage, Retries, …». Нажатие открывает её и прокручивает к опросу. После ответа строка уходит. Так же и у Orchestrator-а.
 
 **Что сделано**
 
-- Ask: `session-question`, `answerHere: false`, id `session:<id>:poll`, `target` — Session без `requestId`. `ASK_KINDS` не менялся. «Session ждёт» решает одна функция с Product Session (`turnWaits`).
+- Ask: `session-question`, `answerHere: false`, id `session:<id>:poll`, `target` — Session без `requestId`. `ASK_KINDS` не менялся.
 - Раунд узнаёт тот же код, что в чате: `read-polls.ts` переехал в `src/shared/polls/`, разбор id сообщения — в `src/shared/agent/quoted-message.ts`. На прежних местах остались re-export-ы.
-- main читает transcript один раз на сообщение, которое похоже на раунд. Хранятся заголовки вопросов, id сообщения и время, текст — нет: это считает test.
-- Раунд, заданный до запуска worfy или до Resume, находится по последним 256 KB transcript-а, один раз на Session.
-- Ask уходит после ответа кнопками, любых слов человека (и с другой Machine, и из очереди), следующего сообщения агента, `/clear`, Close и архива. Пока работает Subagent или задача в фоне, его нет.
-- Переход: `src/renderer/polls/poll-jump.ts`, тем же механизмом, что у цитат. Опрос сложен или ушёл — прокрутки нет. На Linked machine с доступом Read only нажатие открывает опрос, и причину говорит он.
+- Ask появляется в конце turn-а, который задал раунд, и `since` — это время. Прерванный turn, ошибка и конец процесса — тоже конец turn-а.
+- Ask уходит после ответа кнопками, любых слов человека (и с другой Machine, и из очереди), `/clear`, Close и архива. Новый раунд занимает место прежнего; его строка появляется в конце его turn-а. Ответ кнопками на прежний раунд оставляет новый открытым, как и в чате.
+- Больше Ask не убирает ничего: ни следующие сообщения и turn-ы, ни Subagent-ы, ни задачи в фоне.
+- main читает transcript один раз на сообщение, которое похоже на раунд. Хранятся номера и заголовки вопросов, id сообщения и время, текст — нет: это считает test. Номер нужен, чтобы понять, на какой из раундов ответили.
+- Переход: `src/renderer/polls/poll-jump.ts`, тем же механизмом, что у цитат. Опрос стоит выше загруженной части чата — чат сам читает более ранние сообщения до него, не дольше десяти секунд. Опрос сложен или ушёл — прокрутки нет. На Linked machine с доступом Read only нажатие открывает опрос, и причину говорит он.
+
+**Правило изменено 2026-12-30 решением Orchestrator-а**
+
+В первой версии Ask жил по правилу Product Session: пока работают Subagent-ы или агент написал ещё сообщение, строки нет. Orchestrator-у это правило не подходит: его агенты работают часами. Теперь строка и опрос в чате — одно и то же состояние. Общая функция `turnWaits` убрана, у Product Session снова своя `productWaits`, без изменений.
+
+**Раунд, заданный до запуска worfy или до Resume**
+
+- Поиск идёт от конца transcript-а назад окнами: 256 KB, потом вдвое больше, пока не найден раунд или слова человека. Граница — 4 MB, последнее окно может её превысить, поэтому читается не больше 8 MB. Целиком файл читается только тогда, когда в конце нашёлся открытый раунд.
+- Почему 4 MB: под вопросами Orchestrator-а стоят отчёты его агентов и результаты его команд, и мегабайты набираются за несколько часов. Больше брать незачем: в таком чате опрос лежит далеко вверху, и окно без находки держит main тем дольше, чем оно больше.
+- Измерено на сделанном файле 201 MB (сообщения, результаты по 12 KB, картинки по 400 KB), файл в кеше диска:
+
+| Что в конце файла | Время | Самая долгая задержка main |
+|---|---|---|
+| Слова человека | 6 ms | 6 ms |
+| Раунд, под ним 600 KB: файл читается целиком | 161–170 ms | 6 ms |
+| 9 MB, в которых ничего нет | 17–21 ms | 13–15 ms |
+
+- Раунд, после которого агент записал больше, не находится: строки нет, опрос в чате открыт. Так до следующего раунда.
+- После Update worfy пишет Session само: «worfy updated to …; continue …». В transcript-е это выглядит как слова человека. Слова, которые worfy отправило при этом запуске, main узнаёт по тексту и времени, и опрос они не складывают. Слова прошлого запуска не узнать: и чат, и строка считают их ответом.
 
 **Где виден текст агента (пункт 3)**
 
@@ -92,9 +116,10 @@ Session, которая прислала раунд вопросов и ждёт
 
 **Решения и отличия от текста Ticket-а**
 
-- Опрос в чате остаётся открытым под следующим сообщением агента и после прерванного turn-а, а Ask-а нет: так сказано в Ticket-е, агент уже не ждёт. После `/clear` опрос виден, Ask-а нет: агент своих вопросов не помнит.
+- После `/clear` опрос виден, Ask-а нет: агент своих вопросов не помнит.
 - Очень длинная история, загруженная в чат не целиком: чат может нарисовать опрос, не зная, что skill не вызывали. main читает файл целиком и строки не даёт.
 - `/compact` и другие команды, а также слова самого worfy ответом не считаются.
+- Tooltip кнопки «Back to the answers» больше не говорит о Session: у чата Assistant-а, где та же кнопка, Session нет.
 - Только Claude Code: Codex — Ticket 07.
 - Правки вне списка файлов Ticket-а: `events.ts`, `queue.ts`, `continuity.ts`, `session/store.ts` (метка `waited`, см. ниже), `notify.ts`, `SessionNode.tsx`, `SessionView.tsx`, `quote-comments.ts`.
 - Отдельный commit `f57a13808` — место для Ticket-а 08: опрос может стоять в чате, который не Session.
@@ -111,6 +136,7 @@ Session, которая прислала раунд вопросов и ждёт
 
 **Как проверено**
 
-- 34 правила сломаны по одному. 31 сразу дало красный test. Для двух (файл больше одного окна чтения; Close, ответ в терминале, Resume) test добавлен, теперь красные. Последний mutant (первый опрос вместо последнего) ничего не меняет: открытым бывает один опрос, более ранний раунд становится «replaced», и это закреплено test-ом. Mutants стояли в этом же worktree, файл каждый раз восстановлен.
-- Снимки: 320 и 640 px, обе темы, агент их посмотрел. Они сделаны из настоящих компонентов и CSS в headless Chrome, не из приложения. В ветке их нет: пиксели должен проверить человек (правило про `scrub:`), пути названы в отчёте.
+- Новое правило: 54 правила сломаны по одному. 47 сразу дали красный test. Для шести test добавлен, теперь красные: границы поиска, поиск сквозь ответ кнопками, чтение файла целиком, время слов worfy, строка до ответа reader-а, Session, которая ещё стартует. Последнее правило ничего не меняло и убрано из кода. стояли в этом же worktree, файл каждый раз восстановлен.
+- Остальное в Ticket-е: 34 mutant-а первой версии, часть правил с тех пор ушла.
+- Снимки: 320 и 640 px, обе темы, из настоящих компонентов и CSS в headless Chrome, не из приложения. Данные выдуманы. Их посмотрели агент и Orchestrator, не владелец. Панель вторая версия не меняла, поэтому снимки прежние.
 - E2E написан и не запускался: его гоняет CI.
