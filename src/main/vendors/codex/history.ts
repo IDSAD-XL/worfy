@@ -108,7 +108,13 @@ function userText(item: Extract<ThreadItem, { type: 'userMessage' }>): string {
   return withoutModelLine(text)
 }
 
-const isoOf = (seconds: number | null | undefined): string | undefined => (typeof seconds === 'number' ? new Date(seconds * 1000).toISOString() : undefined)
+/** The skills a user's message calls, as its notice names them (worfy-live-blocks ticket 07). */
+function skillsCalled(item: Extract<ThreadItem, { type: 'userMessage' }>): { skills?: string[] } {
+  const skills = item.content.flatMap((input) => (input.type === 'skill' ? [input.name] : []))
+  return skills.length === 0 ? {} : { skills }
+}
+
+const isoOf= (seconds: number | null | undefined): string | undefined => (typeof seconds === 'number' ? new Date(seconds * 1000).toISOString() : undefined)
 const isoOfMs = (ms: number | null | undefined): string | undefined => (typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString() : undefined)
 
 type SubagentEvent = Extract<AgentEvent, { type: 'subagent' }>
@@ -231,7 +237,7 @@ export function codexTranscript(thread: Thread): TranscriptEntry[] {
       return { uuid: item.id, ...(timestamp === undefined ? {} : { timestamp }), sidechain: false, event }
     }
     const entries = turn.items.flatMap((item) => {
-      if (item.type === 'userMessage') return [entry(item, { type: 'notice', kind: 'user', text: userText(item) }, item.startedAtMs)]
+      if (item.type === 'userMessage') return [entry(item, { type: 'notice', kind: 'user', text: userText(item), ...skillsCalled(item) }, item.startedAtMs)]
       const ofSubagents = subagentEvents(item)
       if (ofSubagents !== null) return ofSubagents.map(({ at, event }) => entry(item, event, at))
       const use = unfinished(item) ? toolUse(item) : null

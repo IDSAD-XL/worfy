@@ -3,8 +3,11 @@
 // service, the Autopilot and its journal, the Schedule store, the Session Nodes and the layout. src/main/ipc/asks.ts
 // serves it to the windows.
 import { isArchived } from '../../shared/layout/types'
+import { mainThreadEvents } from '../../shared/transcript/parse'
+import type { VendorId } from '../../shared/vendors/vendor'
 import { onSessionNodeView, sharedNodeSessions } from '../agent/app-node-sessions'
 import { sharedRegistry } from '../agent/app-registry'
+import type { SessionRegistry } from '../agent/session'
 import { onJournalLine, readNewestRun } from '../autopilot/journal'
 import { onAutopilotState } from '../autopilot/state-listeners'
 import { appPrInboxSource } from '../ipc/pr-inbox'
@@ -12,7 +15,9 @@ import { workflowHub } from '../ipc/workflow'
 import { layoutStore, type LayoutStore } from '../layout/store'
 import { projectStore } from '../projects/store'
 import { scheduleStore } from '../schedules/store'
+import type { HistoryPart } from '../vendors/history'
 import { AsksHub } from './hub'
+import type { PollHistory } from './session-polls'
 import { askNodeChanges, askSources, type AppAskParts, type AskNodeView, type AskViewChange } from './sources'
 
 /** The Autopilot's journals, as the hub reads and follows them. */
@@ -40,13 +45,29 @@ export function appAskParts(): AppAskParts {
   }
 }
 
-/** The transcript of a live Claude Code Session, as Resume finds it; the readers of the Claude home are loaded when the first one is read for a round of questions. */
-const appPollHistory: NonNullable<AppAskParts['pollHistory']> = (sessionId) => {
-  const sessions = sharedRegistry()
+/** The history part of the driver of `vendor`, loaded when its first history is read for a round of questions. */
+const vendorHistory = async (vendor: VendorId): Promise<Pick<HistoryPart, 'read'>> => (await import('../vendors/registry')).vendorDriver(vendor).history
+
+/** How long a history of Codex that could not be read is left alone: each read starts a process of its own, which may take 30 s to fail. */
+export const CODEX_REST_MS = 60_000
+
+/** The history of a live Session of the app. */
+const appPollHistory: NonNullable<AppAskParts['pollHistory']> = (sessionId) => pollHistoryOf(sharedRegistry(), sessionId)
+
+/**
+ * The history of a live Session of `sessions`, for a round of questions: the transcript of Claude Code, as Resume finds it
+ * (the readers of the Claude home are loaded when the first one is read), or the events Codex gives of its thread.
+ */
+export function pollHistoryOf(sessions: Pick<SessionRegistry, 'find' | 'vendorOf'>, sessionId: string, historyOf = vendorHistory): PollHistory | null {
   const session = sessions.find(sessionId)
-  if (session === undefined || sessions.vendorOf(session) !== 'claude') return null
-  const info = sessions.list().find((each) => each.sessionId === sessionId)
-  if (info === undefined) return null
+  const vendor = session && sessions.vendorOf(session)
+  if (session === undefined || vendor === undefined) return null
+  const info = session.info()
+  if (vendor !== 'claude') {
+    const { sdkSessionId: id, cwd } = info
+    // Codex has no thread to read before the first turn, and says so with an error.
+    return { restMs: CODEX_REST_MS, transcript: async () => (id === null ? null : mainThreadEvents(await (await historyOf(vendor)).read(id, cwd))) }
+  }
   return {
     transcript: async () => {
       const [{ ClaudeHomeRegistry }, { claudeHomes }] = await Promise.all([import('../claude-home/registry'), import('../storage/vendor-homes')])

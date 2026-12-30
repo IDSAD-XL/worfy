@@ -179,7 +179,7 @@ describe('the transcript of a past Session (thread/read)', () => {
       { type: 'tool_use', id: 'cmd_1', name: 'commandExecution', input: { command: 'pnpm lint', cwd: '/fake/project' }, parentToolUseId: null },
       { type: 'tool_result', toolUseId: 'cmd_1', content: 'no problems\n', isError: false, parentToolUseId: null },
       { type: 'text', text: 'The build is fixed.', messageId: 'msg_1', parentToolUseId: null, synthetic: false },
-      { type: 'notice', kind: 'user', text: '$release-notes for 1.2' },
+      { type: 'notice', kind: 'user', text: '$release-notes for 1.2', skills: ['release-notes'] },
       { type: 'text', text: 'Notes are ready.', messageId: 'msg_2', parentToolUseId: null, synthetic: false },
     ])
     expect(entries[0]).toMatchObject({ uuid: 'user_1', timestamp: new Date(1793000000 * 1000).toISOString(), sidechain: false })

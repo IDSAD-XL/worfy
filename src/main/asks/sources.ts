@@ -208,7 +208,7 @@ export interface AppAskParts {
   schedules: Pick<ScheduleStore, 'list' | 'stateOf' | 'history' | 'on' | 'off'>
   /** The app's Session Nodes; absent: no Session cut off by a restart and no Product Session is an Ask. */
   nodes?: AskNodeParts
-  /** Where the history of a live Session is; null for one whose chat shows no polls (another Vendor's). Absent: no round of questions is an Ask. */
+  /** Where the history of a live Session is; null for one whose chat shows no polls (a Product Session). Absent: no round of questions is an Ask. */
   pollHistory?: (sessionId: string) => PollHistory | null
   now: () => number
   log?: (message: string, error: unknown) => void

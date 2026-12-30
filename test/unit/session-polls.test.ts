@@ -281,4 +281,29 @@ describe('what the transcript of a Session says of a round', () => {
     expect(await told(60_000)).toEqual([])
     expect(await found(skill(), wrote(SKILL_ROUND), sent)).toEqual([])
   })
+
+  it('a history that comes as events, as that of Codex, says what the same history in a file does (worfy-live-blocks ticket 07)', async () => {
+    const word = 'worfy updated to 2.0.0; continue photos.'
+    const histories = [
+      [skill(), wrote(SKILL_ROUND), wrote('Answer in any form.')],
+      [skill(), wrote(SKILL_ROUND), person('/compact'), wrote('It is short now.', 'm2')],
+      [skill(), wrote(SKILL_ROUND), person('S3'), wrote(NEXT, 'm2')],
+      [skill(), wrote(SKILL_ROUND), person(word), wrote('On it.', 'm2')],
+      [skill(), read(`# Notes\n\n${SKILL_ROUND}`), wrote(SKILL_ROUND)],
+      [wrote(SKILL_ROUND)],
+    ]
+    const counts: number[] = []
+    for (const lines of histories) {
+      const events = mainThreadEvents(parseTranscriptLines(lines.map((each) => each.trimEnd())))
+      const own = [{ text: word, at: NOW }, { text: word, at: T0 }]
+      for (const turnGoesOn of [false, true]) {
+        const rounds = await roundsAsked(events, NOW, turnGoesOn, own)
+        expect(rounds).toEqual(await roundsAsked(write(...lines), NOW, turnGoesOn, own))
+        counts.push(titles({ asked: rounds, called: true }).length)
+      }
+      const last = events.findLast((event) => event.type === 'text') as Text
+      expect(await showsPoll(events, last, false)).toBe(await showsPoll(write(...lines), last, false))
+    }
+    expect(counts).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0])
+  })
 })
