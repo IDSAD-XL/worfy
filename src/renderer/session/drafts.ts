@@ -130,7 +130,7 @@ const EMPTY_LINE = '\n\n'
 /**
  * A message back in a draft: `turn` tells which was sent first; `settled`: main has it no more, so no queue brings it
  * again; `files`: those it came back with, for one that main may still have: `lines`, how a queue names them, '' for none,
- * and `tokens` (chipToken). None in a record of an older worfy.
+ * and `tokens` (chipToken). Not there when they are not known: it came from a queue, or the record is of an older worfy.
  */
 interface BackMessage {
   turn: number
@@ -418,8 +418,12 @@ export function whereBack(key: string, text: string, lost: boolean): Back {
   return { key: to, apart, text: text !== '' && (!typed || !lost), typed, stands: !nothingIn(to) || waitFor(to) !== undefined }
 }
 
-/** A message that was not sent. `turn`: of its take; `earlier`: the mark it had before this send; `lost`: this send may have reached main. */
+/**
+ * A message that was not sent. `turn`: of its take; `earlier`: the mark it had before this send; `lost`: this send may have
+ * reached main; `queued`: it is known as a queue shows it, so with no `chips` nobody knows whether it had files.
+ */
 export interface Unsent {
+  queued?: true
   text: string
   chips: readonly Chip[]
   turn: number
@@ -428,9 +432,9 @@ export interface Unsent {
 }
 
 /** Puts a message back where whereBack says. True: the draft there says that it may have been sent. */
-export function giveBack(to: Pick<Back, 'key' | 'text'>, { text, chips, turn, lost, earlier }: Unsent): boolean {
+export function giveBack(to: Pick<Back, 'key' | 'text'>, { text, chips, turn, lost, earlier, queued }: Unsent): boolean {
   const doubted = lost || earlier !== undefined
-  if (to.text) returnText(to.key, text, turn, doubted ? mayBeInMain(chips) : NOT_IN_MAIN)
+  if (to.text) returnText(to.key, text, turn, !doubted ? NOT_IN_MAIN : queued && chips.length === 0 ? {} : mayBeInMain(chips))
   returnChips(to.key, chips)
   return doubted && markMayBeSent(to.key, to.text ? text : '', chips, lost ? undefined : earlier)
 }
@@ -643,7 +647,7 @@ export function returnQueue(key: string, messages: readonly ReturnedToField[], l
     // It was sent before the next ones: with one of them back already, it goes before that one.
     const next = queued.slice(index + 1).map((each) => back.get(each)).find((each) => each?.key === to && each.message !== undefined)?.message
     const turn = next === undefined ? (turns += 1) : next.turn - 0.5
-    giveBack({ key: fits ? to : nextApart(key), text: text !== '' }, { text, chips, turn, lost, earlier: undefined })
+    giveBack({ key: fits ? to : nextApart(key), text: text !== '' }, { text, chips, turn, lost, earlier: undefined, queued: true })
   }
   // main has them no more: the storage does before the window may go.
   flushDrafts()
