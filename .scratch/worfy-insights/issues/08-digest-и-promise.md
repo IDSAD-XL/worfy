@@ -94,22 +94,31 @@ Source: [spec.md](../spec.md), «Digest и Promise (Ticket 08)»; «Решено
 
 - [ ] Contract test: ответ по набору данных на 9 установок совпадает с ожидаемым; карантинная установка видна только числом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
 - [ ] Contract test: без ключа, с неверным ключом, с token-ом установки и без заданного секрета — одинаковый 401; ключа нет в ответах, базе и `console`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
 - [ ] Contract test: второй запуск за неделю заменяет её числа; пустая неделя есть в списке.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
 - [ ] Contract test: неделя на границе года — `2026-W53` и `2027-W01` разделены верно.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
 - [ ] Unit test: каждая строка таблицы предложений, обе меры; 7 и 8 активных; ровно половина — `REWORK`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
 - [ ] Unit test: Feature дважды в один день — не «два дня»; установка на старой сборке не посчитана.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
 - [ ] Contract test: `promises.json` с ошибкой — действует прошлый, в digest сказано почему.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
 - [ ] Contract test: 60 установок и 400 дней данных — число запросов к базе и прочитанных строк в «Итог»; запросов не больше 20.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
 - [ ] Test корня: `promises.json` проходит схему; `feature` — один из 15 ID.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/insights-week.test.ts --repeats 9` exit 0 · mac - · c1c45b9ec90603f3a66fde8537d8117b9a751cb5
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` exit 0 · mac - · 7503242f56cb1964559d557f3258ed7bd24fca7d
 - [ ] (вручную) Сделай: `cf d1 migrations apply <номер базы>`, `cf deploy`, задай `OWNER_KEY` и спроси последнюю неделю командой из README → Должно быть: JSON с числами недели.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
@@ -135,18 +144,22 @@ qmd по теме нашёл только spec, `CONTEXT.md` и этот Ticket;
 - **Кто и когда прислал Report** — строка `code_days`, она есть на каждый день установки. В неё добавлена сборка дня, прежние строки получают её из Report-ов при миграции. Новой таблицы и лишних записей нет.
 - **Индекс `group_days` по дню:** без него неделя читала бы ошибки за 400 дней. Цена — одна записанная строка на ошибку в Report-е.
 - **«Новая»** — ни у одной знакомой установки раньше не было. **«Вернулась»** — день, когда сервер увидел её снова (новая колонка `back_day`). **«Исправлена»** — `Fixed in` прочитан на этой неделе и с тех пор держится.
-- **`cause-right` и `cause-wrong`** считаются в той неделе, когда их прочитала очередь; оба сразу не значат ничего. Label-ы создаёт владелец, это в README.
+- **`cause-right` и `cause-wrong`** считаются в той неделе, когда их прочитал сервер, ночью после того, как label поставлен: поставленный в воскресенье вечером — в следующей. Оба сразу не значат ничего. Label-ы создаёт владелец, это в README.
 - **`nobody`** — Feature, которых не было ни у кого вовсе. Если кто-то пользовался один день, Feature стоит в `used` с нулём.
-- **`SERVER`** берёт расход тем же выражением `spentIn`, по которому сервер отказывает в вызове, а отказы — из `whatWaits`. Месяц — тот, в котором неделя кончается.
+- **`SERVER`** берёт расход тем же выражением `spentIn`, по которому сервер отказывает в вызове, а отказы — из `whatWaits`. Месяц — тот, в котором неделя кончается, а у идущей — сегодняшний.
 - **Promise.** Окно установки начинается с её первого Report-а на сборке, но не раньше `released`; случаи до него не считаются. Срок наступает, когда 14-й день прошёл. `NOT ENOUGH DATA` повторяется до
-  недели, в которую попал 28-й день: к нему кончается окно и у тех, кто обновился последним. Предложение, раз данные появились, стоит в одной неделе.
+  недели, в которую попал 28-й день: к нему кончается окно и у тех, кто обновился последним.
+- **Строка Promise скрыта, только если предложение уже стоит в сохранённых числах одной из прошлых недель** (таблица `weeks`), `NOT ENOUGH DATA` не в счёт. Если Report опоздал или
+  установку вывели из карантина через две недели, предложение появится в следующей неделе, пока не прошли 28 дней. Появилось при втором подсчёте недели — стоит в ней. Тот же `id` с новым `released` — новое обещание.
+- **Мера `error` считает случай, если последняя сборка с этой ошибкой в Report-е — `build` обещания или новее.** Сборка стоит в новой колонке `group_days.build`, прежние строки получают её из Report-ов при
+  миграции; два Report-а об одном дне оставляют большую. Без известной сборки случай не считается.
 - **`promises.json` читает ночной запуск,** сам digest в сеть не ходит. Причина отказа: GitHub ответил не 200, не ответил, это не JSON, или место ошибки (`0.target: …`).
 - **Ключ короче 32 знаков считается незаданным.** Ключ проверяется раньше имени недели, поэтому без него нельзя узнать даже, верно ли имя.
 - **Имена Feature и того, что ждёт, в схеме — строки, а не перечень:** новый ID появится на сервере раньше, чем в worfy у владельца. Новое поле должно быть необязательным: старые недели лежат в базе как посчитаны.
 - Лишнее слово в `promises.json` — ошибка файла, а не пропуск: так видна опечатка.
 
-**Цена, на собранном Worker-е в workerd с локальной D1.** 60 установок, 400 дней, 8 Feature в день, до 48 000 строк ошибок: одна неделя — 7 запросов к базе и 22 120 прочитанных строк. Запуск понедельника с двумя
-неделями — 15 запросов из 20 и около 44 000 строк из 5 миллионов в день. Test держит число запросов и то, что ни один не читает таблицу дней целиком. Там же проверены 401, `no-store`, ночной запуск и чтение `promises.json`; сеть перехвачена.
+**Цена, на собранном Worker-е в workerd с локальной D1.** 60 установок, 400 дней, 8 Feature в день, до 48 000 строк ошибок: одна неделя — 8 запросов к базе и 21 940 прочитанных строк. Запуск понедельника с двумя
+неделями — 17 запросов из 20 и около 44 000 строк из 5 миллионов в день. Test держит число запросов и то, что ни один не читает таблицу дней целиком. Там же проверены 401, `no-store`, ночной запуск и чтение `promises.json`; сеть перехвачена.
 
 **Мелочи Ticket-а 09 (lows-65)**
 
@@ -156,7 +169,10 @@ qmd по теме нашёл только spec, `CONTEXT.md` и этот Ticket;
 
 **Мелочи Ticket-а 07 (lows-64)** уже закрыты Ticket-ом 09, каждая проверена по коду и test-ам: `rights` в `github.ts`, `.trim()` в `issues.ts`, `tries > 2` в `takeJob`, `times` у каждой работы, сутки в README, шесть mutant-ов. Заново ничего не чинилось.
 
-**Mutant-ы: 71, все красные.** Сначала выжили два (второй подсчёт через неделю; старая неделя считается заново без данных), test-ы дополнены.
+**После review** исправлены пять замечаний. Строка Promise пряталась по сегодняшним данным, и предложение из-за опоздавшего Report-а можно было не увидеть вовсе; случаи прежней сборки в день обновления считались
+против новой; неточными были два текста (неделя label-а, месяц идущей недели); три mutant-а оставались зелёными. Условия `last < from` больше нет, его границу держит test с последним днём в понедельник.
+
+**Mutant-ы: 90, все красные** (после review прогнаны заново). Сначала выжили два (второй подсчёт через неделю; старая неделя считается заново без данных), test-ы дополнены.
 
 | Что сломано | Красный test |
 |---|---|
@@ -169,7 +185,10 @@ qmd по теме нашёл только spec, `CONTEXT.md` и этот Ticket;
 | окно 13 дней, 6 дней активности, 7 или 9 установок, 21 или 29 дней, старая сборка, до выпуска, окно с выпуска, ровно половина, предложение до срока, повтор предложения | «the proposal», группа «a promise» |
 | неверный файл принят, ответ 404 прочитан, причина не снята, один ID дважды | «stays as it was read last», «is refused with one id twice» |
 | `back_day`, день label-а, оба label-а; месяц без начала или конца | «name what was fixed», «say what waits» |
-| расписание `1`; нет индекса; сборка дня; миграция берёт не ту сборку; лишнее поле ответа — отказ | «runs on Monday», «400 days of 60 installations», «gets the builds of the Reports», «of a newer server is read» |
+| расписание `1`; нет индекса; сборка дня; миграция берёт не ту сборку; лишнее поле ответа — отказ | «runs on Monday», «400 days of 60 installations», «get the builds of the Reports», «of a newer server is read» |
+| Promise: строка спрятана своей неделей, чужим `id`, прошлым выпуском или данными вместо показанного; не спрятана после предложения; `NOT ENOUGH DATA` прячет | «shows its proposal in a later week», «keeps its row», «whose last day is a Monday» |
+| Ошибка прежней сборки или без сборки посчитана; сборка дня не большая; миграция берёт сборку другой ошибки, установки или дня | «about an error: a case on the day of the update», «of the same day as another», «get the builds of the Reports» |
+| последний день — сегодняшнее воскресенье; месяц идущей недели по её воскресенью | «has none on its last day», «say what waits» |
 | три мелочи 09 | `insights-diagnose.test.ts` |
 
 **Для вариантов страницы (`worfy-variants/08`):** выдуманные числа одной недели, верные по схеме, — `test/fixtures/insights/week.json`.

@@ -29,7 +29,7 @@ async function checkOwner(request: Request, ownerKey = ''): Promise<void> {
 
 ## 3. Когда неделя считается заново
 
-Code: `insights-server/src/digest.ts:235-247` · key lines: 242, 243, 245
+Code: `insights-server/src/digest.ts:246-258` · key lines: 253, 254, 256
 
 ```ts
 export async function weekFrom(db: Database, monday: string | undefined, time: number): Promise<Week | undefined> {
@@ -55,7 +55,7 @@ export async function weekFrom(db: Database, monday: string | undefined, time: n
 
 ## 4. Окно Promise у каждой установки своё
 
-Code: `insights-server/src/digest.ts:118-146` · key lines: 119, 126, 127, 137
+Code: `insights-server/src/digest.ts:117-143` · key lines: 118, 125, 126, 134, 138
 
 ```ts
 const promises = (db: Database, { from, to }: Days, until: string): Statement => {
@@ -69,11 +69,9 @@ const promises = (db: Database, { from, to }: Days, until: string): Statement =>
          SELECT key, install, min(day) AS day FROM promise CROSS JOIN installs CROSS JOIN code_days ON code_days.install = installs.id AND day BETWEEN released AND ?3
          WHERE known = 1 AND code_days.build >= promise.build GROUP BY key, install),
        reported AS (
-         SELECT key, count(*) AS days, sum(code_days.day < ?1) AS before FROM begun CROSS JOIN code_days ON code_days.install = begun.install AND ${window('code_days')}
-         GROUP BY key, begun.install)
+         SELECT key, count(*) AS days FROM begun CROSS JOIN code_days ON code_days.install = begun.install AND ${window('code_days')} GROUP BY key, begun.install)
        SELECT value AS promise,
          (SELECT count(*) FROM reported WHERE key = promise.key AND days >= ${ACTIVE_DAYS}) AS active,
-         (SELECT count(*) FROM reported WHERE key = promise.key AND before >= ${ACTIVE_DAYS}) AS activeBefore,
          CASE value ->> 'measure' WHEN 'feature' THEN
            (SELECT count(*) FROM (SELECT 1 FROM begun CROSS JOIN usage_days
               ON usage_days.feature = value ->> 'feature' AND usage_days.install = begun.install AND ${window('usage_days')}
@@ -81,7 +79,7 @@ const promises = (db: Database, { from, to }: Days, until: string): Statement =>
          ELSE
            (SELECT coalesce(sum(count), 0) FROM begun CROSS JOIN group_days
               ON group_days.fingerprint = value ->> 'fingerprint' AND group_days.install = begun.install AND ${window('group_days')}
-            WHERE begun.key = promise.key)
+            WHERE begun.key = promise.key AND group_days.build >= promise.build)
          END AS got
        FROM promise ORDER BY key`,
     )
@@ -89,22 +87,22 @@ const promises = (db: Database, { from, to }: Days, until: string): Statement =>
 }
 ```
 
-- Что делает: находит первый Report установки на обещанной сборке, не раньше выпуска, и считает только 14 дней от него: дни с Report-ом, дни с Feature или случаи ошибки.
+- Что делает: находит первый Report установки на обещанной сборке, не раньше выпуска, и считает только 14 дней от него: дни с Report-ом, дни с Feature или случаи ошибки. Случай считается, только если ошибка была в этот день на обещанной сборке или новее.
 - Почему здесь: суммы считает SQL, как просит Ticket: у запуска 10 ms CPU. Обещания берутся прямо из `settings`, отдельного запроса за ними нет.
-- Без него: друг, который обновился на десятый день, выглядел бы как тот, кому Feature не нужна, а случаи ошибки до исправления считались бы против исправления.
+- Без него: друг, который обновился на десятый день, выглядел бы как тот, кому Feature не нужна, а случаи прежней сборки утром в день обновления превратили бы верное исправление в `REMOVE`.
 - Требование: [2. Promise](../issues/08-digest-и-promise.md#2-promise)
-- Риски и пробелы test-ов: число прочитанных строк измерено на D1 в workerd отдельно; test держит план запросов.
+- Риски и пробелы test-ов: если в один день ошибка была и на прежней сборке, и на новой, считаются все случаи этого дня: сборка хранится одна на день. Число прочитанных строк измерено на D1 в workerd отдельно.
 
 ## 5. Предложение — после срока и один раз
 
-Code: `insights-server/src/digest.ts:151-165` · key lines: 154, 155, 163
+Code: `insights-server/src/digest.ts:161-175` · key lines: 164, 165, 173
 
 ```ts
-function promiseRow({ promise, active, activeBefore, got }: PromiseSums, from: string, today: string, until: string): PromiseRow | undefined {
+function promiseRow({ promise, active, got }: PromiseSums, earlier: Proposed[], today: string, until: string): PromiseRow | undefined {
   const promised = JSON.parse(promise) as Promised
   const last = dayBefore(promised.released, 1 - WINDOW_DAYS)
   const over = last <= until
-  if (over && last < from && activeBefore >= ACTIVE_MIN) return undefined
+  if (earlier.some(({ week, id }) => id === promised.id && week >= weekOf(last))) return undefined
   return {
     id: promised.id,
     measure: promised.measure,
@@ -117,11 +115,11 @@ function promiseRow({ promise, active, activeBefore, got }: PromiseSums, from: s
 }
 ```
 
-- Что делает: пока 14-й день не прошёл, предложения нет. После срока строка стоит в своей неделе, а дальше — только если в прошлые недели активных установок не хватало.
-- Почему здесь: что было неделю назад, говорит `activeBefore`: те же числа, но без дней этой недели. Поэтому хранить «уже сказано» не нужно.
-- Без него: одно и то же предложение приходило бы каждую неделю, или `NOT ENOUGH DATA` не сменилось бы решением, когда данные появились.
+- Что делает: пока 14-й день не прошёл, предложения нет. После срока строка скрыта, только если предложение уже стоит в сохранённых числах одной из прошлых недель; `NOT ENOUGH DATA` не в счёт.
+- Почему здесь: `earlier` — предложения из таблицы `weeks`, то есть то, что владелец мог прочесть, а не пересчёт по сегодняшним данным. Своя неделя туда не входит, поэтому повторный подсчёт строку не прячет.
+- Без него: одно и то же предложение приходило бы каждую неделю. А если бы «уже сказано» выводилось из сегодняшних данных, опоздавший Report спрятал бы предложение, которого никто не видел.
 - Требование: [2. Promise](../issues/08-digest-и-promise.md#2-promise)
-- Риски и пробелы test-ов: опоздавшие Report-ы могут перенести предложение на неделю раньше; тогда его покажет пересчитанная прошлая неделя.
+- Риски и пробелы test-ов: предложение, которое появилось при втором подсчёте недели, стоит в ней, а не в новой: владельцу нужно открыть прошлую неделю.
 
 ## 6. Что говорят числа
 
@@ -166,7 +164,7 @@ export async function readPromises(db: Database): Promise<void> {
 
 ## 8. Health не жалуется зря
 
-Code: `insights-server/src/store.ts:552-559` · key lines: 553
+Code: `insights-server/src/store.ts:553-560` · key lines: 554
 
 ```ts
 export async function whatWaits(db: Database): Promise<('issues' | 'causes')[]> {
@@ -193,10 +191,10 @@ export async function whatWaits(db: Database): Promise<('issues' | 'causes')[]> 
 
 ## 10. Как проверено
 
-- `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-diagnose.test.ts --repeats 9` — exit 0.
+- `node scripts/vitest-electron.mjs test/contract/insights-week.test.ts test/unit/insights-week.test.ts test/contract/insights-server.test.ts test/contract/insights-issues.test.ts --repeats 9` — exit 0.
 - `npm run check` и `cf deploy --dry-run` в `insights-server/` — exit 0.
-- Собранный Worker в workerd с локальной D1: ночь, понедельник, 401 и ответ; 60 установок и 400 дней — 7 запросов и 22 120 строк на неделю.
-- 71 mutant, все красные; таблица — в «Итог» Ticket-а.
+- Собранный Worker в workerd с локальной D1: ночь, понедельник, 401 и ответ; 60 установок и 400 дней — 8 запросов и 21 940 строк на неделю.
+- 90 mutant-ов, все красные; таблица — в «Итог» Ticket-а.
 
 - Требование: [Готово, когда](../issues/08-digest-и-promise.md#готово-когда)
 
@@ -205,12 +203,12 @@ export async function whatWaits(db: Database): Promise<('issues' | 'causes')[]> 
 1. Почему числа закончившейся недели меняются ещё неделю, а потом нет?
 
    - Ответ: Report приходит не раньше следующего дня, а от выключенного компьютера позже. Через неделю после конца числа считаются последний раз, и дальше сервер отдаёт сохранённые.
-   - Строки: `insights-server/src/digest.ts:235-247`
+   - Строки: `insights-server/src/digest.ts:246-258`
 
 2. Восьмая установка получила сборку на девятый день. Что увидит владелец через 14 дней и что неделей позже?
 
    - Ответ: Сначала `NOT ENOUGH DATA`: у неё ещё нет 7 дней с Report-ом. Когда они наберутся, активных станет 8, и появится предложение; в следующих неделях строки уже не будет.
-   - Строки: `insights-server/src/digest.ts:151-165`
+   - Строки: `insights-server/src/digest.ts:161-175`
 
 3. В `promises.json` на `main` попала опечатка. Что станет с обещаниями, которые идут?
 
