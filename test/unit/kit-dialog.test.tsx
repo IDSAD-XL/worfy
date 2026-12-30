@@ -174,6 +174,46 @@ describe('the modal window of the kit', () => {
     expect(document.activeElement).toBe(opener)
   })
 
+  it('two windows closed in one update do not pass the focus to each other without end (worfy-polish ticket 595)', async () => {
+    const page = HTMLElement.prototype as { getAnimations?: () => Animation[] }
+    onTestFinished(() => void delete page.getAnimations)
+    page.getAnimations = () => []
+    function Two() {
+      const [open, setOpen] = useState({ first: false, second: false })
+      return (
+        <>
+          <button type="button" onClick={() => setOpen({ first: true, second: false })}>
+            open the first
+          </button>
+          <Dialog open={open.first} onClose={() => undefined} label="First" className="probe">
+            <button type="button" onClick={() => setOpen({ first: true, second: true })}>
+              open the second
+            </button>
+          </Dialog>
+          <Dialog open={open.second} onClose={() => undefined} label="Second" className="probe">
+            <button type="button" onClick={() => setOpen({ first: false, second: false })}>
+              close both
+            </button>
+          </Dialog>
+        </>
+      )
+    }
+    render(<Two />)
+    for (const name of ['open the first', 'open the second']) {
+      const button = screen.getByRole('button', { name })
+      button.focus()
+      fireEvent.click(button)
+      await flush()
+    }
+    const moved = vi.fn()
+    document.addEventListener('focusin', moved)
+    onTestFinished(() => document.removeEventListener('focusin', moved))
+    fireEvent.click(screen.getByRole('button', { name: 'close both' }))
+    await flush()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(moved.mock.calls.length).toBeLessThan(10)
+  })
+
   it('gives the focus back without scrolling: a transcript scrolled away from the opener does not jump (worfy-ui-kit ticket 06)', async () => {
     const { opener } = await openFromOpener()
     const focus = vi.spyOn(opener, 'focus')

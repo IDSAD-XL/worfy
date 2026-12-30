@@ -151,6 +151,8 @@ export function Dialog(props: DialogProps) {
         <div
           className={backdropClassName === undefined ? 'w-kit-dialog__backdrop' : `w-kit-dialog__backdrop ${backdropClassName}`}
           data-testid={backdropTestId}
+          // For onFocus below: Base UI marks its popup closed only later.
+          data-kit-closed={open ? undefined : ''}
           // A press on the backdrop does not take the focus out of the window first.
           onMouseDown={(event) => {
             if (event.target !== event.currentTarget) return
@@ -158,9 +160,10 @@ export function Dialog(props: DialogProps) {
             if (closeOnBackdrop) onClose()
           }}
           // The frame after Tab went round the window: Base UI moves the focus into it even when it closed meanwhile and
-          // is about to leave the page. What got the focus back, or a newer window, keeps it.
+          // is about to leave the page. What got the focus back, or a newer window, keeps it; another window that closed with
+          // this one does not: the two would pass it to each other without end.
           onFocus={({ currentTarget, relatedTarget }) => {
-            if (!open && relatedTarget instanceof HTMLElement && !currentTarget.contains(relatedTarget)) relatedTarget.focus({ preventScroll: true })
+            if (!open && relatedTarget instanceof HTMLElement && !currentTarget.contains(relatedTarget) && relatedTarget.closest('[data-kit-closed]') === null) relatedTarget.focus({ preventScroll: true })
           }}
         >
           <BaseDialog.Popup

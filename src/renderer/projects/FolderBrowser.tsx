@@ -186,10 +186,11 @@ export function FolderBrowser({ machine, machineName, title, hint, onChoose, onC
         </p>
       </div>
       <div style={styles.bar}>
-        <button type="button" className="w-action" disabled={parent === null || loading} onClick={() => parent !== null && go(parent)}>
+        {/* While a folder opens a press does nothing, but the two keep their look: mostly it takes a moment, and they would flash. */}
+        <button type="button" className="w-action" disabled={parent === null} onClick={() => parent !== null && !loading && go(parent)}>
           Up
         </button>
-        <button type="button" className="w-action" disabled={loading} onClick={() => go(null)}>
+        <button type="button" className="w-action" onClick={() => !loading && go(null)}>
           Home
         </button>
         <span style={styles.path} data-testid="folder-browser-path">

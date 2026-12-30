@@ -190,6 +190,24 @@ describe('FolderBrowser', () => {
     expect(screen.getByTestId('folder-browser-error').textContent).toBe('No permission to read C:\\Users\\someone\\locked')
   })
 
+  it('Up and Home do not go inactive while a folder opens, and a second press asks for nothing (worfy-polish ticket 595)', async () => {
+    await open()
+    holdPaths.add('C:\\Users')
+    const [up, home] = ['Up', 'Home'].map((name) => screen.getByRole('button', { name }) as HTMLButtonElement) as [HTMLButtonElement, HTMLButtonElement]
+    fireEvent.click(up)
+    expect(screen.getByTestId('folder-browser').getAttribute('data-loading')).toBe('yes')
+    expect([up.disabled, home.disabled]).toEqual([false, false])
+    fireEvent.click(up)
+    fireEvent.click(home)
+    expect(asked).toEqual([null, 'C:\\Users'])
+    await act(async () => held.get('C:\\Users')?.())
+    await settled()
+    expect(shownPath()).toBe('C:\\Users')
+    fireEvent.click(home)
+    await settled()
+    expect(shownPath()).toBe('C:\\Users\\someone')
+  })
+
   it('Escape and Cancel cancel', async () => {
     const { cancelled } = await open()
     fireEvent.keyDown(screen.getByTestId('folder-browser'), { key: 'Escape' })
