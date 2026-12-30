@@ -122,3 +122,21 @@ it('the check of Slack waits for the Limits of the app and goes when they let it
   expect(run).toHaveBeenCalledTimes(1)
   expect(checkScheduler().whyNotNow('slack')).toBe('not-registered')
 })
+
+it('the week of another model, used up, holds no check of Slack, which asks Haiku; the week of Haiku does (worfy-polish ticket 615)', async () => {
+  appSettingsStore().set({ assistant: { on: true }, assistantSchedule: { checks: { slack: { enabled: true, sleepOutsideWorkHours: false } } } })
+  appDuties().configure('source:slack', { enabled: true })
+  const resetsAt = Date.now() / 1000 + 72 * 3600
+  const refused = { utilization: 1, resetsAt, status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+  app.limits = { windows: { seven_day_haiku: refused, seven_day_sonnet: refused } }
+  const run = vi.fn(() => Promise.resolve())
+  stops.push(sourceChecks().register('slack', run), startCheckScheduler(power))
+  await vi.advanceTimersByTimeAsync(HOUR)
+  expect(run).not.toHaveBeenCalled()
+  expect([checkScheduler().nextRun('slack'), checkScheduler().whyNotNow('slack')]).toEqual([resetsAt * 1000, 'limits'])
+  app.limits = { windows: { seven_day_opus: refused, seven_day_sonnet: refused } }
+  for (const listener of [...app.changed]) listener()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(run).toHaveBeenCalledTimes(1)
+  appDuties().configure('source:slack', { enabled: false })
+})

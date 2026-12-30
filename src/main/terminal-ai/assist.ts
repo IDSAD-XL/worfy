@@ -259,7 +259,7 @@ export class AssistService {
     const features = Object.fromEntries(
       TERMINAL_AI_FEATURES.map((feature): [TerminalAiFeature, TerminalAiFeatureState] => {
         if (!featureEnabled(settings, feature)) return [feature, { state: 'off' }]
-        const verdict = limitsGate(limits, feature, now)
+        const verdict = limitsGate(limits, feature, settings, now)
         return [feature, verdict.ok ? { state: 'on' } : { state: 'paused', until: verdict.until, window: verdict.window }]
       }),
     ) as TerminalAiState['features']
@@ -309,7 +309,7 @@ export class AssistService {
     let at: number | null = null
     for (const feature of TERMINAL_AI_FEATURES) {
       if (!featureEnabled(settings, feature)) continue
-      const verdict = limitsGate(limits, feature, now)
+      const verdict = limitsGate(limits, feature, settings, now)
       if (!verdict.ok && (at === null || verdict.until < at)) at = verdict.until
     }
     if (at === this.pauseAt) return
@@ -328,11 +328,12 @@ export class AssistService {
 
   /** The refusal that comes before anything goes out, or null. */
   private refusalBefore(feature: TerminalAiFeature, input: TerminalAiInput): AssistAnswer | null {
-    if (!featureEnabled(this.options.settings.get(), feature)) return { ok: false, reason: 'off' }
+    const settings = this.options.settings.get()
+    if (!featureEnabled(settings, feature)) return { ok: false, reason: 'off' }
     if (input.commandRunning) return { ok: false, reason: 'command-running' }
     if (input.alternateScreen) return { ok: false, reason: 'alternate-screen' }
     if (feature === 'suggest' && isPrivateLine(input.line)) return { ok: false, reason: 'private-line' }
-    const verdict = limitsGate(this.options.limits.snapshot(), feature, this.now())
+    const verdict = limitsGate(this.options.limits.snapshot(), feature, settings, this.now())
     if (!verdict.ok) return { ok: false, reason: 'limits', until: verdict.until }
     return null
   }

@@ -336,7 +336,7 @@ A refusal is a short note in the line or in the panel. Fix shows the same texts 
 
 | Note | Cause |
 |---|---|
-| Limits reached until 14:20 | The Limits reject the request. Another day is named. The panel and Fix write the time by the clock of the computer that shows them, the line of the shell by the clock of the Terminal's Machine. |
+| Limits reached until 14:20 | The Limits reject the request. Another day is named. The panel and Fix write the time by the clock of the computer that shows them, the line of the shell by the clock of the Terminal's Machine. At that time the panel and the toast of Fix take the note away by themselves, or within a minute after the computer wakes when it slept then; the line of the shell keeps it until its next prompt. |
 | Terminal AI is off | The function is off in Settings. |
 | Terminal is busy | A command is running, or a full-screen program holds the Terminal. One that died without leaving the alternate screen, for example when ssh lost its connection, holds it only until its command ends. |
 | Cancelled | A command started in the Terminal, a newer request took its place, the Node left the screen, or, for Fix, the line changed. |
@@ -353,7 +353,7 @@ once, and the button stays for another try. The focus returns to the terminal, s
 screen. When the user went on to another field while Fix was asking, the focus stays there. Pressing the button takes the
 focus out of a field outside this Node, so nothing typed on there ends up in the line. The field of this Terminal's own panel
 keeps the focus. While the request runs the button reads "Fixing…". A refusal shows in an error toast that names the Terminal,
-until the next press or until the toast is closed.
+until the next press or until the toast is closed; one of the Limits also closes by itself at their reset.
 
 **Settings.** The section "Terminal AI" belongs to the Machine, so it applies to all Projects there.
 
@@ -376,7 +376,8 @@ request when the window resets:
   `allowed_warning` or `rejected`. They stop silently, while the Suggestion from history goes on.
 - Command request and Fix stop only on `rejected`.
 
-A window whose reset time has passed does not count, and unknown Limits let everything through. A row in Settings shows
+The week of a model counts only for the functions that ask that model: Suggestion asks Haiku, Command request and Fix ask
+Sonnet, and Next command the model chosen in Settings. A window whose reset time has passed does not count, and unknown Limits let everything through. A row in Settings shows
 "Paused by Limits until 14:20" for a stopped function.
 
 **What the model receives.**

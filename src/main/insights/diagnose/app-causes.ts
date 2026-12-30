@@ -3,6 +3,7 @@
 // never asks nothing of it runs.
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { limitsOfModel } from '../../../shared/agent/limits'
 import type { OutboxReport } from '../../../shared/insights/schema'
 import { limitsCheck } from '../../agent/limits-gate'
 import { HAIKU_MODEL_ID } from '../../vendors/claude/terminal-ai'
@@ -27,8 +28,8 @@ export async function blocksOf(diagnostics: string, day: string) {
     .sort((a, b) => a.at - b.at)
 }
 
-/** Whether a call of worfy's own is in nobody's way: the Limits have room, no Autopilot runs, and at most one Session is at work. */
-export async function nothingInTheWay(now = Date.now()): Promise<boolean> {
+/** Whether a call of worfy's own to `model` is in nobody's way: the Limits it uses have room, no Autopilot runs, and at most one Session is at work. */
+export async function nothingInTheWay(model: string, now = Date.now()): Promise<boolean> {
   const [{ appLimits }, { sharedRegistry }, { sharedAutopilot }, { sessionsOf }, { autopilotRuns }] = await Promise.all([
     import('../../agent/limits'),
     import('../../agent/app-registry'),
@@ -36,7 +37,7 @@ export async function nothingInTheWay(now = Date.now()): Promise<boolean> {
     import('../../ipc/update'),
     import('../../update/idle'),
   ])
-  if (!limitsCheck(appLimits().snapshot(), 'automatic', now).ok) return false
+  if (!limitsCheck(limitsOfModel(appLimits().snapshot(), model), 'automatic', now).ok) return false
   if (autopilotRuns(sharedAutopilot(), projectStore().list().map(({ id }) => id)).length > 0) return false
   return sessionsOf(sharedRegistry()).filter(({ state, backgroundTasks }) => state === 'busy' || state === 'needs_permission' || backgroundTasks > 0).length <= 1
 }
@@ -60,7 +61,7 @@ export function appCauses({ folder, version, app, cleaner, written }: AppCausesO
     // Of the first account of Claude Code, whatever account a Project has: the environment of the request names no other.
     oneShot: async (prompt, options) => (await claude()).oneShot(prompt, options),
     signedIn: async (signal) => (await (await claude()).account.check(signal, { isolated: true })).some((connection) => connection.signedIn),
-    free: () => nothingInTheWay(),
+    free: (model) => nothingInTheWay(model),
     sources: async (signal) => {
       const commit = /\+([0-9a-f]{7,40})/.exec(version)?.[1]
       if (commit === undefined) throw new Error('the version names no commit')

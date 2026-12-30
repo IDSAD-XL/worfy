@@ -11,7 +11,7 @@
 // (test/e2e/terminal-ai-request.spec.ts).
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ReactFlow, type NodeTypes } from '@xyflow/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { TerminalAiRequestState } from '../../src/shared/ipc/terminal-ai-request'
 import type { Layout } from '../../src/shared/layout/types'
@@ -487,6 +487,71 @@ describe('the Node leaves the visible part of the Canvas and comes back (onlyRen
     expect(callsOf(main, 'terminalAi.request')).toHaveLength(1)
     fireEvent.keyDown(wordsField(), { key: 'Enter' })
     expect(callsOf(main, 'terminalAi.request')[1]?.input).toMatchObject({ text: WORDS })
+  })
+
+  // worfy-polish ticket 615.
+  describe('a refusal of the Limits', () => {
+    const HINT = 'The command goes into the line; it does not run. Esc closes.'
+    const MINUTE = 60_000
+    const note = () => screen.getByRole('status').textContent
+    const later = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
+    /** The panel with the refusal in it, which ends in an hour. */
+    async function refused(): Promise<FakeMain> {
+      const { main, press } = await terminalNode({ available: true, busy: false })
+      vi.useFakeTimers()
+      onTestFinished(() => void vi.useRealTimers())
+      ask(press, WORDS)
+      await answer(callsOf(main, 'terminalAi.request')[0], { ok: true, value: { ok: false, message: 'Limits reached until 14:20', until: Date.now() + 60 * MINUTE } })
+      expect(note()).toMatch(/^Limits reached until /)
+      return main
+    }
+
+    it('leaves the panel at their reset, and the words stay', async () => {
+      await refused()
+      later(60 * MINUTE - 1)
+      expect(note()).toMatch(/^Limits reached until /)
+      later(1)
+      expect([note(), wordsField().value]).toEqual([HINT, WORDS])
+    })
+
+    it('is gone within a minute after a sleep of the computer over the reset', async () => {
+      await refused()
+      vi.setSystemTime(Date.now() + 8 * 60 * MINUTE)
+      later(MINUTE)
+      expect(note()).toBe(HINT)
+    })
+
+    it('the note that came in its place stays, and no timer outlives the panel', async () => {
+      const main = await refused()
+      act(() => main.changed({ available: true, busy: true }))
+      fireEvent.keyDown(wordsField(), { key: 'Enter' })
+      act(() => main.changed({ available: true, busy: false }))
+      later(61 * MINUTE)
+      expect(note()).toBe('Terminal is busy')
+      fireEvent.keyDown(wordsField(), { key: 'Enter' })
+      await answer(callsOf(main, 'terminalAi.request')[1], { ok: true, value: { ok: false, message: 'Limits reached until 14:20', until: Date.now() + 60 * MINUTE } })
+      const running = vi.getTimerCount()
+      cleanup()
+      expect(vi.getTimerCount()).toBeLessThan(running)
+    })
+
+    it('comes back with the panel until the reset, and not after it', async () => {
+      const main = await refused()
+      cleanup()
+      later(59 * MINUTE)
+      await back(main)
+      expect(note()).toMatch(/^Limits reached until /)
+      later(MINUTE)
+      expect(note()).toBe(HINT)
+    })
+
+    it('that ended while the Node was away does not come back', async () => {
+      const main = await refused()
+      cleanup()
+      later(61 * MINUTE)
+      await back(main)
+      expect([note(), wordsField().value]).toEqual([HINT, WORDS])
+    })
   })
 
   it('words not sent yet come back without a note, and nothing is cancelled', async () => {

@@ -84,7 +84,8 @@ import { NODE_HEADER } from '../node-header'
 // After a command that failed, "Fix" in the header asks Claude for the corrected command
 // (src/main/ipc/terminal-ai-fix.ts): main says when the button is there, the answer lands in the
 // line of the shell and never runs, and the focus goes back to the terminal so Enter runs it, unless
-// the user went on to another field meanwhile: there the focus stays, as with the panel. A refusal shows its reason in an `error` toast of the window until it is closed.
+// the user went on to another field meanwhile: there the focus stays, as with the panel. A refusal shows its reason in an `error` toast of the window until it is closed;
+// one of the Limits leaves at their reset (worfy-polish ticket 615).
 
 // The same value as TERMINAL_NODE_KIND, by which main recognises a Terminal Node; written out
 // here because the Node registry needs a literal export.
@@ -231,8 +232,8 @@ function useFix(projectId: string | undefined, nodeId: string, shell: string, fi
       setAnswered({ key, state: { available: false } })
       fixedRef.current(pressedAt)
     } else {
-      const reason = result.ok ? (result.value.ok ? null : refusalHere(result.value)) : failureReason('terminalAi.fix.run', result.error)
-      if (reason !== null) showToast({ kind: 'error', key: toastKey, projectId, text: `Fix in Terminal${shell === '' ? '' : ` ${shell}`}: ${reason}`, testId: 'terminal-fix-refused' })
+      const refusal = result.ok ? (result.value.ok ? null : refusalHere(result.value)) : { words: failureReason('terminalAi.fix.run', result.error) }
+      if (refusal !== null) showToast({ kind: 'error', key: toastKey, projectId, text: `Fix in Terminal${shell === '' ? '' : ` ${shell}`}: ${refusal.words}`, until: refusal.over, testId: 'terminal-fix-refused' })
     }
   }
   // An answer about the Terminal this Node showed before is not about this one.

@@ -81,7 +81,7 @@ a Dismiss button.
 | Kind | Stays | Buttons |
 |---|---|---|
 | `info`, `success` | 4 seconds | none |
-| `error` | until closed | none |
+| `error` | until closed; a refusal of the Limits also closes at their reset ([Terminal](terminal.md)) | none |
 | `action` | until closed | 1 to 3; a press runs the action and closes the toast |
 
 A toast without buttons is one row: the text, up to three lines, and Dismiss at its right. A toast with buttons puts them in

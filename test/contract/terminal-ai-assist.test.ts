@@ -648,6 +648,19 @@ describe('Limits and refusals', () => {
     expect(window.lastState().features.suggest).toEqual({ state: 'on' })
     expect(window.lastState().features.next).toEqual({ state: 'on' })
   })
+
+  it('the week of Sonnet, used up, stops what asks Sonnet; Next command goes on once the person gives it Haiku (worfy-polish ticket 615)', async () => {
+    const { service, sdk, limits } = world()
+    limits.record([{ window: 'seven_day_sonnet', state: limitWindow({ utilization: 1, status: 'rejected', resetsAt: NOW / 1000 + 600 }) }])
+    const paused = { state: 'paused', until: NOW + 600_000, window: 'seven_day_sonnet' }
+    // The other tests leave their own choice of the model in the settings.
+    expect(service.setSettings({ nextCommandModel: 'sonnet' }).features).toEqual({ suggest: { state: 'on' }, next: paused, request: paused, fix: paused })
+    expect(await service.request('fix', input({ exitCode: 1 }))).toEqual({ ok: false, reason: 'limits', until: NOW + 600_000 })
+    expect(service.setSettings({ nextCommandModel: 'haiku' }).features.next).toEqual({ state: 'on' })
+    const { answer } = await start(service, 'next', { line: '' })
+    sdk.claimedSpare.query?.answer('ls')
+    expect(await answer).toEqual({ ok: true, command: 'ls', model: 'haiku' })
+  })
 })
 
 // ---- races and shutdown ----------------------------------------------------------------------------

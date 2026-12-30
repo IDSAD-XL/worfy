@@ -5,6 +5,7 @@
 // and the changes of the settings and of the Limits, which a paid check asks first; the checks of sources register on
 // checkScheduler() by their kind.
 import { join } from 'node:path'
+import { limitsOfModel } from '../../../shared/agent/limits'
 import { assistantOn } from '../../../shared/assistant/settings'
 import { appLimits } from '../../agent/limits'
 import { limitsCheck } from '../../agent/limits-gate'
@@ -12,6 +13,7 @@ import { appNow } from '../../clock'
 import { appSettingsStore } from '../../settings/store'
 import { readJsonFile, writeJsonFile } from '../../storage/json-file'
 import { dataRoot } from '../../storage/paths'
+import { CONNECTOR_CHECK_MODEL } from '../../vendors/claude/connector-check'
 import { appAssistantHome } from '../home/app'
 import { CHECK_MARKS_FILE, CheckScheduler, checkMarksSchema, followPower, type CheckMarksStore, type PowerEvents } from './scheduler'
 
@@ -43,8 +45,9 @@ export function checkScheduler(): CheckScheduler {
     // Turned off in Settings, the Assistant checks no source (ticket 15); the change reschedules below. While it works on
     // the other Machine of the pair, the CI of this one's Projects is read here (worfy-assistant-home ticket 01).
     active: (kind) => assistantOn(appSettingsStore().get()) || (kind === 'main-ci' && appAssistantHome().servesPair()),
+    // Every paid check, of Slack and of Jira, asks this one model (worfy-polish ticket 615).
     limits: (call) => {
-      const verdict = limitsCheck(appLimits().snapshot(), call, appNow())
+      const verdict = limitsCheck(limitsOfModel(appLimits().snapshot(), CONNECTOR_CHECK_MODEL), call, appNow())
       return verdict.ok ? null : verdict.until
     },
   })

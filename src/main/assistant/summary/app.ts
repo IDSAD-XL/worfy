@@ -3,6 +3,7 @@
 // the section; the handlers of the `assistant` domain tell it which windows show the tab.
 import { randomUUID } from 'node:crypto'
 import { app } from 'electron'
+import { limitsOfModel } from '../../../shared/agent/limits'
 import { dailyWakeLimitOf } from '../../../shared/assistant/settings'
 import { guideLanguage } from '../../../shared/guide/language'
 import { sharedRegistry } from '../../agent/app-registry'
@@ -17,6 +18,7 @@ import { scheduleStore } from '../../schedules/store'
 import { appSettingsStore } from '../../settings/store'
 import { dataRoot, harnessHome } from '../../storage/paths'
 import { summaryAskFromEnv } from '../../vendors/claude/assistant-summary'
+import { NARRATOR_MODEL } from '../../vendors/claude/narrator'
 import { projectLayouts } from '../../workflow/folder'
 import { appAssistantUsage } from '../budget/ledger'
 import { assistantSummaryGate } from '../budget/wake-gate'
@@ -88,7 +90,7 @@ export function startAssistantSummary(window: AssistantWindow): () => void {
     ticketAnswers: (projectId) => readAskRecords(projects.dataDir(projectId)).ticketAnswers,
     ticketText: async (root, { epic, num, slug, fromBranch }) => (await readTicketFile(await projectLayouts().get(root), { epic, num, slug }, { branch: fromBranch })).text,
     ask: summaryAskFromEnv(dataRoot(), app.getAppPath()),
-    gate: (byHand) => assistantSummaryGate({ limits: appLimits().snapshot(), byHand, wakesToday: ledger.automaticWakesToday(), requestsToday: ledger.summaryRequestsToday(), limit: dailyWakeLimitOf(settings.get()), now: appNow() }),
+    gate: (byHand) => assistantSummaryGate({ limits: limitsOfModel(appLimits().snapshot(), NARRATOR_MODEL), byHand, wakesToday: ledger.automaticWakesToday(), requestsToday: ledger.summaryRequestsToday(), limit: dailyWakeLimitOf(settings.get()), now: appNow() }),
     ledger,
     language,
     store: { kept: () => window.keptSummary(), keep: (text) => window.keepSummary(text), onReload: (listener) => window.onReload(listener) },

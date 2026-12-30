@@ -913,7 +913,7 @@ four modes.
     and the text names the model and the time of its reset, and says not to continue its Subagents on that model before then. Until that
     reset neither worfy nor the Assistant wakes it again, after a restart of worfy too; the user's click does. After the reset it
     is woken once more, and of the two only that wake counts among the 6. When several models wait, there is one wake at the reset
-    of each. When the Limits name no time of the reset, there is nothing to wait for, and the ordinary rules apply.
+    of each, also when the first of them resets before its time. When the Limits name no time of the reset, there is nothing to wait for, and the ordinary rules apply.
 - **In a paused Project** ([the pause of a Project](projects.md#the-pause-of-a-project)) neither of the two above starts by itself, whoever
   asks, worfy or the Assistant: it is refused with "the Project is paused". The user's own click goes. Once the pause is
   lifted both start again as before.
@@ -1082,7 +1082,8 @@ while the Assistant is off, the check or its duty is off (with the check off the
 call, or it is running already, also when its duty was turned off and on meanwhile; a toast names the reason.
 
 **The Limits.** A check of Slack or Jira asks the Limits before it starts, as an automatic wake does: it waits while they
-refuse work, the 5-hour window is used above 80 % or a window warns. A check that waits is no failure: it goes when the hold
+refuse work, the 5-hour window is used above 80 % or a window warns. The checks ask Haiku, so the week of another model does
+not count. A check that waits is no failure: it goes when the hold
 ends, and the row in Settings says "Slack waits for the Limits, next check at 13:00", with the date when that is another day.
 A check the Limits refused on the way is no failure either, once worfy knows of the refusal. Check now stops only while the Limits refuse. The CI of the main branch has no backoff: its read is a free GitHub query, and a red main branch must be seen
 soon after the network is back; it does not wait for the Limits.
@@ -1183,7 +1184,8 @@ decision about Jira) is told of the Limits, a refusal above all, holds the next 
 
 **The requests of Summary** count against the same daily limit: ten of them as one wake, and worfy makes none by itself
 once the wakes and they reach it. They never hold a wake back. By itself a request also waits while the 5-hour window is
-used above 80 % or a window warns; "Update now" goes in both cases and stops only while the Limits refuse.
+used above 80 % or a window warns; "Update now" goes in both cases and stops only while the Limits refuse. Summary asks
+Haiku, so the week of another model holds neither.
 
 **Settings → Assistant → Usage and limits**, for "Today" or "This week": the tokens, every call counted; the share of
 each Limits window, marked "estimate", with how much of the window is used; rows for the checks of each source, the

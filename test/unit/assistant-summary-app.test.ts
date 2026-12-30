@@ -101,6 +101,15 @@ describe('what the app gives the writer', () => {
     expect(sources.gate(true)).toEqual({ ok: true })
   })
 
+  it('the gate: the week of another model, used up, holds nothing, for the text comes from Haiku; the week of Haiku holds the button too (worfy-polish ticket 615)', () => {
+    const now = Date.now()
+    const refused = { utilization: 1, resetsAt: Math.floor(now / 1000) + 3600, status: 'rejected', receivedAt: now, source: 'sdk' }
+    app.limits = { windows: { seven_day_opus: refused, seven_day_sonnet: refused } }
+    expect([sources.gate(false), sources.gate(true)]).toEqual([{ ok: true }, { ok: true }])
+    app.limits = { windows: { seven_day_haiku: refused } }
+    expect([sources.gate(false), sources.gate(true)]).toMatchObject([{ window: 'seven_day_haiku' }, { window: 'seven_day_haiku' }])
+  })
+
   it('the text of a Ticket by the layout of its Project, from the branch its status came from', async () => {
     const ticket = { epic: 'cart', num: 1, slug: 'vat', title: 'VAT', state: 'work', fromBranch: 'cart/01' }
     expect(await sources.ticketText('/work/shop-api', ticket as never)).toBe('the file')

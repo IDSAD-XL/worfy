@@ -86,8 +86,8 @@ export interface CausesOptions {
   app: () => OutboxReport['app']
   models: { first: string; weak: string }
   oneShot: OneShot
-  /** Whether nothing of the person's work stands against a call now: the Limits, Autopilot, the Sessions. */
-  free: () => Promise<boolean>
+  /** Whether nothing of the person's work stands against a call to `model` now: the Limits, Autopilot, the Sessions. */
+  free: (model: string) => Promise<boolean>
   /** Whether somebody is signed in to Claude Code, in its first account; rejects when that could not be asked. */
   signedIn: (signal: AbortSignal) => Promise<boolean>
   /** The folder with the sources of this build; rejects when they cannot be had now. */
@@ -219,9 +219,14 @@ export class Causes implements CausesHere {
     }
   }
 
+  private modelOf({ step }: Job): string {
+    const { first, weak } = this.options.models
+    return step === 'weak' ? weak : first
+  }
+
   /** Rejects when something that has to be known before the call cannot be read. */
   private async lookInto(job: Job, signal: AbortSignal): Promise<void> {
-    if (!(await this.options.free())) return this.wait(job, signal)
+    if (!(await this.options.free(this.modelOf(job)))) return this.wait(job, signal)
     const signedIn = await this.options.signedIn(signal)
     if (signal.aborted) return
     if (!signedIn) return this.forget(this.waiting(), 'nobody is signed in to Claude Code')
@@ -238,7 +243,7 @@ export class Causes implements CausesHere {
   }
 
   private async ask(job: Job, sources: string, signal: AbortSignal): Promise<void> {
-    const { folder, build, models, oneShot } = this.options
+    const { folder, build, oneShot } = this.options
     const { group, day } = job
     const around = new KeptLines(folder).around(group.fingerprint)
     const blocks = await this.options.blocks(around === null ? day : dayOf(around.at))
@@ -248,7 +253,8 @@ export class Causes implements CausesHere {
     const log = around?.lines ?? group.context ?? group.examples
     const packet = packetCleanedAgain({ group, log, app: this.options.app(), blocks }, cleaner)
     // The sources may have taken minutes.
-    if (!(await this.options.free())) return this.wait(job, signal)
+    const model = this.modelOf(job)
+    if (!(await this.options.free(model))) return this.wait(job, signal)
     if (signal.aborted) return
     const run = join(folder, RUN_FOLDER)
     try {
@@ -257,7 +263,7 @@ export class Causes implements CausesHere {
       const kept = this.state()
       this.save({ ...kept, calls: [...this.today(kept.calls), this.now()] })
       const weak = job.step === 'weak'
-      const diagnosis = await askForCause({ oneShot, model: weak ? models.weak : models.first, weak, folder: packetFolder, sources, packet, cleaner, build, signal })
+      const diagnosis = await askForCause({ oneShot, model, weak, folder: packetFolder, sources, packet, cleaner, build, signal })
       if (signal.aborted) return
       writeDiagnosis(join(folder, 'outbox'), diagnosis, this.now())
       this.change(job, { step: weak || diagnosis.outcome === 'cause' ? 'ended' : 'watched', since: this.now() })

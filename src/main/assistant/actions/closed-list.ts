@@ -21,7 +21,7 @@
 // A Session that queues the message (Session.send answers `queued`) gets it taken back, and the line says `busy`: a
 // queued message would go out later — after a restart — with no fresh look at the Session or the Limits.
 import type { Attachment } from '../../../shared/agent/attachments'
-import type { LimitsState, ModelWait } from '../../../shared/agent/limits'
+import { SAME_WINDOW_RESET_GAP_S, type LimitsState, type ModelWait } from '../../../shared/agent/limits'
 import type { SessionState } from '../../../shared/agent/events'
 import {
   continueSessionText,
@@ -161,11 +161,16 @@ export class ClosedList {
 
   /**
    * Whether the last wake of the Orchestrator by main or the Assistant went while the Limits of another model were used up,
-   * and they still are: another one before the first of them resets would find its Subagents refused as that one did.
+   * and none of them has reset since: another one before the first does would find its Subagents refused as that one did.
+   * When only models that reset later still wait, the first has reset before its time, and one wake goes (worfy-polish
+   * ticket 615). A time that moved by no more than a window's two sources differ is the same reset.
+   *
+   * shortcut: two models whose resets lie within that hour are not told apart, so when one of them resets early the wake
+   * goes at the time the last one named; keep the names of the models in the journal line when that wait is felt.
    */
   private heldForModel(sessionId: string, now: number): boolean {
     const until = this.restore().findLast((wake) => wake.sessionId === sessionId)?.modelsWaitUntil
-    return until !== undefined && until > now && this.modelsWait(sessionId).length > 0
+    return until !== undefined && until > now && this.modelsWait(sessionId).some((each) => each.until <= until + SAME_WINDOW_RESET_GAP_S * 1000)
   }
 
   /** The verdict act() would give now; nothing is sent and nothing is written. */

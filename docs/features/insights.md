@@ -154,7 +154,7 @@ does Settings → Diagnostics.
 call, downloads nothing and keeps no file for it. With the first such word the notice comes once more, with a paragraph about the
 search, and the search begins after it; the Reports go on meanwhile.
 
-- It never asks while more than 80 % of the 5-hour limit is used or a limit warns, while Autopilot runs in any Project, or while
+- It never asks while more than 80 % of the 5-hour limit is used or a limit warns (the week of a model it does not ask this time does not count), while Autopilot runs in any Project, or while
   more than one Session works. Then it tries after 30 minutes, and after that on the next day by UTC. An error that waited three
   days is dropped, and all of them are when nobody is signed in to Claude Code.
 - It asks only about errors that came in this build, for the source is of this build. An Update forgets the errors that waited.

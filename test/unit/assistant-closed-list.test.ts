@@ -512,6 +512,27 @@ describe('wake an Orchestrator while the week of another model is used up', () =
     expect(pass(w, 60, { continues: false, free: 180 })).toEqual([1])
   })
 
+  it.each([
+    ['without a restart of worfy', undefined],
+    ['worfy started again at that moment', 1],
+  ])('two models that wait and the first is reset before its time: one wake at once, and the next at the reset of the second; %s (worfy-polish ticket 615)', (_name, restartAt) => {
+    const w = standing()
+    usedUp(w, { sonnet: 180, haiku: 600 })
+    expect(pass(w, 60, { continues: false, free: 600 })).toEqual([15])
+    // Haiku still waits, 540 minutes from now.
+    usedUp(w, { haiku: 540 })
+    expect(pass(w, 12 * 60, { continues: false, free: 540, ...(restartAt === undefined ? {} : { restartAt }) })).toEqual([1, 540])
+    expect(w.session(ORCH).sent[1]).toMatch(/used up: Haiku until/u)
+  })
+
+  it('a reset time told again a little later is the same wait: no wake for it (worfy-polish ticket 615)', () => {
+    const w = standing()
+    usedUp(w, { sonnet: 180 })
+    expect(pass(w, 60, { continues: false, free: 180 })).toEqual([15])
+    usedUp(w, { sonnet: 125 })
+    expect(pass(w, 110, { continues: false, free: 180 })).toEqual([])
+  })
+
   it('until the reset the Assistant is refused as main is; the click of the user goes, with the same text', () => {
     const w = standing()
     usedUp(w, { sonnet: 180 })
