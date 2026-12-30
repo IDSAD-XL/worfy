@@ -34,7 +34,8 @@ vi.mock('../../src/main/ipc/update', () => ({ sessionsOf: () => here.sessions })
 vi.mock('../../src/main/projects/store', () => ({ projectStore: () => ({ list: () => [{ id: 'shop' }] }) }))
 vi.mock('../../src/main/vendors/registry', () => ({
   vendorDriver: (vendor: string) => ({
-    account: { check: () => Promise.resolve(here.signedIn.map((signedIn) => ({ signedIn }))) },
+    // It starts Claude Code: the switch and the quit have to end it.
+    account: { check: (signal?: AbortSignal) => (signal === undefined ? Promise.reject(new Error('nothing ends this')) : Promise.resolve(here.signedIn.map((signedIn) => ({ signedIn })))) },
     oneShot: (_prompt: string, options: unknown) => {
       here.asked.push({ vendor, options })
       return Promise.reject(new Error('the test has seen enough'))

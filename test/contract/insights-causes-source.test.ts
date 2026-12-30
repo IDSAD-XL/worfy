@@ -19,7 +19,7 @@ let asked: string[]
 
 beforeEach(async () => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-sources-')))
-  writeFileSync(join(root, 'gitconfig'), '[user]\n\tname = Ann Example\n\temail = ann@example.com\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[init]\n\tdefaultBranch = main\n')
+  writeFileSync(join(root, 'gitconfig'), '[user]\n\tname = Ann Example\n\temail = ann@example.com\n[core]\n\tlongpaths = true\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[init]\n\tdefaultBranch = main\n')
   vi.stubEnv('GIT_CONFIG_GLOBAL', join(root, 'gitconfig'))
   asked = []
   archive = Buffer.alloc(0)
@@ -102,6 +102,8 @@ describe('out of the clone of the Update', () => {
   it('come at the commit of the build, and the clone stays as it is: its HEAD, its index and its files', async () => {
     mkdirSync(clone(), { recursive: true })
     git('init')
+    // As git for Windows is set up; worfy passes no GIT_* variable on, so it stands in the clone.
+    git('config', 'core.autocrlf', 'true')
     put('src/main/index.ts', 'old\n')
     put(LONG, 'far down\n')
     put('harness/bin/ticket', 'echo\n')

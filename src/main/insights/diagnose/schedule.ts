@@ -75,7 +75,7 @@ export interface CausesOptions {
   /** Whether nothing of the person's work stands against a call now: the Limits, Autopilot, the Sessions. */
   free: () => Promise<boolean>
   /** Whether somebody is signed in to Claude Code, in its first account; rejects when that could not be asked. */
-  signedIn: () => Promise<boolean>
+  signedIn: (signal: AbortSignal) => Promise<boolean>
   /** The folder with the sources of this build; rejects when they cannot be had now. */
   sources: (signal: AbortSignal) => Promise<string>
   /** Cleans by the names known now; rejects while they cannot be read. */
@@ -191,7 +191,7 @@ export class Causes implements CausesHere {
     if (!(await this.options.free())) return this.wait(job, signal)
     let signedIn: boolean
     try {
-      signedIn = await this.options.signedIn()
+      signedIn = await this.options.signedIn(signal)
     } catch {
       return this.wait(job, signal)
     }

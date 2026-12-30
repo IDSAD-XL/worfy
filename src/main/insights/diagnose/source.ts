@@ -139,8 +139,9 @@ export async function unpackSources(stream: AsyncIterable<Uint8Array>, to: strin
   if (written === 0) throw new Error('the archive has none of the sources')
 }
 
+// `core.autocrlf`: as on Windows, where git would else write other line ends than GitHub has.
 const gitOf = (clone: string, args: readonly string[], signal: AbortSignal) =>
-  spawn('git', ['-C', clone, '-c', 'core.fsmonitor=false', ...args], { env: { ...gitEnv(), GIT_NO_LAZY_FETCH: '1' }, signal, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+  spawn('git', ['-C', clone, '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false', ...args], { env: { ...gitEnv(), GIT_NO_LAZY_FETCH: '1' }, signal, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
 
 /** Whether the clone has the commit; false when git does not say so. */
 function hasCommit({ clone, commit, signal }: SourceOptions): Promise<boolean> {

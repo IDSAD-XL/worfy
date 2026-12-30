@@ -19,6 +19,7 @@ import { askForCause } from '../../src/main/insights/diagnose/run'
 import type { OneShotOptions } from '../../src/main/vendors/one-shot'
 import { MAC } from '../insights-people'
 import { removeTestTree } from '../remove'
+import { scriptNode } from '../script-node'
 
 type Json = Record<string, unknown>
 interface Call {
@@ -55,7 +56,7 @@ const run = promisify(execFile)
 /** Runs `[program, ...args]` of a settings file, without a shell. */
 const runs = async (command: unknown): Promise<void> => {
   const [program, ...args] = command as string[]
-  await run(program!, args, { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+  await run(program!, args, { env: process.env })
 }
 
 /** The process of Claude Code, as far as the SDK sees it. */
@@ -144,7 +145,7 @@ const CAUSE = { outcome: 'cause', cause: 'The timer counts the sleep of the comp
 const ask = () => askForCause({ oneShot: claudeOneShot, model: 'claude-sonnet-5-6', weak: false, folder: packetFolder, sources, packet, cleaner: new Cleaner(MAC.names, '/app'), build: 3490, signal: new AbortController().signal })
 const file = (...path: string[]): string => join(base, ...path)
 /** A command that leaves a file behind. */
-const leaves = (name: string): string[] => [process.execPath, '-e', `require('fs').writeFileSync(process.argv[1], '')`, file(name)]
+const leaves = (name: string): string[] => [scriptNode(), '-e', `require('fs').writeFileSync(process.argv[1], '')`, file(name)]
 
 beforeEach(() => {
   base = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-causes-')))
