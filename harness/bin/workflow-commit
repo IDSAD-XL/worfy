@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// workflow-commit — commits the workflow files of a Silent project where they live: in its Workflow folder.
+//
+//   workflow-commit [-C <dir>] -m <message>
+//
+// In Silent mode the tickets, the state file and the lessons lie in the Workflow folder, outside the project's
+// repository. When that folder is a git repository of its own, a wave ends with a commit there. A `git commit` in a folder
+// that the shell finds out as it runs (`git -C "$W"`) is refused by the guard, which cannot tell where it would land; this
+// script finds the folder itself. The caller names only the project (<dir>, the current folder without -C) and the
+// message: the folder is the one bin/profile prints for it (_resolved.workflow_folder).
+//
+// It commits everything in the folder that git does not ignore, and only when the folder is
+//   - of a project in Silent mode: in Full mode the workflow files travel in the branch;
+//   - the top of a git repository. Any other folder is no error: the files are saved, and there is nothing to commit;
+//   - not a checkout of a repository of the project (one git folder with it, a worktree included): no workflow file may get
+//     into that history.
+// It never pushes and never makes a repository.
+//
+// Output: one line that says what was done. Exit codes: 0 — committed, or nothing to commit; 1 — refused, or git failed
+// (the reason on stderr); 2 — usage error, or the profile cannot be read.
+"use strict"
+
+const fs = require("node:fs")
+const path = require("node:path")
+const { spawnSync } = require("node:child_process")
+const { git: GIT } = require("../hooks/eval-env.cjs")
+const { gitEnv } = require("../lib/workflow-move.cjs")
+
+const USAGE = "usage: workflow-commit [-C <dir>] -m <message>"
+const PROFILE = path.join(path.dirname(fs.realpathSync(__filename)), "profile")
+
+const die = (code, message) => {
+    process.stderr.write(`workflow-commit: ${message}\n`)
+    process.exit(code)
+}
+const done = (message) => {
+    process.stdout.write(`${message}\n`)
+    process.exit(0)
+}
+
+let dir = process.cwd()
+let message = ""
+const argv = process.argv.slice(2)
+if (argv.length === 1 && ["-h", "--help"].includes(argv[0])) done(USAGE)
+for (let i = 0; i < argv.length; i += 2) {
+    const value = argv[i + 1]
+    if (!value || !["-C", "-m"].includes(argv[i])) die(2, USAGE)
+    if (argv[i] === "-C") dir = path.resolve(value)
+    else message = value.trim()
+}
+if (!message) die(2, USAGE)
+
+const profile = spawnSync(process.execPath, [PROFILE, "-C", dir, "--json"], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 })
+if (profile.status !== 0) die(2, `the profile of ${dir} cannot be read (exit ${profile.status}): ${(profile.stderr || "").trim()}`)
+const { mode, workflow_folder: folder, repos, checkout } = JSON.parse(profile.stdout)._resolved
+if (mode !== "silent") die(1, "the project is in Full mode: its workflow files are committed in the branch of the ticket")
+
+// git in a folder, without the variables of a surrounding hook that would point it at another repository.
+const git = (cwd, ...args) => {
+    const r = spawnSync(GIT, ["-C", cwd, ...args], { encoding: "utf8", windowsHide: true, env: gitEnv(), maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] })
+    return { ok: r.status === 0, out: (r.stdout || "").trim(), said: r.error ? r.error.message : (r.stderr || r.stdout || `exit ${r.status}`).trim() }
+}
+// The git folder a checkout shares with its worktrees, by its real path; null outside git.
+const historyOf = (cwd) => {
+    const r = git(cwd, "rev-parse", "--git-common-dir")
+    return r.ok ? fs.realpathSync.native(path.resolve(cwd, r.out)) : null
+}
+
+// No compare of paths: Git Bash spells one folder C:/ and /c/. The prefix is empty at the top of a work tree alone.
+const prefix = fs.existsSync(folder) ? git(folder, "rev-parse", "--show-prefix") : { ok: false, said: "it does not exist" }
+if (!prefix.ok && fs.existsSync(path.join(folder, ".git"))) die(1, `git does not read the Workflow folder ${folder}: ${prefix.said}`)
+if (!prefix.ok || prefix.out !== "") done(`the Workflow folder ${folder} is not a git repository of its own: the files are saved, nothing to commit`)
+const history = historyOf(folder)
+const shared = [checkout, ...repos.map((r) => r.path)].find((repo) => repo && fs.existsSync(repo) && historyOf(repo) === history)
+if (shared) die(1, `the Workflow folder ${folder} is a checkout of the project's repository ${shared}: no workflow file goes into its history, nothing committed`)
+
+const step = (...args) => {
+    const r = git(folder, ...args)
+    if (!r.ok) die(1, `git ${args[0]} in ${folder} failed, nothing committed: ${r.said}`)
+    return r.out
+}
+if (step("status", "--porcelain", "--untracked-files=normal") === "") done(`nothing to commit in ${folder}`)
+step("add", "-A", ".")
+step("commit", "-q", "-m", message)
+done(`committed ${step("rev-parse", "--short", "HEAD")} in ${folder}, not pushed`)

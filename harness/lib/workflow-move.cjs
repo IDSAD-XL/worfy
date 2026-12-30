@@ -1178,4 +1178,4 @@ function recoverMove(profileDir, profile, { alive = () => {} } = {}) {
     return { ...back, came, rolledBack: back.problems.length === 0 && !back.interrupted }
 }
 
-module.exports = { workflowPaths, ticketBranches, planMove, runMove, undoMove, recoverMove, clearMarker, markerPath, readMarker }
+module.exports = { gitEnv, workflowPaths, ticketBranches, planMove, runMove, undoMove, recoverMove, clearMarker, markerPath, readMarker }

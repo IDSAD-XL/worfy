@@ -106,7 +106,7 @@ B5="$(SKILL="$SHIP" blockf 'silent-check" -C <repo> "$b"')"
 [ -n "$B5" ] || bad "Silent branch block not found in $SHIP"
 B6="$(SKILL="$WAVE" blockf '.state!="open") | [.num')"
 [ -n "$B6" ] || bad "Silent resume block not found in $WAVE"
-B7="$(SKILL="$WAVE" blockf 'git -C "$W" add -A .')"
+B7="$(SKILL="$WAVE" blockf 'bin/workflow-commit"')"
 [ -n "$B7" ] || bad "Workflow folder commit block not found in $WAVE"
 B8="$(SKILL="$WAVE" blockf 'gate: VERIFIED — $(date')"
 [ -n "$B8" ] || bad "Silent verdict block not found in $WAVE"
@@ -163,10 +163,37 @@ got="$(cd "$SH" && "${SENV[@]}" PATH="$WG:$PATH" bash -c "$(sub "$B7")" 2>&1)"
     && ok "Workflow folder block: a top level spelled C:/… (Git for Windows) still commits" || bad "Workflow folder with a C:/ top level: [$got] [$(git -C "$SW" status --porcelain)]"
 # A folder inside another repository is not a repository of its own.
 git -C "$T" init -q outer && mkdir -p "$T/outer/sub" && echo x >"$T/outer/sub/f"
-c="$(sub "$B7")"; c="${c//'W=$(F _resolved.workflow_folder)'/W=$T/outer/sub}"
-got="$(cd "$SH" && "${SENV[@]}" bash -c "$c" 2>&1)"
-[[ "$got" == *"not a git repository of its own"* ]] && [ -z "$(git -C "$T/outer" log --oneline 2>/dev/null)" ] \
+sp_folder() { printf '{"schema":2,"name":"sp","mode":"%s","workflow":{"folder":"%s"}}\n' "${2:-silent}" "$(native "$1")" >"$SHH/projects/sp/profile.json"; }
+sp_folder "$T/outer/sub"
+got="$(cd "$SH" && "${SENV[@]}" bash -c "$(sub "$B7")" 2>&1)"
+[[ "$got" == *"not a git repository of its own"*"EXIT=0"* ]] && [ -z "$(git -C "$T/outer" log --oneline 2>/dev/null)" ] \
     && ok "Workflow folder block: a folder inside another repository -> nothing to commit" || bad "Workflow folder inside another repository: [$got]"
+# The project's own repository, or a worktree of it, is no Workflow folder; a Full project has none to commit in.
+wf_refused() { # <what> <words of the reason> <checkout that must stay as it is>
+    local head; head="$(git -C "$3" rev-parse HEAD)"; echo x >"$3/ticket.md"
+    got="$(cd "$SH" && "${SENV[@]}" bash -c "$(sub "$B7")" 2>&1)"
+    [[ "$got" == *"$2"*"EXIT=1"* ]] && [ "$(git -C "$3" rev-parse HEAD)" = "$head" ] && [ "$(git -C "$3" status --porcelain)" = '?? ticket.md' ] \
+        && ok "Workflow folder block: $1 -> refused, nothing committed or staged" || bad "Workflow folder block, $1: [$got]"
+    rm -f "$3/ticket.md"
+}
+git -C "$SR" worktree add -q -b fix/side "$SH/side"
+sp_folder "$SR"; wf_refused "the project's repository" "no workflow file goes into its history" "$SR"
+sp_folder "$SH/side"; wf_refused "a worktree of the project's repository" "no workflow file goes into its history" "$SH/side"
+sp_folder "$SW" full; wf_refused "a project in Full mode" "the project is in Full mode" "$SR"
+sp_folder "$SW"
+git -C "$SR" worktree remove --force "$SH/side" && git -C "$SR" branch -q -D fix/side
+# A second run finds nothing new; a surrounding hook's GIT_DIR does not lead the commit elsewhere; git's own refusal is said.
+wfc() { (cd "$SH" && "${SENV[@]}" "$@" "$PLUGIN_ROOT/bin/workflow-commit" -C "$SR" -m "second" 2>&1); }
+head="$(git -C "$SW" rev-parse HEAD)"; got="$(wfc env)"; rc=$?
+[ "$rc" = 0 ] && [[ "$got" == "nothing to commit in "* ]] && [ "$(git -C "$SW" rev-parse HEAD)" = "$head" ] && ok "workflow-commit: nothing new -> exit 0, no commit" || bad "workflow-commit twice: exit $rc [$got]"
+echo x >"$SW/new.md"; other="$(git -C "$SR" rev-parse HEAD)"; got="$(wfc env GIT_DIR="$SR/.git" GIT_WORK_TREE="$SR")"; rc=$?
+[ "$rc" = 0 ] && [ "$(git -C "$SW" log -1 --format=%s)" = second ] && [ "$(git -C "$SR" rev-parse HEAD)" = "$other" ] && ok "workflow-commit: GIT_DIR of a surrounding hook is not followed" || bad "workflow-commit GIT_DIR: exit $rc [$got]"
+echo y >"$SW/new.md"; : >"$SW/.git/index.lock"; got="$(wfc env)"; rc=$?; rm -f "$SW/.git/index.lock"
+[ "$rc" = 1 ] && [[ "$got" == *"git add in "*"failed, nothing committed"*index.lock* ]] && ok "workflow-commit: git refuses -> exit 1 with its words" || bad "workflow-commit lock: exit $rc [$got]"
+got="$("${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$SR" 2>&1)"; rc=$?
+[ "$rc" = 2 ] && [[ "$got" == *"usage: workflow-commit"* ]] && ok "workflow-commit without a message -> usage, exit 2" || bad "workflow-commit usage: exit $rc [$got]"
+got="$("${SENV[@]}" "$PLUGIN_ROOT/bin/workflow-commit" -C "$SH/home" -m x 2>&1)"; rc=$?
+[ "$rc" = 2 ] && [[ "$got" == *"the profile of "*" cannot be read (exit 3)"* ]] && ok "workflow-commit outside a project -> exit 2" || bad "workflow-commit, no project: exit $rc [$got]"
 mv "$SW/.git" "$SH/wf.git"
 got="$(cd "$SH" && "${SENV[@]}" bash -c "$(sub "$B7")" 2>&1)"
 [[ "$got" == *"not a git repository of its own"* ]] && ok "Workflow folder block: a folder without its own git -> nothing to commit" || bad "Workflow folder without git: [$got]"

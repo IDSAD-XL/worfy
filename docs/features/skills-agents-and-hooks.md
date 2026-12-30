@@ -107,7 +107,8 @@ A new Session resumes by running `wave-brief` first. In a Session without a pers
 folder in the Harness home. That folder is a protected area, so `wave-brief --save` writes the file, not a redirection.
 
 **A command of a skill passes the guard.** A test gives the guard every command the skills write out, as a Session without a
-person would run it; a command that waits passes only in the background, and its text has to say so. Findings and reasons go into
+person would run it, and names a shell block it does not read; a command that waits passes only in the background, and its text
+has to say so. Findings and reasons go into
 `gh pr comment`, `git commit` and `ticket block` from files: they quote commands in backticks, which the shell runs inside double quotes.
 Each text of `ticket block` is one line, with several findings joined by `; `: a list is refused, and the Ticket would stay claimed.
 
@@ -127,7 +128,10 @@ Each text of `ticket block` is one line, with several findings joined by `; `: a
 - `workflow.pipeline`: the Stages, and so which steps run ([Workflow](workflow.md)).
 
 **In Silent mode** the procedure is the same with the files in the Workflow folder, and a separate file of the skill
-says what branches, commits and PR texts may not carry.
+says what branches, commits and PR texts may not carry. A Wave ends with a local commit of the Workflow folder when that folder is
+a git repository of its own. The script `workflow-commit` makes it and finds the folder by the Profile: the guard refuses a `git commit`
+in a folder it cannot tell from the text of the command. The script commits nothing in a checkout of the Project's repository and never
+pushes; a commit that did not happen is named in the report of the Wave, and the files stay saved.
 
 ### How it works
 
