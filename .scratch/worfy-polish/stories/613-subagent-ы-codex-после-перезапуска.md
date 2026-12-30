@@ -11,14 +11,10 @@ Kind: pr · Epic: worfy-polish · Ticket: 613 · PR: - · Language: ru
 
 ## 2. Конец Subagent-а — из его собственного thread-а
 
-Code: `src/main/vendors/codex/subagents.ts:166-175` · key lines: 170, 171, 174, 175
+Code: `src/main/vendors/codex/subagents.ts:174-179` · key lines: 175, 178, 179
 
 ```ts
-  const turns = thread?.turns ?? []
-  const last = turns.at(-1)
-  const own = lastSign(turns)
-  const sign = own === null || toldAt === null ? (own ?? toldAt) : Math.max(own, toldAt)
-  const dead = deadBy(sign, worfys, startedAt)
+  const last = thread?.turns?.at(-1)
   if (last === undefined || openTurn(last)) return dead ? { status: 'interrupted', at: sign } : null
   const end = lastSign([last])
   const parentTurn = parent?.turns?.at(-1)
@@ -31,11 +27,11 @@ Code: `src/main/vendors/codex/subagents.ts:166-175` · key lines: 170, 171, 174,
 - Почему здесь: ticket называет `codex/subagents.ts` и просит понять по записи thread-а, что Subagent кончился. Слово `interrupted` для неизвестного конца взято из ADR-0085.
 - Без него: законченный Subagent висел бы «running», и worfy опрашивала бы дерево каждые 5 секунд без конца.
 - Требование: [Что строить](../issues/613-subagent-ы-codex-после-перезапуска.md#что-строить)
-- Риски и пробелы test-ов: thread терминала без записанного конца остаётся `running`. Настоящий Codex не запускался, thread-ы в test-ах составлены по его протоколу.
+- Риски и пробелы test-ов: без записанного конца и без запуска worfy остаётся только срок молчания (раздел 10). Настоящий Codex не запускался, thread-ы в test-ах составлены по его протоколу.
 
 ## 3. Идущий ход Session не считается прерванным
 
-Code: `src/main/vendors/codex/subagents.ts:141-145` · key lines: 144
+Code: `src/main/vendors/codex/subagents.ts:143-147` · key lines: 146
 
 ```ts
 function lastTurnCutOff(thread: Thread, startedAt: number | null): boolean {
@@ -53,7 +49,7 @@ function lastTurnCutOff(thread: Thread, startedAt: number | null): boolean {
 
 ## 4. Законченный thread не читается дважды
 
-Code: `src/main/vendors/codex/subagents.ts:341-351` · key lines: 344, 349
+Code: `src/main/vendors/codex/subagents.ts:363-373` · key lines: 366, 371
 
 ```ts
         const readOwn = async (id: string): Promise<Thread> => {
@@ -181,7 +177,48 @@ Code: `src/main/agent/orchestrator.ts:721-731` · key lines: 725, 727
 - Требование: [Что строить](../issues/613-subagent-ы-codex-после-перезапуска.md#что-строить)
 - Риски и пробелы test-ов: версию Harness-а в Codex worfy не знает, поэтому строка появится и при новом.
 
-## 10. Что сознательно не меняли
+## 10. Молчание дольше 90 минут
+
+Code: `src/main/vendors/codex/subagents.ts:231-235` · key lines: 233, 234
+
+```ts
+      if (own !== null) {
+        const sign = signs.get(childId) ?? null
+        const silent = sign !== null && own.now - (below.get(childId) ?? sign) >= SUBAGENT_SILENT_MS
+        end = ownEnd(own.threads.get(childId), { toldAt: known?.toldAt ?? null, parent: parentId === null || parentId === root.id ? root : own.threads.get(parentId), sign, dead: silent || deadBy(sign, worfys, own.startedAt) })
+      }
+```
+
+- Что делает: Subagent без записанного конца считается оборванным, если 90 минут ни он, ни те, кого он запустил, не подают признаков жизни. Срок общий с живым чатом: `SUBAGENT_SILENT_MS`.
+- Почему здесь: оборванный ход терминала или умершего Codex выглядит так же, как идущий. Запуск worfy о нём ничего не говорит, остаётся только время.
+- Без него: закрытый десять дней назад терминал держал бы Subagent-а «running», и worfy запускала бы Codex каждые 5 секунд.
+- Требование: [Что строить](../issues/613-subagent-ы-codex-после-перезапуска.md#что-строить)
+- Риски и пробелы test-ов: тот, кто дольше 90 минут ждёт разрешения или выполняет одну тихую команду, показан `interrupted` до следующего признака жизни.
+
+## 11. Один непрочитанный thread не прячет остальных
+
+Code: `src/main/vendors/codex/subagents.ts:379-388` · key lines: 384, 385, 386
+
+```ts
+        const tryOwn = async (id: string): Promise<void> => {
+          if (own.has(id) || refused.has(id)) return
+          try {
+            own.set(id, await readOwn(id))
+          } catch (error) {
+            const { CodexAnswerError } = await import('./rpc')
+            if (!(error instanceof CodexAnswerError)) throw error
+            refused.add(id)
+          }
+        }
+```
+
+- Что делает: отказ Codex и ответ мимо схемы пропускает, и у Subagent-а со своими Subagent-ами тоже. Если Codex умер или не ответил, дерева нет, и остаётся прежнее.
+- Почему здесь: все чтения собственных thread-ов идут через эту функцию, поэтому правило одно.
+- Без него: один испорченный thread оставлял бы человека со старым деревом всей Session.
+- Требование: [Что строить](../issues/613-subagent-ы-codex-после-перезапуска.md#что-строить)
+- Риски и пробелы test-ов: если отказано и во вложенном thread-е, о нём судят по его строке в `thread/list`.
+
+## 12. Что сознательно не меняли
 
 - Статуса `unknown` у Subagent-а нет: для неизвестного конца уже есть `interrupted`.
 - На Claude Code две минуты и 30 секунд остались: там ход с отчётом бывает.
@@ -189,22 +226,22 @@ Code: `src/main/agent/orchestrator.ts:721-731` · key lines: 725, 727
 
 - Требование: [Что строить](../issues/613-subagent-ы-codex-после-перезапуска.md#что-строить)
 
-## 11. Как проверено
+## 13. Как проверено
 
-- На прежнем коде новые test-ы красные: 9 в `codex-subagents.test.ts` и `codex-orchestrator.test.ts`, 1 в `subagent-trees.test.tsx`. После review ещё 11 красных до правки.
-- 18 mutant-ов, все красные; список — в «Итоге» ticket-а.
+- На прежнем коде новые test-ы красные: 9 в `codex-subagents.test.ts` и `codex-orchestrator.test.ts`, 1 в `subagent-trees.test.tsx`. После review ещё 11 красных до правки, после второго — 7.
+- 24 mutant-а, все красные; список — в «Итоге» ticket-а.
 - Настоящий Codex, приложение и e2e не запускались.
 
 - Требование: [Готово, когда](../issues/613-subagent-ы-codex-после-перезапуска.md#готово-когда)
 
 ## Проверить себя
 
-1. Почему возраст последнего признака жизни судит только thread-ы, которые начала worfy?
+1. Почему признак жизни сравнивается с запуском worfy только у thread-ов, которые начала worfy?
    - Ответ: Codex такого thread-а завершается вместе с worfy, поэтому признак старше её запуска значит, что процесса нет. Codex в терминале от перезапуска worfy не зависит.
-   - Строки: `src/main/vendors/codex/subagents.ts:170-171`
+   - Строки: `src/main/vendors/codex/subagents.ts:136`
 2. Subagent закончил ход, а потом ему послали новую задачу. Когда он снова считается законченным, если второй ход так и не записан?
-   - Ответ: когда кончился ход того, кто послал задачу, или когда worfy запустилась заново. Тогда его конец — конец последнего записанного хода.
-   - Строки: `src/main/vendors/codex/subagents.ts:174-175`
+   - Ответ: когда кончился ход того, кто послал задачу, когда worfy запустилась заново или когда он молчит 90 минут. Тогда его конец — конец последнего записанного хода.
+   - Строки: `src/main/vendors/codex/subagents.ts:178-179`
 3. Что стало бы с Claude Code, если бы срок всегда был нулевым?
    - Ответ: run оценил бы Wave до хода, который начинает конец последнего task-а, то есть без его отчёта.
    - Строки: `src/main/autopilot/run.ts:4962-4964`

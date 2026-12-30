@@ -203,7 +203,7 @@ The reports come from the thread of the agent that started it. For a Subagent th
 Subagent's own thread: when the last turn there completed, failed or was interrupted, the Subagent is `done`, `error` or
 `interrupted`. A turn with no end recorded may still run, the Session's own turn too, and its Subagents with it. In a thread worfy started, one whose last sign is older than the
 worfy that runs now is over, since its Codex ended with the worfy before. In any thread, one of a terminal too, a Subagent that
-gives no sign for 90 minutes, nor does any it started, is given up as `interrupted`, as in the chat below. A sign after that shows it `running` again.
+gives no sign for 90 minutes, nor does any it started, is given up as `interrupted`, as in the chat below. With a sign after that, it is `running` again when worfy next reads the tree.
 
 The children Codex starts by itself (a review, a compaction, the memory consolidation, the guardian) are not shown, and
 neither is anything under them. A Codex Subagent has no transcript worfy reads, so its Node opens none. While one of
