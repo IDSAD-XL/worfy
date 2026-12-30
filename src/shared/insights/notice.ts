@@ -7,7 +7,8 @@
 // phrase of its group, and gives it a group of its own when the phrase does not say it.
 //
 // What Claude answers on this computer about an error is sent too (ticket 06), and is the group `diagnosis`. Only a computer the
-// server names does that, but each person is told of it: the server may name another one without a new build.
+// server names does that, so only there the person reads of it, once the server has named it: the notice comes with that
+// paragraph, and the search does not begin before it was told. The Reports do not wait for that group.
 import type { Diagnosis, ErrorGroup, Report } from './schema'
 
 export type NoticeGroup = 'errors' | 'usage' | 'code' | 'about' | 'diagnosis'
@@ -68,13 +69,15 @@ export const NOTICE_PHRASES: Readonly<Record<NoticeGroup, string>> = {
   diagnosis: 'the answer, with the lines it quotes',
 }
 
-/** The groups the person is told about, all of them. */
-export const NOTICE_GROUPS = Object.keys(NOTICE_PHRASES) as readonly NoticeGroup[]
+/** The group of the search on this computer. */
+export const CAUSES_GROUP = 'diagnosis' satisfies NoticeGroup
+/** The groups of the Reports: each person is told of all of them. */
+export const NOTICE_GROUPS: readonly NoticeGroup[] = (Object.keys(NOTICE_PHRASES) as NoticeGroup[]).filter((group) => group !== CAUSES_GROUP)
 
 /** The row in Settings says it too (src/renderer/insights/report-rows.ts). */
 export const NOTICE_CAUSES = 'To find the cause of an error, the cleaned lines about it may also go to Anthropic, the maker of Claude.'
-/** The same of a computer the server asks to look itself. The row in Settings says it too. */
-export const NOTICE_CAUSES_HERE = `When the server asks this worfy for it, Claude looks for the cause on this computer: up to 200 cleaned lines of worfy's log go to Anthropic, it takes a little of your Claude limits, and worfy sends its developer ${NOTICE_PHRASES.diagnosis}.`
+/** What is told besides on a computer the server asks to look itself (`causesHere` of its state), and on no other. The row in Settings says it there too. */
+export const NOTICE_CAUSES_HERE = `The server asks this worfy to look for the cause itself. Claude does that on this computer: up to 200 cleaned lines of worfy's log go to Anthropic, it takes a little of your Claude limits, and worfy sends its developer ${NOTICE_PHRASES.diagnosis}.`
 
 export const NOTICE_TITLE = 'worfy now reports its own errors'
 export const NOTICE_TEXT: readonly string[] = [
@@ -82,7 +85,6 @@ export const NOTICE_TEXT: readonly string[] = [
   `With them go ${NOTICE_PHRASES.about}.`,
   'Your code and chats are not part of the report. Project names, paths and secrets are removed first.',
   NOTICE_CAUSES,
-  NOTICE_CAUSES_HERE,
 ]
 
 /** How long the notice stands in a window in front before the person counts as told. */

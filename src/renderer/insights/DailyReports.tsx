@@ -2,6 +2,7 @@
 // a window that shows it, and the id of this installation. While worfy has no address to send to, only the switch is there,
 // off, and it says why.
 import { useEffect, useId, useState } from 'react'
+import { NOTICE_CAUSES_HERE } from '../../shared/insights/notice'
 import { invoke, readableReason } from '../ipc'
 import { SettingRow, SettingSwitch } from '../settings/controls'
 import { Button } from '../theme/Button'
@@ -105,6 +106,7 @@ export function DailyReports() {
         description={
           <>
             {reportRows.reports.description}
+            {here && state.causesHere ? <span className="w-insights-line">{NOTICE_CAUSES_HERE}</span> : null}
             {state !== null && !here ? <span className="w-insights-line">This worfy has no address to send reports to, so it counts and sends nothing.</span> : null}
             {here && state.on && state.stopped ? <span className="w-insights-line">The developer asked this build to count and send nothing more. The next build starts again.</span> : null}
             {problem === undefined ? null : (

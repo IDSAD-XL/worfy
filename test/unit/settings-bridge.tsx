@@ -67,7 +67,7 @@ const ANSWERS: Record<string, (input: unknown) => unknown> = {
     tailscale: false,
   }),
   'linked.state': () => ({ revision: 0, machines: [] }),
-  'insights.state': () => ({ available: true, on: true, stopped: false, toTell: false, lastSent: '2026-12-01T09:05:00.000Z', withoutTexts: false, refused: null, install: '33333333-3333-4333-8333-333333333333' }),
+  'insights.state': () => ({ available: true, on: true, stopped: false, toTell: false, causesHere: false, lastSent: '2026-12-01T09:05:00.000Z', withoutTexts: false, refused: null, install: '33333333-3333-4333-8333-333333333333' }),
   'diagnostics.blocks': () => ({ days: [{ day: '2026-12-01', blocks: 1, labels: [{ label: 'unknown', blocks: 1 }] }], rendererDays: [], recent: [{ at: 0, source: 'main', label: 'unknown', ms: 210 }] }),
   'vendors.list': () => ({
     vendors: [

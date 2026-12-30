@@ -165,7 +165,8 @@ describe('a model is asked', () => {
     expect(asked).toHaveLength(0)
     vi.advanceTimersByTime(1)
     await vi.waitFor(() => expect(written).toBe(1))
-    expect(asked[0]!.options).toMatchObject({ model: 'claude-sonnet-5-6', readFolders: [sources()], readOnlyTools: ['Read', 'Glob', 'Grep'], maxReads: 40, ephemeral: true, isolated: true })
+    // Always in this folder: Claude Code may keep a record of each one it was started in.
+    expect(asked[0]!.options).toMatchObject({ cwd: at('run', 'packet'), model: 'claude-sonnet-5-6', readFolders: [sources()], readOnlyTools: ['Read', 'Glob', 'Grep'], maxReads: 40, ephemeral: true, isolated: true })
     expect(diagnoses()).toEqual([expect.objectContaining({ fingerprint: FINGERPRINT, build: 3490, ...CAUSE, model: 'claude-sonnet-5-6', tokens: 3_200 })])
     expect(diagnoses()[0]).not.toHaveProperty('weak')
 

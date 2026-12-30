@@ -162,7 +162,7 @@ describe('a Report that waits', () => {
     expect(readFileSync(at('sent', 'last.json')).equals(Buffer.from(asked[2]!.body))).toBe(true)
     expect(made.lastSent()).toBe(asked[2]!.body)
     expect(read('answers.json')).toEqual({ v: 1, at: '2027-02-15T12:00:00.000Z', build: '3490', answer: { groups: [{ fingerprint: FINGERPRINT, state: 'known' }], diagnosis: 'off' } })
-    expect(made.state()).toEqual({ available: true, on: true, stopped: false, toTell: false, lastSent: '2027-02-15T12:00:00.000Z', withoutTexts: false, refused: null, install: id })
+    expect(made.state()).toEqual({ available: true, on: true, stopped: false, toTell: false, causesHere: false, lastSent: '2027-02-15T12:00:00.000Z', withoutTexts: false, refused: null, install: id })
     const { reports } = db.dump()
     expect(reports).toHaveLength(2)
     expect(warned).toEqual([])

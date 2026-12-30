@@ -15,6 +15,7 @@ import { Causes } from '../../src/main/insights/diagnose/schedule'
 import { OUTBOX_FILES, outboxFiles, pruneOutbox, writeDiagnosis, writeReport } from '../../src/main/insights/outbox'
 import { Insights } from '../../src/main/insights/service'
 import type { OneShotAnswer, OneShotOptions } from '../../src/main/vendors/one-shot'
+import { NOTICE_GROUPS } from '../../src/shared/insights/notice'
 import type { OutboxDiagnosis, OutboxReport } from '../../src/shared/insights/schema'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
@@ -35,6 +36,8 @@ let on: boolean
 /** The names worfy hides, and whether they cannot be read. */
 let projects: string[]
 let lost: boolean
+/** How often a count began. */
+let counts: number
 let calls: OneShotOptions[]
 let model: (options: OneShotOptions) => Promise<OneShotAnswer>
 let warned: string[]
@@ -54,6 +57,7 @@ beforeEach(async () => {
   on = true
   projects = []
   lost = false
+  counts = 0
   calls = []
   model = () => Promise.resolve({ text: '', structured: CAUSE, usage: { input: 10, output: 1 } })
   warned = []
@@ -83,8 +87,11 @@ afterEach(async () => {
   removeTestTree(folder)
 })
 
-/** A worfy that starts, of a person who was told. */
+const toldOf = (...groups: string[]): void => writeFileSync(at('notice.json'), JSON.stringify({ v: 1, groups }))
+
+/** A worfy that starts, of a person who was told: also of the search on this computer, unless notice.json says otherwise. */
 function start(build = 3490): void {
+  if (!existsSync(at('notice.json'))) toldOf(...NOTICE_GROUPS, 'diagnosis')
   const cleaner = (): Promise<Cleaner> =>
     lost ? Promise.reject(new Error('git did not name the branches of a Project')) : Promise.resolve(new Cleaner({ folders: [], names: { project: projects, branch: [], user: [], machine: [] }, ownWords: [] }, '/app'))
   const warn = (message: string): void => void warned.push(message)
@@ -119,14 +126,17 @@ function start(build = 3490): void {
     setOn: (next) => void (on = next),
     cleaner,
     withoutConnectors: (report) => report,
-    count: () => () => undefined,
+    // A count ends with what it heard of last.
+    count: () => {
+      counts += 1
+      return () => causes.keep({ at: Date.now(), fingerprint: FINGERPRINT, lines: ['the last line of worfy'] })
+    },
     changed: () => undefined,
     buildNumber: build,
     fixedChanged: () => undefined,
     causes,
     warn,
   })
-  insights.tell()
   insights.update()
 }
 
@@ -218,6 +228,90 @@ it('one that is asked to stop asks nobody either', async () => {
   await insights.send()
   await causes.look()
   expect([calls, own()]).toEqual([[], []])
+})
+
+describe('a person who was told of the Reports alone', () => {
+  beforeEach(() => {
+    insights.stop()
+    // stop() may have written into it.
+    for (const name of own()) removeTestTree(at(name))
+    counts = 0
+    toldOf(...NOTICE_GROUPS)
+    start()
+  })
+  const told = (): string[] => (JSON.parse(readFileSync(at('notice.json'), 'utf8')) as { groups: string[] }).groups
+
+  it('is told of the search once the server says «local», and only then it begins, with the errors of that answer', async () => {
+    expect(insights.state()).toMatchObject({ toTell: false, causesHere: false })
+    await known('local')
+    await insights.send()
+    expect(insights.state()).toMatchObject({ toTell: true, causesHere: true })
+    await causes.look()
+    causes.keep({ at: Date.now(), fingerprint: FINGERPRINT, lines: ['x'] })
+    expect([calls, own()]).toEqual([[], ['diagnose.json']])
+
+    // Meanwhile the count and the Reports go on, and what is counted stays when the person is told.
+    waits('2027-02-15')
+    await insights.send()
+    expect(paths.filter((path) => path === '/v1/report')).toHaveLength(3)
+    writeFileSync(at('day.json'), '{}')
+    waits('2027-02-16')
+    insights.tell()
+    expect([counts, filesIn().includes('day.json'), filesIn('outbox').length]).toEqual([1, true, 1])
+    expect(insights.state()).toMatchObject({ toTell: false, causesHere: true })
+    expect(told()).toEqual([...NOTICE_GROUPS, 'diagnosis'])
+    await causes.look()
+    expect(calls).toHaveLength(1)
+  })
+
+  it('and worfy may start anew before that: the errors wait on the disk', async () => {
+    await known('local')
+    await insights.send()
+    insights.stop()
+    start()
+    await causes.look()
+    expect(calls).toEqual([])
+    insights.tell()
+    await causes.look()
+    expect(calls).toHaveLength(1)
+  })
+
+  it('is told nothing more when the server takes that back before, and what was kept is deleted', async () => {
+    await known('local')
+    await insights.send()
+    granted('server')
+    waits('2027-02-15')
+    await insights.send()
+    expect(insights.state()).toMatchObject({ toTell: false, causesHere: false })
+    expect(own()).toEqual([])
+    insights.tell()
+    expect(told()).toEqual(NOTICE_GROUPS)
+  })
+
+  it.each(['server', null] as const)('is told nothing where the server says «%s»', async (by) => {
+    await known(by)
+    await insights.send()
+    expect(insights.state()).toMatchObject({ toTell: false, causesHere: false })
+  })
+
+  it('a new group of the Report itself is told as before: what was counted goes, and that the person knows of the search stays', () => {
+    toldOf('errors', 'usage', 'diagnosis')
+    insights.stop()
+    start()
+    waits()
+    writeFileSync(at('day.json'), '{}')
+    expect(insights.state()).toMatchObject({ toTell: true, causesHere: false })
+    insights.tell()
+    expect([filesIn().includes('day.json'), filesIn('outbox')]).toEqual([false, []])
+    expect(told()).toEqual([...NOTICE_GROUPS, 'diagnosis'])
+  })
+})
+
+it('the quit keeps what the count heard of last: the call that comes after the next start may need it', async () => {
+  await known('local')
+  await insights.send()
+  insights.stop()
+  expect(readFileSync(at('lines.jsonl'), 'utf8')).toContain('the last line of worfy')
 })
 
 describe('in the middle of a call', () => {

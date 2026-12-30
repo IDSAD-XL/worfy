@@ -2,19 +2,20 @@
 // stands above the toasts in their corner (toast/ToastRegion.tsx) until the person closes it, and First run has the same text
 // under its checks. The words are those of src/shared/insights/notice.ts; when it is shown is in store.ts.
 import { useEffect, useId } from 'react'
-import { NOTICE_TEXT, NOTICE_TITLE } from '../../shared/insights/notice'
+import { NOTICE_CAUSES_HERE, NOTICE_TEXT, NOTICE_TITLE } from '../../shared/insights/notice'
 import { openSettings } from '../settings/settings-window'
 import { Button } from '../theme/Button'
 import './insights.css'
 import { closeNotice, followInsights, toldInFirstRun, useInsights, useSeen } from './store'
 
 function NoticeText({ titleId }: { titleId: string }) {
+  const causesHere = useInsights(({ state }) => state?.causesHere === true)
   return (
     <>
       <h2 id={titleId} className="w-insights__title">
         {NOTICE_TITLE}
       </h2>
-      {NOTICE_TEXT.map((text) => (
+      {[...NOTICE_TEXT, ...(causesHere ? [NOTICE_CAUSES_HERE] : [])].map((text) => (
         <p key={text} className="w-insights__text">
           {text}
         </p>

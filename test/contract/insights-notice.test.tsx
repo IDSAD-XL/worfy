@@ -25,6 +25,7 @@ interface Main {
   told: () => string[]
   toldOf: (groups: string[]) => void
   setOn: (on: boolean) => void
+  answered: (by: 'local' | 'server') => Promise<void>
   full: (is: boolean) => void
   stop: () => void
 }
@@ -108,9 +109,80 @@ describe('the notice', () => {
       'With them go the build of worfy, your system, and a random ID of this installation.',
       'Your code and chats are not part of the report. Project names, paths and secrets are removed first.',
       'To find the cause of an error, the cleaned lines about it may also go to Anthropic, the maker of Claude.',
-      "When the server asks this worfy for it, Claude looks for the cause on this computer: up to 200 cleaned lines of worfy's log go to Anthropic, it takes a little of your Claude limits, and worfy sends its developer the answer, with the lines it quotes.",
     ])
     for (const group of NOTICE_GROUPS) expect(NOTICE_TEXT.join('\n'), group).toContain(NOTICE_PHRASES[group])
+  })
+
+  describe('on a computer the server asks to look for causes itself', () => {
+    const HERE = "The server asks this worfy to look for the cause itself. Claude does that on this computer: up to 200 cleaned lines of worfy's log go to Anthropic, it takes a little of your Claude limits, and worfy sends its developer the answer, with the lines it quotes."
+    const said = () => notices().map((each) => each.querySelectorAll('p').length + (each.textContent.includes(HERE) ? ' with it' : ''))
+    const ALL = [...NOTICE_GROUPS, 'diagnosis']
+    const answered = async (by: 'local' | 'server'): Promise<void> => {
+      await act(() => main.answered(by))
+      await pass(0)
+    }
+
+    it('comes once more, with a paragraph of that; and not again', async () => {
+      await startMain()
+      await openWindow(1)
+      fireEvent.click(button('Got it'))
+      await pass(0)
+      await answered('server')
+      expect(notices()).toHaveLength(0)
+      await answered('local')
+      expect([said(), main.told()]).toEqual([['5 with it'], NOTICE_GROUPS])
+      await pass(3_100)
+      expect(main.told()).toEqual(ALL)
+      fireEvent.click(button('Got it'))
+      await answered('server')
+      await answered('local')
+      expect(notices()).toHaveLength(0)
+      main.start()
+      cleanup()
+      await openWindow(2)
+      expect(notices()).toHaveLength(0)
+    })
+
+    it('comes in the window in front, also when another one had it before', async () => {
+      await startMain()
+      await openWindow(1)
+      fireEvent.click(button('Got it'))
+      await pass(0)
+      front.mockReturnValue(false)
+      await answered('local')
+      expect(notices()).toHaveLength(0)
+      // The first one is still behind.
+      cleanup()
+      front.mockReturnValue(true)
+      await openWindow(2)
+      expect(said()).toEqual(['5 with it'])
+    })
+
+    it('gets the paragraph while it still stands, and that has to be seen too', async () => {
+      await startMain()
+      await openWindow(1)
+      await pass(3_100)
+      expect([said(), main.told()]).toEqual([['4'], NOTICE_GROUPS])
+      await answered('local')
+      await pass(2_900)
+      expect([said(), main.told()]).toEqual([['5 with it'], NOTICE_GROUPS])
+      await pass(200)
+      expect(main.told()).toEqual(ALL)
+    })
+
+    it('is told in First run too', async () => {
+      await startMain()
+      main.toldOf(NOTICE_GROUPS as string[])
+      main.start()
+      await answered('local')
+      await openWindow(1, { firstRun: true })
+      expect(screen.getByTestId('first-run-insights').textContent).toBe([NOTICE_TITLE, ...NOTICE_TEXT, HERE].join(''))
+      await pass(3_100)
+      expect(main.told()).toEqual(ALL)
+      fireEvent.click(button('Close'))
+      await pass(0)
+      expect(notices()).toHaveLength(0)
+    })
   })
 
   it('stands in one of two windows, stays there once the person was told, and does not come again', async () => {

@@ -14,8 +14,10 @@ export const insightsStateSchema = z.object({
   on: z.boolean(),
   /** The server asked this build to count and send nothing more. */
   stopped: z.boolean(),
-  /** The person was not told yet what is sent, so nothing is. */
+  /** The person was not told yet all of what is sent: of the Reports, and nothing is sent then, or of the search on this computer, and it does not begin. */
   toTell: z.boolean(),
+  /** The server asks this computer to look for the causes of its errors itself (ticket 06): what the person reads says so, and on no other computer. */
+  causesHere: z.boolean(),
   /** When the server took the last Report. */
   lastSent: z.iso.datetime().nullable(),
   /** That one went without the texts of its errors: worfy could not read the names it has to hide in them. */
@@ -34,7 +36,7 @@ export const insightsTurn = invokeChannel('insights.turn', z.boolean(), z.void()
 
 /**
  * True: a window in front asks to show the notice; the answer is false when there is none to show or another window has it.
- * False: the window has it no more, for it went behind before the person had seen it; another one may ask then.
+ * False: the window has it no more, for it went behind before the person had seen it, or the person closed it; another one may ask then.
  */
 export const insightsTell = invokeChannel('insights.tell', z.boolean(), z.boolean(), 'local')
 

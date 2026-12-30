@@ -3,13 +3,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { rowFound, wordsOf } from '../../src/renderer/settings/search'
-import { NOTICE_TEXT } from '../../src/shared/insights/notice'
+import { NOTICE_CAUSES_HERE, NOTICE_TEXT } from '../../src/shared/insights/notice'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { InsightsState } from '../../src/shared/ipc/insights'
 import { ms } from '../time-scale'
 
 const INSTALL = '33333333-3333-4333-8333-333333333333'
-const SENT: InsightsState = { available: true, on: true, stopped: false, toTell: false, lastSent: '2026-12-01T12:05:00.000Z', withoutTexts: false, refused: null, install: INSTALL }
+const SENT: InsightsState = { available: true, on: true, stopped: false, toTell: false, causesHere: false, lastSent: '2026-12-01T12:05:00.000Z', withoutTexts: false, refused: null, install: INSTALL }
 /** The bytes as they went: on one line. */
 const REPORT = '{"v":1,"day":"2026-11-30","errors":[]}'
 const DIAGNOSIS = '{"v":1,"outcome":"cause","cause":"The timer is never cleared."}'
@@ -83,8 +83,12 @@ describe('the daily Reports in Settings', () => {
     preload(SENT)
     await mount()
     const causes = NOTICE_TEXT.filter((each) => each.includes('Anthropic'))
-    expect(causes).toHaveLength(2)
+    expect(causes).toHaveLength(1)
     for (const said of causes) expect(text('settings-insights-row')).toContain(said)
+    // Nobody reads of a search that is not theirs. Where the server asks for it, it stands there too.
+    expect(text('settings-insights-row')).not.toContain('Claude limits')
+    act(() => tellState({ ...SENT, causesHere: true }))
+    expect(text('settings-insights-row')).toContain(NOTICE_CAUSES_HERE)
     const { reportRows } = await import('../../src/renderer/insights/report-rows')
     expect(rowFound({ title: 'Diagnostics', rows: [], words: '', whole: false }, reportRows.reports, wordsOf('cause Anthropic'))).toBe(true)
   })
