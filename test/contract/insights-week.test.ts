@@ -410,7 +410,7 @@ describe('the key of the owner', () => {
 })
 
 describe('the name of the repository of the issues', () => {
-  it.each([undefined, '', 'errors', 'https://github.com/someone/private-errors', 'someone/private-errors/issues', 'someone/..', 'some one/errors'])('is not in the numbers when the server has none that is one: %j', async (GITHUB_REPO) => {
+  it.each([undefined, '', 'errors', 'https://example.com/someone/private-errors', 'someone/private-errors/issues', 'someone/..', 'some one/errors'])('is not in the numbers when the server has none that is one: %j', async (GITHUB_REPO) => {
     env = { DB: db, OWNER_KEY: KEY, ...(GITHUB_REPO !== undefined && { GITHUB_REPO }) }
     expect(await week()).not.toHaveProperty('repo')
   })
