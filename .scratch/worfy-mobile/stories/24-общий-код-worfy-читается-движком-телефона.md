@@ -63,7 +63,7 @@ async function watchingRegExp(created, load) {
 
 ## 4. Job только для pull request-ов
 
-Code: `scripts/ci-scope.mjs:714-717` · key lines: 714, 715
+Code: `scripts/ci-scope.mjs:715-718` · key lines: 715, 716
 
 ```js
   if (!code.some(isMobilePath)) {

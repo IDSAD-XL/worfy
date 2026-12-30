@@ -96,7 +96,7 @@ Code: `src/renderer/claude-home/subagents.ts:278-287` · key lines: 281, 284
 
 ## 6. Run не ждёт хода, который не начнётся
 
-Code: `src/main/autopilot/run.ts:4957-4964` · key lines: 4962, 4963
+Code: `src/main/autopilot/run.ts:4971-4978` · key lines: 4976, 4977
 
 ```ts
     const tasks = run.cycle.phase === 'tasks' && run.cycle.suspended !== true
@@ -244,4 +244,4 @@ Code: `src/main/vendors/codex/subagents.ts:379-388` · key lines: 384, 385, 386
    - Строки: `src/main/vendors/codex/subagents.ts:178-179`
 3. Что стало бы с Claude Code, если бы срок всегда был нулевым?
    - Ответ: run оценил бы Wave до хода, который начинает конец последнего task-а, то есть без его отчёта.
-   - Строки: `src/main/autopilot/run.ts:4962-4964`
+   - Строки: `src/main/autopilot/run.ts:4976-4978`
