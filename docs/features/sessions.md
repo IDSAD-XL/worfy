@@ -698,7 +698,8 @@ elsewhere; then it folds and sends nothing. Two answers sent in the same second 
 
 What is filled in and not sent is kept in this window's storage on this Machine: the buttons, the words and the
 questions left open. It is there after another Session, another Project, Resume and a restart of worfy, and it does not go to
-another Machine. It holds what was typed, as the comments on quotes do, not the placeholders of Masking. It goes
+another Machine. Resume of an older conversation makes a new Node, and the answers move to it.
+It holds what was typed, as the comments on quotes do, not the placeholders of Masking. It goes
 when the history has the answer, and when the Node is removed; an archived Node keeps it. A Node keeps the polls of the three Sessions filled in last;
 what an older one held goes, unless its message still waits to be sent. An answer that came from elsewhere takes away only what it says too: the rest stays under
 "Filled in and not sent", also after a restart. After `/clear` the answers go on with the chat, and the Session before it keeps a
