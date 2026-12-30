@@ -97,7 +97,7 @@ async function openWindow(id: number, lastRestart: LastRestart | null = null, en
     'appSettings.get': { revision: 1 },
     'harness.state': { state: { kind: 'current' }, bundledVersion: '1.4.0', canInstall: true, pluginDir: '/plugin', dependencies: [] },
   }
-  let updateChanged = (_: UpdateSnapshot): void => undefined
+  let updateChanged: (snapshot: UpdateSnapshot) => void = () => undefined
   const bridge = {
     invoke: (channel: string, input: unknown) => own.invoke(channel, input) ?? Promise.resolve(channel in answers ? { ok: true, value: answers[channel] } : { ok: false, error: `no ${channel} here` }),
     on: (channel: string, listener: (payload: never) => void) => {

@@ -100,7 +100,13 @@ export function watchSeen(seen: () => void, behind?: () => void): () => void {
 export function useSeen(shown: boolean, seen: () => void, behind?: () => void): void {
   const onSeen = useEffectEvent(seen)
   const onBehind = useEffectEvent(() => behind?.())
-  useEffect(() => (shown ? watchSeen(() => onSeen(), () => onBehind()) : undefined), [shown])
+  useEffect(() => {
+    if (!shown) return
+    return watchSeen(
+      () => onSeen(),
+      () => onBehind(),
+    )
+  }, [shown])
 }
 
 /** Whether this window shows the notice now. */
