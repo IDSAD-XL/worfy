@@ -49,6 +49,18 @@ describe('ToastRegion', () => {
     expect(toasts.getState().toasts).toEqual([])
   })
 
+  it('a toast with several lines is a list of them, each whole in its title, with the values of Masking in their place', () => {
+    render(<ToastRegion projectId={undefined} />)
+    act(() => {
+      showToast({ kind: 'info', text: 'One. Two [KEY_1].', lines: ['One.', 'Two [KEY_1].'], values: new Map([['[KEY_1]', 'pear']]), testId: 'lines' })
+      showToast({ kind: 'info', text: 'One text', testId: 'text' })
+    })
+    const lines = within(screen.getByTestId('lines')).getAllByRole('listitem')
+    expect(lines.map((line) => [line.textContent, line.title])).toEqual([['One.', 'One.'], ['Two pear.', 'Two pear.']])
+    expect(screen.getByTestId('lines').textContent).toBe('One.Two pear.')
+    expect(within(screen.getByTestId('text')).queryByRole('list')).toBeNull()
+  })
+
   it('a toast with actions puts its buttons in a row of their own under the text; one without actions has no such row (polish 126)', () => {
     render(<ToastRegion projectId={undefined} />)
     act(() => {

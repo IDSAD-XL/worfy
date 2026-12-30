@@ -75,6 +75,21 @@
   overflow-wrap: anywhere;
 }
 
+/* Several texts in one toast, one under the other: the gap tells where the next begins. */
+.w-toast__lines {
+  grid-row: 1;
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+}
+.w-toast__lines ~ .w-toast__close {
+  align-self: start;
+}
+
 /* Under the text and Dismiss, across the toast, at its right edge; buttons that do not fit in one line
    go to the next. */
 .w-toast__actions {

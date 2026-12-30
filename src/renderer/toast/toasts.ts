@@ -33,6 +33,8 @@ export interface ToastAction {
 
 interface ToastBase {
   readonly text: string
+  /** The text as a list, shown in its place: a toast that tells several things of one kind (worfy-insights ticket 11). A `\n` in a text is a space. */
+  readonly lines?: readonly string[]
   /**
    * The real values behind Masking's placeholders in the text and the labels: ToastRegion.tsx shows them in their place,
    * as the chat does (worfy-polish ticket 299). The toast itself, and what its buttons send, keep the placeholders.

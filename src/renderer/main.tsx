@@ -33,6 +33,7 @@ import { HintTooltips } from './theme/kit/Tooltip'
 import { useScrollingMark } from './theme/scrolling-mark'
 import { ToastRegion } from './toast/ToastRegion'
 import { installPrInboxDigest } from './pr-inbox/digest'
+import { installFixedToast } from './update/fixed-toast'
 import { installUpdateToasts } from './update/toasts'
 import { installHarnessClaudeToasts } from './shell/harness-claude-toasts'
 import { MemoryPressure } from './memory/MemoryPressure'
@@ -118,6 +119,8 @@ if (container) {
   // The sticky toasts of Update: a ready build, an Available update, a failed build, a Harness out of
   // date and the end of the last restart (worfy-update ticket 07).
   installUpdateToasts()
+  // Under it, which errors this person had are fixed in the running build (worfy-insights ticket 11).
+  installFixedToast()
   // A failed row "Harness on Claude Code" of Health: the Harness does not hold on a Claude Code version
   // (worfy-harness-guarantees ticket 09).
   installHarnessClaudeToasts()
