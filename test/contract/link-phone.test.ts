@@ -178,6 +178,21 @@ describe('a phone is linked', () => {
     expect(desk.service.linkedComputers()).toEqual([])
   })
 
+  it('one whose `hello` names no platform stays a phone, and that it was connected counts', async () => {
+    const desk = await bench.machine('desk', { platform: 'mac' })
+    const phone = await bench.machine('phone', { platform: 'ios' })
+    await bench.link(phone, desk)
+    expect(recordOf(desk, phone)).toMatchObject({ platform: 'ios' })
+    expect(recordOf(desk, phone)?.lastSeen).toBeUndefined()
+    const own = phone.service as unknown as { hello(): object }
+    const real = own.hello.bind(phone.service)
+    own.hello = () => ({ ...real(), platform: undefined })
+    keep(phone)
+    await until(() => recordOf(desk, phone)?.lastSeen === bench.now)
+    expect(recordOf(desk, phone)?.platform).toBe('ios')
+    expect(desk.service.linkedComputers()).toEqual([])
+  })
+
   it('its access starts Off like every other, and only the person raises it', async () => {
     const desk = await bench.machine('desk', { platform: 'mac' })
     const phone = await bench.machine('phone', { platform: 'ios' })
