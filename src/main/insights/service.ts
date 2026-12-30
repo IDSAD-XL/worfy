@@ -14,6 +14,9 @@
 // `outbox/`, with what a write left half done and what was set aside as unreadable. The id of the installation stays, and so
 // does the last Report that was sent, for the person to look at.
 //
+// Whether a model may look for the cause of an error on this computer is decided here as well (ticket 06, ./diagnose/): only while
+// all four hold and the last answer of the server says `diagnosis: 'local'`. When either ends, what was kept for it is deleted.
+//
 // Which errors of this computer are fixed is said here too, for the toast «Fixed: …» (ticket 11): the answer of the server over
 // the count in `fixed.json`, which never leaves the computer. So only the switch deletes that file, not the notice of a new group.
 import { readdirSync, readFileSync } from 'node:fs'
@@ -27,7 +30,7 @@ import { openBuilds, reasonOf } from './collect'
 import { pickFixed, type FixedBatch } from './fixed/pick'
 import { markShown, readCases } from './fixed/store'
 import { writePrivate } from './outbox'
-import { LAST_FILE, readAnswers, readInstall, Sender, SENT_FOLDER, type Answers, type SenderOptions } from './send'
+import { LAST_DIAGNOSIS_FILE, LAST_FILE, readAnswers, readInstall, Sender, SENT_FOLDER, type Answers, type SenderOptions } from './send'
 
 /** The first look for a Report to send, after the start, and the looks after it. */
 export const FIRST_SEND_MS = 60_000
@@ -45,7 +48,19 @@ type Notice = z.infer<typeof noticeSchema>
 /** Ends the count; `drop`: its files are to go, and it writes none any more. */
 export type EndCount = (drop: boolean) => void
 
-export interface InsightsOptions extends Omit<SenderOptions, 'now' | 'warn'> {
+/** The search for causes on this computer (./diagnose/schedule.ts). */
+export interface CausesHere {
+  /** The server answered to `report`: takes the errors it wants a cause of. */
+  take: NonNullable<SenderOptions['answered']>
+  start(): void
+  /** The quit: a call that is under way is cut off, and its error waits for the next start. */
+  stop(): void
+  /** The same, and all that was kept is deleted but the number of calls. */
+  drop(): void
+}
+
+export interface InsightsOptions extends Omit<SenderOptions, 'now' | 'warn' | 'answered'> {
+  causes?: CausesHere
   /** What the settings say of the switch. */
   isOn: () => boolean
   /** Writes it into the settings; throws when it was not saved. */
@@ -69,7 +84,7 @@ export const NO_INSIGHTS: InsightsState = { available: false, on: false, stopped
 const COUNTED = /^(?:\.?(?:day|merged)\.json)(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
 /** The same of the count of ./fixed/store.ts. */
 const CASES = /^\.?fixed\.json(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
-const REPORTS = /^\.?\d{4}-\d\d-\d\d-[0-9a-f-]{36}\.json(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
+const REPORTS = /^\.?\d{4}-\d\d-\d\d-[0-9a-f-]{36}(?:\.diagnosis)?\.json(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
 
 /** The files of `folder` with such a name; none when it is not there. */
 function filesOf(folder: string, name: RegExp): string[] {
@@ -106,7 +121,7 @@ export class Insights {
 
   constructor(private readonly options: InsightsOptions) {
     this.warn = options.warn ?? ((message) => console.warn(`[insights] ${message}`))
-    this.sender = new Sender({ ...options, now: options.now ?? Date.now, warn: this.warn })
+    this.sender = new Sender({ ...options, now: options.now ?? Date.now, warn: this.warn, answered: (report, answer) => options.causes?.take(report, answer) })
     try {
       this.notice = readJsonFile(join(options.folder, NOTICE_FILE), noticeSchema) ?? { v: 1, groups: [] }
     } catch (error) {
@@ -164,8 +179,17 @@ export class Insights {
 
   /** The body of the last Report the server took; null when it took none. */
   lastSent(): string | null {
+    return this.sentText(LAST_FILE)
+  }
+
+  /** The same of the last Diagnosis made on this computer. */
+  lastDiagnosis(): string | null {
+    return this.sentText(LAST_DIAGNOSIS_FILE)
+  }
+
+  private sentText(name: string): string | null {
     try {
-      return readFileSync(join(this.options.folder, SENT_FOLDER, LAST_FILE), 'utf8')
+      return readFileSync(join(this.options.folder, SENT_FOLDER, name), 'utf8')
     } catch {
       return null
     }
@@ -208,6 +232,10 @@ export class Insights {
     // However the settings came to say so: the refusal outlives them.
     if (!this.options.isOn() && this.notice.refused !== true) this.refuse()
     const on = this.isOn()
+    const { causes } = this.options
+    if (this.ended) causes?.stop()
+    else if (this.runs() && this.answers?.answer.diagnosis === 'local') causes?.start()
+    else causes?.drop()
     if (this.runs()) {
       // A count that was to go and is still there would be gone on with: the new one waits until it is deleted.
       if (this.endCount === null && !this.stillUndeleted().some((file) => COUNTED.test(basename(file)) || CASES.test(basename(file)))) this.endCount = this.options.count()

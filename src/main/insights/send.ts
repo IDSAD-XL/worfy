@@ -5,6 +5,7 @@
 // - `insights/sending.json`: when it was registered, until which day the server wants no more requests, the Report it
 //   refused last, and whether the last it took went without its texts.
 // - `insights/sent/last.json`: the body of the last Report the server took, byte for byte.
+// - `insights/sent/diagnosis.json`: the same of the last Diagnosis made on this computer (./diagnose/, ticket 06).
 // - `insights/answers.json`: what it answered. Tickets 06 and 11 read it.
 //
 // The token goes into one header and one file. No message of an error is logged: it may quote a header or the address.
@@ -17,12 +18,12 @@
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { answerReadSchema, outboxReportSchema, registerAnswerReadSchema, reportSchema, TEXT_MAX, type ErrorGroup, type OutboxReport, type RegisterAnswer } from '../../shared/insights/schema'
+import { answerReadSchema, diagnosisSchema, outboxDiagnosisSchema, outboxReportSchema, registerAnswerReadSchema, reportSchema, TEXT_MAX, type Answer, type ErrorGroup, type OutboxReport, type RegisterAnswer } from '../../shared/insights/schema'
 import { readJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
 import type { Cleaner } from './clean'
 import { reasonOf } from './collect'
-import { DAY_MS, dayOf, fitted, outboxFiles, writePrivate, writePrivateText } from './outbox'
+import { DAY_MS, dayOf, fitted, isDiagnosis, outboxFiles, writePrivate, writePrivateText } from './outbox'
 
 export const REQUEST_TIMEOUT_MS = 15_000
 /** How long after its file was written a Report waits for the names that have to be hidden in its texts. */
@@ -35,6 +36,7 @@ export const SENDING_FILE = 'sending.json'
 export const ANSWERS_FILE = 'answers.json'
 export const SENT_FOLDER = 'sent'
 export const LAST_FILE = 'last.json'
+export const LAST_DIAGNOSIS_FILE = 'diagnosis.json'
 
 const sendingSchema = z.object({
   v: z.literal(1),
@@ -73,6 +75,8 @@ export interface SenderOptions {
   cleaner: () => Promise<Cleaner>
   /** Hides the names of the claude.ai connectors, after that cleaning; throws while they cannot be read. */
   withoutConnectors: (report: OutboxReport) => OutboxReport
+  /** Told what the server answered to each Report, with the Report as it went. */
+  answered?: (report: OutboxReport, answer: Answer) => void
   now: () => number
   warn: (message: string) => void
   fetch?: typeof fetch
@@ -118,21 +122,14 @@ export class Sender {
 
   /** False when the next file has to wait too. */
   private async sendFile(file: string, day: string, cleaner: () => Promise<Cleaner>, signal: AbortSignal): Promise<boolean> {
+    if (isDiagnosis(file)) return this.sendDiagnosis(file, day, signal)
     const ready = await this.read(file, day, cleaner)
     if (signal.aborted) return false
     if (ready === null) return true
     const { report, withoutTexts } = ready
-    let install = readInstall(this.options.folder) ?? this.install ?? (await this.register(signal))
-    if (install === null) return false
-    let sent = await this.post('/v1/report', bodyOf(report, install), signal, install.token)
-    if (sent?.status === 401 && !signal.aborted && !this.registeredToday()) {
-      this.install = undefined
-      removeFile(join(this.options.folder, INSTALL_FILE))
-      install = await this.register(signal)
-      if (install === null) return false
-      sent = await this.post('/v1/report', bodyOf(report, install), signal, install.token)
-    }
-    if (signal.aborted) return false
+    const delivered = await this.deliver('/v1/report', ({ id }) => JSON.stringify(reportSchema.parse({ ...report, install: id })), signal)
+    if (delivered === null) return false
+    const { sent, body } = delivered
     if (sent?.status === 400 || sent?.status === 413) {
       this.options.warn(`the server refused the report of ${day} with ${sent.status}: it was deleted, for sending it again would not help`)
       removeFile(file)
@@ -146,35 +143,80 @@ export class Sender {
     }
     const { folder, now, build } = this.options
     try {
-      writePrivateText(join(folder, SENT_FOLDER), LAST_FILE, bodyOf(report, install))
+      writePrivateText(join(folder, SENT_FOLDER), LAST_FILE, body)
       writePrivate(folder, ANSWERS_FILE, answersSchema, { v: 1, at: new Date(now()).toISOString(), build, answer: answer.data })
       if (this.refused() !== null || this.withoutTexts() !== withoutTexts) this.note({ refused: null, withoutTexts })
     } finally {
       // The server has it, whatever the disk says of the two files.
       removeFile(file)
     }
+    this.options.answered?.(report, answer.data)
     return answer.data.stop !== true
+  }
+
+  /** The same of a Diagnosis: its texts were cleaned as it was made, and the server has nothing to answer. */
+  private async sendDiagnosis(file: string, day: string, signal: AbortSignal): Promise<boolean> {
+    const diagnosis = this.readAs(outboxDiagnosisSchema, file, `the cause of ${day}`)
+    if (diagnosis === null) return true
+    const delivered = await this.deliver('/v1/diagnosis', ({ id }) => JSON.stringify(diagnosisSchema.parse({ ...diagnosis, install: id })), signal)
+    if (delivered === null) return false
+    const { sent, body } = delivered
+    if (sent?.status === 400 || sent?.status === 413) {
+      this.options.warn(`the server refused the cause of ${day} with ${sent.status}: it was deleted, for sending it again would not help`)
+      removeFile(file)
+      return true
+    }
+    if (sent?.status !== 204) {
+      this.wait(sent)
+      return false
+    }
+    try {
+      writePrivateText(join(this.options.folder, SENT_FOLDER), LAST_DIAGNOSIS_FILE, body)
+    } finally {
+      removeFile(file)
+    }
+    return true
+  }
+
+  /** Posts what `bodyOf` makes for this installation, which is registered first when there is none; null when nothing more can be sent now. */
+  private async deliver(path: string, bodyOf: (install: RegisterAnswer) => string, signal: AbortSignal): Promise<{ sent: Reply; body: string } | null> {
+    let install = readInstall(this.options.folder) ?? this.install ?? (await this.register(signal))
+    if (install === null) return null
+    let body = bodyOf(install)
+    let sent = await this.post(path, body, signal, install.token)
+    if (sent?.status === 401 && !signal.aborted && !this.registeredToday()) {
+      this.install = undefined
+      removeFile(join(this.options.folder, INSTALL_FILE))
+      install = await this.register(signal)
+      if (install === null) return null
+      body = bodyOf(install)
+      sent = await this.post(path, body, signal, install.token)
+    }
+    return signal.aborted ? null : { sent, body }
+  }
+
+  /** What stands in `file`; null when it cannot be read now, and one without the form of `schema` is deleted. */
+  private readAs<S extends z.ZodType>(schema: S, file: string, what: string): z.output<S> | null {
+    let text: string
+    try {
+      text = readFileSync(file, 'utf8')
+    } catch (error) {
+      this.sayOnce(`${what} could not be read: ${reasonOf(error)}`)
+      return null
+    }
+    try {
+      return schema.parse(JSON.parse(text))
+    } catch {
+      this.options.warn(`${what} was deleted: it does not have the form the server takes`)
+      removeFile(file)
+      return null
+    }
   }
 
   /** The Report in `file` as it is to go; null when it is not to go now, and one that is no Report is deleted. */
   private async read(file: string, day: string, cleaner: () => Promise<Cleaner>): Promise<{ report: OutboxReport; withoutTexts: boolean } | null> {
-    let text: string
-    let written: number
-    try {
-      text = readFileSync(file, 'utf8')
-      written = statSync(file).mtimeMs
-    } catch (error) {
-      this.sayOnce(`the report of ${day} could not be read: ${reasonOf(error)}`)
-      return null
-    }
-    let report: OutboxReport
-    try {
-      report = outboxReportSchema.parse(JSON.parse(text))
-    } catch {
-      this.options.warn(`the report of ${day} was deleted: it does not have the form the server takes`)
-      removeFile(file)
-      return null
-    }
+    const report = this.readAs(outboxReportSchema, file, `the report of ${day}`)
+    if (report === null) return null
     if (!report.errors.some((group) => hasTexts(group))) return { report, withoutTexts: false }
     try {
       const cleaned = cleanedAgain(report, await cleaner())
@@ -182,7 +224,7 @@ export class Sender {
       return { report: fitted(this.options.withoutConnectors(cleaned)), withoutTexts: false }
     } catch (error) {
       // Either way of the clock: it may have been set back.
-      if (Math.abs(this.options.now() - written) < TEXTS_WAIT_MS) {
+      if (Math.abs(this.options.now() - statSync(file).mtimeMs) < TEXTS_WAIT_MS) {
         this.sayOnce(`the reports wait: ${reasonOf(error)}`)
         return null
       }
@@ -287,23 +329,25 @@ function withoutTexts(group: ErrorGroup): ErrorGroup {
 /** What worfy writes before a text: the label of an example, the time and the label of a line of the log, the two spaces of a further line. */
 const OWN_START = /^(?:\S+ \S+ \w+ )?\[[^\]\n]{1,80}\] |^ {2}/
 
-/** `report` with its texts cleaned by what `cleaner` knows. The fingerprints stay, and so do the texts that are words of worfy's own. */
-export function cleanedAgain(report: OutboxReport, cleaner: Cleaner): OutboxReport {
-  const clean = (text: string, start = OWN_START.exec(text)?.[0] ?? ''): string => {
-    // As long as a text may be: it was cut.
-    const said = (text.length < TEXT_MAX ? text : cleaner.withoutCutName(text)).slice(start.length)
-    return (start + cleaner.clean(said, true).text).slice(0, TEXT_MAX)
-  }
-  const errors = report.errors.map((group) => ({
-    ...group,
-    // Before a template stands nothing of worfy's.
-    ...(isOfLog(group) ? { template: clean(group.template, ''), examples: group.examples.map((text) => clean(text)) } : {}),
-    ...(group.context === undefined ? {} : { context: group.context.map((text) => clean(text)) }),
-  }))
-  return { ...report, errors }
+/** A line of the log that was cleaned before, by what `cleaner` knows now; `start` is of worfy and stays. */
+export function lineCleanedAgain(text: string, cleaner: Cleaner, start = OWN_START.exec(text)?.[0] ?? ''): string {
+  // As long as a text may be: it was cut.
+  const said = (text.length < TEXT_MAX ? text : cleaner.withoutCutName(text)).slice(start.length)
+  return (start + cleaner.clean(said, true).text).slice(0, TEXT_MAX)
 }
 
-const bodyOf = (report: OutboxReport, { id }: RegisterAnswer): string => JSON.stringify(reportSchema.parse({ ...report, install: id }))
+export function groupCleanedAgain(group: ErrorGroup, cleaner: Cleaner): ErrorGroup {
+  const clean = (text: string): string => lineCleanedAgain(text, cleaner)
+  return {
+    ...group,
+    // Before a template stands nothing of worfy's.
+    ...(isOfLog(group) ? { template: lineCleanedAgain(group.template, cleaner, ''), examples: group.examples.map(clean) } : {}),
+    ...(group.context === undefined ? {} : { context: group.context.map(clean) }),
+  }
+}
+
+/** `report` with its texts cleaned by what `cleaner` knows. The fingerprints stay, and so do the texts that are words of worfy's own. */
+export const cleanedAgain = (report: OutboxReport, cleaner: Cleaner): OutboxReport => ({ ...report, errors: report.errors.map((group) => groupCleanedAgain(group, cleaner)) })
 
 function parsed(text: string): unknown {
   try {

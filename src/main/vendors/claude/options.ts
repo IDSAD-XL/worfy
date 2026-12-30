@@ -819,6 +819,11 @@ export type DraftSessionOptionsInput = Omit<SessionOptionsInput, 'habits' | 'set
   additionalDirectories?: readonly string[] | undefined
   /** False: no transcript under ~/.claude/projects (a story's text holds the diff, the PR and its verdicts). */
   persistSession?: false | undefined
+  /**
+   * True: not even the user's settings, so none of their hooks and plugins runs (worfy-insights ticket 06). Never
+   * `disableAllHooks` instead: it would take worfy's own hook away too, which counts and checks the reads.
+   */
+  isolated?: boolean | undefined
 }
 
 /**
@@ -828,9 +833,9 @@ export type DraftSessionOptionsInput = Omit<SessionOptionsInput, 'habits' | 'set
  * Nor the Project's private skills (ADR-0102): it is a one-off read of a folder, not a person's Session.
  */
 export function draftSessionOptions(input: DraftSessionOptionsInput): Options {
-  const { additionalDirectories, persistSession, ...rest } = input
+  const { additionalDirectories, persistSession, isolated, ...rest } = input
   // No Habits for a one-shot request (worfy-habits ticket 03): a caller that slips them in anyway gets no hook.
-  const options = sessionOptions({ ...rest, habits: undefined, settingSources: ['user'], permissionRulesFromPolicyOnly: true, mcpAllowlist: [], privateSkills: null })
+  const options = sessionOptions({ ...rest, habits: undefined, settingSources: isolated === true ? [] : ['user'], permissionRulesFromPolicyOnly: true, mcpAllowlist: [], privateSkills: null })
   if (additionalDirectories !== undefined && additionalDirectories.length > 0) options.additionalDirectories = [...(options.additionalDirectories ?? []), ...additionalDirectories]
   if (persistSession === false) options.persistSession = false
   return options

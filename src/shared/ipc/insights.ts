@@ -44,6 +44,9 @@ export const insightsTold = invokeChannel('insights.told', z.void(), z.void(), '
 /** The last Report the server took, as it was sent; null when it took none. */
 export const insightsLastReport = invokeChannel('insights.lastReport', z.void(), z.string().nullable(), 'local')
 
+/** The last answer of Claude on this computer about the cause of an error, as it was sent (ticket 06); null when none was. */
+export const insightsLastDiagnosis = invokeChannel('insights.lastDiagnosis', z.void(), z.string().nullable(), 'local')
+
 export const fixedLinesSchema = z.object({
   /** What insights.fixedShown gives back. */
   id: z.string(),
@@ -73,6 +76,7 @@ declare module './channels' {
     'insights.tell': typeof insightsTell
     'insights.told': typeof insightsTold
     'insights.lastReport': typeof insightsLastReport
+    'insights.lastDiagnosis': typeof insightsLastDiagnosis
     'insights.changed': typeof insightsChanged
     'insights.fixed': typeof insightsFixed
     'insights.fixedShown': typeof insightsFixedShown

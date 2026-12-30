@@ -1,10 +1,10 @@
-// The Reports that wait to be sent (worfy-insights ticket 02; ADR-0005, Amendment 2026-12-28): <data folder>/insights/outbox/,
-// one file `<day>-<id>.json` a day, as it will go to the server but for the id of the installation, which is added when it is
+// The Reports, and the Diagnoses made here (ticket 06), that wait to be sent (worfy-insights ticket 02; ADR-0005, Amendment 2026-12-28): <data folder>/insights/outbox/,
+// one file `<day>-<id>.json` a day and one `<day>-<id>.diagnosis.json` for each Diagnosis, as it will go to the server but for the id of the installation, which is added when it is
 // sent (./send.ts). Nothing here sends anything. At most OUTBOX_FILES files of the last OUTBOX_DAYS days; the oldest go first.
 import { chmodSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { z } from 'zod'
-import { outboxReportSchema, REPORT_BYTES_MAX, type OutboxReport } from '../../shared/insights/schema'
+import { outboxDiagnosisSchema, outboxReportSchema, REPORT_BYTES_MAX, type OutboxDiagnosis, type OutboxReport } from '../../shared/insights/schema'
 import { writeJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
 
@@ -60,9 +60,10 @@ export function fitted(report: OutboxReport, max = REPORT_BYTES_MAX): OutboxRepo
   return { ...report, errors }
 }
 
-const REPORT_FILE = /^(\d{4}-\d\d-\d\d)-[0-9a-f-]{36}\.json$/
+const REPORT_FILE = /^(\d{4}-\d\d-\d\d)-[0-9a-f-]{36}(?:\.diagnosis)?\.json$/
+export const isDiagnosis = (file: string): boolean => file.endsWith('.diagnosis.json')
 
-/** The files of the Reports in `folder`, the newest first; none when the folder is not there. */
+/** The files that wait in `folder`, the newest first; none when the folder is not there. */
 export function outboxFiles(folder: string): string[] {
   try {
     return readdirSync(folder).filter((name) => REPORT_FILE.test(name)).sort().reverse()
@@ -71,7 +72,7 @@ export function outboxFiles(folder: string): string[] {
   }
 }
 
-/** Deletes the Reports that are too many or too old at `now`; any other file stays. */
+/** Deletes the files that are too many or too old at `now`; any other file stays. */
 export function pruneOutbox(folder: string, now: number): void {
   const oldest = dayOf(now - OUTBOX_DAYS * DAY_MS)
   outboxFiles(folder).forEach((name, index) => {
@@ -82,6 +83,13 @@ export function pruneOutbox(folder: string, now: number): void {
 /** Writes a Report, made to fit, over an earlier one with its id. Throws when it does not pass the schema or the disk refuses. */
 export function writeReport(folder: string, report: OutboxReport, now: number): string {
   const file = writePrivate(folder, `${report.day}-${report.id}.json`, outboxReportSchema, fitted(report))
+  pruneOutbox(folder, now)
+  return file
+}
+
+/** Writes a Diagnosis. Throws when it does not pass the schema or the disk refuses. */
+export function writeDiagnosis(folder: string, diagnosis: OutboxDiagnosis, now: number): string {
+  const file = writePrivate(folder, `${dayOf(now)}-${diagnosis.id}.diagnosis.json`, outboxDiagnosisSchema, diagnosis)
   pruneOutbox(folder, now)
   return file
 }
