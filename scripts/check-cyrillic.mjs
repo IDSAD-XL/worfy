@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// No Cyrillic in the code of the repository: src/, scripts/, test/, harness/ and insights-server/. Comments, names,
+// No Cyrillic in the code of the repository: src/, scripts/, test/, harness/, insights-server/ and push-server/. Comments, names,
 // log messages and test names are English; the documents of the Project (tickets, ADRs, HANDOFF.md)
 // are not code and are not checked.
 //
@@ -16,7 +16,7 @@
 // Which files: in a git work tree, the tracked files and the new ones git does not ignore
 // (`git ls-files --cached --others --exclude-standard`), so a gitignored file — the report of an eval
 // under harness/evals/results/ — is not read: it never reaches the repository. Outside a git work
-// tree (`--root` on a plain folder) every file of the five folders, node_modules left out.
+// tree (`--root` on a plain folder) every file of the six folders, node_modules left out.
 //
 // Where Cyrillic is allowed:
 //   - comments and test names (the first argument of describe, it and test): nowhere;
@@ -61,7 +61,7 @@ function relPath(root, file) {
 
 /** 'out' (not checked), 'fixture' (not checked), 'test' (data allowed outside comments) or 'code'. */
 export function kindOf(rel) {
-  if (rel === undefined || !/^(src|scripts|test|harness|insights-server)\//.test(rel)) return 'out'
+  if (rel === undefined || !/^(src|scripts|test|harness|insights-server|push-server)\//.test(rel)) return 'out'
   if (rel.startsWith('test/fixtures/')) return 'fixture'
   if (rel.startsWith('test/') || rel.startsWith('harness/evals/') || /(^|\/)tests\//.test(rel) || /\.(test|spec)\.[^/]+$/.test(rel)) return 'test'
   return 'code'
@@ -297,10 +297,10 @@ function* walk(dir) {
   }
 }
 
-const TOPS = ['src', 'scripts', 'test', 'harness', 'insights-server']
+const TOPS = ['src', 'scripts', 'test', 'harness', 'insights-server', 'push-server']
 
 /**
- * The files of the five code folders: from git in a git work tree, gitignored files left out; from
+ * The files of the six code folders: from git in a git work tree, gitignored files left out; from
  * the disk outside one. A tracked file deleted from the disk, a symbolic link and a submodule are
  * not files here, as they are not for walk().
  */

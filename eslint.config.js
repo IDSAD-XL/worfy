@@ -29,13 +29,19 @@ const forbiddenLayers = {
   // The insights server runs in the Workers runtime at Cloudflare (worfy-insights ticket 04): no Node module, and of the
   // app only src/shared, the schema of the Reports.
   'insights-server': ['main', 'preload', 'renderer', 'card-runtime'],
+  // The push server runs there too (worfy-mobile ticket 09).
+  'push-server': ['main', 'preload', 'renderer', 'card-runtime'],
 }
 
-const serverDir = resolve(root, 'insights-server', 'src')
+/** The two that run at Cloudflare, each in a folder of its own beside src/. */
+const servers = ['insights-server', 'push-server']
 
 const layerOf = (file) => {
-  const inServer = relative(serverDir, file)
-  if (!inServer.startsWith('..') && !isAbsolute(inServer)) return 'insights-server'
+  const server = servers.find((name) => {
+    const inServer = relative(resolve(root, name, 'src'), file)
+    return !inServer.startsWith('..') && !isAbsolute(inServer)
+  })
+  if (server !== undefined) return server
   const rel = relative(srcDir, file)
   if (rel.startsWith('..') || isAbsolute(rel)) return undefined
   return rel.split(sep)[0]
@@ -44,7 +50,7 @@ const layerOf = (file) => {
 const processBoundary = {
   meta: {
     type: 'problem',
-    docs: { description: 'Keep src/renderer, src/card-runtime, src/shared and insights-server/src off Electron, Node and the main process' },
+    docs: { description: 'Keep src/renderer, src/card-runtime, src/shared, insights-server/src and push-server/src off Electron, Node and the main process' },
     schema: [],
     messages: {
       electron:
@@ -57,7 +63,7 @@ const processBoundary = {
     const layer = layerOf(context.filename)
     const forbidden = forbiddenLayers[layer]
     if (!forbidden) return {}
-    const place = layer === 'insights-server' ? 'insights-server/src' : `src/${layer}`
+    const place = servers.includes(layer) ? `${layer}/src` : `src/${layer}`
 
     const check = (sourceNode) => {
       if (!sourceNode || sourceNode.type !== 'Literal' || typeof sourceNode.value !== 'string') return
@@ -99,7 +105,7 @@ export default defineConfig(
     // .claude/worktrees/ holds other tickets' checkouts: never lint them from here.
     // ZzVitestProbe* is a probe file an older discovery test left in src/ (ADR-0036).
     // evals-history/ holds records of eval runs: the published pilot results keep the code the agents
-    // of the runs wrote, as they left it. .cloudflare/ is what `cf` generates in insights-server/.
+    // of the runs wrote, as they left it. .cloudflare/ is what `cf` generates in the two servers.
     ignores: ['**/.cloudflare/**', 'node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*', 'evals-history/**'],
   },
   {
@@ -132,7 +138,7 @@ export default defineConfig(
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
-    files: ['insights-server/src/**/*.ts'],
+    files: servers.map((name) => `${name}/src/**/*.ts`),
     languageOptions: { globals: globals.serviceworker },
     plugins: { worfy },
     rules: { 'worfy/process-boundary': 'error' },
@@ -216,7 +222,7 @@ export default defineConfig(
   {
     // No Cyrillic in code (scripts/check-cyrillic.mjs says where it is allowed); the same script
     // checks the shell, extensionless and Markdown files ESLint does not read.
-    files: ['src/**', 'scripts/**', 'test/**', 'harness/**', 'insights-server/**'],
+    files: ['src/**', 'scripts/**', 'test/**', 'harness/**', 'insights-server/**', 'push-server/**'],
     plugins: { worfy },
     rules: { 'worfy/no-cyrillic': 'error' },
   },

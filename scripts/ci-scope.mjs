@@ -75,9 +75,10 @@ const MACOS = ['macos-tests', 'macos-e2e', 'macos-package']
 export const isStandalonePath = (path) => path.startsWith('harness/') || path === 'package.json' || path === '.github/workflows/ci.yml'
 
 // Folders whose every file counts as code, Markdown included: the app, the tests, the Harness, the
-// scripts and the design spec. Tests read Markdown from them: test/contract/harness-evals-outcome.test.ts
-// reads scripts/eval-outcome/README.md, test/unit/kind-tokens.test.ts reads docs/design/F-SPEC.md.
-const CODE_FOLDERS = ['src/', 'test/', 'harness/', 'scripts/', 'docs/design/']
+// scripts, the design spec and the push server. Tests read Markdown from them: test/contract/harness-evals-outcome.test.ts
+// reads scripts/eval-outcome/README.md, test/unit/kind-tokens.test.ts reads docs/design/F-SPEC.md,
+// test/contract/push-server.test.ts reads push-server/README.md.
+const CODE_FOLDERS = ['src/', 'test/', 'harness/', 'scripts/', 'docs/design/', 'push-server/']
 // Single documents outside those folders that a test reads: test/contract/node-version.test.ts reads
 // README.md, test/unit/check-lessons.test.ts the lessons index, test/unit/map-of-worfy-svg.test.tsx
 // the two SVG files of the Map of worfy in README.md.

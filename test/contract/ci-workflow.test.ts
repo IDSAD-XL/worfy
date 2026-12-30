@@ -1749,6 +1749,9 @@ describe('scripts/ci-scope.mjs', () => {
     ['the design spec, which a test reads', 'docs/design/F-SPEC.md', NO_MACOS],
     ['any file under docs/design/', 'docs/design/F-1.dc.html', NO_MACOS],
     ['README.md, which a test reads', 'README.md', NO_MACOS],
+    // It runs at Cloudflare, so it is no part of the app; test/contract/push-server.test.ts reads its README.
+    ['the README of the push server, which a test reads', 'push-server/README.md', NO_MACOS],
+    ['the code of the push server', 'push-server/src/index.ts', NO_MACOS],
     ['the lessons index, which a test reads', 'docs/lessons/README.md', NO_MACOS],
     // test/unit/map-of-worfy-svg.test.tsx compares them with the output of scripts/map-of-worfy-svg.mjs.
     ['the light SVG of the Map of worfy, which a test reads', 'docs/images/map-of-worfy-light.svg', NO_MACOS],

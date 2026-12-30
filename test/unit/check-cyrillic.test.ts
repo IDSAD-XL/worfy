@@ -193,6 +193,10 @@ describe('the command (files ESLint does not read)', () => {
     expect((result?.messages ?? []).filter((m) => m.ruleId === 'worfy/no-cyrillic').map((m) => m.line)).toEqual([1])
   })
 
+  it('reads push-server/ as code too', () => {
+    expect(run(tree({ 'push-server/deploy.sh': '#!/bin/bash\n# комментарий\n' })).lines).toEqual(['push-server/deploy.sh:2'])
+  })
+
   it('exits 0 on a clean tree and on the same line in test/fixtures/', () => {
     const r = run(tree({ 'harness/hooks/a.sh': '#!/bin/bash\necho ok\n', 'test/fixtures/a.sh': '# комментарий\n' }))
     expect(r.lines).toEqual([])
