@@ -388,6 +388,13 @@ const EXCEPTIONS: readonly Exception[] = [
   { kind: 'result thread/list', path: 'data[].source', type: 'object', reason: 'the live run listed no Subagent thread: its source is { subAgent } (SessionSource); worfy hides the service ones by it' },
   { kind: 'result thread/list', path: 'data[].agentNickname', type: 'string', reason: 'the live run listed no Subagent thread: only a spawned one has a nickname (Thread); worfy names its Node by it' },
   { kind: 'result thread/list', path: 'data[].agentRole', type: 'string', reason: 'the live run listed no Subagent thread: only a spawned one has a role (Thread); worfy shows it as its type' },
+  // The own thread of a Subagent, which worfy reads for its end (worfy-polish ticket 613).
+  { kind: 'result thread/read', path: 'thread.source.subAgent', reason: 'the live run read no Subagent thread; SessionSource of the schema' },
+  { kind: 'result thread/read', path: 'thread.source', type: 'object', reason: 'the live run read no Subagent thread: its source is { subAgent } (SessionSource), as in thread/list' },
+  { kind: 'result thread/read', path: 'thread.parentThreadId', type: 'string', reason: 'the live run read no Subagent thread: only a Subagent has a parent (Thread), as in thread/list' },
+  { kind: 'result thread/read', path: 'thread.agentNickname', type: 'string', reason: 'the live run read no Subagent thread: only a spawned one has a nickname (Thread), as in thread/list' },
+  { kind: 'result thread/read', path: 'thread.agentRole', type: 'string', reason: 'the live run read no Subagent thread: only a spawned one has a role (Thread), as in thread/list' },
+  { kind: 'error thread/read', reason: 'the live run had no thread/read refused; one Subagent thread that cannot be read hides none of the others' },
   { kind: 'notify error', path: 'error.codexErrorInfo', type: 'null', reason: 'the one error of the live run (modelNotFound) had its info; an error without one is CodexErrorInfo | null, as the retried one of turn-failed' },
   { kind: 'notify error', path: 'error.additionalDetails', type: 'string', reason: 'the one error of the live run had no details; worfy shows them when Codex gives some (items.ts)' },
   { kind: 'notify turn/completed', path: 'turn.error.additionalDetails', type: 'string', reason: 'the one failed turn of the live run had no details; worfy shows them when Codex gives some (items.ts)' },
