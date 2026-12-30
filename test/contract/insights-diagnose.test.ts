@@ -214,6 +214,13 @@ describe('a cause', () => {
     expect(rows("SELECT json ->> 'build' AS build FROM diagnoses ORDER BY build")).toEqual([{ build: 3490 }, { build: 3491 }])
   })
 
+  it('is looked for although a stranger has sent the error first', async () => {
+    await report(await register())
+    await report(await friend())
+    await runs()
+    expect(models()).toHaveLength(1)
+  })
+
   it('is looked for although a stranger says to have found it, and not again for a Report that is sent twice', async () => {
     const [one, stranger] = [await friend(), await register()]
     const sent = { id: crypto.randomUUID() }
@@ -404,6 +411,10 @@ describe('the money', () => {
     expect(anthropic.asked).toHaveLength(3)
     expect(spent()).toBe(3 * one)
     expect(found()).toEqual([])
+    // Not in this build any more.
+    await report(await friend())
+    await runs(2)
+    expect(anthropic.asked).toHaveLength(3)
     expect(await health()).toBe('ok')
   })
 

@@ -327,8 +327,8 @@ describe('an issue is made', () => {
   it('the most frequent first by all its Reports, those of the quarantine not counted', async () => {
     const [one, stranger] = [await friend(), await register()]
     const [often, rare, forged] = ['a', 'b', 'c'].map((digit) => ({ fingerprint: digit.repeat(16), label: 'main-uncaught', template: digit }))
-    await report(one, [{ ...forged, count: 1 }, { ...rare, count: 5 }, { ...often, count: 4 }])
     await report(stranger, [{ ...forged, count: 100 }])
+    await report(one, [{ ...forged, count: 1 }, { ...rare, count: 5 }, { ...often, count: 4 }])
     await report(one, [{ ...often, count: 4 }])
     await runs(3)
     expect(github.issues.map(({ title }) => title)).toEqual(['[main-uncaught] a', '[main-uncaught] b', '[main-uncaught] c'])
