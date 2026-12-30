@@ -127,6 +127,7 @@ function startLink(level: AccessLevel) {
     machine: { id: MAC, name: 'Mac' },
     settings: { levelOf: () => access },
     linkedMachines: () => [{ id: PC, name: 'PC' }],
+    linkedComputers: () => [{ id: PC, name: 'PC' }],
     isLinked: (id: string) => id === PC,
     accepts: () => true,
     registerMessage: (_message: unknown, handler: typeof handle) => void (handle = handler),

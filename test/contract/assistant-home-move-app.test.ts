@@ -103,6 +103,7 @@ async function start() {
     localMachine: () => ({ id: PC, name: 'PC' }),
     settings: { levelOf: () => 'all' },
     linkedMachines: () => [{ id: MAC, name: 'Mac' }],
+    linkedComputers: () => [{ id: MAC, name: 'Mac' }],
     connectionTo: () => undefined,
     isLinked: () => true,
     accepts: () => true,

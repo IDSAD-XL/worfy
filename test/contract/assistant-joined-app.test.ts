@@ -102,6 +102,7 @@ beforeEach(() => {
       localMachine: () => ({ id: MAC, name: 'Mac', protocol: 1, build: '0.4.0+aaaaaaa' }),
       settings: { levelOf: () => 'all' },
       linkedMachines: () => [{ id: PC, name: 'PC' }, { id: LAPTOP, name: 'Laptop' }],
+      linkedComputers: () => [{ id: PC, name: 'PC' }, { id: LAPTOP, name: 'Laptop' }],
       isLinked: () => true,
       connectionTo: (id: string) => ({ call: (channel: string) => (app.checked.push([id, channel]), Promise.resolve({ ok: true, value: {} })) }),
       accepts: () => false,

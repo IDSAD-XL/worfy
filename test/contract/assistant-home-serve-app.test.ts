@@ -102,6 +102,7 @@ beforeEach(() => {
     machine: { id: MAC, name: 'Mac' },
     settings: { levelOf: () => 'all' },
     linkedMachines: () => [{ id: PC, name: 'PC' }],
+    linkedComputers: () => [{ id: PC, name: 'PC' }],
     isLinked: () => true,
     accepts: () => pc.machine.online,
     registerMessage: (message: { name: string }, take: typeof hears) => void (message.name === 'assistant-home' && (hears = take)),
