@@ -341,7 +341,7 @@ A PR already merged into the branch of another PR closes its Ticket once that ot
 with it, in a stack of any depth: `land` squashes, so it looks for the commit in the head of the merged PR, by the change
 itself when the branch was rebased. A change that was reverted there before that merge, or whose files the other PR did
 not bring, does not count; a revert of the revert brings it back. A file renamed on the way is the same file. Another file that took its old name, after
-it was renamed or removed, is not; the same file written again, whole or up to half changed, is. A revert is known by a line
+it was renamed or removed, is not; a file that keeps at least half of what the first one held at any time, however much it has besides, is. A revert is known by a line
 that starts with the words of `git revert`, `This reverts commit <SHA>`, or of GitHub's Revert button, `Reverts <repository>#<N>`; the
 same words inside a line are a quotation. When the commit it names cannot be read, its own change backwards tells what it took
 back. When that does not tell either and the revert changes the same files, the PR waits unverified, and the reason says to look at the

@@ -617,36 +617,34 @@ function filesOf(st, sha, head) {
     const names = new Set(first.map((l) => l.path))
     const maybe = new Set()
     const replaced = new Set()
-    // The blob of each file by the name it has now, and the last one at each name it left.
-    let here = new Map(first.filter((l) => l.status !== "D").map((l) => [l.path, l.blob]))
-    const left = new Map()
+    // The names the files have now, and the blobs each file had so far by every name of it, those of sha first.
+    let here = new Set(first.filter((l) => l.status !== "D").map((l) => l.path))
+    const had = new Map(first.filter((l) => here.has(l.path)).map((l) => [l.path, new Set([l.blob])]))
+    const read = new Map()
     const history = readChange(st, ["log", "--no-show-signature", "--reverse", "--topo-order", "-M", "-B", "--raw", "--no-abbrev", "--format=%x00", `${sha}..${head}`])
     for (const commit of history.split("\0").map(lines)) {
-        const next = new Map(here)
+        const next = new Set(here)
         const moved = commit.filter((l) => l.from !== l.path && here.has(l.from))
         const gone = commit.filter((l) => l.status === "D")
-        for (const { from } of [...moved, ...gone]) {
-            if (here.has(from)) left.set(from, here.get(from))
-            next.delete(from)
-        }
-        for (const { path: to, blob } of moved) {
-            next.set(to, blob)
+        for (const { from } of [...moved, ...gone]) next.delete(from)
+        for (const { from, path: to, blob } of moved) {
+            const blobs = had.get(from)
+            for (const each of [...(had.get(to) || []), blob]) blobs.add(each)
+            had.set(to, blobs)
+            next.add(to)
             replaced.delete(to)
             names.add(to)
         }
         for (const l of commit) {
             if (moved.includes(l) || l.status === "D") continue
-            if (l.from !== l.path && next.has(l.path)) {
-                left.set(l.path, next.get(l.path))
-                next.delete(l.path)
-            }
-            if (next.has(l.path)) next.set(l.path, l.blob)
-            else if (left.has(l.path)) {
-                if (alike(st, left.get(l.path), l.blob)) {
-                    next.set(l.path, l.blob)
-                    replaced.delete(l.path)
-                } else replaced.add(l.path)
-            }
+            if (l.from !== l.path) next.delete(l.path)
+            const blobs = had.get(l.path)
+            if (!blobs) continue
+            if (next.has(l.path) || [...blobs].some((each) => keeps(st, read, each, l.blob))) {
+                blobs.add(l.blob)
+                next.add(l.path)
+                replaced.delete(l.path)
+            } else replaced.add(l.path)
         }
         if (gone.some((l) => here.has(l.from) || maybe.has(l.from))) for (const l of commit) if (l.status === "A") maybe.add(l.path)
         for (const l of commit) if (l.from !== l.path && maybe.has(l.from)) maybe.add(l.path)
@@ -654,20 +652,35 @@ function filesOf(st, sha, head) {
     }
     return { names, maybe, replaced }
 }
-// Whether two blobs are one file, a little changed: half of the longer one stands in the other too, line by line, as git
-// asks of a rename.
-function alike(st, a, b) {
-    if (a === b) return true
-    const [one, two] = [a, b].map((blob) => run([GIT, []], ["cat-file", "blob", blob], st.repo, undefined, "latin1").out)
+// Whether at least half of the older blob stands in the newer one, however much the newer one has besides. `read` keeps the
+// pieces of each blob: a file is compared again at every commit that changes it.
+function keeps(st, read, older, newer) {
+    if (older === newer) return true
+    const [one, two] = [older, newer].map((blob) => {
+        if (!read.has(blob)) read.set(blob, piecesOf(st, blob))
+        return read.get(blob)
+    })
+    // The commit of a submodule is no blob to read here: another one at the same place is taken for the same submodule.
+    if (!one || !two) return one === two
     const count = new Map()
-    for (const line of one.split("\n")) count.set(line, (count.get(line) || 0) + 1)
+    for (const piece of two) count.set(piece, (count.get(piece) || 0) + 1)
     let same = 0
-    for (const line of two.split("\n")) {
-        if (!count.get(line)) continue
-        count.set(line, count.get(line) - 1)
-        same += line.length + 1
+    let all = 0
+    for (const piece of one) {
+        all += piece.length
+        if (!count.get(piece)) continue
+        count.set(piece, count.get(piece) - 1)
+        same += piece.length
     }
-    return same * 2 >= Math.max(one.length, two.length)
+    return same > 0 && same * 2 >= all
+}
+// The blob cut as git cuts it to find a rename: lines, a longer one in pieces of 64 bytes, in a text without the CR before a
+// newline. Blank pieces are left out: a file once emptied to a blank line is not every file with such a line. null: not read.
+function piecesOf(st, blob) {
+    const r = run([GIT, []], ["cat-file", "blob", blob], st.repo, undefined, "latin1")
+    if (r.code !== 0) return null
+    const text = r.out.slice(0, 8000).includes("\0") ? r.out : r.out.replace(/\r\n/g, "\n")
+    return (text.match(/[^\n]{0,63}\n|[^\n]{1,64}/g) || []).filter((piece) => piece.trim())
 }
 // Whether the merged PR p brought any file the commit sha changed: a change taken out with no word of a revert leaves none.
 // p is read from its fork point, for its merge may be a squash, a merge commit or a rebase.

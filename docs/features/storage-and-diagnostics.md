@@ -167,9 +167,10 @@ image, waits in the same steps when it meets `EBUSY`, `EPERM` or `EACCES`, and s
 Restore, by the first save that meets a busy file, and before the Project leaves the list. While the file stays busy,
 the later tries are one call each. When the app quits, the write of each `layout.json` waits too, 1 second at most for all
 Projects together, and so does the write before a quit or a restart asks whether changes may be lost ([Canvas](canvas.md)), with a
-second of its own. Every other state file written through `json-file.ts` waits in the same steps, half a second at most for
-a write, and so does the set-aside of an unreadable one. After that the write fails and the old file stays. A file with a
-writer of its own, such as `window-state.json`, is renamed in one call. On macOS each of these moves is one call.
+second of its own. A state file written through `json-file.ts` waits in the same steps, half a second at most for a write,
+unless its store says otherwise, and so does the set-aside of an unreadable one. After that the write fails and the old
+file stays. `viewports.json`, which is tried again by itself, the files of the `insights` folder, and a file with a writer
+of its own, such as `window-state.json`, are renamed in one call. On macOS each of these moves is one call.
 
 ### Implementation
 

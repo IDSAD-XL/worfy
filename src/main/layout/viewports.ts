@@ -16,6 +16,7 @@
 // the IPC module calls when the app quits. A failed one is tried again by itself, as the Layout's
 // (save-retry.ts), without a word to the person: only a view is at stake. A Project gone from this machine's list loses its entry;
 // the cameras of Linked machines' Projects are not judged by that list and stay.
+import { renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { viewportSchema, type Viewport } from '../../shared/layout/types'
@@ -45,7 +46,8 @@ export interface ViewportStoreOptions {
   delayMs?: number
 }
 
-const writeViewportsFile = (file: string, viewports: ViewportsFile): void => writeJsonFile(file, viewportsFileSchema, viewports)
+/** A busy file is not waited out, unlike in writeJsonFile: `flush` tries again by itself, and main does not stand still for a camera. */
+const writeViewportsFile = (file: string, viewports: ViewportsFile): void => writeJsonFile(file, viewportsFileSchema, viewports, { rename: renameSync })
 
 /** The key of a Project's camera: its id here; `<machine>/<id>` for a Project of Linked machine `machine`. */
 export const cameraKey = (projectId: string, machine?: string): string => (machine === undefined ? projectId : `${machine}/${projectId}`)
