@@ -20,7 +20,7 @@ import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/
 import { appUrlMatcher, registerIpc, type IpcMainLike } from '../../src/main/ipc/index'
 import { codexAskStarter, type CodexAsk, type StartCodex } from '../../src/main/vendors/codex/account'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
-import { CodexRpcError } from '../../src/main/vendors/codex/rpc'
+import { CodexAnswerError, CodexRpcError } from '../../src/main/vendors/codex/rpc'
 import type { CodexSessions } from '../../src/main/vendors/codex/sessions-on-canvas'
 import { CodexSubagentsOnCanvas, codexSubagentsPart, codexSubagentTree, SUBAGENT_SOURCE_KINDS } from '../../src/main/vendors/codex/subagents'
 import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
@@ -84,7 +84,7 @@ function fake(script: string) {
   })
   const sent = (): Record<string, unknown>[] => readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
   // worfy started after all the script tells of.
-  return { part: codexSubagentsPart({ start, codexHomes: async () => [codexHome], startedAt: 1_793_000_100_000 }), sent, started }
+  return { part: codexSubagentsPart({ start, codexHomes: async () => [codexHome], startedAt: 1_793_000_100_000, now: () => 1_793_000_200_000 }), sent, started }
 }
 
 const exited = (child: ChildProcess): Promise<void> => (hasExited(child) ? Promise.resolve() : new Promise((resolve) => child.once('exit', () => resolve())))
@@ -218,11 +218,50 @@ describe('codexSubagentTree', () => {
     const own = (...turns: OwnTurn[]): Thread =>
       spawned(ADA, SESSION, 'Ada', { turns: turns.map((turn, index) => ({ id: `own_${index}`, rootTurnId: null, items: [], error: null, completedAt: null, durationMs: null, ...turn })) as unknown as Thread['turns'] })
     const ended = withTurn(root, [activity(1, 'started', ADA, T0 + 1)])
-    /** What the tree says of Ada: her status and how long she worked. `startedAt`: when worfy started, in seconds. */
-    const ada = (thread: Thread | null, { session = ended, startedAt = null }: { session?: Thread; startedAt?: number | null } = {}) => {
-      const [info] = codexSubagentTree(session, [spawned(ADA, SESSION, 'Ada')], new Map(), { threads: new Map(thread === null ? [] : [[ADA, thread]]), startedAt: startedAt === null ? null : startedAt * 1000 })
+    /** What the tree says of Ada: her status and how long she worked. `startedAt`: when worfy started, in seconds; `now`: when it asks, in ms. */
+    const ada = (thread: Thread | null, { session = ended, startedAt = null, now = (T0 + 60) * 1000 }: { session?: Thread; startedAt?: number | null; now?: number } = {}) => {
+      const [info] = codexSubagentTree(session, [spawned(ADA, SESSION, 'Ada')], new Map(), { threads: new Map(thread === null ? [] : [[ADA, thread]]), startedAt: startedAt === null ? null : startedAt * 1000, now })
       return [info?.status, info?.durationMs]
     }
+    /** How long a Subagent may give no sign in the live chat too (session.ts), ms. */
+    const SILENT = 90 * 60_000
+
+    it.each<[string, string, number | null]>([
+      ['a terminal, closed in the middle of the turn', 'codex_cli_rs', null],
+      ['worfy, whose Codex died while worfy runs on', 'worfy', T0 - 60],
+    ])('with no end recorded in a thread of %s, it is given up 90 minutes after its last sign', (_name, originator, startedAt) => {
+      const started = [activity(1, 'started', ADA, T0 + 1)]
+      const open = own({ status: 'interrupted', startedAt: T0 + 5 })
+      // A time in whole seconds counts to the end of its second.
+      const sign = (T0 + 5) * 1000 + 999
+      for (const state of ['open', 'completed'] as const) {
+        const session = { ...withTurn(root, started, state), originator }
+        expect(ada(open, { session, startedAt, now: sign + SILENT - 1 })).toEqual(['running', null])
+        expect(ada(open, { session, startedAt, now: sign + SILENT })).toEqual(['interrupted', 4999])
+      }
+      // Told something more after its last turn, and the turn that told it has no end either: it has ended as that turn did.
+      const told = { ...withTurn(root, [...started, activity(2, 'interacted', ADA, T0 + 20)], 'open'), originator }
+      const done = own({ status: 'completed', startedAt: T0 + 1, completedAt: T0 + 10 })
+      expect(ada(done, { session: told, startedAt, now: (T0 + 20) * 1000 + SILENT - 1 })).toEqual(['running', null])
+      expect(ada(done, { session: told, startedAt, now: (T0 + 20) * 1000 + SILENT })).toEqual(['done', 9000])
+      // With no time of any sign nothing tells how long it has been.
+      const timeless = started.map((item) => ({ ...item, startedAtMs: null, completedAtMs: null }) as unknown as ThreadItem)
+      expect(ada(null, { session: { ...withTurn(root, timeless, 'open'), originator }, startedAt, now: sign + 100 * SILENT })).toEqual(['running', null])
+    })
+
+    it('one that waits for a Subagent of its own is not silent while that one gives signs', () => {
+      const CY = id(350)
+      const words = [activity(3, 'started', CY, T0 + 2)]
+      const cyTurn = { id: 'own_cy', rootTurnId: null, items: [activity(9, 'interacted', id(351), T0 + 5000)], error: null, status: 'interrupted', startedAt: T0 + 2, completedAt: null, durationMs: null }
+      const threads = new Map([
+        [ADA, withTurn(spawned(ADA, SESSION, 'Ada'), words, 'open')],
+        [CY, spawned(CY, ADA, 'Cy', { turns: [cyTurn] as unknown as Thread['turns'] })],
+      ])
+      const statuses = (now: number) =>
+        flattenSubagents(codexSubagentTree(withTurn(root, [activity(1, 'started', ADA, T0 + 1)]), [spawned(ADA, SESSION, 'Ada'), spawned(CY, ADA, 'Cy')], new Map([[ADA, words]]), { threads, startedAt: null, now })).map(({ status }) => status)
+      expect(statuses((T0 + 5000) * 1000 + SILENT - 1)).toEqual(['running', 'running'])
+      expect(statuses((T0 + 5000) * 1000 + SILENT)).toEqual(['interrupted', 'interrupted'])
+    })
 
     it.each<[string, OwnTurn, [string, number]]>([
       ['completed', { status: 'completed', startedAt: T0 + 1, completedAt: T0 + 40 }, ['done', 39_000]],
@@ -286,7 +325,7 @@ describe('codexSubagentTree', () => {
       const status = (ofAda: 'completed' | 'open', ofSession: 'completed' | 'open') => {
         const parent = withTurn(spawned(ADA, SESSION, 'Ada'), words, ofAda)
         const session = withTurn(root, [activity(1, 'started', ADA, T0 + 1)], ofSession)
-        const tree = codexSubagentTree(session, [spawned(ADA, SESSION, 'Ada'), spawned(CY, ADA, 'Cy')], new Map([[ADA, words]]), { threads: new Map([[ADA, parent], [CY, cy]]), startedAt: null })
+        const tree = codexSubagentTree(session, [spawned(ADA, SESSION, 'Ada'), spawned(CY, ADA, 'Cy')], new Map([[ADA, words]]), { threads: new Map([[ADA, parent], [CY, cy]]), startedAt: null, now: (T0 + 60) * 1000 })
         return flattenSubagents(tree).find(({ name }) => name === 'Cy')?.status
       }
       expect(status('open', 'completed')).toBe('running')
@@ -426,15 +465,36 @@ describe('the own threads of the Subagents, one ask of the tree after another', 
       onExit: () => undefined,
       close: async () => undefined,
     })
-    const part = codexSubagentsPart({ start, codexHomes: async () => [tempRoot()], startedAt: T0 * 1000 })
+    let now = (T0 + 60) * 1000
+    const part = codexSubagentsPart({ start, codexHomes: async () => [tempRoot()], startedAt: T0 * 1000, now: () => now })
     /** One ask of the tree: the status of each Subagent, and the threads read for it. */
     const ask = async () => {
       reads = []
       const tree = await part.tree(SESSION)
       return { shown: flattenSubagents(tree).map(({ name, status }) => `${name} ${status}`), reads }
     }
-    return { threads, failing, part, ask }
+    return { threads, failing, part, ask, later: (ms: number) => void (now += ms) }
   }
+
+  it('one that gives no sign for 90 minutes is given up, so nothing works and nobody asks again', async () => {
+    const at = codex()
+    expect((await at.ask()).shown).toEqual(['Ada done', 'Cy interrupted', 'Bo running'])
+    at.later(90 * 60_000)
+    expect((await at.ask()).shown).toEqual(['Ada done', 'Cy interrupted', 'Bo interrupted'])
+  })
+
+  it('one with Subagents of its own whose thread Codex refuses hides none of the others, and its own go by their threads', async () => {
+    const at = codex()
+    at.failing.set(ADA, new CodexRpcError('thread/read', -32600, 'The thread cannot be read.'))
+    expect(await at.ask()).toEqual({ shown: ['Ada running', 'Cy interrupted', 'Bo running'], reads: [SESSION, ADA, CY, BO] })
+    at.threads.set(CY, withOwn(spawned(CY, ADA, 'Cy'), T0 + 50, { status: 'interrupted', completedAt: null }))
+    expect((await at.ask()).shown).toEqual(['Ada running', 'Cy running', 'Bo running'])
+    // Nothing tells of one whose own thread is refused too.
+    at.failing.set(CY, new CodexRpcError('thread/read', -32600, 'The thread cannot be read.'))
+    expect((await at.ask()).shown).toEqual(['Ada running', 'Cy done', 'Bo running'])
+    at.failing.set(ADA, new Error('Codex app-server exited with code 1'))
+    await expect(at.part.tree(SESSION)).rejects.toThrow('exited')
+  })
 
   it('one that has ended is read once, until Codex says its thread changed; once nothing works, nothing is kept', async () => {
     const at = codex()
@@ -461,8 +521,12 @@ describe('the own threads of the Subagents, one ask of the tree after another', 
     at.failing.set(BO, new Error('Codex app-server exited with code 1'))
     await expect(at.part.tree(SESSION)).rejects.toThrow('exited')
     expect(await statuses()).toEqual(['Ada done', 'Cy interrupted', 'Bo done'])
-    at.failing.set(BO, new CodexRpcError('thread/read', -32600, 'The thread cannot be read.'))
-    expect(await statuses()).toEqual(['Ada done', 'Cy interrupted', 'Bo running'])
+    // An answer worfy cannot read is one too: Codex lives, and tells of the others.
+    for (const refused of [new CodexRpcError('thread/read', -32600, 'The thread cannot be read.'), new CodexAnswerError('Codex app-server answered thread/read with a result the pinned Codex does not have')]) {
+      at.failing.set(BO, refused)
+      expect(await statuses()).toEqual(['Ada done', 'Cy interrupted', 'Bo running'])
+      expect((await at.part.tree(SESSION)).map(({ status }) => status)).toEqual(['done', 'running'])
+    }
   })
 })
 

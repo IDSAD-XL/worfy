@@ -133,6 +133,7 @@ import type { TurnStartParams } from './protocol/ts/v2/TurnStartParams'
 import type { TurnStartResponse } from './protocol/ts/v2/TurnStartResponse'
 import type { UserInput } from './protocol/ts/v2/UserInput'
 import type { ClientMethod, CodexRpcEvent, ParamsOf } from './rpc'
+import { SUBAGENT_SILENT_MS } from './subagent-events'
 
 /** How a Codex app-server is started for a Session; the app's own unless a test gives one. */
 export interface CodexServerOptions {
@@ -259,8 +260,7 @@ function webPage(url: string): string {
 
 /** How often a Session looks at the Subagents that work on after its turn, and after how many looks without a sign it gives them up. */
 export const SUBAGENT_LOOK_MS = 60_000
-/** Longer than Autopilot waits for a quiet background task (BACKGROUND_STALL_MS): its own rule, which tells the person, comes first. */
-export const SUBAGENT_LOOKS = 90
+export const SUBAGENT_LOOKS = SUBAGENT_SILENT_MS / SUBAGENT_LOOK_MS
 
 /** What a turn runs with: the model and effort (null: Codex's default) and the id of a Codex preset. */
 interface TurnSettings {

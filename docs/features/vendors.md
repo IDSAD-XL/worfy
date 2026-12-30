@@ -196,20 +196,20 @@ preview and a status:
 | ------ | ---- |
 | `running` | Codex reports the agent started, working again after a message, running or still starting, or there is no report and its thread is active |
 | `done` | Codex reports it completed or shut down, or there is no report and its thread is not active |
-| `interrupted` | Codex reports it interrupted, or a Subagent the Session started itself was still running when the Session's last turn was interrupted, or nothing says how it ended and it gave no sign since worfy started |
+| `interrupted` | Codex reports it interrupted, or a Subagent the Session started itself was still running when the Session's last turn was interrupted, or nothing says how it ended and it gave no sign since worfy started, or for 90 minutes |
 | `error` | Codex reports it errored or not found, its spawn failed, or its thread ended in a system error |
 
 The reports come from the thread of the agent that started it. For a Subagent that thread has no end of, worfy reads the
 Subagent's own thread: when the last turn there completed, failed or was interrupted, the Subagent is `done`, `error` or
 `interrupted`. A turn with no end recorded may still run, the Session's own turn too, and its Subagents with it. In a thread worfy started, one whose last sign is older than the
-worfy that runs now is over, since its Codex ended with the worfy before; a thread of a terminal says nothing by its age, and there the
-Subagent stays `running`.
+worfy that runs now is over, since its Codex ended with the worfy before. In any thread, one of a terminal too, a Subagent that
+gives no sign for 90 minutes, nor does any it started, is given up as `interrupted`, as in the chat below. A sign after that shows it `running` again.
 
 The children Codex starts by itself (a review, a compaction, the memory consolidation, the guardian) are not shown, and
 neither is anything under them. A Codex Subagent has no transcript worfy reads, so its Node opens none. While one of
 them runs, worfy asks for the tree again every 5 seconds, and each ask starts a short-lived Codex process; two windows on
 one Session share the asks. The thread of a Subagent that has ended is not read again until Codex says it changed. When Codex dies or does
-not answer in the middle, the last tree stays; one thread it refuses to read hides none of the others.
+not answer in the middle, the last tree stays; one thread it refuses to read, or gives in a form worfy cannot read, hides none of the others.
 
 While the Session's turn runs, its Sequence shows a lane for each Subagent the Session itself started, and its transcript a row,
 as for Claude Code and as the history shows them later. A Subagent that still works when the turn ends is a background task
