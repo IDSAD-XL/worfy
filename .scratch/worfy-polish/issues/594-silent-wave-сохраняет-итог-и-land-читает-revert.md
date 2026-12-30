@@ -28,6 +28,7 @@ Wave в Silent mode оставляет свой итог сохранённым.
 
 - [ ] Test на каждый пункт, красный без исправления; команда из skill-а проходит через настоящий guard.
   - evidence: test-run pass · land-base, skill-blocks, guard-skill-commands and every other .test.sh that names a changed file, 32 vitest files: exit 0 (guard-pipe and guard-cache with WORFY_MEMORY_GB=48:40); the old land and the old skill text red, 15 mutants red · mac - · fc495ade3068880786c7b6b317330a06fce2aaaa
+  - evidence: test-run pass · after the review: skill-blocks, land-base, plugin-neutral, guard-skill-commands .test.sh exit 0; three new cases of workflow-commit red before the fix · mac - · 0a5eef96f0fce8b043aeb4a42633c51d6f9bdb02
 - [ ] `harness/evals/lib/coverage.json` знает новый файл, если он появился.
   - evidence: test-run pass · `harness-evals.test.ts harness-evals-run.test.ts` exit 0 · mac - · fc495ade3068880786c7b6b317330a06fce2aaaa
 - [ ] Страницы `skills-agents-and-hooks.md` и русская верны.
