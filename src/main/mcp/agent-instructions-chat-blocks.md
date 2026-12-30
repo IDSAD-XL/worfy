@@ -48,7 +48,8 @@ worfy draws it as a poll, and the user answers it at once:
 - Each question has its number, a short title and the question itself in one paragraph, and below it one paragraph with
   the answer you advise and why.
 - Where a question has a real alternative, write every option on a line of its own, `(a) …`, `(b) …`: a short name, then
-  what sets it apart. The advice starts with the letter of one of them. Never leave an alternative inside a sentence.
+  what sets it apart, without the letter of another option. The advice starts with the letter of one of them. Never leave
+  an alternative inside a sentence.
 - Where it has none, word the question so that "yes" takes your advice and "no" turns it down.
 - The questions stand on their own: not in a list, a quote or a code block. Text may stand before the first one.
 - One question alone is an ordinary sentence. Never ask for a permission this way: what changes something has its card
