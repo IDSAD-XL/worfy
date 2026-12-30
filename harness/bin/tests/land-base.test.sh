@@ -125,29 +125,38 @@ state 1 2
 [ "$rc" = 0 ] && grep -q '^#2 merged ' "$W/out" && ok "stack: the branch of PR 1 rebased before its merge -> PR 2 counts by its change" || bad "stack rebased: exit $rc: $(cat "$W/out")"
 # PR 2 in the branch of PR 1 and what happens to it there: rework <name> <step>… makes the stack, runs the steps on that branch,
 # pushes it and lands PR 1 and PR 2. revert takes the newest commit back, rebase moves the branch onto a new main, push
-# pushes what there is by now (an old commit the origin never had cannot be fetched).
+# pushes what there is by now (an old commit the origin never had cannot be fetched), rename gives f2.txt another name;
+# say:<text> makes a commit with that message of what the step before it left in the index, @2 in it is the commit of PR 2, @short the start of its SHA;
+# merged:<N> makes the newest commit the merge of PR N.
 rework() {
-    local r="$W/rework" x; stack "$1" 1 2 && up 2; r="$W/rework"; shift
+    local r x two; stack "$1" 1 2 && up 2; r="$W/rework"; shift
     git clone -q "$W/origin.git" "$r" 2>/dev/null
     git -C "$r" commit -q --allow-empty -m "main moves" && git -C "$r" push -q origin HEAD:main
-    git -C "$r" checkout -q s/1
+    git -C "$r" checkout -q s/1 && two="$(git -C "$r" rev-parse HEAD)"
     for x in "$@" push; do
         case "$x" in
         revert) git -C "$r" revert --no-edit HEAD >/dev/null ;;
         rebase) git -C "$r" rebase -q origin/main ;;
         remove) git -C "$r" rm -q f2.txt && git -C "$r" commit -q -m "without f2" ;;
+        rename) git -C "$r" mv f2.txt g2.txt && git -C "$r" commit -q -m "f2 is g2" ;;
+        undo) git -C "$r" revert --no-commit HEAD ;;
+        drop) git -C "$r" rm -q g2.txt && git -C "$r" commit -q -m "without g2" ;;
+        change:*) echo more >>"$r/${x#change:}" && git -C "$r" add -A ;;
+        say:*) x="${x#say:}"; x="${x//@2/$two}"; git -C "$r" commit -q --allow-empty -m "${x//@short/${two:0:10}}" ;;
+        merged:*) echo "{\"state\":\"MERGED\",\"mergeCommit\":{\"oid\":\"$(git -C "$r" rev-parse HEAD)\"}}" >"$GHD/pr-${x#merged:}.json"
+            git -C "$W/origin.git" update-ref "refs/pull/${x#merged:}/head" "$two" ;;
         push) git -C "$r" push -q -f origin s/1 HEAD:refs/pull/1/head ;;
         esac
     done
     state 1 2
     "$LAND" "$S" --docs now >"$W/out" 2>&1; rc=$?
 }
-gone() {
-    [ "$rc" = 2 ] && [ "$(merged_of 1)" = 1 ] && ! on_branch main f2.txt && grep -q '^#2 waits: it is merged into s/1, not into main: neither its commit' "$W/out" && ! grep -q '^done e 02' "$GHD/ticket.log" 2>/dev/null \
+gone() { # <what happened> [kept: the file of PR 2 is on main, without its change]
+    [ "$rc" = 2 ] && [ "$(merged_of 1)" = 1 ] && { [ "${2:-}" = kept ] || ! on_branch main f2.txt; } && grep -q '^#2 waits: it is merged into s/1, not into main: neither its commit' "$W/out" && ! grep -q '^done e 02' "$GHD/ticket.log" 2>/dev/null \
         && ok "stack: $1 -> red, the ticket of PR 2 stays open" || bad "stack, $1: exit $rc: $(cat "$W/out")"
 }
-back() {
-    [ "$rc" = 0 ] && on_branch main f2.txt && grep -q '^#2 merged ' "$W/out" && ok "stack: $1 -> PR 2 counts" || bad "stack, $1: exit $rc: $(cat "$W/out")"
+back() { # <what happened> [<the file of PR 2 on main>]
+    [ "$rc" = 0 ] && on_branch main "${2:-f2.txt}" && grep -q '^#2 merged ' "$W/out" && ok "stack: $1 -> PR 2 counts" || bad "stack, $1: exit $rc: $(cat "$W/out")"
 }
 rework reverted revert; gone "PR 2 reverted in the branch of PR 1"
 rework reapplied revert revert; back "the revert of PR 2 reverted"
@@ -156,9 +165,40 @@ rework rebase-revert rebase revert; gone "the branch rebased, then PR 2 reverted
 rework revert-rebase revert rebase; gone "PR 2 reverted, then the branch rebased"
 rework reapplied-rebase revert revert push rebase; back "the revert of PR 2 reverted, then the branch rebased"
 rework removed remove; gone "the files of PR 2 removed with no word of a revert"
-rework unread revert revert rebase
-[ "$rc" = 3 ] && grep -q '^#2 waits: whether a change merged into another branch is on main cannot be told: the commit [0-9a-f]* cannot be fetched' "$W/out" && ! grep -q '^done e 02' "$GHD/ticket.log" 2>/dev/null \
-    && ok "stack: a revert names a commit nobody has -> unverified, neither green nor red" || bad "stack, unread revert: exit $rc: $(cat "$W/out")"
+# a revert that names a commit nobody can fetch (the branch was rebased before a push): its own change tells
+NOBODY=1234567890123456789012345678901234567890
+rework unread revert revert rebase; back "a revert of the revert names a commit nobody has, and its change is the way back"
+rework unread-gone undo "say:Revert it
+
+This reverts commit $NOBODY."; gone "a revert names a commit nobody has, and its change takes PR 2 out"
+rework unread-other change:base.txt "say:Revert another change
+
+This reverts commit $NOBODY."; back "a revert of a commit nobody has, in files PR 2 does not touch"
+unread_revert() {
+    [ "$rc" = 3 ] && grep -q "^#2 waits: whether a change merged into another branch is on main cannot be told: the commit [0-9a-f]* reverts .*$1.*close the ticket by hand" "$W/out" && ! grep -q '^done e 02' "$GHD/ticket.log" 2>/dev/null \
+        && ok "stack: $2 -> unverified, with the way out" || bad "stack, $2: exit $rc: $(cat "$W/out")"
+}
+rework unread-part change:f2.txt "say:Revert a part
+
+This reverts commit $NOBODY."; unread_revert 12345678 "a revert of a commit nobody has changes the file of PR 2 another way"
+rework unread-both "say:Two at once
+
+This reverts commit @2.
+
+This reverts commit $NOBODY."; unread_revert 12345678 "one commit takes PR 2 back and a commit nobody has"
+# the words of a revert: at the start of a line, by a short SHA, and as GitHub's Revert button writes them into a PR
+rework quoted "say:The log says: This reverts commit @2."; back "the words of a revert quoted inside a line"
+rework short change:f2.txt "say:Revert it
+
+This reverts commit @short (squash #2, 2026-10-28)."; gone "a revert by a short SHA, some lines by hand" kept
+rework button change:f2.txt "say:Revert \"squash #2\" (#5)
+
+Reverts o/r#2"; gone "PR 2 reverted by the button of GitHub, some lines by hand" kept
+rework button-twice change:f2.txt "say:Reverts o/r#2" merged:5 change:f2.txt "say:Reverts o/r#5"; back "the revert by the button reverted by the button"
+rework button-unread change:f2.txt "say:Reverts o/r#77"; unread_revert '#77' "a revert of a PR gh does not know changes the file of PR 2"
+# a file renamed on the way is the same file
+rework renamed rename; back "the file of PR 2 renamed in the branch of PR 1" g2.txt
+rework renamed-gone rename drop; gone "the file of PR 2 renamed, then removed with no word of a revert"
 # the branch of PR 1 comes to main with its commits, the revert among them
 stack history 1 2 && up 2
 git clone -q "$W/origin.git" "$W/rework" 2>/dev/null

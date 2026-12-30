@@ -550,39 +550,76 @@ function holdsChange(st, head, sha) {
     if (!inHistory(st, sha, head) && readChange(st, ["cherry", head, sha, `${sha}^`]).trim() !== `- ${sha}`) return false
     return !revertedIn(st, head, sha)
 }
-// Whether the reverts between the commit sha and head leave its change out: `git revert` names the commit it takes back, and
+// The commits a commit message takes back, by the words `git revert` writes and by those of GitHub's Revert button, each at
+// the start of a line: {name, sha}, sha null when nobody here can read that commit (a rebase gave it another id before a
+// push) or gh does not know the PR.
+function takenBack(st, message) {
+    const words = /^(?:This reverts commit ([0-9a-f]{7,40})\b|Reverts (?:([\w.-]+\/[\w.-]+))?#(\d+)\.?[ \t]*$)/gm
+    return [...message.matchAll(words)].map(([, commit, repository, pr]) => {
+        let sha = commit
+        if (pr) {
+            try {
+                sha = ghJson(st, ["pr", "view", pr, ...(repository ? ["--repo", repository] : []), "--json", "mergeCommit"], `gh pr view ${pr}`).mergeCommit?.oid
+            } catch (e) {
+                if (!(e instanceof Wait)) throw e
+            }
+        } else if (!SHA.test(commit)) sha = run([GIT, []], ["rev-parse", "-q", "--verify", `${commit}^{commit}`], st.repo).out.trim()
+        return { name: pr ? `#${pr}` : short(commit), sha: SHA.test(sha || "") && haveCommit(st, sha) ? sha : null }
+    })
+}
+// Whether the reverts between the commit sha and head leave its change out: a revert names the commit it takes back, and
 // a revert of that revert brings the change in again. A rebase changes the ids but not the names in the messages, so a
-// commit also counts by its patch id.
+// commit also counts by its patch id. A revert that names a commit nobody can read counts by its own change backwards;
+// when that is no commit known here, it matters only where it changes the same files, and then a person has to look.
+// Known limit: such a revert of a file that was renamed and mostly rewritten in one commit is not seen as one of the same file.
 function revertedIn(st, head, sha) {
+    const patchId = (...trees) => readChange(st, ["patch-id", "--stable"], readChange(st, ["diff-tree", "-p", ...trees])).split(" ")[0]
     const keys = (c) => {
         needCommit(st, c)
-        const id = readChange(st, ["patch-id", "--stable"], readChange(st, ["diff-tree", "-p", c])).split(" ")[0]
+        const id = patchId(c)
         return id ? [c, id] : [c]
     }
     const inside = new Set(keys(sha))
     const outside = new Set()
     let reverted = false
-    const log = readChange(st, ["log", "--no-show-signature", "--reverse", "--topo-order", "--fixed-strings", "--grep=This reverts commit ", "--format=%H%n%B%x00", `${sha}..${head}`])
+    const log = readChange(st, ["log", "--no-show-signature", "--reverse", "--topo-order", "--fixed-strings", "--grep=This reverts commit ", "--grep=Reverts ", "--format=%H%n%B%x00", `${sha}..${head}`])
     for (const entry of log.split("\0")) {
         const commit = entry.trim().slice(0, 40)
-        for (const [, named] of entry.matchAll(/This reverts commit ([0-9a-f]{40})/g)) {
-            const of = keys(named)
+        let known = false
+        let unknown = null
+        for (const { name, sha: named } of takenBack(st, entry)) {
+            const of = named ? keys(named) : [patchId(commit, `${commit}^`)]
             if (of.some((k) => inside.has(k))) reverted = true
             else if (of.some((k) => outside.has(k))) reverted = false
-            else continue
+            else {
+                if (!named) unknown = name
+                continue
+            }
+            known = true
             for (const k of keys(commit)) (reverted ? outside : inside).add(k)
         }
+        if (unknown && (known || changedFiles(st, `${commit}^`, commit).some((f) => filesOf(st, sha, head).has(f))))
+            throw unread(`whether a change merged into another branch is on ${st.branch} cannot be told: the commit ${short(commit)} reverts ${unknown}, which cannot be read here, and may take the change back — look at ${st.branch}, and when the change is there, close the ticket by hand`)
     }
     return reverted
+}
+const changedFiles = (st, from, to) => readChange(st, ["diff", "--name-only", "--no-renames", from, to, "--"]).split("\n").filter(Boolean)
+// The files the commit sha changed, under every name they got on the way to head.
+function filesOf(st, sha, head) {
+    const names = new Set(changedFiles(st, `${sha}^`, sha))
+    for (const line of readChange(st, ["log", "--no-show-signature", "--reverse", "--topo-order", "-M", "--diff-filter=R", "--name-status", "--format=", `${sha}..${head}`]).split("\n")) {
+        const [, from, to] = line.split("\t")
+        if (to && names.has(from)) names.add(to)
+    }
+    return names
 }
 // Whether the merged PR p brought any file the commit sha changed: a change taken out with no word of a revert leaves none.
 // p is read from its fork point, for its merge may be a squash, a merge commit or a rebase.
 function broughtFiles(st, p, merged, sha) {
     if (!SHA.test(merged || "")) return false
     needCommit(st, merged)
-    const files = (from, to) => readChange(st, ["diff", "--name-only", "--no-renames", from, to, "--"]).split("\n").filter(Boolean)
-    const brought = new Set(files(readChange(st, ["merge-base", `${merged}^`, p.headRefOid]).trim(), p.headRefOid))
-    return files(`${sha}^`, sha).some((f) => brought.has(f))
+    const names = filesOf(st, sha, p.headRefOid)
+    return changedFiles(st, readChange(st, ["merge-base", `${merged}^`, p.headRefOid]).trim(), p.headRefOid).some((f) => names.has(f))
 }
 // The commit statuses of a commit, the latest per context: {context: {state, description}}.
 function statuses(st, sha) {
