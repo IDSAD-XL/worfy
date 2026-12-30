@@ -36,7 +36,9 @@ Source: [spec.md](../spec.md), «Push»; вопрос 1 («да», владел�
 ## Готово, когда
 
 - [ ] Contract test с настоящим Worker-ом и подменой Apple: подпись JWT верна и берётся из памяти, все четыре ответа, отказ без ключа, слишком большое тело, чужой путь.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-server.test.ts --repeats 9` exit 0 · mac - · 3fc71f2adee9204a792fdd1b99706115af4b5c7e
 - [ ] Test: в ответах и log-е нет token-а, ключа и текста Apple.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/push-server.test.ts --repeats 9` exit 0 · mac - · 3fc71f2adee9204a792fdd1b99706115af4b5c7e
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
