@@ -113,8 +113,15 @@ Source: [spec.md](../spec.md), раздел 5
 | время конца turn-а из истории событий потеряно | `session-polls.test.ts` |
 | условие «только Claude» вернулось в чат; в чат закрытой Session | `poll-in-transcript.test.tsx` |
 
+**Test-ы, которые называют изменённые файлы** (250 с лишним файлов unit и contract, семью частями)
+
+- `masking-unreadable.test.ts` был красным по делу: он требует образец каждого поля события, а `skills` — новое. Образец добавлен. Test показал, что имя skill-а доходит до Linked machine под той же маской, что и остальной текст.
+- `app-orchestrators-pause.test.ts` и `eval-pilot.test.ts` покраснели под нагрузкой и зелёные отдельно; первый — с `WORFY_TEST_TIMEOUT_SCALE=6`.
+- Пять test-ов `masking-unreadable.test.ts` с девятью повторами: из пяти запусков один красный, при load average около 125, четыре зелёные. Причина красного не выяснена: журнал того запуска не сохранился.
+
 **Не проверено**
 
+- Весь набор test-ов и gate fast здесь не запускались.
 - E2E `test/e2e/codex-session.spec.ts` написан и сверен с fake app-server по строкам, но здесь не запускался: его первый запуск — в CI.
 - Строка в Needs you в этом e2e не проверяется: сценарий fake-а на `thread/read` отвечает отказом. Её держат contract test-ы.
 
