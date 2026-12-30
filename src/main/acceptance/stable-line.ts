@@ -30,7 +30,7 @@ import { numberedVersion } from '../../shared/version-number'
 import type { Ticket } from '../../shared/workflow/types'
 import { doneOnlyInBranch } from '../../shared/workflow/waves'
 import { validBranchName } from '../git/branch-name'
-import { loginOf, OWN_PULL_FIELDS, ownPulls, pullHeadShape } from '../github/own-pull'
+import { AccountLogins, OWN_PULL_FIELDS, ownPulls, pullHeadShape } from '../github/own-pull'
 import { SEARCH_INTERVAL_MS } from '../github/prs'
 import { readStableMetadata, stableCopyPath } from '../update/stable-copy'
 import { ancestryFor, type GitAncestry } from '../workflow/git-ancestry'
@@ -159,6 +159,7 @@ export class StableLine {
   private readonly ancestors: GitAncestry
   /** The git of the line: behind the limit of the ancestry paths. */
   private readonly git: GitRunner
+  private readonly logins: AccountLogins
   private readonly merges: Kept<Merge>
   private readonly presence: Kept<Presence>
   private readonly ancestry: Kept<Ancestry>
@@ -171,6 +172,7 @@ export class StableLine {
     const now = sources.now ?? Date.now
     this.ancestors = ancestryFor(sources.git ?? gitRunner)
     this.git = this.ancestors.git
+    this.logins = new AccountLogins(now)
     this.merges = new Kept(now, onChange)
     this.presence = new Kept(now, onChange)
     this.ancestry = new Kept(now, onChange)
@@ -252,7 +254,8 @@ export class StableLine {
         const args = ['pr', 'list', '--head', ref.branch, '--state', 'merged', '--json', `number,state,mergeCommit,${OWN_PULL_FIELDS}`, '--limit', '10']
         const gh = (each: readonly string[]) => this.sources.gh(root, each)
         const found = z.array(pullSchema.extend(pullHeadShape)).parse(JSON.parse(await gh(args)))
-        merge = mergeOf((await ownPulls(found, () => loginOf(gh)))[0])
+        // Throws when it has to know the account and gh never said it: GitHub did not answer, not "no merged PR".
+        merge = mergeOf((await ownPulls(found, this.logins.forRead(root, gh)))[0])
       } else {
         merge = { kind: 'none' }
       }

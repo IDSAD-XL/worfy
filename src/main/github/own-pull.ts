@@ -5,8 +5,10 @@
 //
 // - What GitHub did not say decides nothing: without `isCrossRepository`, or without the owner of the fork, the PR is
 //   taken as before this rule. An owner that is null or empty is a deleted fork, and that is nobody's.
-// - The account is who gh says it is (`gh api user`), asked only when a PR of a fork is met. Not answered, the PR of a
-//   fork is not taken: the read goes on without it, and the next one asks again.
+// - A PR that a `PR:` line of a Ticket names is that Ticket's from any fork (ticketNaming of src/shared/pr-inbox/rows.ts).
+// - The account is who gh says it is (`gh api user`, AccountLogins), asked only when a PR of a fork is met. A refusal
+//   keeps the login known before. While none was ever known the PR of a fork is nobody's yet: the reader says so with
+//   gh's reason, and the next read asks again.
 //
 // shortcut: `gh api user` answers for github.com; on a GitHub Enterprise Server a person's own fork is not told from
 // another's and is left out. Ask with `--hostname` of the Project's `origin` when a Project on such a server needs it.
@@ -17,6 +19,8 @@ import { same } from './inbox-groups'
 export const OWN_PULL_FIELDS = 'isCrossRepository,headRepositoryOwner'
 /** The gh call that says which account gh runs as. */
 export const LOGIN_ARGS = ['api', 'user', '--jq', '.login'] as const
+/** How long a login gh gave is taken without asking again. */
+export const LOGIN_INTERVAL_MS = 5 * 60_000
 
 /** What gh gives of where a PR comes from; a field absent - gh did not give it. */
 export interface PullHead {
@@ -39,20 +43,45 @@ export function forkOwnerOf(pull: PullHead): string | null | undefined {
 /** Whether what comes from the fork of `owner` (forkOwnerOf) belongs to the Project whose account is `login`; null - not known. */
 export const isOwnFork = (owner: string | null | undefined, login: string | null): boolean => owner === undefined || (login !== null && same(owner, login))
 
-/** Asks gh which account it runs as; null when it does not say. */
-export async function loginOf(gh: (args: readonly string[]) => Promise<string>): Promise<string | null> {
-  try {
-    return (await gh(LOGIN_ARGS)).trim() || null
-  } catch {
-    return null
+/** Which account gh runs as; without a name - none was ever known, and why gh does not say. */
+export type LoginAnswer = { name: string } | { name: null; refused: string }
+
+/** The accounts gh runs as, by Project root: each asked again LOGIN_INTERVAL_MS after its last answer. */
+export class AccountLogins {
+  private readonly known = new Map<string, { name: string; at: number }>()
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** The question for one read of `root`: gh is asked at most once however many forks the read meets, and only when it is called. */
+  forRead(root: string, gh: (args: readonly string[]) => Promise<string>): () => Promise<LoginAnswer> {
+    let answer: Promise<LoginAnswer> | undefined
+    return () => (answer ??= this.ask(root, gh))
+  }
+
+  private async ask(root: string, gh: (args: readonly string[]) => Promise<string>): Promise<LoginAnswer> {
+    const before = this.known.get(root)
+    if (before !== undefined && this.now() - before.at < LOGIN_INTERVAL_MS) return { name: before.name }
+    let reason = 'it printed nothing'
+    try {
+      const name = (await gh(LOGIN_ARGS)).trim()
+      if (name !== '') {
+        this.known.set(root, { name, at: this.now() })
+        return { name }
+      }
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error)
+    }
+    return before === undefined ? { name: null, refused: `gh api user did not say which account gh runs as: ${reason}` } : { name: before.name }
   }
 }
 
-/** The login for `owners` (forkOwnerOf): asked only when one of them is a fork that somebody has. */
-export const loginFor = async (owners: Iterable<string | null | undefined>, login: () => Promise<string | null>): Promise<string | null> => ([...owners].some((owner) => typeof owner === 'string') ? login() : null)
-
-/** The PRs of `pulls` that are the Project's own. */
-export async function ownPulls<T extends PullHead>(pulls: readonly T[], login: () => Promise<string | null>): Promise<T[]> {
-  const who = await loginFor(pulls.map(forkOwnerOf), login)
-  return pulls.filter((pull) => isOwnFork(forkOwnerOf(pull), who))
+/**
+ * The PRs of `pulls` that are the Project's own, and those that `named` takes whoever's fork they are from (a `PR:` line).
+ * Throws gh's reason when it has to know the account of the Project and none was ever known.
+ */
+export async function ownPulls<T extends PullHead>(pulls: readonly T[], login: () => Promise<LoginAnswer>, named: (pull: T) => boolean = () => false): Promise<T[]> {
+  const undecided = pulls.some((pull) => typeof forkOwnerOf(pull) === 'string' && !named(pull))
+  const who = undecided ? await login() : null
+  if (who !== null && who.name === null) throw new Error(who.refused)
+  return pulls.filter((pull) => isOwnFork(forkOwnerOf(pull), who?.name ?? null) || named(pull))
 }

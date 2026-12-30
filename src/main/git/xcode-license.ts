@@ -1,7 +1,8 @@
 // Whether git of this Mac stands still because nobody accepted the license of Xcode (worfy-polish ticket 593). The git of
 // macOS then answers every call with exit code 69 and these words, and each screen of worfy shows an empty list or an
-// error of its own. The readers that ask git all the time - the workflow (src/main/workflow/main-ref.ts, reader.ts) and
-// its fetch - hand each answer to noteGit; the listeners hear of the first refusal and of the first answer after it.
+// error of its own. The readers of the workflow, which ask git all the time (src/main/workflow/main-ref.ts, reader.ts),
+// hand each answer to noteGit, and its fetch each failure: it may run another git, so its success ends no refusal. The
+// listeners hear of the first refusal and of the first answer after it.
 // Health then asks git itself (src/main/first-run/git-row.ts): a note alone is not the row. Nothing here runs a program.
 
 /** What git says then: "You have not agreed to the Xcode license agreements. Please run 'sudo xcodebuild -license' ..."; older ones differ but for the command. */

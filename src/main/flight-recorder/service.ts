@@ -55,7 +55,7 @@ import type { readNewLines } from '../claude-home/tail'
 import { workerStopped } from '../usage/transcript-index/client'
 import { marksInFile, gitRunner, type GitRunner } from '../workflow/stages'
 import { readGateLogs } from './gate-logs'
-import { GITHUB_READ_INTERVAL_MS, GithubReader } from './github'
+import { GITHUB_READ_INTERVAL_MS, GithubReader, type NamingTicket } from './github'
 import { JournalTail, projectOfLines } from './journal-tail'
 import { readLocalVerdicts, type LocalTicket } from './local-verdicts'
 import { localRunTimelines, type RunTimelinesPort, type TimelineQuestion } from './run-timelines'
@@ -114,6 +114,8 @@ export interface FlightRecorderOptions {
   running: (projectId: string, epic: string) => boolean
   /** The branch of each Ticket of the Epic by number (the Ticket's `Branch:` line, else `<epic>/<NN>`). */
   branches?: (root: string, epic: string) => Promise<ReadonlyMap<number, string>>
+  /** The Tickets of the Project: a PR that a `PR:` line names is its Ticket's from any fork (github.ts); none by default. */
+  tickets?: (root: string) => Promise<readonly NamingTicket[]>
   git?: GitRunner
   /** The host behind the ssh name of remote `origin` (ssh-host.ts); `ssh -G` by default. */
   sshHost?: SshHost
@@ -603,7 +605,7 @@ export class FlightRecorder {
     } else {
       const read =
         profile.accountUnread === undefined
-          ? await this.github.read(root, tickets.map(({ branch }) => branch), { retry })
+          ? await this.github.read(root, tickets.map(({ branch }) => branch), { retry, tickets: (await this.options.tickets?.(root).catch(() => [])) ?? [] })
           : { answer: null, error: profile.accountUnread, at: again ? now : (keptAt ?? now) }
       if (read.answer === null) {
         github = githubNoAnswer()

@@ -126,6 +126,7 @@ export function sharedFlightRecorder(): Promise<FlightRecorder> {
         const model = await workflowHub.model(root)
         return new Map((model?.tickets ?? []).filter((ticket) => ticket.epic === epic).map((ticket) => [ticket.num, branchOfTicket(ticket)]))
       },
+      tickets: async (root) => (await workflowHub.model(root))?.tickets ?? [],
     })
     // The live timer and the kept lines go with the app.
     app.on('will-quit', () => recorder.dispose())

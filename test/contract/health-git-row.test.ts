@@ -91,7 +91,23 @@ describe('the git rows of Health and the license of Xcode', () => {
     await settle()
     expect([status(), checked]).toEqual([['fail', 'warn'], ['git', 'git-identity']])
     git.answer = WORKS
-    await read().catch(() => undefined)
+    // The next question of a reader, which asks all the time (the fetch may run another git: the test below).
+    await runGit('/project', ['rev-parse', 'HEAD'])
+    await settle()
+    expect([status(), checked.length]).toEqual([['ok', 'ok'], 4])
+  })
+
+  it('a fetch that works by another git of the terminal does not end the refusal: the readers hear when their own git answers', async () => {
+    git.answer = REFUSES
+    await runGit('/project', ['status']).catch(() => undefined)
+    await settle()
+    // The fetch runs by the PATH of the terminal: a git of Homebrew needs no license of Xcode.
+    git.answer = WORKS
+    await READERS['the fetch of the main branch']!()
+    await settle()
+    expect(checked).toHaveLength(2)
+    // The person has accepted the license in a terminal of worfy: no focus comes, the next reader ends it.
+    await runGit('/project', ['status'])
     await settle()
     expect([status(), checked.length]).toEqual([['ok', 'ok'], 4])
   })

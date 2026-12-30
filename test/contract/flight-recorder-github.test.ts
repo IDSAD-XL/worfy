@@ -194,6 +194,73 @@ describe('the night Run from gh', () => {
     }
   })
 
+  describe('whose fork a PR is from (worfy-polish ticket 593)', () => {
+    const oid = (digits: string) => digits.repeat(20)
+    const forkPr = (number: number, owner: string, extra: object = {}) => ({ number, url: `https://github.com/example/demo/pull/${number}`, headRefName: 'demo/01', state: 'OPEN', isCrossRepository: true, headRepositoryOwner: { login: owner }, commits: [{ oid: oid(String(number)) }], ...extra })
+    /** A reader over these PRs, whose branch has the CI runs 1 on commit 11.. and 2 on commit 12..; `says` changes who gh is, null: it refuses to say. */
+    function forks(prs: unknown[], login: string | null = 'octo-user') {
+      let now = 0
+      const asked: string[] = []
+      const reader = new GithubReader({
+        gh: async (_root, args) => {
+          asked.push(args.slice(0, 2).join(' '))
+          if (args[0] === 'api') {
+            if (login === null) throw new Error('HTTP 403: API rate limit exceeded')
+            return `${login}\n`
+          }
+          return JSON.stringify(args[0] === 'pr' ? prs : [{ databaseId: 1, headSha: oid('11') }, { databaseId: 2, headSha: oid('12') }])
+        },
+        now: () => now,
+      })
+      const numbers = ({ answer }: GithubRead) => answer?.prs.map((each) => each.number)
+      return { reader, numbers, logins: () => asked.filter((call) => call === 'api user').length, says: (next: string | null) => void (login = next), later: (ms: number) => void (now += ms) }
+    }
+
+    it('a refusal of `gh api user` keeps the login known before', async () => {
+      const { reader, numbers, logins, says, later } = forks([forkPr(12, 'octo-user'), forkPr(13, 'stranger')])
+      expect(numbers(await reader.read('/r', ['demo/01']))).toEqual([12])
+      later(MINUTE)
+      await reader.read('/r', ['demo/01'])
+      expect(logins()).toBe(1)
+      later(5 * MINUTE)
+      says(null)
+      expect(numbers(await reader.read('/r', ['demo/01']))).toEqual([12])
+      expect(logins()).toBe(2)
+    })
+
+    it('a login never known: GitHub did not answer, with the reason, not a Run without PRs; Retry asks again', async () => {
+      const { reader, numbers, logins, says } = forks([forkPr(12, 'octo-user')], null)
+      const read = await reader.read('/r', ['demo/01', 'demo/02'])
+      expect(read).toMatchObject({ answer: null, error: 'gh api user did not say which account gh runs as: HTTP 403: API rate limit exceeded' })
+      expect(logins()).toBe(1)
+      says('octo-user')
+      expect(numbers(await reader.read('/r', ['demo/01', 'demo/02'], { retry: true }))).toEqual([12, 12])
+    })
+
+    it('a PR that a `PR:` line of the Ticket names is the Ticket\'s from any fork, with its CI, and nobody is asked who gh is', async () => {
+      const { reader, logins } = forks([forkPr(12, 'stranger')], null)
+      const { answer } = await reader.read('/r', ['demo/01'], { tickets: [{ epic: 'demo', num: 1, prs: [{ repo: 'example/demo', number: 12 }] }] })
+      expect(answer?.prs.map((each) => [each.number, each.ciRuns?.map((run) => run.databaseId)])).toEqual([[12, [1, 2]]])
+      expect(logins()).toBe(0)
+    })
+
+    it('a PR that another Ticket names, or a line of another repository, is not this one\'s', async () => {
+      for (const ticket of [{ epic: 'demo', num: 2, pr: 12 }, { epic: 'demo', num: 1, prs: [{ repo: 'other', number: 12 }] }]) {
+        const { reader, numbers } = forks([forkPr(12, 'stranger')])
+        expect(numbers(await reader.read('/r', ['demo/01'], { tickets: [ticket] }))).toEqual([])
+      }
+    })
+
+    it('keeps the CI of the own PR when somebody took its commits into a fork and added one', async () => {
+      const own = { number: 11, headRefName: 'demo/01', state: 'OPEN', isCrossRepository: false, headRefOid: oid('11'), commits: [{ oid: oid('11') }] }
+      const taken = forkPr(12, 'stranger', { headRefOid: oid('12'), commits: [{ oid: oid('11') }, { oid: oid('12') }] })
+      const runs = async (prs: unknown[]) => (await forks(prs).reader.read('/r', ['demo/01'])).answer?.prs.map((each) => [each.number, each.ciRuns?.map((run) => run.databaseId)])
+      expect(await runs([taken, own])).toEqual([[11, [1]]])
+      // gh gave no commits of the own PR: its head tells its runs.
+      expect(await runs([taken, { ...own, commits: undefined }])).toEqual([[11, [1]]])
+    })
+  })
+
   it('gives the Wait other-machine of #468: from its opening to the Mac checks report', async () => {
     const world = await nightWorld()
     const local = await nightLocal()

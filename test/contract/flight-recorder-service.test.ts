@@ -233,6 +233,24 @@ describe('the Runs of a Project', () => {
       expect(ticketSpans(view, 'alpha/01').some((span) => span.links.pr === 42)).toBe(false)
     })
 
+    it('a PR from somebody else\'s fork is on the timeline of the Ticket whose `PR:` line names it, and of no other (worfy-polish ticket 593)', async () => {
+      const data = await folder('data')
+      const id = await queueRun(data)
+      const gh = async (_root: string, args: readonly string[]): Promise<string> => {
+        if (args[0] === 'api') return 'octo-user\n'
+        if (args[0] !== 'pr') return '[]'
+        const head = args[args.indexOf('--head') + 1]!
+        const number = head === 'beta/01' ? 42 : 41
+        return JSON.stringify([{ number, url: `https://github.com/example/demo/pull/${number}`, headRefName: head, state: 'OPEN', createdAt: at('10:15'), commits: [], isCrossRepository: true, headRepositoryOwner: { login: 'stranger' } }])
+      }
+      const tickets = async () => [{ epic: 'alpha', num: 1 }, { epic: 'beta', num: 1, pr: 42 }]
+      const recorder = new FlightRecorder({ env: { WORFY_DATA_DIR: data }, harnessHome: await folder('harness'), projectRoot: () => base, profile: async () => profileOf(), gh, running: () => false, git: noGit, tickets })
+      const view = await recorder.view('p-1', id)
+      expect(view.github.state).toBe('answered')
+      expect(ticketSpans(view, 'beta/01').some((span) => span.links.pr === 42)).toBe(true)
+      expect(view.timeline.spans.some((span) => span.links.pr === 41)).toBe(false)
+    })
+
     it('the Ticket of the second Epic without a PR reads its own marks file, beta-01', async () => {
       const data = await folder('data')
       const id = await queueRun(data)

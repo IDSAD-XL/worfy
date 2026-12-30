@@ -41,12 +41,13 @@ export interface GithubRun extends GhRun {
 
 /** A PR of `gh pr list --json` with the fields the reader asks for (PR_FIELDS of github.ts) and the runs it found. */
 export interface GithubPr extends GhPr {
+  url?: string
   headRefOid?: string | null
   baseRefName?: string
   reviewDecision?: string | null
   reviews?: { state?: string; submittedAt?: string | null }[]
   closedAt?: string | null
-  /** Where it comes from; `login` is the owner of the fork. The reader keeps only the Project's own PRs by them. */
+  /** Where it comes from; `login` is the owner of the fork. The reader keeps the Project's own PRs by them, and those a Ticket names. */
   isCrossRepository?: boolean | null
   headRepositoryOwner?: { login?: string | null } | null
   commits?: (GhCommit & { oid?: string })[]

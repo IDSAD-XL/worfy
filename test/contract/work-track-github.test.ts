@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountAuth, ghRunner, PrTracker } from '../../src/main/github/prs'
-import { GITHUB_READ_INTERVAL_MS, WorkGithubReader } from '../../src/main/work-track/github'
+import { GITHUB_READ_INTERVAL_MS, WorkGithubReader, type WorkGithubReaderOptions } from '../../src/main/work-track/github'
 import type { Period } from '../../src/shared/work-track/facts'
 import { periodBounds, periodDays } from '../../src/shared/work-track/lanes'
 
@@ -106,7 +106,7 @@ function run(id: number, branch: string, sha: string, startedAt: number, conclus
  * Project's account, and the reader on `PrTracker.gh`. `calls()` — the gh calls but `auth token`, with the
  * GH_TOKEN each had.
  */
-async function world(data: { prs: Pr[]; runs: Run[] }, now: number) {
+async function world(data: { prs: Pr[]; runs: Run[] }, now: number, tickets?: WorkGithubReaderOptions['tickets']) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'worfy-wt-gh-')))
   temps.push(dir)
   const root = join(dir, 'project')
@@ -120,7 +120,7 @@ async function world(data: { prs: Pr[]; runs: Run[] }, now: number) {
   let clock = now
   const runGh = ghRunner({ processEnv: { WORFY_GH: STAND_IN }, env: async () => ({ ...process.env, WT_GH_DATA: dataFile, WT_GH_LOG: log, WT_GH_FAIL: failFile, WT_GH_ACCOUNT: ACCOUNT, WT_GH_TOKEN: TOKEN }) })
   const tracker = new PrTracker({ run: runGh, auth: accountAuth({ account: () => Promise.resolve(ACCOUNT), run: runGh }) })
-  const reader = new WorkGithubReader({ gh: (at, args) => tracker.gh(at, args), now: () => clock })
+  const reader = new WorkGithubReader({ gh: (at, args) => tracker.gh(at, args), now: () => clock, ...(tickets === undefined ? {} : { tickets }) })
   const calls = async (): Promise<{ token: string | null; args: string[] }[]> =>
     (await readFile(log, 'utf8'))
       .split('\n')
@@ -237,6 +237,47 @@ describe('the merged PRs and the CI runs of a period', () => {
       ['gh-run:9004', 'epic-1/07'],
     ])
     expect((await world_.calls()).filter((call) => call.args[1] === 'user')).toHaveLength(1)
+  })
+
+  it('ties the PR and the CI of a fork to the Ticket whose `PR:` line names it, whatever its branch is called (worfy-polish ticket 593)', async () => {
+    const data = repository(WEEK, 5)
+    for (const pr of data.prs.slice(0, 3)) pr.fork = 'stranger'
+    data.prs[2]!.headRefName = 'patch-1'
+    const world_ = await world(data, periodBounds(WEEK).end + HOUR, async () => [{ epic: 'demo', num: 7, pr: 1000 }, { epic: 'demo', num: 8, prs: [{ repo: REPO.name, number: 1001 }] }, { epic: 'demo', num: 9, prs: [{ repo: 'other', number: 1002 }] }])
+    // Nobody needs to know the account for a PR the Ticket names.
+    await world_.fail('user', 'HTTP 403')
+    const { facts, gaps } = await world_.reader.read(world_.root, REPO, WEEK)
+    expect(gaps).toEqual([])
+    const tied = facts.filter((fact) => fact.epic === 'demo').map((fact) => [fact.id, `${fact.epic}/${fact.ticket}`]).sort()
+    expect(tied).toEqual([['gh-pr:1000', 'demo/07'], ['gh-pr:1001', 'demo/08'], ['gh-run:1000', 'demo/07'], ['gh-run:1001', 'demo/08']])
+  })
+
+  it('a refusal to say who the account is keeps the login known before; never known, the period says GitHub did not answer (worfy-polish ticket 593)', async () => {
+    const data = repository(WEEK, 5)
+    data.prs[1]!.fork = ACCOUNT
+    const known = await world(data, periodBounds(WEEK).end + HOUR)
+    const never = await world(data, periodBounds(WEEK).end + HOUR)
+    const own = (read: { facts: { id: string; epic?: string }[] }) => read.facts.find((fact) => fact.id === 'gh-pr:1001')?.epic
+    expect(own(await known.reader.read(known.root, REPO, WEEK))).toBe('epic-1')
+    known.later(6 * 60_000)
+    for (const each of [known, never]) await each.fail('user', 'HTTP 403: API rate limit exceeded')
+    const again = await known.reader.read(known.root, REPO, WEEK)
+    expect([own(again), again.gaps]).toEqual(['epic-1', []])
+    const read = await never.reader.read(never.root, REPO, WEEK)
+    expect(own(read)).toBeUndefined()
+    // The rest of the period is there.
+    expect(read.facts).toHaveLength(10)
+    const { start, end } = periodBounds(WEEK)
+    expect(read.gaps).toEqual([{ source: 'github', start: iso(start), end: iso(end), why: 'GitHub did not answer: gh api user did not say which account gh runs as: HTTP 403: API rate limit exceeded' }])
+  })
+
+  it('a login never known is no gap when the only forks are of branches that name no Ticket (worfy-polish ticket 593)', async () => {
+    const data = repository(WEEK, 5)
+    Object.assign(data.prs[1]!, { fork: 'stranger', headRefName: 'patch-1' })
+    const world_ = await world(data, periodBounds(WEEK).end + HOUR)
+    await world_.fail('user', 'HTTP 403')
+    const read = await world_.reader.read(world_.root, REPO, WEEK)
+    expect([read.gaps, read.facts.length]).toEqual([[], 10])
   })
 
   it('asks nobody who the account is when no PR and no run is from a fork (worfy-polish ticket 593)', async () => {

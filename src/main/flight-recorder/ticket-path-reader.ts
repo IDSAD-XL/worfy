@@ -40,7 +40,7 @@ import { appNow } from '../clock'
 import type { GithubHealth } from '../github/github-health'
 import { readTicketStatusChanges, type GitLines } from '../work-track/ticket-status'
 import { branchOfTicket, gitRunner, marksInFile, type GitRunner } from '../workflow/stages'
-import { GithubReader, type GithubRead } from './github'
+import { GithubReader, type GithubRead, type NamingTicket } from './github'
 import { readLocalVerdicts } from './local-verdicts'
 import type { RunProfile } from './service'
 
@@ -64,8 +64,8 @@ export const GIT_NO_ANSWER = 'the history of its Status line was not read: git d
  */
 export const SEVERAL_REPOS = 'a Project over several repositories: GitHub, the marks and the reflog are not read'
 
-/** What the reader needs of a Ticket: the workflow model's Ticket. */
-export type TicketRef = Pick<Ticket, 'epic' | 'num' | 'branch' | 'state' | 'statusAt'>
+/** What the reader needs of a Ticket: the workflow model's Ticket, with the lines that name its PRs. */
+export type TicketRef = Pick<Ticket, 'epic' | 'num' | 'branch' | 'state' | 'statusAt'> & NamingTicket
 
 export type TicketPathState =
   /** The first read of the Ticket goes on. */
@@ -146,7 +146,7 @@ export const ticketIdOf = (ref: Pick<Ticket, 'epic' | 'num'>): string => `${ref.
 const standingOf = (ref: TicketRef): string => `${ref.state} ${ref.statusAt ?? ''}`
 const inWork = (ref: TicketRef): boolean => ref.state === 'work' || ref.state === 'blocked'
 /** What the reader keeps of a Ticket of the workflow model. */
-const refOf = (found: TicketRef): TicketRef => ({ epic: found.epic, num: found.num, state: found.state, branch: found.branch ?? null, statusAt: found.statusAt ?? null })
+const refOf = (found: TicketRef): TicketRef => ({ epic: found.epic, num: found.num, state: found.state, branch: found.branch ?? null, statusAt: found.statusAt ?? null, repo: found.repo, pr: found.pr, repos: found.repos, prs: found.prs })
 /** Whether the Project's Tickets end with a PR, so GitHub holds their life. */
 const asksGithub = (profile: RunProfile): boolean => profile.mode !== 'silent' && profile.finish !== 'local-green'
 const STATE_OF: Partial<Record<Ticket['state'], 'claimed' | 'blocked' | 'done'>> = { work: 'claimed', blocked: 'blocked', done: 'done' }
@@ -277,7 +277,7 @@ export class TicketPathReader {
         const profile = await this.options.profile(root)
         // No search in the root of a Project over several repositories either: it is none itself.
         const several = await this.several(root)
-        shared = { profile, several, github: !several && asksGithub(profile) && profile.accountUnread === undefined ? this.github.read(root, unread.map(branchOfTicket), { prefix: `${epic}/`, retry: unread.some((ref) => this.moved(projectId, ref)) }) : null }
+        shared = { profile, several, github: !several && asksGithub(profile) && profile.accountUnread === undefined ? this.github.read(root, unread.map(branchOfTicket), { prefix: `${epic}/`, retry: unread.some((ref) => this.moved(projectId, ref)), tickets: unread }) : null }
       } catch {
         // Each Ticket's read asks the Profile again and fails with the reason.
       }
@@ -530,7 +530,7 @@ export class TicketPathReader {
         withPr = null
       } else if (asksGithub(profile)) {
         asked = profile.accountUnread === undefined
-        const read = profile.accountUnread === undefined ? await (shared?.github ?? this.github.read(root, [branch], { retry })) : { answer: null, error: profile.accountUnread }
+        const read = profile.accountUnread === undefined ? await (shared?.github ?? this.github.read(root, [branch], { retry, tickets: [ref] })) : { answer: null, error: profile.accountUnread }
         if (read.answer === null) {
           problems.push(`GitHub did not answer: ${read.error}`)
           unread.passing = true

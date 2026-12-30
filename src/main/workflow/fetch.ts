@@ -172,7 +172,8 @@ export function gitFetch(env: HarnessScriptEnvSource, timeoutMs: number = FETCH_
           [...FETCH_CONFIG, 'fetch', '--quiet', '--prune', '--no-write-fetch-head', 'origin', `refs/heads/${branch}`],
           { cwd: root, env: each, timeout: limitMs, signal, encoding: 'utf8', windowsHide: true },
           (error, _stdout, stderr) => {
-            noteGit(error)
+            // Its success says nothing of the git of the readers: the PATH of the terminal may name another one.
+            if (error !== null) noteGit(error)
             resolvePromise({ ok: error === null, stopped: error?.killed === true, stderr, error })
           },
         )

@@ -60,7 +60,7 @@ import { dataRoot } from '../storage/paths'
 import type { HistoryPart } from '../vendors/history'
 import type { SourceLayout } from '../workflow/main-ref'
 import { gitRunner, type GitRunner } from '../workflow/stages'
-import { GITHUB_READ_INTERVAL_MS, WorkGithubReader } from './github'
+import { GITHUB_READ_INTERVAL_MS, WorkGithubReader, type WorkGithubReaderOptions } from './github'
 import { readGateRuns, readWaveMarkers, sameWave, type MarkerWave } from './harness-state'
 import { readTicketStatusFacts } from './ticket-status'
 import { withWaveParents, type JournalWave } from './wave-parents'
@@ -88,6 +88,8 @@ export interface WorkTrackOptions {
   canvas: (projectId: string) => Promise<readonly CanvasSession[]>
   /** A read-only gh command in the Project's root as its account (PrTracker.gh of src/main/github/prs.ts). */
   gh: (root: string, args: readonly string[]) => Promise<string>
+  /** The Tickets of the Project, for the PRs of forks their `PR:` lines name (WorkGithubReaderOptions); none by default. */
+  tickets?: NonNullable<WorkGithubReaderOptions['tickets']>
   /** Whether Autopilot works on this Epic of the Project now (running or waiting, not stopped). */
   running: (projectId: string, epic: string) => boolean
   /**
@@ -253,7 +255,7 @@ export class WorkTrackService {
     this.env = options.env ?? process.env
     this.now = options.now ?? Date.now
     this.git = options.git ?? gitRunner
-    this.github = new WorkGithubReader({ gh: options.gh, now: this.now })
+    this.github = new WorkGithubReader({ gh: options.gh, now: this.now, ...(options.tickets === undefined ? {} : { tickets: options.tickets }) })
   }
 
   /** The Work track of the Project over the period, computed now. */

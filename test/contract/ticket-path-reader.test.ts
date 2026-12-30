@@ -98,6 +98,8 @@ interface WorldOptions {
   merged?: readonly number[]
   /** Tickets whose branch has two merged PRs: opened again after Done. */
   twice?: readonly number[]
+  /** Every PR comes from the fork of this account; gh runs as `octo-user`. */
+  fork?: string
   /** What gh waits for before it answers, asked at each call. */
   hold?: () => Promise<void> | undefined
   profile?: RunProfile
@@ -127,10 +129,14 @@ function world(tickets: TicketRef[], options: WorldOptions = {}): World {
   const ghStandIn: TicketPathReaderOptions['gh'] = async (_root, args) => {
     gh.push([...args])
     await options.hold?.()
+    if (args[0] === 'api') return 'octo-user\n'
     if (args[0] === 'pr') {
+      const of = (num: number, state: TicketState | undefined) => ({ ...prOf(num, state === 'done'), url: `https://github.com/example/demo/pull/${100 + num}`, isCrossRepository: true, headRepositoryOwner: { login: options.fork } })
+      if (args.includes('--search')) return JSON.stringify(all().map((item) => of(item.num, item.state)))
       const num = numOfBranch(args[args.indexOf('--head') + 1] ?? '')
       const state = all().find((item) => item.num === num)?.state
       if (state === 'open') return '[]'
+      if (options.fork !== undefined) return JSON.stringify([of(num, state)])
       if (twice.has(num)) return JSON.stringify([prOf(num, true, 300 + num), prOf(num, true)])
       return JSON.stringify([prOf(num, state === 'done' || merged.has(num))])
     }
@@ -225,6 +231,18 @@ describe('the path of one Ticket', () => {
     const one = world([ticket(7, 'work')], { severalRepos: false })
     readPath(await one.reader.read(PROJECT, ticket(7, 'work')))
     expect(one.gh.map((args) => args.slice(0, 2).join(' '))).toEqual(['pr list', 'run list'])
+  })
+
+  it('a PR from somebody else\'s fork is on the path of the Ticket only when its `PR:` line names it, read alone or with its Epic (worfy-polish ticket 593)', async () => {
+    // The Ticket model gives its lines whole: the reader keeps those that name PRs.
+    const named: TicketRef = { ...ticket(3, 'done'), pr: 103 }
+    const other = ticket(4, 'done')
+    const ran = (state: TicketPathState) => readPath(state).stages.some((stage) => stage.ci?.runs === 2)
+    const alone = world([named, other], { fork: 'stranger' })
+    expect(ran(await alone.reader.read(PROJECT, (await alone.reader.lookup(PROJECT, EPIC, 3))!))).toBe(true)
+    expect(ran(await alone.reader.read(PROJECT, other))).toBe(false)
+    const together = await world([named, other], { fork: 'stranger' }).reader.readEpic(PROJECT, EPIC)
+    expect(together.map((each) => [each.ticket, ran(each.state)])).toEqual([['ep/03', true], ['ep/04', false]])
   })
 
   it('a branch with two merged PRs (a Ticket opened again after Done) still costs 2 gh calls', async () => {

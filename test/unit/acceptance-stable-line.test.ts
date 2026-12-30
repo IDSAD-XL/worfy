@@ -75,10 +75,10 @@ interface Pr {
   fork?: string
 }
 
-function gh(prs: Pr[], calls: string[], refuse = false): StableLineSources['gh'] {
+function gh(prs: Pr[], calls: string[], refuse: boolean | 'login' = false): StableLineSources['gh'] {
   return async (_root, args) => {
     calls.push(args.join(' '))
-    if (refuse) throw new Error('HTTP 403: API rate limit exceeded')
+    if (refuse === true || (refuse === 'login' && args[0] === 'api')) throw new Error('HTTP 403: API rate limit exceeded')
     if (args.join(' ') === 'api user --jq .login') return 'octo-user\n'
     const view = (pr: Pr) => ({ number: pr.number, state: pr.state ?? (pr.merge === null ? 'OPEN' : 'MERGED'), mergeCommit: pr.merge === null ? null : { oid: pr.merge }, isCrossRepository: pr.fork !== undefined, headRepositoryOwner: { login: pr.fork ?? 'example' } })
     if (args[0] === 'pr' && args[1] === 'view') {
@@ -125,7 +125,8 @@ interface Setup {
   /** Whether this copy checks for updates (its Update service is on); true by default. */
   checks?: boolean
   shallow?: boolean
-  refuse?: boolean
+  /** gh refuses every call, or only the question which account it runs as. */
+  refuse?: boolean | 'login'
   /** Now, in ms; Date.now by default. */
   now?: () => number
   lacks?: History['lacks']
@@ -198,6 +199,11 @@ describe('the Stable copy line', () => {
     expect((await setup({ prs: [foreign] }).answer(worfy([t]), t)).text).toBe('Stable copy not checked: no merged PR found')
     // The fork of the account of the Project is its own.
     expect((await setup({ prs: [{ ...own, fork: 'octo-user' }], ancestors }).answer(worfy([t]), t)).state).toBe('in')
+    // Whose fork it is cannot be told: not "no merged PR", GitHub did not answer. A `PR:` line needs no login.
+    const refused = setup({ prs: [{ ...own, fork: 'octo-user' }], ancestors, refuse: 'login' })
+    expect((await refused.answer(worfy([t]), t)).text).toBe('Stable copy not checked: GitHub did not answer')
+    const named = ticket(2, { pr: 42 })
+    expect((await refused.answer(worfy([named]), named)).state).toBe('in')
   })
 
   it('in a copy that does not check for updates, does not say `main` waits for a green CI', async () => {

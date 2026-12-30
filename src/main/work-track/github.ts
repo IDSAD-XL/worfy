@@ -12,7 +12,8 @@
 //   CI run by the PR it is of — the run's own PR, else the PR whose head or merge commit it ran on — else by
 //   its own branch. Any other branch gives none: the screen shows «—» (spec, risk 3). So does a branch of that
 //   name in the fork of somebody else (src/main/github/own-pull.ts, worfy-polish ticket 593): its PR and its runs
-//   stay on the track, as the Project's, without a Ticket.
+//   stay on the track, as the Project's, with the Ticket whose `PR:` line names that PR, else without one. While gh
+//   never said which account it runs as, no fork is known as the person's own, and the period says so by a gap.
 // - One read per Project and period per interval (GITHUB_READ_INTERVAL_MS); within it the answer kept in
 //   memory is given again and gh is not run; `retry` reads at once.
 // - gh fails (no network, no login, a rate limit, an answer that is not JSON): no more gh calls in this read,
@@ -24,9 +25,10 @@
 import { z } from 'zod'
 import type { Period, SourceGap, WorkFact } from '../../shared/work-track/facts'
 import { periodBounds, periodDays, periodKey } from '../../shared/work-track/lanes'
-import { GITHUB_READ_INTERVAL_MS } from '../flight-recorder/github'
+import { ticketNaming } from '../../shared/pr-inbox/rows'
+import { GITHUB_READ_INTERVAL_MS, type NamingTicket } from '../flight-recorder/github'
 import type { GithubRepo } from '../github/deployments'
-import { forkOwnerOf, isOwnFork, loginFor, loginOf, pullHeadShape } from '../github/own-pull'
+import { AccountLogins, forkOwnerOf, isOwnFork, pullHeadShape } from '../github/own-pull'
 
 export { GITHUB_READ_INTERVAL_MS }
 
@@ -56,6 +58,8 @@ export interface WorkGithubRead {
 export interface WorkGithubReaderOptions {
   /** Runs a read-only gh command in the Project's root as its account (PrTracker.gh). */
   gh: (root: string, args: readonly string[]) => Promise<string>
+  /** The Tickets of the Project, asked when a fork is met: a PR that a `PR:` line names is its Ticket's from any fork. None by default. */
+  tickets?: (root: string) => Promise<readonly NamingTicket[]>
   now?: () => number
   intervalMs?: number
 }
@@ -160,39 +164,47 @@ function chunksOf(period: Period, now: number): Chunk[] {
   return chunks
 }
 
-function prFact(pr: PrNode, login: string | null): WorkFact {
-  return {
+/** A PR or a run as a fact without its Ticket, and what says the Ticket: the owner of the fork its branch is in, and the branch. */
+interface Found {
+  fact: WorkFact
+  owner: string | null | undefined
+  branch: string | null | undefined
+}
+
+const foundPr = (pr: PrNode): Found => ({
+  fact: {
     id: `gh-pr:${pr.number}`,
     kind: 'pr',
     start: pr.createdAt,
     end: pr.mergedAt,
     outcome: 'ok',
     session: null,
-    ...(isOwnFork(forkOwnerOf(pr), login) ? ticketOf(pr.headRefName) : {}),
     pr: pr.number,
     source: 'github',
     title: `#${pr.number} ${pr.title}`,
-  }
-}
+  },
+  owner: forkOwnerOf(pr),
+  branch: pr.headRefName,
+})
 
-function ciFact(run: RunNode, prs: ReadonlyMap<number, PrNode>, byCommit: ReadonlyMap<string, number>, login: string | null): WorkFact {
+function foundRun(run: RunNode, prs: ReadonlyMap<number, PrNode>, byCommit: ReadonlyMap<string, number>): Found {
   const own = run.pull_requests?.[0]?.number
   const number = own ?? (run.head_sha ? byCommit.get(run.head_sha) : undefined)
   const pr = number === undefined ? undefined : prs.get(number)
   const done = run.status === 'completed'
   const conclusion = run.conclusion ?? ''
-  return {
+  const fact: WorkFact = {
     id: `gh-run:${run.id}`,
     kind: 'ci',
     start: run.run_started_at ?? run.created_at,
     end: done ? (run.updated_at ?? run.run_started_at ?? run.created_at) : null,
     outcome: !done ? null : GREEN.has(conclusion) ? 'ok' : conclusion === 'cancelled' ? 'stopped' : 'failed',
     session: null,
-    ...(isOwnFork(pr === undefined ? forkOwnerOfRun(run) : forkOwnerOf(pr), login) ? ticketOf(pr?.headRefName ?? run.head_branch) : {}),
     ...(number === undefined ? {} : { pr: number }),
     source: 'github',
     title: run.name || 'CI',
   }
+  return { fact, owner: pr === undefined ? forkOwnerOfRun(run) : forkOwnerOf(pr), branch: pr?.headRefName ?? run.head_branch }
 }
 
 /** Reads gh for the Work track of a Project, at most once per interval for each period. */
@@ -200,9 +212,11 @@ export class WorkGithubReader {
   private readonly entries = new Map<string, Entry>()
   private readonly now: () => number
   private readonly interval: number
+  private readonly logins: AccountLogins
 
   constructor(private readonly options: WorkGithubReaderOptions) {
     this.now = options.now ?? Date.now
+    this.logins = new AccountLogins(this.now)
     this.interval = options.intervalMs ?? GITHUB_READ_INTERVAL_MS
   }
 
@@ -254,9 +268,31 @@ export class WorkGithubReader {
       if (head) byCommit.set(head, pr.number)
       if (pr.mergeCommit?.oid) byCommit.set(pr.mergeCommit.oid, pr.number)
     }
-    const login = await loginFor([...[...prs.values()].map(forkOwnerOf), ...[...runs.values()].map(forkOwnerOfRun)], () => loginOf((args) => this.options.gh(root, args)))
-    const facts = [...[...prs.values()].map((pr) => prFact(pr, login)), ...[...runs.values()].map((run) => ciFact(run, prs, byCommit, login))]
+    const { facts, refused } = await this.withTickets(root, repo, [...[...prs.values()].map(foundPr), ...[...runs.values()].map((run) => foundRun(run, prs, byCommit))])
+    // Not told apart, the forks of the person's own have no Ticket here: the period says so.
+    if (refused !== null && error === null) {
+      const { start, end } = periodBounds(period)
+      error = refused
+      gaps.push({ source: 'github', start: new Date(start).toISOString(), end: new Date(end).toISOString(), why: `${GITHUB_NO_ANSWER}: ${refused}` })
+    }
     return { facts, gaps, error, at }
+  }
+
+  /**
+   * The facts with their Tickets: by the branch, or, for a branch in the fork of somebody else, by the `PR:` line that names
+   * the PR. `refused`: gh's reason when it never said which account it runs as and a fork needs it: its branch has the name of
+   * a Ticket's and no `PR:` line names the PR.
+   */
+  private async withTickets(root: string, repo: GithubRepo, found: readonly Found[]): Promise<{ facts: WorkFact[]; refused: string | null }> {
+    const tickets = found.every(({ owner }) => owner === undefined) ? [] : ((await this.options.tickets?.(root).catch(() => [])) ?? [])
+    const named = ({ fact }: Found): Pick<WorkFact, 'epic' | 'ticket'> | null => {
+      const ticket = fact.pr === undefined ? undefined : ticketNaming({ repo: `${repo.owner}/${repo.name}`, number: fact.pr }, tickets)
+      return ticket === undefined ? null : { epic: ticket.epic, ticket: String(ticket.num).padStart(2, '0') }
+    }
+    const undecided = found.some((each) => typeof each.owner === 'string' && ticketOf(each.branch).epic !== undefined && named(each) === null)
+    const who = undecided ? await this.logins.forRead(root, (args) => this.options.gh(root, args))() : null
+    const facts = found.map((each) => ({ ...each.fact, ...(isOwnFork(each.owner, who?.name ?? null) ? ticketOf(each.branch) : named(each)) }))
+    return { facts, refused: who !== null && who.name === null ? who.refused : null }
   }
 
   /** The PRs merged in the chunk: one search, page after page. */

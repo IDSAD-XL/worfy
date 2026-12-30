@@ -10,21 +10,24 @@
 //   (CI in batch on the main branch). Calls run one after another, so a Run of many Tickets does not
 //   burst gh. A read with a branch prefix (the summary of an Epic) takes the PRs of the branches under it
 //   from one `gh pr list --search head:<prefix>` instead. A PR from the fork of somebody else is left out with the
-//   runs of its commits, though its branch has the name of the Ticket's (src/main/github/own-pull.ts, worfy-polish
-//   ticket 593).
-// - gh fails (no network, no gh login for the account, an answer that is not JSON): the read is "GitHub
-//   did not answer" with the reason, and the timeline is built from the local sources. That answer is
+//   runs of its commits, though its branch has the name of the Ticket's, unless a `PR:` line of the Ticket names it
+//   (src/main/github/own-pull.ts, worfy-polish ticket 593).
+// - gh fails (no network, no gh login for the account, an answer that is not JSON, a PR of a fork while gh never said
+//   which account it runs as): the read is "GitHub did not answer" with the reason, and the timeline is built from the local sources. That answer is
 //   kept for the interval too, so a failing gh is not run more than once a minute; `retry` (the «Retry»
 //   of ticket 17) reads at once.
 import { GH_APP_FIELDS, GH_RUN_FIELDS } from '../../shared/flight-recorder/pr-facts.mjs'
 import type { GithubAnswer, GithubPr, GithubRun } from '../../shared/flight-recorder/from-github'
+import { repoOfPullUrl, ticketNaming, type PrLines } from '../../shared/pr-inbox/rows'
+import type { Ticket } from '../../shared/workflow/types'
 import { NO_GITHUB_HEALTH, type GithubHealth } from '../github/github-health'
-import { loginOf, OWN_PULL_FIELDS, ownPulls } from '../github/own-pull'
+import { AccountLogins, OWN_PULL_FIELDS, ownPulls } from '../github/own-pull'
 import { BASE_INTERVAL_MS } from '../github/prs'
+import { branchOfTicket } from '../workflow/stages'
 
 export const GITHUB_READ_INTERVAL_MS = BASE_INTERVAL_MS
-/** The PR fields: those of pr-facts.mjs, the head, the base branch, the approval, the closing time and where it comes from. */
-export const PR_FIELDS = `${GH_APP_FIELDS},headRefOid,baseRefName,reviewDecision,reviews,closedAt,${OWN_PULL_FIELDS}`
+/** The PR fields: those of pr-facts.mjs, its page, the head, the base branch, the approval, the closing time and where it comes from. */
+export const PR_FIELDS = `${GH_APP_FIELDS},url,headRefOid,baseRefName,reviewDecision,reviews,closedAt,${OWN_PULL_FIELDS}`
 /** The run fields: those of pr-facts.mjs, the run's id and attempt, its workflow, head and start. */
 export const RUN_FIELDS = `${GH_RUN_FIELDS},databaseId,attempt,name,headSha,startedAt`
 /** PRs of one branch: a Ticket's branch is reused by its reopened PRs only. */
@@ -40,6 +43,9 @@ export const PREFIX_SEARCH_LIMIT = 100
 
 /** A read: gh's answer, or the reason GitHub did not answer; `at` — when gh ran. */
 export type GithubRead = { answer: GithubAnswer; error: null; at: number } | { answer: null; error: string; at: number }
+
+/** A Ticket as a read needs it: its branch, and the PRs its `PR:` lines name. */
+export type NamingTicket = Pick<Ticket, 'epic' | 'num' | 'branch'> & PrLines
 
 export interface GithubReaderOptions {
   /** Runs a read-only gh command in the Project's root as its account (PrTracker.gh). */
@@ -84,6 +90,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 // The branch of each PR is left to from-github.ts, which keeps only those of the Run's Tickets.
 const prsOf = (text: string): GithubPr[] => parseArray(text, 'pr list').filter((pr): pr is GithubPr => isObject(pr) && Number.isInteger(pr.number))
 const runsOf = (text: string): GithubRun[] => parseArray(text, 'run list').filter(isObject) as GithubRun[]
+/** The commits of a PR: its head, and each gh gave. */
+const commitsOf = (pr: GithubPr): (string | null | undefined)[] => [pr.headRefOid, ...(pr.commits ?? []).map((commit) => commit.oid)]
 
 /** Reads gh for the Runs of a Project, at most once per interval for each set of branches. */
 export class GithubReader {
@@ -91,9 +99,11 @@ export class GithubReader {
   private readonly now: () => number
   private readonly interval: number
   private readonly health: GithubHealth
+  private readonly logins: AccountLogins
 
   constructor(private readonly options: GithubReaderOptions) {
     this.now = options.now ?? Date.now
+    this.logins = new AccountLogins(this.now)
     this.interval = options.intervalMs ?? GITHUB_READ_INTERVAL_MS
     this.health = options.health ?? NO_GITHUB_HEALTH
   }
@@ -102,9 +112,10 @@ export class GithubReader {
    * The PRs of these Ticket branches in the Project at `root`, with their runs. Runs gh only when the
    * interval has passed since the last read of the same branches, or with `retry`; one read at a time.
    * With `prefix` (`<epic>/`, the summary of an Epic: worfy-ticket-path ticket 06) the PRs of the branches that start
-   * with it come from one search, `gh pr list --search head:<prefix>`, instead of one lookup each.
+   * with it come from one search, `gh pr list --search head:<prefix>`, instead of one lookup each. `tickets`: the Tickets
+   * of these branches; a PR that a `PR:` line of one of them names is taken from any fork.
    */
-  read(root: string, branches: readonly string[], options: { retry?: boolean; prefix?: string } = {}): Promise<GithubRead> {
+  read(root: string, branches: readonly string[], options: { retry?: boolean; prefix?: string; tickets?: readonly NamingTicket[] } = {}): Promise<GithubRead> {
     const wanted = [...new Set(branches)].filter(safeArg).sort()
     const prefix = options.prefix !== undefined && safeArg(options.prefix) ? options.prefix : null
     const key = `${root}\n${prefix === null ? '' : `head:${prefix}\n`}${wanted.join('\n')}`
@@ -117,7 +128,7 @@ export class GithubReader {
     this.entries.set(key, entry)
     if (entry.running !== null) return entry.running
     if (entry.read !== null && !options.retry && now - entry.read.at < this.interval) return Promise.resolve(entry.read)
-    entry.running = this.fetch(root, wanted, now, prefix).then((read) => {
+    entry.running = this.fetch(root, wanted, now, prefix, options.tickets ?? []).then((read) => {
       entry.read = read
       entry.running = null
       return read
@@ -125,11 +136,9 @@ export class GithubReader {
     return entry.running
   }
 
-  private async fetch(root: string, branches: readonly string[], at: number, prefix: string | null): Promise<GithubRead> {
+  private async fetch(root: string, branches: readonly string[], at: number, prefix: string | null, tickets: readonly NamingTicket[]): Promise<GithubRead> {
     const gh = (args: readonly string[]) => this.options.gh(root, args)
-    // Asked once a read, and only when it meets the PR of a fork.
-    let who: Promise<string | null> | undefined
-    const login = () => (who ??= loginOf(gh))
+    const login = this.logins.forRead(root, gh)
     try {
       // The PRs of the branches under the prefix, by branch; null — no search, or a full page: each branch is looked up.
       let searched: Map<string, GithubPr[]> | null = null
@@ -147,9 +156,14 @@ export class GithubReader {
           searched !== null && prefix !== null && branch.startsWith(prefix)
             ? (searched.get(branch) ?? []).slice(0, PRS_PER_BRANCH)
             : prsOf(await gh(['pr', 'list', '--state', 'all', '--head', branch, '--limit', String(PRS_PER_BRANCH), '--json', PR_FIELDS]))
-        const own = await ownPulls(found, login)
+        const own = await ownPulls(found, login, (pr) => {
+          const ticket = ticketNaming({ repo: repoOfPullUrl(pr.url), number: pr.number }, tickets)
+          return ticket !== undefined && branchOfTicket(ticket) === branch
+        })
         if (own.length === 0) continue
-        const foreign = new Set(found.filter((pr) => !own.includes(pr)).flatMap((pr) => [pr.headRefOid, ...(pr.commits ?? []).map((commit) => commit.oid)]))
+        const foreign = new Set(found.filter((pr) => !own.includes(pr)).flatMap(commitsOf))
+        // Somebody may have taken our branch into a fork and gone on: our commits are in that PR too.
+        for (const oid of own.flatMap(commitsOf)) foreign.delete(oid)
         const ciRuns = runsOf(await gh(['run', 'list', '--branch', branch, '--limit', String(RUNS_PER_BRANCH), '--json', RUN_FIELDS])).filter((run) => run.headSha === undefined || !foreign.has(run.headSha))
         for (const pr of own) {
           const merge = pr.mergeCommit?.oid

@@ -440,35 +440,95 @@ describe('PrTracker over the gh stub', () => {
 
   describe('a branch of the same name in a fork (worfy-polish ticket 593)', () => {
     const fork = (login: string) => ({ isCrossRepository: true, headRepositoryOwner: { login } })
-    /** gh over these PRs, newest first; `login`: what `gh api user` answers, null: it fails. */
+    /** gh over these PRs, newest first; `login`: what `gh api user` answers, null: it fails; `says` changes it. */
     function ghOf(pulls: GhPull[], login: string | null = 'octo-user') {
       const calls: string[][] = []
+      const says = (next: string | null): void => void (login = next)
       const run: GhRunner = (args) => {
         calls.push([...args])
-        if (args[0] === 'api') return args[1] === 'user' && login !== null ? Promise.resolve(`${login}\n`) : Promise.reject(new Error('HTTP 403'))
+        if (args[0] === 'api') return args[1] === 'user' && login !== null ? Promise.resolve(`${login}\n`) : Promise.reject(new Error('HTTP 403: API rate limit exceeded'))
         const head = args.includes('--head') ? args[args.indexOf('--head') + 1] : undefined
         const limit = Number(args[args.indexOf('--limit') + 1])
         // The list does not reach the PRs over 100: only a lookup by the branch finds them.
         return Promise.resolve(JSON.stringify(head === undefined ? pulls.filter((each) => each.number < 100) : pulls.filter((each) => each.headRefName === head).slice(0, limit)))
       }
-      return { run, calls, logins: () => calls.filter((args) => args[0] === 'api').length }
+      return { run, calls, says, logins: () => calls.filter((args) => args[0] === 'api').length }
     }
+    type Read = Awaited<ReturnType<PrTracker['read']>>
+    /** The PRs of a read that are the Project's own: those not marked as of a foreign fork. */
+    const own = ({ pulls }: Read): number[] => pulls.filter((each) => each.foreignFork !== true).map((each) => each.number)
+    const ticketPull = ({ pulls }: Read, num: number, lines: Pick<Partial<Ticket>, 'pr' | 'prs' | 'repo' | 'repos'> = {}): number | undefined => pullOfTicket(snapshotOf(pulls), { epic: 'demo', num, ...lines })?.number
 
     it('the PR of somebody else\'s fork is not the PR of the Ticket, open or not; the own one stays', async () => {
       const gh = ghOf([pull(12, 'demo/01', fork('stranger')), pull(11, 'demo/02', fork('stranger')), pull(10, 'demo/01', { state: 'MERGED', isCrossRepository: false, headRepositoryOwner: { login: 'example' } })])
       const tracker = new PrTracker({ run: gh.run, now: () => 0 })
-      const { pulls } = await tracker.read('/r', ['demo/01', 'demo/02'])
-      expect(pulls.map((each) => each.number)).toEqual([10])
+      const read = await tracker.read('/r', ['demo/01', 'demo/02'])
+      expect(own(read)).toEqual([10])
+      expect([ticketPull(read, 1), ticketPull(read, 2)]).toEqual([10, undefined])
       expect(tracker.known('/r')?.map((each) => each.number)).toEqual([10])
-      expect(pulls[0]).not.toHaveProperty('headRepositoryOwner')
+      expect(read.pulls[0]).not.toHaveProperty('headRepositoryOwner')
+      expect(read).not.toHaveProperty('branchErrors')
+    })
+
+    it('a PR of somebody else\'s fork that a `PR:` line of the Ticket names is the Ticket\'s, as in the PR inbox', async () => {
+      const gh = ghOf([pull(12, 'demo/01', fork('stranger')), pull(11, 'patch-1', fork('stranger'))])
+      const read = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/01'])
+      expect(ticketPull(read, 1, { pr: 12 })).toBe(12)
+      // Whatever its branch is called, and of the repository the line names (the PRs here are of o/r).
+      expect(ticketPull(read, 1, { pr: 11 })).toBe(11)
+      expect(ticketPull(read, 1, { pr: 12, repo: 'r' })).toBe(12)
+      expect(ticketPull(read, 1, { prs: [{ repo: 'o/r', number: 12 }] })).toBe(12)
+      expect(ticketPull(read, 1, { prs: [{ repo: 'other', number: 12 }] })).toBeUndefined()
+      expect(ticketPull(read, 1, { pr: 12, repo: 'other' })).toBeUndefined()
+      expect(ticketPull(read, 1, { pr: 13 })).toBeUndefined()
     })
 
     it('a lookup by the branch that meets the PR of a stranger first looks behind it', async () => {
       const gh = ghOf([pull(112, 'demo/01', fork('stranger')), pull(110, 'demo/01')])
-      const { pulls } = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/01'])
-      expect(pulls.map((each) => each.number)).toEqual([110])
+      const read = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/01'])
+      expect(own(read)).toEqual([110])
+      expect(ticketPull(read, 1)).toBe(110)
       const limits = gh.calls.filter((args) => args.includes('--head')).map((args) => args[args.indexOf('--limit') + 1])
       expect(limits).toEqual(['1', '10'])
+    })
+
+    it('a refusal of `gh api user` keeps the login known before: the own fork stays, and nothing is reported', async () => {
+      let now = 0
+      const gh = ghOf([pull(12, 'demo/01', fork('octo-user')), pull(11, 'demo/02', fork('stranger'))])
+      const tracker = new PrTracker({ run: gh.run, now: () => now })
+      await tracker.read('/r', ['demo/01', 'demo/02'])
+      gh.says(null)
+      for (now = 5 * 60_000; now <= 7 * 60_000; now += 60_000) {
+        const read = await tracker.read('/r', ['demo/01', 'demo/02'])
+        expect([own(read), ticketPull(read, 1), read.branchErrors]).toEqual([[12], 12, undefined])
+      }
+      // Asked again by each read that runs gh, once, till it answers.
+      expect(gh.logins()).toBe(4)
+      gh.says('another-user')
+      expect(own(await tracker.read('/r', ['demo/01', 'demo/02']))).toEqual([])
+      expect(gh.logins()).toBe(5)
+    })
+
+    it('a login never known is asked once for a read of many branches, and each branch without a PR of its own says why', async () => {
+      const branches = Array.from({ length: 10 }, (_, index) => `demo/${String(index + 1).padStart(2, '0')}`)
+      const gh = ghOf([pull(130, 'demo/01'), ...branches.map((branch, index) => pull(120 - index, branch, fork('octo-user')))], null)
+      let now = 0
+      const tracker = new PrTracker({ run: gh.run, now: () => now })
+      const read = await tracker.read('/r', branches)
+      expect(gh.logins()).toBe(1)
+      expect(read.gh.available).toBe(true)
+      expect(own(read)).toEqual([130])
+      expect(read.branchErrors).toEqual(branches.slice(1).map((branch) => ({ branch, error: 'gh api user did not say which account gh runs as: HTTP 403: API rate limit exceeded' })))
+      expect(ticketPull(read, 2)).toBeUndefined()
+      // Between the lists gh is not run; the reason stands till gh says who it is.
+      now = 30_000
+      expect((await tracker.read('/r', branches)).branchErrors).toHaveLength(9)
+      expect(gh.logins()).toBe(1)
+      now = 5 * 60_000
+      gh.says('octo-user')
+      const later = await tracker.read('/r', branches)
+      expect(later).not.toHaveProperty('branchErrors')
+      expect(ticketPull(later, 2)).toBe(119)
     })
 
     it('the PR of the fork of the account the Project runs gh as stays, its login spelt in any case; the login is asked once in 5 minutes', async () => {
@@ -490,11 +550,22 @@ describe('PrTracker over the gh stub', () => {
       expect(gh.logins()).toBe(0)
     })
 
-    it('a fork that is deleted, and any fork while gh does not say who it is, is nobody\'s own; the read goes on', async () => {
-      const gh = ghOf([pull(13, 'demo/03', { isCrossRepository: true, headRepositoryOwner: null }), pull(12, 'demo/01', fork('octo-user')), pull(11, 'demo/02')], null)
+    it('a fork that is deleted is nobody\'s own, and nobody is asked who gh is', async () => {
+      const gh = ghOf([pull(13, 'demo/03', { isCrossRepository: true, headRepositoryOwner: null }), pull(11, 'demo/02')], null)
+      const read = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/02', 'demo/03'])
+      expect(own(read)).toEqual([11])
+      expect(ticketPull(read, 3)).toBeUndefined()
+      expect(read).not.toHaveProperty('branchErrors')
+      expect(gh.logins()).toBe(0)
+    })
+
+    it('a fork while gh does not say who it is takes nothing from the other branches of the read', async () => {
+      const gh = ghOf([pull(12, 'demo/01', fork('octo-user')), pull(11, 'demo/02')], null)
       const read = await new PrTracker({ run: gh.run, now: () => 0 }).read('/r', ['demo/02'])
       expect(read.gh.available).toBe(true)
-      expect(read.pulls.map((each) => each.number)).toEqual([11])
+      expect(own(read)).toEqual([11])
+      // Nobody asked about demo/01.
+      expect(read).not.toHaveProperty('branchErrors')
     })
   })
 
