@@ -1,22 +1,29 @@
 // The insights server (worfy-insights ticket 04): takes the Reports and the Diagnoses of worfy. It is an open
 // address, so everything that comes in is a stranger's until the token and the schema say otherwise. A schedule
-// makes issues of the errors that come again (ticket 07, ./queue.ts); no request waits for that.
+// looks for causes (ticket 09, ./diagnose.ts) and makes issues of the errors that come again (ticket 07, ./queue.ts); no request
+// waits for that.
 //
 // Nothing is read out through it: a sender gets the answer to its own Report and no more. It never logs a
 // request, a token, an address or a text of the database, and it answers a refusal with the name of a
 // field, never with a value.
 import { answerSchema, diagnosisSchema, registerAnswerSchema, REPORT_BYTES_MAX, reportSchema, type RegisterAnswer } from '../../src/shared/insights/schema'
+import { findCause } from './diagnose'
 import { workOff } from './queue'
-import { addDiagnosis, addInstall, addReport, answerTo, askToRead, clean, countRegistration, countRequest, dayBefore, gitHubFailed, installByTokenHash, type Database } from './store'
+import type { SourceIndex } from './sources'
+import { addDiagnosis, addInstall, addReport, answerTo, askToRead, clean, countRegistration, countRequest, dayBefore, installByTokenHash, whatWaits, type Database } from './store'
 
 export interface Env {
   DB: Database
   /** Secrets of the Worker (README.md); undefined until the owner has set them. The repository is `<owner>/<name>`. */
   GITHUB_TOKEN?: string
   GITHUB_REPO?: string
+  /** The key of Anthropic, a secret as well. */
+  ANTHROPIC_API_KEY?: string
+  /** Which files of worfy an error points at: ./worker.ts puts it here. */
+  SOURCES?: SourceIndex
 }
 
-/** The schedule of the queue in cloudflare.config.ts; every other one is the night's. */
+/** The schedule of the two queues in cloudflare.config.ts; every other one is the night's. */
 const QUEUE_CRON = '*/10 * * * *'
 
 /** The one body that is not in the shared schema; its fields are those of a Report. */
@@ -122,10 +129,10 @@ async function diagnosis(request: Request, db: Database, today: string): Promise
   return new Response(null, { status: 204 })
 }
 
-/** Says also that no issue can be made, or that nothing can be stored: the owner sees it here without the dashboard. D1 refuses every query over the limit of the day. */
+/** Says also that no issue can be made, no model can be asked, or nothing can be stored: the owner sees it here without the dashboard. D1 refuses every query over the limit of the day. */
 async function health(_request: Request, db: Database): Promise<Response> {
   try {
-    return new Response((await gitHubFailed(db)) ? 'ok, issues wait' : 'ok')
+    return new Response(['ok', ...(await whatWaits(db)).map((what) => `${what} wait`)].join(', '))
   } catch {
     return new Response('the database does not answer', { status: 503 })
   }
@@ -163,8 +170,12 @@ export default {
       await askToRead(env.DB)
       await clean(env.DB, dayOf(controller.scheduledTime))
     }
+    // One job in a run, a cause before an issue: at most 20 a day of the 144 runs.
+    const work = async (): Promise<void> => {
+      if (!(await findCause(env, controller.scheduledTime))) await workOff(env, controller.scheduledTime)
+    }
     // Thrown on, so that Cloudflare shows the run as failed; the error of D1 itself would go to the log with its text.
-    const failure = await (queue ? workOff(env, controller.scheduledTime) : night()).then(() => undefined, nameOf)
-    if (failure !== undefined) throw new Error(`${queue ? 'the queue of the issues' : 'the cleaning'} failed: ${failure}`)
+    const failure = await (queue ? work() : night()).then(() => undefined, nameOf)
+    if (failure !== undefined) throw new Error(`${queue ? 'the queue' : 'the cleaning'} failed: ${failure}`)
   },
 }

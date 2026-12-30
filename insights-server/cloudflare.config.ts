@@ -1,5 +1,5 @@
 import { bindings, defineConfig, triggers } from 'cf/config'
-import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
+import * as entrypoint from './src/worker.ts' with { type: 'cf-worker' }
 
 // The number of the D1 database, the `uuid` that `cf d1 create` prints. It is not a secret. The zeros
 // stand for a database that is not made yet: enough for `cf dev` and `cf deploy --dry-run`.
@@ -15,8 +15,10 @@ export default defineConfig({
       // The private repository of the issues and the token for it (README.md). Their values are at Cloudflare only.
       GITHUB_TOKEN: bindings.secret(),
       GITHUB_REPO: bindings.secret(),
+      // The key of Anthropic, whose money the search for causes costs.
+      ANTHROPIC_API_KEY: bindings.secret(),
     },
-    // The cleaning at night, and the queue of the issues. src/index.ts tells them apart by the text of the second.
+    // The cleaning at night, and the queues of the causes and the issues. src/index.ts tells them apart by the text of the second.
     triggers: [triggers.scheduled({ schedule: '17 3 * * *' }), triggers.scheduled({ schedule: '*/10 * * * *' })],
     workersDev: true,
     // One address only: a preview of a version would be a second open door to the same database.
