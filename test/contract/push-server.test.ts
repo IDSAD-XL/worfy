@@ -13,6 +13,7 @@ import { BODY_BYTES_MAX } from '../../push-server/src/body'
 import * as entry from '../../push-server/src/index'
 import type { Env } from '../../push-server/src/index'
 import { LocalApple, type Said } from '../../push-server/test/apple'
+import { scriptNode } from '../script-node'
 
 const worker = entry.default
 const tryWorker = tryEntry.default
@@ -596,7 +597,7 @@ describe('the trial of HTTP/2', () => {
         say,
         wait: (ms) => (say('waits'), setTimeout(ms)),
       })`
-    const child = spawn(process.execPath, ['--input-type=module', '-e', program], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const child = spawn(scriptNode(), ['--input-type=module', '-e', program], { stdio: ['ignore', 'pipe', 'inherit'] })
     let out = ''
     child.stdout.setEncoding('utf8').on('data', (text: string) => {
       if (!out.includes('waits') && (out + text).includes('waits')) child.kill(signal)
