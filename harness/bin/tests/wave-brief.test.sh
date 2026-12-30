@@ -427,11 +427,12 @@ printf '[%s]' "$(pr 70 lib-stranger $A5)" >"$GHD/prs-lib.json"
     && ok "two repositories: a bare PR number of a ticket over both is no PR of either" || bad "two repositories, bare number: exit $rc: $(cat "$T/out")"
 # in a project of one repository there is nothing to mix up: the number is that PR, whatever the ticket's Repo lines are
 tk "$R" b 01-a.md '# 01 — first\n\nStatus: open\nRepo: lib\nRepo: app\nPR: #70\nBlocked by: —\n'
+tk "$R" b 02-b.md '# 02 — second\n\nStatus: open\nRepo: lib\nPR: #71\nBlocked by: —\n'
 git -C "$R" add -A && git -C "$R" commit -q -m "epic b"
-cp "$GHD/prs.json" "$T/prs.json"; printf '[%s]' "$(pr 70 a-branch $A5)" >"$GHD/prs.json"
+cp "$GHD/prs.json" "$T/prs.json"; printf '[%s,%s]' "$(pr 70 a-branch $A5)" "$(pr 71 b-branch $A5)" >"$GHD/prs.json"
 brief b; rc=$?
-[ "$rc" = 0 ] && in_section Waiting '01 in work: PR #70' \
-    && ok "one repository: a bare PR number is its PR, also with two Repo lines" || bad "one repository, two Repo lines: exit $rc: $(cat "$T/out")"
+[ "$rc" = 0 ] && in_section Waiting '01 in work: PR #70' && in_section Waiting '02 in work: PR #71' \
+    && ok "one repository: a bare PR number is its PR, whatever the Repo lines are" || bad "one repository, two Repo lines: exit $rc: $(cat "$T/out")"
 cp "$T/prs.json" "$GHD/prs.json"; cp "$T/prs-lib.json" "$GHD/prs-lib.json"
 # one repository fails: its PRs are not read, the other's are, and the section says which one
 printf 'not json' >"$GHD/prs-app.json"
