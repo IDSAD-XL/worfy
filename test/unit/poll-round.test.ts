@@ -310,6 +310,16 @@ describe('options: the rows of the table in spec.md', () => {
     expect(one(letters, '\u0422\u043e\u043b\u044c\u043a\u043e \u043d\u0435 (\u0431).').recommended).toBeNull()
   })
 
+  it('two letters without brackets, each after the word that says it is one, are two: none is marked (worfy-live-blocks ticket 06)', () => {
+    const ways = 'Which?\n\n(a) Phone\n(b) SMS'
+    const both = 'Какой?\n\nа) Телефон\nб) SMS'
+    expect(['Take option a, option b later.', 'Option b now, variant a next year.', 'Go with (b), then option a.'].map((advice) => one(ways, advice).recommended)).toEqual([null, null, null])
+    expect(one(both, 'Берём вариант а, вариант б позже.').recommended).toBeNull()
+    // One alone, or set against the other, is marked as before.
+    expect(['Take option b.', 'Take option b, not option a.', 'Option b: it is faster than option a.'].map((advice) => one(ways, advice).recommended)).toEqual([1, 1, 1])
+    expect(one(both, 'Берём вариант б, а не вариант а.').recommended).toBe(1)
+  })
+
   it('a letter inside the advice is marked only right after words that choose it, in English and in Russian', () => {
     const ways = 'Which?\n\n(a) Phone\n(b) SMS\n(c) Push'
     const both = 'Какой?\n\nа) Телефон\nб) SMS\nв) Push'

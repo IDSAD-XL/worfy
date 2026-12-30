@@ -277,6 +277,8 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
     // Close gives a queue back to the field of the Node, and another window can take the message out: nothing here says so.
     // Only of a live Session is it known. Pressed while the message may still go, the answers would go twice.
     const back = waiting && queued !== null && !inQueue
+    // A closed Session has no queue to look in: what it takes to go on is the reason that nothing goes.
+    const waits = waiting && queued === null ? refusal : null
     return (
       <section className="w-poll w-poll--folded" aria-label={name} data-no-quote="" data-testid="poll" data-state={waiting ? 'waiting' : answers !== null ? 'answered' : state.kind}>
         <div className="w-poll__line">
@@ -291,11 +293,16 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
             </Button>
           ) : null}
           {back ? (
-            <Button variant="link" title="This answer is not in the queue of the Session any more: open the poll to send it again" data-testid="poll-back" onClick={() => changePoll(key, { sending: 'no', message: null, reopened: state.kind === 'chat' })}>
+            <Button variant="link" title="This answer no longer waits to be sent: open the poll to send it again" data-testid="poll-back" onClick={() => changePoll(key, { sending: 'no', message: null, reopened: state.kind === 'chat' })}>
               Back to the answers
             </Button>
           ) : null}
         </div>
+        {waits === null ? null : (
+          <div className="w-poll__waits" data-testid="poll-waits">
+            {waits}
+          </div>
+        )}
         {answers === null ? null : <Answers answers={answers} testId="poll-answer" />}
         {reopens || unsent.length === 0 ? null : (
           <div data-testid="poll-unsent">

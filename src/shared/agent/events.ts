@@ -222,10 +222,11 @@ export const agentEvent = z.discriminatedUnion('type', [
    * user typed; `attachments`, what went with it, shown without paths or bytes (worfy-ui ticket 28). `own`: worfy goes on
    * with the work the Session has already (its "continue", a message of before a restart given back) or asks for something
    * beside it (to save docs/product), so no person and no Autopilot run sent it now; not for one a person let go with "Send
-   * queued". `update`, beside it: the version of the Update the message is the word of (worfy-polish ticket 462). `wave` and
-   * `gateQueue`: as in the queue (queuedMessageSchema).
+   * queued". `waited`, beside it: the message is the person's, and waited in the queue of before a restart. `update`, beside
+   * it: the version of the Update the message is the word of (worfy-polish ticket 462). `wave` and `gateQueue`: as in the queue
+   * (queuedMessageSchema).
    */
-  timed({ type: z.literal('prompt'), text: z.string(), attachments: z.array(messageAttachmentSchema).optional(), own: z.literal(true).optional(), update: z.string().optional(), wave: z.string().optional(), gateQueue: z.literal(true).optional() }),
+  timed({ type: z.literal('prompt'), text: z.string(), attachments: z.array(messageAttachmentSchema).optional(), own: z.literal(true).optional(), waited: z.literal(true).optional(), update: z.string().optional(), wave: z.string().optional(), gateQueue: z.literal(true).optional() }),
   /** The Session's message queue (src/main/agent/queue.ts) changed; the whole queue, oldest first. */
   timed({ type: z.literal('queue'), ...queueSnapshotSchema.shape }),
   /** The model, effort and permission mode the Session now runs with, as worfy set them. */
@@ -409,6 +410,8 @@ export const agentEvent = z.discriminatedUnion('type', [
     action: z.enum(['open-health-check', 'open-health']).optional(),
     /** On `user`: a message of worfy's own, as its `prompt` said (`own` there). A transcript does not tell. */
     own: z.literal(true).optional(),
+    /** With `own`: the person's message all the same, as its `prompt` said. */
+    waited: z.literal(true).optional(),
     /** The heading of a notice of worfy's own that stands as a block: `text` goes under it. */
     title: z.string().min(1).optional(),
     /** What "Copy details" under the notice copies; absent: no such button. */

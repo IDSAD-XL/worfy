@@ -31,6 +31,8 @@ export interface MessageMarks {
    * queue of before a restart (deliverRestart, continuity.ts), or asks to save docs/product (SendOptions.beside).
    */
   beside?: boolean | undefined
+  /** It waited in the queue of before a restart: with `beside`, and a person's unless it is worfy's `own`. */
+  waited?: boolean | undefined
   /** The version of the Update it is the word of (SendOptions.update). */
   update?: string | undefined
   /** The Epic whose Wave it is, of "Run wave" (SendOptions.wave). */
@@ -45,10 +47,10 @@ export const waveMark = ({ wave, gateQueue }: Pick<MessageMarks, 'wave' | 'gateQ
 /** Those of `messages` a person sent, or let worfy keep for them: its own, and a run's, are about the conversation they went to. */
 export const personsOf = <T extends MessageMarks>(messages: readonly T[]): T[] => messages.filter(({ own, run }) => own !== true && run === undefined)
 
-/** What the `prompt` event says of a message beside its text: `own`, worfy goes on with the work the Session has, and the Update it tells of. */
-export type PromptMarks = Pick<Extract<AgentEvent, { type: 'prompt' }>, 'own' | 'update'>
-export const promptMarks = ({ own, beside, run, asked, update }: MessageMarks): PromptMarks =>
-  (own === true || beside === true) && run === undefined && asked !== true ? { own: true, ...(update === undefined ? {} : { update }) } : {}
+/** What the `prompt` event says of a message beside its text: `own`, worfy goes on with the work the Session has, whose words they are (`waited`), and the Update it tells of. */
+export type PromptMarks = Pick<Extract<AgentEvent, { type: 'prompt' }>, 'own' | 'waited' | 'update'>
+export const promptMarks = ({ own, beside, waited, run, asked, update }: MessageMarks): PromptMarks =>
+  (own === true || beside === true) && run === undefined && asked !== true ? { own: true, ...(waited === true && own !== true ? { waited: true as const } : {}), ...(update === undefined ? {} : { update }) } : {}
 
 export interface QueuedMarks extends PromptMarks {
   id: string

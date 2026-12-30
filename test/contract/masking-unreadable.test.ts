@@ -811,7 +811,7 @@ const ATTACHMENTS = [
 ]
 /** An event of every type, with every field its schema has: a type or a field added later fails here until it is in. */
 const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } = {
-  prompt: { type: 'prompt', at: 1, text: OWN.words, attachments: ATTACHMENTS, own: true, update: '0.8.0', wave: OWN.words, gateQueue: true },
+  prompt: { type: 'prompt', at: 1, text: OWN.words, attachments: ATTACHMENTS, own: true, waited: true, update: '0.8.0', wave: OWN.words, gateQueue: true },
   queue: { type: 'queue', at: 1, items: [{ id: 'q1', text: OWN.words, run: 'r1' }], paused: true, interrupted: true },
   settings: { type: 'settings', at: 1, settings: { model: 'claude-opus-5-6', effort: 'high', permissionMode: 'plan' } },
   context: {
@@ -882,7 +882,7 @@ const SAMPLES: { [T in AgentEvent['type']]: Extract<AgentEvent, { type: T }> } =
   tool_use: { type: 'tool_use', at: 1, id: 't1', name: 'mcp__kestrel__run', input: INPUT, parentToolUseId: null, messageId: 'm1' },
   tool_result: { type: 'tool_result', at: 1, toolUseId: 't1', content: OWN.words, isError: false, parentToolUseId: null, cutOff: true },
   hook: { type: 'hook', at: 1, hookEvent: 'Stop', hookName: OWN.path, exitCode: 1, outcome: 'error', stdout: OWN.words, stderr: OWN.words, toolUseId: 't1' },
-  notice: { type: 'notice', at: 1, kind: 'notification', text: OWN.words, attachments: ATTACHMENTS, recordUuid: 'u1', action: 'open-health', title: OWN.words, details: OWN.words, quotes: true, own: true },
+  notice: { type: 'notice', at: 1, kind: 'notification', text: OWN.words, attachments: ATTACHMENTS, recordUuid: 'u1', action: 'open-health', title: OWN.words, details: OWN.words, quotes: true, own: true, waited: true },
   subagent: {
     type: 'subagent',
     at: 1,

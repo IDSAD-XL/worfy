@@ -19,6 +19,7 @@ import type { WorkflowSubscriber } from '../../src/main/workflow/watch'
 import type { Ticket, WorkflowDelta, WorkflowModel } from '../../src/shared/workflow/types'
 import { APP_URL } from '../app-url'
 import { NO_MASKING } from '../no-masking'
+import { SKILL_ROUND } from '../poll-samples'
 
 const electron = vi.hoisted(() => ({
   shown: [] as { title: string; body: string }[],
@@ -392,6 +393,12 @@ describe('Notifier', () => {
     h.notifier.sessionEvent('sdk-1', { type: 'renamed', from: 'pending-1' })
     h.notifier.sessionEvent('sdk-1', result())
     expect(h.shown).toHaveLength(1)
+  })
+
+  it('says a round of questions in words, without the marks of its format (worfy-live-blocks ticket 06)', () => {
+    const h = harness()
+    h.notifier.sessionEvent('s1', result({ text: `I read the plan.\n\n${SKILL_ROUND}` }))
+    expect(h.shown[0]?.note.body).toBe('2 questions: Storage, Retries')
   })
 
   it('stays quiet for a turn the user interrupted, and says "Finished its turn" for one without text', () => {

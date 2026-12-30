@@ -63,7 +63,7 @@ const none = (): AskSources => ({ now: NOW, sessions: [], autopilot: null, dismi
 /** The list main's hub would send over these sources. */
 const asksFrom = (sources: Partial<AskSources>) => asksOf({ ...none(), ...sources })
 
-const session = (id: string, extra: Partial<AskSourceSession>): AskSourceSession => ({ id, title: id, requests: [], error: null, restart: null, product: null, ...extra })
+const session = (id: string, extra: Partial<AskSourceSession>): AskSourceSession => ({ id, title: id, requests: [], error: null, restart: null, product: null, poll: null, ...extra })
 
 const failedRun = (reason: AutopilotStopReason, detail: string | null = null): Partial<AskSources> => ({
   autopilot: { last: { id: 'run-7', epic: EPIC, stop: { reason, at: NOW - HOUR, detail } }, cutOff: null, unknownSideEffects: [] },

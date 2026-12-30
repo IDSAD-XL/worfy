@@ -243,6 +243,13 @@ export function pollsRenamed(from: string, to: string, sameConversation: boolean
   movePolls(new Set(sessions), (session) => `${nodeOf(session)}${to}`, sameConversation)
 }
 
+/** The answers of two drafts of one poll, of each question the later ones: words that came after a press take it back, as they do where both are typed in one poll. */
+function together(one: PollDraft, other: PollDraft): Pick<PollDraft, 'picks' | 'words' | 'at'> {
+  const [older, newer] = one.at <= other.at ? [one, other] : [other, one]
+  const pressed = Object.entries(older.picks).filter(([n]) => (newer.words[Number(n)] ?? '').trim() === '')
+  return { picks: { ...Object.fromEntries(pressed), ...newer.picks }, words: { ...older.words, ...newer.words }, at: newer.at }
+}
+
 /** Takes the polls of `sessions` to where `target` says; without `sameConversation` each leaves a copy. */
 function movePolls(sessions: ReadonlySet<string>, target: (session: string) => string, sameConversation: boolean): void {
   const drafts = { ...usePollDrafts.getState() }
@@ -255,7 +262,7 @@ function movePolls(sessions: ReadonlySet<string>, target: (session: string) => s
       const moved = pollKey(next, key.slice(session.length + 1))
       const draft = drafts[key]!
       const there = drafts[moved]
-      drafts[moved] = { ...(there === undefined ? draft : { ...there, picks: { ...draft.picks, ...there.picks }, words: { ...draft.words, ...there.words } }), copy: false }
+      drafts[moved] = { ...(there === undefined ? draft : { ...there, ...together(draft, there) }), copy: false }
       if (sameConversation) {
         delete drafts[key]
         for (const [first, then] of movedTo) if (then === key) movedTo.set(first, moved)

@@ -112,6 +112,7 @@ Project panel открывается на Work; после окна Subagent-а 
 | Resume | Ticket, который run оставил вам из-за неизвестных побочных эффектов | Вызовы без результата, «Checked, include» | Autopilot, который берёт Ticket обратно |
 | Resume | Schedule на паузе после трёх неудачных запусков | Его последняя ошибка (у запуска, который шёл в другом Project-е, её нет), Resume | Вид Schedules, на этом Schedule |
 | Question, Action или Answer | Ticket группы Waits for you | Его вопрос целиком с вариантами, или его один шаг, или — у старого Ticket-а — его `Blocked reason:`; Details, Open Ticket | Orchestrator-у, вашими словами |
+| Answer | Раунд вопросов, с которым Session ждёт (`/grill-me`, `/grill-with-docs`, `/wayfinder`) | Их число и заголовки: «5 questions: Storage, Retries, …» | В эту Session, которую строка открывает на [опросе](sessions.md) |
 | Answer | Product Session кончила turn и ждёт | Её тема и первые строки её последнего сообщения | В эту Session, которую строка открывает |
 | Review | Pull request-ы групп Needs my review, Needs my answer и Needs a fix | Один Ask на все, «N PRs need you» | Вид Pull requests |
 | Review | Schedule ждёт Accept | Его имя, «Not accepted yet» или «Changed since the last Accept» | Вид Schedules, на этом Schedule |
@@ -192,6 +193,17 @@ include». Resume у Schedule на паузе открывает вид Schedule
 Node уходит в архив. Turn, который кончился, пока ни одно окно не слушало Ask-и Project-а, не даёт Answer до конца её
 следующего turn-а.
 
+**Session, которая ждёт с раундом вопросов**, — тоже строка Answer, и у Orchestrator-а тоже. Строка стоит, пока чат
+Session показывает открытый опрос, с конца turn-а, который его задал. Что агент делает тем временем, её не убирает: новые
+сообщения и turn-ы, Subagent-ы, фоновые задачи, прерванный turn, ошибка. Раунд, который чат опросом не рисует, например
+скопированный из файла, строки не даёт. Ask уходит с ответами, с любым другим вашим сообщением, в том числе с другой Machine
+или из очереди, с `/clear` и когда Session закрыли или её Node ушёл в архив. Новый раунд занимает место прежнего, и в конце
+того turn-а у него своя строка. Щелчок открывает Session и прокручивает к опросу, а если агент с тех пор много написал,
+сначала читает более ранние сообщения до него; опрос сложен или его уже нет — Session открывается там, где стояла. Отвечают
+там, а не в панели. Раунд, заданный до запуска worfy, находится, когда Session продолжили через Resume, если только агент не
+написал с тех пор несколько мегабайт. У Product Session остаётся её собственная строка, где раунд сказан словами, второй
+нет; щелчок по ней тоже ведёт к опросу.
+
 **Когда Ask уходит.** Ask уходит, как только на него ответили где угодно: в Project panel, в Session, в его виде или в
 другом окне. Dismiss у [Assistant-а](assistant.md) его не прячет. Пока Project panel открыта на Work, целиком или поверх
 разговора, вопрос Session её Project-а не даёт toast-а; сложенная в полосу, она ничего не прячет, а вопрос другого
@@ -205,7 +217,7 @@ Needs you, то же число, что показывает вкладка Work
 - Ticket считается, только когда он заблокирован и ждёт вас (`Waits: owner`); Ticket, который ждёт team или другую
   Machine, больше не входит в число, и его по-прежнему показывает точка кнопки Pipeline. Его вопрос — один Ask, а его
   проверки считаются вместе с остальными из Ready to check, одним Ask-ом на все;
-- вопросы и запросы разрешения Session-ов, Ask-и Resume, Product Session, которая ждёт, Schedule-ы, которые ждут вас, и
+- вопросы и запросы разрешения Session-ов, раунды вопросов, с которыми они ждут, Ask-и Resume, Product Session, которая ждёт, Schedule-ы, которые ждут вас, и
   Ready to check из Acceptance в него входят.
 
 Badge-и View button-ов Pull requests, Acceptance и Schedules берут свои числа из тех же Ask-ов: Pull requests — pull
@@ -254,7 +266,7 @@ Code, его правила письма для каждого агента, к�
 #### On a Linked machine
 
 Окно на Project Linked machine показывает Project panel с Ask-ами тех Project-ов, к которым у него есть доступ, а их
-тексты замаскированы ([Masking](masking.md)). При доступе только для чтения каждый ответ в Needs you неактивен, а причина — в его tooltip. Instructions и Claude memory —
+тексты замаскированы ([Masking](masking.md)). При доступе только для чтения каждый ответ в Needs you неактивен, а причина — в его tooltip; строка раунда вопросов открывает опрос, и причину говорит он. Instructions и Claude memory —
 файлы той Machine, на которой работает worfy: такое окно не показывает ни того, ни другого, говорит почему в каждом блоке
 и ничего не спрашивает. Results показывает картинки той Machine, вкладка Pinned Card — её Card, но Pin, Pin a Card и
 Unpin неактивны при любом доступе ([Results and Library](results.md)).
@@ -300,7 +312,7 @@ Unpin неактивны при любом доступе ([Results and Library]
 | Ask, список Ask-ов Project-а, их порядок и счёт | `src/shared/asks/asks.ts` |
 | Кого ждёт Ticket | `src/shared/asks/who-waits.ts` |
 | Stage → шаг In work | `src/shared/asks/stage-step.ts` |
-| Hub Ask-ов, его источники в приложении, его записи | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/app.ts`, `src/main/asks/store.ts` |
+| Hub Ask-ов, его источники в приложении, его записи | `src/main/asks/hub.ts`, `src/main/asks/sources.ts`, `src/main/asks/session-polls.ts` (раунды вопросов), `src/main/asks/app.ts`, `src/main/asks/store.ts` |
 | Каналы `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
 | Ask-и в окне | `src/renderer/project-panel/asks-store.ts` |
 | Project panel, её вкладки, её место, полоса | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
@@ -314,7 +326,8 @@ Unpin неактивны при любом доступе ([Results and Library]
 Главные test-ы: `test/unit/asks.test.ts` (каждая строка таблицы, порядок, «Sent» и «Not recorded yet», остановки run-а,
 Product Session с работающим Subagent-ом и без, Stage → шаг, кого ждёт Ticket); `test/contract/asks-hub.test.ts`
 (изменение источника доходит до окна, один и тот же список не отправляется дважды, Linked machine видит только свои
-Project-ы, записи переживают перезапуск, в репозиторий ничего не попадает); `test/contract/main-thread-budget.test.ts`
+Project-ы, записи переживают перезапуск, в репозиторий ничего не попадает); `test/unit/session-polls.test.ts` (с каким раундом Session
+ждёт, как далеко назад его ищут и что текст его не хранится); `test/contract/main-thread-budget.test.ts`
 (hub в пределах бюджета); `test/unit/project-panel.test.tsx` (вкладки, ширина, полоса, узкое окно);
 `test/unit/project-panel-needs-you.test.tsx` и `test/unit/project-panel-resume.test.tsx` (ответы, один раскрытый Ask,
 ответ на Ticket во время run-а, только чтение); `test/unit/project-panel-in-work.test.tsx` и

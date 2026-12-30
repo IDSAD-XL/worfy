@@ -686,12 +686,26 @@ describe('«Send answers»', () => {
     expect(screen.queryByTestId('poll-back')).toBeNull()
     // Close, or another window, emptied the queue.
     rerender(<Chat events={ASKED} queued={['another one']} />)
-    expect(screen.getByTestId('poll-back').title).toBe('This answer is not in the queue of the Session any more: open the poll to send it again')
+    // Without the word Session: the chat of the Assistant, which has the same button, is none.
+    expect(screen.getByTestId('poll-back').title).toBe('This answer no longer waits to be sent: open the poll to send it again')
     press('Back to the answers')
     expect(poll().dataset.state).toBe('open')
     expect([given(1), given(2), given(3)]).toEqual(['Yes, as advised', 'Card', 'forty\nor less'])
     await sendAll()
     expect(sent.map(({ text }) => text)).toEqual([MESSAGE, MESSAGE])
+  })
+
+  it('says why its message does not go once the Session is closed, whose queue nobody knows (worfy-live-blocks ticket 06)', async () => {
+    const { rerender } = render(<Chat events={ASKED} queued={[MESSAGE]} />)
+    fill()
+    await sendAll()
+    expect(screen.queryByTestId('poll-waits')).toBeNull()
+    rerender(<Chat events={ASKED} queued={null} refusal="Resume this Session to answer" />)
+    expect(poll().dataset.state).toBe('waiting')
+    expect(screen.getByTestId('poll-waits').textContent).toBe('Resume this Session to answer')
+    // It came all the same: nothing waits.
+    rerender(<Chat events={[...ASKED, person(MESSAGE)]} queued={null} refusal="Resume this Session to answer" />)
+    expect(screen.queryByTestId('poll-waits')).toBeNull()
   })
 
   it('waits still after a restart, and is answered when the chat shows the message', async () => {

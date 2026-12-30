@@ -20,7 +20,7 @@ import { claudeAlwaysScope, CLAUDE_PERMISSION_OPTIONS, productWriteOptions } fro
 import { CODEX_APPROVAL_OPTIONS } from '../../src/main/vendors/codex/approvals'
 import { mcpCallTitle } from '../../src/shared/agent/codex-request'
 import { OWN_OPTION_LABELS, type AgentEvent, type OpenRequestEvent, type PermissionOption } from '../../src/shared/agent/events'
-import { ASK_TEXT_MAX, type Ask, type AskList, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
+import { ASK_KINDS, ASK_TEXT_MAX, type Ask, type AskList, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { MaskingSettings } from '../../src/shared/masking/engine'
 import type { Ticket } from '../../src/shared/workflow/types'
@@ -123,7 +123,7 @@ describe('the Asks of a Project', () => {
   const senders = new Map<number | string, object>()
 
   const nothing: ProjectAskSources = { sessions: [], autopilot: null, tickets: [], pullRequests: null, readyToCheck: [], schedules: [] }
-  const source = (id: string, parts: Partial<AskSourceSession> = {}): AskSourceSession => ({ id, title: id, requests: [], error: null, restart: null, product: null, ...parts })
+  const source = (id: string, parts: Partial<AskSourceSession> = {}): AskSourceSession => ({ id, title: id, requests: [], error: null, restart: null, product: null, poll: null, ...parts })
   /** The open requests of the live Session `id`, as the app's sources read them. */
   const asking = (id = ID): AskSourceSession => source(id, { requests: live.get(id)!.requests.map((request) => requestOf(request, 1)) })
 
@@ -191,6 +191,15 @@ describe('the Asks of a Project', () => {
     expect(values(JSON.stringify([there, heard.get(LINKED)]))).toEqual([])
     // Saved as a live event's are, so the chat of this Machine knows the name.
     expect(Object.values(store.table({ vendor: 'claude', id: ID }).snapshot().values)).toEqual([BY_HAND, TOKEN])
+  })
+
+  it('a round of questions a Session waits with: its titles are the agent\'s words, and a value in one is a name there (worfy-live-blocks ticket 06)', async () => {
+    read = () => ({ ...nothing, sessions: [source(ID, { poll: { questions: [{ title: `Key ${TOKEN}` }, { title: BY_HAND }], since: 1 } })] })
+    const here = await one(WINDOW)
+    expect(here).toMatchObject({ kind: 'session-question', answerHere: false, target: { kind: 'session', sessionId: ID }, text: `2 questions: Key ${TOKEN}, ${BY_HAND}` })
+    expect(await one(LINKED)).toEqual({ ...here, text: '2 questions: Key ‹API_KEY_1›, ‹SECRET_1›' })
+    // An older worfy on the other Machine refuses a whole list with a kind it does not know: these are the kinds it knows.
+    expect(ASK_KINDS).toEqual(['session-question', 'permission', 'run-cut-off', 'run-failed', 'session-error', 'session-cut-off', 'side-effects', 'schedule-paused', 'ticket', 'product-session', 'pull-requests', 'schedule-accept', 'checks'])
   })
 
   it('masks the name of a tool and its command apart: a command that begins with a table is known as one', async () => {

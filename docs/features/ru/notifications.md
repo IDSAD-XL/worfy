@@ -13,7 +13,7 @@ worfy сообщает пользователю двумя способами. *
 
 | Событие | Заголовок | Текст | Что открывает клик |
 |---|---|---|---|
-| Session, которую запускает worfy, закончила ход | Имя её папки | То, что она сказала, иначе «Finished its turn» | Session |
+| Session, которую запускает worfy, закончила ход | Имя её папки | То, что она сказала, а раунд вопросов — как «5 questions: Storage, Retries, …»; иначе «Finished its turn» | Session |
 | Она ждёт ответа на запрос разрешения | Имя её папки | «Needs permission: `<tool>` `<input>`» | Session |
 | Её run Autopilot-а отложил запрос разрешения для владельца (Auto-approval On) | Имя её папки | «Parked: `<tool>` in `<folder name>`», без команды | Session |
 | Она задаёт вопрос | Имя её папки | «Asks: `<first question>`» | Session |

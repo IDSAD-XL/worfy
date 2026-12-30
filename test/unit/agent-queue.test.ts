@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { deliverRestart } from '../../src/main/agent/continuity'
 import { fakeQueryFactory, type FakeCall } from '../../src/main/agent/fake-query'
 import { MessageQueue } from '../../src/main/agent/queue'
 import { SessionRegistry, type QueryRequest, type Session } from '../../src/main/agent/session'
 import { HALT_TURN_MS } from '../../src/main/agent/session/process'
 import type { SessionHandle } from '../../src/main/vendors/session'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import { ms } from '../time-scale'
 
 const scriptsDir = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'fixtures', 'agent-scripts')
 
@@ -221,6 +223,20 @@ describe('Session queue', () => {
     h.session.removeQueued('asked')
     h.session.sendQueued()
     await vi.waitFor(() => expect(own().at(-1)).toBe('and the tests: undefined'))
+    h.registry.closeAll()
+  })
+
+  it('the prompt says of a message that waited over a restart that it is the person\'s, and says so of no other (worfy-live-blocks ticket 06)', async () => {
+    const h = harness('turn')
+    await idle(h.session)
+    const items = [{ id: 'q1', text: 'S3, three times', attachments: [] }, { id: 'q2', text: 'goes on', attachments: [], own: true }]
+    expect(deliverRestart(h.session, { text: 'worfy restarted', queue: { items, paused: false, lostImages: 0 }, before: [], after: [] })).toBeNull()
+    await vi.waitFor(() => expect(h.results()).toHaveLength(3), { timeout: ms(10_000) })
+    expect(h.events().flatMap((event) => (event.type === 'prompt' ? [[event.text, event.own, event.waited]] : []))).toEqual([
+      ['worfy restarted', true, undefined],
+      ['S3, three times', true, true],
+      ['goes on', true, undefined],
+    ])
     h.registry.closeAll()
   })
 

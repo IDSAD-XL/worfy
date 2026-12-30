@@ -56,7 +56,7 @@ const manualItem = (index: number, extra: Partial<EvidenceItem> = {}): EvidenceI
   ...extra,
 })
 
-const session = (id: string, extra: Partial<AskSourceSession> = {}): AskSourceSession => ({ id, title: `Session ${id}`, requests: [], error: null, restart: null, product: null, ...extra })
+const session = (id: string, extra: Partial<AskSourceSession> = {}): AskSourceSession => ({ id, title: `Session ${id}`, requests: [], error: null, restart: null, product: null, poll: null, ...extra })
 
 const turn = (extra: Partial<ProductTurn> = {}): ProductTurn => ({
   topic: 'Pricing page',
@@ -435,6 +435,34 @@ describe('a Product Session that waits', () => {
 
   it('a Session that is not a Product Session never gives this Ask', () => {
     expect(asksOf(sources({ sessions: [session('plain')] }))).toEqual([])
+  })
+})
+
+// ── a round of questions ─────────────────────────────────────────────────────
+
+describe('any other Session that waits with a round of questions (worfy-live-blocks ticket 06)', () => {
+  // When it waits with one, and when no more, is in test/contract/asks-hub.test.ts.
+  const poll = { questions: [{ title: 'Storage' }, { title: 'Retries' }], since: NOW - 10 * MIN }
+  const asks = (extra: Partial<AskSourceSession>) => asksOf(sources({ sessions: [session('s1', extra)] }))
+
+  it('gives one Ask that opens the Session, of a kind an older worfy knows', () => {
+    const [ask, ...more] = asks({ poll })
+    expect(more).toEqual([])
+    expect(ask).toEqual({ id: 'session:s1:poll', verb: 'Answer', kind: 'session-question', title: 'Session s1', text: '2 questions: Storage, Retries', since: NOW - 10 * MIN, target: { kind: 'session', sessionId: 's1' }, answerHere: false, sent: null })
+    expect(askListSchema.safeParse({ projectId: 'p', revision: 1, asks: [ask] }).success).toBe(true)
+    expect(asks({ poll: { ...poll, questions: [{ title: 'Storage' }] } })[0]?.text).toBe('1 question: Storage')
+    expect(asks({ poll: null })).toEqual([])
+  })
+
+  it('a Product Session has its own Ask and no second one', () => {
+    expect(asks({ poll, product: turn() }).map((ask) => ask.kind)).toEqual(['product-session'])
+    // Nor when its own goes: it was read, archived or answered.
+    expect(asks({ poll, product: turn({ archived: true }) })).toEqual([])
+  })
+
+  it('stands with the questions of Sessions, the oldest first', () => {
+    const all = asksOf(sources({ tickets: [blockedOnOwner(3)], sessions: [session('late', { requests: [{ requestId: 'q', type: 'question', at: NOW - MIN, text: 'late' }] }), session('s1', { poll })] }))
+    expect(all.map((ask) => ask.id)).toEqual(['session:s1:poll', 'session:late:request:q', 'ticket:worfy-memory/03:answer'])
   })
 })
 
