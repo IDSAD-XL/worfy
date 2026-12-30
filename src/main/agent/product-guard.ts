@@ -41,6 +41,7 @@
 import { GH_READ_GROUPS, GH_READ_VERBS, ghApiCall, httpVerdict, READ_METHODS } from '../../shared/agent/continue-plan'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { normalizePath, nodeFileSystem, type FileSystem } from './auto-approve/roots'
+import { pastEnv } from './env-words'
 import { fileToolField, guardedShell, type Shell } from './tool-targets'
 
 /**
@@ -135,11 +136,10 @@ const LEADING_WORDS: ReadonlySet<string> = new Set([
   'sudo', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'gtimeout', 'xargs', 'npx', 'corepack', 'stdbuf', 'caffeinate',
   'if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}', 'return', 'coproc', 'function', 'noglob', 'nocorrect', 'repeat', 'start-process', 'saps',
 ])
-/** The options of LEADING_WORDS that take the next word as their value, short ones also at the end of a cluster (`xargs -0I {}`). */
+/** The options of LEADING_WORDS (but for env: pastEnv) that take the next word as their value, short ones also at the end of a cluster (`xargs -0I {}`). */
 const LEADING_VALUE_OPTIONS: Readonly<Record<string, RegExp>> = {
   sudo: /^-[AbEHKklnPSVv]*[CDghpRrTtUu]$/,
   stdbuf: /^-[ioe]$/,
-  env: /^(-[0iv]*[uCP]|--unset|--chdir)$/,
   exec: /^-[cl]*a$/,
   time: /^(-[ahlpv]*[of]|--output|--format)$/,
   nice: /^(-n|--adjustment)$/,
@@ -541,16 +541,15 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
   for (; at < words.length; at++) {
     const word = words[at] ?? ''
     if (leading === 'env') {
-      // `env -S "git push"`: the value is the command itself, which env splits into words.
-      const split = /^(?:-[0iv]*S|--split-string=?)(.*)$/s.exec(word)
-      if (split !== null) return refusedIn([split[1] ?? '', ...words.slice(at + 1)].join(' '), shell, depth + 1, walk)
+      const run = pastEnv(words.slice(at))
+      if (run === null) throw new Error('the words after env cannot be read')
+      return refusedSimple(run, shell, depth + 1, walk, input)
     }
     if (LEADING_VALUE_OPTIONS[leading]?.test(word) === true) at++
     // `function name {`, `function name()`, `coproc NAME {`: the word is the name.
     else if (leading === 'function' || (leading === 'coproc' && words[at + 1] === '{')) leading = ''
     else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word)
-    // env takes any name before the `=` (`env A-B=x git push`), a shell does not.
-    else if (!(leading === 'env' ? /^[^-=][^=]*=/ : /^[A-Za-z_][A-Za-z0-9_]*=/).test(word) && !word.startsWith('-') && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break
+    else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith('-') && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break
   }
   if (at >= words.length) return null
   const program = programOf(words[at] ?? '')

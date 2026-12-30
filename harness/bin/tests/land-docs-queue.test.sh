@@ -521,6 +521,32 @@ for kind in lfs other; do
     [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(cat "$W/hooks-ran" 2>/dev/null)" = "$want" ] \
         && ok "documents with filter=$kind: the push runs ${want:-no hook}" || bad "push, filter=$kind: exit $rc, hooks ran: [$(cat "$W/hooks-ran" 2>&1)]: $(cat "$W/out")"
 done
+# a pre-push hook that stops such a push: the refusal names the hook and says what to do; a push the remote refuses is not
+# laid on the hook
+for by in hook remote; do
+    new_world "push-by-$by" 1
+    gate_state "push-by-$by"
+    on_main .gitattributes '.scratch/**/*.md filter=lfs'
+    git -C "$W/repo" config filter.lfs.process ""; git -C "$W/repo" config filter.lfs.clean cat; git -C "$W/repo" config filter.lfs.smudge cat; git -C "$W/repo" config filter.lfs.required false
+    git -C "$W/repo" pull -q --ff-only origin main
+    mkdir -p "$W/repo/.git/hooks"
+    case $by in
+    hook) printf '#!/bin/sh\n. "$(dirname -- "$0")/_/husky.sh"\n' >"$W/repo/.git/hooks/pre-push" ;;
+    remote)
+        printf '#!/bin/sh\nexit 0\n' >"$W/repo/.git/hooks/pre-push"
+        bare="$(git -C "$W/repo" remote get-url --push origin)"
+        mkdir -p "$bare/hooks"; printf '#!/bin/sh\nexit 1\n' >"$bare/hooks/pre-receive"; chmod +x "$bare/hooks/pre-receive"
+        ;;
+    esac
+    chmod +x "$W/repo/.git/hooks/pre-push"
+    state 1
+    "$LAND" "$S" >/dev/null 2>&1
+    "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+    said=no; grep -q "the project's own pre-push hook (.*pre-push) stopped the push" "$W/out" && grep -q "git-lfs" "$W/out" && grep -q "land --docs-flush" "$W/out" && said=yes
+    want=yes; [ "$by" = remote ] && want=no
+    [ "$rc" != 0 ] && [ "$(creates)" = 0 ] && [ "$said" = "$want" ] \
+        && ok "a push of documents stopped by the $by: its hook is named: $want" || bad "push stopped by the $by: exit $rc, hook named: $said: $(cat "$W/out")"
+done
 
 home_after="$(real_home_snapshot "$HOME" "$T")"
 [ "$home_before" = "$home_after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" || { bad "the real home changed"; real_home_diff "$home_before" "$home_after"; }

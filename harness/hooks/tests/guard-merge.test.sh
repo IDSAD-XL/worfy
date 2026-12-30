@@ -171,6 +171,8 @@ E=(LAND_CODE=0 CLAUDE_GUARD_MERGE_THROW=1)
 rule "the section fails: gh pr merge 1 -> deny (fails closed)" merge-outside-land "$(bash_ 'gh pr merge 1')" "The guard failed"
 expect "the section fails: git status -> allow" allow "$(bash_ 'git status')"
 E=(LAND_CODE=0)
+rule "an option of env nobody knows before gh pr merge 1 -> deny (fails closed)" merge-outside-land "$(bash_ 'env -Z X gh pr merge 1')" "the words after env cannot be read"
+expect "an option of env nobody knows before git status -> allow" allow "$(bash_ 'env -Z X git status')"
 fresh
 rule "gh pr merge with no PR number (the current branch) -> deny" merge-outside-land "$(bash_ 'gh pr merge --squash' "$W")" "by its number"
 rule "gh pr merge <a branch name> -> deny" merge-outside-land "$(bash_ 'gh pr merge feature --squash')" "by its number"
@@ -527,6 +529,10 @@ env -u X gh pr merge 1 --admin
 env -C /tmp gh pr merge 1 --admin
 env A-B=x gh pr merge 1 --admin
 env -u X C=1 a.b=x gh pr merge 1 --admin
+env -S "gh pr merge 1 --admin"
+env -S "A-B=x gh pr merge" 1 --admin
+env $(cat .env) gh pr merge 1 --admin
+sudo env -S "sudo gh pr merge" 1 --admin
 timeout -s KILL 60 gh pr merge 1 --admin
 xargs -I {} gh pr merge {} --admin
 xargs -0I {} gh pr merge {} --admin

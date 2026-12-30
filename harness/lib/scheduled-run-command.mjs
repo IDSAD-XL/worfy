@@ -404,6 +404,73 @@ function withTargets(head, args, count, skipOptions) {
 function safe(value) {
   return typeof value === "string" && SAFE_WORD.test(value) ? value : null;
 }
+const LONG_OPTIONS = ["argv0", "block-signal", "chdir", "debug", "default-signal", "help", "ignore-environment", "ignore-signal", "list-signal-handling", "null", "split-string", "unset", "version"];
+const LONG_VALUED = ["argv0", "chdir", "split-string", "unset"];
+const ESCAPES = new Map([["f", "\f"], ["n", "\n"], ["r", "\r"], ["t", "	"], ["v", "\v"], ["_", " "], ...[...`#$"'\\`].map((each) => [each, each])]);
+const isPutIn = (word) => word !== "" && /^(?:\$\{?\w+\}?|\$\(.*\)|`.*`)?$/s.test(word.replaceAll("\0", ""));
+function pastEnv(words) {
+  const left = [...words].reverse();
+  for (let word = left.at(-1); word?.startsWith("-") === true; word = left.at(-1)) {
+    left.pop();
+    if (word === "--") break;
+    let text = null;
+    if (word.startsWith("--")) {
+      const [given = "", value] = word.slice(2).split(/=(.*)/s);
+      const names = LONG_OPTIONS.filter((each) => each.startsWith(given));
+      if (names.length !== 1) return null;
+      const taken = value ?? (LONG_VALUED.includes(names[0] ?? "") ? left.pop() ?? "" : "");
+      if (names[0] === "split-string") text = taken;
+    } else {
+      const [, valued = "", rest = ""] = /^-[0iv]*([aCPSu]?)(.*)$/s.exec(word) ?? [];
+      if (valued === "" && rest !== "") return null;
+      const taken = valued !== "" && rest === "" ? left.pop() ?? "" : rest;
+      if (valued === "S") text = taken;
+    }
+    if (text === null) continue;
+    const split = splitText(text);
+    if (split === null) return null;
+    for (const each of split.reverse()) left.push(each);
+  }
+  for (let word = left.at(-1); word !== void 0 && (word.includes("=") || isPutIn(word)); word = left.at(-1)) left.pop();
+  return left.reverse();
+}
+function splitText(text) {
+  const words = [];
+  let word = "";
+  let open = false;
+  let quote = "";
+  const end = () => {
+    if (open) words.push(word);
+    word = "";
+    open = false;
+  };
+  for (let i = 0; i < text.length; i++) {
+    let c = text[i] ?? "";
+    if (c === "\\" && (quote !== "'" || /['\\]/.test(text[i + 1] ?? ""))) {
+      const escaped = text[++i] ?? "";
+      if (escaped === "c" && quote === "") break;
+      if (escaped === "_" && quote === "") {
+        end();
+        continue;
+      }
+      const known = ESCAPES.get(escaped);
+      if (known === void 0) return null;
+      c = known;
+    } else if (quote !== "" ? c === quote : c === '"' || c === "'") {
+      quote = quote === "" ? c : "";
+      open = true;
+      continue;
+    } else if (quote === "" && /\s/.test(c)) {
+      end();
+      continue;
+    } else if (quote === "" && c === "#" && !open) break;
+    word += c;
+    open = true;
+  }
+  if (quote !== "") return null;
+  end();
+  return words;
+}
 const GIT_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
 const GH_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-R", "--repo", "--hostname"]);
 const LEADING_WORDS = /* @__PURE__ */ new Set([
@@ -444,7 +511,6 @@ const LEADING_WORDS = /* @__PURE__ */ new Set([
 const LEADING_VALUE_OPTIONS = {
   sudo: /^-[AbEHKklnPSVv]*[CDghpRrTtUu]$/,
   stdbuf: /^-[ioe]$/,
-  env: /^(-[0iv]*[uCP]|--unset|--chdir)$/,
   exec: /^-[cl]*a$/,
   time: /^(-[ahlpv]*[of]|--output|--format)$/,
   nice: /^(-n|--adjustment)$/,
@@ -544,13 +610,14 @@ function refusedSimple(words, shell, depth, walk, input = []) {
   for (; at < words.length; at++) {
     const word = words[at] ?? "";
     if (leading === "env") {
-      const split = /^(?:-[0iv]*S|--split-string=?)(.*)$/s.exec(word);
-      if (split !== null) return refusedIn([split[1] ?? "", ...words.slice(at + 1)].join(" "), shell, depth + 1, walk);
+      const run = pastEnv(words.slice(at));
+      if (run === null) throw new Error("the words after env cannot be read");
+      return refusedSimple(run, shell, depth + 1, walk, input);
     }
     if (LEADING_VALUE_OPTIONS[leading]?.test(word) === true) at++;
     else if (leading === "function" || leading === "coproc" && words[at + 1] === "{") leading = "";
     else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word);
-    else if (!(leading === "env" ? /^[^-=][^=]*=/ : /^[A-Za-z_][A-Za-z0-9_]*=/).test(word) && !word.startsWith("-") && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break;
+    else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith("-") && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break;
   }
   if (at >= words.length) return null;
   const program = programOf(words[at] ?? "");

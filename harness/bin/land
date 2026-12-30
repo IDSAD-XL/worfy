@@ -1928,7 +1928,9 @@ function openDocsPr(file, st, d) {
         // The push goes without them too, but for a commit with a file of git-lfs: its pre-push hook sends the objects.
         const noHooks = ["-c", "core.hooksPath=/dev/null"]
         git([...noHooks, "commit", "-q", "-m", title], tree)
-        git([...(throughLfs(tree) ? [] : noHooks), "push", "-q", "-f", remote, `HEAD:refs/heads/${d.branch}`], tree)
+        const push = ["push", "-q", "-f", remote, `HEAD:refs/heads/${d.branch}`]
+        if (throughLfs(tree)) pushWithHooks(push, tree)
+        else git([...noHooks, ...push], tree)
         const found = ghJson(st, ["pr", "list", "--head", d.branch, "--state", "open", "--json", "number"], "gh pr list")
         if (Array.isArray(found) && found.length) d.pr = found[0].number
         else {
@@ -1942,6 +1944,20 @@ function openDocsPr(file, st, d) {
         run([GIT, []], ["worktree", "remove", "--force", tree], st.repo)
         save(file, st)
     }
+}
+// `git push` with the hooks of the project. One that its pre-push hook stops waits with the name of the hook and what to
+// do: git's own words name neither. The hook stopped it when git ends with 1 (128: it could not reach the remote) and
+// prints no ` ! [rejected]` line, which is the remote's answer.
+function pushWithHooks(push, tree) {
+    const r = run([GIT, []], push, tree)
+    if (r.code === 0) return
+    const said = `git ${push.join(" ")} (exit ${r.code}): ${firstLine(r.err)}`
+    const hook = path.resolve(tree, git(["rev-parse", "--git-path", "hooks/pre-push"], tree))
+    if (r.code !== 1 || /^ ! \[/m.test(r.err) || !fs.existsSync(hook)) throw unread(said)
+    throw unread(
+        `the project's own pre-push hook (${hook}) stopped the push of the documents: ${firstLine(r.err) || "it printed nothing"}. land runs it because a document goes through git-lfs, whose files that hook sends, ` +
+            "and it runs in a new worktree with nothing installed. Make the hook work there (husky 8 reads .husky/_/husky.sh, which only the install step makes) or take the documents out of git-lfs, then run land --docs-flush again"
+    )
 }
 // Whether a file the head commit of `tree` changes goes through git-lfs (`filter=lfs` in .gitattributes).
 function throughLfs(tree) {

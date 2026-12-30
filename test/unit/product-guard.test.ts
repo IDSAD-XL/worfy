@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { FileSystem } from '../../src/main/agent/auto-approve/roots'
 import { oneMacSpelling, productToolDecision, refusedCommand, scheduledCodexCommand, scheduledRunCommand, type ProductGuardPlace } from '../../src/main/agent/product-guard'
+import { behindEnv, ENV_RUNS, ENV_RUNS_PAST_UNKNOWN, ENV_UNREADABLE, ENV_USUAL, ENV_USUAL_CHECKS } from '../env-commands'
 import { removeTestTree } from '../remove'
 import { SCHEDULED_BASH_READS, SCHEDULED_READS, SCHEDULED_WRITES } from '../scheduled-run-commands'
 import { ms } from '../time-scale'
@@ -761,6 +762,25 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
 
   it.each([...SCHEDULED_READS, ...SCHEDULED_BASH_READS])('goes without a question: %j', (command) => {
     expect(scheduledRunCommand(command)).toBeNull()
+  })
+
+  it.each([...ENV_RUNS, ...ENV_RUNS_PAST_UNKNOWN])('sees what env runs: %j', (line) => {
+    expect(scheduledRunCommand(behindEnv(line, 'git push'))).toBe('git push')
+    expect(refusedCommand(behindEnv(line, 'git commit'))).toBe('git commit')
+  })
+
+  it.each(ENV_UNREADABLE)('refuses words after env it cannot read: %j', (line) => {
+    expect(scheduledRunCommand(behindEnv(line, 'git status'))).toBe('a command that could not be read')
+    expect(productToolDecision('Bash', { command: behindEnv(line, 'git status') }, { productDir: null, cwd: null }, 'linux')).toMatchObject({
+      allow: false,
+      reason: expect.stringContaining('the words after env cannot be read') as unknown,
+    })
+  })
+
+  it('leaves the usual commands behind env alone', () => {
+    expect([...ENV_USUAL, ...ENV_USUAL_CHECKS].filter((command) => scheduledRunCommand(command) !== null)).toEqual([])
+    expect(ENV_USUAL.filter((command) => refusedCommand(command) !== null)).toEqual([])
+    expect(ENV_USUAL_CHECKS.map((command) => refusedCommand(command))).toEqual(ENV_USUAL_CHECKS.map(() => 'pnpm'))
   })
 
   it('PowerShell commands are read as PowerShell', () => {

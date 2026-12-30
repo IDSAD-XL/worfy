@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { ALLOW_RULES, gitNeeds, HARD_HINTS, HINTS, judge, type ApprovalRequest, type Decision, type PolicyContext } from '../../src/main/agent/auto-approve/policy'
 import { recordRoots, type FileSystem } from '../../src/main/agent/auto-approve/roots'
+import { behindEnv, ENV_RUNS, ENV_RUNS_PAST_UNKNOWN, ENV_UNREADABLE, ENV_USUAL, ENV_USUAL_CHECKS } from '../env-commands'
 import { ms } from '../time-scale'
 
 /**
@@ -945,6 +946,22 @@ describe('the program a command runs is judged, not its arguments', () => {
     'cmd /c start reg add demo',
   ])('stays a hard deny: %s', (command) => {
     expect(run(command)).toMatchObject({ outcome: 'hard-deny', rule: 'hard:os-settings' })
+  })
+})
+
+// The list every place that looks behind env shares (worfy-polish ticket 614).
+describe('a command behind env', () => {
+  it.each(ENV_RUNS)('is a hard deny as the command itself: %j', (line) => {
+    expect(run(behindEnv(line, 'sudo true'))).toMatchObject({ outcome: 'hard-deny', rule: 'hard:os-settings' })
+  })
+  it.each(ENV_UNREADABLE)('waits for the owner when the words cannot be read: %j', (line) => {
+    expect(run(behindEnv(line, 'sudo true'))).toMatchObject({ outcome: 'park', rule: 'outside-roots' })
+  })
+  it('is never allowed, nor a hard deny, when it is a usual one', () => {
+    expect([...ENV_USUAL, ...ENV_USUAL_CHECKS, ...ENV_RUNS_PAST_UNKNOWN].filter((command) => ['allow', 'hard-deny'].includes(outcome(command)))).toEqual([])
+  })
+  it('a program that also reads settings counts as a change behind env, however env gets it', () => {
+    for (const command of ['env defaults read com.demo', 'env -S "defaults read com.demo"', 'env -S "A=1 defaults read" com.demo']) expect(run(command).rule).toBe('hard:os-settings')
   })
 })
 
