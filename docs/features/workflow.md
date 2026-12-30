@@ -323,6 +323,8 @@ Machine. Focus mode reads the file there too, and "Open in editor" shows the toa
 - A missing Tickets root is waited for at the nearest folder above it. A look at the root that fails is repeated every 2 s,
   and every 30 s after five failures in a row.
 - When a folder of the branch watch is removed, the watch is closed and made anew on the same paths.
+- Without the Harness on the Project's machine there is nothing to read the Epics with: the section Epics says that it is not
+  installed there and that Settings → Health installs it.
 - An older Harness's bash script cannot run on Windows: `epic-status` fails with a message that says to update the Harness
   ([ADR-0055](../adr/0055-harness-scripts-in-node.md)).
 

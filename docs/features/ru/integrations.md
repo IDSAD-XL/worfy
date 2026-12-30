@@ -106,8 +106,13 @@ Project-у, у которого Vendor — Codex, не показываются 
   делает, а Cancel, Esc и «← Catalogue» спрашивают «Close without saving your edits?» с кнопками Keep editing и Discard
   edits. Когда форма уже отправлена, Cancel и Esc закрывают её без вопроса. Rename, Choose tools и окно token-а ведут себя
   так же; о token-е, который worfy уже сохранил, вопроса нет.
-- **Custom server** принимает адрес и способ входа или команду с аргументами (через пробел) и переменными окружения.
+- **Custom server** принимает адрес и способ входа или команду с аргументами и переменными окружения.
   Переменная с пометкой Secret уходит в хранилище секретов worfy, а не в список Integration-ов.
+- **В Command стоит только программа**, а то, что идёт после неё, — в Arguments, через пробел; аргумент с пробелом берётся в
+  кавычки. Shell их не читает, поэтому `$NAME` и `*` остаются как есть. Если в Command целая строка, например
+  `npx -y some-server`, окно говорит об этом, а **Move to Arguments** переносит остаток строки туда, перед тем, что в Arguments
+  уже есть; ничего не добавляется, пока человек не нажал Add. На диск окно не смотрит: путь с пробелом без кавычек остаётся
+  целым, как и строка, которая начинается с переменной (`LEVEL=info npx …`).
 
 #### Строка из plugin-ов Claude
 
@@ -297,7 +302,7 @@ Run идёт дальше по своим правилам ошибок.
 | Сервис отверг вход | «sign-in needed» | Sign in, если вход через страницу сервиса; иначе новый token |
 | Нет ответа: нет сети, неверный адрес, связь оборвалась, TLS handshake не удался | «Could not reach <host>: <code>», «No answer from <host>: <code>» или «No secure connection to <host>: <code>» | Проверить сеть и адрес, затем Test; вход сохранён |
 | Сертификат сервиса не принят: просрочен, издатель неизвестен, выдан другому host-у | «The certificate of <host> was not accepted: <code>» | Проверить дату компьютера и адрес, не стоит ли между ними proxy или VPN, затем Test; вход сохранён |
-| Команды локального сервера нет | «the command "<name>" was not found»: только программа, `npx` из целой строки, введённой как команда | Установить её или добавить Integration заново с другой командой |
+| Команды локального сервера нет | «the command "<name>" was not found»: только программа, `npx` из целой строки, введённой как команда. Когда там точно целая строка, сообщение продолжается: «the command is the program alone, and what stands after it goes in Arguments» | Установить её или добавить Integration заново с другой командой; для целой строки — добавить заново: в Command только программа, остальное в Arguments |
 | В token-е есть знак, который не помещается в header: скопирован скрытый вид, буква другого алфавита | «The token has a character that cannot be sent: copy it whole, not masked, and put it in again»; запрос не отправляется | Как для всего остального: «New token…» |
 | Сервис не пускает с этим token-ом (HTTP 403) | Текст сервиса | Другой token через «New token…» |
 | Всё остальное | Текст сервиса | Test ещё раз; затем Sign in, а если сервис отвергает token — «New token…» |
@@ -467,6 +472,7 @@ Run идёт дальше по своим правилам ошибок.
 | Модель и каталог | `src/shared/integrations/types.ts`, `src/shared/integrations/catalogue.ts`, `src/shared/integrations/plugin-catalogue.ts`, `src/shared/integrations/claude-plugins.json` |
 | Импорт строк из plugin-ов Claude; их лицензия и notice в приложении | `scripts/import-claude-plugins.mjs`, `build/claude-plugins-official/LICENSE`, `build/claude-plugins-official/NOTICE`, `electron-builder.yml` |
 | Строка каталога, из которой main добавляет Integration; строки-замена e2e (`WORFY_CLAUDE_PLUGINS_FILE` — подмена для test-а, не настройка) | `src/main/integrations/service-entry.ts` |
+| Слова из Arguments и целая строка в Command | `src/shared/integrations/command-line.ts` |
 | Список Machine и хранилище секретов; поле `integrations` Project-а | `src/main/integrations/store.ts`, `src/main/link/secrets.ts`, `src/main/projects/settings.ts` |
 | Вход по token-у, token аккаунта `gh` | `src/main/integrations/auth/tokens.ts` |
 | Вход OAuth, listener и страница браузера, окно входа, Sign out; как входит строка из plugin-ов Claude (`signInWayOf`) | `src/main/integrations/auth/oauth.ts`, `src/main/sign-in-windows.ts`, `src/main/window.ts` |
@@ -528,6 +534,7 @@ Proxy сообщает каждую смену статуса строкам Hea
 | `test/unit/settings-integrations.test.tsx` | Settings → Integrations: строка отложенного списка, Sign in через Project, который использует Integration; On in и Accounts без Project-а, «All Projects», ошибка отдельной строкой; подсказка один раз и строка, не разрешённая ни одному аккаунту; в окне, открытом на Linked machine, каждое изменение идёт на эту Machine. |
 | `test/contract/integrations-session-set.test.ts` | Таблица того, что получает Session Claude Code и Codex: On in, Accounts по Vendor-у, запись Project-а, Autopilot. |
 | `test/contract/integrations-autopilot.test.ts` | Autopilot получает только Integration-ы с «Available to Autopilot», набор фиксирован на Wave, окна входа нет. |
+| `test/unit/integration-command-line.test.ts` | Строка, разрезанная на слова с кавычками и `\`, в том числе с путём Windows; какая строка в Command делится на программу и остальное, а какая остаётся целой. |
 | `test/contract/integrations-health.test.ts` | Строки Health check: non-critical, по одной на Project, где Integration включена, Sign in у OAuth, без token-а, возврат в OK. |
 | `test/contract/integrations-linked-machine.test.ts` | Только чтение, полный доступ с Sign in на Machine Project-а, каналы, которые Linked machine не открыты никогда; ни в одном ответе там нет ключа из адреса, аргумента, переменной или заголовка, записи в собственном окне целы, настоящий ключ остаётся после изменения, сделанного там; других каналов и событий с записью Integration нет. |
 | `test/contract/integrations-key-in-address.test.ts`, `test/unit/integrations-private-parts.test.ts` | Ключ из адреса или аргументов, который сервис повторил в ответе: скрыт в ошибках вызова, в ответе неудавшегося tool-а, при проверке token-а и при входе OAuth; какие части считаются ключом. |
