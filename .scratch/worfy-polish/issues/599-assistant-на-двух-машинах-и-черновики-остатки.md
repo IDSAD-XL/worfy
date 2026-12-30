@@ -27,8 +27,11 @@ Source: замечания review Ticket-ов worfy-assistant-home 06 и 07, wor
 ## Готово, когда
 
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/contract/linked-answers.test.ts test/unit/message-drafts.test.tsx test/contract/pr-inbox.test.ts -t "ticket 599" --repeats 9` exit 0 · mac - · 77e68022f51414b241b5292b16c50dd29d302176
 - [ ] Старая сборка worfy на второй Machine работает как прежде: новых обязательных полей в сообщениях Link нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-tell.test.ts test/unit/pr-inbox-view.test.tsx test/contract/link-short-drop.test.ts` exit 0 · mac - · 77e68022f51414b241b5292b16c50dd29d302176
 - [ ] `test/contract/masking-unreadable.test.ts`, все test-ы Masking, `assistant-home-*`, `app-user-model-id`, `main-ipc-wiring` — exit 0.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masking-unreadable.test.ts test/contract/app-user-model-id.test.ts test/contract/main-ipc-wiring.test.ts test/contract/assistant-home-*.test.ts` exit 0 · mac - · 77e68022f51414b241b5292b16c50dd29d302176
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Итог
