@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { behindEnv, ENV_RUNS, ENV_RUNS_PAST_UNKNOWN, ENV_UNREADABLE, ENV_USUAL, ENV_USUAL_CHECKS } from '../env-commands'
+import { behindEnv, ENV_RUNS, ENV_RUNS_ON_MAC, ENV_RUNS_PAST_UNKNOWN, ENV_UNREADABLE, ENV_UNREADABLE_OPTION, ENV_USUAL, ENV_USUAL_CHECKS, SUDO_RUNS } from '../env-commands'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { withoutSessionVariables } from '../session-variables'
@@ -42,10 +42,16 @@ function guard(command: string): Promise<string | null> {
 }
 
 describe('the guard hook reads a command behind env', () => {
-  it.concurrent.each([...ENV_RUNS, ...ENV_RUNS_PAST_UNKNOWN])('refuses what env runs: %j', async (line) => {
-    // sections 1, 5: work that is lost, settings of the system
-    expect(await guard(behindEnv(line, 'git reset --hard'))).toContain('git reset --hard')
-    expect(await guard(behindEnv(line, 'sudo true'))).toContain('sudo')
+  it.concurrent.each([...ENV_RUNS, ...ENV_RUNS_PAST_UNKNOWN, ...ENV_RUNS_ON_MAC, ...ENV_UNREADABLE_OPTION])('refuses what env runs: %j', async (line) => {
+    // section 1, work that is lost; section 5, settings of the system and a protected file
+    expect(await guard(behindEnv(line, 'git reset --hard'))).toContain('wipes both the index and the working tree')
+    expect(await guard(behindEnv(line, 'launchctl load demo.plist'))).toContain('launchctl')
+    // The files a script of `bash -c` writes are not read there, with env or without it.
+    if (!line.includes('bash -c')) expect(await guard(behindEnv(line, 'tee .git/config'))).toContain('a hook or the config of a git repository')
+  })
+
+  it.concurrent.each(SUDO_RUNS)('sees the command behind sudo and any assignment: %j', async (line) => {
+    expect(await guard(behindEnv(line, 'git reset --hard'))).toContain('wipes both the index and the working tree')
   })
 
   it.concurrent.each(ENV_UNREADABLE)('fails closed for a merge, a push or a mark in words it cannot read, and lets the rest go: %j', async (line) => {

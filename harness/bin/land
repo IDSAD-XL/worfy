@@ -1945,18 +1945,22 @@ function openDocsPr(file, st, d) {
         save(file, st)
     }
 }
-// `git push` with the hooks of the project. One that its pre-push hook stops waits with the name of the hook and what to
-// do: git's own words name neither. The hook stopped it when git ends with 1 (128: it could not reach the remote) and
-// prints no ` ! [rejected]` line, which is the remote's answer.
+// `git push` with the hooks of the project. When its pre-push hook may have stopped the push, the wait names the hook and
+// says what to do: git's own words do neither. Surely not the hook: git ends with 128 (it could not reach the remote) or
+// prints a ` ! [rejected]` line, the remote's answer. Else it is most likely the hook, and no more is said: a connection
+// that breaks in the middle of the push ends with 1 too.
 function pushWithHooks(push, tree) {
     const r = run([GIT, []], push, tree)
     if (r.code === 0) return
-    const said = `git ${push.join(" ")} (exit ${r.code}): ${firstLine(r.err)}`
+    const said = `git ${push.join(" ")} (exit ${r.code})`
     const hook = git(["rev-parse", "--git-path", "hooks/pre-push"], tree)
-    if (r.code !== 1 || /^ ! \[/m.test(r.err) || !fs.existsSync(path.resolve(tree, hook))) throw unread(said)
+    if (r.code !== 1 || /^ ! \[/m.test(r.err) || !fs.existsSync(path.resolve(tree, hook))) throw unread(`${said}: ${firstLine(r.err)}`)
+    // what the hook said, on either stream; git ends its own words with a line that gives no reason
+    const reason = firstLine(r.err.replace(/^error: failed to push some refs.*$/gm, "")) || firstLine(r.out) || "no reason was printed"
     throw unread(
-        `the project's own pre-push hook (${hook}) stopped the push of the documents: ${firstLine(r.err) || "it printed nothing"}. land runs it because a document goes through git-lfs, whose files that hook sends, ` +
-            "and it runs in a new worktree with nothing installed. Make the hook work there (husky 8 reads .husky/_/husky.sh, which only the install step makes) or take the documents out of git-lfs, then run land --docs-flush again"
+        `the push of the documents was stopped: ${reason}. The project has its own pre-push hook (${hook}), which most likely did it: land runs it because a document goes through git-lfs, whose files that hook sends, ` +
+            "and it runs in a new worktree with nothing installed. Run land --docs-flush again; if the push stops the same way, make the hook work there (husky 8 reads .husky/_/husky.sh, which only the install step makes) " +
+            `or take the documents out of git-lfs. The command: ${said}`
     )
 }
 // Whether a file the head commit of `tree` changes goes through git-lfs (`filter=lfs` in .gitattributes).

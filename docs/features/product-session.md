@@ -170,7 +170,7 @@ Three layers hold this, all for Claude Code:
   `git -C "a b" commit` commits), and `$(…)`, backticks, `bash -c` and `eval` are read as commands too. A wrapper is
   passed together with its options and their values: `env -u X git push`, `timeout -s KILL 5 git push` and
   `xargs -I {} git push` are pushes. The words after `env` are read by the rules of `env`: every word with a `=` is a
-  variable whatever its name (`env A-B=x git push`), and the text of `-S` is split into words and read again. When they
+  variable whatever its name (`env A-B=x git push`; the same after `sudo`), and the text of `-S` is split into words and read again. When they
   cannot be read, for example because of an unknown option, the command is refused. The file of a
   redirection is no part of the command: `< list xargs git add` is a `git add`. Reading commands such as `git log`,
   `gh pr view` and `epic-status` go through.

@@ -521,9 +521,13 @@ for kind in lfs other; do
     [ "$rc" = 0 ] && [ "$(creates)" = 1 ] && [ "$(cat "$W/hooks-ran" 2>/dev/null)" = "$want" ] \
         && ok "documents with filter=$kind: the push runs ${want:-no hook}" || bad "push, filter=$kind: exit $rc, hooks ran: [$(cat "$W/hooks-ran" 2>&1)]: $(cat "$W/out")"
 done
-# a pre-push hook that stops such a push: the refusal names the hook and says what to do; a push the remote refuses is not
-# laid on the hook
-for by in hook remote; do
+# Such a push stopped, and what land says of it. By the pre-push hook: its name, what it printed on either stream, and what
+# to do. A connection that breaks in the middle of the push looks the same to land, so there it is said with the same "most
+# likely", next to the words of git. The hook is not named when the remote refuses the push or is not there, nor without a hook.
+mkdir -p "$T/helper"
+printf '#!/bin/sh\nwhile read -r line; do\n  case $line in\n  capabilities) printf "push\\n\\n" ;;\n  list*) echo ;;\n  push*) echo "error: RPC failed; HTTP 500" >&2; exit 1 ;;\n  esac\ndone\n' >"$T/helper/git-remote-breaks"
+chmod +x "$T/helper/git-remote-breaks"
+for by in hook hook-stdout hook-silent break remote gone no-hook; do
     new_world "push-by-$by" 1
     gate_state "push-by-$by"
     on_main .gitattributes '.scratch/**/*.md filter=lfs'
@@ -536,20 +540,33 @@ for by in hook remote; do
         git -C "$W/seed" add .husky/pre-push; git -C "$W/seed" update-index --chmod=+x .husky/pre-push
         git -C "$W/seed" commit -q -m husky && git -C "$W/seed" push -q origin HEAD:main; git -C "$W/repo" pull -q --ff-only origin main
         git -C "$W/repo" config core.hooksPath .husky ;;
-    remote)
-        printf '#!/bin/sh\nexit 0\n' >"$W/repo/.git/hooks/pre-push"
-        bare="$(git -C "$W/repo" remote get-url --push origin)"
-        mkdir -p "$bare/hooks"; printf '#!/bin/sh\nexit 1\n' >"$bare/hooks/pre-receive"; chmod +x "$bare/hooks/pre-receive"
-        chmod +x "$W/repo/.git/hooks/pre-push" ;;
+    hook-stdout) printf '#!/bin/sh\necho "3 errors in 07-x.md"\nexit 1\n' >"$W/repo/.git/hooks/pre-push" ;;
+    hook-silent) printf '#!/bin/sh\nexit 1\n' >"$W/repo/.git/hooks/pre-push" ;;
+    no-hook) ;;
+    *) printf '#!/bin/sh\nexit 0\n' >"$W/repo/.git/hooks/pre-push" ;;
+    esac
+    [ ! -f "$W/repo/.git/hooks/pre-push" ] || chmod +x "$W/repo/.git/hooks/pre-push"
+    case $by in
+    remote) mkdir -p "$W/origin.git/hooks"; printf '#!/bin/sh\nexit 1\n' >"$W/origin.git/hooks/pre-receive"; chmod +x "$W/origin.git/hooks/pre-receive" ;;
+    break | no-hook) git -C "$W/repo" config remote.origin.pushurl breaks::x ;;
+    gone) git -C "$W/repo" config remote.origin.pushurl "$W/none.git" ;;
     esac
     state 1
     "$LAND" "$S" >/dev/null 2>&1
-    "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
-    said=no; grep -q "pre-push hook" "$W/out" && said=other
-    grep -q "the project's own pre-push hook (.husky/pre-push) stopped the push.*git-lfs.*land --docs-flush" "$W/out" && said=yes
-    want=yes; [ "$by" = remote ] && want=no
-    [ "$rc" != 0 ] && [ "$(creates)" = 0 ] && [ "$said" = "$want" ] \
-        && ok "a push of documents stopped by the $by: its hook is named: $want" || bad "push stopped by the $by: exit $rc, hook named: $said: $(cat "$W/out")"
+    PATH="$T/helper:$PATH" "$LAND" --docs-flush -C "$W/repo" >"$W/out" 2>&1; rc=$?
+    case $by in
+    hook) why='.*_/husky\.sh.*' at='\.husky/pre-push' code=1 ;;
+    hook-stdout) why='3 errors in 07-x\.md' at='.*hooks/pre-push' code=1 ;;
+    hook-silent) why='no reason was printed' at='.*hooks/pre-push' code=1 ;;
+    break) why='error: RPC failed; HTTP 500' at='.*hooks/pre-push' code=1 ;;
+    remote | no-hook) at="" code=1 ;;
+    gone) at="" code=128 ;;
+    esac
+    if [ -n "$at" ]; then grep -q "the push of the documents was stopped: $why\. The project has its own pre-push hook ($at), which most likely did it:.*git-lfs.*Run land --docs-flush again.*(exit $code)" "$W/out"
+    else grep -q "git push .*(exit $code): ." "$W/out" && ! grep -q "pre-push" "$W/out"; fi
+    said=$?
+    [ "$rc" != 0 ] && [ "$(creates)" = 0 ] && [ "$said" = 0 ] \
+        && ok "a push of documents stopped ($by): the hook is $([ -n "$at" ] || echo "not ")named" || bad "push stopped ($by): exit $rc: $(cat "$W/out")"
 done
 
 home_after="$(real_home_snapshot "$HOME" "$T")"

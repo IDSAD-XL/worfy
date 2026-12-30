@@ -4,8 +4,8 @@
 // (test/contract/env-commands.test.ts). `@` stands for the command env runs, one without quotes: each place puts in one it
 // refuses.
 
-/** `line` with `command` in the place of `@`. */
-export const behindEnv = (line: string, command: string): string => line.replaceAll('@', command)
+/** `line` with `command` in the place of `@`; the one of `"$@"` stays. */
+export const behindEnv = (line: string, command: string): string => line.replaceAll(/(?<!\$)@/g, () => command)
 
 /** env runs the command. */
 export const ENV_RUNS: readonly string[] = [
@@ -53,6 +53,10 @@ export const ENV_RUNS: readonly string[] = [
   "env -S 'A=1 # a comment ends with the text' @",
   "env -S 'A=${HOME}/x @'",
   "env -S 'A=1\\_@'",
+  // A no-break space, U+3000 and a byte order mark are letters to env.
+  'env -S "A=b\u00a0c @"',
+  'env -S "A=b\u3000c" @',
+  'env -S "A=b\ufeffc @"',
   // One env after another, and other wrappers around.
   'env A-B=x env C-D=y @',
   'nohup env A-B=x nice -n 5 @',
@@ -62,10 +66,35 @@ export const ENV_RUNS: readonly string[] = [
 ]
 
 /** The same after a word the shell puts in, which may be assignments (`env $(cat .env) npm start`). Auto-approval judges no such line. */
-export const ENV_RUNS_PAST_UNKNOWN: readonly string[] = ['env $(cat .env | xargs) @', 'env `cat .env` @', 'env -i $VARS @', 'env A=1 ${VARS} B-C=x @']
+export const ENV_RUNS_PAST_UNKNOWN: readonly string[] = [
+  'env $(cat .env | xargs) @',
+  'env `cat .env` @',
+  'env -i $VARS @',
+  'env A=1 ${VARS} B-C=x @',
+  'env "$@" @',
+  'env "${ENVS[@]}" @',
+  'env $A$B @',
+  'env ${VARS:-} @',
+  'env $A$(cat .env)$B @',
+  // It may be options too, and more of them follow.
+  'env $VARS -u X @',
+  'env $VARS -- @',
+  'env $VARS -S "A=1 @"',
+  'env $VARS --file=.env A-B=x @',
+]
+
+/** env of macOS runs the command, as it reads `--unset` as `-u nset`; GNU env takes the next word for the name of a variable. */
+export const ENV_RUNS_ON_MAC: readonly string[] = ['env --unset @', 'nohup env -i --uns @', 'env --un @', 'env --unset env A-B=x @']
+
+/** sudo takes any name before the `=` too. */
+export const SUDO_RUNS: readonly string[] = ['sudo A-B=x @', 'sudo -n A=1 a.b=x @', 'sudo A-B=x env C-D=y @']
+
+/** An option of no env known here, and the command right after it: the guard hook, which goes on past words it cannot read, sees this one. */
+export const ENV_UNREADABLE_OPTION: readonly string[] = ['env --file=.env @', 'env -Lsomeone A-B=x @']
 
 /** What env does with these words is not known for certain: each place answers as to any command it cannot read. */
 export const ENV_UNREADABLE: readonly string[] = [
+  ...ENV_UNREADABLE_OPTION,
   // An option of no env known here: the next word may be its value.
   'env --of-a-later-env X @',
   'env -Z X @',
@@ -92,6 +121,9 @@ export const ENV_USUAL: readonly string[] = [
   'env FOO=1 grep -rn "git push" docs',
   'env $(cat .env | xargs) node x.js',
   'env FOO=1 $PYTHON -m http.server',
+  'env "${ENVS[@]}" node x.js',
+  'env --unset CI git status',
+  'env --unset http_proxy node x.js',
   // env splits the text into words, no shell reads it: `;` is a letter.
   'env -S "echo a; git push"',
 ]

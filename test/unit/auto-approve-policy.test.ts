@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { ALLOW_RULES, gitNeeds, HARD_HINTS, HINTS, judge, type ApprovalRequest, type Decision, type PolicyContext } from '../../src/main/agent/auto-approve/policy'
 import { recordRoots, type FileSystem } from '../../src/main/agent/auto-approve/roots'
-import { behindEnv, ENV_RUNS, ENV_RUNS_PAST_UNKNOWN, ENV_UNREADABLE, ENV_USUAL, ENV_USUAL_CHECKS } from '../env-commands'
+import { behindEnv, ENV_RUNS, ENV_RUNS_ON_MAC, ENV_RUNS_PAST_UNKNOWN, ENV_UNREADABLE, ENV_USUAL, ENV_USUAL_CHECKS, SUDO_RUNS } from '../env-commands'
 import { ms } from '../time-scale'
 
 /**
@@ -951,7 +951,7 @@ describe('the program a command runs is judged, not its arguments', () => {
 
 // The list every place that looks behind env shares (worfy-polish ticket 614).
 describe('a command behind env', () => {
-  it.each(ENV_RUNS)('is a hard deny as the command itself: %j', (line) => {
+  it.each([...ENV_RUNS, ...ENV_RUNS_ON_MAC, ...SUDO_RUNS])('is a hard deny as the command itself: %j', (line) => {
     expect(run(behindEnv(line, 'sudo true'))).toMatchObject({ outcome: 'hard-deny', rule: 'hard:os-settings' })
   })
   it.each(ENV_UNREADABLE)('waits for the owner when the words cannot be read: %j', (line) => {

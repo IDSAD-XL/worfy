@@ -27,7 +27,7 @@
 // item 8). Git facts come from ShellAction.git, never from the words of the command; the URL a
 // remote name stands for is in the repository's git config, which is not read here, so a push is
 // never allowed (at most parked).
-import { pastEnv } from '../env-words'
+import { bothEnvs, pastEnv } from '../env-words'
 import type { SessionInfo } from '../session/types'
 import { analyze, REPOSITORY, UNKNOWN, type ShellAction } from './shell'
 import { copiedTree, gitDirectoryBelow, isGitDirectoryFileName, isGitFileName, joinPath, keyOf, normalizePath, realPathOf, repositoryTop, resolveTarget, rootsOf, within as isWithin, type FileSystem, type Placement, type Roots, type TargetUse } from './roots'
@@ -625,7 +625,7 @@ function hardOfCommand(actions: ShellAction[], acts: Act[], prepared: Prepared):
   for (const act of acts) {
     for (const target of act.targets) if (target.placement.kind === 'hard') return target.placement.category
   }
-  const runs = actions.map((action) => programRuns([action.program, ...action.args], true))
+  const runs = actions.map((action) => bothEnvs([action.program, ...action.args]).flatMap((words) => programRuns(words, true)))
   // What was downloaded, read by a shell or an interpreter, directly or through a pipe; whatever else reads it is for the
   // owner. A push downloads nothing.
   const carries = new Set<number>()

@@ -533,6 +533,9 @@ env -S "gh pr merge 1 --admin"
 env -S "A-B=x gh pr merge" 1 --admin
 env $(cat .env) gh pr merge 1 --admin
 sudo env -S "sudo gh pr merge" 1 --admin
+sudo A-B=x gh pr merge 1 --admin
+env $V -- gh pr merge 1 --admin
+env --unset gh pr merge 1 --admin
 timeout -s KILL 60 gh pr merge 1 --admin
 xargs -I {} gh pr merge {} --admin
 xargs -0I {} gh pr merge {} --admin

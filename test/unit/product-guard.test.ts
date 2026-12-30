@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { FileSystem } from '../../src/main/agent/auto-approve/roots'
 import { oneMacSpelling, productToolDecision, refusedCommand, scheduledCodexCommand, scheduledRunCommand, type ProductGuardPlace } from '../../src/main/agent/product-guard'
-import { behindEnv, ENV_RUNS, ENV_RUNS_PAST_UNKNOWN, ENV_UNREADABLE, ENV_USUAL, ENV_USUAL_CHECKS } from '../env-commands'
+import { behindEnv, ENV_RUNS, ENV_RUNS_ON_MAC, ENV_RUNS_PAST_UNKNOWN, ENV_UNREADABLE, ENV_USUAL, ENV_USUAL_CHECKS, SUDO_RUNS } from '../env-commands'
 import { removeTestTree } from '../remove'
 import { SCHEDULED_BASH_READS, SCHEDULED_READS, SCHEDULED_WRITES } from '../scheduled-run-commands'
 import { ms } from '../time-scale'
@@ -764,7 +764,11 @@ describe('scheduledRunCommand: what a scheduled run may not write to GitHub by i
     expect(scheduledRunCommand(command)).toBeNull()
   })
 
-  it.each([...ENV_RUNS, ...ENV_RUNS_PAST_UNKNOWN])('sees what env runs: %j', (line) => {
+  it('leaves a command that only reads alone behind sudo and an assignment', () => {
+    expect(SUDO_RUNS.filter((line) => scheduledRunCommand(behindEnv(line, 'git status')) !== null)).toEqual([])
+  })
+
+  it.each([...ENV_RUNS, ...ENV_RUNS_PAST_UNKNOWN, ...ENV_RUNS_ON_MAC, ...SUDO_RUNS])('sees what env or sudo runs: %j', (line) => {
     expect(scheduledRunCommand(behindEnv(line, 'git push'))).toBe('git push')
     expect(refusedCommand(behindEnv(line, 'git commit'))).toBe('git commit')
   })

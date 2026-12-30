@@ -407,32 +407,48 @@ function safe(value) {
 const LONG_OPTIONS = ["argv0", "block-signal", "chdir", "debug", "default-signal", "help", "ignore-environment", "ignore-signal", "list-signal-handling", "null", "split-string", "unset", "version"];
 const LONG_VALUED = ["argv0", "chdir", "split-string", "unset"];
 const ESCAPES = new Map([["f", "\f"], ["n", "\n"], ["r", "\r"], ["t", "	"], ["v", "\v"], ["_", " "], ...[...`#$"'\\`].map((each) => [each, each])]);
-const isPutIn = (word) => word !== "" && /^(?:\$\{?\w+\}?|\$\(.*\)|`.*`)?$/s.test(word.replaceAll("\0", ""));
+function isPutIn(word) {
+  const rest = word.replace(/\0/g, "").replace(/\$(?:\w+|[@*]|\{[^{}]*\})/g, "");
+  return word !== "" && (rest === "" || /^(?:\$\(.*\)|`.*`)$/s.test(rest));
+}
 function pastEnv(words) {
   const left = [...words].reverse();
+  if (!passOptions(left)) return null;
+  for (let word = left.at(-1); word !== void 0; word = left.at(-1)) {
+    const putIn = isPutIn(word);
+    if (!putIn && !word.includes("=")) break;
+    left.pop();
+    if (putIn) passOptions(left);
+  }
+  return left.reverse();
+}
+function passOptions(left) {
   for (let word = left.at(-1); word?.startsWith("-") === true; word = left.at(-1)) {
     left.pop();
-    if (word === "--") break;
-    let text = null;
-    if (word.startsWith("--")) {
-      const [given = "", value] = word.slice(2).split(/=(.*)/s);
-      const names = LONG_OPTIONS.filter((each) => each.startsWith(given));
-      if (names.length !== 1) return null;
-      const taken = value ?? (LONG_VALUED.includes(names[0] ?? "") ? left.pop() ?? "" : "");
-      if (names[0] === "split-string") text = taken;
-    } else {
-      const [, valued = "", rest = ""] = /^-[0iv]*([aCPSu]?)(.*)$/s.exec(word) ?? [];
-      if (valued === "" && rest !== "") return null;
-      const taken = valued !== "" && rest === "" ? left.pop() ?? "" : rest;
-      if (valued === "S") text = taken;
-    }
-    if (text === null) continue;
-    const split = splitText(text);
-    if (split === null) return null;
+    if (word === "--") return true;
+    const split = readOption(word, left);
+    if (split === null) return false;
     for (const each of split.reverse()) left.push(each);
   }
-  for (let word = left.at(-1); word !== void 0 && (word.includes("=") || isPutIn(word)); word = left.at(-1)) left.pop();
-  return left.reverse();
+  return true;
+}
+function readOption(word, left) {
+  if (word.startsWith("--")) {
+    const [given = "", value] = word.slice(2).split(/=(.*)/s);
+    const names = LONG_OPTIONS.filter((each) => each.startsWith(given));
+    if (names.length !== 1) return null;
+    const taken2 = value ?? (LONG_VALUED.includes(names[0] ?? "") ? left.pop() ?? "" : "");
+    return names[0] === "split-string" ? splitText(taken2) : [];
+  }
+  const [, valued = "", rest = ""] = /^-[0iv]*([aCPSu]?)(.*)$/s.exec(word) ?? [];
+  if (valued === "") return rest === "" ? [] : null;
+  const taken = rest === "" ? left.pop() ?? "" : rest;
+  return valued === "S" ? splitText(taken) : [];
+}
+const LONG_UNSET = /^--u(?:n(?:s(?:et?)?)?)?$/;
+function bothEnvs(words) {
+  if (!words.some((word) => LONG_UNSET.test(word)) || !words.some((word) => /(?:^|[\\/])env(?:\.exe)?$/i.test(word))) return [words];
+  return [words, words.map((word) => LONG_UNSET.test(word) ? word.slice(1) : word)];
 }
 function splitText(text) {
   const words = [];
@@ -460,7 +476,7 @@ function splitText(text) {
       quote = quote === "" ? c : "";
       open = true;
       continue;
-    } else if (quote === "" && /\s/.test(c)) {
+    } else if (quote === "" && /[ \t\n\v\f\r]/.test(c)) {
       end();
       continue;
     } else if (quote === "" && c === "#" && !open) break;
@@ -594,8 +610,11 @@ function refusedIn(command, shell, depth, walk) {
   if (depth > MAX_NESTING || walk.left < 0) throw new TooDeep();
   const nested = [];
   for (const simple of readCommands(command, 0, shell, nested).commands) {
-    const refused = refusedSimple(simple.words, shell, depth, walk, simple.input) ?? (simple.words.some((word) => word.includes(UNKNOWN)) ? refusedSimple(simple.words.map(knownText), shell, depth, walk, simple.input) : null);
-    if (refused !== null) return refused;
+    const readings = simple.words.some((word) => word.includes(UNKNOWN)) ? [simple.words, simple.words.map(knownText)] : [simple.words];
+    for (const words of readings.flatMap(bothEnvs)) {
+      const refused = refusedSimple(words, shell, depth, walk, simple.input);
+      if (refused !== null) return refused;
+    }
   }
   for (const inner of nested) {
     const refused = refusedIn(inner, shell, depth + 1, walk);
@@ -617,7 +636,7 @@ function refusedSimple(words, shell, depth, walk, input = []) {
     if (LEADING_VALUE_OPTIONS[leading]?.test(word) === true) at++;
     else if (leading === "function" || leading === "coproc" && words[at + 1] === "{") leading = "";
     else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word);
-    else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith("-") && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break;
+    else if (!(leading === "sudo" ? /^[^/=-][^=]*=/ : /^[A-Za-z_][A-Za-z0-9_]*=/).test(word) && !word.startsWith("-") && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break;
   }
   if (at >= words.length) return null;
   const program = programOf(words[at] ?? "");

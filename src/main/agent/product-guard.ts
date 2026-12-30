@@ -41,7 +41,7 @@
 import { GH_READ_GROUPS, GH_READ_VERBS, ghApiCall, httpVerdict, READ_METHODS } from '../../shared/agent/continue-plan'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { normalizePath, nodeFileSystem, type FileSystem } from './auto-approve/roots'
-import { pastEnv } from './env-words'
+import { bothEnvs, pastEnv } from './env-words'
 import { fileToolField, guardedShell, type Shell } from './tool-targets'
 
 /**
@@ -521,9 +521,12 @@ function refusedIn(command: string, shell: Shell, depth: number, walk: Walk): st
   if (depth > MAX_NESTING || walk.left < 0) throw new TooDeep()
   const nested: string[] = []
   for (const simple of readCommands(command, 0, shell, nested).commands) {
-    // `git push$(true)` pushes: the words are read without the unknown text too, and what either reading finds counts.
-    const refused = refusedSimple(simple.words, shell, depth, walk, simple.input) ?? (simple.words.some((word) => word.includes(UNKNOWN)) ? refusedSimple(simple.words.map(knownText), shell, depth, walk, simple.input) : null)
-    if (refused !== null) return refused
+    // `git push$(true)` pushes: the words are read without the unknown text too, and what any reading finds counts.
+    const readings = simple.words.some((word) => word.includes(UNKNOWN)) ? [simple.words, simple.words.map(knownText)] : [simple.words]
+    for (const words of readings.flatMap(bothEnvs)) {
+      const refused = refusedSimple(words, shell, depth, walk, simple.input)
+      if (refused !== null) return refused
+    }
   }
   for (const inner of nested) {
     const refused = refusedIn(inner, shell, depth + 1, walk)
@@ -549,7 +552,8 @@ function refusedSimple(words: readonly string[], shell: Shell, depth: number, wa
     // `function name {`, `function name()`, `coproc NAME {`: the word is the name.
     else if (leading === 'function' || (leading === 'coproc' && words[at + 1] === '{')) leading = ''
     else if (LEADING_WORDS.has(programOf(word))) leading = programOf(word)
-    else if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !word.startsWith('-') && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break
+    // sudo takes any name before the `=` (`sudo A-B=x git push`), a shell does not.
+    else if (!(leading === 'sudo' ? /^[^/=-][^=]*=/ : /^[A-Za-z_][A-Za-z0-9_]*=/).test(word) && !word.startsWith('-') && !/^\d+(\.\d+)?[smhd]?$/.test(word)) break
   }
   if (at >= words.length) return null
   const program = programOf(words[at] ?? '')

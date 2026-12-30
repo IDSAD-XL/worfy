@@ -216,11 +216,13 @@ function baseName(word) {
 // What the functions section 1 shares with the later ones read (pastWrappers, givesFile through expandPath): a constant
 // declared further down does not exist yet when section 1 runs, and the hook would die there. ASSIGNMENT — a word that
 // sets a variable; ENV_LONG, ENV_VALUED — the long options of GNU env (macOS's has short ones alone), and those of them
-// that take the next word as their value; ENV_ESCAPES — what a backslash and a letter stand for in a text of its -S;
-// shellVars — the variables the command set itself (setShellVar); AREA_VARS — expandPath.
+// that take the next word as their value; ENV_LONG_UNSET — `--unset` by any of its beginnings (bothEnvs); ENV_ESCAPES —
+// what a backslash and a letter stand for in a text of its -S; shellVars — the variables the command set itself
+// (setShellVar); AREA_VARS — expandPath.
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 const ENV_LONG = ["argv0", "block-signal", "chdir", "debug", "default-signal", "help", "ignore-environment", "ignore-signal", "list-signal-handling", "null", "split-string", "unset", "version"]
 const ENV_VALUED = ["argv0", "chdir", "split-string", "unset"]
+const ENV_LONG_UNSET = /^--u(n(s(et?)?)?)?$/
 const ENV_ESCAPES = new Map([["f", "\f"], ["n", "\n"], ["r", "\r"], ["t", "\t"], ["v", "\v"], ["_", " "], ...[..."#$\"'\\"].map((c) => [c, c])])
 const shellVars = {}
 const AREA_VARS = new Set(["APPDATA", "USERPROFILE", "XDG_CONFIG_HOME"])
@@ -439,33 +441,55 @@ function programName(word) {
 // The command that `env` with `words` after it runs, as its words; [] when it runs none; null when that cannot be told: an
 // option no env known here has, or a text of -S that env refuses. Options come first (short ones in a cluster, a long one
 // by its beginning too), then each word with a `=` is an assignment, whatever its name (`A-B=x`). -S gives a text that env
-// splits into words and reads as its own. A word the shell puts in (`env $(cat .env) npm start`) is passed as an assignment.
+// splits into words and reads as its own. A word made only of what the shell puts in (`env $(cat .env) npm start`,
+// `"${ENVS[@]}"`, `$A$B`) may be assignments and options: it is passed too, and the options after it are read.
 function pastEnv(words) {
     // the words still to read, the next one last: a text of -S is put back in linear time
     const left = [...words].reverse()
+    if (!passEnvOptions(left)) return null
+    while (left.length) {
+        const rest = left.at(-1).replace(/\$(?:\w+|[@*]|\{[^{}]*\})/g, "")
+        const putIn = left.at(-1) !== "" && (rest === "" || /^(?:\$\(.*\)|`.*`)$/s.test(rest))
+        if (!putIn && !left.at(-1).includes("=")) break
+        left.pop()
+        // an option env does not have is passed here: it is one of the program that was put in (`env $PYTHON -m http.server`)
+        if (putIn) passEnvOptions(left)
+    }
+    return left.reverse()
+}
+// Takes env's options off the end of `left`, up to one that cannot be read: false then.
+function passEnvOptions(left) {
     while (left.at(-1)?.startsWith("-")) {
         const word = left.pop()
-        if (word === "--") break
-        let text = null
-        if (word.startsWith("--")) {
-            const [given, value] = word.slice(2).split(/=(.*)/s)
-            const names = ENV_LONG.filter((name) => name.startsWith(given))
-            if (names.length !== 1) return null
-            const taken = value ?? (ENV_VALUED.includes(names[0]) ? (left.pop() ?? "") : "")
-            if (names[0] === "split-string") text = taken
-        } else {
-            const [, valued, rest] = word.match(/^-[0iv]*([aCPSu]?)(.*)$/s)
-            if (!valued && rest) return null
-            const taken = valued && !rest ? (left.pop() ?? "") : rest
-            if (valued === "S") text = taken
-        }
-        if (text === null) continue
-        const split = envSplit(text)
-        if (split === null) return null
+        if (word === "--") return true
+        const split = envOption(word, left)
+        if (split === null) return false
         for (const each of split.reverse()) left.push(each)
     }
-    while (left.length && (left.at(-1).includes("=") || /^(\$\{?\w+\}?|\$\(.*\)|`.*`)$/s.test(left.at(-1)))) left.pop()
-    return left.reverse()
+    return true
+}
+// Takes the value of the option `word` off `left` when it is the next word. What -S puts in its place, [] for any other
+// option; null: not to be read.
+function envOption(word, left) {
+    if (word.startsWith("--")) {
+        const [given, value] = word.slice(2).split(/=(.*)/s)
+        const names = ENV_LONG.filter((name) => name.startsWith(given))
+        if (names.length !== 1) return null
+        const taken = value ?? (ENV_VALUED.includes(names[0]) ? (left.pop() ?? "") : "")
+        return names[0] === "split-string" ? envSplit(taken) : []
+    }
+    const [, valued, rest] = word.match(/^-[0iv]*([aCPSu]?)(.*)$/s)
+    if (!valued) return rest ? null : []
+    const taken = rest || (left.pop() ?? "")
+    return valued === "S" ? envSplit(taken) : []
+}
+// The readings of a simple command of lex where the two families of env differ: macOS's knows no long option and takes
+// `--unset` for `-u nset`, so in `env --unset git push` it runs git. One reading for any other command.
+function bothEnvs(words) {
+    if (!words.some((x) => ENV_LONG_UNSET.test(x)) || !words.some((x) => programName(x) === "env")) return [words]
+    const { redirects, writes, substs, at, end } = words
+    const onMac = words.map((x) => (ENV_LONG_UNSET.test(x) ? x.slice(1) : x))
+    return [words, Object.assign(onMac, { redirects, writes, substs, at, end })]
 }
 // The words of a text given to -S, by env's rules, not the shell's (`;` is a letter); null for a text env refuses.
 // `${NAME}` stays as written.
@@ -494,7 +518,8 @@ function envSplit(text) {
             quote = quote ? "" : c
             open = true
             continue
-        } else if (!quote && /\s/.test(c)) {
+        } else if (!quote && /[ \t\n\v\f\r]/.test(c)) {
+            // not `\s`: a no-break space parts no words to env
             end()
             continue
         } else if (!quote && c === "#" && !open) break
@@ -506,12 +531,13 @@ function envSplit(text) {
     return words
 }
 // The words of a command past its assignments and the wrappers that run the next word, with their options, the values
-// of the options that take one (`xargs -I {}`, `timeout -s KILL`), `--` and numbers (`nice -n 5`). `env` stays the first
-// word only when the words after it cannot be read (pastEnv).
-function pastRunners(words) {
+// of the options that take one (`xargs -I {}`, `timeout -s KILL`), `--` and numbers (`nice -n 5`). Words after `env` that
+// pastEnv cannot read (`env --file=.env git push`) are passed as those of any other wrapper; with `strict` they throw.
+function pastRunners(words, strict = false) {
     const runs = /^(env|command|builtin|nohup|time|exec|nice|xargs|timeout|stdbuf|caffeinate)$/
     // the options of each wrapper that take a value as the next word
     const VALUED = {
+        env: /^(-u|-C|--unset|--chdir)$/,
         exec: /^-a$/,
         nice: /^(-n|--adjustment)$/,
         time: /^(-o|-f|--output|--format)$/,
@@ -524,15 +550,17 @@ function pastRunners(words) {
     let w = [...words]
     while (w.length && ASSIGNMENT.test(w[0])) w = w.slice(1)
     while (w.length && runs.test(programName(w[0]))) {
-        if (programName(w[0]) === "env") {
-            const run = pastEnv(w.slice(1))
-            if (run === null) return w
+        const isEnv = programName(w[0]) === "env"
+        const run = isEnv ? pastEnv(w.slice(1)) : null
+        if (run) {
             w = run
             continue
         }
+        if (isEnv && strict) throw new Error("the words after env cannot be read")
         const valued = VALUED[programName(w[0])] ?? /^$/
+        const assigns = isEnv ? /=/ : ASSIGNMENT
         w = w.slice(1)
-        while (w.length && (/^-/.test(w[0]) || ASSIGNMENT.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0])))
+        while (w.length && (/^-/.test(w[0]) || assigns.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0])))
             w = w.slice(valued.test(w[0]) ? 2 : 1)
     }
     return w
@@ -828,7 +856,7 @@ function firstOf(src, judge, wide, depth = 0, inLoopBefore = false) {
     masked += flat.slice(masked.length)
     const spans = loopsOf(masked)
     if (wide) spans.push(...loopsOf(maskQuotes(flat)))
-    for (const words of cmds) {
+    for (const words of cmds.flatMap(bothEnvs)) {
         const inLoop = inLoopBefore || spans.some(([a, b]) => words.at >= a && words.at < b)
         const found = judge(pastRunners(words), inLoop, words)
         if (found) return found
@@ -2259,7 +2287,7 @@ function shellTargets(src) {
         }
     }
     const isFile = (word) => statOf(word)?.isFile() === true
-    for (const words of lex(flat)) {
+    for (const words of lex(flat).flatMap(bothEnvs)) {
         if (words.every((x) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(x))) words.forEach(setShellVar)
         else if (words[0] === "export") words.slice(1).forEach(setShellVar)
         const at = folders.of(words)
@@ -2762,7 +2790,7 @@ function protectedSection() {
     }
     if (!bash) return
     const flat = flattenHeredocs(cmd).flat
-    for (const words of lex(flat)) {
+    for (const words of lex(flat).flatMap(bothEnvs)) {
         const prog = osSettingsOf(words)
         if (prog) return refuseArea(`This command runs \`${prog}\`, which changes the settings of the OS or of an app`, "os-settings")
     }
@@ -2839,17 +2867,18 @@ const mergeReadLeft = () => Math.max(1, (mergeReadsUntil ||= Date.now() + 5000) 
 const LAND_STEP = "A PR merges only through bin/land, which checks the merge condition first (CI, the review and Check marks, the Code story); the Orchestrator runs it"
 
 // The words of a command past what runs the next word: assignments, sudo with its options and their numbers
-// (`sudo -u 501`), the wrappers of pastRunners (env, command, nohup, timeout, xargs…).
-function pastWrappers(words) {
-    for (let w = pastRunners(words); ; w = pastRunners(w)) {
+// (`sudo -u 501`), which takes any name before the `=` of an assignment (`sudo A-B=x`), the wrappers of pastRunners (env,
+// command, nohup, timeout, xargs…), `strict` as there.
+function pastWrappers(words, strict = false) {
+    for (let w = pastRunners(words, strict); ; w = pastRunners(w, strict)) {
         if (!w.length || baseName(w[0]).toLowerCase() !== "sudo") return w
         w = w.slice(1)
-        while (w.length && (/^-/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0]))) w = w.slice(1)
+        while (w.length && (/^-/.test(w[0]) || /^[^/=-][^=]*=/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0]))) w = w.slice(1)
     }
 }
 // The same, past node before a script too.
-function runOf(words) {
-    const w = pastWrappers(words)
+function runOf(words, strict = false) {
+    const w = pastWrappers(words, strict)
     if (w.length && /^(node|nodejs)$/.test(baseName(w[0]).toLowerCase())) {
         const k = w.findIndex((a, i) => i > 0 && !a.startsWith("-"))
         return k === -1 ? [] : w.slice(k)
@@ -2884,7 +2913,7 @@ function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
     const flat = flattenHeredocs(src)
     const all = depth === 0 ? flat.bodies : bodies
     const folders = foldersIn(flat.flat, startAt(dir))
-    for (const words of lex(flat.flat)) {
+    for (const words of lex(flat.flat).flatMap(bothEnvs)) {
         dir = folders.of(words).dir
         const before = new Set(named)
         for (const x of [...words, ...words.redirects]) for (const p of namedPaths(x, dir)) named.add(p)
@@ -2896,11 +2925,11 @@ function mergeCalls(src, dir, vars, out, bodies, depth = 0, named = new Set()) {
                 const m = x.match(/^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/)
                 if (m) vars[m[1]] = /`|\$\(/.test(m[2]) ? undefined : m[2]
             }
-        const w = runOf(words)
+        // strict: words after env that cannot be read throw, and the section refuses the command when it looks like a merge,
+        // a push or a mark
+        const w = runOf(words, true)
         if (!w.length) continue
         const prog = baseName(w[0]).toLowerCase()
-        // the section then refuses the command when it looks like a merge, a push or a mark
-        if (prog === "env") throw new Error("the words after env cannot be read")
         if (CHANGES_FOLDER.test(prog)) {
             folders.move(changeFolder(folders.of(words), prog, w.slice(1)), words)
             continue
