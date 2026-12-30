@@ -7,7 +7,8 @@
 // - A pair: the Machine where the person clicked asks the other one (`join`), which puts its own data aside, writes the
 //   record, stops its Assistant and agrees; then the first writes its record. If the answer is lost, the first has no
 //   pair, says so (`null`), and the other one's record goes: a second click makes the pair anew. So the messages of the
-//   second Machine's own Assistant stay in place until the first one says that it holds the record (`unconfirmed`).
+//   second Machine's own Assistant stay in place until the first one says that it holds the record (`unconfirmed`). Its
+//   Assistant is not turned on again by itself: it says so (view, `offFor`), and the refusal on the first one names it.
 // - The person clicked on both at once: the Machine with the greater id goes on with its own, and refuses the other's.
 // - A move: only the home gives the Assistant away, by its own click or asked by the other (`yield`). Once it has written
 //   the record the move is decided, and it goes on by itself whenever the two are connected: the new home takes the set
@@ -29,10 +30,12 @@ import {
   type HomeSettings,
 } from '../../../shared/ipc/assistant-home-move'
 import { shownReason, type InvokeChannel, type IpcResult } from '../../../shared/ipc/channels'
+import { LINK_LOST_ANSWER } from '../../../shared/ipc/linked'
 import { notOpenRefusal } from '../../link/ipc-adapter'
 import type { PartnerAccess } from './access'
 import type { HomeAgreement } from './agreement'
 import type { Moving } from './app'
+import type { Left } from './left'
 import { isHomeHere, type HomeRecord } from './record'
 import { knownSet, type MovedSet } from './set'
 import { settingsIn } from './settings-there'
@@ -49,6 +52,9 @@ export const STALE = 'Where the Assistant works has changed meanwhile: look at i
 
 /** Why a try of a move failed, in words for the person on either Machine. Any other error goes to the log alone. */
 export class MoveProblem extends Error {}
+
+/** The link lost the answer: what was asked may have been done there. */
+class NoAnswer extends Error {}
 
 /** A Linked machine as a click needs to know it. */
 export interface MoveLink {
@@ -68,16 +74,20 @@ export interface HomeMoveDeps {
   /** What the texts call this computer. */
   kind: PairView['self']
   machines(): readonly MoveLink[]
-  agreement: Pick<HomeAgreement, 'record' | 'unread' | 'coming' | 'asks' | 'pairUp' | 'handOver' | 'separate' | 'tell'>
+  agreement: Pick<HomeAgreement, 'record' | 'offFor' | 'unread' | 'coming' | 'asks' | 'pairUp' | 'leaves' | 'handOver' | 'separate' | 'tell'>
   /** Whether the Assistant works on this Machine. */
   works(): boolean
   /** Calls a channel there; never rejects (RemoteCalls.call). */
   call(machineId: string, channel: string, input?: unknown): Promise<IpcResult<unknown>>
   /** Puts what this Machine has of its own aside (keepBefore). */
   keepBefore(): void
-  /** What moves (setOf), and takes it here (takeSet). */
+  /** What moves (setOf), and takes it here (takeSet) beside what was `left` here; not known, when absent. */
   set(): MovedSet
-  take(set: MovedSet, from: string, to: string): void
+  take(set: MovedSet, from: string, to: string, left: Left | undefined): void
+  /** What does not move, and stays here (leftOf). `joins`: this Machine enters a pair, and has given nothing away. */
+  left(joins: boolean): Left
+  /** How many cards on the screen are among it (cardsLeft). */
+  cardsLeft(): number
   /** The model's side of the chat goes (clearChat). */
   clearChat(): void
   /** The messages of no Project went with the Assistant (AttentionCore.dropMessages). */
@@ -168,7 +178,10 @@ export class HomeMove {
     const machines = this.deps.machines()
     const others = machines.filter((each) => each.id !== record?.partner).map(({ id, name }) => ({ id, name, join: this.whyNotJoin(id) }))
     const own = { self: kind, on: this.deps.works(), machines: others }
-    if (record === null) return { ...own, pair: null }
+    if (record === null) {
+      const off = agreement.offFor()
+      return { ...own, pair: null, ...(off === null ? {} : { offFor: this.linkTo(off).name }) }
+    }
     const { id, name, access } = this.linkTo(record.partner)
     const moving = this.moving()
     return {
@@ -207,10 +220,12 @@ export class HomeMove {
     const { agreement } = this.deps
     this.joining = id
     agreement.asks(id)
+    let answered = false
     try {
       const on = this.deps.works()
       let version = 1
       let answer = await this.ask(assistantHomeJoin, id, { version, on })
+      answered = true
       if (!answer.ok) {
         // It still holds a record of a pair with this one, of which nothing is known here.
         version = answer.version + 1
@@ -226,7 +241,9 @@ export class HomeMove {
       if (record?.partner === id) return
       // It may have agreed all the same: it hears that there is no pair, and its record goes.
       if (record === null) agreement.tell(id)
-      throw error
+      // It holds a record of a pair with this one, or may hold one: nothing works there then, and nobody there clicked.
+      if (!answered && !(error instanceof NoAnswer)) throw error
+      throw new Error(`${messageOf(error)}. The Assistant of ${this.linkTo(id).name} may be off now: turn it on there, or try again here`, { cause: error })
     } finally {
       this.joining = null
       agreement.asks(null)
@@ -270,8 +287,9 @@ export class HomeMove {
     if (this.joining !== null && (this.joining !== caller || self.id > caller)) throw new Error(BOTH_ASKED)
     if (own !== null && own.version >= version) return { ok: false, version: own.version }
     // Where the Assistant of a pair does not work there is nothing of its own any more: that was put aside before.
-    if (own === null || isHomeHere(own)) this.deps.keepBefore()
-    agreement.pairUp({ partner: caller, home: caller, on, version, unconfirmed: true })
+    const enters = own === null || isHomeHere(own)
+    if (enters) this.deps.keepBefore()
+    agreement.pairUp({ partner: caller, home: caller, on, version, unconfirmed: true, ...(enters ? { left: this.deps.left(true) } : {}) })
     this.deps.changed()
     return { ok: true }
   }
@@ -305,7 +323,21 @@ export class HomeMove {
     const { name } = this.deps.self()
     if (own.version !== version || own.home !== caller) throw new Error(OTHER_VERSION)
     if (this.deps.works()) throw new Error(`The Assistant has not stopped on ${name} yet`)
-    return this.plainly(() => this.deps.set(), `${name} could not read what its Assistant keeps: check its disk`)
+    const unread = `${name} could not read what its Assistant keeps: check its disk`
+    const [set, left] = this.plainly(() => [this.deps.set(), this.deps.left(false)] as const, unread)
+    // Before the set goes: nobody could tell later what was not in it.
+    this.plainly(() => this.deps.agreement.leaves(left), this.notWritten())
+    return set
+  }
+
+  /** How many cards stay here, on no screen, while the Assistant works on the other Machine; 0 also when that cannot be read. */
+  staying(): number {
+    try {
+      return this.deps.cardsLeft()
+    } catch (error) {
+      this.log(`the cards that stay here were not counted: ${messageOf(error)}`)
+      return 0
+    }
   }
 
   /** What the agreement asks before this Machine becomes the home (HomeAgreementDeps.takeSet). Rejects with a MoveProblem. */
@@ -322,7 +354,7 @@ export class HomeMove {
     // Before the first write: what this worfy does not know would be lost for good, for the old home lets go of its own.
     const set = knownSet(raw)
     if (set === null) throw new MoveProblem(`Update worfy on ${self.name}`)
-    this.plainly(() => this.deps.take(set, record.partner, self.id), this.notWritten())
+    this.plainly(() => this.deps.take(set, record.partner, self.id, this.deps.agreement.record()?.left), this.notWritten())
   }
 
   /** What `work` gives; an error it throws goes to the log, and `words` to the person. */
@@ -359,25 +391,33 @@ export class HomeMove {
   }
 
   /**
-   * What the dialog of a move says besides: what each Machine keeps for itself and the Assistant would go by there. `here`
-   * is this Machine's part of it.
+   * What the dialog of a move says besides: the cards that stay behind, and what each Machine keeps for itself and the
+   * Assistant would go by there. `here` is this Machine's part of it.
    */
   async notes(here: { chat: AssistantState['chat']; jira: AssistantSettingsView['jira'] }): Promise<string[]> {
     const { name } = this.linkTo(this.inPair().partner)
+    const leaves = isHomeHere(this.inPair())
     let there: HomeSettings
     try {
       there = await this.settingsThere()
     } catch {
-      return [`What the chat may do is set on each machine: ${name} did not say what it is there`]
+      return [...(leaves ? this.stayNote(this.staying(), `this ${this.deps.kind}`, name) : []), `What the chat may do is set on each machine: ${name} did not say what it is there`]
     }
-    const [from, to] = isHomeHere(this.inPair()) ? [{ chat: here.chat, jira: here.jira }, { chat: there.choice.assistant.chat, jira: there.jira }] : [{ chat: there.choice.assistant.chat, jira: there.jira }, here]
-    const place = isHomeHere(this.inPair()) ? `On ${name}` : `On this ${this.deps.kind}`
-    const notes: string[] = []
+    const own = { chat: here.chat, jira: here.jira }
+    const its = { chat: there.choice.assistant.chat, jira: there.jira }
+    const [from, to, place] = leaves ? [own, its, `On ${name}`] : [its, own, `On this ${this.deps.kind}`]
+    const notes = leaves ? this.stayNote(this.staying(), `this ${this.deps.kind}`, name) : this.stayNote(there.staying ?? 0, name, `this ${this.deps.kind}`)
     if (from.chat !== to.chat) notes.push(to.chat === 'own-data' ? `${place} the chat only reads worfy’s own data: no files, commands or web` : `${place} the chat may do everything: files, commands, the web`)
     const switches = new Map((from.jira?.sites ?? []).map((site) => [site.id, site.on]))
     const differ = (to.jira?.sites ?? []).filter((site) => switches.has(site.id) && switches.get(site.id) !== site.on)
     for (const site of differ) notes.push(`${place} the Jira site ${site.name} is ${site.on ? 'on' : 'off'}`)
     return notes
+  }
+
+  /** That `count` cards stay on `home`, for `other` does not see their Projects. */
+  private stayNote(count: number, home: string, other: string): string[] {
+    if (count === 0) return []
+    return [count === 1 ? `1 card stays on ${home}, on no screen until the Assistant is back: ${other} does not see its Project` : `${count} cards stay on ${home}, on no screen until the Assistant is back: ${other} does not see their Projects`]
   }
 
   private inPair(): HomeRecord {
@@ -436,7 +476,8 @@ export class HomeMove {
   private async ask<N extends string, I extends z.ZodType, O extends z.ZodType>(channel: InvokeChannel<N, I, O>, machineId: string, input: z.input<I>): Promise<z.output<O>> {
     const result = await this.deps.call(machineId, channel.name, input)
     if (result.ok) return channel.output.parse(result.value)
-    throw new Error(result.error === notOpenRefusal(channel.name) ? `Update worfy on ${this.linkTo(machineId).name}` : shownReason(channel.name, result.error))
+    if (result.error === notOpenRefusal(channel.name)) throw new Error(`Update worfy on ${this.linkTo(machineId).name}`)
+    throw new (LINK_LOST_ANSWER.test(result.error) ? NoAnswer : Error)(shownReason(channel.name, result.error))
   }
 
   private within<T>(work: Promise<T>, name: string, ms: number): Promise<T> {

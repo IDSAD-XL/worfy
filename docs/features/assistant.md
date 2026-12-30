@@ -396,6 +396,7 @@ the top of Settings → Assistant says how things stand:
 |---|---|
 | No Linked machine | nothing new |
 | No pair | for each Linked machine "PC has its own Assistant" and **Use one for both…** |
+| No pair, and the Assistant here was turned off for one that was not made | also "Assistant is off on this PC", why, and **Turn on** |
 | A pair, the Assistant here | "Assistant runs on this Mac, for this Mac and PC", **Move to PC** and **Separate…** |
 | A pair, the Assistant there | "Assistant runs on PC, for this Mac and PC", **Run here** and **Separate…** |
 | It is on its way | "Moving to PC" on this Mac and "Moving to this PC" there, no button; under it "It takes a moment", while the two are not connected "It continues when PC is connected", and after a try that failed "Last try: …" with the reason |
@@ -422,6 +423,13 @@ daily limit of wakes, check settings and messages of Slack and Jira go to `assis
 deletes them. The messages leave its list only once both machines have the pair: when the click comes to nothing, they are
 where they were, snoozed ones too. When both machines are clicked at once, one pair comes of it.
 
+**The click came to nothing.** The connection can break off after PC agreed and before this Mac heard of it. There is no
+pair then, but PC has already turned its Assistant off, and it does not turn it on again by itself. The window on this Mac
+says so beside the reason: "The Assistant of PC may be off now: turn it on there, or try again here". On PC, if its
+Assistant was on before, Settings → Assistant and the Assistant's section say "Mac was to share its Assistant, so this one
+was turned off, but the two were not joined", with **Turn on**. That stays, also after a restart, until you turn the
+Assistant on there or make a pair. PC learns that there is no pair when the two connect again; until then it shows the pair.
+
 **Moving it.** The Assistant stops on the one machine before it starts on the other. It then uses the Claude login and
 the claude.ai connectors of the other machine. The chat stays on screen; the Assistant remembers its notes, not every
 word, and starts a new conversation. When the two machines differ in what the chat may do, or in the switch of a Jira
@@ -442,6 +450,17 @@ something has to be done:
 
 There is no button to take a move back. **Remove** in Settings → Machines ends the pair instead.
 
+**What the other machine does not see.** The rules, proposals, snoozed items and Project duties of a local-only Project, and of a
+Project removed from worfy, stay on their machine and are out of use while the Assistant is away. That machine notes which
+they are when the Assistant leaves, and puts exactly those back when it returns: also when you have added the Project again
+meanwhile. What you deleted on the other machine stays deleted. The proposals that stay are on no screen until then, so the
+dialog of the move counts those the section shows now: "2 cards stay on this Mac, on no screen until the Assistant is back:
+PC does not see their Projects".
+
+You may also remove a Project from worfy after its rules, proposals and snoozed items went along. They come back with the
+Assistant as they are on the other machine by then, and wait out of sight for the Project: add it again, and they are in use
+again.
+
 | Moves with the Assistant | Stays with each machine |
 |---|---|
 | Whether it is on, the work hours, the checks with their intervals, the daily limit of wakes | What the chat may do; "In the window" and "System notifications" |
@@ -449,7 +468,7 @@ There is no button to take a move back. **Remove** in Settings → Machines ends
 | The proposals, commitments and answers | The Journal and the usage of the Assistant |
 | Snoozed items: each comes back at its time; ratings | The cards of changes of the chat, with their Undo |
 | The conversation on screen, the text of Summary, what the card and the notifications told of, the Sessions started by a proposal | The steps of the chat's answers: on the other machine an old answer has its text alone; what Claude Code itself keeps of the conversation |
-| What it was woken for, and what it still has to be woken for | What is of a local-only Project |
+| What it was woken for, and what it still has to be woken for | What is of a local-only Project, or of one removed from worfy |
 | The messages of Slack and Jira of no Project | The Limits and the rows of the Health check |
 | How far Slack, Jira and each Jira site were read, so nothing is read twice | The switch of a Jira site both machines know; the claude.ai connectors; how far the CI of the main branches was read |
 

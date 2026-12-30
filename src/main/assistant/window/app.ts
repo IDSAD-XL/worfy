@@ -31,7 +31,7 @@ import { lastCalibration } from '../../usage/last-calibration'
 import { actionJournalFile, actionJournalPath } from '../actions/journal'
 import { appAssistantUsage } from '../budget/ledger'
 import { appDuties } from '../duties/app'
-import { appAssistantHome } from '../home/app'
+import { appAssistantHome, appOffFor } from '../home/app'
 import { appHomeForward, appNodeThere, appStartThere, PREPARED_VENDOR, startHomeForward } from '../home/forward-app'
 import { appJoinedCore, appJoinedProjects, appNodeOf, appPartnerItems, assistantWorksElsewhere, startPartnerItems } from '../home/joined-app'
 import { appProposals } from '../proposals/book'
@@ -152,6 +152,7 @@ export function appAssistantWindow(): AssistantWindow {
     summaryText: () => appAssistantSummary()?.view() ?? { shown: null, writing: false, problem: null },
     // The one offer to turn the Assistant on (worfy-assistant ticket 16).
     offer: () => appAssistantIntro().offer(),
+    offFor: appOffFor,
   })
   return shared
 }

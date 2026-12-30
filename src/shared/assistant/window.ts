@@ -347,6 +347,8 @@ export const assistantViewSchema = z.object({
   asks: z.number().int().positive().optional(),
   /** Set while this Machine shares one Assistant with a Linked machine. */
   home: homeViewSchema.optional(),
+  /** Without such a pair: the Machine the Assistant of this one was turned off for, though the pair was not made (PairView.offFor). */
+  offFor: z.string().optional(),
 })
 /** A question of Claude Code in the chat: the permission request of an ordinary Session. */
 export type ChatQuestion = z.output<typeof permissionRequestEvent>

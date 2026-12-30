@@ -51,7 +51,8 @@ export const assistantHomeStuck = invokeChannel('assistantHome.stuck', z.strictO
 export const assistantHomeSettings = invokeChannel(
   'assistantHome.settings',
   z.void(),
-  assistantSettingsViewSchema.omit({ home: true }).extend({ choice: homeChoiceSchema }),
+  // `staying`: how many cards would stay here, on no screen, if the Assistant left now; absent in an answer of a worfy from before it.
+  assistantSettingsViewSchema.omit({ home: true }).extend({ choice: homeChoiceSchema, staying: z.number().int().nonnegative().optional() }),
   'project',
   'read',
 )

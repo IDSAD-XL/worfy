@@ -23,8 +23,7 @@ import { assistantHomeMessage } from './agreement'
 import { appAssistantHome, useMover } from './app'
 import { appSelf } from './forward-app'
 import { HomeMove, MoveProblem, type MoveLink } from './move'
-import { appLocalProjects } from './serve-app'
-import { clearChat, dropForeign, keepBefore, setOf, takeSet, type SetParts } from './set'
+import { cardsLeft, clearChat, dropForeign, keepBefore, leftOf, setOf, takeSet, type SetParts } from './set'
 
 /** The attention core, which starts after this module. */
 function core(): AttentionCore {
@@ -42,7 +41,7 @@ const parts = (): SetParts => ({
   messages: core(),
   checks: checkScheduler(),
   jira: appJiraSites(),
-  localProjects: appLocalProjects,
+  projects: () => projectStore().list(),
   projectOfSchedule: (id) => scheduleStore().list().find((schedule) => schedule.id === id)?.projectId ?? null,
 })
 
@@ -77,7 +76,9 @@ export function appHomeMove(): HomeMove {
     call: callOn,
     keepBefore: () => void keepBefore(parts(), appNow()),
     set: () => setOf(parts()),
-    take: (set, from, to) => takeSet(parts(), set, { from, to, items: ownItems() }),
+    take: (set, from, to, left) => takeSet(parts(), set, { from, to, items: ownItems(), left }),
+    left: (joins) => leftOf(parts(), joins),
+    cardsLeft: () => cardsLeft(parts()),
     clearChat: () => clearChat(dataRoot()),
     // Looked at again whenever the pair or its connection changes: not at a start, before the core.
     dropMessages: () => appAttentionCore()?.dropMessages(),

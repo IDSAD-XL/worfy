@@ -2,9 +2,11 @@
 // linked. Without a pair each Linked machine has «Use one for both…»; a pair has where its Assistant runs, the button that
 // moves it and «Separate…». Main says why a button does not work now (`assistant.pair`), and the reason stands beside it;
 // a click asks first, and main holds it to the same reasons again. A dialog tells of the pair as it was when it opened, so
-// it closes once that is another one, and a toast says why.
+// it closes once that is another one, and a toast says why. Where a pair that was not made turned the Assistant off, a row
+// says so, with a button that turns it on (worfy-polish ticket 591).
 import { useEffect, useRef, useState, type ReactElement } from 'react'
-import { movingNote, pairSeenOf, type PairChange, type PairView } from '../../shared/assistant/pair'
+import { movingNote, offForNote, pairSeenOf, type PairChange, type PairView } from '../../shared/assistant/pair'
+import { turnOnHere } from '../assistant/useAssistant'
 import { invoke, readableReason } from '../ipc'
 import { MachineDialogFrame } from '../machines/ChangeAddressDialog'
 import { dialogStyles } from '../machines/machine-dialogs'
@@ -162,7 +164,15 @@ export function AssistantHomeRow({ view }: { view: PairView | null }): ReactElem
     // The button of the click goes with the change, and the focus would fall to the page.
     row.current?.focus({ preventScroll: true })
   }, [asks])
-  if (view === null || (view.pair === null && view.machines.length === 0)) return null
+  const offFor = view?.offFor
+  /** The person turned the Assistant on here: that row goes with its button. */
+  const turned = useRef(false)
+  useEffect(() => {
+    if (offFor !== undefined || !turned.current) return
+    turned.current = false
+    row.current?.focus({ preventScroll: true })
+  }, [offFor])
+  if (view === null || (view.pair === null && view.machines.length === 0 && offFor === undefined)) return null
   const { self, pair, machines } = view
   const why =
     pair === null
@@ -174,12 +184,29 @@ export function AssistantHomeRow({ view }: { view: PairView | null }): ReactElem
     <div ref={row} tabIndex={-1} role="group" aria-label={PAIR_ROW.label} className="w-asst-pair" data-setting={PAIR_ROW.label} data-testid="settings-assistant-pair" hidden={!found}>
       {/* Its rows are named by the machines, so the search finds the block as a whole. */}
       <SettingsShownContext value={SHOWN_WHOLE}>
+        {offFor === undefined ? null : (
+          <SettingRow label={`Assistant is off on this ${self}`} description={offForNote(offFor)} testId="settings-assistant-pair-off">
+            <Button
+              onClick={() => {
+                turned.current = true
+                void turnOnHere().then((done) => {
+                  if (!done) turned.current = false
+                })
+              }}
+            >
+              Turn on
+            </Button>
+          </SettingRow>
+        )}
         {pair === null ? null : (
           <SettingRow
+            // A screen reader says it too: that a move has begun, and where the Assistant is at its end.
             label={
-              pair.moving === null
-                ? `Assistant runs on ${pair.here ? `this ${self}` : pair.machine.name}, for this ${self} and ${pair.machine.name}`
-                : `Moving to ${pair.moving === 'there' ? pair.machine.name : `this ${self}`}`
+              <span role="status">
+                {pair.moving === null
+                  ? `Assistant runs on ${pair.here ? `this ${self}` : pair.machine.name}, for this ${self} and ${pair.machine.name}`
+                  : `Moving to ${pair.moving === 'there' ? pair.machine.name : `this ${self}`}`}
+              </span>
             }
             // There also while it is empty: a screen reader says only what changes in a region it knows.
             description={<span role="status">{why}</span>}

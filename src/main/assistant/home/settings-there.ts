@@ -65,6 +65,7 @@ export function settingsOut({ view, settings, self, local, ruleOf, hideOf }: Set
 }
 
 /** The view of the home `from`, named `machine`, as this Machine, `to`, shows it. */
-export function settingsIn({ choice, ...view }: HomeSettings, { from, to, machine }: { from: string; to: string; machine: string }): AssistantSettingsView {
+export function settingsIn({ choice, staying, ...view }: HomeSettings, { from, to, machine }: { from: string; to: string; machine: string }): AssistantSettingsView {
+  void staying
   return { ...named(view, turn({ from, to, items: [] })), home: { machine, choice } }
 }
