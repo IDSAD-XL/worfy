@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-live-blocks · Ticket: 07 · PR: - · Language: ru
 
 ## 2. По чему видно, что модель взяла skill
 
-Code: `src/main/vendors/codex/items.ts:191-194` · key lines: 192
+Code: `src/main/vendors/codex/items.ts:194-197` · key lines: 195
 
 ```ts
 function skillsRead({ commandActions }: Extract<ThreadItem, { type: 'commandExecution' }>): { skills?: string[] } {
@@ -112,7 +112,7 @@ Code: `src/main/asks/history-reads.ts:26-51` · key lines: 28, 33, 34
 
 ## 6. Неудачное чтение повторяется один раз само
 
-Code: `src/main/asks/session-polls.ts:396-413` · key lines: 399, 402, 408
+Code: `src/main/asks/session-polls.ts:399-416` · key lines: 402, 405, 411
 
 ```ts
   private lookAgain(sessionId: string, { restMs = 0 }: PollHistory, anew = false): void {
@@ -158,10 +158,10 @@ Code: `src/main/asks/session-polls.ts:396-413` · key lines: 399, 402, 408
 
 1. Агент выполнил `ls skills/grilling/SKILL.md` и прислал раунд. Skill никто не набирал. Что в чате?
    - Ответ: текст. Путь в команде — не чтение, а вызовом считается только `read` этого файла.
-   - Строки: `src/main/vendors/codex/items.ts:192`
+   - Строки: `src/main/vendors/codex/items.ts:195`
 2. Почему сообщение `$worfy:grill-me …` из истории не складывает прежний опрос?
    - Ответ: так Codex хранит набранное `/worfy:grill-me`, это команда, а не ответ.
    - Строки: `src/shared/polls/read-polls.ts:70`
 3. Codex не отдал историю Session. Почему worfy не спрашивает её при следующем изменении в Project?
    - Ответ: каждое чтение запускает процесс, поэтому после неудачи Session пропускается минуту, а потом worfy один раз смотрит сам.
-   - Строки: `src/main/asks/session-polls.ts:356`, `src/main/asks/session-polls.ts:406`
+   - Строки: `src/main/asks/session-polls.ts:356`, `src/main/asks/session-polls.ts:409`

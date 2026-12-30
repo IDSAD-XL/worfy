@@ -55,7 +55,7 @@ Code: `src/main/vendors/codex/session.ts:913-919` · key lines: 916
 
 ## 4. Какие ходы точно мёртвы
 
-Code: `src/main/vendors/codex/history.ts:137-141` · key lines: 140
+Code: `src/main/vendors/codex/history.ts:143-147` · key lines: 146
 
 ```ts
 function deadTurns(thread: Thread, startedAt: number | null): number {
@@ -91,7 +91,7 @@ Code: `src/main/vendors/codex/session.ts:892-896` · key lines: 893
 
 ## 6. Модель хранится на ход
 
-Code: `src/main/vendors/codex/items.ts:605-612` · key lines: 609
+Code: `src/main/vendors/codex/items.ts:615-622` · key lines: 619
 
 ```ts
     const turn = this.turnOf(turnId)
@@ -135,7 +135,7 @@ export function workOf(tasks: readonly BackgroundTask[] = [], subagents: readonl
 
 ## 8. Второе задание того же Subagent-а
 
-Code: `src/renderer/session/store.ts:983-992` · key lines: 991
+Code: `src/renderer/session/store.ts:984-993` · key lines: 992
 
 ```ts
   const lasting = new Set<string>()
@@ -176,8 +176,8 @@ Vitest после второго review: 300 файлов, которые наз
 
 ### 2. Почему возраст thread-а терминала ничего не говорит о его последнем ходе?
 Ответ: Codex терминала не уходит вместе с worfy. Долгая молчаливая команда там может идти, поэтому правило смотрит только на thread-ы, которые начал worfy.
-Строки: `src/main/vendors/codex/history.ts:137-141`
+Строки: `src/main/vendors/codex/history.ts:143-147`
 
 ### 3. Что сломалось бы, если `init` с новой моделью отправлять всегда?
 Ответ: `init` делает Session занятой. Опоздавший `model/rerouted` после конца хода сделал бы её занятой навсегда: `result`, который это снимает, уже был.
-Строки: `src/main/vendors/codex/items.ts:605-612`
+Строки: `src/main/vendors/codex/items.ts:615-622`

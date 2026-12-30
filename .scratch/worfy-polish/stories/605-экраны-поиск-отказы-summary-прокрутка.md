@@ -192,7 +192,7 @@ Code: `src/renderer/polls/poll-jump.ts:51-53` · key lines: 51
 
 ## 10. Поздний ответ не снимает новый раунд
 
-Code: `src/main/asks/session-polls.ts:283-286` · key lines: 285
+Code: `src/main/asks/session-polls.ts:339-342` · key lines: 341
 
 ```ts
     const said = event.type === 'prompt' ? saidInPrompt(event) : null

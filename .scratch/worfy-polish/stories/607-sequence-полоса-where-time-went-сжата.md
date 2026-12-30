@@ -36,7 +36,7 @@ Code: `src/renderer/agent-turn/sequence.css:274-284` · key lines: 275, 276, 279
 
 ## 3. Заметка в чате отделена от заметки на карточке
 
-Code: `src/renderer/assistant/assistant.css:923-934` · key lines: 924, 925, 927
+Code: `src/renderer/assistant/assistant.css:927-938` · key lines: 928, 929, 931
 
 ```css
 /* A note of worfy's own in the conversation, which goes on through it (worfy-polish 556): what the chat may do now. */
