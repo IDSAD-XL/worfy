@@ -24,6 +24,11 @@ export interface OneShotOptions {
    */
   ephemeral?: boolean | undefined
   /**
+   * The request runs without the settings of the person: none of their hooks, plugins or memory files comes with it (the
+   * diagnosis of an error of worfy, src/main/insights/diagnose/). The hooks of worfy stay, the limit of reads among them.
+   */
+  isolated?: boolean | undefined
+  /**
    * The model the request runs on (a cheap one: the draft of a Habit, src/main/habits/propose.ts); the Vendor's default
    * when absent. The Claude driver passes it as a Session's model; a Vendor without a oneShot ignores it.
    */
@@ -47,6 +52,8 @@ export interface OneShotAnswer {
   text: string
   /** The answer in the shape of `outputSchema`; undefined without one. */
   structured?: unknown
+  /** The tokens of the whole request, those read from the cache among the input; absent when the Vendor does not say. */
+  usage?: { input: number; output: number }
 }
 
 export type OneShot = (prompt: string, opts: OneShotOptions) => Promise<OneShotAnswer>

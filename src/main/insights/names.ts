@@ -172,7 +172,7 @@ export class KnownNames {
 }
 
 /** Without the GIT_* variables of the caller, which would point each call at one repository; English, for the one answer read. */
-function gitEnv(): NodeJS.ProcessEnv {
+export function gitEnv(): NodeJS.ProcessEnv {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:GIT_|LC_ALL$|LANGUAGE$)/i.test(key)))
   return { ...env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
 }

@@ -30,7 +30,7 @@ import { DEFAULT_SETTINGS } from '../../../shared/agent/settings'
 import type { CanUseToolHandler } from '../../agent/permissions'
 import type { QueryHandle, QueryRequest } from '../../agent/session'
 import { noteOneTurnResult } from '../../agent/turn-cost'
-import type { OneShot } from '../one-shot'
+import type { OneShot, OneShotAnswer } from '../one-shot'
 import { PLAIN_PROMPT_ENV } from './attachments'
 import type { ToolUseGuard } from './options'
 import { GUARDED_TOOLS, readScope, type ReadScope } from './read-guard'
@@ -47,6 +47,8 @@ export interface ClaudeOneShotRequest extends QueryRequest {
   additionalDirectories?: readonly string[] | undefined
   /** False: Claude Code keeps no transcript of the request (SDK option `persistSession`); absent: it does. */
   persistSession?: false | undefined
+  /** True: without the user's settings, so without their hooks (SDK option `settingSources`); absent: with them. */
+  isolated?: boolean | undefined
   /**
    * The folder of the Harness plugin the request loads (sessionHarnessPlugin); absent or null: none, and
    * the copy the user installed (`worfy@worfy-harness`) is turned off for the request too.
@@ -89,6 +91,7 @@ export async function claudeOneShotQuery(request: ClaudeOneShotRequest): Promise
     disallowedTools: request.disallowedTools,
     additionalDirectories: request.additionalDirectories,
     persistSession: request.persistSession,
+    isolated: request.isolated,
   })
   if (request.tools !== undefined) options.tools = [...request.tools]
   if (request.guard !== undefined) options.hooks = { ...options.hooks, ...toolUseHooks(undefined, request.guard) }
@@ -182,11 +185,19 @@ export function activityOf(message: unknown): string | null {
   return detail === undefined ? name : `${name} ${detail.length > 120 ? `${detail.slice(0, 119)}…` : detail}`
 }
 
+const tokensOf = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0)
+
+/** The tokens a result tells of its request; undefined when it tells none. */
+function usageOf(usage: unknown): OneShotAnswer['usage'] {
+  if (!isRecord(usage)) return undefined
+  return { input: tokensOf(usage.input_tokens) + tokensOf(usage.cache_creation_input_tokens) + tokensOf(usage.cache_read_input_tokens), output: tokensOf(usage.output_tokens) }
+}
+
 const lastLine = (text: string): string => text.trim().split('\n').at(-1) ?? ''
 
 /** How a single request ended: Claude Code's structured answer, a result without one, or no result at all. */
 export type OneShotEnd =
-  | { kind: 'answer'; text: string; structured: unknown }
+  | { kind: 'answer'; text: string; structured: unknown; usage?: OneShotAnswer['usage'] }
   /** `detail`: the result's subtype and its errors, as "<subtype>: <error>; <error>". */
   | { kind: 'no-answer'; detail: string }
   | { kind: 'ended' }
@@ -208,7 +219,8 @@ export async function readOneShot(query: AsyncIterable<unknown>, onActivity?: (t
       const errors = Array.isArray(message.errors) ? message.errors.map(String).join('; ') : ''
       return { kind: 'no-answer', detail: `${String(message.subtype)}${errors ? `: ${errors}` : ''}` }
     }
-    return { kind: 'answer', text: typeof message.result === 'string' ? message.result : '', structured: message.structured_output }
+    const usage = usageOf(message.usage)
+    return { kind: 'answer', text: typeof message.result === 'string' ? message.result : '', structured: message.structured_output, ...(usage === undefined ? {} : { usage }) }
   }
   return { kind: 'ended' }
 }
@@ -258,6 +270,7 @@ export const claudeOneShotOver = (start: ClaudeOneShotQuery, harnessFolder: () =
     ...(scope === undefined ? {} : { additionalDirectories: readable }),
     ...(opts.maxReads === undefined ? {} : { guard: readLimit(opts.maxReads, scope) }),
     ...(opts.ephemeral === true ? { persistSession: false as const } : {}),
+    ...(opts.isolated === true ? { isolated: true } : {}),
     ...(harnessPlugin === null ? {} : { harnessPlugin }),
   })
   // Stopped while Claude Code was starting: the listener below would never hear it.
@@ -281,7 +294,7 @@ export const claudeOneShotOver = (start: ClaudeOneShotQuery, harnessFolder: () =
   if (stopped) throw new Error('the request was stopped')
   if (end.kind === 'ended') throw new Error(`Claude Code ended before the answer${stderr.length > 0 ? `: ${lastLine(stderr.join(''))}` : ''}`)
   if (end.kind === 'no-answer') throw new Error(`Claude Code gave no answer (${end.detail})`)
-  return { text: end.text, structured: end.structured }
+  return { text: end.text, structured: end.structured, ...(end.usage === undefined ? {} : { usage: end.usage }) }
 }
 
 /** One request to Claude Code through the Agent SDK (claudeOneShotQuery): the oneShot part of the Claude driver. */

@@ -152,6 +152,30 @@ describe('claudeOneShot', () => {
     expect(mocks.closed).toBe(1)
   })
 
+  it('answers the tokens of the request, those of the cache among the input; what is no number is none', async () => {
+    const usage = { input_tokens: 5, cache_creation_input_tokens: 200, cache_read_input_tokens: 3_000, output_tokens: 40, server_tool_use: {} }
+    const spent = async (value: unknown): Promise<unknown> => {
+      mocks.messages = [{ ...result, usage: value }]
+      return (await claudeOneShot('x', { cwd: FOLDER, outputSchema: SCHEMA })).usage
+    }
+    expect(await spent(usage)).toEqual({ input: 3_205, output: 40 })
+    expect(await spent({ input_tokens: 'many', output_tokens: -1 })).toEqual({ input: 0, output: 0 })
+    expect(await spent(null)).toBeUndefined()
+  })
+
+  it('`isolated`: none of the settings of the person, the user\'s among them; the other options stay', async () => {
+    mocks.messages = [result]
+    const asked = { cwd: FOLDER, readFolders: [FOLDER], readOnlyTools: ['Read'], outputSchema: SCHEMA, maxReads: 2 }
+    await claudeOneShot('x', asked)
+    await claudeOneShot('x', { ...asked, isolated: true })
+    const [with_, without] = mocks.calls.map(({ options }) => options)
+    expect(with_!.settingSources).toEqual(['user'])
+    expect(snapshot(without!)).toEqual(snapshot({ ...with_, settingSources: [] }))
+    // The hook of worfy that counts the reads stays, so nothing may turn all hooks off.
+    expect((without!.hooks as { PreToolUse: unknown[] }).PreToolUse).toHaveLength(1)
+    expect(JSON.stringify(snapshot(without!))).not.toContain('disableAllHooks')
+  })
+
   it('rejects when Claude Code ends without an answer or answers with an error', async () => {
     await expect(claudeOneShot('x', { cwd: FOLDER, outputSchema: SCHEMA })).rejects.toThrow('Claude Code ended before the answer')
     mocks.messages = [{ type: 'result', subtype: 'error_max_turns', errors: ['too long'] }]

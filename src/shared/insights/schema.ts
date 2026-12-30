@@ -115,6 +115,10 @@ export const diagnosisSchema = z.strictObject({
 })
 export type Diagnosis = z.infer<typeof diagnosisSchema>
 
+/** A Diagnosis made on this computer as it lies in `outbox/`, without the installation, as a Report there (ticket 06). */
+export const outboxDiagnosisSchema = diagnosisSchema.omit({ install: true })
+export type OutboxDiagnosis = z.infer<typeof outboxDiagnosisSchema>
+
 const answerGroupSchema = z.strictObject({
   fingerprint: fingerprintSchema,
   state: z.enum(['new', 'known', 'fixed']),

@@ -4,7 +4,8 @@
 // Main gives the notice to one window: the first in front that asks (`insights.tell`), which gives it back when it goes behind
 // before the person was told. It waits for First run, which has the same text of its own. The person counts as told once either
 // stood for NOTICE_SEEN_MS in a window in front, or its button was pressed; when main could not write that down, the notice
-// comes back as a window comes in front again. The channels are `local`: a window on a Project of a Linked machine speaks of its own Machine.
+// comes back as a window comes in front again. It comes once more when the server asks this computer to look for causes itself
+// (ticket 06), with a paragraph about that. The channels are `local`: a window on a Project of a Linked machine speaks of its own Machine.
 import { useEffect, useEffectEvent } from 'react'
 import { create } from 'zustand'
 import type { InsightsState } from '../../shared/ipc/insights'
@@ -30,7 +31,9 @@ export function followInsights(): void {
   let heard = false
   subscribe('insights.changed', (state) => {
     heard = true
-    useInsights.setState({ state })
+    // There is more to say than the person read: a notice that was closed may come again.
+    const anew = state.toTell && useInsights.getState().state?.toTell === false && useInsights.getState().notice === 'closed'
+    useInsights.setState({ state, ...(anew ? { notice: 'none' } : {}) })
   })
   void invoke('insights.state').then((result) => {
     if (!result.ok) console.error('insights.state failed:', result.error)
@@ -51,6 +54,8 @@ function tellMain(): void {
 export function closeNotice(): void {
   useInsights.setState({ notice: 'closed' })
   tellMain()
+  // The next one, with more to say, is for the window that is in front then.
+  void invoke('insights.tell', false)
 }
 
 /** The window went behind before the person was told: another one may show the notice. */

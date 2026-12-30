@@ -2,6 +2,7 @@
 // a window that shows it, and the id of this installation. While worfy has no address to send to, only the switch is there,
 // off, and it says why.
 import { useEffect, useId, useState } from 'react'
+import { NOTICE_CAUSES_HERE } from '../../shared/insights/notice'
 import { invoke, readableReason } from '../ipc'
 import { SettingRow, SettingSwitch } from '../settings/controls'
 import { Button } from '../theme/Button'
@@ -35,28 +36,46 @@ function CopyButton({ text, name }: { text: string; name?: string }) {
   )
 }
 
-/** `report` with a line for each field; the text itself when it cannot be read as JSON. */
-function spread(report: string): string {
+/** `text` with a line for each field; the text itself when it cannot be read as JSON. */
+function spread(text: string): string {
   try {
-    return JSON.stringify(JSON.parse(report), null, 2)
+    return JSON.stringify(JSON.parse(text), null, 2)
   } catch {
-    return report
+    return text
   }
 }
 
-/** The last Report, all of it; Copy gives the very text the server took. */
-function LastReport({ report, onClose }: { report: string; onClose: () => void }) {
+interface Sent {
+  report: string
+  /** What Claude last answered here about the cause of an error; null on a computer the server never asked for that. */
+  diagnosis: string | null
+}
+
+/** The last Report, all of it, and the last cause found here; Copy gives the very texts the server took. */
+function LastReport({ sent: { report, diagnosis }, onClose }: { sent: Sent; onClose: () => void }) {
   const titleId = useId()
   return (
     <Dialog open onClose={onClose} labelledBy={titleId} className="w-insights-report" data-testid="insights-report">
       <h2 id={titleId} className="w-insights-report__title">
         What was sent
       </h2>
-      <pre className="w-insights-report__text" data-testid="insights-report-text">
-        {spread(report)}
-      </pre>
+      <div className="w-insights-report__body">
+        {/* First: a Report may be thousands of lines, and nobody would find it below them. */}
+        {diagnosis === null ? null : (
+          <>
+            <h3 className="w-insights-report__part">The last cause of an error Claude looked for on this computer</h3>
+            <pre className="w-insights-report__text" data-testid="insights-diagnosis-text">
+              {spread(diagnosis)}
+            </pre>
+            <h3 className="w-insights-report__part">The last report</h3>
+          </>
+        )}
+        <pre className="w-insights-report__text" data-testid="insights-report-text">
+          {spread(report)}
+        </pre>
+      </div>
       <div className="w-insights-report__actions">
-        <CopyButton text={report} />
+        <CopyButton text={diagnosis === null ? report : `${diagnosis}\n${report}`} />
         <Button variant="primary" onClick={onClose}>
           Close
         </Button>
@@ -69,14 +88,15 @@ export function DailyReports() {
   useEffect(followInsights, [])
   const state = useInsights((store) => store.state)
   const [problem, setProblem] = useState<string>()
-  const [report, setReport] = useState<string>()
+  const [sent, setSent] = useState<Sent>()
   const here = state?.available === true
   const show = (): void => {
     setProblem(undefined)
-    void invoke('insights.lastReport').then((result) => {
-      if (!result.ok) setProblem(`The report could not be read: ${readableReason(result.error)}`)
-      else if (result.value === null) setProblem('The report is not on this computer any more.')
-      else setReport(result.value)
+    void Promise.all([invoke('insights.lastReport'), invoke('insights.lastDiagnosis')]).then(([report, diagnosis]) => {
+      if (!report.ok) setProblem(`The report could not be read: ${readableReason(report.error)}`)
+      else if (report.value === null) setProblem('The report is not on this computer any more.')
+      else if (!diagnosis.ok) setProblem(`The cause that was sent could not be read: ${readableReason(diagnosis.error)}`)
+      else setSent({ report: report.value, diagnosis: diagnosis.value })
     })
   }
   return (
@@ -86,6 +106,7 @@ export function DailyReports() {
         description={
           <>
             {reportRows.reports.description}
+            {here && state.causesHere ? <span className="w-insights-line">{NOTICE_CAUSES_HERE}</span> : null}
             {state !== null && !here ? <span className="w-insights-line">This worfy has no address to send reports to, so it counts and sends nothing.</span> : null}
             {here && state.on && state.stopped ? <span className="w-insights-line">The developer asked this build to count and send nothing more. The next build starts again.</span> : null}
             {problem === undefined ? null : (
@@ -136,7 +157,7 @@ export function DailyReports() {
           </SettingRow>
         </>
       ) : null}
-      {report === undefined ? null : <LastReport report={report} onClose={() => setReport(undefined)} />}
+      {sent === undefined ? null : <LastReport sent={sent} onClose={() => setSent(undefined)} />}
     </>
   )
 }

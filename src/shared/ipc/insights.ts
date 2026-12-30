@@ -14,8 +14,10 @@ export const insightsStateSchema = z.object({
   on: z.boolean(),
   /** The server asked this build to count and send nothing more. */
   stopped: z.boolean(),
-  /** The person was not told yet what is sent, so nothing is. */
+  /** The person was not told yet all of what is sent: of the Reports, and nothing is sent then, or of the search on this computer, and it does not begin. */
   toTell: z.boolean(),
+  /** The server asks this computer to look for the causes of its errors itself (ticket 06): what the person reads says so, and on no other computer. */
+  causesHere: z.boolean(),
   /** When the server took the last Report. */
   lastSent: z.iso.datetime().nullable(),
   /** That one went without the texts of its errors: worfy could not read the names it has to hide in them. */
@@ -34,7 +36,7 @@ export const insightsTurn = invokeChannel('insights.turn', z.boolean(), z.void()
 
 /**
  * True: a window in front asks to show the notice; the answer is false when there is none to show or another window has it.
- * False: the window has it no more, for it went behind before the person had seen it; another one may ask then.
+ * False: the window has it no more, for it went behind before the person had seen it, or the person closed it; another one may ask then.
  */
 export const insightsTell = invokeChannel('insights.tell', z.boolean(), z.boolean(), 'local')
 
@@ -43,6 +45,9 @@ export const insightsTold = invokeChannel('insights.told', z.void(), z.void(), '
 
 /** The last Report the server took, as it was sent; null when it took none. */
 export const insightsLastReport = invokeChannel('insights.lastReport', z.void(), z.string().nullable(), 'local')
+
+/** The last answer of Claude on this computer about the cause of an error, as it was sent (ticket 06); null when none was. */
+export const insightsLastDiagnosis = invokeChannel('insights.lastDiagnosis', z.void(), z.string().nullable(), 'local')
 
 export const fixedLinesSchema = z.object({
   /** What insights.fixedShown gives back. */
@@ -73,6 +78,7 @@ declare module './channels' {
     'insights.tell': typeof insightsTell
     'insights.told': typeof insightsTold
     'insights.lastReport': typeof insightsLastReport
+    'insights.lastDiagnosis': typeof insightsLastDiagnosis
     'insights.changed': typeof insightsChanged
     'insights.fixed': typeof insightsFixed
     'insights.fixedShown': typeof insightsFixedShown
