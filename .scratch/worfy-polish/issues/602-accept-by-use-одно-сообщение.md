@@ -30,9 +30,14 @@ Source: остатки worfy-guided-acceptance 08, проверены по ко�
 ## Готово, когда
 
 - [ ] 20 пунктов — одно сообщение и 20 строк Evidence; test считает сообщения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-by-use.test.ts` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
+  - evidence: test-run pass · `bash harness/bin/tests/owner-check.test.sh` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
 - [ ] Старая форма с одним пунктом проходит те же test-ы, что и до правки.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-by-use.test.ts test/contract/actions-owner-check.test.ts test/unit/action-templates.test.ts` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
 - [ ] Список с опасными словами в тексте пункта (кавычки, backtick, перевод строки) ничего не запускает: слова идут файлом, как сейчас.
+  - evidence: test-run pass · `bash harness/bin/tests/owner-check.test.sh` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-by-use.test.ts test/contract/acceptance-stable-builds.test.ts test/contract/actions-owner-check.test.ts -t "ticket 602" --repeats 9` exit 0 · mac - · ca1bdd67f8740d6861ece7a38b0883bfd83ced67
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
