@@ -20,6 +20,7 @@ Script стоит в `scripts/`, а не в `mobile/`: проверяет он `
 
 - [ ] script красный на `(?i:…)` в литерале и в строке `new RegExp` (сегодня на main он находит три таких выражения из 93 созданных при загрузке), после правки зелёный;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/hermes-check.test.ts` exit 0 · mac - · 7239c4d8d1d22be95c8a614b316660eada606e36
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/hermes-check.test.ts --repeats 9` exit 0 · mac - · f273b0eceef5edfd3c01a178bf540fde83c1d402
 - [ ] Masking даёт прежний ответ на всех своих fixture-ах, и новый test держит большие и маленькие буквы в обоих местах;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <38 test files of Masking>` exit 0 · mac - · 7239c4d8d1d22be95c8a614b316660eada606e36
 - [ ] в шапке script-а сказано, чего он не видит: выражений, которые создаёт функция при вызове;
@@ -45,4 +46,8 @@ Script стоит в `scripts/`, а не в `mobile/`: проверяет он `
   все job-ы сразу, просит 21 место, и одна job ждёт около минуты. В `scripts/ci-ok.mjs` менять нечего: он читает все job-ы из `needs`.
   Время: 45 s, из них сама проверка 2 s ([run 52840066020](https://github.com/IDSAD-XL/worfy/actions/runs/52840066020)); остальные job-ы этого run-а отменены.
 - **Страницы docs/features** не менялись: для человека ничего не изменилось.
+- **После review (раунд 1).** На первом head `test/unit/no-rmsync.test.ts` был красным: script удалял временную папку через `rmSync`. Теперь это `removeTree`, и неудачное удаление не меняет ответ, только называет папку в stderr.
+  Выражение, для которого не нашёлся модуль, больше не пропадает молча: exit code 2. Скобки и `.mjs` в имени модуля или временной папки его не прячут. Класс, который расширяет `RegExp`, при загрузке работает.
+  Отказ говорит, что писать вместо `(?i:…)`, флага `v` и повторного имени группы. В шапке названы ещё три предела: методы строк (`match`), модули за `import()`, файлы пакетов, которые телефон получает вместо файлов для Node.
+  Запущено: 100 файлов test-ов, которые обходят папки репозитория или проверяют CI и `scripts/`, и 38 файлов test-ов Masking — exit code 0.
 - **Не проверено:** весь `pnpm test`, `gate fast`, e2e; script на Windows (его test-ы запустит CI); находит ли Hermes то же, что Node, — загрузку в настоящем Hermes делает Ticket 01.
