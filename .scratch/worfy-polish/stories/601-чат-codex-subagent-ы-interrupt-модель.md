@@ -91,13 +91,14 @@ Code: `src/main/vendors/codex/session.ts:892-896` · key lines: 893
 
 ## 6. Модель хранится на ход
 
-Code: `src/main/vendors/codex/items.ts:602-608` · key lines: 605
+Code: `src/main/vendors/codex/items.ts:605-612` · key lines: 609
 
 ```ts
     const turn = this.turnOf(turnId)
     // Only while the turn runs: an `init` makes the Session busy, and no result would follow one that came late. A
-    // /review runs in the turn inside it, the only one `turn/started` names.
-    const runs = turn !== this.endedLast && [...this.startedTurns].some((id) => this.turnOf(id) === turn)
+    // /review runs in the turn inside it, the only one `turn/started` names. Not by startedTurns: a turn that ended stays
+    // there, for the usage told after its end.
+    const runs = this.runningTurn !== null && this.turnOf(this.runningTurn) === turn
     const init = runs && this.turnModels.get(turn) !== toModel
     this.turnModels.set(turn, toModel)
     const events = init ? [this.init(turnId)] : []
@@ -107,18 +108,17 @@ Code: `src/main/vendors/codex/items.ts:602-608` · key lines: 605
 - Почему здесь: ticket просит хранить модель на каждый ход.
 - Без него: шапка и usage ledger называют модель, которая не отвечала.
 - Требование: [Что строить](../issues/601-чат-codex-subagent-ы-interrupt-модель.md#что-строить)
-- Риски и пробелы test-ов: `init` делает Session занятой, поэтому после конца хода он не отправляется. Проверка по времени опоздания идёт только против последнего кончившегося хода.
+- Риски и пробелы test-ов: `init` делает Session занятой, поэтому после конца хода он не отправляется. Какой ход идёт, хранит `runningTurn`: `startedTurns` помнит и кончившиеся, ради расхода, о котором Codex сообщил позже.
 
 ## 7. Окно вопроса перед Interrupt
 
-Code: `src/renderer/session/background-work.ts:30-40` · key lines: 34
+Code: `src/renderer/session/background-work.ts:31-40` · key lines: 34
 
 ```ts
-export function workOf(tasks: readonly BackgroundTask[] = [], subagents: readonly SubagentInfo[], vendor: string = UNNAMED_VENDOR): BackgroundWork {
+export function workOf(tasks: readonly BackgroundTask[] = [], subagents: readonly SubagentInfo[], vendor: string | null = null): BackgroundWork {
   const inTree = new Set(subagents.map((info) => info.agentId))
   return {
-    // Main builds the tree of another Vendor alone: it tells one whose Session the window has no view of.
-    sure: vendor === UNNAMED_VENDOR && subagents.length === 0,
+    sure: vendor === UNNAMED_VENDOR,
     tasks: tasks.length,
     items: [
       ...subagents.map((info): Work => ({ id: info.id, kind: 'agent', name: info.description ?? info.name ?? subagentTypeLabel(info.subagentType) })),
@@ -127,7 +127,7 @@ export function workOf(tasks: readonly BackgroundTask[] = [], subagents: readonl
   }
 ```
 
-- Что делает: соединяет дерево Subagent-ов Codex с background task-ами, каждого один раз, и отдельно говорит, сколько задач считает main. Обещать, что Interrupt остановит всех, окно может только для Claude Code: это решает Vendor, а не пустое дерево.
+- Что делает: соединяет дерево Subagent-ов Codex с background task-ами, каждого один раз, и отдельно говорит, сколько задач считает main. Обещать, что Interrupt остановит всех, окно может только для Claude Code: это решает Vendor, а не пустое дерево. Если окно не знает Vendor-а Session, оно тоже пишет «may stop».
 - Почему здесь: ticket просит проверить всех, кто читает эти события; вопрос перед Interrupt — один из них.
 - Без него: с появлением task-ов окно назвало бы только их, без Subagent-ов идущего хода, и обещало бы, что Interrupt их остановит.
 - Требование: [Что строить](../issues/601-чат-codex-subagent-ы-interrupt-модель.md#что-строить)
@@ -135,7 +135,7 @@ export function workOf(tasks: readonly BackgroundTask[] = [], subagents: readonl
 
 ## 8. Второе задание того же Subagent-а
 
-Code: `src/renderer/session/store.ts:975-984` · key lines: 983
+Code: `src/renderer/session/store.ts:983-992` · key lines: 991
 
 ```ts
   const lasting = new Set<string>()
@@ -151,7 +151,7 @@ Code: `src/renderer/session/store.ts:975-984` · key lines: 983
 ```
 
 - Что делает: ищет в прошлом место, с которого начинаются события живой Session. Id Subagent-а Codex — это его thread, он один на все задания. Поэтому старт раньше первого живого события места не указывает. У Claude Code id новый на каждый запуск, и он указывает место, как раньше.
-- Почему здесь: review нашёл, что прошлое обрезалось по первому старту Subagent-а; место стыка выбирает только `joinPastAndLive`. Второй старт в строке самого Subagent-а стирает прежний конец в `fold.ts`.
+- Почему здесь: review нашёл, что прошлое обрезалось по первому старту Subagent-а; место стыка выбирает только `joinPastAndLive`. Второй старт в строке самого Subagent-а стирает прежний конец в `fold.ts`, а в открытом Sequence убирает его из списка кончившихся.
 - Без него: после перезагрузки окна из чата пропадают ходы между первым и вторым заданием Subagent-а.
 - Требование: [Что строить](../issues/601-чат-codex-subagent-ы-interrupt-модель.md#что-строить)
 - Риски и пробелы test-ов: у Codex признак — равенство `taskId` и `toolUseId` живого события. Времена сравниваются с запасом в секунду: Codex пишет конец хода целыми секундами.
@@ -164,7 +164,7 @@ Code: `src/renderer/session/store.ts:975-984` · key lines: 983
 
 ## 10. Как проверено
 
-Vitest после первого review: 407 файлов, которые называют или импортируют изменённый файл, в восьми частях, и ещё 9 файлов читателей событий Subagent-ов и общих проверок — exit code 0 с `WORFY_TEST_TIMEOUT_SCALE=6`. Девять изменённых файлов test-ов прошли отдельно с `--repeats 9`. eslint изменённых файлов и проверка типов — exit code 0. Mutants красные все: 17 первого круга, 11 второго. Настоящий Codex, приложение, e2e, Windows и `gate fast` не запускались.
+Vitest после второго review: 300 файлов, которые называют или импортируют изменённый файл, вместе со всеми test-ами Codex, в шести частях — exit code 0 с `WORFY_TEST_TIMEOUT_SCALE=6`. Пять изменённых файлов test-ов прошли отдельно с `--repeats 9`. После первого review так же прошли 407 файлов и девять изменённых. eslint изменённых файлов и проверка типов — exit code 0. Mutants красные все: 17 первого круга, 11 второго, 3 третьего. Настоящий Codex, приложение, e2e, Windows и `gate fast` не запускались.
 
 - Требование: [Готово, когда](../issues/601-чат-codex-subagent-ы-interrupt-модель.md#готово-когда)
 
@@ -180,4 +180,4 @@ Vitest после первого review: 407 файлов, которые наз
 
 ### 3. Что сломалось бы, если `init` с новой моделью отправлять всегда?
 Ответ: `init` делает Session занятой. Опоздавший `model/rerouted` после конца хода сделал бы её занятой навсегда: `result`, который это снимает, уже был.
-Строки: `src/main/vendors/codex/items.ts:602-608`
+Строки: `src/main/vendors/codex/items.ts:605-612`

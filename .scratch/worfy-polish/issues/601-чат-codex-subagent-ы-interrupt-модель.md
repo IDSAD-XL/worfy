@@ -39,6 +39,7 @@ Sequence идущего хода Codex показывает дорожки ег�
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · new cases red on the old code: 26 unit, 7 contract, 3 renderer; 17 mutants red · mac - · 95a552dde51dc7a201361a2ac838e5dfeaa15145
   - evidence: test-run pass · after review: 12 new cases red on the first round, 11 more mutants red; 407 test files by name or import exit 0 · mac - · 549448e5c3329796741db8c44ab571be59cc5025
+  - evidence: test-run pass · after the second review: the new cases red first, 3 more mutants red; 300 test files by name or import exit 0 · mac - · 285d020aa12185573824b8550efa8233cc3d87b7
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -71,7 +72,7 @@ Mutants, все красные:
 Review вернул девять замечаний, исправлены все.
 
 1. **Чат терял ходы, когда Subagent получал второе задание.** Id Subagent-а Codex — его thread, один на все задания, а стык прошлого и живых событий искался по первому его старту. Теперь старт раньше первого живого события места не указывает. Id задач Claude Code указывает место, как раньше.
-2. **Прежний конец в строке Subagent-а.** Новый старт стирает `status`, `summary` и `endedAt`. Остальные читатели тех же событий (Sequence, раздел Agents, статус хода, background task-и, Autopilot) проверены: прежнего конца там не остаётся.
+2. **Прежний конец в строке Subagent-а.** Новый старт стирает `status`, `summary` и `endedAt`. Остальные читатели тех же событий (раздел Agents, статус хода, background task-и, Autopilot, дорожка в Sequence) прежнего конца не держат. Открытый Sequence держал его в своём списке кончившихся Subagent-ов, это исправлено после второго review.
 3. **Умерший Subagent снова числился идущим.** Смерть решается по ходам, а не по всему thread-у: открытые Subagent-ы кончаются вместе с последним ходом до запуска worfy, даже если разговор пошёл дальше.
 4. **Ожидание отчёта, которого Codex не пришлёт.** Свойство Vendor-а `noReportTurn` в `SessionHandle`. Сообщение человека, который взял run на себя, уходит сразу, scheduled run кончается вместе с последним Subagent-ом.
 5. **`stopped` вместо `completed`.** worfy помнит, чем кончился последний ход каждого thread-а Subagent-а, и берёт это слово, если ход Session кончился раньше.
@@ -94,6 +95,17 @@ Mutants второго круга, все 11 красные:
 | 6 | годится только ход, который назвал `turn/started` |
 | 7 | обещание даёт пустое дерево |
 | 8 | счёт идёт и при открытом запросе |
+
+### После второго review
+
+Второй review ничего крупного не нашёл, четыре мелких замечания исправлены.
+
+1. **Второе задание при открытом Sequence.** Новый старт убирает Subagent-а из списка кончившихся (`useHeldEnded` в `store.ts`). Поэтому его status line видна, а шаги не пропадают, когда Sequence закрывают.
+2. **Запас в секунду на стыке прошлого и живых событий** теперь держит test.
+3. **Vendor, которого окно не знает.** О Session из Project-а, который в этом окне не открывали, вопрос перед Interrupt пишет «may stop».
+4. **`model/rerouted` для давно кончившегося хода** не даёт `init`, и Session не остаётся занятой. Идущий ход хранится отдельно: `startedTurns` нужен и после конца хода, по нему считается расход, о котором Codex сообщил позже.
+
+Три новых test-а и новые проверки в test-е о `/review` были красными до правки: по одному test-у на пункты 1 и 3, остальное на пункт 4. Test к пункту 2 держит mutant без запаса в секунду. Ещё два mutant-а красные: конец любого хода снимает идущий; кончившийся ход убирается из `startedTurns`.
 
 ### Что стоит знать
 
