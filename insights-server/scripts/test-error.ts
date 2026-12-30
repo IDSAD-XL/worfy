@@ -17,7 +17,7 @@ export interface Steps {
   ready: () => Promise<unknown>
   now: Date
   /** A commit of worfy that is at GitHub: a model gets the source at it. Without one the cause is `not found` and no model is asked. */
-  commit?: string | undefined
+  commit?: () => string | undefined
 }
 
 export async function sendTestError(address: string, { fetch, say, ready, now, commit }: Steps): Promise<void> {
@@ -33,6 +33,7 @@ export async function sendTestError(address: string, { fetch, say, ready, now, c
   await ready()
 
   const time = now.toISOString()
+  const at = commit?.()
   await post(
     '/v1/report',
     {
@@ -40,7 +41,7 @@ export async function sendTestError(address: string, { fetch, say, ready, now, c
       id: crypto.randomUUID(),
       install: id,
       day: time.slice(0, 10),
-      app: { build: 1, version: commit === undefined ? '0.0.1' : `0.0.1+${commit}`, platform: 'darwin', osMajor: 26, arch: 'arm64', vendors: [] },
+      app: { build: 1, version: at === undefined ? '0.0.1' : `0.0.1+${at}`, platform: 'darwin', osMajor: 26, arch: 'arm64', vendors: [] },
       errors: [
         {
           // A new one each time: an error that has an issue gets no second one.
@@ -87,7 +88,7 @@ if (import.meta.main) {
   }
   const lines = createInterface({ input: process.stdin })
   try {
-    await sendTestError(address, { fetch, say: (line) => process.stdout.write(`${line}\n`), ready: () => lines.question(''), now: new Date(), commit: sharedCommit() })
+    await sendTestError(address, { fetch, say: (line) => process.stdout.write(`${line}\n`), ready: () => lines.question(''), now: new Date(), commit: sharedCommit })
   } catch (error) {
     process.stderr.write(`Not sent: ${error instanceof Error ? error.message : String(error)}\n`)
     process.exitCode = 1

@@ -511,6 +511,17 @@ describe('who looks', () => {
     expect((await report(one, undefined, vendors('codex'))).diagnosis).toBe('off')
   })
 
+  it('is asked with a look at the Diagnoses of the errors in the Report only, however many there are', async () => {
+    const sql: string[] = []
+    const prepare = db.prepare.bind(db)
+    db.prepare = (text) => (sql.push(text), prepare(text))
+    await report(await friend())
+    const plans = sql.filter((text) => text.includes('FROM diagnoses')).map((text) => rows(`EXPLAIN QUERY PLAN ${text.replace(/\?\d/g, "''")}`).map((row) => row['detail'] as string))
+    // Queued, asked for, and named in the answer.
+    expect(plans).toHaveLength(3)
+    for (const plan of plans) expect(plan.filter((step) => / diagnoses\b/.test(step))).toEqual(['SEARCH diagnoses USING INDEX diagnoses_fingerprint (fingerprint=?)'])
+  })
+
   it('is nobody until the owner switches it on', () => {
     expect(new LocalD1().sqlite.prepare("SELECT value FROM settings WHERE name = 'diagnosis'").get()).toEqual({ value: 'off' })
   })
@@ -560,7 +571,7 @@ describe('the test error of the README', () => {
       say: (line) => void said.push(line),
       ready: () => Promise.resolve(db.sqlite.exec(said.findLast((line) => line.includes('known = 1'))!)),
       now: new Date(),
-      commit: '71e3506',
+      commit: () => '71e3506',
     })
     const [path] = chooseFiles(sent!.errors[0]!, env.SOURCES!)
     anthropic.files.set(`71e3506/${path}`, 'export const nothing = 0\n')

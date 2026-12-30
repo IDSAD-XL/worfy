@@ -30,6 +30,9 @@ CREATE TABLE spend (
   PRIMARY KEY (day, id)
 ) WITHOUT ROWID;
 
+-- Every Report asks which of its errors have a Diagnosis already.
+CREATE INDEX diagnoses_fingerprint ON diagnoses (fingerprint);
+
 -- `times` is now how often an error came, also of one that has its issue. An error goes behind the others only when GitHub has
 -- refused it three times: takeJob in src/store.ts sorts by the same words.
 DROP INDEX issue_jobs_new;
