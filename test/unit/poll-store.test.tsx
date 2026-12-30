@@ -101,6 +101,16 @@ describe('what is filled in of a poll', () => {
     expect(stored()).toEqual({ [KEY]: { ...kept, v: 1, at: 7_000, editing: {}, reopened: false, message: null } })
   })
 
+  it('is there again with «No», which an earlier version does not know: it reads the rest of the entry after a rollback (ticket 14)', async () => {
+    const drafts = await store()
+    drafts.changePoll(KEY, { picks: { 1: 'no', 2: 1 }, words: { 1: 'on the server' } })
+    drafts.flushPolls()
+    // That version takes «yes» and numbers alone as `picks`; one other value there, and the whole entry read as none.
+    expect(stored()[KEY]).toMatchObject({ v: 1, picks: { 2: 1 }, no: [1], words: { 1: 'on the server' } })
+    vi.resetModules()
+    expect((await store()).pollDraft(KEY).picks).toEqual({ 1: 'no', 2: 1 })
+  })
+
   it.each(['pagehide', 'beforeunload'])('is written as the page goes, before the delay is over: %s', async (event) => {
     const drafts = await store()
     drafts.changePoll(KEY, { words: { 1: 'on the server' } })

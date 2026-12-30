@@ -77,6 +77,7 @@ const question = (n: number) => within(screen.getAllByTestId('poll-question')[n 
 const options = (n: number) => question(n).queryAllByRole('radio')
 const chosen = (n: number) => options(n).flatMap((option, at) => (option.getAttribute('aria-checked') === 'true' ? [at] : []))
 const yes = (n: number) => question(n).getByRole('button', { name: 'Yes' })
+const no = (n: number) => question(n).getByRole('button', { name: 'No' })
 /** The field for the person's own words, opened by its link where it is not open yet. */
 const own = (n: number) => {
   const link = question(n).queryByRole('button', { name: 'Answer in your own words' })
@@ -175,11 +176,30 @@ describe('a poll', () => {
     expect(names()).toEqual([first, second])
   })
 
-  it('has «Yes» only where there is advice and no option to press instead, and takes words everywhere', () => {
+  it('has «Yes» and «No» only where there is advice and no option to press instead, and takes words everywhere', () => {
     render(<Chat events={ASKED} />)
-    expect([1, 2, 3, 4].map((n) => question(n).queryByRole('button', { name: 'Yes' }) !== null)).toEqual([true, false, false, true])
+    const answersOf = (n: number) => [...line(n).querySelector('.w-poll__answer')!.children].map((each) => each.getAttribute('aria-label') ?? each.textContent)
+    const links = ['Answer in your own words', 'Clear answer']
+    expect([1, 2, 3, 4].map(answersOf)).toEqual([['Yes', 'No', ...links], links, links, ['Yes', 'No', ...links]])
     type(3, 'forty')
     expect(status()).toBe('1 of 4 answered')
+  })
+
+  it('begins the text of a question with a capital letter: in the message it goes on after a colon', () => {
+    const body = (text: string) => {
+      const { unmount } = render(<Chat events={[SKILL, says(`❓ **Q1** - **Storage**: ${text}\n\n➡️ S3.`)]} />)
+      const shown = poll().querySelector('[data-find$="poll:1:body"]')!.textContent
+      unmount()
+      return shown
+    }
+    expect(body('where do the photos go?')).toBe('Where do the photos go?')
+    expect(body('\u0433\u0434\u0435 \u0444\u043e\u0442\u043e?')).toBe('\u0413\u0434\u0435 \u0444\u043e\u0442\u043e?')
+    expect(body('**which** disk is it?')).toBe('Which disk is it?')
+    expect(body('**where do they go?**')).toBe('Where do they go?')
+    expect(body('e-mail, or a call?')).toBe('E-mail, or a call?')
+    // A name keeps its letters, and so does a choice inside the sentence.
+    for (const kept of ['Where?', 'iOS first?', 'package.json or a file of its own?', 'src/main or a package?', 'https://example.com or a copy?', 'snake_case or not?', 'e2e or unit?', '1 200 orders?', '(a) a card, (b) a balance?']) expect(body(kept)).toBe(kept)
+    expect(body('`npm test` or make?')).toBe('npm test or make?')
   })
 
   it('shows the reason under the option the advice names, whole, and nothing else of the advice', () => {
@@ -251,6 +271,23 @@ describe('an answer to a question', () => {
     fireEvent.click(yes(1))
     expect(advised(1)).toBe(true)
     expect(status()).toContain('2 of 4 answered')
+  })
+
+  it('is «No» to the advice: chosen, told, sent and read back from the history as such; «Yes to all advice» leaves it', async () => {
+    render(<Chat events={ASKED} />)
+    fireEvent.click(yes(1))
+    fireEvent.click(no(1))
+    expect([advised(1), no(1).getAttribute('aria-pressed'), status()]).toEqual([false, 'true', '1 of 4 answered'])
+    expect(screen.getByTestId('poll-told').lastElementChild?.textContent).toBe('Question 1, Storage: No, not as advised. 1 of 4 answered')
+    press('Yes to all advice')
+    expect([advised(1), advised(4), no(4).getAttribute('aria-pressed')]).toEqual([false, true, 'false'])
+    await sendAll()
+    const text = 'Answers to your questions (3 of 4):\n\nQ1. Storage: no, not as you advise\nQ2. Refund target: yes, as you advise\nQ3. Price: no answer\nQ4. Logs: yes, as you advise'
+    expect(sent.map((each) => each.text)).toEqual([text])
+    cleanup()
+    usePollDrafts.setState({}, true)
+    render(<Chat events={[...ASKED, person(text)]} />)
+    expect(screen.getAllByTestId('poll-answer').map((each) => each.textContent)).toEqual(['Q1StorageNo, not as advised', 'Q2Refund targetYes, as advised', 'Q3PriceNo answer', 'Q4LogsYes, as advised'])
   })
 
   it('keeps words typed before a button, says they are left out, and takes them back with an edit', async () => {

@@ -1,17 +1,19 @@
 // The answer to a round of questions (worfy-live-blocks ticket 02): one ordinary message of the person, which the agent
 // reads as words and worfy reads back, so whether a poll is answered is in the history of the Session and nowhere else.
 //
-//   Answers to your questions (3 of 4):
+//   Answers to your questions (4 of 5):
 //
 //   Q1. Storage: yes, as you advise
 //   Q2. Retries: «not now, after the release»
 //   Q3. Refund target: (c) the buyer chooses
 //   Q4. Old orders: no answer
+//   Q5. Logo: no, not as you advise
 //
-// The numbers and the titles are the agent's. An option without a letter is `option «Telegram»`: a name alone could read as
-// one of the other answers. The lines of the person's own words after the first are indented, so none begins a question.
+// The numbers and the titles are the agent's. «No» is to the advice, and says so: of «Who answers at night?» a bare «no» would
+// tell nothing. An option without a letter is `option «Telegram»`: a name alone could read as one of the other answers. The
+// lines of the person's own words after the first are indented, so none begins a question.
 
-export type GivenAnswer = { kind: 'yes' } | { kind: 'option'; letter: string | null; label: string } | { kind: 'own'; text: string }
+export type GivenAnswer = { kind: 'yes' } | { kind: 'no' } | { kind: 'option'; letter: string | null; label: string } | { kind: 'own'; text: string }
 
 export interface PollAnswer {
   n: number
@@ -22,6 +24,7 @@ export interface PollAnswer {
 
 const HEADER = /^Answers to your questions \((\d{1,2}) of (\d{1,2})\):$/
 const YES = 'yes, as you advise'
+const NO = 'no, not as you advise'
 const NONE = 'no answer'
 const INDENT = '   '
 
@@ -36,6 +39,7 @@ export const ownWords = (text: string): string =>
 function words(given: GivenAnswer | null): string {
   if (given === null) return NONE
   if (given.kind === 'yes') return YES
+  if (given.kind === 'no') return NO
   if (given.kind === 'option') return given.letter === null ? `option «${given.label}»` : `(${given.letter}) ${given.label}`
   return `«${ownWords(given.text).split('\n').map((line, at) => (at === 0 || line === '' ? line : `${INDENT}${line}`)).join('\n')}»`
 }
@@ -52,6 +56,7 @@ export const isAnswer = (message: string): boolean => HEADER.test(message.split(
 function read(text: string): GivenAnswer | null | undefined {
   if (text === NONE) return null
   if (text === YES) return { kind: 'yes' }
+  if (text === NO) return { kind: 'no' }
   if (text.startsWith('«') && text.endsWith('»') && text.length > 2) return { kind: 'own', text: text.slice(1, -1) }
   const named = /^option «([^\n]+)»$/.exec(text)
   if (named !== null) return { kind: 'option', letter: null, label: named[1]! }

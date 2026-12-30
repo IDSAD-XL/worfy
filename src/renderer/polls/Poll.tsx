@@ -1,7 +1,7 @@
 import { memo, useContext, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { answerText, type GivenAnswer, type PollAnswer } from '../../shared/polls/answer'
 import type { PollQuestion, Round } from '../../shared/polls/round'
-import { roundInWords, withoutLetter } from '../../shared/polls/text'
+import { asSentence, roundInWords, withoutLetter } from '../../shared/polls/text'
 import { isNotMasked } from '../../shared/masking/unreadable'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
@@ -25,7 +25,7 @@ import './poll.css'
 //
 // One frame holds every question of the round, so it is read whole, without Back and Next. A question has its number and
 // title, its text, its options as lines where the text shows them (../../shared/polls/round.ts), and one answer: an option,
-// «Yes» to the advice where there are no options, or the person's own words, in a field a link opens. The advice stands
+// «Yes» or «No» to the advice where there are no options, or the person's own words, in a field a link opens. The advice stands
 // under the option it names, else on a line of its own. The last action replaces the one before it.
 //
 // An answered question stays as it was (ticket 13, the owner's word): its options, its text and the focus are where they
@@ -364,7 +364,7 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
   const typed = useRef(false)
   const { n, options, recommended, advice } = question
   const pick = draft.picks[n]
-  const chosen = pick === 'yes' ? recommended : (pick ?? null)
+  const chosen = pick === 'yes' ? recommended : typeof pick === 'number' ? pick : null
   // Words typed before a button was pressed stay in sight, and an edit of them is the answer again.
   const words = draft.words[n] ?? ''
   const idle = pick !== undefined && words.trim() !== ''
@@ -389,7 +389,7 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
           {maskedText(question.title, shown)}
         </span>
       </div>
-      <Said text={question.body} find={row + pollPart.of(n, 'body')} {...text} />
+      <Said text={asSentence(question.body)} find={row + pollPart.of(n, 'body')} {...text} />
       {options.length === 0 ? null : (
         <RadioGroup
           className="w-poll__options"
@@ -437,9 +437,14 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
       )}
       <div className="w-poll__answer">
         {advice === '' || options.length > 0 ? null : (
-          <Button className="w-poll__yes" data-testid="poll-yes" aria-pressed={pick === 'yes'} {...control(hint, busy, () => acts.pick(n, 'yes'), 'Take the advice')}>
-            Yes
-          </Button>
+          <>
+            <Button className="w-poll__yes" data-testid="poll-yes" aria-pressed={pick === 'yes'} {...control(hint, busy, () => acts.pick(n, 'yes'), 'Take the advice')}>
+              Yes
+            </Button>
+            <Button className="w-poll__yes" data-testid="poll-no" aria-pressed={pick === 'no'} {...control(hint, busy, () => acts.pick(n, 'no'), 'Turn the advice down')}>
+              No
+            </Button>
+          </>
         )}
         {hasField ? (
           <textarea
@@ -506,6 +511,7 @@ function Words({ round }: { round: Round }) {
 
 function givenWords(given: GivenAnswer): string {
   if (given.kind === 'yes') return 'Yes, as advised'
+  if (given.kind === 'no') return 'No, not as advised'
   return given.kind === 'option' ? given.label : given.text.trim()
 }
 

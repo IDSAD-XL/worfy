@@ -25,7 +25,7 @@ folder is `<Workflow folder>/product/<topic>/`, outside git; the Workflow folder
 ## The process
 
 - Map the topic with `worfy:wayfinder`: the destination, what is decided, what is not yet specified.
-- Ask the owner questions one at a time, as `worfy:grilling` does; wait for each answer.
+- Ask the owner questions in rounds, as `worfy:grilling` does; wait for the answers to a round.
 - Look facts up with `worfy:research` before arguing from memory. The note goes into the topic
   folder, not into `docs/research/`.
 - When words are not enough, prototype with `worfy:prototype`, in the one form a Product Session

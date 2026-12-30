@@ -674,12 +674,15 @@ agent's advice. Options stand one under another as lines of text, and only the c
 advice names carries the mark "Advice", with the reason under it, without the option's letter. Advice
 that names no option, or belongs to a question without options, stands on a line of its own.
 
-A press on an option answers the question. "Yes" takes the advice, and stands only where there are no options. "Answer in
+A press on an option answers the question. Where there are no options, "Yes" takes the advice and "No" turns it down; the
+agent reads "yes, as you advise" or "no, not as you advise". A question without advice has neither. "Answer in
 your own words" opens a field. The last action replaces the one before it. Words typed before a button was pressed stay in
 the field, struck through: they are not in the answer, as the tooltip of the field says under the pointer and at the focus of
 the keyboard, and an edit of them makes them the answer again. "Clear answer" takes a pressed answer back. In a narrow chat the two links read "Own words" and "Clear". An option is a
 button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
-points of its own under a point, a code block, facts the question does not choose among.
+points of its own under a point, a code block, facts the question does not choose among. The skill `grilling` tells the agent
+to write each option of a real choice on a line of its own, `(a) …`, `(b) …`, a short name first, and to ask for a yes or a no
+where there is no alternative. The text of a question that begins with an ordinary word gets a capital letter in the poll; `package.json` or iOS stays.
 Nothing is chosen in advance.
 
 An answered question stays as it was, with all its options and the chosen one marked, and another option is one press away.

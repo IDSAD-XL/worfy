@@ -1352,7 +1352,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     const { window } = await start(h)
     askRound(h)
     // Given while the agent worked: it waits in the queue, and the agent asks once more before it reads it.
-    const late = answerText([{ n: 1, title: 'Storage', given: { kind: 'yes' } }, { n: 2, title: 'Retries', given: null }])
+    const late = answerText([{ n: 1, title: 'Storage', given: { kind: 'no' } }, { n: 2, title: 'Retries', given: null }])
     h.queue = [{ id: 'q1', text: late }]
     h.session('s1', { type: 'queue', items: h.queue, paused: false })
     await settle()

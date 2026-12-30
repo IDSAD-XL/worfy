@@ -5,8 +5,8 @@
 //
 //   ➡️ advice
 //
-// with `---` between the questions. worfy only reads it: nothing is added to the skill or to the prompt, so a terminal shows
-// the same text. Pure functions over one text.
+// with `---` between the questions and the options of a question on lines of their own, `(a) name - what sets it apart`. worfy
+// only reads it: nothing in it is there for worfy alone, so a terminal shows the same text. Pure functions over one text.
 //
 // The rule of the whole file: in doubt the text is no round, and a question has no options. The person then sees the
 // message as it is. A round is all or nothing (a question left out of the cards would go unseen), and every word of the

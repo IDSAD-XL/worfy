@@ -283,7 +283,7 @@ an old answer is up to date, and what is done on it shows in Waits, and the othe
 
 **Questions in an answer.** When the Assistant needs two answers or more before it can go on, it asks for all of them in one
 message, and the chat draws them as a poll, the one a Session's chat has ([Sessions](sessions.md), "Polls"): options, the advice,
-"Answer in your own words", "Yes to all advice". "Send answers" sends one message. An answer typed in the box works too.
+"Yes" and "No" where there are no options, "Answer in your own words", "Yes to all advice". "Send answers" sends one message. An answer typed in the box works too.
 
 - **New chat** folds the polls above its line, "A new chat began below", and they cannot be answered any more; what was
   filled in stays to read. One answered before stays answered.
