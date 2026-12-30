@@ -285,6 +285,11 @@ export function foldTranscript(events: readonly AgentEvent[], extensionTypes: Re
             known.status = event.status
             known.summary = event.summary
             if (at !== null) known.endedAt = at
+          } else {
+            // Set working again after its end (a Codex Subagent, worfy-polish ticket 601): the end was of the task before.
+            known.status = null
+            known.summary = null
+            delete known.endedAt
           }
           return
         }

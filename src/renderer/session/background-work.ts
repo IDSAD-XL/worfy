@@ -3,6 +3,7 @@
 import type { BackgroundTask } from '../../shared/agent/background-tasks'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 import type { SubagentInfo } from '../../shared/transcript/subagents'
+import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 
 type Kind = 'agent' | 'command' | 'workflow' | 'other task'
 const KINDS: readonly Kind[] = ['agent', 'command', 'workflow', 'other task']
@@ -24,12 +25,13 @@ export interface BackgroundWork {
 /**
  * The live background tasks of a Session, with the running Subagents of a Vendor whose tree main builds (Codex), each once:
  * its tasks are only the Subagents that work on after a turn (worfy-polish ticket 601), and its tree is asked for once in
- * a while. What such a Vendor does with them at an Interrupt is not known.
+ * a while. `vendor`: whose agent runs the Session. Only Claude Code is known to end them all at an Interrupt (ADR-0050).
  */
-export function workOf(tasks: readonly BackgroundTask[] = [], subagents: readonly SubagentInfo[]): BackgroundWork {
+export function workOf(tasks: readonly BackgroundTask[] = [], subagents: readonly SubagentInfo[], vendor: string = UNNAMED_VENDOR): BackgroundWork {
   const inTree = new Set(subagents.map((info) => info.agentId))
   return {
-    sure: subagents.length === 0,
+    // Main builds the tree of another Vendor alone: it tells one whose Session the window has no view of.
+    sure: vendor === UNNAMED_VENDOR && subagents.length === 0,
     tasks: tasks.length,
     items: [
       ...subagents.map((info): Work => ({ id: info.id, kind: 'agent', name: info.description ?? info.name ?? subagentTypeLabel(info.subagentType) })),

@@ -149,6 +149,32 @@ describe('joinPastAndLive', () => {
     expect(joinPastAndLive([...before, ...writtenTurn], live)).toEqual([...before, ...live])
     expect(joinPastAndLive([...before, user('go on')], live)).toEqual([...before, ...live])
   })
+
+  // worfy-polish ticket 601: the id of a Codex Subagent is its thread, which lives through the whole Session.
+  describe('a Subagent that starts more than once', () => {
+    const at = (seconds: number, event: AgentEvent): AgentEvent => ({ ...event, at: 1_793_000_000_000 + seconds * 1000 })
+    const agent = (phase: 'started' | 'finished', taskId: string, toolUseId: string): AgentEvent => ({ type: 'subagent', phase, taskId, toolUseId, description: null, subagentType: null, status: phase === 'started' ? null : 'completed', summary: null })
+    /** Turn `n` of the thread as Codex gives it back; `sub`: what it did with the Subagent. */
+    const turn = (n: number, ...sub: AgentEvent[]): AgentEvent[] => [user(`Task ${n}`), ...sub, text(`msg_${n}`, `Answer ${n}`)].map((event, index) => at(n * 100 + index, event))
+    const threeTurns = [...turn(1, agent('started', 'thr_sub', 'call_1'), agent('finished', 'thr_sub', 'call_2')), ...turn(2), ...turn(3)]
+    /** The fourth turn gives the same Subagent a new task. Live, its events carry the id of its thread twice. */
+    const fourth = [user('Task 4'), agent('started', 'thr_sub', 'thr_sub'), agent('finished', 'thr_sub', 'thr_sub'), text('msg_4', 'Answer 4')].map((event, index) => at(400 + index, event))
+
+    it('shows the turns before the live one whole, though its Subagent had a task in the first', () => {
+      expect(joinPastAndLive(threeTurns, fourth)).toEqual([...threeTurns, ...fourth])
+    })
+
+    it('shows the live turn once when the thread has it too, up to its Subagent or whole', () => {
+      const written = turn(4, agent('started', 'thr_sub', 'call_3'), agent('finished', 'thr_sub', 'call_4'))
+      for (const length of [1, 2, 3, 4]) expect(joinPastAndLive([...threeTurns, ...written.slice(0, length)], fourth)).toEqual([...threeTurns, ...fourth])
+    })
+
+    it('the id Claude Code gives a task is of one start: it tells the place, whatever the clocks say', () => {
+      const past = [...turn(1), ...turn(2, agent('started', 'a1', 'toolu_1'))]
+      const live = [agent('started', 'a1', 'toolu_1'), text('msg_2', 'Answer 2')].map((event, index) => at(260 + index, event))
+      expect(joinPastAndLive(past, live)).toEqual([...turn(1), at(200, user('Task 2')), ...live])
+    })
+  })
 })
 
 // worfy-link ticket 41. A Session of Machine A shown in a window of Machine B: the window loaded

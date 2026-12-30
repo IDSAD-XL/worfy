@@ -283,6 +283,22 @@ describe('how a turn of thread/read ended (worfy-polish ticket 529)', () => {
         ])
         expect(lanes([done], 1793682999000)).toEqual([['started', null, at], ['finished', 'stopped', new Date(1793682820000).toISOString()]])
       })
+
+      // A message after the restart made the whole thread alive again, and with it a Subagent of the app-server that died.
+      it('ends with the last turn before worfy started, though the thread went on since; one started since works on', () => {
+        const done = { ...open, status: 'completed', completedAt: 1793682820, items: [message, started] }
+        const quiet = { ...done, id: 'turn_2', rootTurnId: 'turn_2', startedAt: 1793682830, completedAt: 1793682840, items: [] }
+        const since = { ...done, id: 'turn_3', rootTurnId: 'turn_3', startedAt: 1793683000, completedAt: 1793683010, items: [] }
+        const RESTART = 1793682999000
+        const stopped = [['started', null, at], ['finished', 'stopped', new Date(1793682840000).toISOString()]]
+        expect(lanes([done, quiet, since], RESTART)).toEqual(stopped)
+        expect(lanes([done, quiet, since, { ...since, id: 'turn_4', rootTurnId: 'turn_4' }], RESTART)).toEqual(stopped)
+        // The same Subagent set working again since, and what it ends with then.
+        const again = 1793683005000
+        expect(lanes([done, quiet, { ...since, items: [activity('started', again)] }], RESTART)).toEqual([...stopped, ['started', null, new Date(again).toISOString()]])
+        // Without the start of worfy nothing says that it died.
+        expect(lanes([done, quiet, since])).toEqual(stopped.slice(0, 1))
+      })
     })
   })
 

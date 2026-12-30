@@ -209,7 +209,8 @@ as for Claude Code and as the history shows them later. A Subagent that still wo
 of the Session: Autopilot, "Restart when idle", Close and Restart wait for it or ask about it. It is one until its own turn or
 its thread ends, the Session's next turn is interrupted or the process of Codex ends; one that gives no sign for 90
 minutes is given up, so an end Codex never sends holds nothing for ever. The others end with the turn. Codex records no end of a Subagent
-that worked on after the turn, so the history shows it as running, and as stopped after a restart of worfy.
+that worked on after the turn, so the history shows it as running, and as stopped after a restart of worfy, though the
+conversation goes on. One the agent gives a new task works again in the same row and the same lane, and ends as that task does.
 
 **Binding of a Codex Session.** A Codex Session binds to a Ticket by the same rules as a Claude Code Session
 ([Workflow, Binding](workflow.md#binding)). Its signals come from the commands of its Codex thread: the last

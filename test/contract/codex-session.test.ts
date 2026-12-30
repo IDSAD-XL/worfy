@@ -1957,4 +1957,38 @@ describe('the Subagents of a Codex Session while its turn runs and after it', ()
       await session.exited()
     }
   })
+
+  it('one that waits for the person is not given up, however long they take; the count starts at their answer', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const steps = scriptOf('subagents-turn')
+    const over = steps.findIndex((step) => step['notify'] === 'turn/completed' && (step['params'] as { threadId: string }).threadId === 'thr_fake_1')
+    const patch = { type: 'fileChange', id: 'patch_b', status: 'inProgress', changes: [{ path: '/fake/project/docs.md', kind: { type: 'add' }, diff: '+docs\n' }] }
+    const at = fakeOf([
+      ...steps.slice(0, over + 1),
+      { notify: 'item/started', params: { threadId: 'thr_sub_b', turnId: 'turn_b', startedAtMs: 1793000009000, item: patch } },
+      { request: 'item/fileChange/requestApproval', params: { threadId: 'thr_sub_b', turnId: 'turn_b', itemId: 'patch_b', startedAtMs: 1793000009000, reason: null, grantRoot: null } },
+      { expect: 'skills/list', result: { data: [] } },
+    ])
+    const { session, results } = await started(at)
+    try {
+      session.send('Do it')
+      await eventually(() => results() === 1 && session.state === 'idle' && session.openRequests().length === 1, 'the end of the turn, the request open')
+      vi.advanceTimersByTime(3 * SUBAGENT_LOOKS * SUBAGENT_LOOK_MS)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(session.backgroundTasks()).toHaveLength(1)
+      expect(session.openRequests()).toHaveLength(1)
+
+      session.answerPermission(session.openRequests()[0]?.requestId ?? '', 'accept')
+      await eventually(() => at.answers().length === 1, 'the answer')
+      vi.advanceTimersByTime((SUBAGENT_LOOKS - 1) * SUBAGENT_LOOK_MS)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(session.backgroundTasks()).toHaveLength(1)
+      vi.advanceTimersByTime(SUBAGENT_LOOK_MS)
+      await eventually(() => session.backgroundTasks().length === 0, 'the end worfy gives it')
+    } finally {
+      vi.useRealTimers()
+      session.close()
+      await session.exited()
+    }
+  })
 })

@@ -11,8 +11,8 @@
 // shortcut: a "continue" (Auto-continue, or typed by the person) of a Wave with no background tasks counts as another
 // message, so the next click is not refused; tell the two apart when such a Wave is sent twice. And a task the person
 // asks for while tasks of the Wave live counts as the Wave's: the refusal names it. A task the gate queue starts in a
-// turn after its own, on the end of one of its tasks, is not known for its. The driver of Codex tells of no
-// background tasks, so there a Wave ends with its turn.
+// turn after its own, on the end of one of its tasks, is not known for its. On Codex the only
+// background tasks are the Subagents that work on after the turn.
 //
 // A Wave that waited in the queue when worfy restarted, or whose turn had not begun, comes back with the mark of its Epic
 // alone (QueuedMessage.wave): nothing here remembers its click. The queue still refuses a second one, and its `prompt`

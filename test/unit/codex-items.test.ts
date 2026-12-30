@@ -676,6 +676,19 @@ describe('what Codex 0.166.0 sends that no chat showed (worfy-polish ticket 529)
       expect(models(items.take(to('model-c')))).toEqual([])
     })
 
+    it('a /review runs in a turn inside its own: named by either, the init comes, once, and none after the review', () => {
+      const inner = (method: string) => said(method, { threadId: 'thr_fake_1', turn: { id: 'inner', rootTurnId: 'r', items: [], status: 'inProgress' } })
+      const items = new CodexItems(CONTEXT)
+      items.reviewStarted('r')
+      // Nothing runs before the turn inside it starts: its first init names the model.
+      expect(models(items.take(to('model-a', 'r')))).toEqual([])
+      expect(models(items.take(inner('turn/started')))).toEqual(['model-a'])
+      expect(items.take(to('model-b', 'r'))[0]).toEqual({ ...INIT, model: 'model-b' })
+      expect(models(items.take(to('model-b', 'inner')))).toEqual([])
+      items.take(over('r'))
+      expect(models(items.take(to('model-c', 'r')))).toEqual([])
+    })
+
     it('the usage of the turn is on it, a Subagent\'s own too, and the next turn is on the one asked for', () => {
       const counts = { input: 100, cached: 0, write: 0, output: 5 }
       const records = usageOf(
@@ -696,7 +709,7 @@ describe('what Codex 0.166.0 sends that no chat showed (worfy-polish ticket 529)
     })
   })
 
-  it('a warning about Codex\'s settings is a notice that quotes it;its warning about its own hooks stays unknown', () => {
+  it('a warning about Codex\'s settings is a notice that quotes it; its warning about its own hooks stays unknown', () => {
     expect(play([said('configWarning', { summary: 'Unknown key "colour".', details: null, path: '/home/user/.codex/config.toml' })])[0]?.[1]).toEqual([
       { type: 'notice', kind: 'notification', text: 'Codex, about its settings: Unknown key "colour". \u00b7 /home/user/.codex/config.toml', quotes: true },
     ])

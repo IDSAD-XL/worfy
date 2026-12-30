@@ -333,7 +333,8 @@ that the end of a task starts, and that turn's end is judged again. With no task
 the run ends as its last turn did. A task that ended while the turn still ran may start a turn after it too, so the run
 waits the same 2 minutes then; a turn in which no background task ran ends the run at once. worfy counts the tasks as
 for [Autopilot](autopilot.md) ([ADR-0029](../adr/0029-autopilot-waits-for-background-tasks.md)). A task that never ends
-holds the run to its 2 hours. Only Claude Code tells worfy of background tasks: a run on Codex ends with its turn.
+holds the run to its 2 hours. On Codex the background tasks are the Subagents that work on after the turn; the end of one
+starts no turn there, so the run ends with the last of them, without the 2 minutes.
 
 **You may take a run over.** The Session of a run is yours, and the run ends Needs you, in three cases:
 
@@ -363,12 +364,12 @@ conversation; the message waits until the old process has exited, at most some 8
 run still live, the old process answers with its limits, and a line in the chat says so; your first message after they
 end starts the new one. A task that has just ended still has its report to give: your message waits in the queue until the
 agent has answered it, or 30 seconds when no report comes, and a line in the chat says so. Two tasks give two reports, one
-after the other. Messages held in the queue stay held: yours goes past them by itself. A message you let go with
-**Send queued** counts as yours. Nothing changes before the Session is yours. Its folder of
-temporary files (`TMPDIR`) stays until that Session closes and its process exits. Any other end closes the Session's process
-and removes that folder; its Node stays. What a quit or a crash left of such folders goes at the next start of worfy, except
-for a run that goes on ([A restart of worfy](#a-restart-of-worfy)); worfy removes only folders it made for a run. A worktree
-with no change, no
+after the other. A task of Codex gives none, and your message goes at once. Messages held in the queue stay held: yours
+goes past them by itself. A message you let go with **Send queued** counts as yours. Nothing changes before the Session is
+yours. Its folder of temporary files (`TMPDIR`) stays until that Session closes and its process exits. Any other end
+closes the Session's process and removes that folder; its Node stays. What a quit or a crash left of such folders goes at the
+next start of worfy, except for a run that goes on ([A restart of worfy](#a-restart-of-worfy)); worfy removes only
+folders it made for a run. A worktree with no change, no
 new or ignored file and no commit past its base goes with its branch. Any other worktree stays, and the history line
 says "worktree kept"; so does one where a commit was made on a detached HEAD that no branch or tag holds. A clean worktree
 stays too while another Session works in it, such as one you opened with "Fork from here" in the Session of the run: worfy

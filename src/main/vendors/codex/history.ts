@@ -127,23 +127,26 @@ function lastSign(turns: readonly Turn[]): number | null {
 }
 
 /**
- * Whether nothing of the thread runs any more (worfy-polish ticket 601): worfy started it, and it gave no sign since the
- * worfy that reads it started, at `startedAt`. A Codex worfy runs ends with worfy, so what it left open is cut off. Null
- * for `startedAt`: not known, and a thread of a terminal says nothing by its age: its turn may be a long quiet command.
+ * How many of the first turns of the thread nothing runs of any more (worfy-polish ticket 601): worfy started the thread,
+ * and these gave no sign since the worfy that reads it started, at `startedAt`. A Codex worfy runs ends with worfy, so what
+ * they left open is cut off, whatever turns came after. Null for `startedAt`: not known, and a thread of a terminal says
+ * nothing by its age: its turn may be a long quiet command.
  * shortcut: a thread of worfy that a terminal or another running worfy resumed, whose command there is quiet since before
  * worfy started, reads as cut off until its next item, redo when `thread/read` tells which process holds a turn.
  */
-function deadThread(thread: Thread, startedAt: number | null): boolean {
-  const sign = startedAt === null || originOf(thread) !== 'worfy' ? null : lastSign(thread.turns ?? [])
-  return sign !== null && startedAt !== null && sign < startedAt
+function deadTurns(thread: Thread, startedAt: number | null): number {
+  const turns = thread.turns ?? []
+  if (startedAt === null || originOf(thread) !== 'worfy' || lastSign(turns) === null) return 0
+  const since = turns.findIndex((turn) => (lastSign([turn]) ?? -Infinity) >= startedAt)
+  return since < 0 ? turns.length : since
 }
 
 /**
  * Whether the turn may still run. Only the Codex that runs a turn knows it as `inProgress`: worfy reads the thread by an
  * app-server of its own, which gives a turn whose end is not recorded as `interrupted`, with no end time and no error
  * (codex-messages/threads.jsonl), so one that works in a terminal reads as one that was killed. Such a turn runs while it is
- * the last of the thread and the thread is not dead (deadThread); the turn inside a `/review` runs as long as the review,
- * its root, does.
+ * the last of the thread and the thread is not `dead`, all its turns (deadTurns); the turn inside a `/review` runs as long
+ * as the review, its root, does.
  */
 function mayRun(turns: readonly Turn[], turn: Turn, dead: boolean): boolean {
   if (dead) return false
@@ -178,19 +181,20 @@ function turnEnd(thread: Thread, turn: Turn, items: CodexItems, dead: boolean): 
  * whose end says so (cutOffResult). Either way a restart counts it among the calls that may or may not have run.
  *
  * A turn that failed or was interrupted ends with its `result` (turnEnd), at the time it ended. An interrupted one ends the
- * Subagents still open before it, as in the live chat (LiveSubagents), and so does the last turn of a dead thread: Codex
- * records no end of a Subagent that worked on after its turn.
+ * Subagents still open before it, as in the live chat (LiveSubagents), and so does the last turn before worfy started, though
+ * the thread went on since (deadTurns): Codex records no end of a Subagent that worked on after its turn.
  *
- * `startedAt` is when the worfy that reads the thread started, in ms (deadThread); null when it is not known.
+ * `startedAt` is when the worfy that reads the thread started, in ms (deadTurns); null when it is not known.
  */
 export function codexTranscript(thread: Thread, startedAt: number | null = null): TranscriptEntry[] {
   // Only item/completed and the end of a turn go in: the context is asked for a turn's init, which a read never gives.
   const items = new CodexItems({ threadId: () => thread.id, cwd: () => thread.cwd, version: () => thread.cliVersion, model: () => thread.model ?? '', preset: () => '' })
   const turns = thread.turns ?? []
-  const dead = deadThread(thread, startedAt)
+  const before = deadTurns(thread, startedAt)
+  const dead = before === turns.length
   /** The Subagents that run at the entry being read, each with its last start. */
   const open = new Map<string, SubagentEvent>()
-  return turns.flatMap((turn: Turn) => {
+  return turns.flatMap((turn: Turn, index) => {
     const turnStart = isoOf(turn.startedAt)
     const entry = (item: ThreadItem, event: AgentEvent, ms: number | null | undefined): TranscriptEntry => {
       const timestamp = isoOfMs(ms) ?? turnStart
@@ -215,7 +219,7 @@ export function codexTranscript(thread: Thread, startedAt: number | null = null)
     })
     const timestamp = isoOf(turn.completedAt) ?? entries.at(-1)?.timestamp ?? turnStart
     const end = turnEnd(thread, turn, items, dead)
-    const over = end.some((event) => event.type === 'result' && event.interrupted) || (dead && turn === turns.at(-1))
+    const over = end.some((event) => event.type === 'result' && event.interrupted) || index === before - 1
     const left = over ? [...open.values()].map(({ taskId, toolUseId, description }) => subagentEvent('finished', taskId, toolUseId ?? taskId, { description, status: 'stopped' })) : []
     if (over) open.clear()
     return [...entries, ...[...left, ...end].map((event): TranscriptEntry => ({ uuid: turn.id, ...(timestamp === undefined ? {} : { timestamp }), sidechain: false, event }))]
@@ -265,7 +269,7 @@ export interface CodexHistoryOptions {
   /** The rules paths compare by; process.platform by default. */
   platform?: NodeJS.Platform
   /**
-   * When the worfy that asks started, in ms (deadThread); the start of this process by default, by the clock of the wall:
+   * When the worfy that asks started, in ms (deadTurns); the start of this process by default, by the clock of the wall:
    * `process.uptime()` may leave the sleep of the computer out, and a start worked out from it would come too late.
    */
   startedAt?: number

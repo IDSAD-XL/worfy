@@ -84,8 +84,6 @@ const ALIVE_MS = 60_000
 interface LiveSubagent {
   description: string | null
   over: boolean
-  /** How it ended last. */
-  status: string | null
   /** The Session's turn ended and it works on: a background task of the Session. */
   background: boolean
   aliveAt: number
@@ -107,6 +105,8 @@ export class LiveSubagents {
   private readonly known = new Map<string, LiveSubagent>()
   /** The turn that runs now of each thread that is not the Session's own. */
   private readonly turns = new Map<string, string>()
+  /** How each such thread ended last, by its turn or by an item, also before the Session's thread named it. */
+  private readonly ends = new Map<string, string | null>()
   private inTurn = false
   /** The activity items told: Codex sends each when it starts and when it completes. */
   private readonly activities = new Set<string>()
@@ -127,7 +127,7 @@ export class LiveSubagents {
       if (agent.over) return []
       if (interrupted) return this.finish(id, 'stopped')
       // One that ended and was only told something since (send_message) has ended as it did.
-      if (!this.turns.has(id)) return this.finish(id, agent.status ?? 'stopped')
+      if (!this.turns.has(id)) return this.finish(id, this.ends.get(id) ?? 'stopped')
       if (agent.background) return []
       agent.background = true
       agent.aliveAt = Date.now()
@@ -164,15 +164,18 @@ export class LiveSubagents {
         const { turn } = notification.params
         if ((this.turns.get(id) ?? turn.id) !== turn.id) break
         this.turns.delete(id)
-        return this.finish(id, ENDED_WITH[turn.status] ?? 'completed')
+        const status = ENDED_WITH[turn.status] ?? 'completed'
+        this.ends.set(id, status)
+        return this.finish(id, status)
       }
       case 'thread/closed':
         this.turns.delete(id)
         return this.finish(id, 'stopped')
       case 'thread/status/changed': {
         const { type } = notification.params.status
-        // Idle comes before the first turn too, and right before a `turn/completed`, which says how the turn ended.
-        if (type !== 'active') this.turns.delete(id)
+        // Idle comes before the first turn too, and right before a `turn/completed`, which says how the turn ended. Should
+        // the Session's turn end between the two, it is taken for one that completed.
+        if (type !== 'active' && this.turns.delete(id)) this.ends.set(id, 'completed')
         if (type === 'systemError') return this.finish(id, 'failed')
         if (type === 'notLoaded') return this.finish(id, 'stopped')
         break
@@ -192,7 +195,7 @@ export class LiveSubagents {
     if (agent !== undefined && !agent.over && (description === null || agent.description !== null)) return []
     const named = description ?? agent?.description ?? null
     const background = agent?.over === false ? agent.background : !this.inTurn
-    this.known.set(id, { description: named, over: false, status: agent?.status ?? null, background, aliveAt: Date.now() })
+    this.known.set(id, { description: named, over: false, background, aliveAt: Date.now() })
     return [{ ...subagentEvent('started', id, id, { description: named }), taskType: 'local_agent', ...(background ? { isBackgrounded: true } : {}) }]
   }
 
@@ -201,8 +204,8 @@ export class LiveSubagents {
     if (agent === undefined || agent.over) return []
     // A turn it never ended is over too: it does not make the next start one that works.
     this.turns.delete(id)
+    this.ends.set(id, status)
     agent.over = true
-    agent.status = status
     agent.background = false
     return [subagentEvent('finished', id, id, { description: agent.description, status, summary, ...(result === undefined ? {} : { result }) })]
   }

@@ -534,6 +534,8 @@ class CodexSession implements SessionHandle, CodexModelSource, CodexSkillSource,
     return this.sending
   }
 
+  readonly noReportTurn = true
+
   waitsForSubagents(): boolean {
     return this.items.waits(this.threadId)
   }

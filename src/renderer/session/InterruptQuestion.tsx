@@ -1,11 +1,13 @@
 // The window that asks before an Interrupt, or a Restart, that ends what works in the background of the Session
 // (worfy-polish ticket 561). When it opens and what its answers do: useInterruptQuestion.tsx.
 import { useId, useRef, type CSSProperties } from 'react'
+import { useOrchestratorViews } from '../canvas/nodes/orchestrator-view'
 import { useVendorSubagentsAtWork } from '../claude-home/subagents'
 import { windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
 import { counted, workOf, type BackgroundWork } from './background-work'
+import { useSessionNodeViews } from './node-sessions'
 import { useTasksOf, useTurnOf } from './store'
 
 /** How many names the window lists; the others are "and N more". */
@@ -64,7 +66,8 @@ export function InterruptQuestion({ sessionId, action, silent, onKeep, onConfirm
   const titleId = useId()
   const textId = useId()
   const keep = useRef<HTMLButtonElement>(null)
-  const work = workOf(useTasksOf(sessionId), useVendorSubagentsAtWork(sessionId))
+  const views = [...Object.values(useOrchestratorViews()), ...Object.values(useSessionNodeViews())]
+  const work = workOf(useTasksOf(sessionId), useVendorSubagentsAtWork(sessionId), views.find((view) => view.sessionId === sessionId)?.vendor)
   const turn = useTurnOf(sessionId)
   const { items } = work
   const more = items.length - NAMES_SHOWN

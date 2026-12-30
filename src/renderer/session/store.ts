@@ -960,18 +960,27 @@ export function typed(event: AgentEvent): string | null {
  * live events bring before that event cannot be told from it and is shown once. While the file has
  * none of the live ids yet, that is any live prompt: such a prompt from before Resume is shown
  * once, from the live events, until the file catches up with them.
+ *
+ * The id of a Codex Subagent is its thread, which gets one task after another: an event of it from before the live ones
+ * is of an earlier task and tells no place (worfy-polish ticket 601). Live, its `toolUseId` is that thread too
+ * (src/main/vendors/codex/subagent-events.ts); an id of Claude Code's is of one task.
  */
 export function joinPastAndLive(past: readonly AgentEvent[], live: readonly AgentEvent[]): readonly AgentEvent[] {
   if (live.length === 0) return past
   if (past.length === 0) return live
+  const liveFrom = live.find((event) => event.at !== undefined)?.at ?? -Infinity
+  // Codex tells the end of a turn in whole seconds: one of the second the live events began in may be theirs.
+  const older = (event: AgentEvent): boolean => event.at !== undefined && event.at + 1000 <= liveFrom
   const ids = new Set<string>()
+  const lasting = new Set<string>()
   for (const event of live) {
     const id = identity(event)
     if (id !== null) ids.add(id)
+    if (id !== null && event.type === 'subagent' && event.taskId === event.toolUseId) lasting.add(id)
   }
   let cut = past.findIndex((event) => {
     const id = identity(event)
-    return id !== null && ids.has(id)
+    return id !== null && ids.has(id) && !(lasting.has(id) && older(event))
   })
   if (cut < 0) cut = past.length
   // The prompts the live events open with, each as often as it comes: those before the live event
@@ -989,12 +998,10 @@ export function joinPastAndLive(past: readonly AgentEvent[], live: readonly Agen
   // the live events open with. Any other — a prompt from before Resume, the interruption that
   // closed one — ends the live part there.
   let start = cut
-  const liveFrom = live.find((event) => event.at !== undefined)?.at ?? -Infinity
   for (let at = cut - 1; at >= 0; at -= 1) {
     const event = past[at] as AgentEvent
     if (identity(event) !== null) break
-    // Codex tells the end of a turn in whole seconds: one of the second the live events began in may be theirs.
-    if (event.type === 'result' && event.at !== undefined && event.at + 1000 <= liveFrom) break
+    if (event.type === 'result' && older(event)) break
     const text = typed(event)
     if (text === null) continue
     const left = opening.get(text) ?? 0

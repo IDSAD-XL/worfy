@@ -156,8 +156,20 @@ describe('a Subagent whose end Codex does not send', () => {
     expect(items.subagents.outlive).toBe(false)
   })
 
-  it('one whose thread fell idle has no turn: the end of the Session\'s turn ends it', () => {
-    expect(told(begin(turn('started', SUB, 'turn_s'), status(SUB, 'idle')).take(turn('completed', MAIN, 'turn_1')))).toEqual([`finished ${SUB} stopped`, 'result'])
+  it('one whose thread fell idle has ended its turn: the end of the Session\'s turn ends it as completed', () => {
+    expect(told(begin(turn('started', SUB, 'turn_s'), status(SUB, 'idle')).take(turn('completed', MAIN, 'turn_1')))).toEqual([`finished ${SUB} completed`, 'result'])
+    // Idle before its first turn says nothing.
+    expect(told(begin(status(SUB, 'idle')).take(turn('completed', MAIN, 'turn_1')))).toEqual([`finished ${SUB} stopped`, 'result'])
+  })
+
+  it.each([
+    ['completed', 'completed'],
+    ['failed', 'failed'],
+    ['interrupted', 'stopped'],
+  ])('one whose whole turn, %s, went by before the Session\'s thread named it ends as that turn did', (ended, as) => {
+    const { take } = session()
+    take(turn('started', MAIN, 'turn_1'), turn('started', SUB, 'turn_s'), status(SUB, 'idle'), turn('completed', SUB, 'turn_s', ended), activity('started'))
+    expect(told(take(turn('completed', MAIN, 'turn_1')))).toEqual([`finished ${SUB} ${as}`, 'result'])
   })
 
   it('an error that ends the Session\'s turn leaves one that works, as a completed turn does', () => {

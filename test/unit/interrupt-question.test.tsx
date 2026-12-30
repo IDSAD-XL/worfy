@@ -219,6 +219,19 @@ describe('the question before an Interrupt', () => {
     expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 2)
   })
 
+  it.each([
+    ['codex', 'Interrupt may stop it too:', 'Interrupt the turn?'],
+    ['claude', 'Interrupt stops it too:', 'Interrupt the turn and the background tasks?'],
+  ] as const)('what an Interrupt ends is known by the Vendor, before its tree is read: %s (worfy-polish ticket 601)', async (vendor, stops, title) => {
+    const { acceptSessionNodeView } = await import('../../src/renderer/session/node-sessions')
+    acceptSessionNodeView({ projectId: 'demo-00000601', nodeId: 'node', vendor, sessionId: SESSION, sdkSessionId: null, state: 'busy', error: null, cwd: '/work/demo', model: null, version: 1 })
+    listed = [task('a')]
+    const { press } = await mount()
+    await press()
+    expect(said()).toBe(`1 agent works in the background. ${stops}`)
+    expect(screen.getByRole('dialog', { name: title })).toBeTruthy()
+  })
+
   it('the title names what stops: the turn, the background tasks, or both, as it is now (worfy-polish ticket 582)', async () => {
     listed = [task('a')]
     more = { turn: false }

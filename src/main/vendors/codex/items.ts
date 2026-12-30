@@ -600,8 +600,9 @@ export class CodexItems {
    */
   private rerouted({ turnId, fromModel, toModel }: ModelReroutedNotification): AgentEvent[] {
     const turn = this.turnOf(turnId)
-    // Only while the turn runs: an `init` makes the Session busy, and no result would follow one that came late.
-    const runs = this.startedTurns.has(turnId) && turn !== this.endedLast
+    // Only while the turn runs: an `init` makes the Session busy, and no result would follow one that came late. A
+    // /review runs in the turn inside it, the only one `turn/started` names.
+    const runs = turn !== this.endedLast && [...this.startedTurns].some((id) => this.turnOf(id) === turn)
     const init = runs && this.turnModels.get(turn) !== toModel
     this.turnModels.set(turn, toModel)
     const events = init ? [this.init(turnId)] : []
