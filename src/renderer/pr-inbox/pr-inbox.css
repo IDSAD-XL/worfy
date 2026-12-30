@@ -23,6 +23,13 @@
   box-sizing: border-box;
   padding: var(--space-3) var(--space-4) var(--space-4);
   gap: var(--space-2);
+  /* The colour of "Needs my answer": in the light theme --primary is the blue of "Needs my review" too. */
+  --pr-answer: var(--span-verifier);
+}
+@media (prefers-color-scheme: dark) {
+  .w-pr-inbox {
+    --pr-answer: var(--primary);
+  }
 }
 .w-pr-inbox__head {
   display: flex;
@@ -147,16 +154,6 @@
   border-radius: var(--radius-node);
   overflow: hidden;
   background: var(--surface);
-}
-
-/* The colour of "Needs my answer": in the light theme --primary is the blue of "Needs my review" too. */
-.w-pr-inbox {
-  --pr-answer: var(--span-verifier);
-}
-@media (prefers-color-scheme: dark) {
-  .w-pr-inbox {
-    --pr-answer: var(--primary);
-  }
 }
 
 /* ── the list ── */

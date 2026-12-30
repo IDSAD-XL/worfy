@@ -142,11 +142,6 @@
   contain-intrinsic-size: auto 200px auto 185px;
 }
 
-.w-library__story {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 600px auto 24px;
-}
-
 .w-library__stories {
   display: flex;
   flex-direction: column;
@@ -155,7 +150,10 @@
   list-style: none;
 }
 
+/* Far from the view it is not laid out or painted, as a tile above. */
 .w-library__story {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px auto 24px;
   width: 100%;
   display: flex;
   align-items: baseline;

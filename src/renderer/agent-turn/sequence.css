@@ -88,6 +88,8 @@
   padding: 6px var(--space-4);
   border-bottom: 1px solid var(--border);
   color: var(--text-secondary);
+  /* The numbers of a live turn count on: a digit that changes moves nothing after it. */
+  font-variant-numeric: tabular-nums;
 }
 
 .w-seq__time-title {
@@ -269,7 +271,8 @@
   opacity: 0.7;
 }
 
-.w-seq__time {
+/* When the row came, since the turn's start: the column left of the lanes. */
+.w-seq__at {
   position: absolute;
   left: 4px;
   top: 50%;
@@ -592,6 +595,8 @@
   top: 3px;
   bottom: 3px;
   display: flex;
+  /* Its width is that of the lanes, the padding in it. */
+  box-sizing: border-box;
   align-items: center;
   padding-left: var(--space-3);
   border-radius: 4px;

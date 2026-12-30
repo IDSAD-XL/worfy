@@ -552,7 +552,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
         }
         if (message.note === true) {
           return (
-            <p key={message.id} className="w-asst-note" data-testid="assistant-chat-note">
+            <p key={message.id} className="w-asst-chat-note" data-testid="assistant-chat-note">
               {message.text}
             </p>
           )

@@ -921,7 +921,7 @@
   background: var(--border);
 }
 /* A note of worfy's own in the conversation, which goes on through it (worfy-polish 556): what the chat may do now. */
-.w-asst-note {
+.w-asst-chat-note {
   margin: 14px 2px;
   padding: 7px 10px;
   border: 1px solid var(--assistant-border);

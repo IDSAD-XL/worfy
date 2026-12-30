@@ -533,7 +533,7 @@ function Chip({ step }: { step: Step }) {
 
 function Row({ row, x, width, turnStart, lit, selected, onSelect, onFold, onOpen }: RowProps) {
   const time = row.at === null || row.kind === 'section' ? null : (
-    <span className="w-seq__time w-mono" title={clock(row.at)}>
+    <span className="w-seq__at w-mono" title={clock(row.at)}>
       {since(row.at, turnStart)}
     </span>
   )
