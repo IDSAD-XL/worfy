@@ -44,10 +44,10 @@ import { codexSessions } from '../../src/main/vendors/codex/session'
 import type { HarnessHooksPart } from '../../src/main/vendors/harness-hooks'
 import { readWorkflow, type EpicStatusRunner } from '../../src/main/workflow/reader'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import type { LimitWindow } from '../../src/shared/agent/limits'
+import type { LimitsState, LimitWindow } from '../../src/shared/agent/limits'
 import { DEFAULT_SETTINGS, type SessionSettings } from '../../src/shared/agent/settings'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
-import { RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
+import { RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import { ORCHESTRATOR_HEIGHT, ORCHESTRATOR_KIND, ORCHESTRATOR_WIDTH, readOrchestratorData } from '../../src/shared/ipc/orchestrator'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../src/shared/vendors/capabilities'
@@ -170,6 +170,8 @@ interface HarnessOptions {
   limitsClock?: number
   /** Codex's windows known before the run (the app's poll). */
   codexWindows?: LimitWindow[]
+  /** Claude's windows in limits.json (default none). */
+  claudeWindows?: LimitsState['windows']
   /**
    * What each read of Codex's windows anew answers, in order (the last again after); none: no such read.
    * The app's `usage.refresh(olderThanMs, vendor)` reads when asked for Codex with age 0, with no
@@ -342,7 +344,7 @@ function harness(options: HarnessOptions) {
     clock === undefined
       ? undefined
       : {
-          state: () => ({ windows: {} }),
+          state: () => ({ windows: options.claudeWindows ?? {} }),
           windows: (vendor) => (vendor === 'codex' ? codexWindows : null),
           observeSession: (isSession, listener) => observeSessionLimits((sink) => registry.observe(sink), isSession, listener),
           send: (sessionId, text) => void registry.get(sessionId).send(text),
@@ -959,6 +961,20 @@ describe('the Limits of a Run on Codex and the gate queue\'s turn (worfy-multi-v
     expect(hit).not.toHaveProperty('reason')
     expect(events.some((event) => event.kind === 'run-stopped')).toBe(false)
   })
+
+  // worfy-polish ticket 603: limits.json holds the windows of Claude alone, and they say nothing of a refusal of Codex.
+  for (const autoContinue of [false, true]) {
+    for (const status of [null, 'rejected']) {
+      it(`usage-limit-no-windows with the week of Claude at 100 % (${status ?? 'no status'}), Auto-continue ${autoContinue ? 'on' : 'off'}: a try in 30 minutes, neither a stop nor a wait for Claude's reset`, async () => {
+        const week = { utilization: 1, resetsAt: CLOCK / 1000 + 100 * 3600, status, receivedAt: CLOCK - 1000, source: status === null ? 'usage' : 'sdk' }
+        const h = harness({ vendor: () => 'codex', scripts: ['turn', 'usage-limit-no-windows', 'resume'], hooksApproved: true, limitsClock: CLOCK, claudeWindows: { seven_day: week }, autoContinue })
+        await h.autopilot.start(PROJECT, EPIC)
+        await until(() => ['waiting', 'stopped'].includes(h.autopilot.state(PROJECT).status), 'the refusal of Codex')
+        expect(h.autopilot.state(PROJECT)).toMatchObject({ status: 'waiting', waitingFor: 'limits', limitsWindow: null, resumesAt: CLOCK + RECHECK_MS, reason: null })
+        expect((await h.journal()).some((event) => event.kind === 'run-stopped')).toBe(false)
+      })
+    }
+  }
 
   it('usage-limit-quota: refused with no window used up, the Run stops at once with vendor-quota and the error text, without a wait', async () => {
     const h = harness({ vendor: () => 'codex', scripts: ['turn', 'usage-limit-quota', 'resume'], hooksApproved: true, limitsClock: CLOCK })

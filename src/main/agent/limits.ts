@@ -378,15 +378,18 @@ export interface SessionLimitsStatus {
  * nothing when it carries none; a `limit_reached` of a quota says so (`quota`). An event that repeats
  * the last status, window, reset time and quota is not
  * reported again: so a refusal, which comes as `limits` and then as `limit_reached` with the same
- * window and time, is reported once. Answers the unsubscribe.
+ * window and time, is reported once. `onModel` gets the model of each `init`, which comes with every turn. Answers the
+ * unsubscribe.
  */
 export function observeSessionLimits(
   observe: (sink: EventSink) => () => void,
   isSession: (sessionId: string) => boolean,
   listener: (status: SessionLimitsStatus) => void,
+  onModel?: (model: string) => void,
 ): () => void {
   let last: SessionLimitsStatus | null = null
   return observe((sessionId: string, event: AgentEvent) => {
+    if (event.type === 'init' && isSession(sessionId)) onModel?.(event.model)
     if ((event.type !== 'limits' && event.type !== 'limit_reached') || !isSession(sessionId)) return
     const next = sessionLimitsStatusOf(event)
     if (next === null) return

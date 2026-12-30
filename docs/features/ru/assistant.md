@@ -916,14 +916,14 @@ requests](pr-inbox.md)). У них только Ask me и Leave to me: запу�
 
 - **Continue the Session.** Пока Assistant включён, Session на Canvas, чей ход отказали Limits, — не Orchestrator и не
   Session, которой владеет Run Autopilot-а, — ждёт их сброса, и в её чате строка «worfy: waiting for the Limits, they
-  reset at 06:02». Сообщение пользователя снимает ожидание, как и сброс Limits раньше срока. При On its own
+  reset at 06:02», по часам компьютера, на котором открыт чат. Сообщение пользователя снимает ожидание, как и сброс Limits раньше срока. При On its own
   или Pre-approved worfy отправляет Session
   фиксированный текст, когда сброс прошёл («Continue from where you stopped: the Limits refused your previous turn, and
   they have reset.»). После временного 429 от API ([Временный 429](autopilot-faults.md#ожидание-limits)) он пробует снова
   через 30 минут, и строка в чате, и текст говорят тогда об API, а не о Limits. Orchestrator вместо этого продолжает
   Auto-continue ([Orchestrator modes](orchestrator-modes.md)).
 - **Wake the Orchestrator.** При On its own или Pre-approved Orchestrator, который idle, у которого нет живой background
-  task, которым не владеет Run, продолжения которого не ждёт Auto-continue и чьи Limits позволяют работать, получает
+  task, которым не владеет Run, продолжения которого не ждёт Auto-continue и чьи Limits (аккаунта, под которым он работает) позволяют работать, получает
   фиксированный текст worfy: Limits сейчас позволяют работать; проверь остановившиеся Subagent-ы и продолжи каждого
   через SendMessage тому же агенту. Так один Orchestrator будят не больше 6 раз за 24 часа. Если он снова стоит, не
   запустив Subagent и без того, чтобы ему кто-то написал, закрытый список не помог, и пункт сразу будит Assistant-а —

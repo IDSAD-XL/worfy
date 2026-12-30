@@ -54,7 +54,8 @@ like the rest of the queue. Otherwise nobody can tell whether the agent took it,
 goes until "Send queued". That holds for a person's messages. When worfy's own message ("continue" after a restart,
 Auto-continue, an Update at a Wave boundary) had not begun its turn, the Session counts as cut off in a turn: the next
 start sends "continue" again, within the hour and the cap below. The Session view shows the line `worfy: restarted at 14:05 (update), sent "continue"`; "(update)"
-appears only after a restart into an Update that runs now, not after one that failed to install. A message you wrote in the Session of a scheduled run goes on with
+appears only after a restart into an Update that runs now, not after one that failed to install. The time is by the clock of the
+computer that shows the chat, also for a Session on a Linked machine. A message you wrote in the Session of a scheduled run goes on with
 that run, or waits at its Node, held (see [Schedules](schedules.md#a-restart-of-worfy)). A Session that an Autopilot run owns is left to the run. Its queue, without
 what the run itself had put there, comes back, held, once no run owns the Orchestrator. So does the queue that **Start
 now** put aside for the time of the run, before it, as those messages are older; worfy's own messages in that one do not

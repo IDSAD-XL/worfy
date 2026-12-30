@@ -2,6 +2,7 @@
 // (worfy-polish ticket 183): the pause is the real Project store's, over a data folder of the test, and its lift has
 // main's own pass look again at once. The attention core, the duties, the Sessions and the Limits stand in; what the
 // closed list refuses and sends is test/unit/assistant-closed-list.test.ts.
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,6 +29,8 @@ const stand = vi.hoisted(() => ({
   /** The observers of the Sessions' events, and the account the Session runs under. */
   sinks: [] as ((sessionId: string, event: unknown) => void)[],
   account: null as { account: string } | null,
+  /** The Vendor of every Session. */
+  vendor: 'claude',
   /** What the duties read a Session's Limits wait with (Duties.useWaits). */
   waitOf: null as ((sessionId: string) => unknown) | null,
 }))
@@ -57,8 +60,11 @@ vi.mock('../../src/main/agent/app-orchestrators', () => ({ sharedOrchestratorCon
 vi.mock('../../src/main/agent/app-registry', () => ({
   sharedRegistry: () => ({
     observe: (sink: (sessionId: string, event: unknown) => void) => (stand.sinks.push(sink), () => undefined),
-    vendorOf: () => 'claude',
-    get: () => ({ account: stand.account, info: () => ({ cwd: '/nowhere' }), state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }),
+    vendorOf: () => stand.vendor,
+    get: (id: string) => {
+      if (id === PROJECT) throw new Error(`no Session ${id}`)
+      return { account: stand.account, info: () => ({ cwd: '/nowhere' }), state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }
+    },
   }),
 }))
 
@@ -84,6 +90,7 @@ beforeEach(() => {
   stand.unreadable = null
   stand.sinks = []
   stand.account = null
+  stand.vendor = 'claude'
 })
 
 afterEach(() => {
@@ -147,6 +154,48 @@ describe('the Limits waits of the app', () => {
     for (const sink of stand.sinks) sink('canvas-1', { type: 'result', isError: true, interrupted: false, error: "You've hit your limit", text: null })
     expect(appLimitsWaits()?.wait('canvas-1')).toMatchObject({ window: 'five_hour', until: reset * 1000 + 2 * 60_000 })
     appLimitsWaits()?.resume('canvas-1')
+    appAccountLimits().stop()
+  })
+
+  it('of a Session on Codex go by no window of Claude: a try in 30 minutes (worfy-polish ticket 603)', async () => {
+    stand.vendor = 'codex'
+    const { appLimitsWaits, startClosedList } = await import('../../src/main/assistant/actions/app')
+    const { appAccountLimits } = await import('../../src/main/agent/limits')
+    const refused = { utilization: 1, resetsAt: Math.floor(Date.now() / 1000) + 3 * 3600, status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+    // A Session of another Vendor is followed with the first Claude account.
+    appAccountLimits().of(null).record([{ window: 'five_hour', state: refused }])
+    try {
+      stop = startClosedList({ power: { on: () => undefined } as never })
+      const id = `codex-${randomUUID()}`
+      for (const sink of stand.sinks) sink(id, { type: 'result', isError: true, interrupted: false, error: "You've hit your usage limit", text: null })
+      expect(appLimitsWaits()?.wait(id)).toMatchObject({ window: null })
+      appLimitsWaits()?.resume(id)
+    } finally {
+      appAccountLimits().of(null).record([{ window: 'five_hour', state: { ...refused, utilization: 0, status: 'allowed', receivedAt: Date.now() + 1 } }])
+      appAccountLimits().stop()
+    }
+  })
+})
+
+describe('the Limits a wake of the Orchestrator goes by', () => {
+  it('are those of the account it runs under, whatever its Project names (worfy-polish ticket 603)', async () => {
+    // The Limits outlive a repeat of this test: accounts of its own, and the first account free again at its end.
+    const run = randomUUID()
+    const { appClosedList, startClosedList } = await import('../../src/main/assistant/actions/app')
+    const { appAccountLimits } = await import('../../src/main/agent/limits')
+    const refused = { utilization: 1, resetsAt: Math.floor(Date.now() / 1000) + 3 * 3600, status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+    const request = { action: 'wake-orchestrator', itemId: 'item-1', by: 'user' } as const
+    stop = startClosedList({ power: { on: () => undefined } as never })
+    appAccountLimits().of(`old-${run}`).record([{ window: 'five_hour', state: refused }])
+    // The Project names the first account, whose Limits are free.
+    expect(appClosedList()?.check(request)).toBeNull()
+    stand.account = { account: `old-${run}` }
+    expect(appClosedList()?.check(request)).toBe('limits')
+    // And the other way round: the account it runs under is free, that of the Project is used up.
+    appAccountLimits().of(null).record([{ window: 'five_hour', state: refused }])
+    stand.account = { account: `new-${run}` }
+    expect(appClosedList()?.check(request)).toBeNull()
+    appAccountLimits().of(null).record([{ window: 'five_hour', state: { ...refused, utilization: 0, status: 'allowed', receivedAt: Date.now() + 1 } }])
     appAccountLimits().stop()
   })
 })

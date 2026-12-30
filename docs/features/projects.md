@@ -653,7 +653,7 @@ holds worfy up. Removing the Project from the list does not end its pause.
   "Stop Sessions and change" stops exactly those, then writes the account. Your messages in their queues go back to the
   fields of their Nodes, in their order and with their files, as Close of a Session Node does ([Sessions](sessions.md)); the list says so, for example
   "Orchestrator: 2 queued messages go back to its field". They are in the fields at once; the account changes when the Sessions
-  have ended, which can take several seconds. A window closed or reloaded in those seconds leaves the Sessions stopped and
+  have ended, which can take several seconds, also when two windows confirm the change at the same moment. A window closed or reloaded in those seconds leaves the Sessions stopped and
   the account as it was: change it again. A change that would lose them is refused and stops nothing: from an
   older window, from Assistant, or with messages in a Session on no Node. A stopped Orchestrator does not start again by
   itself: a message in its Session view starts it, and its next start uses the new account. The Limits a Claude Code Session reports count for the account

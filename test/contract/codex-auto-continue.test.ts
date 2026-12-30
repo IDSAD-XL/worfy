@@ -19,7 +19,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { LimitsRefresher } from '../../src/main/agent/limits-usage'
-import { clockText, OrchestratorContinue } from '../../src/main/agent/orchestrator-continue'
+import { OrchestratorContinue } from '../../src/main/agent/orchestrator-continue'
+import { clockText } from '../../src/shared/clock-text'
 import { hasExited } from '../../src/main/agent/session/process'
 import { CONTINUE_TEXT, type VendorUsage } from '../../src/main/autopilot/limits-wait'
 import { codexAskStarter, type StartCodex } from '../../src/main/vendors/codex/account'
@@ -27,8 +28,9 @@ import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexLimitsPart } from '../../src/main/vendors/codex/limits'
 import { MAX_RETRIES, RETRY_DELAYS_MS, retryText } from '../../src/shared/agent/continue-plan'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import type { LimitUpdate } from '../../src/shared/agent/limits'
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
-import { RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
+import { RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import { scriptNode } from '../script-node'
 import { faultRun, LIMITS_RESET_MS, PROJECT, START_MS, until, type FaultRun } from './autopilot-faults-setup'
 
@@ -191,10 +193,11 @@ afterEach(async () => {
  * test's LimitsTracker, and the windows read anew through a LimitsRefresher whose Codex poll starts the fake
  * app-server on the next of `pollScripts` (codexLimitsPart.poll: account/read, account/rateLimits/read).
  * A person's message starts the turn. `options.scripts`: the scripts of the app-servers started after the
- * first (a New Orchestrator Session); `options.usage`: the read of the windows the module gets in place of the real one.
+ * first (a New Orchestrator Session); `options.usage`: the read of the windows the module gets in place of the real one;
+ * `options.claude`: what limits.json has of Claude's windows.
  * The switch is on until `switchOff()`, which tells the module as the settings store's `changed` does.
  */
-async function manualTurn(script: string, options: { polls?: readonly string[]; scripts?: readonly string[]; usage?: VendorUsage } = {}) {
+async function manualTurn(script: string, options: { polls?: readonly string[]; scripts?: readonly string[]; usage?: VendorUsage; claude?: readonly LimitUpdate[] } = {}) {
   const pollScripts = options.polls ?? []
   let continuer: OrchestratorContinue | null = null
   let sessionId: string | null = null
@@ -208,6 +211,7 @@ async function manualTurn(script: string, options: { polls?: readonly string[]; 
       continuer?.view(view)
     },
   })
+  if (options.claude !== undefined) h.tracker.record(options.claude)
   const events: { sessionId: string; event: AgentEvent }[] = []
   h.registry.observe((id, event) => events.push({ sessionId: id, event }))
   const pollsDone: string[] = []
@@ -401,6 +405,17 @@ describe('Auto-continue of a manual turn of a Codex Orchestrator (worfy-retry ti
     expect(continuer.wait(PROJECT)).toBeNull()
     expect(h.clock.pending()).toEqual([])
     await until(() => polls.every((child) => hasExited(child)), 'every poll\'s app-server to exit')
+  })
+
+  // worfy-polish ticket 603.
+  it('refused with no window of Codex known, and a refused week of Claude: a try in 30 minutes, not the reset of Claude', async () => {
+    const week = { utilization: 1, resetsAt: START_MS / 1000 + 100 * 3600, status: 'rejected', receivedAt: START_MS - 1000, source: 'sdk' }
+    const { continuer, notices } = await manualTurn('usage-limit-no-windows', { claude: [{ window: 'seven_day', state: week }] })
+    await until(() => continuer.wait(PROJECT) !== null, 'the wait for the Limits')
+    const at = START_MS + RECHECK_MS
+    expect(continuer.wait(PROJECT)).toEqual({ kind: 'limits', window: null, until: at })
+    await until(() => notices().length === 1, 'the line of the wait')
+    expect(notices()).toEqual([`worfy: waiting for the Limits, no reset time reported, next try at ${clockText(at, START_MS)}`])
   })
 })
 

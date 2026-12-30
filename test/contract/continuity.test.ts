@@ -17,7 +17,7 @@ import { claudeTranscript, Continuity, type ContinuityDeps } from '../../src/mai
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { LiveSessions, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
 import { NodeSessions } from '../../src/main/agent/node-sessions'
-import { clockText } from '../../src/main/agent/orchestrator-continue'
+import { clockText } from '../../src/shared/clock-text'
 import { Session, SessionRegistry, STATIC_CLAUDE_PARTS } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import { projectDirName } from '../../src/main/claude-home/registry'
@@ -237,6 +237,8 @@ function continuity(h: App, deps: Partial<ContinuityDeps> = {}): Continuity {
 
 const prompts = (h: App): string[] => h.broadcast.flatMap(({ event }) => (event.type === 'prompt' ? [event.text] : []))
 const notices = (h: App): string[] => h.broadcast.flatMap(({ event }) => (event.type === 'notice' && event.kind === 'notification' ? [event.text] : []))
+/** The words of the time each notice carries as a number, for a window in another time zone (worfy-polish ticket 603); null without one. */
+const noticeTimes = (h: App): (string | null)[] => h.broadcast.flatMap(({ event }) => (event.type === 'notice' && event.kind === 'notification' ? [event.time === undefined ? null : clockText(event.time.at, event.time.at)] : []))
 const viewOf = (h: App, nodeId: string = NODE): SessionNodeView | undefined => h.sessions.list(PROJECT).find((view) => view.nodeId === nodeId)
 
 describe('a Session Node cut off in a turn', () => {
@@ -275,6 +277,7 @@ describe('a Session Node cut off in a turn', () => {
     expect(text).toContain('check what it already did')
     expect(text).not.toContain('build the feature')
     expect(notices(next)).toEqual([expect.stringMatching(/^worfy: restarted at \d{2}:\d{2}, sent "continue"$/u)])
+    expect(noticeTimes(next)).toEqual([/ at (\d{2}:\d{2}),/u.exec(notices(next)[0]!)![1]])
     // The queue is back in its place: behind the continuation, not held, its message not sent yet.
     const live = next.registry.get(viewOf(next, created.nodeId)?.sessionId ?? '')
     expect(live.queued()).toMatchObject({ items: [{ text: 'and then the docs' }], paused: false })
@@ -403,6 +406,8 @@ describe('a Session not continued by itself: the chip and Continue', () => {
     await vi.waitFor(() => expect(prompts(h)).toHaveLength(1), UNTIL)
     expect(prompts(h)[0]).toMatch(/^worfy restarted at/u)
     expect(notices(h)).toEqual(['worfy: not continued: `git push origin main` may or may not have run', expect.stringMatching(/^worfy: restarted at \d{2}:\d{2}, sent "continue"$/u)])
+    // Kept with the chip until Continue, its time goes along; the line before it names none.
+    expect(noticeTimes(h)).toEqual([null, / at (\d{2}:\d{2}),/u.exec(notices(h)[1]!)![1]])
     // A second start of the running Session sends nothing more.
     await h.sessions.start(PROJECT, NODE)
     expect(prompts(h)).toHaveLength(1)

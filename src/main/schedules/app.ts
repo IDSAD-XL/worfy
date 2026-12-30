@@ -15,6 +15,7 @@
 // from the branch its Profile names (projectBaseBranch). worfy-polish 446: the start removes the folders for temporary files old runs left
 // (sweepScheduleTemps). worfy-polish 478: what a person wrote in the Session of a run before a restart goes on with the run, or waits at its Node (run-queue.ts).
 import { join, resolve } from 'node:path'
+import { clockText } from '../../shared/clock-text'
 import type { AcceptProject, SchedulePlace } from '../../shared/schedules/acceptance'
 import type { Schedule, ScheduledRun } from '../../shared/schedules/schedule'
 import { restartCheckParts } from '../agent/app-orchestrators'
@@ -23,7 +24,6 @@ import { sharedNodeSessions } from '../agent/app-node-sessions'
 import { allPreviousGone, runRestartChecks } from '../agent/continuity'
 import { agentEnv } from '../agent/env'
 import type { MessageWaits } from '../agent/live-sessions'
-import { clockText } from '../agent/orchestrator-continue'
 import { LIVE_SESSIONS_FILE } from '../../shared/agent/live-sessions'
 import { appAttentionCore } from '../assistant/core/app'
 import { scheduleAttention, scheduleAttentionResolved } from '../assistant/core/sources'
