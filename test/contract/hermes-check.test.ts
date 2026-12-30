@@ -94,7 +94,7 @@ describe.runIf(COMPILER)('scripts/hermes-check.mjs', () => {
   // The place of a created expression is read from the stack, where the address of its module may hold parentheses.
   it('finds a created expression whose module or temporary folder has parentheses or .mjs in its name', { timeout: ms(60_000) }, () => {
     const text = "export const PORT = new RegExp('(?i:port)')\n"
-    const temporary = join(folder, 'tmp (x86) a.mjs')
+    const temporary = join(mkdtempSync(join(folder, 'named-')), 'tmp (x86) a.mjs')
     mkdirSync(temporary)
     const plain = join(folder, 'plain.ts')
     writeFileSync(plain, text)
@@ -130,8 +130,7 @@ describe.runIf(COMPILER)('scripts/hermes-check.mjs', () => {
     ['green', '/port/', 0],
     ['red', '/(?i:port)/', 1],
   ])('keeps a %s answer when its temporary folder cannot be removed, and names the folder', { timeout: ms(30_000) }, (name, literal, status) => {
-    const temporary = join(folder, `kept-${name}`)
-    mkdirSync(temporary)
+    const temporary = mkdtempSync(join(folder, `kept-${name}-`))
     const module = join(folder, `kept-${name}.ts`)
     const lines = [
       "import { mkdirSync } from 'node:fs'",
@@ -152,8 +151,7 @@ describe.runIf(COMPILER)('scripts/hermes-check.mjs', () => {
   })
 
   it('leaves no temporary folder behind', { timeout: ms(30_000) }, () => {
-    const temporary = join(folder, 'empty')
-    mkdirSync(temporary)
+    const temporary = mkdtempSync(join(folder, 'empty-'))
     const module = join(folder, 'tidy.ts')
     writeFileSync(module, 'export const WORD = /port/\n')
     expect(checkIn(temporary, [module])).toEqual({ status: 0, stdout: 'hermes-check: Hermes takes 1 regular expressions of 1 modules\n', stderr: '' })
