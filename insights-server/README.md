@@ -241,7 +241,7 @@ Everything else is a 404 without a body. The bodies and answers are the schemas 
 | `reports`, `diagnoses`, `diagnose_jobs` | 90 |
 | `group_days`, `usage_days`, `code_days`, `spend` | 400 |
 | `limits`, `diagnose_days` | 7 |
-| `issue_jobs` | until GitHub has it |
+| `issue_jobs` | until GitHub has it, or until the night when no known installation has the error and it has no issue |
 | `installs`, `groups`, `issues`, `settings`, `weeks` | until deleted by hand |
 
 The cleaning runs every night at 03:17 UTC, and the reading of the issues comes right after it. `weeks` holds sums, texts of errors and no id of an installation. The token is kept as its SHA-256 only. The IP address of a sender is not kept: the Worker does not read it, and
