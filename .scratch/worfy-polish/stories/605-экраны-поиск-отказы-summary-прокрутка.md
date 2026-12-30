@@ -14,34 +14,49 @@ Kind: pr · Epic: worfy-polish · Ticket: 605 · PR: - · Language: ru
 
 ## 2. Поиск говорит, где не искал, и читает это по нажатию
 
-Code: `src/renderer/find/unread-sessions.ts:59-74` · key lines: 65, 70
+Code: `src/renderer/find/unread-sessions.ts:52-64` · key lines: 53, 58, 63
 
 ```ts
-  const read = async (): Promise<void> => {
-    const found: Record<string, Texts[string]> = {}
-    const lost = new Set<string>()
-    for (const [at, id] of missing.entries()) {
-      setReading({ at: at + 1, of: missing.length })
-      const text = await wholeText(root, id, () => over.current)
-      if (over.current) return
-      if (text === null) lost.add(id)
-      else found[id] = { events: [{ type: 'text', text }] }
-    }
-    // All at once: the matches the person steps through change one time.
-    setTexts((known) => ({ ...known, ...found }))
-    setFailed(lost)
-    setReading(null)
-    onRead()
+function hasWhole(log: SessionLog | undefined, read: Read | undefined, entry: HistorySession | undefined): boolean {
+  if ((log?.first ?? 0) > (read?.upTo ?? 0)) return false
+  const heard = log?.events.at(-1)?.at ?? 0
+  const own = windowMachine() === null
+  if (read === undefined) {
+    const begins = log?.events[0]?.at
+    if (!own || begins === undefined || entry?.firstAt === undefined || !(Date.parse(entry.firstAt) >= begins)) return false
   }
+  const state = log?.events.findLast((event) => event.type === 'state')?.state
+  const runs = state !== undefined && state !== 'closed' && state !== 'error'
+  if (runs || entry?.lastAt === undefined || entry.lastAt === read?.lastAt) return true
+  return own ? Date.parse(entry.lastAt) <= Math.max(heard, read?.at ?? 0) + LATE_MS : heard > (read?.at ?? 0)
+}
 ```
 
-- Что делает: читает transcript каждой Session, текста которой нет в окне, от конца файла к началу. Найденное отдаёт поиску сразу всё. Закрыли поиск — чтение останавливается, тексты уходят из памяти.
-- Почему здесь: ticket просит искать и там, если это недорого, а иначе — строку с числом и кнопку. Замер на 30 выдуманных файлах по 4 MB: 4,2 с, 115 MB через IPC, самый долгий ответ 274 ms. Это дорого, поэтому читает только по нажатию.
-- Без него: после смены Project поиск не находил текст закрытой Session и ничего об этом не говорил.
+- Что делает: решает, есть ли в окне весь текст Session. Без чтения файла — только если файл начался не раньше, чем окно стало её слушать, и кончается не позже. После нажатия «Search them too» — если с тех пор ничего не потеряно и файл не вырос без событий в окне. Не известно — значит, не искали.
+- Почему здесь: ticket просит искать и там, если это недорого, а иначе — строку с числом и кнопку. Замер на 30 выдуманных файлах по 4 MB: 4,2 с, 115 MB через IPC, поэтому поиск читает только по нажатию. Число не может быть меньше настоящего: так решено после review.
+- Без него: Session считалась найденной целиком, как только от неё пришло одно событие, например после Resume. Поиск отвечал «No matches» и молчал о том, где не искал.
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
-- Риски и пробелы test-ов: старая сборка на Linked machine читает файл с начала и только одно окно; более длинный файл там назван непрочитанным. На настоящих transcript-ах и в окне приложения не проверялось.
+- Риски и пробелы test-ов: на Linked machine другие часы, поэтому там текст считается целым только после чтения. У Codex история не говорит, когда thread начался, и его Session тоже посчитана до чтения. Пока Session работает в worfy, позднее время её файла ничего не значит: его двигают Subagents и hooks. Сразу после первого сообщения новая Session посчитана, пока история не обновилась.
 
-## 3. Окно Limits ничего не просит
+## 3. Прочитанное и новое ищутся вместе
+
+Code: `src/renderer/find/search-index.ts:324-328` · key lines: 327
+
+```ts
+function withRead(read: readonly string[], events: readonly TranscriptEvent[]): string {
+  const known = readCache.get(read) ?? new Set(read)
+  readCache.set(read, known)
+  return [...read, ...transcriptParts(events).filter((part) => !known.has(part))].join('\n')
+}
+```
+
+- Что делает: к текстам файла добавляет то, что окно услышало сверх них. Совпавшие тексты берёт один раз.
+- Почему здесь: `findDocs` считает каждое вхождение, а не Session, поэтому один отрывок не должен стоять дважды.
+- Без него: Session продолжила разговор — и слово, только что найденное в прочитанном, пропадало: новые события вставали на место всего текста.
+- Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
+- Риски и пробелы test-ов: если агент слово в слово повторил прежнее сообщение, повтор посчитан один раз. Session при этом находится.
+
+## 4. Окно Limits ничего не просит
 
 Code: `src/shared/assistant/attention.ts:203-207` · key lines: 204
 
@@ -59,7 +74,7 @@ export function asksNothing(item: Pick<AttentionItem, 'source' | 'kind' | 'stopR
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
 - Риски и пробелы test-ов: вкладка Waits по-прежнему показывает этот пункт. Ответ настоящей модели не проверялся: проверено только то, что ей уходит.
 
-## 4. Отказ снимает только удачный повтор того же
+## 5. Отказ снимает только удачный повтор того же
 
 Code: `src/renderer/toast/toasts.ts:164-166` · key lines: 165
 
@@ -70,12 +85,12 @@ export function settleToast(key: string, about: string): void {
 ```
 
 - Что делает: закрывает toast, если он говорит о том же действии, которое сейчас удалось.
-- Почему здесь: ключ toast-а один на весь Project, а действий много. Что считать тем же действием на Canvas, решает `gestureOf` (`src/renderer/canvas/said-refusal.ts:42`): операция и Node, без места и текста.
+- Почему здесь: ключ toast-а один на весь Project, а действий много. Что считать тем же действием на Canvas, решает `gestureOf` (`src/renderer/canvas/said-refusal.ts:42`): операция, Node и, если менялись его данные, их поля.
 - Без него: «Could not move the Node» стояло, пока человек не закроет его сам, хотя Node уже передвинут.
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
 - Риски и пробелы test-ов: у нескольких других мест, где говорят об отказе, та же ошибка; ticket их не называет, они перечислены в «Итоге».
 
-## 5. Причина без имени канала и без домашней папки
+## 6. Причина без имени канала и без домашней папки
 
 Code: `src/shared/ipc/channels.ts:213-218` · key lines: 216, 217
 
@@ -92,9 +107,9 @@ export function shownReason(channel: string, error: string): string {
 - Почему здесь: ticket называет `channels.ts` и просит провести причины History и Results через `shownReason`: до этого они показывали текст мимо неё.
 - Без него: человек видел «sessions.resume failed: EACCES…» и полный путь со своим именем.
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
-- Риски и пробелы test-ов: папка узнаётся по виду пути. Дом в другом месте (`/root`, `/srv/home`) останется как есть. Имя с пробелом узнаётся только на Windows.
+- Риски и пробелы test-ов: папка узнаётся по виду пути. Дом в другом месте (`/root`, `/srv/home`) останется как есть. Имя с пробелом или апострофом узнаётся только на Windows. После метода HTTP (`GET /home/…`) путь не трогается: это адрес.
 
-## 6. Новые commit-ы считает main
+## 7. Новые commit-ы считает main
 
 Code: `src/main/ipc/changes.ts:217-228` · key lines: 220, 223
 
@@ -119,37 +134,39 @@ Code: `src/main/ipc/changes.ts:217-228` · key lines: 220, 223
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
 - Риски и пробелы test-ов: старая сборка на Linked machine числа не шлёт, и берётся место в списке, как раньше. `ahead_by` проверен на ответе-образце, не на настоящем GitHub.
 
-## 7. Чат Assistant-а держит своё место, когда растёт
+## 8. Чат Assistant-а держит своё место, когда растёт
 
-Code: `src/renderer/assistant/AssistantPanel.tsx:524-540` · key lines: 527, 537, 538
+Code: `src/renderer/assistant/AssistantPanel.tsx:545-563` · key lines: 548, 559
 
 ```tsx
-    const onScroll = (): void => {
-      if (body.clientHeight === 0) return
-      if (isNear()) atEnd.current = true
-      else if (body.scrollTop < top) atEnd.current = false
-      top = body.scrollTop
+    const settle = (): void => {
+      const { row, height } = held.current ?? { row: null, height: 0 }
+      held.current = null
+      if (row !== null && row.offsetHeight > height && !isNear()) atEnd.current = false
     }
-    // What the person opens grows below their eyes: they read it from its start.
-    const onClick = ({ target }: Event): void => {
-      if (target instanceof Element && target.closest('[aria-expanded]:not([aria-haspopup])') !== null) opened = true
-    }
-    const onSize = (): void => {
-      if (body.clientHeight === 0) return
-      if (isNear()) atEnd.current = true
-      else if (opened) atEnd.current = false
-      else if (atEnd.current && !isTyping()) end.current?.scrollIntoView?.({ block: 'end' })
-      opened = false
+    const onPress = ({ target }: Event): void => {
+      if (!(target instanceof Element)) return
+      const control = target.closest(PRESSED)
+      const row = control === null ? null : ([...chat.children].find((each): each is HTMLElement => each instanceof HTMLElement && each.contains(control)) ?? null)
+      if (held.current === null || held.current.row !== row) {
+        settle()
+        held.current = { row, height: row?.offsetHeight ?? 0 }
+      }
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        settle()
+        follow()
+      }, HOLD_MS)
     }
 ```
 
-- Что делает: следит за размером чата и панели. Кто был внизу, остаётся внизу. Кто ушёл вверх, что-то раскрыл или пишет ответ, остаётся где был.
-- Почему здесь: ticket называет `atEnd` в этом файле; раньше его меняло только событие scroll.
-- Без него: выросшие шаги или прочитанный список уводили конец чата вниз, и следующее сообщение приходило за край экрана.
+- Что делает: после нажатия или клавиши в чате он секунду стоит на месте. Выросла сама нажатая строка — человек читает то, что открыл, и чат за концом больше не идёт. Выросло что-то другое — через секунду он снова внизу.
+- Почему здесь: ticket называет `atEnd` в этом файле; раньше его меняло только событие scroll. Чат растёт и без нажатий, за этим следит `ResizeObserver`.
+- Без него: рост уводил конец чата вниз, а нажатие «Change» или «Open again» в опросе уводило вопрос из-под мыши.
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
-- Риски и пробелы test-ов: в test-ах размеры заданы руками. То же проверено в настоящем Chrome без приложения: внизу расстояние до конца не изменилось, в середине чат не сдвинулся.
+- Риски и пробелы test-ов: в test-ах размеры заданы руками, то же измерено в настоящем Chrome без приложения. Если открытое дочитывается дольше секунды, а первая его часть ниже 24 px, чат уйдёт к концу.
 
-## 8. Нажатие в Needs you ждёт этого визита
+## 9. Нажатие в Needs you ждёт этого визита
 
 Code: `src/renderer/polls/poll-jump.ts:51-53` · key lines: 51
 
@@ -165,7 +182,7 @@ Code: `src/renderer/polls/poll-jump.ts:51-53` · key lines: 51
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
 - Риски и пробелы test-ов: если файл в этом визите не прочитался, прыжка не будет до удачного чтения. Файл трогает и worfy-live-blocks 07, поэтому правка — одно условие.
 
-## 9. Поздний ответ не снимает новый раунд
+## 10. Поздний ответ не снимает новый раунд
 
 Code: `src/main/asks/session-polls.ts:283-286` · key lines: 285
 
@@ -182,7 +199,7 @@ Code: `src/main/asks/session-polls.ts:283-286` · key lines: 285
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
 - Риски и пробелы test-ов: обычные слова человека по-прежнему закрывают все раунды. Файл общий с worfy-live-blocks 07.
 
-## 10. Место в файле — не часть имени
+## 11. Место в файле — не часть имени
 
 Code: `src/shared/workflow/epic-materials.ts:133-139` · key lines: 137, 138
 
@@ -202,7 +219,7 @@ export function cleanTarget(raw: string): string {
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
 - Риски и пробелы test-ов: файл открывается сначала, а не на строке 42.
 
-## 11. Что сознательно не меняли
+## 12. Что сознательно не меняли
 
 - Пункт 10, «длинная причина в поле обрезана»: неверен. Поле растёт вместе с подсказкой с worfy-polish 584; в Chrome при ширине 240 и 420 px причина видна вся.
 - Пункт о Limits на вкладке Waits остаётся: это список всего открытого, а не того, что ждёт ответа.
@@ -210,9 +227,9 @@ export function cleanTarget(raw: string): string {
 
 - Требование: [Что строить](../issues/605-экраны-поиск-отказы-summary-прокрутка.md#что-строить)
 
-## 12. Как проверено
+## 13. Как проверено
 
-- Каждое правило убрано по одному, и его test краснеет: 25 mutant-ов, список — в «Итоге» ticket-а.
+- Каждое правило убрано по одному, и его test краснеет: 25 mutant-ов и ещё 26 после review, список — в «Итоге» ticket-а.
 - Новые и изменённые test-ы — по десять раз, test-ы тронутых модулей, `pnpm lint` и проверка типов: exit 0.
 - Картинки поиска и поля Assistant-а в обеих темах, широкие и узкие, просмотрены.
 - В окне приложения, на Windows, на второй Machine и на настоящем GitHub не проверялось.
@@ -223,10 +240,10 @@ export function cleanTarget(raw: string): string {
 
 1. Почему поиск сам не читает закрытые Session, а показывает число и кнопку?
    - Ответ: main разбирает каждый файл целиком, и на десятках Session это секунды работы и сотни MB через IPC. Человек решает сам, а прочитанное уходит, когда поиск закрыт.
-   - Строки: `src/renderer/find/unread-sessions.ts:62-70`
+   - Строки: `src/renderer/find/unread-sessions.ts:107-116`
 2. Почему toast закрывается по ключу и по действию, а не по одному ключу?
    - Ответ: ключ один на Project. По нему одному удачный сдвиг одного Node убрал бы отказ о другом.
    - Строки: `src/renderer/toast/toasts.ts:164-166`
-3. Почему событие scroll, после которого до конца далеко, ещё не значит, что человек ушёл от конца?
-   - Ответ: оно может прийти, когда чат уже вырос: место то же, а конец дальше. Ушёл тот, у кого место стало выше.
-   - Строки: `src/renderer/assistant/AssistantPanel.tsx:524-529`
+3. Почему через секунду после нажатия чат иногда идёт за концом, а иногда нет?
+   - Ответ: смотря что выросло. Если нажатая строка — человек открыл её сам и читает. Если другая — это пишется ответ, и человек по-прежнему в конце чата.
+   - Строки: `src/renderer/assistant/AssistantPanel.tsx:545-549`
