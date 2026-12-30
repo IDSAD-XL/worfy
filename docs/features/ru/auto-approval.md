@@ -59,7 +59,9 @@ Approval policy оценивает каждый запрос в заданном
 В команде policy оценивает программу, которую команда запускает, а не каждое слово: саму программу, программу за
 обёртками, которые знает guard hook (`env`, `nohup`, `xargs`, `timeout`, `command` и другие, с их опциями), и команды в
 скрипте из `-c` shell-а, из `-Command` и `-EncodedCommand` PowerShell и из `cmd /c`. Поэтому `env sudo true`,
-`nohup networksetup …` и `xargs sudo` получают отказ, а `gh issue edit 12 --add-label security` или
+`nohup networksetup …` и `xargs sudo` получают отказ. Слова после `env` читаются по его собственным правилам, текст опции
+`-S` тоже (`env A-B=x sudo true`, `env -S "sudo true"`); команда, у которой слова после `env` прочитать нельзя, ждёт
+владельца. А `gh issue edit 12 --add-label security` или
 `grep -rn sudo docs` — обычная команда, которая ждёт владельца (park; в [Schedule](schedules.md) — вопрос). Скачивание
 получает отказ, только когда скачанное попадает в shell или интерпретатор: напрямую, за обёрткой или дальше по pipe
 (`curl … | sh`, `curl … | env python3`, `curl … | tee x | bash`). `curl … | jq .name` ждёт владельца, а `git push`
