@@ -1,7 +1,8 @@
 # 07: Повторная ошибка становится issue в приватном репозитории
 
 Type: task
-Status: open
+Status: done 2026-12-30T00:35Z
+PR: #3657
 Blocked by: 05
 Source: [spec.md](../spec.md), «Ticket-ы (Ticket 07) и «исправлено» (Ticket 11)»; «Сервер (Ticket 04)»; «Решения Orchestrator-а», 2 и 7; «Waves», Wave 5
 
@@ -87,34 +88,45 @@ Token никому не присылать, в чат тоже.
 - [ ] Contract test: одна установка, один день — issue нет; второй день — есть; вторая установка — есть; `main-uncaught` — сразу; карантин — никогда.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] Contract test: шестой issue за сутки ждёт до завтра.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] Contract test: сто Report-ов об одной ошибке — один issue; ответ GitHub потерян — всё равно один.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] Contract test: шаблон с `@name`, `#1`, ссылкой, тройными обратными кавычками и `<!--` не создаёт упоминания, ссылки и не выходит из блока кода.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] Contract test: человек изменил `Fixed in`, `Tell users` и свой текст — обновление чисел ничего из этого не тронуло.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] Contract test: `Fixed in` доходит до установки, которая прислала ошибку 60 дней назад, и не доходит до чужой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] Contract test: ошибка из сборки новее `Fixed in` открывает issue снова; из старой — нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] Contract test: GitHub отвечает 401 — Report принят, работа в очереди, после нового token-а issue создан.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] Token не найден в ответах, базе и `console`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 7c7ef1aaa38960de5339459d93758d924077ea20
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/insights-issues.test.ts` exit 0 · mac - · 4536264aa754f4fc1e1a668174e29bf98de48c6c
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] (вручную) Сделай: четыре шага владельца, затем инструкцию «тестовая ошибка» из README → Должно быть: в приватном репозитории один issue с FACTS и EXAMPLE.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3651 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 
 Проверь первым: issue создаётся от имени владельца token-а, поэтому GitHub может не прислать ему уведомление о нём. Ответ — в README одной строкой.
 

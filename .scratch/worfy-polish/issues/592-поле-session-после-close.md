@@ -1,7 +1,8 @@
 # 592: Поле Session: сообщения после Close и после потери связи
 
 Type: task
-Status: open
+Status: done 2026-12-30T00:35Z
+PR: #3657
 Blocked by: None — can start immediately
 Source: остатки review 568, 573, 581 и 566, 2026-12-28 и 2026-12-29 (строки перечитать перед правкой)
 
@@ -25,9 +26,12 @@ Source: остатки review 568, 573, 581 и 566, 2026-12-28 и 2026-12-29 (с
 - [ ] Test на каждый пункт, красный без исправления; `.sort()` из test-а порядка убран.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-drafts.test.tsx test/unit/session-node-drop.test.tsx --repeats 9 -t 592` exit 0 · mac - · 116b5a9112bdd313b6816b1f3c79701e113a0b15
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/message-drafts.test.tsx test/unit/session-node-drop.test.tsx` exit 0 · mac - · 116b5a9112bdd313b6816b1f3c79701e113a0b15
+  - evidence: review pass · PR #3650 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] Страницы `sessions.md`, `assistant.md` и русские верны, если они об этом говорят.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · 116b5a9112bdd313b6816b1f3c79701e113a0b15
+  - evidence: review pass · PR #3650 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 - [ ] CI PR-а зелёный.
+  - evidence: review pass · PR #3650 · - - · 80aa4a7edd2486587c7559e0d42deea704508da0
 
 ## Итог
 
