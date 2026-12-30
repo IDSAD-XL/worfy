@@ -3,7 +3,7 @@
 // checked against the real JSON Schema of the pinned Codex; the valid ones are lines of the fake's
 // scripts (test/fixtures/codex-scripts/), which test/contract/codex-fake.test.ts checks against it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CodexRpc, CodexRpcError, type CodexRpcEvent, INVALID_PARAMS, METHOD_NOT_FOUND, REQUEST_TIMEOUT_MS } from '../../src/main/vendors/codex/rpc'
+import { CodexAnswerError, CodexRpc, CodexRpcError, type CodexRpcEvent, INVALID_PARAMS, METHOD_NOT_FOUND, REQUEST_TIMEOUT_MS } from '../../src/main/vendors/codex/rpc'
 
 const TURN_STARTED = { method: 'turn/started', params: { threadId: 'thr_1', turn: { id: 'turn_1', items: [], status: 'inProgress', startedAt: 1793000000 } } }
 const DELTA = { method: 'item/agentMessage/delta', params: { threadId: 'thr_1', turnId: 'turn_1', itemId: 'msg_1', delta: 'Hello' } }
@@ -184,6 +184,23 @@ describe('rpc.ts: what the schema refuses, and broken lines', () => {
     feed({ id: 1, result: { turn: { id: 'turn_1' } } })
     await expect(answer).rejects.toThrow(/^Codex app-server answered turn\/start with a result the pinned Codex does not have: \/turn must have required property/)
     expect(events).toEqual([expect.objectContaining({ type: 'unknown', method: 'turn/start' })])
+  })
+
+  // worfy-polish ticket 613: whoever asks several things leaves out what Codex answered badly, not what a dead Codex did not.
+  it('tells an answer it cannot give, a refusal or one the schema does not know, from no answer', async () => {
+    const answers = [{ error: { code: -32600, message: 'no' } }, { error: 'broken' }, { result: {} }]
+    for (const answer of answers) {
+      const { rpc, feed } = harness()
+      const asked = rpc.request('thread/read', { threadId: 'thr_1' })
+      feed({ id: 1, ...answer })
+      await expect(asked).rejects.toBeInstanceOf(CodexAnswerError)
+    }
+    const { rpc } = harness(1)
+    await expect(rpc.request('thread/read', { threadId: 'thr_1' })).rejects.not.toBeInstanceOf(CodexAnswerError)
+    const asked = harness().rpc
+    const gone = asked.request('thread/read', { threadId: 'thr_1' })
+    asked.fail(new Error('gone'))
+    await expect(gone).rejects.not.toBeInstanceOf(CodexAnswerError)
   })
 
   it('rejects the request whose error is not a JSON-RPC error', async () => {

@@ -213,6 +213,23 @@ function cachedTree(key: string, files: SessionFiles | undefined, events: readon
   return tree
 }
 
+/** When each Subagent of a live Session last started, by the ids its steps may name it by. */
+function lastStarts(events: readonly AgentEvent[]): ReadonlyMap<string, number> {
+  const starts = new Map<string, number>()
+  for (const event of events) {
+    if (event.type !== 'subagent' || event.phase !== 'started' || event.at === undefined) continue
+    for (const id of [event.toolUseId, event.taskId]) if (id !== null) starts.set(id, event.at)
+  }
+  return starts
+}
+
+/**
+ * Whether the end the tree has of a Subagent is of a task before the one that started at `startedAt`: Codex names a Subagent
+ * by its thread whatever the number of its tasks, and the tree may have been read before the last (worfy-polish ticket 613).
+ */
+const endedBefore = ({ startedAt: first, durationMs }: SubagentInfo, startedAt: number | undefined): boolean =>
+  startedAt !== undefined && first !== null && durationMs !== null && first + durationMs < startedAt
+
 /**
  * The Subagent trees of several Sessions of the Project at `root`, by Session id, kept current
  * while the calling component is mounted. The same object while nothing changed.
@@ -259,9 +276,12 @@ export function useSubagentTrees(root: string | undefined, sessionIds: readonly 
   // Codex Session sends no event at the end of a Subagent's own Subagent, so only its tree tells.
   useEffect(() => {
     for (const [sessionId, tree] of trees) {
+      const log = useSessionLogs.getState().logs[sessionId]
+      if (log?.steps === undefined) continue
+      const startedAt = lastStarts(log.events)
       const ended = flattenSubagents(tree).flatMap((info) => {
         const key = info.status === 'running' ? null : subagentLineKey(info)
-        return key === null ? [] : [key]
+        return key === null || endedBefore(info, startedAt.get(key)) ? [] : [key]
       })
       if (ended.length > 0) dropSubagentSteps(sessionId, ended)
     }

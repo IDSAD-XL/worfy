@@ -325,6 +325,8 @@ export interface RunSession {
   removeQueued(id: string): boolean
   /** The Session's live background tasks, ambient ones left out (ADR-0029). */
   backgroundTasks(): BackgroundTask[]
+  /** Whether a turn may start with the end of a background task (Session.reportTurn); absent: it may. False: nothing waits for one. */
+  readonly reportTurn?: boolean
   /** Force stop: holds the queue, interrupts a running turn and waits for it, `timeoutMs` at most (Session.halt). */
   halt(timeoutMs?: number): Promise<unknown>
   /**
@@ -4946,7 +4948,7 @@ export class Autopilot {
 
   /**
    * In phase `tasks`, the wait for the background tasks: their limit while any lives, the grace
-   * time for the task-notification turn once none does. Set when the phase begins and, with
+   * time for the task-notification turn once none does, none on a Vendor that starts no such turn. Set when the phase begins and, with
    * `restart`, set again on every task event; cleared in every other phase. When the limit runs
    * out, a live task whose output file changed since it was set starts it over.
    */
@@ -4956,7 +4958,10 @@ export class Autopilot {
     if (!tasks || restart) this.clearTasksTimer(run)
     if (!tasks || run.tasksTimer !== null) return
     const live = this.liveTasks(run)
-    const ms = live.length > 0 ? (this.deps.backgroundStallMs ?? BACKGROUND_STALL_MS) : (this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
+    // A request parked for the owner starts the limit over (below), so it needs the time there too.
+    const noWait = run.session?.reportTurn === false && (run.session.parkedRequests?.() ?? 0) === 0
+    const grace = noWait ? 0 : (this.deps.tasksGraceMs ?? TASKS_GRACE_MS)
+    const ms = live.length > 0 ? (this.deps.backgroundStallMs ?? BACKGROUND_STALL_MS) : grace
     // The output files of the live tasks as the limit starts; none in the grace time, when no task lives.
     const marks: OutputMarks | null = live.length > 0 ? outputMarks(run.taskOutputs, live) : null
     run.tasksTimer = this.awakeLimit(ms, () => {
@@ -4968,7 +4973,7 @@ export class Autopilot {
         // in one silent Bash, worfy-polish ticket 61): the limit starts over.
         if (marks !== null && outputChanged(marks, outputMarks(run.taskOutputs, this.liveTasks(run)))) return this.tasksTimer(run, false)
         return this.readAndFeed(run, 'stop', (tickets) => {
-          run.turnMayCome = true
+          run.turnMayCome = run.session?.reportTurn !== false
           return { type: 'tasks-timeout', tasks: this.liveTasks(run).length, tickets }
         }, 'claims')
       })

@@ -39,8 +39,19 @@ export type CodexRpcEvent =
   /** A line that is not a JSON message. */
   | { type: 'error'; message: string; line: string }
 
+/**
+ * The error a request is rejected with when the app-server answered it, but with nothing worfy can use: a JSON-RPC error
+ * (CodexRpcError), or an answer the schema of the pinned Codex does not know. The app-server lives and answers the next one.
+ */
+export class CodexAnswerError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'CodexAnswerError'
+  }
+}
+
 /** The error a request is rejected with when the app-server answers it with a JSON-RPC error. */
-export class CodexRpcError extends Error {
+export class CodexRpcError extends CodexAnswerError {
   constructor(
     readonly method: string,
     readonly code: number,
@@ -203,7 +214,7 @@ export class CodexRpc {
       const error = message.error
       if (!isObject(error) || typeof error.code !== 'number' || typeof error.message !== 'string') {
         this.unknown(waiting.method, ['the error of the answer is not a JSON-RPC error'], line)
-        waiting.reject(new Error(`Codex app-server answered ${waiting.method} with an error worfy cannot read: ${line}`))
+        waiting.reject(new CodexAnswerError(`Codex app-server answered ${waiting.method} with an error worfy cannot read: ${line}`))
         return
       }
       waiting.reject(new CodexRpcError(waiting.method, error.code, error.message, error.data))
@@ -212,7 +223,7 @@ export class CodexRpc {
     const problems = this.schema.result(message.result, waiting.method)
     if (problems.length > 0) {
       this.unknown(waiting.method, problems, line)
-      waiting.reject(new Error(`Codex app-server answered ${waiting.method} with a result the pinned Codex does not have: ${problems.join('; ')}`))
+      waiting.reject(new CodexAnswerError(`Codex app-server answered ${waiting.method} with a result the pinned Codex does not have: ${problems.join('; ')}`))
       return
     }
     waiting.resolve(message.result)

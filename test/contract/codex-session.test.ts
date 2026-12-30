@@ -1942,6 +1942,8 @@ describe('the Subagents of a Codex Session while its turn runs and after it', ()
       session.send('Do it')
       await eventually(() => results() === 1 && session.state === 'idle', 'the end of the turn')
       expect(SUBAGENT_LOOKS * SUBAGENT_LOOK_MS).toBeGreaterThan(BACKGROUND_STALL_MS)
+      // As the tree of the Subagents gives them up (codex-subagents.test.ts).
+      expect(SUBAGENT_LOOKS * SUBAGENT_LOOK_MS).toBe(90 * 60_000)
       vi.advanceTimersByTime((SUBAGENT_LOOKS - 1) * SUBAGENT_LOOK_MS)
       await session.commands()
       await eventually(() => events.some((event) => event.type === 'tool_use' && event.parentToolUseId === 'thr_sub_b'), 'a sign of the Subagent')

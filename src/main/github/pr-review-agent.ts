@@ -17,7 +17,8 @@
 //   done, or stopped with the reason when the last turn failed or was interrupted, worfy-polish ticket 496) or the
 //   Session closes (stopped), and on Stop. The work ends with a turn, which the Session counts (turnsEnded), so one
 //   shorter than the time between two looks ends it too, but not while a background task of the
-//   Session lives: its end starts one more turn, waited for TASKS_GRACE_MS at most (worfy-polish ticket 409). A mark of
+//   Session lives: its end starts one more turn, waited for TASKS_GRACE_MS at most (worfy-polish ticket 409), and on a
+//   Vendor that starts none (Session.reportTurn) not waited for. A mark of
 //   the end that failed is tried again at the next look; a draft that cannot be read then is given END_LOOKS looks
 //   (worfy-polish ticket 378).
 // - After `done` a person may ask the Session for one more comment, which bin/pr-review-draft still writes (worfy-polish
@@ -60,7 +61,7 @@ export const AGENT_POLL_MS = 500
 export const END_LOOKS = 10
 
 /** What a Session of an Agent review needs: its first message, its stop, its state, how its turns ended and its background tasks. */
-export type AgentSession = Pick<Session, 'send' | 'stopWork' | 'state' | 'turnsEnded' | 'backgroundTasks'>
+export type AgentSession = Pick<Session, 'send' | 'stopWork' | 'state' | 'turnsEnded' | 'backgroundTasks' | 'reportTurn'>
 
 export interface PrReviewAgentDeps {
   drafts: Pick<PrReviewDrafts, 'draft' | 'setAgent' | 'changeNow' | 'startForRun' | 'removeIf'>
@@ -484,6 +485,8 @@ export class PrReviewAgent {
       const session = this.session(entry.sessionId)
       state = session.state
       tasks = session.backgroundTasks().length
+      // No turn is due after the last task on a Vendor that starts none (worfy-polish ticket 613).
+      if (!session.reportTurn) entry.tasksAt = null
       const { count, failure: why } = session.turnsEnded
       // The Session counts its turns: one that began and ended between two looks was never seen busy.
       if (count !== entry.ended) {
