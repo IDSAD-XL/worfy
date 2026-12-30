@@ -68,13 +68,14 @@ describe('a git repository git does not read', () => {
     mkdirSync(lost)
     writeFileSync(join(lost, '.git'), `gitdir: ${join(scratch, 'gone', '.git', 'worktrees', 'lost')}\n`)
     for (const reason of await reasons(lost, runGit)) {
-      // Its words are its own: an older git names the repository that is gone, a newer one the `.git` file that names it.
-      expect(reason).toMatch(/^git could not read .*lost: .*(?:gone|lost.\.git)/u)
+      // Its words are its own: an older git names the repository that is gone, a newer one the `.git` file that names it, and
+      // 2.54 neither.
+      expect(reason).toMatch(/^git could not read .*lost: .*(?:gone|lost.\.git|\(null\))/u)
       expect(reason).not.toContain('is not a git repository')
     }
   })
 
-  it.each(['fatal: not a git repository: /srv/gone/.git/worktrees/lost', 'fatal: gitfile does not point to a valid repository: /srv/lost/.git'])('nor is it a plain folder by the words of either git: %s', async (words) => {
+  it.each(['fatal: not a git repository: /srv/gone/.git/worktrees/lost', 'fatal: gitfile does not point to a valid repository: /srv/lost/.git', 'fatal: not a git repository: (null)'])('nor is it a plain folder by the words of any git: %s', async (words) => {
     const shop = repository('shop')
     for (const reason of await reasons(shop, () => Promise.reject(new Error(words)))) expect(reason).toBe(`git could not read ${shop}: ${words.replace('fatal: ', '')}`)
   })
