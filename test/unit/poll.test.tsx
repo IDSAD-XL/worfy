@@ -410,6 +410,14 @@ describe('an answered question', () => {
     expect(css).toMatch(/\.w-poll \.w-poll__foot > \.w-button--primary \{\s*font-weight: 600;/u)
   })
 
+  // jsdom lays nothing out: a placeholder of two lines in a narrow chat became one with the first letter (worfy-polish ticket 612).
+  it('keeps the field of the person’s own words one line high while it is empty, and names it whole', () => {
+    const css = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'renderer', 'polls', 'poll.css'), 'utf8')
+    expect(/\.w-poll__own::placeholder \{([^}]*)\}/u.exec(css)?.[1]).toMatch(/white-space: nowrap;/u)
+    render(<Chat events={ASKED} />)
+    expect(own(3).getAttribute('aria-label')).toBe(own(3).placeholder)
+  })
+
   it('chooses nothing by the keys of a link or a code block in the advice: they scroll', async () => {
     render(<Chat events={[SKILL, says(ROUND.replace('it is instant.', 'see [the price list](https://example.com/prices).'))]} />)
     type(2, 'my own words')
@@ -792,6 +800,19 @@ describe('the keyboard', () => {
     expect(fireEvent.keyDown(own(3), { key: 'a', repeat: true })).toBe(true)
   })
 
+  // worfy-polish ticket 612: the press that sent the answers goes on over the line that took the focus.
+  it('neither opens nor closes the folded poll with the rest of the press that sent it', async () => {
+    render(<Chat events={ASKED} />)
+    fireEvent.click(yes(1))
+    button('Send answers').focus()
+    await sendAll()
+    const line = screen.getByTestId('poll-fold')
+    expect(focused()).toBe(line)
+    // The browser clicks a button at each Enter that nothing prevented.
+    expect(fireEvent.keyDown(line, { key: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(line, { key: 'Enter' })).toBe(true)
+  })
+
   it('sends nothing while no question has an answer', async () => {
     render(<Chat events={ASKED} />)
     type(1, '   ')
@@ -810,6 +831,12 @@ describe('a folded poll', () => {
     expect(poll().textContent).toContain('➡️ Thirty days.')
     fireEvent.click(screen.getByTestId('poll-fold'))
     expect(poll().textContent).not.toContain('❓')
+  })
+
+  it('says in a tooltip the whole of its line, which a narrow chat cuts', () => {
+    render(<Chat events={[...ASKED, person('1 yes, the rest later')]} />)
+    const whole = '4 questions: Storage, Refund target, Price, Logs'
+    expect(within(poll()).getByText(whole).title).toBe(whole)
   })
 
   it('answered in the chat can be opened again, with what was filled in, and folded back', async () => {

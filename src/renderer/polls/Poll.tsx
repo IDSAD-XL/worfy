@@ -93,6 +93,13 @@ const Said = ({ text, className, find, ...rest }: TextProps & { text: string; cl
     </div>
   )
 
+/** One press of Enter does one thing: held, it would press again what it has just pressed, or what took the focus from it. */
+const onePress = (event: KeyboardEvent<HTMLElement>): void => {
+  if (!event.repeat || event.key !== 'Enter') return
+  event.preventDefault()
+  event.stopPropagation()
+}
+
 /** What a control gets: `act` on a press; inactive with the reason `hint`, or without one while `off`. */
 const control = <E,>(hint: string | null, off: boolean, act: (event: E) => void, title?: string) => ({
   ...writeAction<E>(hint, off ? () => undefined : act, title),
@@ -214,7 +221,7 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
     return (
       <section className="w-poll w-poll--folded" aria-label={name} data-no-quote="" data-testid="poll" data-state={waiting ? 'waiting' : answers !== null ? 'answered' : state.kind}>
         <div className="w-poll__line">
-          <button ref={fold} type="button" className="w-poll__fold" aria-expanded={draft.unfolded} title={draft.unfolded ? 'Hide the questions' : 'Show the questions as the agent wrote them'} data-testid="poll-fold" onClick={() => changePoll(key, { unfolded: !draft.unfolded })}>
+          <button ref={fold} type="button" className="w-poll__fold" aria-expanded={draft.unfolded} title={draft.unfolded ? 'Hide the questions' : 'Show the questions as the agent wrote them'} data-testid="poll-fold" onKeyDown={onePress} onClick={() => changePoll(key, { unfolded: !draft.unfolded })}>
             <Chevron open={draft.unfolded} />
             <span className="w-poll__says">{says}</span>
             {answers === null ? <Words round={round} /> : <span className="w-poll__count">{countOf(answers)}</span>}
@@ -270,10 +277,8 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
       onKeyDownCapture={(event: KeyboardEvent<HTMLElement>) => {
         // The reason stands among the options: the kit would choose one by the arrows of a link in it. Here they scroll.
         if (event.key.startsWith('Arrow') && event.target instanceof Element && event.target.closest('.w-poll__reason') !== null) event.stopPropagation()
-        // One press of Enter does one thing: held, it would send again while main refuses, and write into the field it opened.
-        if (!event.repeat || event.key !== 'Enter') return
-        event.preventDefault()
-        event.stopPropagation()
+        // Held, Enter would send again while main refuses, and write into the field it opened.
+        onePress(event)
       }}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         if (event.nativeEvent.isComposing || !matchesShortcut(event.nativeEvent, SHORTCUTS.pollSend)) return
@@ -488,10 +493,15 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
 
 const countOf = (answers: readonly PollAnswer[]): string => `${answers.filter(({ given }) => given !== null).length} of ${answers.length}`
 
-/** What the round asks, in words, cut to the line. */
+/** What the round asks, in words, cut to the line; its tooltip has all of them. */
 function Words({ round }: { round: Round }) {
   const { shown } = useContext(MaskingContext)
-  return <span className="w-poll__words">{maskedText(roundInWords(round), shown)}</span>
+  const words = roundInWords(round)
+  return (
+    <span className="w-poll__words" title={unmask(words, shown)}>
+      {maskedText(words, shown)}
+    </span>
+  )
 }
 
 function givenWords(given: GivenAnswer): string {

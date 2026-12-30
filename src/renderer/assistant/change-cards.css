@@ -117,5 +117,7 @@
   font-size: var(--text-12);
 }
 .w-asst-changes__correct input::placeholder {
+  overflow: hidden;
   color: var(--text-muted);
+  text-overflow: ellipsis;
 }

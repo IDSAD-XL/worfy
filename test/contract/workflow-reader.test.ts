@@ -943,17 +943,17 @@ describe('workflow reader', () => {
     expect(peak).toBe(4)
   })
 
-  it('gives an empty model with the reason when epic-status is missing, and does not throw; the reason names both places it looked', async () => {
+  it('gives an empty model when epic-status is missing, and does not throw; the reason says what to do, in words and without a path', async () => {
     const repo = makeRepo(dir)
     const { model } = await readWorkflow({ root: repo, claudeHome: join(dir, 'no-such-home'), env: ownEnv })
     expect(model.tickets).toEqual([])
     expect(model.epics).toEqual([])
-    const legacy = join(dir, 'no-such-home', 'bin', 'epic-status')
-    const plugin = join(dir, 'no-such-home', 'worfy-harness', 'plugin', 'bin', 'epic-status')
-    expect(model.error).toEqual({ code: 'not-found', message: `epic-status not found: ${legacy} or ${plugin}` })
+    // The Epics section of the sidebar shows it as it is, of a Linked machine's Project too (worfy-polish ticket 612).
+    const missing = { code: 'not-found', message: "The Harness is not installed on the Project's machine, and worfy reads the Epics with it. Install it there in Settings → Health." }
+    expect(model.error).toEqual(missing)
     // A missing script is said before a missing node: neither file is there to run.
     const bare = await readCheckout(repo, epicStatusRunner(join(dir, 'no-such-home'), () => Promise.resolve(withPath(process.env, [emptyDir()]))))
-    expect(bare.error).toEqual({ code: 'not-found', message: `epic-status not found: ${legacy} or ${plugin}` })
+    expect(bare.error).toEqual(missing)
   })
 
   // worfy-windows ticket 05: the script runs as `node <script>`, node from the environment handed to the runner.

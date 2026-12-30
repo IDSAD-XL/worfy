@@ -33,6 +33,12 @@ export function mondayOf(week: string): string | undefined {
   return weekOf(monday) === week ? monday : undefined
 }
 
+/** The week that ended when `week` began; undefined when there is no such week. */
+export function precedingWeek(week: string): string | undefined {
+  const monday = mondayOf(week)
+  return monday === undefined ? undefined : weekOf(dayAt(Date.parse(`${monday}T00:00:00Z`) - DAY_MS))
+}
+
 const count = z.int().nonnegative()
 const week = z.string().regex(/^\d{4}-W\d{2}$/, 'a week is <year>-W<number>')
 const lines = z.object({

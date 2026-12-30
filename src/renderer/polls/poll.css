@@ -164,6 +164,13 @@
   field-sizing: content;
 }
 
+/* One line at any width: of two, the first letter typed would take one away, and the question would move. */
+.w-poll__own::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .w-poll__own:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;

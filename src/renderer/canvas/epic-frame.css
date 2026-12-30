@@ -391,13 +391,6 @@
   pointer-events: none;
 }
 
-/* The state chip of an open Ticket: neutral, like the F mockups. Its border and its 16 px line are
-   those of every chip with a border (`.w-chip--bordered`, theme/primitives.css). */
-.w-chip--open {
-  background: var(--surface-raised);
-  color: var(--text-secondary);
-}
-
 /* ── blocking arrows ───────────────────────────────────────────────────── */
 /* Thin and pale by default; the chain of a hovered or selected Ticket is lit (edge-focus.ts). An
    arrow from a done blocker is drawn only while lit (edge-types/RoutedEdge.tsx). */
