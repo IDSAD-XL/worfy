@@ -2,6 +2,7 @@
 // (worfy-polish ticket 183): the pause is the real Project store's, over a data folder of the test, and its lift has
 // main's own pass look again at once. The attention core, the duties, the Sessions and the Limits stand in; what the
 // closed list refuses and sends is test/unit/assistant-closed-list.test.ts.
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -58,7 +59,10 @@ vi.mock('../../src/main/agent/app-registry', () => ({
   sharedRegistry: () => ({
     observe: (sink: (sessionId: string, event: unknown) => void) => (stand.sinks.push(sink), () => undefined),
     vendorOf: () => 'claude',
-    get: () => ({ account: stand.account, info: () => ({ cwd: '/nowhere' }), state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }),
+    get: (id: string) => {
+      if (id === PROJECT) throw new Error(`no Session ${id}`)
+      return { account: stand.account, info: () => ({ cwd: '/nowhere' }), state: 'idle', unattended: false, backgroundTasks: () => [], send: (text: string) => (stand.sent.push(text), 'sent'), queued: () => ({ items: [], paused: false }), removeQueued: () => false, notice: () => undefined }
+    },
   }),
 }))
 
@@ -153,21 +157,23 @@ describe('the Limits waits of the app', () => {
 
 describe('the Limits a wake of the Orchestrator goes by', () => {
   it('are those of the account it runs under, whatever its Project names (worfy-polish ticket 603)', async () => {
-    const OLD = 'old00000example'
+    // The Limits outlive a repeat of this test: accounts of its own, and the first account free again at its end.
+    const run = randomUUID()
     const { appClosedList, startClosedList } = await import('../../src/main/assistant/actions/app')
     const { appAccountLimits } = await import('../../src/main/agent/limits')
     const refused = { utilization: 1, resetsAt: Math.floor(Date.now() / 1000) + 3 * 3600, status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
     const request = { action: 'wake-orchestrator', itemId: 'item-1', by: 'user' } as const
     stop = startClosedList({ power: { on: () => undefined } as never })
-    appAccountLimits().of(OLD).record([{ window: 'five_hour', state: refused }])
+    appAccountLimits().of(`old-${run}`).record([{ window: 'five_hour', state: refused }])
     // The Project names the first account, whose Limits are free.
     expect(appClosedList()?.check(request)).toBeNull()
-    stand.account = { account: OLD }
+    stand.account = { account: `old-${run}` }
     expect(appClosedList()?.check(request)).toBe('limits')
     // And the other way round: the account it runs under is free, that of the Project is used up.
     appAccountLimits().of(null).record([{ window: 'five_hour', state: refused }])
-    stand.account = { account: 'new00000example' }
+    stand.account = { account: `new-${run}` }
     expect(appClosedList()?.check(request)).toBeNull()
+    appAccountLimits().of(null).record([{ window: 'five_hour', state: { ...refused, utilization: 0, status: 'allowed', receivedAt: Date.now() + 1 } }])
     appAccountLimits().stop()
   })
 })
