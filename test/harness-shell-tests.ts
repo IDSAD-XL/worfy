@@ -72,12 +72,20 @@ export const UNMEASURED_SECONDS = 20
  * land and land-stage (split 2026-11-30, after the macOS push run 46370066782 cut land.test.sh off at 360 s) are one run
  * each on the Mac, alone: 60 and 54 s, where the whole file took 115 s. Windows is an estimate: the 656 s the whole file
  * took there, shared in the same proportion.
+ * The six guard-silent parts (split 2026-12-30: the whole file took 204-255 s on the Mac in Low Power Mode, and the gate cut
+ * it off twice at 360 s) are one run each on that slowed Mac, one after another. Windows is an estimate: the 198 s the
+ * whole file took there, shared in the same proportion.
  */
 export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
   windows: {
     'bin/tests/land.test.sh': 345,
     'bin/tests/land-stage.test.sh': 311,
-    'hooks/tests/guard-silent.test.sh': 198,
+    'hooks/tests/guard-silent-api.test.sh': 48,
+    'hooks/tests/guard-silent-folder.test.sh': 43,
+    'hooks/tests/guard-silent-check.test.sh': 38,
+    'hooks/tests/guard-silent-file.test.sh': 31,
+    'hooks/tests/guard-silent.test.sh': 29,
+    'hooks/tests/guard-silent-full.test.sh': 10,
     'bin/tests/profile-set-move-recover.test.sh': 137,
     'bin/tests/profile-schema2.test.sh': 131,
     'bin/tests/wave-gate-merge.test.sh': 114,
@@ -144,7 +152,12 @@ export const MEASURED_SECONDS: { windows: Seconds; other: Seconds } = {
     'bin/tests/skill-positional-tokens.test.sh': 2,
   },
   other: {
-    'hooks/tests/guard-silent.test.sh': 97,
+    'hooks/tests/guard-silent-api.test.sh': 62,
+    'hooks/tests/guard-silent-folder.test.sh': 56,
+    'hooks/tests/guard-silent-check.test.sh': 49,
+    'hooks/tests/guard-silent-file.test.sh': 40,
+    'hooks/tests/guard-silent.test.sh': 38,
+    'hooks/tests/guard-silent-full.test.sh': 13,
     'bin/tests/profile-set-move-recover.test.sh': 63,
     'bin/tests/land.test.sh': 60,
     'bin/tests/land-stage.test.sh': 54,

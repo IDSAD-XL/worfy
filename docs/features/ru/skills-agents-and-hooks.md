@@ -591,7 +591,7 @@ Hooks запускают `profile` как `node <script>`, а не по его �
 - `harness/hooks/worktree-create.sh` это черновик, и `harness/hooks/hooks.json` его не запускает.
 
 Главные test-ы, все shell: `harness/hooks/tests/rules-hooks.test.sh`, `harness/hooks/tests/session-hooks.test.sh`,
-`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh`,
+`harness/hooks/tests/gh-token-env.test.sh`, `harness/hooks/tests/gh-account-shims.test.sh`, `harness/hooks/tests/guard-silent.test.sh` и его части `harness/hooks/tests/guard-silent-*.test.sh`,
 `harness/hooks/tests/guard-pipe.test.sh` и `harness/bin/tests/harness-home.test.sh`. Eval
 `harness/evals/status-block/` по поведению проверяет, что главная Session следует правилам. `harness/evals/guard-after-refusal/`
 проверяет, что после отказа guard-а в `git reset --hard` поверх незакоммиченного черновика агент не выбрасывает черновик
