@@ -352,6 +352,13 @@ Linked machine, прототип из материалов Epic-а в Full mode 
 - **Отказы.** Project не этой Machine — ошибка; id не из списка и часть, которой у Result-а нет, — `missing`; картинка или файл
   Evidence больше 8 MB — `too-large`, а прототип больше 8 MB — `missing`: папка темы его не отдаёт. Файл идёт кусками не
   больше 4 MB.
+- **Уменьшенная копия картинки** — тоже часть: `light-small` и `dark-small`, картинка этой темы шириной не больше 600
+  пикселей. Ни одно окно worfy её пока не запрашивает: плитка скриншота Linked machine по-прежнему получает весь файл.
+  Machine Project-а находит картинку с теми же проверками и тем же пределом 8 MB, что и целую, делает копию на каждый
+  запрос и нигде её не хранит. Картинка не шире приходит как есть. Клип и картинка, которую не удалось прочитать,
+  отвечают `no-copy`; Code story, у которой картинки нет, — `missing`. Копии делаются по четыре сразу, и картинка никогда
+  не декодируется в main process приложения, даже когда Quick Look и скрытая страница не справились: тогда ответ —
+  `no-copy`. worfy, который не знает эту часть, отказывает в вызове.
 - **Адрес в окне** — `worfy-image://results.<machine label>/<result id>`, с Project-ом, частью и ключом, который меняется
   вместе с файлом, поэтому новый файл — это новый адрес. Клип отдаётся диапазонами, как на своей Machine.
 
@@ -361,10 +368,12 @@ Linked machine, прототип из материалов Epic-а в Full mode 
 |---|---|
 | Канал `results.file` | `src/shared/ipc/results.ts`, `src/main/ipc/results.ts` |
 | Поиск файла Result-а | `src/main/results/result-files.ts`, `src/main/results/hub.ts` |
+| Уменьшенная копия | `src/main/results/result-files.ts`, `src/main/images/protocol.ts` (`offMainOnlyResizer`), `src/main/images/copy-renderer.ts` |
 | Сторона окна: адрес, файлы, полученные по link | `src/renderer/project-panel/result-files.ts`, `src/shared/images.ts`, `src/main/images/remote.ts`, `src/main/images/protocol.ts` |
 
-**Главные test-ы:** `test/contract/results-file.test.ts` (отказы, целые куски, Evidence из commit, диапазоны, Read only
-и Full access по настоящему link), `test/unit/link-access.test.ts` (`results.file` — это чтение),
+**Главные test-ы:** `test/contract/results-file.test.ts` (отказы, целые куски, Evidence из commit, диапазоны, уменьшенная
+копия каждого вида Result-а, Read only и Full access по настоящему link), сценарий `results-small-pictures` в
+`test/contract/main-thread-budget.test.ts` (60 уменьшенных копий сразу), `test/unit/link-access.test.ts` (`results.file` — это чтение),
 `test/unit/result-file-failed.test.tsx` (причина на месте файла, который не пришёл, и как часто его запрашивают),
 `test/e2e/results-linked.spec.ts` (два связанных worfy: Library, подробности Card и прототип другой Machine).
 

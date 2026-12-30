@@ -8,6 +8,8 @@
 // - B serves only the file the Result names, whole, in pieces of at most 4 MB: a Card's picture, an Evidence file from
 //   the commit of its line (not the one on the disk), a prototype's .html. It refuses a Project not of this Machine, an
 //   id not in the list, a part the Result has not, a file over the limit; no path ever comes in.
+// - The smaller copies (`light-small`, `dark-small`; worfy-mobile ticket 27), over a stand-in of the resizer: made of the
+//   bytes the whole part reads, inside the same limits; what each Result without a copy answers; how many at once.
 // - A shows the file at worfy-image://results.<machine label>/…, a clip in ranges; a B whose worfy does not know the
 //   channel is a 502, which the window shows as its placeholder.
 // - Over a real link connection (link-bench.ts, 127.0.0.1 only): `results.file` answers at Read only; Pin is refused at
@@ -15,20 +17,21 @@
 //
 // Every Project, file and Machine here is invented. Never run here: a real Claude Code or Agent SDK, Bonjour.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { addClient } from '../../src/main/broadcast'
 import { pinnedCardHandlers } from '../../src/main/ipc/pinned-card'
-import { createImageHandler, imageStatus } from '../../src/main/images/protocol'
+import { createImageHandler, imageStatus, pngSize, type PictureResizer } from '../../src/main/images/protocol'
 import { createLinkedImageSource } from '../../src/main/images/remote'
 import { cardPictureImageStore, evidenceImageStore } from '../../src/main/images/stores'
 import { fetchLinkedFile, FILE_CHUNK_BYTES, type LinkedFileDeps } from '../../src/main/link/file-chunks'
 import { readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { prototypeTopicFolder } from '../../src/main/product/topic'
 import { ResultsHub } from '../../src/main/results/hub'
-import { readResultFileChunk, type ResultFileRequest, type ResultFilesDeps } from '../../src/main/results/result-files'
+import { COPIES_AT_ONCE, readResultFileChunk, type ResultFileRequest, type ResultFilesDeps } from '../../src/main/results/result-files'
 import { fullLayout } from '../../src/main/workflow/folder'
 import { machineLabel } from '../../src/shared/cards/bridge'
 import { cardPicturesStore, evidenceImagesStore, IMAGE_SCHEME, resultFileUrl } from '../../src/shared/images'
@@ -86,6 +89,24 @@ const COMMITTED_LIGHT = bytesOf(3000, 3)
 const DISK_LIGHT = bytesOf(3000, 4)
 const COMMITTED_DARK = bytesOf(2000, 5)
 const CLIP = bytesOf(70_000, 6)
+/** A PNG as far as its header: `width` × 400, then bytes told apart by `seed`, `size` in all. */
+const pngOf = (width: number, size: number, seed: number): Buffer => {
+  const out = bytesOf(size, seed)
+  out.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  out.writeUInt32BE(13, 8)
+  out.write('IHDR', 12, 'latin1')
+  out.writeUInt32BE(width, 16)
+  out.writeUInt32BE(400, 20)
+  return out
+}
+const CARD_LIGHT = pngOf(1600, 3000, 7)
+const CARD_DARK = pngOf(1600, 3000, 8)
+const WIDE_LIGHT = pngOf(1280, 3000, 9)
+const WIDE_ON_DISK = pngOf(1280, 3000, 10)
+const WIDE_DARK = pngOf(1280, 3000, 11)
+/** Exactly as wide as a copy, and longer than one piece. */
+const NARROW = pngOf(600, 5 * MB, 12)
+const FLAT = pngOf(1280, 40, 13)
 const BOARD = Buffer.from('<!doctype html><html><head><title>Board</title></head><body>board</body></html>')
 
 const git = (args: string[]): string =>
@@ -104,6 +125,10 @@ beforeAll(() => {
   write(evidence('03-panel-light.png'), COMMITTED_LIGHT)
   write(evidence('03-panel-dark.png'), COMMITTED_DARK)
   write(evidence('03-run.webm'), CLIP)
+  write(evidence('04-wide-light.png'), WIDE_LIGHT)
+  write(evidence('04-wide-dark.png'), WIDE_DARK)
+  write(evidence('04-narrow.png'), NARROW)
+  write(evidence('04-flat.png'), FLAT)
   write(join(topicDir, 'board.html'), BOARD)
   git(['add', '-A'])
   git(['commit', '-q', '-m', 'first'])
@@ -111,6 +136,9 @@ beforeAll(() => {
   git(['update-ref', 'refs/remotes/origin/main', commit])
   // The folder lags behind main no more: its file differs from the one of the commit the line was read from.
   write(evidence('03-panel-light.png'), DISK_LIGHT)
+  write(evidence('04-wide-light.png'), WIDE_ON_DISK)
+  write(join(picturesDir, `c4.${STAMP}.light.png`), CARD_LIGHT)
+  write(join(picturesDir, `c4.${STAMP}.dark.png`), CARD_DARK)
   write(join(topicDir, 'big.html'), Buffer.concat([Buffer.from('<!doctype html>'), Buffer.alloc(8 * MB)]))
   write(join(picturesDir, `c1.${STAMP}.light.png`), CARD_PICTURE)
   write(join(picturesDir, `c2.${STAMP}.light.png`), BIG_PICTURE)
@@ -122,8 +150,25 @@ const NO_ORIGIN = { session: null, epic: null, ticket: null, pr: null, topic: nu
 const AT = '2026-11-01T00:00:00.000Z'
 const picture = (light: string | null) => ({ status: 'picture', stamp: STAMP, light, dark: null, gaveUp: false }) as const
 
+/** A screenshot of Ticket 4, `dark` its dark shot; `at` null — from the folder, not from a commit. */
+const shot = (file: string, dark: string | null, at: string | null): Result => ({
+  id: `screenshot:e/evidence/${file}`,
+  kind: 'screenshot',
+  title: file,
+  at: AT,
+  origin: { ...NO_ORIGIN, epic: 'e', ticket: 4 },
+  image: { status: 'evidence', path: `e/evidence/${file}`, darkPath: dark === null ? null : `e/evidence/${dark}`, commit: at },
+  open: { kind: 'evidence', path: `e/evidence/${file}` },
+})
+
 /** The list of B's Project, as the list gives it. */
 const RESULTS = (): Result[] => [
+  { id: 'card:c4', kind: 'card', title: 'Both themes', at: AT, origin: NO_ORIGIN, image: { ...picture(`c4.${STAMP}.light.png`), dark: `c4.${STAMP}.dark.png` }, open: { kind: 'card', cardId: 'c4' } },
+  shot('04-wide-light.png', '04-wide-dark.png', commit),
+  { ...shot('04-wide-light.png', null, null), id: 'screenshot:on-disk' },
+  shot('04-narrow.png', null, commit),
+  shot('04-flat.png', null, commit),
+  shot('04-gone.png', null, null),
   { id: 'card:c1', kind: 'card', title: 'Plan', at: AT, origin: NO_ORIGIN, image: picture(`c1.${STAMP}.light.png`), open: { kind: 'card', cardId: 'c1' } },
   { id: 'card:c2', kind: 'card', title: 'Large', at: AT, origin: NO_ORIGIN, image: picture(`c2.${STAMP}.light.png`), open: { kind: 'card', cardId: 'c2' } },
   { id: 'prototype:parity/board.html', kind: 'prototype', title: 'Board', at: AT, origin: { ...NO_ORIGIN, topic: 'parity' }, image: picture(null), open: { kind: 'file', path: 'docs/product/parity/board.html' } },
@@ -149,6 +194,16 @@ const RESULTS = (): Result[] => [
   { id: 'story:e/story.md', kind: 'story', title: 'Story', at: AT, origin: NO_ORIGIN, image: { status: 'none', reason: 'story' }, open: { kind: 'story', path: 'e/story.md' } },
 ]
 
+/** The copy the stand-in of the resizer makes: a few bytes that name the picture it was given and the width. */
+const copyOf = (bytes: Uint8Array, width = 600): Buffer => Buffer.from(`copy:${width}:${createHash('sha256').update(bytes).digest('hex')}`)
+/** As the app's: null for a picture no wider, a rejection for bytes that are no picture. */
+const standInResizer: PictureResizer = async (bytes, width) => {
+  const size = pngSize(bytes)
+  if (size === null) throw new Error('The source image could not be decoded.')
+  return size.width <= width ? null : { bytes: new Uint8Array(copyOf(bytes, width)), type: 'image/jpeg' }
+}
+let resize: Mock<PictureResizer>
+
 let hub: ResultsHub
 /** What B's main reads for `results.file`, as src/main/ipc/results.ts gives it (appResultFile). */
 let deps: ResultFilesDeps
@@ -163,7 +218,9 @@ beforeEach(async () => {
     evidence: (projectId) =>
       evidenceImageStore(evidenceImagesStore(projectId)!, { ids: () => [PROJECT], rootOf: () => root, layoutOf: (at) => Promise.resolve({ ...fullLayout(at), finish: 'pr-green-ci' }) }),
     prototypeTopic: (_projectId, topic) => Promise.resolve(prototypeTopicFolder(fullLayout(root), topic)),
+    resize: (bytes, width) => resize(bytes, width),
   }
+  resize = vi.fn(standInResizer)
   const { registerIpc, appUrlMatcher } = await import('../../src/main/ipc/index')
   const { resultsHandlers } = await import('../../src/main/ipc/results')
   handlers = new Map()
@@ -278,6 +335,114 @@ describe('results.file on the Machine of the Project', () => {
   })
 })
 
+describe('the smaller copy of a picture, light-small and dark-small (worfy-mobile ticket 27)', () => {
+  /** The answer to one call for `part`, its bytes as a Buffer. */
+  const ask = async (resultId: string, part: string): Promise<{ status: string; extension?: string; size?: number; bytes?: Buffer }> => {
+    const answer = await callB({ projectId: PROJECT, resultId, part })
+    if (!answer.ok) throw new Error(answer.error)
+    const { status, extension, size, base64 } = answer.value as { status: string; extension?: string; size?: number; base64?: string }
+    return { status, ...(extension === undefined ? {} : { extension }), ...(size === undefined ? {} : { size }), ...(base64 === undefined ? {} : { bytes: Buffer.from(base64, 'base64') }) }
+  }
+  const made = (picture: Buffer) => ({ status: 'file', extension: '.jpg', size: copyOf(picture).byteLength, bytes: copyOf(picture) })
+
+  it('a Card’s picture in either theme, and a screenshot and its dark shot, come as a copy 600 pixels wide of the bytes the whole part has', async () => {
+    expect(await ask('card:c4', 'light-small')).toEqual(made(CARD_LIGHT))
+    expect(await ask('card:c4', 'dark-small')).toEqual(made(CARD_DARK))
+    // From the commit of its line; without a commit, from the folder.
+    expect(await ask('screenshot:e/evidence/04-wide-light.png', 'light-small')).toEqual(made(WIDE_LIGHT))
+    expect(await ask('screenshot:e/evidence/04-wide-light.png', 'dark-small')).toEqual(made(WIDE_DARK))
+    expect(await ask('screenshot:on-disk', 'light-small')).toEqual(made(WIDE_ON_DISK))
+    resize.mockResolvedValueOnce({ bytes: new Uint8Array([1, 2, 3]), type: 'image/png' })
+    expect(await ask('card:c4', 'light-small')).toEqual({ status: 'file', extension: '.png', size: 3, bytes: Buffer.from([1, 2, 3]) })
+  })
+
+  it('a picture 600 pixels wide already comes as it is, in pieces; so does one whose copy would be no smaller', async () => {
+    const id = 'screenshot:e/evidence/04-narrow.png'
+    expect(fileOf(await whole(id, 'light-small'))).toEqual({ extension: '.png', bytes: NARROW.toString('hex') })
+    expect(calls).toHaveLength(2)
+    expect(await ask('screenshot:e/evidence/04-flat.png', 'light-small')).toEqual({ status: 'file', extension: '.png', size: FLAT.byteLength, bytes: FLAT })
+  })
+
+  it('a clip and a picture nothing can read have no copy; a clip is not read for it', async () => {
+    const committed = vi.fn(async () => ({ bytes: CLIP }) as const)
+    const store = { dir: root, names: /^e\/evidence\/.+$/u, limit: 8 * MB, nested: true, media: true, committed } as const
+    const request = { projectId: PROJECT, resultId: 'clip:e/evidence/03-run.webm', part: 'light-small', offset: 0, length: FILE_CHUNK_BYTES } as const
+    expect(await readResultFileChunk({ ...deps, evidence: async () => store }, request)).toEqual({ status: 'no-copy' })
+    expect(committed).not.toHaveBeenCalled()
+    expect(resize).not.toHaveBeenCalled()
+    // Bytes that are no picture, by the commit and from the disk; and a copy of no bytes.
+    expect(await ask('screenshot:e/evidence/03-panel-light.png', 'light-small')).toEqual({ status: 'no-copy' })
+    expect(await ask('card:c1', 'light-small')).toEqual({ status: 'no-copy' })
+    resize.mockResolvedValueOnce({ bytes: new Uint8Array(), type: 'image/jpeg' })
+    expect(await ask('card:c4', 'light-small')).toEqual({ status: 'no-copy' })
+  })
+
+  it('what has no picture is missing: a Code story, a theme not taken, a file that is gone, an id not in the list', async () => {
+    for (const [resultId, part] of [
+      ['story:e/story.md', 'light-small'],
+      ['card:c1', 'dark-small'],
+      ['clip:e/evidence/03-run.webm', 'dark-small'],
+      ['prototype:parity/board.html', 'light-small'],
+      ['screenshot:e/evidence/04-gone.png', 'light-small'],
+      ['card:c3', 'light-small'],
+      ['e/evidence/04-wide-light.png', 'light-small'],
+    ] as const) {
+      expect(await ask(resultId, part), `${resultId} ${part}`).toEqual({ status: 'missing' })
+    }
+    expect(resize).not.toHaveBeenCalled()
+  })
+
+  it('a picture over the limit is too large, from the folder and from a commit, and is given to no resizer', async () => {
+    expect(await ask('card:c2', 'light-small')).toMatchObject({ status: 'too-large' })
+    const request = { projectId: PROJECT, resultId: 'screenshot:e/evidence/04-wide-light.png', part: 'light-small', offset: 0, length: FILE_CHUNK_BYTES } as const
+    for (const file of ['too-large', { bytes: BIG_PICTURE }] as const) {
+      const evidence = async () => ({ dir: root, names: /^e\/evidence\/.+$/u, limit: 8 * MB, nested: true, media: true, committed: async () => file }) as const
+      expect(await readResultFileChunk({ ...deps, evidence }, request)).toMatchObject({ status: 'too-large' })
+    }
+    expect(resize).not.toHaveBeenCalled()
+  })
+
+  it('a Project that is not of this Machine is refused, and nothing is written into the repository or beside the Card pictures', async () => {
+    expect((await callB({ projectId: 'other-0000000b', resultId: 'card:c4', part: 'light-small' })).ok).toBe(false)
+    const before = [git(['status', '--porcelain', '--ignored']), readdirSync(picturesDir)]
+    await ask('screenshot:e/evidence/04-wide-light.png', 'light-small')
+    await ask('card:c4', 'light-small')
+    expect([git(['status', '--porcelain', '--ignored']), readdirSync(picturesDir)]).toEqual(before)
+  })
+
+  it('a grid of 60 makes a few copies at once, and the same picture asked for by two is made once', async () => {
+    let now = 0
+    let most = 0
+    let full = (): void => undefined
+    const reached = new Promise<void>((resolve) => (full = () => void setTimeout(resolve, 50)))
+    const list = Array.from({ length: 60 }, (_, n): Result => ({ ...RESULTS()[0]!, id: `card:n${n}` }))
+    const slow: ResultFilesDeps = {
+      ...deps,
+      result: async (_projectId, id) => list.find((each) => each.id === id) ?? null,
+      resize: async (bytes) => {
+        most = Math.max(most, (now += 1))
+        // None ends before as many as may be made at once are; then a moment for one too many to begin.
+        if (now >= COPIES_AT_ONCE) full()
+        await reached
+        now -= 1
+        return { bytes: new Uint8Array(copyOf(bytes)), type: 'image/jpeg' }
+      },
+    }
+    const resized = vi.spyOn(slow, 'resize')
+    const answers = await Promise.all([...list, ...list].map(({ id }) => readResultFileChunk(slow, { projectId: PROJECT, resultId: id, part: 'light-small', offset: 0, length: FILE_CHUNK_BYTES })))
+    expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1)
+    expect(answers[0]).toMatchObject({ status: 'file', extension: '.jpg' })
+    expect(most).toBe(COPIES_AT_ONCE)
+    expect(resized).toHaveBeenCalledTimes(60)
+  })
+
+  it('a worfy that does not know a part refuses the call, as any value outside the list: an error, not a file', async () => {
+    const answer = await callB({ projectId: PROJECT, resultId: 'card:c4', part: 'light-tiny' })
+    expect(answer.ok).toBe(false)
+    expect(answer.ok ? null : answer.error).toMatch(/^results\.file: invalid input/)
+  })
+})
+
 describe('worfy-image://results.<machine label> on the Machine of the window', () => {
   const handle = createImageHandler(() => null, {}, createLinkedImageSource(link))
   const get = (url: string, range?: string) => handle({ url, method: 'GET', ...(range === undefined ? {} : { headers: new Headers({ Range: range }) }) })
@@ -311,6 +476,7 @@ describe('worfy-image://results.<machine label> on the Machine of the window', (
     calls = []
     const page = resultFileUrl(PROJECT, 'prototype:parity/board.html', 'light', B_LABEL, 'x').replace('part=light', 'part=prototype')
     expect((await get(page)).status).toBe(404)
+    expect((await get(page.replace('part=prototype', 'part=light-small'))).status).toBe(404)
     expect((await get(`${IMAGE_SCHEME}://results/${encodeURIComponent('card:c1')}?project=${PROJECT}&part=light`)).status).toBe(404)
     expect((await get(resultFileUrl(PROJECT, 'card:c1', 'light', B_LABEL, 'x').replace(`project=${PROJECT}&`, ''))).status).toBe(404)
     expect(calls).toEqual([])
@@ -357,6 +523,8 @@ describe('over a link connection: the access of A to B', () => {
     setAccess('read')
     const answer = await call('results.file', { projectId: PROJECT, resultId: 'prototype:parity/board.html', part: 'prototype' })
     expect(answer).toMatchObject({ ok: true, value: { status: 'file', extension: '.html', size: BOARD.byteLength } })
+    expect(await call('results.file', { projectId: PROJECT, resultId: 'card:c4', part: 'light-small' })).toMatchObject({ ok: true, value: { status: 'file', extension: '.jpg' } })
+    expect(await call('results.file', { projectId: PROJECT, resultId: 'clip:e/evidence/03-run.webm', part: 'light-small' })).toEqual({ ok: true, value: { status: 'no-copy' } })
     expect(await call('pinnedCard.set', { projectId: PROJECT, cardId: 'c1' })).toEqual({ ok: false, error: readOnlyRefusal('beta') })
   })
 

@@ -22,6 +22,7 @@ import {
   installImageProtocol,
   COPY_FALLBACK_LOG_INTERVAL_MS,
   copyOutcomes,
+  offMainOnlyResizer,
   parseImageUrl,
   PICTURE_COPY_TIME_LIMIT_MS,
   pictureResizerFor,
@@ -32,7 +33,7 @@ import {
   type ImageStore,
   type ImageStoreLocator,
 } from '../../src/main/images/protocol'
-import { CopyNotReady } from '../../src/main/images/copy-renderer'
+import { CopyLarger, CopyNotReady } from '../../src/main/images/copy-renderer'
 import { startWatchdog, type Block } from '../../src/main/perf/watchdog'
 import { ATTACHMENT_IMAGES_STORE, attachmentImageUrl, IMAGE_SCHEME, imageHost, parseImageHost } from '../../src/shared/images'
 import { removeTestTree } from '../remove'
@@ -520,6 +521,45 @@ describe('copies made outside main on every system (worfy-polish ticket 228)', (
     const system = parts(async () => null)
     expect(await pictureResizerFor('win32', system)(JPEG, 480)).toBeNull()
     expect(system.inMain).not.toHaveBeenCalled()
+  })
+
+  describe('for a grid of a phone, never in main (offMainOnlyResizer, worfy-mobile ticket 27)', () => {
+    /** The parts, and `ready`: resolves when the test lets the hidden renderer be ready. */
+    const grid = (answer?: Parameters<typeof parts>[0]) => {
+      let letReady = (): void => undefined
+      const promise = new Promise<void>((resolve) => (letReady = resolve))
+      return { ...parts(answer), ready: vi.fn(() => promise), letReady: () => letReady() }
+    }
+
+    it('waits for the hidden renderer to be ready, and gives it no job before; a PNG on macOS goes to QuickLook without that wait', async () => {
+      const system = grid()
+      const asked = offMainOnlyResizer('win32', system)(pngOf(1600, 1000), 600)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(system.offMain).not.toHaveBeenCalled()
+      system.letReady()
+      expect(text(await asked)).toBe('renderer:600')
+
+      const mac = grid()
+      expect(text(await offMainOnlyResizer('darwin', mac)(pngOf(1600, 1000), 600))).toBe('quicklook')
+      expect(mac.ready).not.toHaveBeenCalled()
+      mac.letReady()
+      expect(text(await offMainOnlyResizer('darwin', mac)(JPEG, 600))).toBe('renderer:600')
+    })
+
+    it('a picture the hidden renderer cannot read, or a renderer that is not there, is a rejection: main makes no copy', async () => {
+      for (const error of [new Error('The source image could not be decoded.'), new CopyNotReady('the renderer of the copies did not get ready')]) {
+        const system = grid(() => Promise.reject(error))
+        system.letReady()
+        await expect(offMainOnlyResizer('linux', system)(JPEG, 600)).rejects.toBe(error)
+        expect(system.inMain).not.toHaveBeenCalled()
+      }
+    })
+
+    it('a copy larger than its picture is no copy: the picture is served itself', async () => {
+      const system = grid(() => Promise.reject(new CopyLarger('41 bytes for a picture of 40')))
+      system.letReady()
+      expect(await offMainOnlyResizer('win32', system)(JPEG, 600)).toBeNull()
+    })
   })
 
   it('falls back to main when the hidden renderer fails or gives an empty copy', async () => {

@@ -40,6 +40,10 @@ export const resultsChanged = eventChannel('results.changed', resultsStateSchema
  */
 export const RESULT_FILE_LIMIT_BYTES = EVIDENCE_FILE_LIMIT_BYTES
 
+/** What `results.file` answers: as `cards.file`, and `no-copy` to a part that is a smaller copy, never to another part. */
+export const resultFileAnswerSchema = z.discriminatedUnion('status', [...cardFileAnswerSchema.options, z.object({ status: z.literal('no-copy') })])
+export type ResultFileAnswer = z.output<typeof resultFileAnswerSchema>
+
 /**
  * A file of a Result, for a window of a Linked machine that shows the Project (worfy-results ticket 13; ADR-0120,
  * Amendment of 2026-12-06): `length` bytes from `offset` on, at most CARD_FILE_CHUNK_BYTES, as `cards.file` and
@@ -48,6 +52,11 @@ export const RESULT_FILE_LIMIT_BYTES = EVIDENCE_FILE_LIMIT_BYTES
  * picture of a theme from the Card pictures store, an Evidence file from the commit of its line, a prototype's `.html`
  * from its topic's folder. A Project not of this Machine is refused; an id not in the list, a part the Result has not,
  * a file that is not there — `missing`; a file over RESULT_FILE_LIMIT_BYTES — `too-large`.
+ *
+ * `light-small` and `dark-small` (worfy-mobile ticket 27) ask for a copy of the picture at most SMALL_PICTURE_WIDTH pixels
+ * wide, made at each call and kept nowhere: a `.jpg`, or a `.png` when a pixel is not opaque; the file itself when it is
+ * no wider. `no-copy` — the Result has the file, and no copy of it can be made: a clip, or a picture that cannot be read
+ * (or not in time); the whole file may still be asked for. `extension` and `size` are those of what is sent.
  */
 export const resultsFile = invokeChannel(
   'results.file',
@@ -58,7 +67,7 @@ export const resultsFile = invokeChannel(
     offset: z.number().int().nonnegative().default(0),
     length: z.number().int().nonnegative().max(CARD_FILE_CHUNK_BYTES).default(CARD_FILE_CHUNK_BYTES),
   }),
-  cardFileAnswerSchema,
+  resultFileAnswerSchema,
   'project',
   'read',
 )

@@ -346,6 +346,13 @@ pictures, a Card's details and a prototype is reading: it works at Read only acc
 - **Refusals.** A Project that is not of that Machine is an error; an id not in the list and a part the Result does not
   have are `missing`; a picture or an Evidence file over 8 MB is `too-large`, and a prototype over 8 MB is `missing`, as
   its topic folder does not serve it. The file goes in pieces of at most 4 MB.
+- **A smaller copy of a picture** is a part too: `light-small` and `dark-small`, the picture of that theme at most 600
+  pixels wide. No window of worfy asks for it yet: a tile of a Linked machine's screenshot still gets the whole file. The
+  Machine of the Project finds the picture inside the same checks and the same 8 MB as the whole one, makes the copy at
+  each request and keeps it nowhere. A picture no wider comes as it is. A clip, and a picture that cannot be read, answer
+  `no-copy`; a Code story, which has no picture, `missing`. The copies are made four at a time, and a picture is never decoded
+  in the app's main process, not even when Quick Look and the hidden page fail: the answer is then `no-copy`. A worfy that
+  does not know the part refuses the call.
 - **The address in the window** is `worfy-image://results.<machine label>/<result id>`, with the Project, the part and a
   key that changes with the file, so a new file is a new address. A clip is served in ranges, as on its own Machine.
 
@@ -355,10 +362,12 @@ pictures, a Card's details and a prototype is reading: it works at Read only acc
 |---|---|
 | The channel `results.file` | `src/shared/ipc/results.ts`, `src/main/ipc/results.ts` |
 | Finding the file of a Result | `src/main/results/result-files.ts`, `src/main/results/hub.ts` |
+| The smaller copy | `src/main/results/result-files.ts`, `src/main/images/protocol.ts` (`offMainOnlyResizer`), `src/main/images/copy-renderer.ts` |
 | The window's side: the address, the files fetched over the link | `src/renderer/project-panel/result-files.ts`, `src/shared/images.ts`, `src/main/images/remote.ts`, `src/main/images/protocol.ts` |
 
-**Main tests:** `test/contract/results-file.test.ts` (the refusals, whole pieces, Evidence from a commit, ranges, Read only
-and Full access over a real link), `test/unit/link-access.test.ts` (`results.file` is a read),
+**Main tests:** `test/contract/results-file.test.ts` (the refusals, whole pieces, Evidence from a commit, ranges, the
+smaller copy of each kind of Result, Read only and Full access over a real link), the scenario `results-small-pictures` of
+`test/contract/main-thread-budget.test.ts` (60 smaller copies at once), `test/unit/link-access.test.ts` (`results.file` is a read),
 `test/unit/result-file-failed.test.tsx` (the reason in place of a file that did not come, and how often it is asked for),
 `test/e2e/results-linked.spec.ts` (two worfy linked: the Library, a Card's details and a prototype of the other Machine).
 

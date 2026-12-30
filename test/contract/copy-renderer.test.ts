@@ -99,7 +99,7 @@ vi.mock('electron', () => {
 
 electron.Contents = FakeContents
 
-const { COPY_RENDERER_PARTITION, COPY_RENDERER_READY_LIMIT_MS, CopyNotReady, copyRendererScript, createCopyRenderer } = await import('../../src/main/images/copy-renderer')
+const { COPY_RENDERER_PARTITION, COPY_RENDERER_READY_LIMIT_MS, CopyLarger, CopyNotReady, copyRendererScript, createCopyRenderer } = await import('../../src/main/images/copy-renderer')
 
 const contentsOf = (index: number) => electron.views[index]!.webContents as FakeContents
 const jobs = (contents: FakeContents) => contents.sent.filter(({ channel }) => channel === `${IPC_CHANNEL_PREFIX}picture-copies.job`).map(({ payload }) => payload as { id: number; width: number; bytes: Uint8Array })
@@ -200,6 +200,47 @@ describe('the hidden renderer of the picture copies (worfy-polish ticket 228)', 
     await expect(broken.resize(new Uint8Array([1]), 480, unlimited())).rejects.toThrow(/did not get ready/)
     expect(electron.views).toHaveLength(2)
     expect(contentsOf(1).isDestroyed()).toBe(false)
+  })
+
+  it('ready() makes it, and resolves once its page is ready, is not in time, does not load, or is closed; a renderer already ready answers at once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    /** Whether `promise` has resolved by now. */
+    const known = async (promise: Promise<void>): Promise<boolean> => {
+      let resolved = false
+      void promise.then(() => (resolved = true))
+      await settle()
+      return resolved
+    }
+    const renderer = createCopyRenderer(80)
+    const first = renderer.ready()
+    expect(electron.views).toHaveLength(1)
+    expect(await known(first)).toBe(false)
+    contentsOf(0).ready()
+    expect(await known(first)).toBe(true)
+    expect(await known(renderer.ready())).toBe(true)
+    expect(electron.views).toHaveLength(1)
+
+    const late = createCopyRenderer(80).ready()
+    await vi.advanceTimersByTimeAsync(COPY_RENDERER_READY_LIMIT_MS - 1)
+    expect(await known(late)).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await known(late)).toBe(true)
+
+    const closed = createCopyRenderer(80).ready()
+    contentsOf(2).close()
+    expect(await known(closed)).toBe(true)
+
+    FakeContents.load = () => Promise.reject(new Error('ERR_ABORTED'))
+    expect(await known(createCopyRenderer(80).ready())).toBe(true)
+  })
+
+  it('a copy larger than its picture is told apart from a failure (CopyLarger)', async () => {
+    const renderer = await readyRenderer()
+    const asked = renderer.resize(new Uint8Array([1, 2, 3, 4]), 600, unlimited())
+    asked.catch(() => undefined)
+    await settle()
+    contentsOf(0).answer({ id: jobs(contentsOf(0))[0]!.id, copy: { bytes: new Uint8Array(5), type: 'image/jpeg' } })
+    await expect(asked).rejects.toBeInstanceOf(CopyLarger)
   })
 
   it('gives the page the bytes and the width, never a path, and only the bytes of a view into a larger buffer', async () => {
