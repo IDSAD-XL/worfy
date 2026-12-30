@@ -1,7 +1,7 @@
 // The daily Report of worfy's own errors (worfy-insights; ADR-0130): what is taken, how it is cleaned and where it lies is
 // in collect.ts, clean.ts, names.ts and outbox.ts; which Features were used and how many lines were merged is in usage/
 // (ticket 03). Whether they are counted and sent, and the notice before it, is in service.ts; the sending in send.ts, the only
-// file with a way to the network (ticket 05).
+// file with a way to the network (ticket 05). Which of the errors of this computer are fixed is in fixed/ (ticket 11).
 //
 // Without the address of a server (address.ts) nothing is taken and no file is made. The address in the code is empty, so
 // on the computers of others this does nothing.
@@ -168,6 +168,14 @@ export function onInsightsChange(listener: (state: InsightsState) => void): () =
   return () => void listeners.delete(listener)
 }
 
+const fixedListeners = new Set<() => void>()
+
+/** Hears that the server has answered: which errors are fixed may be another answer now; for the windows. */
+export function onFixedChange(listener: () => void): () => void {
+  fixedListeners.add(listener)
+  return () => void fixedListeners.delete(listener)
+}
+
 /** Starts the count and the sending of worfy's errors when there is an address to send them to; answers their end. */
 export function startInsights(): () => void {
   const version = bundledHarnessVersion() ?? app.getVersion()
@@ -193,6 +201,8 @@ export function startInsights(): () => void {
       withoutConnectors: (report) => withoutConnectorNames(report, connectorNames()),
       count: () => countHere(folder, about, names, () => insights.wantContext()),
       changed: () => listeners.forEach((listener) => listener(insights.state())),
+      buildNumber: about.build,
+      fixedChanged: () => fixedListeners.forEach((listener) => listener()),
     })
     let on = insightsOf(settings.get())
     const follow = (): void => {

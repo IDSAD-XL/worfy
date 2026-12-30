@@ -57,6 +57,7 @@ main process. Плановая проверка на экране ничего �
 | «The update did not start: <reason>» | Show log, если сборка оставила log | «Update worfy» получил отказ: новой версии для сборки нет, или этот Update уже собирается |
 | «Harness out of date: <from> → <to>» | Update, Later | Установленный Harness отстаёт от Harness этой копии |
 | «worfy updated to <version>. The new Harness applies from the next Session.» | Нет | Первый старт после перезапуска в Update |
+| «Fixed: <text>. You hit this <N> times.», до трёх таких строк | Got it | Под «worfy updated to …», когда эта сборка исправляет ошибки, которые у вас были. Только пока worfy отправляет ежедневные Report-ы: см. [Хранение и диагностика](storage-and-diagnostics.md#ежедневный-report) |
 | «worfy is back to <version>. Automatic updates wait for the next commit on main.» | Нет | Первый старт после отката |
 | «worfy was not updated to <version>: <reason>» или «rolled back» вместо «updated» | Нет | Перезапуск или откат не случился, или после него не запускается новая копия |
 | «The Harness was not updated» | Open Health | Harness новой копии не встал |
@@ -486,7 +487,7 @@ Update принадлежит Machine, на которой запущен. Вс�
 | Строка Health «worfy version» и строка Harness | `src/main/first-run/checks.ts` |
 | Снимок в renderer; тексты шагов, прошедшее время, «Starting update…» и toast отказа | `src/renderer/update/store.ts` |
 | Version chip, его popover и What's new | `src/renderer/shell/footer/VersionChip.tsx`, `src/renderer/shell/footer/version-dot.ts`, `src/renderer/update/UpdateChip.tsx` (строка приложения), `src/renderer/update/useChipFace.tsx`, `src/renderer/update/update-signal.ts`, `src/renderer/update/WhatsNew.tsx` |
-| Toast-ы | `src/renderer/update/toasts.ts` |
+| Toast-ы | `src/renderer/update/toasts.ts`, `src/renderer/update/fixed-toast.ts` |
 | Settings → General → Updates | `src/renderer/settings/UpdatesBlock.tsx` |
 | «Update worfy» в Command palette | `src/renderer/palette/commands.ts` |
 | Акцент «Update Harness» | `src/renderer/harness/harness-lines.ts` |

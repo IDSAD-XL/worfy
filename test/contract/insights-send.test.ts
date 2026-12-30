@@ -120,6 +120,8 @@ function insights({ told = true, ...over }: Partial<InsightsOptions> & { told?: 
     withoutConnectors: (report) => report,
     count: () => () => undefined,
     changed: () => undefined,
+    buildNumber: 3490,
+    fixedChanged: () => undefined,
     now: Date.now,
     warn: (message) => warned.push(message),
     ...over,
@@ -607,7 +609,7 @@ describe('the switch turned off', () => {
     const id = crypto.randomUUID()
     // A folder with the name of a Report: it cannot be deleted as a file.
     mkdirSync(at('outbox', `2027-02-14-${id}.json`))
-    const counted = ['day.json', 'merged.json', '.day.json.77.tmp', '.merged.json.77.tmp', 'day.json.unreadable-2027-02-14T01-02-03-004Z', 'merged.json.unreadable-2027-02-14T01-02-03-004Z-1', join('outbox', `.2027-02-14-${id}.json.77.tmp`), join('outbox', `2027-02-13-${id}.json.unreadable-2027-02-14T01-02-03-004Z`)]
+    const counted = ['day.json', 'merged.json', 'fixed.json', '.fixed.json.77.tmp', 'fixed.json.unreadable-2027-02-14T01-02-03-004Z', '.day.json.77.tmp', '.merged.json.77.tmp', 'day.json.unreadable-2027-02-14T01-02-03-004Z', 'merged.json.unreadable-2027-02-14T01-02-03-004Z-1', join('outbox', `.2027-02-14-${id}.json.77.tmp`), join('outbox', `2027-02-13-${id}.json.unreadable-2027-02-14T01-02-03-004Z`)]
     const kept = ['install.json', 'day.json.txt', 'notes.txt', join('outbox', 'notes.txt')]
     for (const name of [...counted, ...kept]) writeFileSync(at(name), '{}')
     made.turn(false)
@@ -634,15 +636,15 @@ describe('the switch turned off', () => {
     expect([asked, outbox()]).toEqual([[], []])
   })
 
-  it('and on again: a count that could not be deleted is not gone on with', async () => {
+  it.each(['day.json', 'fixed.json'])('and on again: a count that could not be deleted is not gone on with: %s', async (name) => {
     const found: boolean[] = []
-    const made = insights({ count: () => (found.push(existsSync(at('day.json'))), () => undefined) })
-    const busy = (): void => void mkdirSync(at('day.json'), { recursive: true })
+    const made = insights({ count: () => (found.push(existsSync(at(name))), () => undefined) })
+    const busy = (): void => void mkdirSync(at(name), { recursive: true })
     busy()
     made.turn(false)
     // Free again by the time the switch is pressed.
-    rmdirSync(at('day.json'))
-    writeFileSync(at('day.json'), '{}')
+    rmdirSync(at(name))
+    writeFileSync(at(name), '{}')
     made.turn(true)
     expect(found).toEqual([false, false])
 
@@ -651,9 +653,75 @@ describe('the switch turned off', () => {
     made.turn(false)
     made.turn(true)
     expect(found).toHaveLength(2)
-    rmdirSync(at('day.json'))
+    rmdirSync(at(name))
     await made.send()
     expect(found).toEqual([false, false, false])
+  })
+})
+
+describe('the errors that are fixed', () => {
+  const FIXED = { fingerprint: FINGERPRINT, state: 'fixed', fixedIn: 3490, tellUsers: 'It works' }
+  const cases = (more: object = {}): void => void writeFileSync(at('fixed.json'), JSON.stringify({ v: 1, days: [], errors: [{ fingerprint: FINGERPRINT, count: 3, lastBuild: 3480, lastDay: '2027-02-14', shown: null, ...more }] }))
+  const answered = async (made: Insights, groups: object[] = [FIXED]): Promise<void> => {
+    waits()
+    reply = () => taken({ groups })
+    await made.send()
+  }
+
+  it('are known as soon as the server has answered, which is told once for each answer', async () => {
+    install()
+    const fixedChanged = vi.fn()
+    const made = insights({ fixedChanged })
+    cases()
+    expect(made.fixed()).toBeNull()
+    await answered(made)
+    expect(made.fixed()?.lines).toEqual(['Fixed: It works. You hit this 3 times.'])
+    // Nothing waits: no answer comes.
+    await made.send()
+    expect(fixedChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('are not named again once shown, over a restart too', async () => {
+    install()
+    const made = insights()
+    cases()
+    await answered(made)
+    made.fixedShown(made.fixed()!.groups)
+    expect([made.fixed(), insights({ told: false }).fixed()]).toEqual([null, null])
+    expect(read('fixed.json')).toMatchObject({ errors: [{ count: 3, shown: 3490 }] })
+  })
+
+  it('are none in a build without a number, and none that came again today in this build', async () => {
+    install()
+    const made = insights()
+    cases()
+    await answered(made)
+    expect(insights({ told: false, buildNumber: null }).fixed()).toBeNull()
+    const group = { ...report().errors[0]!, firstBuild: 3480, lastBuild: 3490 }
+    writeFileSync(at('day.json'), JSON.stringify({ v: 1, days: [{ day: '2027-02-15', id: crypto.randomUUID(), firstBuild: 3480, lastBuild: 3490, unlabelled: 0, groups: [group] }], closed: null }))
+    expect(made.fixed()).toBeNull()
+  })
+
+  it('are none while the switch is off, and a window that showed them late makes no file', async () => {
+    install()
+    const made = insights()
+    cases()
+    await answered(made)
+    const { groups } = made.fixed()!
+    made.turn(false)
+    cases()
+    expect(made.fixed()).toBeNull()
+    made.fixedShown(groups)
+    expect(read('fixed.json')).toMatchObject({ errors: [{ shown: null }] })
+  })
+
+  it('keep their count when the person is told of a new group of fields', () => {
+    const made = insights({ told: false })
+    writePrivate(folder, 'notice.json', z.object({ v: z.literal(1), groups: z.array(z.string()) }), { v: 1, groups: ['errors'] })
+    writeFileSync(at('day.json'), '{}')
+    cases()
+    made.tell()
+    expect([existsSync(at('fixed.json')), existsSync(at('day.json'))]).toEqual([true, false])
   })
 })
 

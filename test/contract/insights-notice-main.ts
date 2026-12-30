@@ -35,6 +35,8 @@ export async function insightsNoticeMain({ available = true } = {}) {
       withoutConnectors: (report) => report,
       count: () => () => undefined,
       changed: () => heard.forEach((listener) => listener(made.state())),
+      buildNumber: 1,
+      fixedChanged: () => undefined,
     })
     insights = made
     made.start()

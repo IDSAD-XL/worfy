@@ -13,6 +13,9 @@
 // Turning the switch off, and the first time the person is told, delete what was counted: `day.json`, `merged.json` and
 // `outbox/`, with what a write left half done and what was set aside as unreadable. The id of the installation stays, and so
 // does the last Report that was sent, for the person to look at.
+//
+// Which errors of this computer are fixed is said here too, for the toast «Fixed: …» (ticket 11): the answer of the server over
+// the count in `fixed.json`, which never leaves the computer. So only the switch deletes that file, not the notice of a new group.
 import { readdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
@@ -20,7 +23,9 @@ import type { InsightsState } from '../../shared/ipc/insights'
 import { NOTICE_GROUPS } from '../../shared/insights/notice'
 import { readJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
-import { reasonOf } from './collect'
+import { openBuilds, reasonOf } from './collect'
+import { pickFixed, type FixedBatch } from './fixed/pick'
+import { markShown, readCases } from './fixed/store'
 import { writePrivate } from './outbox'
 import { LAST_FILE, readAnswers, readInstall, Sender, SENT_FOLDER, type Answers, type SenderOptions } from './send'
 
@@ -49,6 +54,10 @@ export interface InsightsOptions extends Omit<SenderOptions, 'now' | 'warn'> {
   count: () => EndCount
   /** Told when state() may be another one. */
   changed: () => void
+  /** The number of this build; null for one without (src/main/build-number.ts). */
+  buildNumber: number | null
+  /** Told when the server has answered, so fixed() may be another one. */
+  fixedChanged: () => void
   now?: () => number
   warn?: (message: string) => void
 }
@@ -58,6 +67,8 @@ export const NO_INSIGHTS: InsightsState = { available: false, on: false, stopped
 
 /** What the count of errors and of merged lines leaves in the insights folder, and the Reports in `outbox/`: the file, one half written, one set aside. */
 const COUNTED = /^(?:\.?(?:day|merged)\.json)(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
+/** The same of the count of ./fixed/store.ts. */
+const CASES = /^\.?fixed\.json(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
 const REPORTS = /^\.?\d{4}-\d\d-\d\d-[0-9a-f-]{36}\.json(?:$|\.unreadable-|\.[\d.]+\.tmp$)/
 
 /** The files of `folder` with such a name; none when it is not there. */
@@ -175,6 +186,18 @@ export class Insights {
     this.update()
   }
 
+  /** The fixes to tell the person of now; null when there is none, and while the switch is off. */
+  fixed(): FixedBatch | null {
+    const { folder, buildNumber } = this.options
+    if (!this.isOn() || this.answers === undefined) return null
+    return pickFixed({ groups: this.answers.answer.groups, cases: readCases(folder), build: buildNumber, open: openBuilds(folder) })
+  }
+
+  /** The person was told of `fixes`. Throws when that could not be written. */
+  fixedShown(fixes: FixedBatch['groups']): void {
+    if (this.isOn()) markShown(this.options.folder, fixes)
+  }
+
   /** Tells the windows once more what state() says: one that waits for the notice asks again. */
   announce(): void {
     this.options.changed()
@@ -187,13 +210,13 @@ export class Insights {
     const on = this.isOn()
     if (this.runs()) {
       // A count that was to go and is still there would be gone on with: the new one waits until it is deleted.
-      if (this.endCount === null && !this.stillUndeleted().some((file) => COUNTED.test(basename(file)))) this.endCount = this.options.count()
+      if (this.endCount === null && !this.stillUndeleted().some((file) => COUNTED.test(basename(file)) || CASES.test(basename(file)))) this.endCount = this.options.count()
     } else {
       this.sending?.abort.abort()
       this.endCount?.(!on)
       this.endCount = null
       if (this.ended) return
-      if (!on) this.forget()
+      if (!on) this.forget(filesOf(this.options.folder, CASES))
     }
     this.announce()
   }
@@ -209,8 +232,10 @@ export class Insights {
       .then(() => {
         this.sending = null
         if (abort.signal.aborted) return
+        const before = this.answers?.at
         this.answers = readAnswers(this.options.folder)
         this.update()
+        if (this.answers?.at !== before) this.options.fixedChanged()
       })
     this.sending = { done, abort }
     return done
@@ -257,10 +282,10 @@ export class Insights {
     return this.answers?.answer.stop === true && this.answers.build === this.options.build
   }
 
-  /** Deletes what was counted and not sent, each file by itself. */
-  private forget(): void {
+  /** Deletes what was counted and not sent, and the files `more`, each by itself. */
+  private forget(more: readonly string[] = []): void {
     const { folder } = this.options
-    const left = [...filesOf(folder, COUNTED), ...filesOf(join(folder, 'outbox'), REPORTS)].flatMap((file) => {
+    const left = [...more, ...filesOf(folder, COUNTED), ...filesOf(join(folder, 'outbox'), REPORTS)].flatMap((file) => {
       const reason = reasonNotDeleted(file)
       return reason === null ? [] : [{ file, reason }]
     })

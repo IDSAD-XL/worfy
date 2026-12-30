@@ -1,5 +1,5 @@
 // The `insights` domain (worfy-insights ticket 05): what the window shows of the daily Reports worfy sends its developer —
-// the notice before the first one, and the rows of Settings → Diagnostics. The switch itself is `insights` of the app
+// the notice before the first one, the rows of Settings → Diagnostics, and the errors that are fixed (ticket 11). The switch itself is `insights` of the app
 // settings. Handled in src/main/ipc/insights.ts over src/main/insights/service.ts.
 //
 // Every channel is `local`: a window that shows a Project of a Linked machine speaks of the Reports of its own Machine, and
@@ -44,6 +44,26 @@ export const insightsTold = invokeChannel('insights.told', z.void(), z.void(), '
 /** The last Report the server took, as it was sent; null when it took none. */
 export const insightsLastReport = invokeChannel('insights.lastReport', z.void(), z.string().nullable(), 'local')
 
+export const fixedLinesSchema = z.object({
+  /** What insights.fixedShown gives back. */
+  id: z.string(),
+  /** One line for each fixed error, three at most. */
+  lines: z.array(z.string()).min(1),
+})
+export type FixedLines = z.infer<typeof fixedLinesSchema>
+
+/**
+ * The errors of this computer that the running build fixes and the person was not told of (ticket 11). The window that is
+ * given them shows them; another one is answered null meanwhile, and so is each one when there are none.
+ */
+export const insightsFixed = invokeChannel('insights.fixed', z.void(), fixedLinesSchema.nullable(), 'local')
+
+/** The person has seen the lines with this id in the calling window: they are not shown again. */
+export const insightsFixedShown = invokeChannel('insights.fixedShown', z.string(), z.void(), 'local')
+
+/** The server has answered: insights.fixed may have other lines now, or none. */
+export const insightsFixedChanged = eventChannel('insights.fixedChanged', z.void(), 'local')
+
 export const insightsChanged = eventChannel('insights.changed', insightsStateSchema, 'local')
 
 declare module './channels' {
@@ -54,5 +74,8 @@ declare module './channels' {
     'insights.told': typeof insightsTold
     'insights.lastReport': typeof insightsLastReport
     'insights.changed': typeof insightsChanged
+    'insights.fixed': typeof insightsFixed
+    'insights.fixedShown': typeof insightsFixedShown
+    'insights.fixedChanged': typeof insightsFixedChanged
   }
 }

@@ -30,6 +30,7 @@
 // (when that restart was asked) keeps two equal results of two restarts apart. A failed build stays in
 // main's state until the next build in the same way: "Update failed" is remembered there by the
 // build's version (worfy-polish ticket 48), one toast per failed build.
+import { createStore } from 'zustand/vanilla'
 import type { HarnessStatus } from '../../shared/ipc/harness'
 import { failureReason } from '../../shared/ipc/channels'
 import type { UpdateSnapshot } from '../../shared/ipc/update'
@@ -75,6 +76,12 @@ export interface UpdateToasts {
 }
 
 type LastRestart = NonNullable<UpdateSnapshot['lastRestart']>
+
+/**
+ * The end of the last restart once this window has told it or had nothing to tell; undefined before that. The toast «Fixed: …»
+ * waits for it, to stand under that of the Update (fixed-toast.ts).
+ */
+export const restartTold = createStore<{ last: LastRestart | null | undefined }>(() => ({ last: undefined }))
 
 /** The text of the end of the last restart; `label` numbers a version where its build number is known (ticket 14). */
 function restartText(last: LastRestart, label: (version: string) => string): string {
@@ -302,8 +309,10 @@ export function createUpdateToasts(actions: UpdateToastActions): UpdateToasts {
 
   function draw(): void {
     // The available toast waits for the setting: R11 decides it.
-    if (snapshot === undefined || !snapshot.enabled || autoUpdate === undefined) return
-    tellRestart(snapshot)
+    if (snapshot === undefined || autoUpdate === undefined) return
+    if (snapshot.enabled) tellRestart(snapshot)
+    restartTold.setState({ last: snapshot.lastRestart })
+    if (!snapshot.enabled) return
     tellHarnessAfterUpdate(snapshot)
     const built = drawReady(snapshot)
     drawAvailable(snapshot, built)

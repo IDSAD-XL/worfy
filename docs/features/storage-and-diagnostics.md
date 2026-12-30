@@ -238,7 +238,7 @@ folder:
 | `link` (folder) | `machine.json`, `linked.json`, `settings.json`, `secrets.json` and `link.log` | `src/main/link/` ([Link](link.md)) |
 | `logs` (folder) | `process-gone.jsonl` and `hang-<time>-<pid>.txt` | See [Diagnostics](#diagnostics) |
 | `diagnostics` (folder) | `app.log`, `main-thread.log` and `renderer-frames.log` with their rotated files, and the `cpu-<time>-main.cpuprofile` and `cpu-<time>-renderer.cpuprofile` of each CPU profile recorded | See [Diagnostics](#diagnostics) |
-| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, `outbox/<day>-<id>.json`, the daily Reports that wait to be sent, `sent/last.json`, the last one that went, `notice.json`, what the person was told of and whether they turned the reports off, `install.json`, the installation ID with the token of the server, `sending.json`, when to register or send again, and `answers.json`, the last answer of the server; mode 0600 (not on Windows), no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
+| `insights` (folder) | Only while the address of a server is set: `day.json`, the count of worfy's own errors and of the use of its features today, `merged.json`, the merged pull requests that were counted, `outbox/<day>-<id>.json`, the daily Reports that wait to be sent, `sent/last.json`, the last one that went, `notice.json`, what the person was told of and whether they turned the reports off, `install.json`, the installation ID with the token of the server, `sending.json`, when to register or send again, `answers.json`, the last answer of the server, and `fixed.json`, how often each error came on this computer, for the toast about the fixed ones; mode 0600 (not on Windows), no name, path or secret of the person | `src/main/insights/` (see [Diagnostics](#diagnostics)) |
 
 `secrets.json` has its own read and write, also atomic and with the same set-aside, because its error messages must not
 quote the file: it holds the private key and the outgoing tokens. Its mode is 0600, in a folder of mode 0700.
@@ -394,9 +394,25 @@ go. No text goes that was not cleaned by all the names. Settings says so under "
 
 A field worfy does not know in an answer is passed over: a build stays with a newer server.
 
+**An error you hit is fixed.** The server's answer names the errors of your Reports that are fixed, with the number of the first
+build that has the fix and a short text. Once your build is that one or a later one, a toast says "Fixed: <text>. You hit this 3
+times." (one time: "You hit this once."), with the button "Got it". It comes after the restart, under "worfy updated to …", or, when the
+answer comes later, right after it. It does not come:
+
+- for an error this computer never had, and for one that came again in the build with the fix or a later one;
+- while the end of the last restart is a roll back or an Update that failed: then it waits for the next Update;
+- in a build without a number.
+
+One toast has at most three lines, the most frequent errors first; the fixes beyond those are never shown. It stays until you close it, and one
+window of several shows it. A fix counts as shown once the toast stood for 3 seconds in a window in front, or you closed it: a
+window closed sooner loses nothing, and the toast comes at the next start.
+
+How often an error came lies in `fixed.json` and is never sent. It grows when a day closes, whether or not the Report of that day
+goes, so the errors of today are not in the number yet. An error is dropped 90 days after its last case, and the file has at most 500, the older ones go first.
+
 **Turning it off.** The switch "Send daily reports" is in [Settings → Diagnostics](#settings--diagnostics), on until you turn
 it off. Off, worfy stops counting, breaks off a request that is on its way, and deletes the count of the day, the list of merged
-pull requests and all that waits. That you turned it off is kept beside the reports too, so it holds when `app-settings.json` is lost
+pull requests, how often each error came and all that waits; the toast about fixed errors goes too. That you turned it off is kept beside the reports too, so it holds when `app-settings.json` is lost
 or cannot be read; only this switch turns the reports on again, and the Assistant cannot. What the server took before stays there for its 90 days. Turned on again, worfy counts from that
 moment: nothing from before it, neither an error nor a merged pull request, goes into a Report.
 
@@ -739,6 +755,7 @@ neither write a line nor record a profile.
 | `src/main/diagnostics/app-log.ts` | `openAppLog`, the first step of the start after the single-instance lock: the form of a record, what is left out of it, the counts, and `onAppLogRecord`. |
 | `src/main/insights/index.ts` | `startInsights`: the count and the sending over the running app. |
 | `src/main/insights/service.ts` | Whether worfy counts and sends: the address, the notice, the switch and the answer of the server; the hourly try. |
+| `src/main/insights/fixed/store.ts`, `src/main/insights/fixed/pick.ts` | How often each error came on this computer, and which fixed ones the toast names. |
 | `src/main/insights/address.ts` | The address, and which address which build takes. |
 | `src/main/insights/send.ts` | The requests to the server and what each answer means. |
 | `src/shared/insights/notice.ts` | The words of the notice: each field of a Report belongs to a group, each group has a phrase. |
