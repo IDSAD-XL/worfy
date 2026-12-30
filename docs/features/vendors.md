@@ -196,8 +196,14 @@ preview and a status:
 | ------ | ---- |
 | `running` | Codex reports the agent started, working again after a message, running or still starting, or there is no report and its thread is active |
 | `done` | Codex reports it completed or shut down, or there is no report and its thread is not active |
-| `interrupted` | Codex reports it interrupted, or a Subagent the Session started itself was still running when the Session's last turn was interrupted |
+| `interrupted` | Codex reports it interrupted, or a Subagent the Session started itself was still running when the Session's last turn was interrupted, or nothing says how it ended and it gave no sign since worfy started |
 | `error` | Codex reports it errored or not found, its spawn failed, or its thread ended in a system error |
+
+The reports come from the thread of the agent that started it. For a Subagent that thread has no end of, worfy reads the
+Subagent's own thread: when the last turn there completed, failed or was interrupted, the Subagent is `done`, `error` or
+`interrupted`. A turn with no end recorded may still run. In a thread worfy started, one whose last sign is older than the
+worfy that runs now is over, since its Codex ended with the worfy before; a thread of a terminal says nothing by its age, and there the
+Subagent stays `running`.
 
 The children Codex starts by itself (a review, a compaction, the memory consolidation, the guardian) are not shown, and
 neither is anything under them. A Codex Subagent has no transcript worfy reads, so its Node opens none. While one of
@@ -208,9 +214,10 @@ While the Session's turn runs, its Sequence shows a lane for each Subagent the S
 as for Claude Code and as the history shows them later. A Subagent that still works when the turn ends is a background task
 of the Session: Autopilot, "Restart when idle", Close and Restart wait for it or ask about it. It is one until its own turn or
 its thread ends, the Session's next turn is interrupted or the process of Codex ends; one that gives no sign for 90
-minutes is given up, so an end Codex never sends holds nothing for ever. The others end with the turn. Codex records no end of a Subagent
+minutes is given up, so an end Codex never sends holds nothing for ever. The others end with the turn. Codex starts no turn when such
+a task ends, so Autopilot goes on at once, without the two minutes it gives Claude Code. In the Session's thread Codex records no end of a Subagent
 that worked on after the turn, so the history shows it as running, and as stopped after a restart of worfy, though the
-conversation goes on. One the agent gives a new task works again in the same row and the same lane, and ends as that task does.
+conversation goes on; its Node and its row in the rail show the end its own thread has. One the agent gives a new task works again in the same row and the same lane, and ends as that task does.
 
 **Binding of a Codex Session.** A Codex Session binds to a Ticket by the same rules as a Claude Code Session
 ([Workflow, Binding](workflow.md#binding)). Its signals come from the commands of its Codex thread: the last

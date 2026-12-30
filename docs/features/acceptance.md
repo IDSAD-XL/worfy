@@ -455,6 +455,9 @@ nor Not yet can be called over the link.
 - One check goes in the form with one item, as Pass does. So does every check, a message each, when the Orchestrator does not
   know the list: it runs on Codex, which has a Harness of its own version, the old Harness is on the Machine, the
   "Record owner check" template is your own, or the path of the data folder has a `'`. There a send that fails stops the rest.
+- A list that still waits in the queue when the Project moves to Codex goes to the new Orchestrator Session, held like the
+  other messages. An older Harness in Codex does not understand it and would record none of the checks, so the chat says
+  so and names "Update Harness in Codex" to use before "Send queued".
 - The "Not yet" answers are in `acceptance-by-use.json` in the Project's data folder: the Epic, the day the card may come back
   and the numbers of the Tickets done then ([ADR-0005](../adr/0005-worfy-own-state-inventory.md)).
 
