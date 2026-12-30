@@ -1,0 +1,131 @@
+/*
+ * A table of a chat (DataTable.tsx, worfy-live-blocks ticket 05). The box around it is as wide as the table and no wider
+ * than the message: a wide table scrolls inside it. Bars lies above the table's right corner, in room of its own, and is
+ * shown by opacity alone, as the buttons of a code block are (markdown.css): nothing moves.
+ */
+.w-md__table {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: var(--space-2);
+}
+
+.w-md__table--bars {
+  padding-top: 12px;
+}
+
+.w-md__table-scroll {
+  overflow-x: auto;
+}
+
+/* Over what a place of its own gives every table of its text (assistant.css). */
+.w-md .w-md__table .w-md__table-scroll > table {
+  display: table;
+  max-width: none;
+  margin: 0;
+  overflow: visible;
+}
+
+/* A word stays whole, so a table too wide scrolls; a path or an address still breaks, with room to be read. */
+.w-md__table-scroll :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.w-md__table-scroll td :is(code, a) {
+  overflow-wrap: anywhere;
+}
+
+.w-md__table-scroll td:has(code, a) {
+  min-width: 120px;
+}
+
+/* A column of numbers. The alignment the agent wrote is a style of the cell itself and wins over this. */
+.w-md .w-md__table-scroll .w-md__number {
+  text-align: right;
+}
+
+.w-md__table-scroll td.w-md__number {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.w-md__table-actions {
+  position: absolute;
+  top: -8px;
+  right: 0;
+  display: flex;
+  opacity: 0;
+  user-select: none;
+}
+
+.w-md__table:hover > .w-md__table-actions,
+.w-md__table:focus-within > .w-md__table-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .w-md__table-actions {
+    opacity: 1;
+  }
+}
+
+.w-md__table-actions > [aria-pressed='true'] {
+  color: var(--accent);
+}
+
+/* A header that sorts: its words as they were, and room for the sign, so a sort moves no column. */
+.w-md__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: -1px -4px;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: none;
+  font-weight: inherit;
+  text-align: inherit;
+  user-select: text;
+}
+
+/* The words of a column of numbers end where its numbers do. */
+.w-md__number > .w-md__sort {
+  flex-direction: row-reverse;
+}
+
+.w-md__sort--beside {
+  margin-left: 0;
+}
+
+.w-md__sort-sign {
+  flex: none;
+  color: var(--text-muted);
+  opacity: 0;
+}
+
+.w-md__sort:hover > .w-md__sort-sign,
+.w-md__sort:focus-visible > .w-md__sort-sign {
+  opacity: 1;
+}
+
+.w-md__sort[data-sorted='true'] > .w-md__sort-sign {
+  color: var(--accent);
+  opacity: 1;
+}
+
+/* A bar: a strip under the number, which is one line, from zero (--bar-from, --bar-to: DataTable.tsx). */
+.w-md__table-scroll > [data-bars] td.w-md__number {
+  position: relative;
+  min-width: 64px;
+  padding-bottom: 7px;
+}
+
+.w-md__bar::after {
+  content: '';
+  position: absolute;
+  top: calc(4px + 1lh);
+  right: var(--space-2);
+  left: var(--space-2);
+  height: 3px;
+  background: linear-gradient(to right, transparent var(--bar-from), var(--primary) var(--bar-from) var(--bar-to), transparent var(--bar-to));
+}

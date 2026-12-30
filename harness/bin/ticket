@@ -70,7 +70,11 @@
 //                                       in backticks of --ref leads to (from the ticket's folder) goes through
 //                                       bin/evidence-check first, and so does the contact sheet of a video:
 //                                       findings — exit 1, nothing written (not checked when the tickets root
-//                                       lies outside the repository).
+//                                       lies outside the repository). --hash H, the hash of the item's text
+//                                       (itemTextHash in lib/evidence.cjs): the line goes to the item with that text,
+//                                       wherever it is by now; none — exit 2, nothing written. Of several items with
+//                                       the text the number tells which; not under it, or not N items any more as
+//                                       --items N says there were — exit 2 too.
 //   ticket done also prints `evidence: N of M verified` and each unverified or failed item to stderr; its exit
 //   code does not change.
 //
@@ -106,7 +110,7 @@ import { codeLines } from "../lib/code-fence.cjs"
 import { renameBusy } from "../lib/rename-busy.cjs"
 import { takeTicketLock } from "../lib/ticket-lock.cjs"
 // The Evidence lines of the "done" section: their grammar and the state of an item.
-import { COPY_REQUIRED, NO_MACHINE, VIDEO_EXTENSIONS, contactSheetOf, evidenceProblem, formatEvidence, itemState, parseDoneSection } from "../lib/evidence.cjs"
+import { COPY_REQUIRED, NO_MACHINE, VIDEO_EXTENSIONS, contactSheetOf, evidenceProblem, formatEvidence, itemByHash, itemState, parseDoneSection } from "../lib/evidence.cjs"
 import { githubRepository } from "../lib/github-remote.cjs"
 
 const die = (msg) => {
@@ -122,7 +126,7 @@ const USAGE = `usage: ticket <done|claim|open|block|show> <epic> <NN> [--pr N]..
        ticket mark <epic> <NN> <review|check/<name>> <pending|success|failure|skipped> --sha <full sha> [--root <dir>]
        ticket mark --contexts
        ticket evidence <epic> <NN> [--root <dir>]
-       ticket evidence <epic> <NN> <item> <kind> <pass|fail> --ref "<text>" [--platform P] [--copy C] [--sha S] [--repo R] [--scrub YYYY-MM-DD] [-n] [--root <dir>]
+       ticket evidence <epic> <NN> <item> <kind> <pass|fail> --ref "<text>" [--platform P] [--copy C] [--sha S] [--repo R] [--scrub YYYY-MM-DD] [--hash H [--items N]] [-n] [--root <dir>]
        ticket claim checkout-flow 05 --branch fix/lot-withdraw-button
        ticket claim checkout-flow 06 --branch fix/lot-flag --repo lib --repo app
        ticket pr checkout-flow 06 lib#41
@@ -163,8 +167,8 @@ let shaArg = null
 let contextsArg = false
 let forceArg = false
 // The fields of an Evidence line (ticket evidence); "-" is a value here, so these take the next argument as it is.
-const evArgs = { ref: null, platform: null, copy: null, scrub: null }
-const EV_FLAGS = { "--ref": "ref", "--platform": "platform", "--copy": "copy", "--scrub": "scrub" }
+const evArgs = { ref: null, platform: null, copy: null, scrub: null, hash: null, items: null }
+const EV_FLAGS = { "--ref": "ref", "--platform": "platform", "--copy": "copy", "--scrub": "scrub", "--hash": "hash", "--items": "items" }
 const positional = []
 const valueOf = (flag, v) => {
     if (v === undefined || v === "" || v.startsWith("-")) die(`${flag} needs a value`)
@@ -234,7 +238,7 @@ if (epicArg !== null && cmd !== "migrate") die(`--epic goes only with migrate, n
 if ((contextsArg && cmd !== "mark") || (shaArg !== null && cmd !== "mark" && cmd !== "evidence"))
     die(`--sha and --contexts go only with mark (--sha also with evidence), not with ${cmd}`)
 if (Object.values(evArgs).some((v) => v !== null) && cmd !== "evidence")
-    die(`--ref, --platform, --copy and --scrub go only with evidence, not with ${cmd}`)
+    die(`--ref, --platform, --copy, --scrub, --hash and --items go only with evidence, not with ${cmd}`)
 // --- mark: the arguments ------------------------------------------------------
 // The contexts of the marks on GitHub. The agents' kinds are review and check/<name>; deploy is set by the
 // project's deploy script (worfy: scripts/install-stable.mjs). CI checks leave all three out: they are not CI.
@@ -280,6 +284,9 @@ function evidenceUsage() {
         return null
     }
     if (!/^\d+$/.test(item)) evUsage(`item is a number of a checkbox item of the section, from 1; got "${item}"`)
+    if (evArgs.hash !== null && !/^[0-9a-f]{16}$/.test(evArgs.hash)) evUsage(`--hash is 16 hex digits, got "${evArgs.hash}"`)
+    if (evArgs.items !== null && evArgs.hash === null) evUsage("--items goes only with --hash")
+    if (evArgs.items !== null && !/^\d+$/.test(evArgs.items)) evUsage(`--items is a number, got "${evArgs.items}"`)
     if (evArgs.ref === null) evUsage("--ref \"<text>\" is required: the command with its exit code, PR #N, a URL or a path")
     const noMachine = NO_MACHINE.includes(kind)
     let platform = evArgs.platform
@@ -315,7 +322,7 @@ function evidenceUsage() {
         evUsage("a screenshot needs --scrub <date>: check the pixels by eye first")
     // A video always: nothing short of looking at every frame of its contact sheet says the clip shows no more than it should.
     if (kind === "video" && evArgs.scrub === null) evUsage("a video needs --scrub <date>: check every frame of its contact sheet first")
-    return { item: Number(item), fields, repo }
+    return { item: Number(item), hash: evArgs.hash, items: evArgs.items === null ? null : Number(evArgs.items), fields, repo }
 }
 const evLine = cmd === "evidence" ? evidenceUsage() : null
 
@@ -1133,7 +1140,9 @@ function evidence() {
         console.log(`evidence: ${verified} of ${items.length} verified`)
         process.exit(0)
     }
-    const it = items.find((x) => x.index === evLine.item)
+    const { item: it, why } = evLine.hash === null ? { item: items.find((x) => x.index === evLine.item) } : itemByHash(items, evLine.hash, evLine.item, evLine.items)
+    if (why === "none") evUsage(`no item with the text of --hash ${evLine.hash} in the "done" section of ${rel(target)}: item ${evLine.item} has changed`)
+    if (why === "several") evUsage(`several items have the text of --hash ${evLine.hash} in the "done" section of ${rel(target)}, and its list has changed: item ${evLine.item} may be another of them now`)
     if (!it) evUsage(`no item ${evLine.item} in the "done" section of ${rel(target)}: it has ${items.length} checkbox item(s)`)
     if (evLine.repo !== null) repoEvidence(evLine)
     if (evLine.fields.kind === "screenshot") screenshotFile(evLine.fields.ref)

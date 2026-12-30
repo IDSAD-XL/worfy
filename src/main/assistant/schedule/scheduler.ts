@@ -152,6 +152,9 @@ export type CheckMark = z.output<typeof checkMarkSchema>
 export const checkMarksSchema = z.partialRecord(checkKindSchema, checkMarkSchema)
 export type CheckMarks = z.output<typeof checkMarksSchema>
 
+/** The file of the marks under worfy's data root. */
+export const CHECK_MARKS_FILE = 'assistant-check-marks.json'
+
 /** Where the marks outlive a restart of worfy. */
 export interface CheckMarksStore {
   read(): CheckMarks
@@ -346,6 +349,24 @@ export class CheckScheduler {
   private readMarks(): CheckMarks {
     this.marks ??= this.options.marks.read()
     return this.marks
+  }
+
+  /** What the marks of `kinds` are, for the Machine the Assistant moves to (worfy-assistant-home ticket 05). */
+  marksOf(kinds: readonly CheckKind[]): CheckMarks {
+    const marks = this.readMarks()
+    return structuredClone(Object.fromEntries(kinds.flatMap((kind) => (marks[kind] === undefined ? [] : [[kind, marks[kind]]]))))
+  }
+
+  /** Takes the marks of `kinds` of the Machine the Assistant comes from in place of these, none included; the others stay. What the file refuses throws, and nothing changes. */
+  takeMarks(kinds: readonly CheckKind[], given: CheckMarks): void {
+    const marks = { ...this.readMarks() }
+    for (const kind of kinds) {
+      if (given[kind] === undefined) delete marks[kind]
+      else marks[kind] = { ...given[kind] }
+    }
+    this.options.marks.write(marks)
+    this.marks = marks
+    this.plan()
   }
 
   private mark(kind: CheckKind, change: CheckMark): void {

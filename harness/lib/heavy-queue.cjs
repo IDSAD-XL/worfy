@@ -27,6 +27,10 @@
 // neither its process nor the noted child runs: nobody has to clean up after a kill. It is free too HOLDS_MS after it was
 // taken: a check that hangs, a server started through the queue or a pid handed to another process keeps nobody out for
 // longer, and what such a check really uses is in the free memory anyway.
+// Known limit, on Windows: the noted child is the cmd.exe around the check (start in bin/heavy), not the check. A holder
+// that is killed hard is expected to take that cmd.exe along (libuv holds its direct child in a job object), and then the place
+// is free while the check itself, the child of cmd.exe, may run on. This is read from libuv, not tried on Windows. The pid of
+// the check would take a list of all processes, there a PowerShell of its own, at a moment nobody tells.
 //
 // A check that gave up (the limit of a Bash call is 10 minutes) and is started again in the same folder within KEEPS_MS
 // goes on from the place in the queue it had: otherwise a long queue would never let it through. Of several that gave up
@@ -62,7 +66,8 @@ const SAY_MS = 3000
 const MEASURE_MS = 5000
 const HELD = "WORFY_HEAVY_PLACE"
 // The hook has 900 s in all; an agent's Bash call ends after 10 minutes at most, and the gate must have answered by then:
-// there the time its scripts took counts as well. `long` is for a program that runs the gate by itself (bin/wave-gate).
+// there the time its scripts took counts as well. `long` is for a gate that no such limit ends: bin/wave-gate, and the gate full
+// of one PR in the background (skills/epic-wave/step-4-land-run-and-set.md).
 const GATE_WAIT_MS = { hook: 5 * 60_000, agent: 9 * 60_000, long: 25 * 60_000 }
 
 const placesOf = (total) => Math.max(2, Math.floor(total / PLACE_PER))
@@ -90,7 +95,8 @@ const BARE = /^(-r|--recursive|-s|--silent|-y|--yes|-w|--workspace-root|--if-pre
 /** "pnpm lint" of `GH_TOKEN=x /opt/bin/pnpm -C web lint src`; an option not known here ends the label, as its value may follow. */
 function labelOf(words) {
     const name = (word) => word.split(/[\\/]/).pop()
-    const assigns = (word) => /^[A-Za-z_]\w*=/.test(word)
+    // Any name: `env` takes `A-B=x`, make `A:=x`, and the value of either may be a secret.
+    const assigns = (word) => /^[^-=][^=]*=/.test(word)
     let at = 0
     if (name(words[0] ?? "") === "env") for (at = 1; words[at]?.startsWith("-"); at += 1) if (/^(-u|-C|-S|--unset|--chdir)$/.test(words[at])) at += 1
     while (at < words.length && assigns(words[at])) at += 1

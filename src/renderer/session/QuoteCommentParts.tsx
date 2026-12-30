@@ -31,7 +31,8 @@ export interface Selected {
   rect: DOMRect
 }
 
-export type Selection = Selected | { cross: true; rect: DOMRect }
+/** `cross`: what the selection runs over that one quote cannot hold: several messages, or moved rows of a sorted table. */
+export type Selection = Selected | { cross: 'messages' | 'rows'; rect: DOMRect }
 
 /** The popover of a comment, new or being edited. */
 export interface Popover {
@@ -157,7 +158,7 @@ export function SelectionButton({ selection, commentKeys, onComment }: { selecti
     return (
       <div ref={ref} className="w-qfab w-qfab--note" role="note" data-quote-float="" data-testid="quote-button">
         <WarnIcon />
-        Select inside one message to comment
+        {selection.cross === 'rows' ? 'Select inside one row to comment: the table is sorted' : 'Select inside one message to comment'}
       </div>
     )
   }

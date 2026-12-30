@@ -254,7 +254,7 @@ async function startPc(wire: Wire) {
   pc.sinks.clear()
   pc.linkListeners.clear()
   pc.link = wire
-  const [{ startAssistantHome, appAssistantHome }, { startAttentionCore, appAttentionCore }, { startPairServing }, { startAssistantSwitch }, { appClosedList }, { appDuties }, { appSettingsStore }, { createLinkIpc, LinkPeer }] = await Promise.all([
+  const [{ startAssistantHome, appAssistantHome, useMover }, { startAttentionCore, appAttentionCore }, { startPairServing }, { startAssistantSwitch }, { appClosedList }, { appDuties }, { appSettingsStore }, { createLinkIpc, LinkPeer }] = await Promise.all([
     import('../../src/main/assistant/home/app'),
     import('../../src/main/assistant/core/app'),
     import('../../src/main/assistant/home/serve-app'),
@@ -265,6 +265,8 @@ async function startPc(wire: Wire) {
     import('../../src/main/link/ipc-adapter'),
   ])
   const power = { on: () => undefined, removeListener: () => undefined }
+  // What moves is the subject of assistant-home-move.test.ts.
+  useMover({ takeSet: () => Promise.resolve(), moving: () => null })
   const stops = [startAssistantHome(), startAttentionCore(), startPairServing(power), startAssistantSwitch(power)]
   const ipc = await createLinkIpc({
     modules: {
@@ -735,6 +737,27 @@ describe('the duties of the home', () => {
     world.mac.duties.configure('work-stalled', { thresholdMinutes: 40 })
     await until(() => expect(world.pc.duties.thresholdMs('work-stalled')).toBe(40 * MIN))
     expect(pcFile('assistant', 'memory.json')).toMatchObject({ duties: { 'work-stalled': { thresholdMinutes: 40 } }, proposals: [proposal], commitments: [commitment] })
+  })
+
+  // worfy-assistant-home ticket 05: a Project no Linked machine sees.
+  it('leave in force on the other Machine what is of its Demo project, which the home never sees', async () => {
+    const counters = { shown: 1, accepted: 0, declined: 0, ignored: 0, liked: 0, disliked: 0 }
+    const rule = { id: 'rule-demo', duty: 'work-stalled', projectId: DEMO, source: 'autopilot', kind: 'run-stopped', text: 'Do not show it in demo', createdAt: T0, from: 'x' }
+    // Of one that was removed from the list since: nobody knows whether the home saw it.
+    const removed = { ...rule, id: 'rule-removed', projectId: 'gone-3c4d5e6f', text: 'Do not show it there' }
+    // Chosen for the Demo project alone, and for it and another one.
+    pcPut({ duties: { 'work-stalled': { projects: [DEMO], counters, streak: 0 }, 'waits-for-user': { projects: [DOCS, DEMO], counters, streak: 0 } }, rules: [rule, removed], items: {} }, 'assistant', 'memory.json')
+    const world = await pair()
+    // As the home has them after a move from here: the first off, for it was sent as none of its Projects.
+    world.mac.duties.configure('work-stalled', { enabled: false })
+    world.mac.duties.configure('waits-for-user', { projects: [idOn(PC, DOCS)] })
+    await connected(world)
+    await until(() => expect(world.pc.duties.shared()).toMatchObject({ duties: { 'work-stalled': { projects: [DEMO] }, 'waits-for-user': { projects: [DOCS, DEMO] } }, rules: [rule, removed] }))
+    expect(world.pc.duties.enabled('work-stalled')).toBe(true)
+    // It does not take the place of what the home chose for a Project both see.
+    world.mac.duties.configure('work-stalled', { enabled: true, projects: [idOn(PC, DOCS)] })
+    await until(() => expect(world.pc.duties.shared().duties['work-stalled']).toMatchObject({ projects: [DOCS, DEMO], enabled: true }))
+    expect(JSON.stringify(world.wire.served())).not.toContain('demo')
   })
 
   it('go with what is of the other Machine alone: no item of the home, whose id may hold the text of a source', async () => {

@@ -138,6 +138,19 @@ reduced to the line a list shows, only after masking, never inside a placeholder
 spelling the line would change, is masked whole, and no piece of it goes out. A window gets them cut the same way. A placeholder that stands for a value of the file is not found by the search, nor by
 Find in the part not loaded yet: the file holds the value, not the placeholder.
 
+**Tables.** A table in an answer of the agent, of Claude Code or Codex, reads as data; the agent is told nothing of it. A column
+in which each cell that is not empty holds one number, all with the same unit (`94 %`, `11 min`, `$0.12`, `1 234`), stands to the
+right, unless the agent aligned the column itself. A time of two parts, a date, a version and a column of different units are text, and
+so are numbers with a leading zero (`04`, `03.12`) and fractions of different lengths with a zero at the end of one (`1.9` beside
+`1.10`). Dates such as `12.11` and `31.10` cannot be told from fractions and count as numbers. From three rows on, a header is a
+button: the first press sorts down, the second up, the third gives the agent's order back; a press that selects words of a header
+does not sort. Equal rows keep their order, and empty cells and dashes go last either way. "Bars", an icon over the
+table's right corner while the pointer or the focus is in the table, draws a line under each number of the table, from zero, a
+negative number the other way. While the answer is being written its table grows as plain text: no alignment, sort or bars until it is
+done. While the find bar is open the rows stand in the agent's order, which find counts in, and the chosen order comes back when it
+closes. A table wider than the chat scrolls inside itself. The order and Bars live in the memory of the window:
+another Session and back keeps them, a restart does not. Tables in Tickets, ADRs and pull requests are as they are written.
+
 **Find.** ⌘F opens a find bar over the Transcript. The query needs 2 characters, and case is ignored. It searches user messages,
 Claude's text, thinking, a tool's name and one line about it, a Subagent's description, a hook's name and output, notices and
 errors. It does not search a tool's whole input or result. It counts the text a row shows, so a hook's output and an added notice
@@ -213,6 +226,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Parsing records | `src/shared/transcript/parse.ts` |
 | Reading a file from a cursor | `src/main/claude-home/tail.ts` |
 | Fold, rows, drawn window | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
+| Tables | `src/renderer/markdown/DataTable.tsx`, `src/renderer/markdown/data-tables.ts`, `src/renderer/markdown/data-table.css`, `src/shared/markdown/table-number.ts` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Compact and Detailed | `src/renderer/session/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
@@ -227,7 +241,7 @@ and a cursor. Later reads continue from the cursor, and "Load earlier" reads bac
 `joinPastAndLive` joins the file's events with the live ones, and `foldTranscript` turns them into rows.
 
 **Main tests.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/session-find-masked.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/data-table.test.tsx`, `test/unit/table-number.test.ts`, `test/unit/session-find-masked.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 

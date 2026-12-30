@@ -4,7 +4,8 @@
 // makes the system contact that host over SMB with the user's credentials (remote-links.ts).
 // chokidar calls realpath and stat on every link it meets in a folder it watches, before any
 // `ignored` filter and with `followSymlinks` off too. So on Windows the Tickets root and the Cards
-// folder are watched by this module instead. Elsewhere chokidar stays as it was.
+// folder are watched by this module instead. On a Mac the Tickets root is too, for another reason
+// (workflow/folder-watch.ts), and everywhere the open overview of an Epic (ipc/epic.ts). Elsewhere chokidar stays as it was.
 //
 // How. One recursive fs.watch on the folder: Windows reports a change anywhere below it from one
 // handle, and does not go through a link to do so — measured on the owner's PC with a link to an
@@ -126,6 +127,11 @@ export interface LinkSafeWatchOptions {
   onError: (error: unknown) => void
   /** The quiet time before the links are looked for again after a change (default 100 ms). */
   scanDelayMs?: number
+  /**
+   * On macOS a link comes or goes by a 'rename' that names it or a folder above it (workflow/folder-watch.ts): with this no
+   * other event has the links looked for again, which lists every folder `enter` names.
+   */
+  linksComeByRename?: boolean
   /** The time until a root that could not be watched is looked at again (default 2 s). */
   retryDelayMs?: number
   /** The same time once RETRY_SLOW_AFTER looks in a row have failed (default 30 s). */
@@ -487,11 +493,25 @@ export class LinkSafeWatch {
     const interesting = path === root || this.options.wanted(path, event)
     if (interesting) this.options.onChange(path)
     // A link may have come or gone where links are looked for.
-    if (interesting || this.entered(this.paths.dirname(path))) this.scheduleScan()
+    if (!interesting && !this.entered(this.paths.dirname(path))) return
+    if (this.options.linksComeByRename !== true || event === undefined || path === root) this.scheduleScan()
+    else if (event === 'rename') void this.scanForLink(path)
+  }
+
+  /** Looks for the links again when the entry that came or went at `path` is a link or a folder, or had a watched link at or below it. */
+  private async scanForLink(path: string): Promise<void> {
+    const had = [...this.linkWatches.keys()].some((link) => link === path || link.startsWith(`${path}${this.paths.sep}`))
+    const kind = had ? null : await this.fs.kind(path).catch(() => null)
+    if (had || kind === 'link' || kind === 'folder') this.scheduleScan()
   }
 
   private entered(path: string): boolean {
     return path === this.options.root || this.options.enter(path)
+  }
+
+  /** Looks for the links again though no event asked for it: one was found that is not watched (workflow/folder-watch.ts). */
+  rescan(): void {
+    this.scheduleScan()
   }
 
   private scheduleScan(): void {

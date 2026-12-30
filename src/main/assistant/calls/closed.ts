@@ -61,6 +61,10 @@ export const CLOSED: readonly ClosedGroup[] = [
     channels: ['assistantHome.', 'linked.invoke', 'linked.open', 'link.ping'],
   },
   {
+    reason: 'it stops this chat and moves Assistant to another Machine, or shares it; the user does that in Settings → Assistant',
+    channels: ['assistant.pairChange'],
+  },
+  {
     reason: 'the page of a window calls it about itself, and it does nothing for anybody else',
     channels: [
       'autopilot.confirm.answer',

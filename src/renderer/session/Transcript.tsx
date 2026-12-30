@@ -8,6 +8,7 @@ import { visible } from '../../shared/visible'
 import { CopyIcons } from '../markdown/CodeBlock'
 import { copyAction, ICON } from '../markdown/copy-action'
 import { openEpicOverview } from '../epic-overview/open'
+import { ChatTables } from '../markdown/DataTable'
 import type { EpicLinks } from '../markdown/Markdown'
 import { AgentText } from '../polls/Poll'
 import { attachChat, CHIPS_AT_END, lightNodes, messageQuote, publishQuotes, transcriptChips, useMindMapFocus, type MessageQuote, type NodeChip, type NodeRef } from '../product/node-chips'
@@ -944,7 +945,9 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
     return (
       <Message who="advisor" item={item} number={number} testId="transcript-text">
         <div data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-          <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
+          <ChatTables streaming={item.streaming} asWritten={props.find !== undefined}>
+            <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} />
+          </ChatTables>
         </div>
       </Message>
     )
@@ -974,7 +977,9 @@ function Item({ item, props, product, number, asking = false, line = null, turn 
         // The F mockups show no time on the answer: it stays in the label's tooltip.
         <Row label={item.synthetic ? 'claude code' : assistant} labelKind="assistant" at={item.at} time="tooltip" testId="transcript-text">
           <div className={item.synthetic ? 'w-tr__synthetic' : undefined} data-streaming={item.streaming || undefined} data-find={find('text')} {...quoteTarget(item)}>
-            <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
+            <ChatTables streaming={item.streaming} asWritten={props.find !== undefined}>
+              <AgentText text={item.text} poll={pollAnchor(item)} projectId={props.projectId} sessionDir={props.sessionDir} breaks runId={item.anchor} rehypePlugins={rehypePlugins} epicLinks={epicLinks} />
+            </ChatTables>
           </div>
           <MessageActions item={item} lines={props.attachmentLines === true} fork={fork} />
           {asking ? <DontAskAgain projectId={props.projectId} question={trailingQuestion(item.text) ?? ''} context={beforeQuestion(item.text)} /> : null}

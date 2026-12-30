@@ -11,7 +11,9 @@
 //
 // The outcome, one of:
 //   green | red | unverified | none — the outcome of the verdict file, when that verdict is about the
-//                 worktree as it is now (`none` — nothing ran — is not green);
+//                 worktree as it is now (`none` — nothing ran — is not green). `red` too while the red marker of the
+//                 worktree is of a `full` on this commit (isRedFull in hooks/gate-paths.mjs): the later run of
+//                 another profile did not run all that failed there. The Stop hook and worfy say red by the same marker;
 //   interrupted — a run began after the verdict and wrote none: the start marker carries another run
 //                 id and is not older than the verdict, or there is a marker and no verdict file. The
 //                 run is still going, or it was stopped or killed;
@@ -27,8 +29,8 @@
 // --json prints one JSON object:
 //   {"outcome", "current", "run", "at", "head", "steps", "cached", "reason", "profile", "worktree"}
 // run, at, head, steps, cached and profile are those of the verdict file (null and [] without one);
-// reason is one line in English that says why the outcome is what it is (null for a current green
-// or red); worktree is the root of the worktree the answer is about, the one <path> is in, as
+// reason is one line in English that says why the outcome is what it is (null for a current green, and for a
+// current red of the run itself); worktree is the root of the worktree the answer is about, the one <path> is in, as
 // `git rev-parse --show-toplevel` prints it (null outside git): a reader compares it with the worktree
 // it checks, and an answer about another one is not green for it. Without --json: one line,
 // «[verify] <outcome> (<profile>): <what it means>».
@@ -39,7 +41,7 @@
 
 import fs from "node:fs"
 import path from "node:path"
-import { gateStateDir, startedFileName, treeFingerprint, worktreeRoot, worktreeTag } from "../hooks/gate-paths.mjs"
+import { gateStateDir, isRedFull, readRedMarker, startedFileName, treeFingerprint, worktreeRoot, worktreeTag } from "../hooks/gate-paths.mjs"
 
 const USAGE = "usage: verify [--json] [-C <path>] [--profile <profile>]\n"
 const OUTCOMES = new Set(["green", "red", "unverified", "none"])
@@ -114,6 +116,11 @@ function answer(dir, profile) {
     if (verdict.tree !== now) return result("stale", `the worktree changed since ${was}: HEAD, an uncommitted change or an untracked file differs`, verdict)
     if (!OUTCOMES.has(verdict.outcome)) return result("unverified", `${was} has an outcome this script does not know`, verdict)
     const current = startedRun !== null && startedRun === verdict.run
+    const marker = verdict.outcome === "red" ? null : readRedMarker(path.join(state, `red-${verdict.key}-${tag}`))
+    // The tree matches, so the commit of the verdict is HEAD now.
+    if (isRedFull(marker, verdict.head)) {
+        return result("red", `the profile full failed on this commit at ${marker.at}, and ${was} does not clear that: only a green run of the profile full does, or a green run on another commit`, verdict, current)
+    }
     const reason = current ? verdict.reason ?? null : `${was} has no start marker of its own run`
     return result(verdict.outcome, reason, verdict, current)
 }

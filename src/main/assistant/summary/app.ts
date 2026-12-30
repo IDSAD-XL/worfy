@@ -91,7 +91,7 @@ export function startAssistantSummary(window: AssistantWindow): () => void {
     gate: (byHand) => assistantSummaryGate({ limits: appLimits().snapshot(), byHand, wakesToday: ledger.automaticWakesToday(), requestsToday: ledger.summaryRequestsToday(), limit: dailyWakeLimitOf(settings.get()), now: appNow() }),
     ledger,
     language,
-    store: { kept: () => window.keptSummary(), keep: (text) => window.keepSummary(text) },
+    store: { kept: () => window.keptSummary(), keep: (text) => window.keepSummary(text), onReload: (listener) => window.onReload(listener) },
     changed: () => window.changed(),
     newId: randomUUID,
   })

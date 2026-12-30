@@ -246,7 +246,8 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   const projects: OwnProject[] = own.map((project) => ({ ...project, path: join(dir, project.name) }))
   for (const project of projects) mkdirSync(project.path)
   const now = (): number => clock.now
-  const machine = { record: record as HomeRecord | null }
+  /** `stuck`: why the last try of a move from here failed. */
+  const machine = { record: record as HomeRecord | null, stuck: null as string | null }
   const core = new AttentionCore({
     now,
     store: attentionFileStore(attentionPaths((project) => join(dir, 'data', project), join(dir, 'data'))),
@@ -326,7 +327,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   })
   const unread: string[] = []
   const forward = new HomeForward({
-    pair: () => (machine.record === null ? null : { partner: machine.record.partner, here: isHomeHere(machine.record), moving: machine.record.moving === true }),
+    pair: () => (machine.record === null ? null : { partner: machine.record.partner, here: isHomeHere(machine.record), moving: machine.record.moving === true ? { to: 'there', problem: machine.stuck } : null }),
     self: () => ({ id, name, build: link.build[side] }),
     link: state,
     call: (_machine, channel, input) => link.call(there, channel, input),
@@ -1248,6 +1249,20 @@ describe('the states of the screen on the other Machine', () => {
     await until(() => expect([pc.window.view().home?.trouble, pc.window.view().items.length]).toEqual([undefined, 2]))
   })
 
+  it('without a connection a message of no Project is not shown there, for it may be of the Assistant of before the pair; on its way from there it is', async () => {
+    const { link, pc, ids } = await pair()
+    const message = (id: string, projectId: string | null): unknown =>
+      pc.core.ingest({ source: 'slack', id: `slack:${id}`, revision: '2026-11-24T09:00:00Z', projectId, at: T0, subject: { kind: 'message', id: `slack:${id}`, label: 'teammate A' }, kind: 'message', text: `Message ${id}`, message: { source: 'slack', id, author: 'teammate A', at: '09:00', url: `https://acme.example.com/${id}`, concernsUser: true, urgent: false, project: null, ticket: null } })
+    message('1', null)
+    message('2', DOCS)
+    link.drop()
+    const shown = (): string[] => pc.window.view().items.map((item) => (item.id === ids.onPc.pc ? 'the Session' : (item.outside?.url ?? item.id))).sort()
+    expect(shown()).toEqual(['https://acme.example.com/2', 'the Session'])
+    pc.machine.record = { ...pc.machine.record!, moving: true }
+    pc.forward.look()
+    expect(shown()).toEqual(['https://acme.example.com/1', 'https://acme.example.com/2', 'the Session'])
+  })
+
   it('access off, a move that has not arrived, and a home that is still starting each say so', async () => {
     const { link, mac, pc, until } = await pair()
     link.setLevel('mac', 'off')
@@ -1257,6 +1272,9 @@ describe('the states of the screen on the other Machine', () => {
     pc.machine.record = { ...pc.machine.record!, moving: true }
     link.drop()
     expect(pc.window.view().home?.trouble).toEqual({ kind: 'moving' })
+    pc.machine.stuck = 'Update worfy on Mac'
+    pc.forward.look()
+    expect(pc.window.view().home?.trouble).toEqual({ kind: 'moving', reason: 'Update worfy on Mac' })
     pc.machine.record = { partner: MAC, home: MAC, on: true, version: 1 }
     vi.spyOn(mac.section, 'view').mockImplementationOnce(() => {
       throw new Error('worfy is still starting there')

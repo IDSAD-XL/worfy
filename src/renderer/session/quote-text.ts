@@ -4,6 +4,10 @@
 // quote, its offsets and the draft kept in the window's storage never hold a real value (the epic's spec: a draft
 // keeps only placeholders), and the same offsets hold with «As the model saw it» on or off. A selection that starts
 // or ends inside a hidden value takes the whole value. Without hidden values the text is the element's textContent.
+//
+// A table the person sorted (markdown/DataTable.tsx, worfy-live-blocks ticket 05) has its rows moved on the page; each
+// says its place in the text in `data-row-at`. The quote's text has them as they are written, so a quote and its offsets
+// are the same whatever the order on screen.
 import { MASKED_PLACEHOLDER } from './transcript-view'
 
 interface Piece {
@@ -11,6 +15,8 @@ interface Piece {
   /** What the node counts as in the quote's text: its own text, or the placeholder of the hidden value it shows. */
   quoted: string
   masked: boolean
+  /** Where it starts in the quote's text. */
+  at: number
 }
 
 /** The hidden value whose span holds `node` inside `element`; null for any other text. */
@@ -19,7 +25,36 @@ function maskedSpan(node: Node, element: HTMLElement): HTMLElement | null {
   return span !== null && element.contains(span) ? span : null
 }
 
-/** The text nodes of `element` in order, each with what it counts as; the text nodes of one hidden value count once. */
+const hasMovedRows = (element: HTMLElement): boolean => element.querySelector('tr[data-row-at]') !== null
+
+/** The row of a sorted table `node` is in; null for any other text. */
+const movedRow = (node: Node): HTMLElement | null => node.parentElement?.closest<HTMLElement>('tr[data-row-at]') ?? null
+
+/** The pieces of `element` in the order of the text: the rows of each sorted table back in their places. */
+function asWritten(element: HTMLElement, pieces: Piece[]): Piece[] {
+  if (!hasMovedRows(element)) return pieces
+  const out: Piece[] = []
+  let rows: { piece: Piece; at: number }[] = []
+  let body: Element | null = null
+  const put = (): void => {
+    out.push(...rows.sort((a, b) => a.at - b.at).map(({ piece }) => piece))
+    rows = []
+  }
+  for (const piece of pieces) {
+    const row = movedRow(piece.node)
+    if (row === null || row.parentElement !== body) put()
+    body = row?.parentElement ?? null
+    if (row === null) out.push(piece)
+    else rows.push({ piece, at: Number(row.dataset['rowAt']) })
+  }
+  put()
+  return out
+}
+
+/**
+ * The text nodes of `element` as they stand on the page, each with what it counts as and where; the text nodes of one
+ * hidden value count once.
+ */
 function pieces(element: HTMLElement): Piece[] {
   const walker = element.ownerDocument.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */)
   const out: Piece[] = []
@@ -27,61 +62,63 @@ function pieces(element: HTMLElement): Piece[] {
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const text = node as Text
     const span = maskedSpan(text, element)
-    if (span === null) out.push({ node: text, quoted: text.data, masked: false })
-    else out.push({ node: text, quoted: span === lastSpan ? '' : (span.getAttribute(MASKED_PLACEHOLDER) ?? ''), masked: true })
+    if (span === null) out.push({ node: text, quoted: text.data, masked: false, at: 0 })
+    else out.push({ node: text, quoted: span === lastSpan ? '' : (span.getAttribute(MASKED_PLACEHOLDER) ?? ''), masked: true, at: 0 })
     lastSpan = span
+  }
+  let at = 0
+  for (const piece of asWritten(element, out)) {
+    piece.at = at
+    at += piece.quoted.length
   }
   return out
 }
 
-/** The text of `element` as the model got it: each hidden value as its placeholder. */
+/** The text of `element` as the model got it: each hidden value as its placeholder, the rows of a sorted table as written. */
 export function quoteText(element: HTMLElement): string {
-  return pieces(element)
+  return asWritten(element, pieces(element))
     .map((piece) => piece.quoted)
     .join('')
 }
 
 /**
- * The offset of a point (node, offset) in quoteText(element). A point inside a hidden value goes to its start for the
- * start of a selection, to its end for the end.
+ * The offset of a point (node, offset) in quoteText(element): of the first character after it for the start of a
+ * selection, of the last one before it for the end. A point inside a hidden value goes to its start or to its end.
  */
 export function quoteOffset(element: HTMLElement, node: Node, offset: number, side: 'start' | 'end'): number {
   const point = element.ownerDocument.createRange()
   point.setStart(node, offset)
-  let at = 0
-  for (const piece of pieces(element)) {
-    if (piece.node === node) {
-      if (!piece.masked) return at + Math.min(offset, piece.quoted.length)
-      if (offset === 0) return at
-      if (offset >= piece.node.data.length) return at + piece.quoted.length
-      return side === 'start' ? at : at + piece.quoted.length
-    }
-    // A piece that starts at the point or after it: the point stands before it.
-    if (point.comparePoint(piece.node, 0) >= 0) return at
-    at += piece.quoted.length
+  const all = pieces(element)
+  if (side === 'end') {
+    const last = all.findLast((piece) => (piece.node === node ? offset > 0 : point.comparePoint(piece.node, 0) < 0))
+    if (last === undefined) return 0
+    return last.at + (last.node === node && !last.masked ? Math.min(offset, last.quoted.length) : last.quoted.length)
   }
-  return at
+  const first = all.find((piece) => (piece.node === node ? offset < piece.node.data.length : point.comparePoint(piece.node, 0) >= 0))
+  if (first === undefined) return all.reduce((sum, piece) => sum + piece.quoted.length, 0)
+  return first.at + (first.node === node && !first.masked ? offset : 0)
+}
+
+/** Whether `range` runs over rows of a sorted table that do not follow each other in the text: no quote says what it shows. */
+export function crossesMovedRows(element: HTMLElement, range: Range): boolean {
+  if (!hasMovedRows(element)) return false
+  const covered = pieces(element).filter(({ node }) => range.intersectsNode(node) && (range.endContainer === node ? range.endOffset : node.data.length) > (range.startContainer === node ? range.startOffset : 0))
+  return covered.some((piece, index) => index > 0 && piece.at !== covered[index - 1]!.at + covered[index - 1]!.quoted.length)
 }
 
 /**
- * A range over the characters `start`…`end` of quoteText(element); a hidden value it touches is taken whole. Null when
- * the text is shorter.
+ * A range over the characters `start`...`end` of quoteText(element); a hidden value it touches is taken whole. Null when
+ * the text is shorter, and when a sort has moved the rows between its ends.
  */
 export function quoteRange(element: HTMLElement, start: number, end: number): Range | null {
+  const all = asWritten(element, pieces(element))
+  const first = all.findIndex(({ at, quoted }) => start < at + quoted.length)
+  const last = all.findIndex(({ at, quoted }, index) => index >= first && end <= at + quoted.length)
+  if (first === -1 || last === -1) return null
+  const [from, to] = [all[first]!, all[last]!]
   const range = element.ownerDocument.createRange()
-  let at = 0
-  let started = false
-  for (const piece of pieces(element)) {
-    const length = piece.quoted.length
-    if (!started && start < at + length) {
-      range.setStart(piece.node, piece.masked ? 0 : start - at)
-      started = true
-    }
-    if (started && end <= at + length) {
-      range.setEnd(piece.node, piece.masked ? piece.node.data.length : end - at)
-      return range
-    }
-    at += length
-  }
-  return null
+  range.setStart(from.node, from.masked ? 0 : start - from.at)
+  range.setEnd(to.node, to.masked ? to.node.data.length : end - to.at)
+  // An end that stands before the start on the page leaves the range empty.
+  return range.collapsed || crossesMovedRows(element, range) ? null : range
 }

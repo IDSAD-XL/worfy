@@ -35,6 +35,8 @@ const STAYS: Record<string, string> = {
   // Electron itself is what this test needs: captureLoginShellEnv (src/main/agent/env.ts) runs in the
   // app's main process, and Electron's V8 keeps large strings outside heapUsed.
   'contract/login-shell-capture.test.ts': 'runs captureLoginShellEnv on Electron, the runtime of the app\'s main process where it runs',
+  // The watches of a disk pulled out end the process that holds them; in the app that is Electron's main process.
+  'contract/unplugged-disk.test.ts': 'runs the hub of the watches on Electron, the runtime of the app\'s main process where it runs',
 }
 
 /**

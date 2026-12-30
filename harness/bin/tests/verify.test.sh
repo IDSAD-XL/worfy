@@ -8,6 +8,7 @@
 #   - interrupted after a run killed by SIGKILL, whose start marker is newer than the green verdict
 #     file still in place, and after a run stopped by SIGINT, which removed that file (exit 3);
 #   - red (exit 2), unverified, none (nothing ran) and missing (no file, outside git) — exit 3;
+#   - red after a red `full` and a green or an unverified `fast` on the same commit, until a green `full` or a commit;
 #   - made-up state files: a start marker of another run from the same second, an older one, a
 #     verdict without run and tree (an older gate), of another worktree or of another profile;
 #   - verify writes nothing; usage errors exit 3.
@@ -258,6 +259,36 @@ out="$(cd "$Q" && node "$GATE" fast </dev/null 2>&1)"; rc=$?
 [[ "$out" == *"[gate] nothing ran (fast)"* ]] || bad "the run of Q was expected to run nothing: rc=$rc, out: ${out:0:300}"
 v "$Q"
 answer "nothing ran -> none, exit 3" 3 '.outcome == "none" and .current == true and (.reason | type == "string")'
+
+# A red `full` holds over what `fast` says on the same commit, as for the Stop hook and the app.
+mode bad; touched
+gate "$R" full
+mode ok
+gate "$R"
+[ "$rc" -eq 0 ] && [ "$(jqr .outcome "$VR")" = green ] || bad "the green fast after the red full: rc=$rc, out: ${out:0:300}"
+v "$R"
+answer "a green fast after a red full of the same commit -> red, current, exit 2, the reason names the full" 2 \
+    '.outcome == "red" and .current == true and .profile == "fast" and (.reason | contains("the profile full failed on this commit"))'
+v "$R" --profile fast
+answer "the same, asked for fast alone -> red" 2 '.outcome == "red"'
+line="$(cd "$R" && node "$VERIFY" 2>&1)"; lrc=$?
+if [ "$lrc" -eq 2 ] && [[ "$line" == "[verify] red (fast): "*"the profile full failed on this commit"* ]]; then ok "without --json: one line that says why it is red"
+else bad "without --json, red of a full: exit $lrc, out: $line"; fi
+mode envbad; touched
+gate "$R"
+v "$R"
+answer "a fast that could not verify, after a red full -> red" 2 '.outcome == "red"'
+mode ok; touched
+gate "$R" full
+v "$R"
+answer "a green full clears it -> green, current" 0 '.outcome == "green" and .current == true and .reason == null'
+mode bad; touched
+gate "$R" full
+git -C "$R" -c user.email=t@t -c user.name=t commit -q --allow-empty -m 'after the red'
+mode ok
+gate "$R"
+v "$R"
+answer "a green fast on the next commit -> green, current" 0 '.outcome == "green" and .current == true'
 
 # --- 7. Usage ---------------------------------------------------------------------------------------
 err="$(node "$VERIFY" --bogus 2>&1 >/dev/null)"; erc=$?

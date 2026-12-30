@@ -1024,9 +1024,13 @@ function readLeft(left: LeftOver, tickets: WorkflowModel['tickets']): { left: Le
 /** The marks of `left`, as the state names them. */
 const marksLeft = (left: LeftOver): SideEffectsMark[] => (left.marks ?? []).map((mark) => ({ epic: left.epic, ticket: Number(mark.ticket), actions: [...mark.actions] }))
 
-/** Whether the Status of Ticket `num` of `epic` is `done`, not only in a branch that is not merged (waves.ts, isDone): that branch may be left. */
-const closedIn = (tickets: WorkflowModel['tickets'], epic: string, num: number): boolean =>
-  tickets.some((ticket) => ticket.epic === epic && ticket.num === num && ticket.state === 'done' && isDone(ticket))
+/**
+ * Ticket `num` of `epic` whose Status is `done`, not only in a branch that is not merged (waves.ts, isDone): that branch may be left.
+ * Of two files with one number the done one closes the Ticket, as its `done` line does in the journal (checkpoint.ts).
+ */
+const closedTicket = (tickets: WorkflowModel['tickets'], epic: string, num: number): WorkflowModel['tickets'][number] | undefined =>
+  tickets.find((ticket) => ticket.epic === epic && ticket.num === num && ticket.state === 'done' && isDone(ticket))
+const closedIn = (tickets: WorkflowModel['tickets'], epic: string, num: number): boolean => closedTicket(tickets, epic, num) !== undefined
 
 /** Those of `marks` whose Ticket is closed in `tickets`: what its calls did is no question any more (worfy-polish ticket 567). */
 const closedMarks = (marks: readonly SideEffectsMark[], tickets: WorkflowModel['tickets']): SideEffectsMark[] =>
@@ -1034,8 +1038,8 @@ const closedMarks = (marks: readonly SideEffectsMark[], tickets: WorkflowModel['
 
 /** The `done` line of a Ticket whose mark goes: checkpoint.ts drops the mark by it. */
 const closedLines = (mark: SideEffectsMark, tickets: WorkflowModel['tickets']): JournalEventFields[] => {
-  const status = statusIn(tickets, mark.epic, mark.ticket)
-  return status === null ? [] : statusLine(mark.ticket, status.read, false)
+  const ticket = closedTicket(tickets, mark.epic, mark.ticket)
+  return ticket === undefined ? [] : statusLine(mark.ticket, statusOf(ticket), false)
 }
 
 /** `left` without the marks of Tickets that are done by a read of the statuses at a start, and the lines that say so. */
@@ -1252,10 +1256,13 @@ function restoredWaitText(until: number): string {
 /**
  * The first read of the statuses of a continued Run (worfy-continuity ticket 06): the last `ticket-status` of each
  * Ticket in its journal stands as the last read, the other Tickets are read as they are now (as at a start), and the
- * lines for what changed since the journal's — while the app was away — are answered, to be written.
+ * lines for what changed since the journal's — while the app was away — are answered, to be written. The mark of a closed
+ * Ticket goes with such a line alone: one whose status the journal does not have is left to closeMarks, which writes it.
  */
 function continuedStatuses(run: Run, events: readonly JournalEvent[], tickets: WorkflowModel['tickets']): JournalEventFields[] {
+  const { marks } = run
   statusChanges(run, tickets)
+  run.marks = marks
   for (const event of events) {
     if (event.kind !== 'ticket-status' || event.epic !== run.epic) continue
     run.statuses.set(Number(event.ticket), statusKey(event))
@@ -3114,6 +3121,7 @@ export class Autopilot {
         changed.push(...firstClaims(run, claimUnknown([...resume, ...run.carried, ...run.marks.filter((mark) => mark.epic === run.epic).map((mark) => mark.ticket)], checkpoint.claims), changed))
         checkIn(run, checkpoint.unheld)
         for (const fields of changed) await this.write(run, fields)
+        await this.closeMarks(run, model.tickets)
         for (const mark of added) await this.write(run, { kind: 'unknown-side-effects', ticket: ticketNumber(mark.ticket), actions: [...mark.actions] }, mark.epic)
         // The cut-off Wave is over: the changes of the queue that waited for its end are made now (worfy-polish ticket 315).
         await this.applyEdits(run)

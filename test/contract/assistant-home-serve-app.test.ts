@@ -208,6 +208,18 @@ it('its duties and the checks in force go to the other Machine when they connect
   await until(() => expect(served()).toHaveLength(4))
 })
 
+it('what is of the Demo project of this Machine does not go with them (ticket 05)', async () => {
+  const DEMO = 'demo-5e6f7a8b'
+  mkdirSync(join(data, 'demo'))
+  writeFileSync(join(data, 'projects.json'), JSON.stringify({ projects: [{ id: DEMO, name: 'demo', path: join(data, 'demo'), localOnly: true }], activeId: DEMO }))
+  const mac = await start()
+  mac.duties.configure('work-stalled', { projects: [DEMO] })
+  now({ online: true, epoch: 1 })
+  await until(() => expect(served()).toHaveLength(1))
+  expect(served()[0]!.duties.duties['work-stalled']).toMatchObject({ enabled: false })
+  expect(JSON.stringify(served())).not.toContain(DEMO)
+})
+
 it('they go only with Full access, as soon as it is given, and again after a refusal', async () => {
   await start()
   now({ online: true, epoch: 1, readOnly: true })

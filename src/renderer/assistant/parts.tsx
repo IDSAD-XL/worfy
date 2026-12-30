@@ -6,6 +6,7 @@ import { useContext, useState, type ReactElement } from 'react'
 import type { LinkedMachineWaits } from '../../shared/assistant/linked'
 import type { Rating, SnoozeChoice, StartedView, WindowItem } from '../../shared/assistant/window'
 import type { RatingTarget } from '../../shared/ipc/assistant'
+import { ChatTables } from '../markdown/DataTable'
 import { Markdown } from '../markdown/Markdown'
 import { Menu, MenuItem, MenuSeparator } from '../theme/kit/Menu'
 import { itemIcon, shortTime } from './format'
@@ -26,7 +27,9 @@ import { canPrepare, closeCard, itemAction, prepareItem, rate, snoozeItem, undoD
 export function AssistantWords({ text }: { text: string }): ReactElement {
   return (
     <div className="w-asst-text w-asst-md">
-      <Markdown text={text} breaks showLinkHost />
+      <ChatTables>
+        <Markdown text={text} breaks showLinkHost />
+      </ChatTables>
     </div>
   )
 }

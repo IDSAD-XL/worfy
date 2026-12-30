@@ -470,8 +470,10 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   перечисляет, что принимает эта сборка, а сообщение, добавленное позже, например `ticket-note`, идёт только той Machine, которая
   его назвала, поэтому более старая сборка продолжает работать
   ([ADR-0079](../../adr/0079-link-machines-announce-accepted-messages.md)). `assistant-home` говорит, на какой из двух
-  Machine работает их один Assistant. Пока ни одна пара Machine не делит одного Assistant-а, поэтому каждая говорит, что
-  общего с другой у неё нет ([ADR-0129](../../adr/0129-one-assistant-for-a-pair-of-machines.md)). `hello` несёт ещё
+  Machine работает их один Assistant, или что общего с другой у отправителя нет
+  ([ADR-0129](../../adr/0129-one-assistant-for-a-pair-of-machines.md)). Сама пара создаётся, переезжает и кончается по
+  каналам IPC `assistantHome.*` ([Assistant](assistant.md#one-assistant-for-two-machines)): то, что меняет другую Machine,
+  требует Full access на ней; то, что переезжает с Assistant-ом, читается и с Read only, и только Machine пары. `hello` несёт ещё
   версию сборки и, начиная с
   Ticket-а 07 Epic-а worfy-acceptance, платформу (`mac`, `windows` или `linux`). Main держит обе для соединения, которым
   пользуются вызовы, пока оно открыто, а окна получают их с `linked.state`. Более старая сборка платформу не шлёт, а

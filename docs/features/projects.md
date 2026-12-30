@@ -348,6 +348,10 @@ answer:
 
 Without a Harness there is nobody to ask again: the Project is in Full mode at once, whether its folder is there or not.
 
+**When a disk with a Project is pulled out while worfy runs,** worfy and its other Sessions go on. Within a minute the Epics
+section says `Project folder not found:` and the path. Once the disk is back at the same path the Project is read again and
+its changes are followed, with nothing to press ([Workflow](workflow.md)).
+
 **A folder that goes away while worfy runs.** The mode is already known, so the Harness is not asked again. Within a minute
 worfy says `Project folder not found:` and the path, also when the folder was moved as a whole, and looks for the folder every 2 seconds. When it is back, the Project
 is read, and in Full mode the branches are followed again. A folder that comes back by copying may be there before its

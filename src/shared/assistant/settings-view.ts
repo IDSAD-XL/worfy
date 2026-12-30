@@ -9,7 +9,8 @@
 import { z } from 'zod'
 import { LIMITS_SHARE_METHODS } from './budget'
 import { DUTY_ACTIONS, dutyActionModeSchema, dutyCountersSchema } from './duties'
-import { checkKindSchema } from './schedule/settings'
+import { assistantScheduleChoiceSchema, checkKindSchema } from './schedule/settings'
+import { assistantStateSchema } from './settings'
 
 export const settingsActionSchema = z.object({
   action: z.enum(DUTY_ACTIONS),
@@ -99,7 +100,19 @@ export const usagePeriodViewSchema = z.object({
 })
 export type UsagePeriodView = z.output<typeof usagePeriodViewSchema>
 
+/** The app settings of the Assistant where it works, each in force (worfy-assistant-home ticket 05): the section of the other Machine of the pair shows them. */
+export const homeChoiceSchema = z.object({
+  assistant: assistantStateSchema.pick({ on: true, onSince: true, dailyWakeLimit: true, chat: true }),
+  assistantSchedule: assistantScheduleChoiceSchema,
+})
+export type HomeChoice = z.output<typeof homeChoiceSchema>
+
 export const assistantSettingsViewSchema = z.object({
+  /**
+   * Only where the Assistant of a pair does not work: the Machine where it does, whose settings the rest of the view and
+   * `choice` are; without `choice`, why they could not be read, and the rest is this Machine's own.
+   */
+  home: z.object({ machine: z.string(), choice: homeChoiceSchema.optional(), reason: z.string().optional() }).optional(),
   /** Whether the Assistant runs now: the switch may be on while its start did not take. */
   running: z.boolean(),
   duties: z.array(settingsDutySchema),

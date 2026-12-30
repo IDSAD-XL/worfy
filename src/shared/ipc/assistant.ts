@@ -12,6 +12,7 @@ import { z } from 'zod'
 import { DUTY_ACTIONS, dutyActionModeSchema } from '../assistant/duties'
 import { offerAnswerSchema } from '../assistant/intro'
 import { linkedWaitsSchema } from '../assistant/linked'
+import { pairChangeSchema, pairViewSchema } from '../assistant/pair'
 import { checkKindSchema } from '../assistant/schedule/settings'
 import { dutyThresholdSchema } from '../assistant/settings-change'
 import { assistantSettingsViewSchema, checkNowRefusalSchema } from '../assistant/settings-view'
@@ -202,8 +203,27 @@ export const assistantOffer = invokeChannel('assistant.offer', z.object({ answer
  */
 export const assistantSummary = invokeChannel('assistant.summary', z.object({ op: z.enum(['open', 'close', 'again']) }), z.object({}), 'local')
 
+/**
+ * The pair of Machines that shares one Assistant, and the Linked machines it could be shared with (worfy-assistant-home
+ * ticket 05). The window asks again on each `assistant.changed` and each change of the Linked machines.
+ */
+export const assistantPair = invokeChannel('assistant.pair', z.void(), pairViewSchema, 'local')
+
+/**
+ * Shares this Machine's Assistant with a Linked machine, moves it to the other Machine of the pair, whichever it works on
+ * now, or ends the pair. Refused, with the reason, before anything is written. `move` answers once the move is decided: it
+ * goes on by itself.
+ */
+export const assistantPairChange = invokeChannel('assistant.pairChange', pairChangeSchema, z.object({}), 'local')
+
+/** What the dialog of a move says besides: what is kept on each Machine by itself and differs on the two (the rights of the chat, the Jira sites). */
+export const assistantPairNotes = invokeChannel('assistant.pairNotes', z.void(), z.object({ notes: z.array(z.string()) }), 'local')
+
 declare module './channels' {
   interface IpcContract {
+    'assistant.pair': typeof assistantPair
+    'assistant.pairChange': typeof assistantPairChange
+    'assistant.pairNotes': typeof assistantPairNotes
     'assistant.offer': typeof assistantOffer
     'assistant.open': typeof assistantOpen
     'assistant.changed': typeof assistantChanged

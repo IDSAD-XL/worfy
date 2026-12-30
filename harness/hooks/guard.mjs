@@ -842,7 +842,9 @@ if (
 // (memoryIsLow): on a computer with free memory the guard holds nobody back. Refused, with its own line to run instead,
 // bin/heavy before each heavy check in it (heavyLine): `tsc`, `vue-tsc`, `eslint`, `vitest` without the name of a file, `vite build` and `next build`, also through npx or `pnpm exec`,
 // and the scripts lint, typecheck, build, check, verify and test of a package manager, `test` only without the name of a
-// file. The memory is read only for a command that names one of them.
+// file. The memory is read only for a command that names one of them. A line whose pipe would lose the code of the check
+// (section 2) gets `set -o pipefail; ` before it, so that its next try is not refused by that section, but only where that is known
+// to change nothing it prints (pipefailIsSafe); else it gets no line, and the check with its output in a file is proposed.
 // Not refused: a check in a script of the project, `--help` and `--version`, `command -v`, the gate (it takes its places
 // itself).
 // A failure inside lets the call through.
@@ -850,17 +852,25 @@ const HEAVY_PROGRAMS = /^(tsc|vue-tsc|eslint)$/
 const HEAVY_SCRIPTS = /^(lint|type-?check|types|build|check|verify)(:[\w:-]+)?$/
 // The options of a package manager with a value in the next word; `-w web` is npm's, pnpm's `-w` has none.
 const MANAGER_VALUES = ["-C", "--dir", "--cwd", "--prefix", "-F", "--filter", "--filter-prod", "--workspace", "-p", "--package", "--project", "--config", "--root", "--reporter"]
+// And those of vitest: the word after one is no name of a file.
+const VITEST_VALUES = ["--pool", "--environment", "--maxWorkers", "--minWorkers", "--retry", "--bail", "--shard", "--mode", "--testTimeout", "--hookTimeout", "-t", "--testNamePattern", "--exclude", "--outputFile"]
+// `eslint@9`, `pnpm@9.1.0`: the version npx or corepack is to take.
+const unversioned = (word) => word.replace(/(?<=[^/\\])@[^/\\]*$/, "")
 const heavyProgram = (word, rest) => {
-    const prog = programName(word ?? "").replace(/\.(cmd|exe)$/, "")
+    const prog = programName(unversioned(word ?? "")).replace(/\.(cmd|exe)$/, "")
     if (prog === "vitest") return rest.length === 0 || (rest.length === 1 && rest[0] === "run")
     return HEAVY_PROGRAMS.test(prog) || (/^(vite|electron-vite|next)$/.test(prog) && rest[0] === "build")
 }
 function isHeavy(w) {
     if (w.some((a) => /^(-h|-v|--help|--version)$/.test(a))) return false
     const prog = programName(w[0] ?? "").replace(/\.cmd$/, "")
-    if (prog === "corepack") return isHeavy(w.slice(1))
-    let words = operands(w.slice(1), prog === "npm" ? [...MANAGER_VALUES, "-w"] : MANAGER_VALUES)
+    if (prog === "corepack") return w.length > 1 && isHeavy([unversioned(w[1]), ...w.slice(2)])
+    const values = prog === "npm" ? [...MANAGER_VALUES, "-w"] : MANAGER_VALUES
+    // From the word that starts vitest on, the options are its own; as the value of an option (`-F vitest`) it starts nothing.
+    const at = w.findIndex((a, k) => programName(unversioned(a)) === "vitest" && (k === 0 || operands(w.slice(1, k + 1), values).at(-1) === a))
+    let words = at < 0 ? operands(w.slice(1), values) : [...operands(w.slice(1, at + 1), values), ...operands(w.slice(at + 1), [...values, ...VITEST_VALUES])]
     if (prog === "yarn" && words[0] === "workspace") words = words.slice(2)
+    if (prog === "yarn" && words[0] === "workspaces") words = words.slice(words[1] === "foreach" ? 2 : 1)
     if (/^(npx|pnpx|bunx)$/.test(prog)) return heavyProgram(words[0], words.slice(1))
     if (!/^(pnpm|npm|yarn|bun)$/.test(prog)) return heavyProgram(w[0], words)
     // The first operand is what the package manager does: a script comes after `run` or stands for itself.
@@ -908,6 +918,38 @@ function heavyLine(src) {
     line += src.slice(done)
     return line !== src && lex(line).map(shape).join("\n") === expected.join("\n") ? line : null
 }
+// Whether `set -o pipefail` before the line changes nothing it does but the exit code of a check in a pipe. Elsewhere the line
+// would print something else: `if pnpm lint | grep -q error; then …; else echo clean; fi` says "clean" of a red lint. So
+// this is a list of what is known to be safe, and a line it does not know has no ready line:
+// - each pipe leads from a check through programs that only show what it printed, and read all of it (PIPE_SHOWS): `grep` has a
+//   code of its own, and after `head` a green check may end by SIGPIPE;
+// - after a pipe comes no `&&` or `||`, and in a loop, where the pipe of the round before is read, no `$?`;
+// - no word that reads a code or sets how the shell takes one (CODE_WORDS), and nothing that runs a text in this shell (RUNS_HERE);
+// - no comment, `$'…'` or substitution: maskQuotes takes a quote in one for the start of a string, and hides what follows.
+const PIPE_SHOWS = /^(tail|cat|tee|sort)$/
+const CODE_WORDS = /(^|[\s;&|(){}])(!|if|elif|while|until|case|select|repeat|coproc)(?=\s|$)/
+const RUNS_HERE = /^(eval|source|\.|trap|set|setopt|unsetopt|shopt|emulate|nvm)$/
+function pipefailIsSafe(src) {
+    if (/#|\$'|`|[$<>=]\(/.test(src) || CODE_WORDS.test(maskQuotes(src))) return false
+    if (/(^|[\s;&|(){}])for\s/.test(maskQuotes(src)) && /\$\{?(\?|status\b)/.test(src)) return false
+    const cmds = lex(src).filter((c) => c.length > 0)
+    let piped = false
+    for (let k = 0; k < cmds.length; k++) {
+        const w = pastRunners(cmds[k])
+        if (RUNS_HERE.test(programName(w[0] ?? ""))) return false
+        const join = joinAfter(src, cmds, k)
+        if (pipesOn(join)) {
+            const first = k === 0 || !pipesOn(joinAfter(src, cmds, k - 1))
+            if (first && !heavyCheck(w, false, cmds[k]) && !isCheck(cmds[k])) return false
+            const next = cmds[k + 1]
+            if (/[({]/.test(join) || !PIPE_SHOWS.test(next?.[0] ?? "")) return false
+            // With a file to read it leaves the pipe unread, and a green check may end by SIGPIPE.
+            if (src.slice(next.at, next.end).includes("<") || (next[0] !== "tee" && next.slice(1).some((word) => !/^[-+]|^\d+$/.test(word)))) return false
+            piped = true
+        } else if (piped && /&&|\|\|/.test(join)) return false
+    }
+    return true
+}
 if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) {
     let heavy
     let memory = null
@@ -919,16 +961,27 @@ if (tool === "Bash" && /tsc|lint|type|build|check|verify|test|npm t/.test(cmd)) 
         heavy = null
     }
     if (heavy) {
-        let line = null
+        let line
+        let piped = false
         try {
+            piped = pipeLoss(cmd, 0, false) !== null
             line = heavyLine(cmd)
-        } catch {}
+            if (line !== null && pipeLoss(line, 0, false)) line = pipefailIsSafe(cmd) ? `set -o pipefail; ${line}` : null
+            if (line !== null && pipeLoss(line, 0, false)) line = null
+        } catch {
+            line = null
+        }
         deny(
             `This computer is short of memory (${sayMemory(memory)}), so a heavy check takes its turn in the queue of heavy checks. ` +
-                (line === null
-                    ? `Put \`node "${path.join(BIN, "heavy")}"\` right before the program of each heavy check in this line, after a \`cd\`, variables and ` +
-                      "wrappers such as `timeout`, leave the rest of the line as it is, and run it with a timeout of 600000.\n"
-                    : `Run the same line through it, with a timeout of 600000:\n  ${line}\n`) +
+                (line !== null
+                    ? `Run the same line through it, with a timeout of 600000:\n  ${line}\n`
+                    : piped
+                      ? "A pipe in this line hides the exit code of the check, and what the line does next may hang on that pipe. Run each heavy check by itself, " +
+                        "in the same folder and with the same variables, with a timeout of 600000 and its output in a file:\n" +
+                        `  node "${path.join(BIN, "heavy")}" <check> > <file> 2>&1; echo "EXIT=$?"\n` +
+                        "Then read its exit code and the file, and decide by the code.\n"
+                      : `Put \`node "${path.join(BIN, "heavy")}"\` right before the program of each heavy check in this line, after a \`cd\`, variables and ` +
+                        "wrappers such as `timeout`, leave the rest of the line as it is, and run it with a timeout of 600000.\n") +
                 "It waits for a place, says what it waits for and exits with the check's own code; code 75: the check did not run.",
             "heavy-queue"
         )

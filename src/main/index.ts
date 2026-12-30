@@ -15,6 +15,7 @@ import { appUserModelId } from './app-id'
 import { appAssistantUsage, ledgerTurnCostSink } from './assistant/budget/ledger'
 import { startAttentionCore } from './assistant/core/app'
 import { startAssistantHome } from './assistant/home/app'
+import { startHomeMove } from './assistant/home/move-app'
 import { startPairServing } from './assistant/home/serve-app'
 import { chatWorking, onChatWork } from './assistant/session/chat-work'
 import { startAssistantWindow } from './assistant/window/app'
@@ -389,6 +390,13 @@ function start(): void {
         app.on('will-quit', startPairServing(powerMonitor))
       } catch (error) {
         console.error('[assistant] the work for the other Machine of the pair did not start', error)
+      }
+      // The move of the Assistant to the other Machine of a pair and back (worfy-assistant-home ticket 05): after the
+      // section, whose file moves with it, and before the switch, which must not find what is left of an ended pair.
+      try {
+        app.on('will-quit', startHomeMove())
+      } catch (error) {
+        console.error('[assistant] the move of the Assistant between two Machines did not start', error)
       }
       // The switch of the Assistant (worfy-assistant ticket 15): after the core and the section, it starts the
       // Assistant when the person turned it on in Settings → Assistant, and follows the switch. Off by default.

@@ -143,6 +143,18 @@ machine main маскирует её на выходе. Каждое значе�
 получает их обрезанными так же. Placeholder, который стоит вместо значения из файла, не находит ни поиск, ни Find в ещё не
 загруженной части: в файле лежит значение, а не placeholder.
 
+**Таблицы.** Таблица в ответе агента, Claude Code или Codex, читается как данные; агенту об этом ничего не говорят. Колонка, где в
+каждой непустой ячейке одно число и у всех одна единица (`94 %`, `11 мин`, `$0.12`, `1 234`), выровнена вправо, если агент не задал
+выравнивание сам. Время из двух частей, дата, версия и колонка с разными единицами — текст; числа с нулём впереди (`04`, `03.12`) и
+дроби разной длины, где одна кончается нулём (`1.9` рядом с `1.10`), — тоже. Даты вида `12.11` и `31.10` от дробей не отличить, они
+считаются числами. От трёх строк заголовок — кнопка: первое нажатие сортирует по убыванию, второе — по возрастанию, третье возвращает
+порядок агента; нажатие, которым выделили слова заголовка, не сортирует. Равные строки сохраняют порядок, пустые
+ячейки и прочерки всегда в конце. «Bars» — значок над правым углом таблицы, виден, пока pointer или focus в таблице, — рисует под
+каждым числом таблицы линию от нуля, у отрицательного числа — в другую сторону. Пока ответ пишется, его таблица растёт как простой текст: без
+выравнивания, сортировки и полосок. Пока открыта панель поиска, строки стоят в порядке агента, в котором считает поиск; закрыта —
+выбранный порядок возвращается. Таблица шире чата прокручивается внутри себя. Порядок и Bars живут в памяти окна: другая Session и
+обратно их сохраняет, перезапуск — нет. Таблицы в Ticket-ах, ADR и pull request-ах — как написаны.
+
 **Find.** ⌘F открывает панель поиска над Transcript-ом. Запросу нужно 2 символа, регистр не учитывается. Поиск идёт по сообщениям
 пользователя, тексту Claude, thinking, имени tool и одной строке о нём, описанию Subagent-а, имени и выводу hook-а, notice и error.
 Весь вход и результат tool не ищутся. Считается текст, который показывает строка, поэтому вывод hook-а и добавленный notice считаются
@@ -222,6 +234,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | Разбор записей | `src/shared/transcript/parse.ts` |
 | Чтение файла от курсора | `src/main/claude-home/tail.ts` |
 | Fold, строки, окно отрисовки | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
+| Таблицы | `src/renderer/markdown/DataTable.tsx`, `src/renderer/markdown/data-tables.ts`, `src/renderer/markdown/data-table.css`, `src/shared/markdown/table-number.ts` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Compact и Detailed | `src/renderer/session/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
@@ -236,7 +249,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 события файла с live-событиями, а `foldTranscript` превращает их в строки.
 
 **Главные test-ы.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
-`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/session-find-masked.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
+`test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/data-table.test.tsx`, `test/unit/table-number.test.ts`, `test/unit/session-find-masked.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,
 `test/contract/session-history-tail.test.tsx`, `test/e2e/session-history-tail.spec.ts`, `test/e2e/external-session.spec.ts`,
 `test/contract/codex-history.test.ts`, `test/e2e/codex-transcript-search.spec.ts`.
 
