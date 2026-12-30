@@ -41,9 +41,9 @@ interface Jumps {
 
 /**
  * The jumps of a chat, `other`, and the one to its poll; the newer of the two is the one the Transcript gets. `earlier`: the
- * messages before those the chat has, which begin at `from` in its history.
+ * messages before those the chat has. `past`: where those begin in the file, and which opening of the file they are of.
  */
-export function usePollJump(polls: PollsHere | null, other: Jumps, earlier: EarlierControl | undefined, from: number | null): Jumps {
+export function usePollJump(polls: PollsHere | null, other: Jumps, earlier: EarlierControl | undefined, past: { earlier: number | null; opening?: number }): Jumps {
   const { jump: otherJump, onJump: onOther } = other
   const ask = usePollAsk((state) => state.ask)
   const [mine, setMine] = useState<{ ask: number; jump: TranscriptJump; over: TranscriptJump | null } | null>(null)
@@ -54,9 +54,10 @@ export function usePollJump(polls: PollsHere | null, other: Jumps, earlier: Earl
   useEffect(() => {
     load.current = earlier?.load
   })
-  // Where it was read from last: a read that failed, or brought nothing, is not begun again by the same press.
+  // Where it was read from last: a read that failed, or brought nothing, is not begun again by the same press. A chat that
+  // was open before shows what it had until its file is opened again, and reads nothing till then: so it is once for each opening.
   const readFrom = useRef('')
-  const place = `${ask?.seq} ${from}`
+  const place = `${ask?.seq} ${past.opening} ${past.earlier}`
   useEffect(() => {
     if (!readsOn || readFrom.current === place) return
     readFrom.current = place

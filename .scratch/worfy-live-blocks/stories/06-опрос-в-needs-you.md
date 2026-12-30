@@ -117,7 +117,7 @@ Code: `src/main/asks/sources.ts:330-338` · key lines: 334, 337
 
 ## 7. Нажатие ведёт к открытому опросу, даже далеко вверху
 
-Code: `src/renderer/polls/poll-jump.ts:51-64` · key lines: 52, 61, 63
+Code: `src/renderer/polls/poll-jump.ts:51-65` · key lines: 52, 62, 64
 
 ```ts
   // The agent may have written much since it asked: read on until a poll comes. The last one is the only one that may be open.
@@ -126,9 +126,10 @@ Code: `src/renderer/polls/poll-jump.ts:51-64` · key lines: 52, 61, 63
   useEffect(() => {
     load.current = earlier?.load
   })
-  // Where it was read from last: a read that failed, or brought nothing, is not begun again by the same press.
+  // Where it was read from last: a read that failed, or brought nothing, is not begun again by the same press. A chat that
+  // was open before shows what it had until its file is opened again, and reads nothing till then: so it is once for each opening.
   const readFrom = useRef('')
-  const place = `${ask?.seq} ${from}`
+  const place = `${ask?.seq} ${past.opening} ${past.earlier}`
   useEffect(() => {
     if (!readsOn || readFrom.current === place) return
     readFrom.current = place
@@ -136,7 +137,7 @@ Code: `src/renderer/polls/poll-jump.ts:51-64` · key lines: 52, 61, 63
   }, [readsOn, place])
 ```
 
-- Что делает: просит Transcript прокрутить к открытому опросу. Опросов в загруженной части нет — читает более ранние сообщения, пока опрос не придёт. С одного места читает один раз: неудачное чтение то же нажатие не повторяет.
+- Что делает: просит Transcript прокрутить к открытому опросу. Опросов в загруженной части нет — читает более ранние сообщения, пока опрос не придёт. С одного места читает один раз после каждого открытия файла: неудачное чтение то же нажатие не повторяет.
 - Почему здесь: чат открывается на конце истории, а отчёты агентов стоят под вопросами. Просьба живёт до десяти секунд.
 - Без него: чат открывался бы в конце, и опрос человек искал бы сам.
 - Требование: [Переход](../issues/06-опрос-в-needs-you.md#2-переход)

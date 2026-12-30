@@ -238,6 +238,18 @@ describe('a press in Needs you (worfy-live-blocks ticket 06)', () => {
     }
   })
 
+  it('reads up to the poll in a chat that was open before, whose file is opened again', async () => {
+    inWindows(file(['user', 'Begin']), above, ...reports)
+    await live()
+    await settle()
+    cleanup()
+    expect(windowsRead()).toBe(0)
+    expect((await shownBy()).length).toBeLessThan(2)
+    await waitFor(() => expect(polls()).toHaveLength(1), { timeout: ms(10_000) })
+    await settle()
+    expect(windowsRead()).toBe(3)
+  })
+
   it('reads none when the messages it opens on have the poll that took the place of all before', async () => {
     inWindows(above, file(CALL, wrote(SKILL_ROUND), ['user', 'S3, three times']))
     expect(await shownBy()).toEqual([])
