@@ -130,8 +130,8 @@ function lastSign(turns: readonly Turn[]): number | null {
  * Whether nothing of the thread runs any more (worfy-polish ticket 601): worfy started it, and it gave no sign since the
  * worfy that reads it started, at `startedAt`. A Codex worfy runs ends with worfy, so what it left open is cut off. Null
  * for `startedAt`: not known, and a thread of a terminal says nothing by its age: its turn may be a long quiet command.
- * shortcut: a thread of worfy that a terminal or another running worfy resumed, whose command there is quiet since before worfy started, reads as cut
- * off until its next item, redo when `thread/read` tells which process holds a turn.
+ * shortcut: a thread of worfy that a terminal or another running worfy resumed, whose command there is quiet since before
+ * worfy started, reads as cut off until its next item, redo when `thread/read` tells which process holds a turn.
  */
 function deadThread(thread: Thread, startedAt: number | null): boolean {
   const sign = startedAt === null || originOf(thread) !== 'worfy' ? null : lastSign(thread.turns ?? [])

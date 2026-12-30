@@ -5,8 +5,9 @@
 //
 // - Nothing works in the background: the action goes at once, as it always did.
 // - Something does: a window says how much and names it. "Keep working" has the focus, and Esc is "Keep working".
-// - The list is current while the window is open: the store's (store.ts), or the Subagent tree of a Codex Session, whose
-//   background tasks are only the Subagents left from an earlier turn (workOf). What Codex does with its Subagents at an Interrupt is not known: "may stop".
+// - The list is current while the window is open: the store's (store.ts), and the Subagent tree of a Codex Session, whose
+//   background tasks are only the Subagents left from an earlier turn (workOf). What Codex does with its Subagents at an
+//   Interrupt is not known: "may stop".
 // - The window closes when the turn ends by itself: there is nothing left to interrupt.
 //
 // Main is asked at each press (`agent.controls`), so a window that has just loaded knows the tasks too. An older worfy on a
