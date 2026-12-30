@@ -17,7 +17,7 @@ import { claudeTranscript, Continuity, type ContinuityDeps } from '../../src/mai
 import { fakeQueryFactory } from '../../src/main/agent/fake-query'
 import { LiveSessions, type LiveSessionsFs } from '../../src/main/agent/live-sessions'
 import { NodeSessions } from '../../src/main/agent/node-sessions'
-import { clockText } from '../../src/main/agent/orchestrator-continue'
+import { clockText } from '../../src/shared/clock-text'
 import { Session, SessionRegistry, STATIC_CLAUDE_PARTS } from '../../src/main/agent/session'
 import { hasExited } from '../../src/main/agent/session/process'
 import { projectDirName } from '../../src/main/claude-home/registry'

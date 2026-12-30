@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import type { NoticeTime } from '../../src/shared/agent/quoting-notices'
 import type { LimitsState } from '../../src/shared/agent/limits'
 import { CLOSED_ACTIONS, CONTINUE_SESSION_RATE_LIMITED_TEXT, CONTINUE_SESSION_TEXT, continueSessionText, WAKE_ORCHESTRATOR_TEXT, type ActionRequest } from '../../src/shared/assistant/actions'
 import type { DutyActionMode, ShownItem } from '../../src/shared/assistant/duties'
@@ -50,10 +51,12 @@ interface FakeSession extends ActionTarget {
   /** Of each sent message: worfy's own (SendOptions.own). */
   own: boolean[]
   notices: string[]
+  /** The time each notice names, for the window to write by its own clock. */
+  times: (NoticeTime | undefined)[]
   /** Set: the Session queues what it gets, as Session.send does while worfy quits or holds it back. */
   queueing: boolean
   queue: { id: string; text: string }[]
-  notice(text: string): void
+  notice(text: string, time?: NoticeTime): void
 }
 
 const fakeSession = (): FakeSession => {
@@ -64,6 +67,7 @@ const fakeSession = (): FakeSession => {
     sent: [],
     own: [],
     notices: [],
+    times: [],
     queueing: false,
     queue: [],
     backgroundTasks: () => session.tasks,
@@ -84,7 +88,10 @@ const fakeSession = (): FakeSession => {
       session.queue = session.queue.filter((each) => each.id !== id)
       return session.queue.length < before
     },
-    notice: (text: string) => void session.notices.push(text),
+    notice: (text, time) => {
+      session.notices.push(text)
+      session.times.push(time)
+    },
   }
   return session
 }
@@ -507,6 +514,8 @@ describe('continue a Session on the Canvas after the reset of the Limits', () =>
     expect(w.waits.wait(CANVAS)).toMatchObject({ window: null, until: REFUSED_AT + 30 * MIN })
     await Promise.resolve()
     expect(w.session(CANVAS).notices).toEqual([expect.stringMatching(/^worfy: API error \(rate limited\), next try at \d\d:\d\d$/u)])
+    // The moment goes with the words, for a window in another time zone (worfy-polish ticket 603).
+    expect(w.session(CANVAS).times).toEqual([{ at: w.waits.wait(CANVAS)!.until, words: w.session(CANVAS).notices[0]!.slice(-5) }])
   })
 
   it('after a passing 429 the Session is told of the API, not of Limits that have reset, and the proposal shows that text (worfy-polish ticket 425)', () => {

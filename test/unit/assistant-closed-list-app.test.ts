@@ -151,6 +151,27 @@ describe('the Limits waits of the app', () => {
   })
 })
 
+describe('the Limits a wake of the Orchestrator goes by', () => {
+  it('are those of the account it runs under, whatever its Project names (worfy-polish ticket 603)', async () => {
+    const OLD = 'old00000example'
+    const { appClosedList, startClosedList } = await import('../../src/main/assistant/actions/app')
+    const { appAccountLimits } = await import('../../src/main/agent/limits')
+    const refused = { utilization: 1, resetsAt: Math.floor(Date.now() / 1000) + 3 * 3600, status: 'rejected', receivedAt: Date.now(), source: 'sdk' }
+    const request = { action: 'wake-orchestrator', itemId: 'item-1', by: 'user' } as const
+    stop = startClosedList({ power: { on: () => undefined } as never })
+    appAccountLimits().of(OLD).record([{ window: 'five_hour', state: refused }])
+    // The Project names the first account, whose Limits are free.
+    expect(appClosedList()?.check(request)).toBeNull()
+    stand.account = { account: OLD }
+    expect(appClosedList()?.check(request)).toBe('limits')
+    // And the other way round: the account it runs under is free, that of the Project is used up.
+    appAccountLimits().of(null).record([{ window: 'five_hour', state: refused }])
+    stand.account = { account: 'new00000example' }
+    expect(appClosedList()?.check(request)).toBeNull()
+    appAccountLimits().stop()
+  })
+})
+
 // worfy-assistant-home ticket 04: on the other Machine of a pair the closed list runs for the Assistant of the home.
 describe('the closed list for the other Machine of a pair and the own one', () => {
   const power = { on: () => undefined } as never

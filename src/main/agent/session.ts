@@ -142,6 +142,7 @@ import { messageText, type Attachment } from '../../shared/agent/attachments'
 import { emptyTaskFold, foldTaskEvent, isTaskEvent, liveTasks, sameTasks, tasksWouldEnd, type BackgroundTask, type TaskFold } from '../../shared/agent/background-tasks'
 import type { SlashCommand } from '../../shared/agent/commands'
 import { sameContextUsage, type AgentEvent, type ContextUsage, type OpenRequestEvent, type QueueSnapshot, type SessionState } from '../../shared/agent/events'
+import type { NoticeTime } from '../../shared/agent/quoting-notices'
 import { quietSince, type QuietFacts, type Sleep } from '../../shared/agent/quiet'
 import type { QuestionPick } from '../../shared/agent/questions'
 import { NO_SIDE_QUESTIONS, NOT_RUNNING, SIDE_QUESTION_EMPTY, type SideReply } from '../../shared/agent/side-question'
@@ -482,10 +483,10 @@ export class Session {
    * Shows `text` in the Session's view as a notice of worfy's own (kind `notification`), outside any
    * turn; Claude Code does not see it. A start of Autopilot from a chat that waited for the busy
    * Orchestrator says so when it is refused once the Orchestrator is free (src/main/autopilot/chat-start.ts,
-   * worfy-autopilot-queue ticket 07).
+   * worfy-autopilot-queue ticket 07). `time`: the time `text` names, which each window writes by its own clock.
    */
-  notice(text: string): void {
-    this.emit({ type: 'notice', kind: 'notification', text })
+  notice(text: string, time?: NoticeTime): void {
+    this.emit({ type: 'notice', kind: 'notification', text, ...(time === undefined ? {} : { time }) })
   }
 
   get id(): string {

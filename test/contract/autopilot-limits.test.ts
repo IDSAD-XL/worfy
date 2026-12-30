@@ -16,6 +16,7 @@ import { LimitsTracker, LIMITS_FILE, observeSessionLimits, type SessionLimitsSta
 import { LimitsRefresher, type UsageReader } from '../../src/main/agent/limits-usage'
 import { Orchestrators } from '../../src/main/agent/orchestrator'
 import { SessionRegistry, type QueryRequest } from '../../src/main/agent/session'
+import type { EventSink } from '../../src/main/agent/session/types'
 import { SessionSettingsStore } from '../../src/main/agent/session-settings'
 import { openRun, readRecentRuns, readRun } from '../../src/main/autopilot/journal'
 import { CONTINUE_TEXT, continueText, LimitsWait, WALL_TICK_MS, wallTimer } from '../../src/main/autopilot/limits-wait'
@@ -1658,12 +1659,70 @@ describe('LimitsWait', () => {
     expect(sooner()).toBe(false)
     windows = { ...windows, five_hour: { ...refusing, utilization: 0.02, status: null, receivedAt: now, source: 'usage' } }
     expect(sooner()).toBe(true)
-    // Refused once more with room everywhere: a try every 30 minutes.
+    // Refused once more, with a share below the full one everywhere and no status: the next reset (worfy-polish ticket 603).
     subject.resume()
-    expect(refused()).toEqual({ kind: 'recheck', at: now + RECHECK_MS })
+    expect(refused()).toEqual(plan)
     subject.passed()
     windows = { seven_day: week, five_hour: refusing }
     expect(refused()).toEqual({ kind: 'recheck', at: now + RECHECK_MS })
+  })
+
+  // worfy-polish ticket 603.
+  it('goes by the model of the last `init` of its Session: the week of another model is not waited for, and holds no wait that is over', () => {
+    const sinks: EventSink[] = []
+    let sooner: () => boolean = () => false
+    let now = START_MS
+    const H = 3_600_000
+    const opus = { utilization: 1, resetsAt: S(START_MS + 100 * H), status: 'rejected', receivedAt: START_MS, source: 'sdk' }
+    const week = { ...opus, resetsAt: S(START_MS + 50 * H) }
+    let windows: LimitsState['windows'] = { seven_day_opus: opus }
+    const subject = new LimitsWait({
+      state: () => ({ windows }),
+      observeSession: (isSession, listener, onModel) => observeSessionLimits((sink) => (sinks.push(sink), () => undefined), isSession, listener, onModel),
+      send: () => undefined,
+      now: () => now,
+      schedule: (_at, _fire, early) => {
+        sooner = early ?? sooner
+        return () => undefined
+      },
+    })
+    subject.watch((id) => id === 'mine')
+    const init = (sessionId: string, model: string): void => {
+      for (const sink of sinks) sink(sessionId, { type: 'init', sdkSessionId: 's', model, permissionMode: 'default', apiKeySource: 'none', cwd: '/nowhere', claudeCodeVersion: null, slashCommands: [] } as unknown as AgentEvent)
+    }
+    const refused = () => subject.plan({ window: null, resetsAt: null }, true)
+    init('mine', 'claude-sonnet-5-0')
+    init('another', 'claude-opus-5-6')
+    expect(refused()).toEqual({ kind: 'recheck', at: START_MS + RECHECK_MS })
+    // The person picked Opus meanwhile.
+    init('mine', 'claude-opus-5-6')
+    expect(refused()).toMatchObject({ kind: 'at', window: 'seven_day_opus' })
+    init('mine', 'claude-sonnet-5-0')
+    windows = { seven_day_opus: opus, seven_day: week }
+    const plan = refused()
+    expect(plan).toMatchObject({ kind: 'at', window: 'seven_day' })
+    subject.wait((plan as { at: number }).at, () => undefined)
+    now += 60_000
+    expect(sooner()).toBe(false)
+    windows = { seven_day_opus: opus, seven_day: { ...week, utilization: 0.1, status: null, receivedAt: now, source: 'usage' } }
+    expect(sooner()).toBe(true)
+  })
+
+  // worfy-polish ticket 603: the refusal of a Session that was told nothing names no window.
+  it('a refusal by the text alone with nothing told before: a try after 30 minutes, then the reset of the window with a share', () => {
+    let now = START_MS
+    const reset = START_MS + 3 * 3_600_000
+    const subject = new LimitsWait({
+      state: () => ({ windows: { five_hour: { utilization: 0.4, resetsAt: S(reset), status: null, receivedAt: START_MS, source: 'statusline' } } }),
+      observeSession: () => () => undefined,
+      send: () => undefined,
+      now: () => now,
+    })
+    const refused = () => subject.plan(subject.hitOf({ isError: true, interrupted: false, message: "You've hit your limit · resets 3pm" })!)
+    expect(refused()).toEqual({ kind: 'recheck', at: START_MS + RECHECK_MS })
+    now += RECHECK_MS
+    subject.resume()
+    expect(refused()).toEqual({ kind: 'at', at: reset + RESUME_MARGIN_MS, resetsAt: reset, window: 'five_hour' })
   })
 
   // worfy-polish ticket 583.

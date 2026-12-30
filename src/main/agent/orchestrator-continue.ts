@@ -50,6 +50,7 @@
 import { MAX_RETRIES } from '../../shared/agent/continue-plan'
 import type { AgentEvent } from '../../shared/agent/events'
 import type { LimitsState, LimitWindow } from '../../shared/agent/limits'
+import { noticeTime, type NoticeTime } from '../../shared/agent/quoting-notices'
 import { turnFailureKind, type TransientError } from '../../shared/agent/turn-failure'
 import { listsWindows } from '../../shared/autopilot/budget-window'
 import { RATE_LIMITED_WORDS, type LimitsHit } from '../../shared/autopilot/resume-at'
@@ -142,16 +143,6 @@ const ERROR_WORDS: Record<TransientError, string> = {
   connection: 'API connection lost',
   timeout: 'API request timed out',
   stream: 'API response stream broke off',
-}
-
-const pad = (value: number): string => String(value).padStart(2, '0')
-
-/** `at` in local time: `14:20` on the day of `now`, `2026-11-09 14:20` on another day. */
-export function clockText(at: number, now: number): string {
-  const date = new Date(at)
-  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`
-  if (date.toDateString() === new Date(now).toDateString()) return time
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${time}`
 }
 
 /** Auto-continue of the manual turns of every Project's Orchestrator. */
@@ -289,7 +280,7 @@ export class OrchestratorContinue {
     const limits = new LimitsWait(
       {
         state: (project) => this.deps.limits(project),
-        observeSession: (isSession, listener) => observeSessionLimits((sink) => this.deps.observe(sink), isSession, listener),
+        observeSession: (isSession, listener, onModel) => observeSessionLimits((sink) => this.deps.observe(sink), isSession, listener, onModel),
         send,
         ...(this.deps.windows === undefined ? {} : { windows: this.deps.windows }),
         ...timing,
@@ -386,7 +377,8 @@ export class OrchestratorContinue {
         this.retryFired(entry, id)
         this.tell()
       })
-      this.notice(entry, `worfy: ${ERROR_WORDS[failure.error]}, retry ${decision.attempt} of ${decision.of} at ${clockText(entry.retry.until ?? this.now(), this.now())}`, () => this.waiting(entry))
+      const time = noticeTime(entry.retry.until ?? this.now(), this.now())
+      this.notice(entry, `worfy: ${ERROR_WORDS[failure.error]}, retry ${decision.attempt} of ${decision.of} at ${time.words}`, () => this.waiting(entry), time)
       return
     }
     entry.retry.passed()
@@ -421,9 +413,9 @@ export class OrchestratorContinue {
       this.limitsFired(entry, id)
       this.tell()
     })
-    const at = clockText(until, this.now())
+    const time = noticeTime(until, this.now())
     const why = entry.limits.rateLimited ? RATE_LIMITED_WORDS : 'waiting for the Limits, no reset time reported'
-    this.notice(entry, reset ? `worfy: waiting for the Limits, resumes ${at}` : `worfy: ${why}, next try at ${at}`, () => this.waiting(entry))
+    this.notice(entry, reset ? `worfy: waiting for the Limits, resumes ${time.words}` : `worfy: ${why}, next try at ${time.words}`, () => this.waiting(entry), time)
   }
 
   private retryFired(entry: Entry, id: number): void {
@@ -574,14 +566,14 @@ export class OrchestratorContinue {
    * event being handled has reached the windows too: the registry tells the observers before the sink,
    * and a line sent at once would stand above the error row it tells of. A line about a wait goes only
    * if the wait is still there by then: a message the person queued during the turn is sent right after
-   * its end, and its `prompt` has cancelled the wait before the line would go.
+   * its end, and its `prompt` has cancelled the wait before the line would go. `time`: the time the line names.
    */
-  private notice(entry: Entry, text: string, still: () => boolean = () => true): void {
+  private notice(entry: Entry, text: string, still: () => boolean = () => true, time?: NoticeTime): void {
     const sessionId = entry.sessionId
     queueMicrotask(() => {
       if (!still()) return
       try {
-        this.deps.session(sessionId).notice(text)
+        this.deps.session(sessionId).notice(text, time)
       } catch {
         // The Session is gone: there is no one to tell.
       }

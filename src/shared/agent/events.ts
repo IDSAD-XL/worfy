@@ -421,6 +421,11 @@ export const agentEvent = z.discriminatedUnion('type', [
      * out (src/shared/agent/quoting-notices.ts). A build that does not know the field drops it.
      */
     quotes: z.literal(true).optional(),
+    /**
+     * The time `text` names, in ms, and its words there, by the clock of the Machine the Session runs on: a window writes
+     * it by its own (shownNotice). A build that does not know the field shows the words.
+     */
+    time: z.object({ at: z.number(), words: z.string().min(1) }).optional(),
   }),
   /**
    * A task of the Session started (task_started: a subagent of the Agent tool, a Bash or a workflow

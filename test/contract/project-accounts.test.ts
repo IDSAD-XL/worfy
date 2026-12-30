@@ -370,6 +370,25 @@ describe('the messages that wait in the queues of the Sessions the change stops'
     expect(saved(ALPHA).vendorAccounts).toEqual({ claude: work })
   })
 
+  // worfy-polish ticket 603.
+  it('two windows that confirm at the same moment: neither writes the account before the stopped Sessions have ended', async () => {
+    let end: () => void = () => undefined
+    exits = new Promise((resolve) => (end = resolve))
+    const both = Promise.all([change(), change()])
+    const [first, second] = [both.then(([answer]) => answer), both.then(([, answer]) => answer)]
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(closed).toEqual(STOP)
+    expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
+    // A run that starts while the second window waits is offered to stop first, as at any change.
+    autopilot.add(ALPHA)
+    end()
+    expect(await first).toEqual({ status: 'stopped', returned })
+    expect(await second).toEqual({ status: 'autopilot' })
+    expect(saved(ALPHA).vendorAccounts).toEqual({ claude: firstVendorAccountId('claude') })
+    autopilot.clear()
+    expect(await change([])).toMatchObject({ status: 'changed', settings: { vendorAccounts: { claude: work } } })
+  })
+
   it('a caller that takes no messages is answered once the stopped Sessions have ended', async () => {
     queues = {}
     let end: () => void = () => undefined

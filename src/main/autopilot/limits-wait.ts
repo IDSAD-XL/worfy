@@ -31,9 +31,9 @@
 // is false while the continuation is more than MAX_WAIT_MS away, and wait() calls its `awake` then,
 // for run.ts to take keep-awake again. A Mac that sleeps through the reset continues at its first
 // wake after it (the wall-clock timer).
-import type { LimitsState, LimitWindow, LimitWindowState } from '../../shared/agent/limits'
+import { limitsOfModel, refusesNow, type LimitsState, type LimitWindow } from '../../shared/agent/limits'
 import { listsWindows } from '../../shared/autopilot/budget-window'
-import { MAX_WAIT_MS, RECHECK_MS, RESUME_MARGIN_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
+import { MAX_WAIT_MS, namesNoWindowNow, RECHECK_MS, RESUME_MARGIN_MS, resumeAt, stillUsedUp, type LimitsHit, type ResumePlan } from '../../shared/autopilot/resume-at'
 import type { LimitsSource, SessionLimitsStatus } from '../agent/limits'
 import { limitsCheck } from '../agent/limits-gate'
 import { refusalOf, type TurnEnd } from '../agent/limits-refusal'
@@ -110,8 +110,11 @@ export interface LimitsWaitDeps {
    * its budget and lines have none.
    */
   windows?(vendor: string, projectId?: string): readonly LimitWindow[] | null
-  /** Reports each change of the Limits status of the Session `isSession` accepts (observeSessionLimits); answers the unsubscribe. */
-  observeSession(isSession: (sessionId: string) => boolean, listener: (status: SessionLimitsStatus) => void): () => void
+  /**
+   * Reports each change of the Limits status of the Session `isSession` accepts, and the model of each of its turns
+   * (observeSessionLimits); answers the unsubscribe.
+   */
+  observeSession(isSession: (sessionId: string) => boolean, listener: (status: SessionLimitsStatus) => void, onModel?: (model: string) => void): () => void
   /** Sends a message to the Session (Session.send); throws when the Session is gone. `run`: the Autopilot run that sends it (SendOptions.run). */
   send(sessionId: string, text: string, run?: string): void
   /** The clock, in milliseconds; tests pass a fixed one. */
@@ -125,6 +128,8 @@ export class LimitsWait {
   private status: SessionLimitsStatus | null = null
   /** Whether `status` came during the current turn (since the last turnStarted). */
   private fresh = false
+  /** The model of the Session's last turn, whose windows alone count (limitsOfModel); null until one is known. */
+  private model: string | null = null
   /** The id of the last wait (wait()); a timer of an earlier one resumes nothing. */
   private id = 0
   /** When the current wait began: the first refusal not followed by a turn that went through. */
@@ -188,12 +193,18 @@ export class LimitsWait {
     return this.untilValue === null || this.untilValue - this.now() <= MAX_WAIT_MS
   }
 
-  /** Follows the Limits status of the run's Session; answers the unsubscribe. */
+  /** Follows the Limits status and the model of the run's Session; answers the unsubscribe. */
   watch(isSession: (sessionId: string) => boolean): () => void {
-    return this.deps.observeSession(isSession, (status) => {
-      this.status = status
-      this.fresh = true
-    })
+    return this.deps.observeSession(
+      isSession,
+      (status) => {
+        this.status = status
+        this.fresh = true
+      },
+      (model) => {
+        this.model = model
+      },
+    )
   }
 
   /** A turn of the Session began (its `prompt` event): a Limits status from before it is no longer news. */
@@ -220,11 +231,11 @@ export class LimitsWait {
     this.refusedBy[this.rateLimitedValue ? 'api' : 'limits'] = true
     this.since ??= now
     const mixed = this.refusedBy.limits && this.refusedBy.api
-    const plan = resumeAt({ hit, limits: this.waitingState(), now, since: this.since, ...(mixed ? { mixed } : {}), ...(this.retried ? { retried: true as const } : {}), ...(farReset ? { farReset: 'wait' as const } : {}) })
+    const plan = resumeAt({ hit, limits: this.waitingState(), model: this.model, now, since: this.since, ...(mixed ? { mixed } : {}), ...(this.retried ? { retried: true as const } : {}), ...(farReset ? { farReset: 'wait' as const } : {}) })
     this.windowValue = plan.kind === 'at' ? plan.window : null
     this.farValue = plan.kind === 'at' && plan.far === true
     this.recheck = plan.kind === 'recheck'
-    if (this.recheck && hit.byText === true) this.retried = true
+    if (this.recheck && namesNoWindowNow(hit)) this.retried = true
     this.restoredRefusal = null
     return plan
   }
@@ -287,8 +298,7 @@ export class LimitsWait {
     if (recheck) return () => at - this.now() > RECHECK_MS
     if (window === null || this.rateLimitedValue) return () => false
     const known = this.waitingState().windows[window]
-    const full = (state: LimitWindowState): boolean => state.status === 'rejected' || (state.status === null && (state.utilization ?? 0) >= 1)
-    const refusedAt = known !== undefined && full(known) ? known.receivedAt : this.restoredRefusal
+    const refusedAt = known !== undefined && refusesNow(known) ? known.receivedAt : this.restoredRefusal
     if (refusedAt === null) return () => false
     return () => {
       const now = this.now()
@@ -296,10 +306,10 @@ export class LimitsWait {
       const state = this.waitingState()
       const known = state.windows[window]
       // Refused still, though its reset may have passed by newer data, which name it minutes earlier: the margin holds.
-      if (known !== undefined && full(known)) return false
+      if (known !== undefined && refusesNow(known)) return false
       const told = known?.receivedAt ?? state.absent?.[window]
       // A refusal stamped after now came by a clock that was ahead: what the store says since it was set right is newer.
-      return told !== undefined && (told > refusedAt || refusedAt > now) && limitsCheck(state, 'on-demand', now).ok
+      return told !== undefined && (told > refusedAt || refusedAt > now) && limitsCheck(limitsOfModel(state, this.model), 'on-demand', now).ok
     }
   }
 

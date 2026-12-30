@@ -1,7 +1,8 @@
 # 603: Limits и аккаунты: чей аккаунт спрашиваем и сколько ждём
 
 Type: task
-Status: open
+Status: claimed 2026-12-30T14:44Z
+Branch: worfy-polish/603
 Blocked by: None — can start immediately
 Source: остатки worfy-polish 568, 570, 576, 581, 583 и 534, проверены по коду 30 декабря 2026
 

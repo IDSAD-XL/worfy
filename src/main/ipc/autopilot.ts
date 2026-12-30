@@ -311,7 +311,7 @@ export function sharedAutopilot(): Autopilot {
       windows: (vendor, projectId) => appProjectLimits(projectId).windowsOf(vendor),
       // The wait itself goes by the account the refused Orchestrator runs under (worfy-polish ticket 583).
       waiting: (projectId) => appOrchestratorLimits(projectId),
-      observeSession: (isSession, listener) => observeSessionLimits((sink) => sharedRegistry().observe(sink), isSession, listener),
+      observeSession: (isSession, listener, onModel) => observeSessionLimits((sink) => sharedRegistry().observe(sink), isSession, listener, onModel),
       send: (sessionId, text, run) => {
         // The run's own message, not a person's (worfy-polish ticket 279), and of which run (ticket 298).
         sharedRegistry().get(sessionId).send(text, [], { own: true, ...(run === undefined ? {} : { run }) })

@@ -282,7 +282,7 @@ export class FindIndex {
 // ── what the search runs over ───────────────────────────────────────────────
 
 /** The parts of a Session's events that are its transcript's text. */
-type TranscriptEvent = { type: string; text?: unknown; kind?: unknown; quotes?: unknown }
+type TranscriptEvent = { type: string; text?: unknown; kind?: unknown; quotes?: unknown; time?: unknown; at?: unknown }
 
 const transcriptCache = new WeakMap<readonly TranscriptEvent[], string>()
 
@@ -303,7 +303,7 @@ export function transcriptText(events: readonly TranscriptEvent[]): string {
     }
     if (event.type === 'text' || event.type === 'notice') {
       streaming = []
-      if (typeof event.text === 'string') parts.push(shownNotice({ text: event.text, ...(event.quotes === true ? { quotes: true } : {}) }))
+      if (typeof event.text === 'string') parts.push(event.type === 'notice' ? shownNotice(event as Parameters<typeof shownNotice>[0]) : event.text)
     }
   }
   if (streaming.length) parts.push(streaming.join(''))

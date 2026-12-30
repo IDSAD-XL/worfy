@@ -119,6 +119,75 @@ describe('resumeAt', () => {
     }
   })
 
+  // worfy-polish ticket 603.
+  describe('the week of a model', () => {
+    const opus = win(S(NOW + 96 * H), 'rejected')
+    const room = win(S(NOW + 4 * H), 'allowed')
+    const byText = { window: 'five_hour', resetsAt: S(NOW - H), byText: true as const }
+    const again = { now: NOW, since: NOW - RECHECK_MS, retried: true as const, farReset: 'wait' as const }
+
+    it('is not waited for by a Session on another model, whoever named it', () => {
+      const recheck = { kind: 'recheck', at: NOW + RECHECK_MS }
+      const state = limits({ five_hour: room, seven_day_opus: opus })
+      for (const hit of [byText, { window: null, resetsAt: null }, { window: 'seven_day_opus', resetsAt: opus.resetsAt }, { window: 'seven_day_opus', resetsAt: null }]) {
+        expect(resumeAt({ hit, limits: state, model: 'claude-sonnet-5-0', ...again }), JSON.stringify(hit)).toEqual(recheck)
+      }
+      // Another window that refuses is still waited for, though it resets sooner.
+      const five = limits({ five_hour: win(S(NOW + 2 * H), 'rejected'), seven_day_opus: opus })
+      expect(resumeAt({ hit: { window: null, resetsAt: null }, limits: five, model: 'claude-sonnet-5-0', ...again })).toMatchObject({ kind: 'at', window: 'five_hour' })
+    })
+
+    it('is waited for on its own model, on one worfy does not know, and when no model is known', () => {
+      for (const model of ['claude-opus-5-6[1m]', 'Opus 5.6', 'my-gateway-model', null, undefined]) {
+        const state = limits({ five_hour: room, seven_day_opus: opus })
+        expect(resumeAt({ hit: byText, limits: state, ...(model === undefined ? {} : { model }), ...again }), String(model)).toMatchObject({ kind: 'at', window: 'seven_day_opus' })
+      }
+      // A week that names no model known counts for every one.
+      const included = limits({ seven_day_overage_included: opus })
+      expect(resumeAt({ hit: byText, limits: included, model: 'claude-sonnet-5-0', ...again })).toMatchObject({ kind: 'at', window: 'seven_day_overage_included' })
+    })
+  })
+
+  // worfy-polish ticket 603.
+  describe('refused by the text alone, and nothing known to refuse', () => {
+    const share = (hours: number, utilization = 0.3): LimitWindowState => ({ ...win(S(NOW + hours * H)), utilization })
+    const none = { window: null, resetsAt: null }
+    const byText = { window: 'five_hour', resetsAt: S(NOW + 4 * H), byText: true as const }
+    const five = { kind: 'at', at: NOW + 3 * H + RESUME_MARGIN_MS, resetsAt: NOW + 3 * H, window: 'five_hour' }
+    const recheck = { kind: 'recheck', at: NOW + RECHECK_MS }
+    const modes = [{}, { farReset: 'wait' as const }]
+
+    it('one try after 30 minutes, then the next reset of a window that has a share and no status', () => {
+      const state = limits({ seven_day: share(20), five_hour: share(3) })
+      for (const more of modes) {
+        for (const hit of [none, byText]) {
+          expect(resumeAt({ hit, limits: state, now: NOW, since: NOW, ...more })).toEqual(recheck)
+          expect(resumeAt({ hit, limits: state, now: NOW, since: NOW - RECHECK_MS, retried: true, ...more })).toEqual(five)
+        }
+        // An event told that a window refuses and named a reset that has passed: a try is right, no wait for another one.
+        expect(resumeAt({ hit: { window: 'five_hour', resetsAt: S(NOW - H) }, limits: state, now: NOW, since: NOW - RECHECK_MS, retried: true, ...more })).toEqual(recheck)
+      }
+    })
+
+    it('never the reset of a window told to have room, nor of the week of another model', () => {
+      const state = limits({ five_hour: win(S(NOW + 3 * H), 'allowed'), seven_day_opus: share(5), seven_day: win(S(NOW + 9 * H), 'allowed_warning') })
+      expect(resumeAt({ hit: none, limits: state, model: 'claude-sonnet-5-0', now: NOW, since: NOW - RECHECK_MS, retried: true, farReset: 'wait' })).toEqual(recheck)
+    })
+
+    it('a reset past the 24 hours: the tries go on until then, and with Auto-continue on it is waited for after them, not given up', () => {
+      const state = limits({ seven_day: share(120) })
+      for (const more of modes) expect(resumeAt({ hit: none, limits: state, now: NOW, since: NOW - RECHECK_MS, retried: true, ...more })).toEqual(recheck)
+      const late = { hit: none, limits: state, now: NOW, since: NOW - MAX_WAIT_MS, retried: true as const }
+      expect(resumeAt(late)).toMatchObject({ kind: 'give-up' })
+      expect(resumeAt({ ...late, farReset: 'wait' })).toEqual({ kind: 'at', at: NOW + 120 * H + RESUME_MARGIN_MS, resetsAt: NOW + 120 * H, window: 'seven_day', far: true })
+    })
+
+    it('a window known used up refuses, though no status came: it is waited for at once', () => {
+      const state = limits({ five_hour: share(3, 1), seven_day: share(1) })
+      expect(resumeAt({ hit: none, limits: state, now: NOW, since: NOW })).toEqual(five)
+    })
+  })
+
   it('with no reset time anywhere checks again after RECHECK_MS, never past the limit', () => {
     const state = limits({ five_hour: win(S(NOW - H), 'rejected') })
     expect(resumeAt({ hit: { window: null, resetsAt: null }, limits: state, now: NOW, since: NOW })).toEqual({ kind: 'recheck', at: NOW + RECHECK_MS })

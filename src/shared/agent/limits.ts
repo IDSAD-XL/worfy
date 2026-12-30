@@ -140,6 +140,26 @@ export function claudeWindowMinutes(id: string): number | null {
   return claudeWindowKind(id)?.minutes ?? null
 }
 
+/** The families of Claude's models, by the word in a model's id or name and at the end of its window's name. */
+const MODEL_FAMILIES = ['opus', 'sonnet', 'haiku', 'fable']
+const familyIn = (text: string): string | null => MODEL_FAMILIES.find((family) => text.toLowerCase().includes(family)) ?? null
+
+/**
+ * Whether a Session on `model` (null: not known) uses the window `id`: `seven_day_opus` refuses nothing to a Session on
+ * Sonnet (worfy-polish ticket 603). A window that names no model worfy knows is of each, and a model not known uses each.
+ */
+export function usesWindow(id: string, model: string | null): boolean {
+  const family = familyIn(id)
+  const running = model === null ? null : familyIn(model)
+  return family === null || running === null || family === running
+}
+
+/** `state` with the windows a Session on `model` uses (usesWindow). */
+export const limitsOfModel = (state: LimitsState, model: string | null): LimitsState => ({ ...state, windows: Object.fromEntries(Object.entries(state.windows).filter(([id]) => usesWindow(id, model))) })
+
+/** Whether the window is known to refuse: by its status, or used up when no status came. */
+export const refusesNow = ({ status, utilization }: LimitWindowState): boolean => (status === null ? (utilization ?? 0) >= 1 : status === 'rejected')
+
 /**
  * One stored Claude window in the neutral view. The length comes from the name (`five_hour`,
  * `seven_day` and the SDK's other `seven_day_*` windows) and is null for one it does not tell
