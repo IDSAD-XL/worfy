@@ -6,6 +6,7 @@ import { SnippetRunContext, type SnippetRun } from '../../src/renderer/markdown/
 import { markPlatform } from '../../src/renderer/platform'
 import { flushPolls, forgetPollsInMemory, usePollDrafts } from '../../src/renderer/polls/poll-store'
 import { PollsContext, usePolls } from '../../src/renderer/polls/polls'
+import { pollReader } from '../../src/renderer/polls/read-polls'
 import { Transcript } from '../../src/renderer/session/Transcript'
 import { Dialog } from '../../src/renderer/theme/kit/Dialog'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -744,6 +745,25 @@ describe('«Send answers»', () => {
     await sendAll()
     rerender(<Chat events={[...ASKED, person(MESSAGE.replace('Storage', '‹NAME_1›'))]} />)
     expect(poll().dataset.state).toBe('answered')
+  })
+
+  it('shows no words as not sent once the chat has its message, though Masking hid them there', async () => {
+    const masked = MESSAGE.replace('forty', '‹SUM_1›')
+    answer = () => ({ ok: true, value: { text: masked } })
+    render(<Chat events={ASKED} />)
+    fill()
+    await sendAll()
+    cleanup()
+    // The first render with the message, before the store lets the answers go.
+    const events = [...ASKED, person(masked)]
+    const polls = pollReader()(events, true)
+    render(
+      <PollsContext.Provider value={{ polls, now: () => polls, session: 'p/n/s1', sessionId: 's1', refusal: null, queued: [] }}>
+        <Transcript events={events} sessionId="s1" />
+      </PollsContext.Provider>,
+    )
+    expect(poll().dataset.state).toBe('answered')
+    expect(screen.queryByTestId('poll-unsent')).toBeNull()
   })
 })
 
