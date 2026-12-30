@@ -150,6 +150,12 @@ describe('a Subagent whose end Codex does not send', () => {
     expect(told(take(turn('started', MAIN, 'turn_3'), turn('completed', MAIN, 'turn_3', 'interrupted')))).toEqual([`finished ${SUB} stopped`, 'result'])
   })
 
+  it('one an Interrupt ended is told something later: the turn it never ended does not make it work again', () => {
+    const { items, take } = begin(turn('started', SUB, 'turn_s'), turn('completed', MAIN, 'turn_1', 'interrupted'))
+    expect(told(take(turn('started', MAIN, 'turn_2'), collab('sendMessage', { receiverThreadIds: [SUB] }), turn('completed', MAIN, 'turn_2')))).toEqual([`started ${SUB}`, `finished ${SUB} stopped`, 'result'])
+    expect(items.subagents.outlive).toBe(false)
+  })
+
   it('one whose thread fell idle has no turn: the end of the Session\'s turn ends it', () => {
     expect(told(begin(turn('started', SUB, 'turn_s'), status(SUB, 'idle')).take(turn('completed', MAIN, 'turn_1')))).toEqual([`finished ${SUB} stopped`, 'result'])
   })

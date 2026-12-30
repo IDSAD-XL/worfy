@@ -130,7 +130,7 @@ function lastSign(turns: readonly Turn[]): number | null {
  * Whether nothing of the thread runs any more (worfy-polish ticket 601): worfy started it, and it gave no sign since the
  * worfy that reads it started, at `startedAt`. A Codex worfy runs ends with worfy, so what it left open is cut off. Null
  * for `startedAt`: not known, and a thread of a terminal says nothing by its age: its turn may be a long quiet command.
- * shortcut: a thread of worfy resumed in a terminal, whose command there is quiet since before worfy started, reads as cut
+ * shortcut: a thread of worfy that a terminal or another running worfy resumed, whose command there is quiet since before worfy started, reads as cut
  * off until its next item, redo when `thread/read` tells which process holds a turn.
  */
 function deadThread(thread: Thread, startedAt: number | null): boolean {
@@ -264,7 +264,10 @@ export interface CodexHistoryOptions {
   codexHomes?: () => Promise<readonly string[]>
   /** The rules paths compare by; process.platform by default. */
   platform?: NodeJS.Platform
-  /** When the worfy that asks started, in ms (deadThread); the start of this process by default. */
+  /**
+   * When the worfy that asks started, in ms (deadThread); the start of this process by default, by the clock of the wall:
+   * `process.uptime()` may leave the sleep of the computer out, and a start worked out from it would come too late.
+   */
   startedAt?: number
 }
 
@@ -285,9 +288,6 @@ export async function listCodexThreads(ask: CodexAsk): Promise<Thread[]> {
   return all
 }
 
-/** When this process started, in ms. */
-const processStart = (): number => Date.now() - process.uptime() * 1000
-
 /** The history part of the Codex driver over `options`. */
 export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart {
   const start = options.start ?? appCodexStarter
@@ -301,7 +301,7 @@ export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart
     async read(id) {
       if (!(await codexThere(homes))) throw new Error(`Codex has no thread ${id}: it has no home folder`)
       const answer = await withCodex(start, undefined, (ask) => ask.request<ThreadReadResponse, 'thread/read'>('thread/read', { threadId: id, includeTurns: true }, CODEX_ASK_TIMEOUT_MS))
-      return codexTranscript(answer.thread, options.startedAt ?? processStart())
+      return codexTranscript(answer.thread, options.startedAt ?? performance.timeOrigin)
     },
     async usage(id) {
       if (!(await codexThere(homes))) throw new Error(`Codex has no thread ${id}: it has no home folder`)
@@ -380,7 +380,7 @@ export function codexTurnReader(options: CodexHistoryOptions = {}): CodexTurnRea
     async turn(id, question) {
       if (!(await codexThere(homes))) return NO_CODEX_TURN
       const answer = await withCodex(start, undefined, (ask) => ask.request<ThreadReadResponse, 'thread/read'>('thread/read', { threadId: id, includeTurns: true }, CODEX_ASK_TIMEOUT_MS))
-      return codexOldTurn(answer.thread, question, options.startedAt ?? processStart())
+      return codexOldTurn(answer.thread, question, options.startedAt ?? performance.timeOrigin)
     },
   }
 }

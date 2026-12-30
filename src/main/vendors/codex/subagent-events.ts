@@ -199,6 +199,8 @@ export class LiveSubagents {
   private finish(id: string, status: string | null, summary: string | null = null, result?: string | null): AgentEvent[] {
     const agent = this.known.get(id)
     if (agent === undefined || agent.over) return []
+    // A turn it never ended is over too: it does not make the next start one that works.
+    this.turns.delete(id)
     agent.over = true
     agent.status = status
     agent.background = false
