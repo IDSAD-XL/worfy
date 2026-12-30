@@ -368,15 +368,27 @@ const KILL_SYSTEM: KillSystem = {
  */
 const runningScripts = new Set<ChildProcess>()
 
+/** Told of each program of worfy's own copy that starts; what it answers is called when that has ended. */
+export type NoteCopyCommand = (pid: number) => () => void
+let copyCommands: NoteCopyCommand | null = null
+
+/** Sets who is told of them: the app, for a worfy that falls over (src/main/update/left-commands.ts). Nobody by default. */
+export function noteCopyCommands(note: NoteCopyCommand | null): void {
+  copyCommands = note
+}
+
 /**
  * Puts `child` on the list killRunningHarnessScripts ends on the exit of worfy: outside Windows with its process group
  * when it was started detached, else alone. The returned function takes it off, and is called when the child has answered.
+ * `ofCopy`: its program lies in worfy's own copy (noteCopyCommands).
  */
-export function endOnExit(child: ChildProcess): () => void {
+export function endOnExit(child: ChildProcess, { ofCopy = false }: { ofCopy?: boolean } = {}): () => void {
   runningScripts.add(child)
+  const ended = ofCopy && child.pid !== undefined ? copyCommands?.(child.pid) : undefined
   if (!process.listeners('exit').includes(killRunningHarnessScripts)) process.on('exit', killRunningHarnessScripts)
   return () => {
     runningScripts.delete(child)
+    ended?.()
   }
 }
 

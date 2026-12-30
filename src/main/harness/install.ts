@@ -653,7 +653,7 @@ export function runTool(tool: Tool, args: string[], timeout = COMMAND_TIMEOUT_MS
       const output = tail(stderr, stdout)
       reject(new Error(`${line} ${exit}${output === '' ? '' : `:\n${output}`}`))
     })
-    const release = endOnExit(child)
+    const release = endOnExit(child, { ofCopy: true })
     const kill = setTimeout(() => child.kill('SIGKILL'), timeout + KILL_AFTER_MS)
   })
 }

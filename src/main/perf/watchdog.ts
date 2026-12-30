@@ -26,8 +26,8 @@
 //
 // The log. <data folder>/diagnostics/main-thread.log, one line per block: `<ISO time> <ms> <label> <build>`; an earlier
 // worfy wrote no build, and does not read a line that has one. When a line would take the file past 1 MiB, it becomes
-// main-thread.log.1 and the older ones move up to .3: at most 4 MiB in all, as every log of src/main/storage/rotating-file.ts. A file that
-// cannot be written stops the log, said once on the console.
+// main-thread.log.1 and the older ones move up to .3: at most 4 MiB in all, as every log of
+// src/main/storage/rotating-file.ts. A file that cannot be written stops the log, said once on the console.
 // The renderer's long frames (worfy-polish ticket 226) go to renderer-frames.log through the same BlockLog, line format
 // (without a build) and rotation, and Settings → Diagnostics reads both.
 import { AsyncLocalStorage, createHook } from 'node:async_hooks'

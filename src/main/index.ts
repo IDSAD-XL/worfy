@@ -82,6 +82,7 @@ import { claudeHomes } from './storage/vendor-homes'
 import { updateGitHub } from './update/github'
 import { installHarnessAfterUpdate } from './update/harness-after-update'
 import { HarnessLagChecks } from './update/harness-lag'
+import { followCopyCommands } from './update/left-commands'
 import { updateEnabled } from './update/stable-copy'
 import { updateDir, updateStateFile } from './update/state'
 import { appCodexBindingSignals } from './vendors/codex/binding'
@@ -164,6 +165,10 @@ function start(): void {
   // The main-thread watchdog (worfy-perf ticket 03): early, so a block during the start is logged too. Each block over
   // 200 ms becomes a line of <data folder>/diagnostics/main-thread.log, which stays on this computer.
   app.on('will-quit', startAppWatchdog(diagnosticsDir(), buildLabel()))
+
+  // The commands of this copy a worfy that fell over left at work: stopped, for an Update could not replace the copy
+  // (worfy-polish ticket 604). Before the first command of this one. Not a startup step: worfy runs without it.
+  if (updateEnabled({ packaged: app.isPackaged, execPath: process.execPath, env: process.env })) void followCopyCommands(updateStateFile())
 
   // True once the startup below has created the first window.
   let started = false
