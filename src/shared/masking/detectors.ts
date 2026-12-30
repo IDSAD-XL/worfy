@@ -1073,8 +1073,13 @@ const RU_STREET = '(?:\\u0443\\u043b\\.|\\u0443\\u043b\\u0438\\u0446\\u0430|\\u0
 /** d. (house), kv. (flat), ofis (office). */
 const RU_HOUSE = '\\u0434\\.'
 const RU_FLAT = '(?:\\u043a\\u0432\\.|\\u043e\\u0444\\u0438\\u0441)'
-/** pasport | INN | SNILS. */
-const RU_DOCUMENT = '\\u043f\\u0430\\u0441\\u043f\\u043e\\u0440\\u0442|\\u0418\\u041d\\u041d|\\u0421\\u041d\\u0418\\u041b\\u0421'
+/** pasport | INN | SNILS: the letters themselves, not escapes of the expression, for anyCase. */
+const RU_DOCUMENT = '\u043f\u0430\u0441\u043f\u043e\u0440\u0442|\u0418\u041d\u041d|\u0421\u041d\u0418\u041b\u0421'
+/** The older shapes of o, s and t in Cyrillic, which `(?i:...)` takes for the same letters. */
+const OLDER_SHAPES: Readonly<Record<string, string>> = { '\u043e': '\u1c82', '\u0441': '\u1c83', '\u0442': '\u1c84\u1c85' }
+/** `words`, plain ones, in any case of their letters, as `(?i:...)` takes them: Hermes, the engine of the phone app, does not know it (scripts/hermes-check.mjs). */
+const anyCase = (words: string): string =>
+  words.replace(/\p{L}/gu, (letter) => `[${letter.toUpperCase()}${letter.toLowerCase()}${OLDER_SHAPES[letter.toLowerCase()] ?? ''}]`)
 /** data rozhdeniya | d.r. | rodilsya | rodilas'. */
 const RU_BIRTH = '\\u0434\\u0430\\u0442\\u0430 \\u0440\\u043e\\u0436\\u0434\\u0435\\u043d\\u0438\\u044f|\\u0434\\.\\u0440\\.|\\u0440\\u043e\\u0434\\u0438\\u043b(?:\\u0441\\u044f|\\u0430\\u0441\\u044c)'
 const NOT_A_LETTER_BEFORE = '(?<![A-Za-z\\u0400-\\u04ff])'
@@ -1085,7 +1090,7 @@ const MONTH =
 const DAY = '[0-9]{1,2}(?:st|nd|rd|th)?'
 const DATE = `[0-9]{1,2}[./-][0-9]{1,2}[./-][0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2}|${DAY}(?: of)? ${MONTH},? [0-9]{4}|${MONTH} ${DAY},? [0-9]{4}`
 
-const DOCUMENT = `${NOT_A_LETTER_BEFORE}(?i:passport|SSN|tax id|${RU_DOCUMENT})`
+const DOCUMENT = `${NOT_A_LETTER_BEFORE}(?:${anyCase(`passport|SSN|tax id|${RU_DOCUMENT}`)})`
 const DOCUMENT_OF_DIGITS = byPattern('DOCUMENT', new RegExp(`${DOCUMENT}[^0-9\\n]{0,30}([0-9][0-9 -]{5,16}[0-9])`, 'dg'), 1)
 /** `AB1234567`, `AB 123456`, `C01X00T47`: capital letters before the digits, or among at least five of them. */
 const DOCUMENT_WITH_LETTERS = byPattern(
