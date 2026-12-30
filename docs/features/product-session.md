@@ -169,8 +169,11 @@ Three layers hold this, all for Claude Code:
 - A shell command is read as the shell reads it: a word in quotes is one word (`grep "pnpm"` searches,
   `git -C "a b" commit` commits), and `$(…)`, backticks, `bash -c` and `eval` are read as commands too. A wrapper is
   passed together with its options and their values: `env -u X git push`, `timeout -s KILL 5 git push` and
-  `xargs -I {} git push` are pushes. The file of a redirection is no part of the command: `< list xargs git add` is a
-  `git add`. Reading commands such as `git log`, `gh pr view` and `epic-status` go through.
+  `xargs -I {} git push` are pushes. The words after `env` are read by the rules of `env`: every word with a `=` is a
+  variable whatever its name (`env A-B=x git push`), and the text of `-S` is split into words and read again. When they
+  cannot be read, for example because of an unknown option, the command is refused. The file of a
+  redirection is no part of the command: `< list xargs git add` is a `git add`. Reading commands such as `git log`,
+  `gh pr view` and `epic-status` go through.
 - `Monitor` runs its command in a shell, so the hook reads it as a `Bash` command, on Windows too: `tail -f a.log` goes
   through, `git commit` does not. A Monitor of a WebSocket has no command and goes through.
 - An `Agent` without `isolation` goes through, and the hook judges its calls as it does those of the Session. With

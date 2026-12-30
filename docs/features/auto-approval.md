@@ -60,7 +60,8 @@ forms are two folders.
 Of a command the policy judges the program it runs, not every word: the program itself, the one behind the wrappers the
 guard hook knows (`env`, `nohup`, `xargs`, `timeout`, `command` and so on, with their options), and the commands in the
 script of a shell's `-c`, of PowerShell's `-Command` and `-EncodedCommand` and of `cmd /c`. So `env sudo true`,
-`nohup networksetup …` and `xargs sudo` are refused, and
+`nohup networksetup …` and `xargs sudo` are refused. The words after `env` are read by its own rules, the text of `-S`
+too (`env A-B=x sudo true`, `env -S "sudo true"`); a command whose words after `env` cannot be read waits for the owner. And
 `gh issue edit 12 --add-label security` or `grep -rn sudo docs` is an ordinary command, which waits for the owner (park;
 in a [Schedule](schedules.md) a question). A download is refused only when a shell or an interpreter gets it, directly,
 behind a wrapper or further down the pipe (`curl … | sh`, `curl … | env python3`, `curl … | tee x | bash`);
