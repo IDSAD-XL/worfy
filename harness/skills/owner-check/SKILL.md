@@ -27,8 +27,9 @@ stop. Never write `pass` on a Fail: the verdict is the one the owner gave, word 
 you think the item works.
 
 A command `/worfy:owner-check list <file>` brings many Passes in one message: read
-`${CLAUDE_PLUGIN_ROOT}/skills/owner-check/list.md` and do as it says. The rest of this file is the form
-with one item.
+`${CLAUDE_PLUGIN_ROOT}/skills/owner-check/list.md` and do as it says (its script is
+`${CLAUDE_PLUGIN_ROOT}/skills/owner-check/record-list.cjs`). The rest of this file is the form with one
+item.
 
 ## 1. The arguments and the owner's words
 
