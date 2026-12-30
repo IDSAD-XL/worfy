@@ -215,15 +215,19 @@ function baseName(word) {
 
 // What the functions section 1 shares with the later ones read (pastWrappers, givesFile through expandPath): a constant
 // declared further down does not exist yet when section 1 runs, and the hook would die there. ASSIGNMENT — a word that
-// sets a variable; shellVars — the variables the command set itself (setShellVar); AREA_VARS — expandPath.
+// sets a variable, ENV_ASSIGNMENT — one after `env`, which takes any name (`A-B=x`); shellVars — the variables the
+// command set itself (setShellVar); AREA_VARS — expandPath.
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
+const ENV_ASSIGNMENT = /^[^-=][^=]*=/
 const shellVars = {}
 const AREA_VARS = new Set(["APPDATA", "USERPROFILE", "XDG_CONFIG_HOME"])
 
 // The leading word of the command — skipping environment assignments and wrappers.
 const leadingWord = (s) => {
+    let env = false
     for (const t of s.trim().split(/\s+/)) {
-        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) continue
+        if ((env ? ENV_ASSIGNMENT : ASSIGNMENT).test(t)) continue
+        env = t === "env"
         if (/^(sudo|env|command|nohup|time|xargs)$/.test(t)) continue
         return t.slice(t.lastIndexOf("/") + 1)
     }
@@ -260,7 +264,11 @@ const interactiveStart = (form) => {
         const first = command.split("|")[0]
         if (/<<data>>|<<<|(^|\s)\d*<(?!<)/.test(first)) continue
         const words = first.trim().split(/\s+/).filter(Boolean)
-        while (words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]) || WRAPPERS.test(words[0]))) words.shift()
+        let env = false
+        while (words.length && ((env ? ENV_ASSIGNMENT : ASSIGNMENT).test(words[0]) || WRAPPERS.test(words[0]))) {
+            const word = words.shift()
+            if (WRAPPERS.test(word)) env = word === "env"
+        }
         if (!words.length) continue
         const name = lastPart(words[0]).replace(/\.exe$/i, "")
         const args = words.slice(1)
@@ -452,11 +460,12 @@ function pastRunners(words) {
         caffeinate: /^-[tw]$/,
     }
     let w = [...words]
-    while (w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0])) w = w.slice(1)
+    while (w.length && ASSIGNMENT.test(w[0])) w = w.slice(1)
     while (w.length && runs.test(programName(w[0]))) {
         const valued = VALUED[programName(w[0])] ?? /^$/
+        const assigns = programName(w[0]) === "env" ? ENV_ASSIGNMENT : ASSIGNMENT
         w = w.slice(1)
-        while (w.length && (/^-/.test(w[0]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0])))
+        while (w.length && (/^-/.test(w[0]) || assigns.test(w[0]) || /^\d+(\.\d+)?[smhd]?$/.test(w[0])))
             w = w.slice(valued.test(w[0]) ? 2 : 1)
     }
     return w

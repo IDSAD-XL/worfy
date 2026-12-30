@@ -417,6 +417,22 @@ has 'Stage: /implement · mr 0/4 · main · ' && has ' — both · PR lib#41, ap
     && ok "two repositories: the Stage line names both PRs and the release" || bad "two repositories, Stage: $(head -n 3 "$T/out")"
 in_section 'Next wave' 'ready (open, not in work, every blocker done): 03' && has_cmd 03 mr \
     && ok "two repositories: an open ticket with no PR of its own is ready" || bad "two repositories, next wave: $(section 'Next wave')"
+# 05 names both repositories, and its bare `PR: #70` neither: #70 of lib is another change, so 05 is not in work
+tk "$ML" mr 05-bare.md '# 05 — bare\n\nStatus: open\nBranch: fix/bare\nRepo: lib\nRepo: app\nPR: #70\nBlocked by: —\n'
+git -C "$ML" add -A && git -C "$ML" commit -q -m "a bare number"
+cp "$GHD/prs-lib.json" "$T/prs-lib.json"
+printf '[%s]' "$(pr 70 lib-stranger $A5)" >"$GHD/prs-lib.json"
+(cd "$ML" && "$WB" mr) >"$T/out" 2>"$T/err"; rc=$?
+[ "$rc" = 0 ] && ! in_section 'Open PRs' '#70 ' && ! in_section Waiting '05 in work' && in_section 'Next wave' 'every blocker done): 03, 05' \
+    && ok "two repositories: a bare PR number of a ticket over both is no PR of either" || bad "two repositories, bare number: exit $rc: $(cat "$T/out")"
+# in a project of one repository there is nothing to mix up: the number is that PR, whatever the ticket's Repo lines are
+tk "$R" b 01-a.md '# 01 — first\n\nStatus: open\nRepo: lib\nRepo: app\nPR: #70\nBlocked by: —\n'
+git -C "$R" add -A && git -C "$R" commit -q -m "epic b"
+cp "$GHD/prs.json" "$T/prs.json"; printf '[%s]' "$(pr 70 a-branch $A5)" >"$GHD/prs.json"
+brief b; rc=$?
+[ "$rc" = 0 ] && in_section Waiting '01 in work: PR #70' \
+    && ok "one repository: a bare PR number is its PR, also with two Repo lines" || bad "one repository, two Repo lines: exit $rc: $(cat "$T/out")"
+cp "$T/prs.json" "$GHD/prs.json"; cp "$T/prs-lib.json" "$GHD/prs-lib.json"
 # one repository fails: its PRs are not read, the other's are, and the section says which one
 printf 'not json' >"$GHD/prs-app.json"
 (cd "$ML" && "$WB" mr) >"$T/out" 2>"$T/err"; rc=$?

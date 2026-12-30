@@ -155,6 +155,9 @@ export default ({ R, W, L }) => [
     // a failure inside the section: the rule it replaced decides
     ["failure: a check before the first | -> deny", P, bash("pnpm test | tail"), "", { CLAUDE_GUARD_PIPE_THROW: "1" }],
     ["failure: grep before the first | -> allow", "allow", bash("grep -n vitest f | head; pnpm test > o.log"), "", { CLAUDE_GUARD_PIPE_THROW: "1" }],
+    ["failure: env with a name no shell takes, grep before the first | -> allow", "allow", bash("env A-B=x grep -n vitest f | head"), "", { CLAUDE_GUARD_PIPE_THROW: "1" }],
+    ["env with a name no shell takes before grep -> allow", "allow", bash("env A-B=x grep -n vitest f | head")],
+    ["a word with = behind another wrapper is a program -> deny", P, bash("nohup A-B=x grep -n vitest f | head")],
     ["failure: the same command without it -> allow", "allow", bash('pgrep -fl "vitest|pnpm test" | head')],
     ["failure: the same command with it -> deny", P, bash('pgrep -fl "vitest|pnpm test" | head'), "", { CLAUDE_GUARD_PIPE_THROW: "1" }],
     ["failure: the gate before the first | -> deny", P, bash("node harness/hooks/gate.mjs fast | grep green"), "", { CLAUDE_GUARD_PIPE_THROW: "1" }],

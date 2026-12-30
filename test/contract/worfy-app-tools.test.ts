@@ -375,6 +375,30 @@ describe('worfy-app: the reading tools', () => {
     expect(epic.tickets.map((ticket) => ticket.num)).toEqual([3, 2])
   })
 
+  // worfy-polish ticket 606: a PR belongs to a Ticket by the rule of src/shared/pr-inbox/rows.ts, ticketNaming.
+  it('workflow_read gives no number for a bare PR of a Ticket over two repositories: each may have a PR of it', async () => {
+    const { rpcWith } = await world()
+    const ticket = { epic: 'worfy-x', slug: 's', title: 't', statusRaw: 'open', state: 'open' as const, blockedRaw: null, blockedNums: [], blockedParsed: true, pr: 41, files: [], filesListed: false, fromBranch: null }
+    const rpc = await rpcWith({
+      workflow: () =>
+        Promise.resolve({
+          epics: [],
+          error: null,
+          tickets: [
+            { ...ticket, num: 1, repo: 'app', repos: ['lib', 'app'], prs: [{ repo: null, number: 41 }], releases: [] },
+            { ...ticket, num: 2, repo: 'app' },
+            { ...ticket, num: 3, repo: 'app', repos: ['app'], prs: [{ repo: null, number: 41 }], releases: [{ repo: 'lib', kind: 'tag', ref: 'v1' }] },
+          ],
+        }),
+    })
+    const { tickets } = json<{ tickets: { num: number; pr: number | null }[] }>(await rpc.call('workflow_read', { projectId: PROJECT }))
+    expect(tickets.map(({ num, pr }) => [num, pr])).toEqual([
+      [1, null],
+      [2, 41],
+      [3, 41],
+    ])
+  })
+
   it('reads the threads of a PR from the PR inbox', async () => {
     const { rpc } = await world()
     const pr = json<{ repo: string; number: number; threads: { path: unknown; line: number; resolved: boolean; comments: { author: string }[] }[]; comments: unknown[] }>(await rpc.call('pr_threads_read', { projectId: PROJECT, repo: 'acme/app', number: 12 }))

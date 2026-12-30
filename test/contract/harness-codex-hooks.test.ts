@@ -581,7 +581,7 @@ describe('read-only reviewer and scout, the guards with the matchers of Codex', 
   it('denies an agent of the Harness an interactive shell or interpreter, whose later input no hook sees', async () => {
     const { work } = project()
     // For a shell only -c gives the command: `bash -e` is still an interactive bash.
-    for (const command of ['bash', 'cd sub && zsh -i', 'node', 'python3', 'sh -s', 'pwsh -NoExit', 'bash -e', 'sh -m']) {
+    for (const command of ['bash', 'cd sub && zsh -i', 'node', 'python3', 'sh -s', 'pwsh -NoExit', 'bash -e', 'sh -m', 'env A-B=x bash']) {
       const denied = await toolOf(work, 'Bash', { command }, 'worfy-implementer')
       expect(denied.block, command).toMatch(/^On Codex an agent of the Harness opens no interactive `/)
     }

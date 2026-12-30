@@ -1923,7 +1923,9 @@ function openDocsPr(file, st, d) {
         ]
             .filter(Boolean)
             .join("\n\n")
-        git(["commit", "-q", "-m", title], tree)
+        // Without the hooks of the project: this new worktree has none of the files its install step makes, and a hook that
+        // reads one (husky 8: .husky/_/husky.sh) would stop a commit of the tickets root alone, which land has checked above.
+        git(["-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", title], tree)
         git(["push", "-q", "-f", remote, `HEAD:refs/heads/${d.branch}`], tree)
         const found = ghJson(st, ["pr", "list", "--head", d.branch, "--state", "open", "--json", "number"], "gh pr list")
         if (Array.isArray(found) && found.length) d.pr = found[0].number

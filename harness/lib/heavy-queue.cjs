@@ -21,16 +21,17 @@
 //
 // The queue is a folder, <Harness home>/heavy-checks, with one file per check and no process of its own:
 //   w-<since>-<id>.json   one that waits; it touches the file each time it looks
-//   h-<since>-<id>.json   one that holds a place: { pid, child, label }
+//   h-<since>-<id>.json   one that holds a place: { pid, child, label }, or { check, label } of leftBehind
 //   admit.lock            held while a waiter counts the others and takes its place (lib/write-lock.cjs)
 // The first in the queue is the oldest file whose owner runs and still looks (WAITS_MS); only it is let in. A place is free once
 // neither its process nor the noted child runs: nobody has to clean up after a kill. It is free too HOLDS_MS after it was
 // taken: a check that hangs, a server started through the queue or a pid handed to another process keeps nobody out for
 // longer, and what such a check really uses is in the free memory anyway.
-// Known limit, on Windows: the noted child is the cmd.exe around the check (start in bin/heavy), not the check. A holder
-// that is killed hard is expected to take that cmd.exe along (libuv holds its direct child in a job object), and then the place
-// is free while the check itself, the child of cmd.exe, may run on. This is read from libuv, not tried on Windows. The pid of
-// the check would take a list of all processes, there a PowerShell of its own, at a moment nobody tells.
+// On Windows the noted child is the cmd.exe around the check (start in bin/heavy), not the check. A holder that is killed
+// hard takes that cmd.exe along (libuv holds its direct child in a job object), while the check itself, the child of
+// cmd.exe, may run on. Windows keeps the parent of a process that is gone, so whoever finds both gone asks once, by a
+// PowerShell, for the process cmd.exe left behind (leftBehind) and notes it in their place; a normal end removes the file
+// and asks nothing. Without an answer the place is free.
 //
 // A check that gave up (the limit of a Bash call is 10 minutes) and is started again in the same folder within KEEPS_MS
 // goes on from the place in the queue it had: otherwise a long queue would never let it through. Of several that gave up
@@ -43,6 +44,7 @@
 // WORFY_HEAVY_POLL_MS how often a waiter looks.
 "use strict"
 
+const { spawnSync } = require("node:child_process")
 const { createHash, randomBytes } = require("node:crypto")
 const fs = require("node:fs")
 const os = require("node:os")
@@ -125,6 +127,20 @@ const runs = (pid) => {
         return e.code === "EPERM"
     }
 }
+/** The process that the cmd.exe `parent`, gone by now, started after `since` and left behind; null: none, or it cannot be told. */
+function leftBehind(parent, since) {
+    if (process.platform !== "win32" || !Number.isInteger(parent) || parent <= 0) return null
+    const shell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    // By the time as well: a pid is given again, and an older process may name a parent of this number.
+    const ask =
+        `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${parent}' | ` +
+        `Where-Object { $_.Name -ne 'conhost.exe' -and $_.CreationDate.ToUniversalTime() -ge [DateTimeOffset]::FromUnixTimeMilliseconds(${since}).UtcDateTime } | ` +
+        "Select-Object -First 1 -ExpandProperty ProcessId"
+    // Shorter than WAITS_MS: the waiter that asks touches its own file only afterwards.
+    const r = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", ask], { encoding: "utf8", timeout: 10_000, windowsHide: true })
+    const pid = r.status === 0 ? Number(r.stdout.trim()) : 0
+    return pid > 0 && runs(pid) ? pid : null
+}
 const drop = (file) => {
     try {
         fs.unlinkSync(file)
@@ -161,7 +177,17 @@ function look(folder, now) {
             /* being written: it holds its place */
         }
         const age = Math.abs(now - since)
-        if (age < HOLDS_MS && (record === null || runs(record.pid) || runs(record.child))) holders.push({ age, label: record?.label ?? "a check" })
+        let holds = age < HOLDS_MS && (record === null || runs(record.pid) || runs(record.child) || runs(record.check))
+        if (!holds && age < HOLDS_MS) {
+            const check = leftBehind(record.child, since)
+            holds = check !== null
+            try {
+                if (holds) fs.writeFileSync(file, JSON.stringify({ check, label: record.label }))
+            } catch {
+                /* the file is busy: the next look asks again */
+            }
+        }
+        if (holds) holders.push({ age, label: record?.label ?? "a check" })
         else drop(file)
     }
     // By time, then by name: two that came in the same millisecond agree on who is first.

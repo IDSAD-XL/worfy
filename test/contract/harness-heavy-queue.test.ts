@@ -4,7 +4,7 @@
 // or on what else runs there. The checks are Node scripts that say they started and end when the test says so: no test
 // waits for a length of time.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -249,18 +249,70 @@ describe('heavy <command>', () => {
     await vi.waitFor(() => expect(JSON.parse(readFileSync(join(queue, files('h')[0]!), 'utf8'))).toMatchObject({ child }), WAIT)
     first.child.kill('SIGKILL')
     await vi.waitFor(() => expect(first.code()).toBeNull(), WAIT)
-    if (process.platform !== 'win32') {
-      // Windows ends that cmd.exe with the holder, so the place is free at once.
-      const early = check('early', '16:2', 0, ['--wait', '0.5'])
-      await vi.waitFor(() => expect(early.code()).toBe(75), WAIT)
-      expect(runs('early')).toBe(false)
-    }
+    // Windows ends that cmd.exe with the holder: there the check is found by its parent, which takes a PowerShell.
+    const early = check('early', '16:2', 0, ['--wait', '0.5'])
+    await vi.waitFor(() => expect(early.code()).toBe(75), { ...WAIT, timeout: ms(30_000) })
+    expect(runs('early')).toBe(false)
     const second = check('b', '16:2')
     kill(pid)
     await begun('b')
     go('b')
     await vi.waitFor(() => expect(second.code()).toBe(0), WAIT)
     expect(files('h')).toEqual([])
+  })
+
+  // On Windows the noted child is the cmd.exe around the check, which ends with a killed holder while the check runs on:
+  // the check is asked for by its parent. A program in the place of PowerShell stands for Windows here, and says what it was asked.
+  it.skipIf(process.platform === 'win32')('Windows: keeps the place of a check whose holder and cmd.exe are gone, and asks for it once', async () => {
+    const dead = spawnSync(NODE, ['-e', '']).pid
+    const alive = spawn(NODE, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+    started.push(alive)
+    const since = Date.now() - 5000
+    const place = join(queue, `h-${String(since).padStart(15, '0')}-x-${dead}-1.json`)
+    const asked = join(root, 'asked')
+    const shell = join(root, 'windows', 'System32', 'WindowsPowerShell', 'v1.0')
+    const answer = (text: string): void => {
+      writeFileSync(join(shell, 'powershell.exe'), `#!/bin/sh\nprintf '%s\\n' "$*" >>"${asked}"\n${text}\n`)
+      chmodSync(join(shell, 'powershell.exe'), 0o755)
+    }
+    mkdirSync(shell, { recursive: true })
+    mkdirSync(queue)
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    const windir = process.env.SystemRoot
+    const ask = () => takePlace({ label: 'b', waitMs: 0, say: () => undefined, env: env('16:2') })
+    const hold = (): void => writeFileSync(place, JSON.stringify({ pid: dead, label: 'pnpm lint', child: dead }))
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
+    process.env.SystemRoot = join(root, 'windows')
+    try {
+      hold()
+      answer(`echo ${alive.pid}`)
+      expect((await ask()).refused).toMatch(/running now: pnpm lint/)
+      expect((await ask()).refused).toMatch(/running now: pnpm lint/)
+      const calls = readFileSync(asked, 'utf8').trim().split('\n')
+      expect(calls).toHaveLength(1)
+      expect(calls[0]).toContain(`ParentProcessId=${dead}`)
+      expect(calls[0]).toContain(String(since))
+      // The check has ended: nothing more is asked, and the place is free.
+      alive.kill('SIGKILL')
+      await vi.waitFor(() => expect(alive.signalCode).toBe('SIGKILL'), WAIT)
+      const next = await ask()
+      expect(next.refused).toBeUndefined()
+      next.release()
+      expect(readFileSync(asked, 'utf8').trim().split('\n')).toHaveLength(1)
+      // No child is left, or PowerShell does not answer: the place is free.
+      for (const text of ['', 'echo 0', `echo ${process.pid}; exit 1`]) {
+        hold()
+        answer(text)
+        const free = await ask()
+        expect(free.refused, text).toBeUndefined()
+        free.release()
+        expect(existsSync(place), text).toBe(false)
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+      if (windir === undefined) delete process.env.SystemRoot
+      else process.env.SystemRoot = windir
+    }
   })
 
   it('exits with the code of the check, and says nothing when it did not wait', async () => {
@@ -429,6 +481,9 @@ describe('around the queue', () => {
       ['cd web && npm run typecheck', `cd web && ${heavy}npm run typecheck`],
       ['node_modules/.bin/eslint "src/a b" --fix', `${heavy}node_modules/.bin/eslint "src/a b" --fix`],
       ['NODE_OPTIONS=--max-old-space-size=8192 timeout 500 pnpm exec tsc -p .', `NODE_OPTIONS=--max-old-space-size=8192 timeout 500 ${heavy}pnpm exec tsc -p .`],
+      // env takes any name before the `=`, a shell does not.
+      ['env A-B=x tsc', `env A-B=x ${heavy}tsc`],
+      ['env -u CI C=1 a.b=x pnpm lint', `env -u CI C=1 a.b=x ${heavy}pnpm lint`],
       ['"node_modules/.bin/tsc" --noEmit', `${heavy}"node_modules/.bin/tsc" --noEmit`],
       ['pnpm test', `${heavy}pnpm test`],
       ['npm t', `${heavy}npm t`],

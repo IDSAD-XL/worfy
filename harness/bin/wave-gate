@@ -586,7 +586,7 @@ async function squashAll(ctx) {
         }
         const m = git(["merge", "--squash", "--no-verify", pr.head], dir, { allowFail: true })
         if (m.status !== 0) {
-            const unmerged = out(["diff", "--name-only", "--diff-filter=U"], dir).split("\n").filter(Boolean)
+            const unmerged = out(["diff", "--name-only", "--diff-filter=U", "-z"], dir).split("\0").filter(Boolean)
             if (!unmerged.length) fail(`git merge --squash of PR #${n} failed without a conflict: ${(m.stderr || m.stdout).trim().split("\n")[0]}`)
             git(["reset", "-q", "--hard", tip], dir)
             st.excluded.push({ number: n, reason: "DIRTY", detail: unmerged.join(" ") })

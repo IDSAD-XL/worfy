@@ -272,6 +272,15 @@ printf '%s\n' "$out" >"$T/e2e.out"
     && grep -qxF 'ADR: highest 0001 on origin/main, 0098 in origin/feat/a, locally 0001 → next free 0099' "$T/e2e.out" \
     && grep -qxF '! ADR number taken by different files — 0098: origin/feat/a, origin/feat/b' "$T/e2e.out" \
     && ok "e2e ADR: claims of two branches -> next free 0099, the 0098 collision named" || bad "e2e ADR: exit $rc, out: $(cat "$T/e2e.out")"
+# the name of an ADR outside ASCII (git quotes such a one unless it is asked with -z): on the base and in a branch
+git -C "$E" checkout -q -b adr-names origin/main && : >"$E/docs/adr/0120-$(printf '\320\270\320\274\321\217').md"
+git -C "$E" add -A && git -C "$E" commit -q -m "adr outside ASCII" && git -C "$E" push -q origin adr-names:main
+: >"$E/docs/adr/0131-$(printf '\303\251t\303\251').md"
+git -C "$E" add -A && git -C "$E" commit -q -m "another one" && git -C "$E" push -q origin adr-names:feat/name
+git -C "$E" fetch -q origin && git -C "$E" checkout -q work && git -C "$E" branch -q -D adr-names
+(cd "$E" && CLAUDE_GATE_CONFIG="$T/e.json" GH_STUB_JSON="$T/prs.json" CLAUDE_SESSION_ID= node "$PF" --no-fetch) >"$T/names.out" 2>&1
+grep -qxF 'ADR: highest 0120 on origin/main, 0131 in origin/feat/name, locally 0001 → next free 0132' "$T/names.out" \
+    && ok "e2e ADR: a file name outside ASCII -> its number is taken, on the base and in a branch" || bad "e2e ADR name: $(cat "$T/names.out")"
 grep -qxF 'migrations: last 0003 on origin/main, 0002 in local:work, locally 0002 → next locally 0003' "$T/e2e.out" \
     && grep -qxF '! migration number 0003 taken on origin/main — first rebase onto a fresh main, then pnpm db:generate' "$T/e2e.out" \
     && ok "e2e migrations: the next local number is taken on origin/main -> a warning with the rebase hint" || bad "e2e migrations: $(grep migration "$T/e2e.out")"

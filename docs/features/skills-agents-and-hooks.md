@@ -576,9 +576,10 @@ Harness lets them run one after another, over all Sessions and Projects of the c
   for how long, and how many wait before it. The oldest goes first. A check is named by its program and script, such as
   `pnpm lint`, never by a folder, a value of an option or a variable.
 - **A place is free** once the process that took it and its check are gone, however they ended, so nobody cleans up after a
-  kill. After 30 minutes a check no longer counts, so one that hangs keeps nobody out. Known limit on Windows, where cmd.exe
-  stands between the two: when the process that took the place is killed hard, the place is expected to be free at once, though
-  the check itself may run on. This was not tried there.
+  kill. After 30 minutes a check no longer counts, so one that hangs keeps nobody out. On Windows cmd.exe stands
+  between the two and ends with a process that is killed hard, while the check runs on. The next check that looks at the queue then
+  asks Windows once, through PowerShell, for the process cmd.exe left behind, and the place stays taken until that one ends. When
+  Windows gives no answer within 10 seconds, the place is free.
 - **The exit code** is the check's own. Without a place in 9 minutes (`--wait <seconds>` sets another limit) the check does
   not run and the code is 75; the same line started again within 5 minutes goes on from its place in the queue. Of several
   that gave up with the same line, each takes one of their places, the oldest first.
