@@ -98,7 +98,7 @@ const notices = () => screen.queryAllByTestId('insights-notice')
 const button = (name: string) => screen.getByRole('button', { name })
 
 describe('the notice', () => {
-  it('says what goes, a phrase for each group of fields, and nothing of what worfy does not send yet', async () => {
+  it('says what goes, a phrase for each group of fields, and who else may get them', async () => {
     await startMain()
     await openWindow(1)
     const [notice] = notices()
@@ -107,9 +107,9 @@ describe('the notice', () => {
       'Once a day worfy sends its developer: errors of worfy with a few cleaned lines of its log, which features you used and how often, and how many lines of code, branches and tickets were merged.',
       'With them go the build of worfy, your system, and a random ID of this installation.',
       'Your code and chats are not part of the report. Project names, paths and secrets are removed first.',
+      'To find the cause of an error, the cleaned lines about it may also go to Anthropic, the maker of Claude.',
     ])
     for (const group of NOTICE_GROUPS) expect(NOTICE_TEXT.join('\n'), group).toContain(NOTICE_PHRASES[group])
-    expect(NOTICE_TEXT.join('\n')).not.toMatch(/claude|cause/i)
   })
 
   it('stands in one of two windows, stays there once the person was told, and does not come again', async () => {

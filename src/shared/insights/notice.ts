@@ -59,6 +59,7 @@ export const NOTICE_TEXT: readonly string[] = [
   `Once a day worfy sends its developer: ${NOTICE_PHRASES.errors}, ${NOTICE_PHRASES.usage}, and ${NOTICE_PHRASES.code}.`,
   `With them go ${NOTICE_PHRASES.about}.`,
   'Your code and chats are not part of the report. Project names, paths and secrets are removed first.',
+  'To find the cause of an error, the cleaned lines about it may also go to Anthropic, the maker of Claude.',
 ]
 
 /** How long the notice stands in a window in front before the person counts as told. */

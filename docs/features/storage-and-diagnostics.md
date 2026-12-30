@@ -465,7 +465,7 @@ the last 90 days. When the error comes from that build or a later one, the serve
 
 The server can also look for the cause of an error with a model, with the developer's own key; nobody's Claude subscription is used
 for it. It is off until the developer switches it on. It sends up to five files of worfy, which are public, at the commit of the
-build, and the cleaned lines of the log that a known computer sent for this error. Every line the answer quotes has to stand in
+build, and the cleaned lines of the log that a known computer sent for this error, to Anthropic; the notice says so. Every line the answer quotes has to stand in
 these files or in the log, else it counts as "not found". The cause stands in the issue as a hypothesis with its quotes. One error is asked about
 once in a build; when nothing was found and it comes on another day, a smaller model tries once more, and its answer is marked as
 weak. The server makes at most 20 such calls a day and spends at most 50 dollars a month. A computer with Codex alone is served in the same way. Why the server and
