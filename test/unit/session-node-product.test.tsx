@@ -469,5 +469,13 @@ describe('Keep, Hide and Remove main refuses (worfy-polish ticket 536)', () => {
       // One toast: the next refusal takes its place.
       expect(toasts.getState().toasts.filter(({ testId }) => testId === 'layout-refused').map(({ kind, text }) => [kind, text])).toEqual([['error', `Could not ${words}: the disk is full`]])
     }
+    // It goes once main does the same, and with nothing else that goes well (ticket 605).
+    refusal = undefined
+    const press = async (name: string): Promise<string[]> => {
+      await act(async () => void fireEvent.click(screen.getByRole('button', { name })))
+      return toasts.getState().toasts.flatMap(({ testId, text }) => (testId === 'layout-refused' ? [text] : []))
+    }
+    expect(await press('Keep')).toEqual(['Could not remove the Session: the disk is full'])
+    expect(await press('Remove')).toEqual([])
   })
 })

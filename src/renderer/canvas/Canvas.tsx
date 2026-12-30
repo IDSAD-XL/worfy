@@ -81,7 +81,7 @@ import { LoadingProgress } from './LoadingProgress'
 import { keepCamera, onMachine, useOpeningCamera } from './opening-camera'
 import { useResendUnsaved } from './nodes/note-unsaved'
 import { lockedForReadOnly } from './read-only-nodes'
-import { applySaid, sayRefused } from './said-refusal'
+import { applySaid, sayRefused, settleRefused } from './said-refusal'
 import { currentLayout, LayoutOpsContext, screenChannel, useLayout, type LayoutOps } from './useLayout'
 // Every Node type is drawn inside the chrome (tags, the pinned frame); pinned Nodes are placed
 // anew for every viewport (ticket 29).
@@ -236,7 +236,8 @@ function Flow({ projectId, state, opening }: FlowProps) {
       // The one place a refusal is said, but for a caller that says it itself (layout-ops.ts, worfy-polish ticket 542).
       async apply(op: LayoutOpInput, group?: Group, options?: GestureOptions) {
         const refusal = await applyRecorded(projectId, op, channelNow(), group, options)
-        if (refusal !== undefined && options?.said !== true) sayRefused(projectId, op, refusal)
+        if (refusal === undefined) settleRefused(projectId, op)
+        else if (options?.said !== true) sayRefused(projectId, op, refusal)
         return refusal
       },
     }

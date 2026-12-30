@@ -196,6 +196,48 @@ describe('a press in Needs you (worfy-live-blocks ticket 06)', () => {
     expect(polls()[0]!.dataset.state).toBe('replaced')
   })
 
+  it('waits for this visit to read the file, and goes to no poll an earlier visit left (worfy-polish ticket 605)', async () => {
+    past = [SKILL, says(SKILL_ROUND)]
+    await live()
+    expect(polls().map((each) => each.dataset.state)).toEqual(['open'])
+    cleanup()
+    // Answered from elsewhere, and the agent asked again.
+    past = [SKILL, says(SKILL_ROUND), person('S3, three times'), says(NEXT, { messageId: 'm2' })]
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const { invoke } = bridge
+    let read: () => void = () => undefined
+    const reads = new Promise<void>((done) => (read = done))
+    bridge.invoke = (channel, input) => (channel === 'claudeHome.transcript' ? reads.then(() => invoke(channel, input)) : invoke(channel, input))
+    const { showPoll } = await import('../../src/renderer/polls/poll-jump')
+    const scrolled: Element[] = []
+    Element.prototype.scrollIntoView = function () {
+      scrolled.push(this)
+    }
+    try {
+      act(() => showPoll(SESSION))
+      await live()
+      // What the earlier visit left is on the screen, and the poll in it is over.
+      expect(polls()).toHaveLength(1)
+      expect(scrolled).toEqual([])
+      read()
+      await waitFor(() => expect(scrolled).toHaveLength(1), { timeout: ms(10_000) })
+      expect(scrolled).toEqual([polls()[1]])
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+  })
+
+  it('goes at once to the poll of a chat that is open already', async () => {
+    past = [SKILL, says(SKILL_ROUND)]
+    await live()
+    const scrolled = vi.fn()
+    polls()[0]!.scrollIntoView = scrolled
+    const { showPoll } = await import('../../src/renderer/polls/poll-jump')
+    act(() => showPoll(SESSION))
+    await settle()
+    expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
   it('leaves the chat where it opens when the poll is folded, or there is none', async () => {
     past = [SKILL, says(SKILL_ROUND), person('S3, three times')]
     expect(await shownBy()).toEqual([])

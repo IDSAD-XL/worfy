@@ -236,12 +236,13 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   useEffect(() => {
     if (commitsFor === null || subject === null || draftCommit === null) return
     let current = true
-    void invoke('changes.commits', { projectId, subject, repo }).then((result) => {
+    void invoke('changes.commits', { projectId, subject, repo, since: draftCommit }).then((result) => {
       if (!current) return
-      const commits = result.ok ? result.value.commits : []
-      // Newest first, from git and from GitHub: the commits before the draft's own came after it.
+      const { commits, since } = result.ok ? result.value : { commits: [], since: null }
+      // Newest first, from git and from GitHub: the commits before the draft's own came after it. Those of a base merged
+      // in are not in the list: main counts them, unless it is an older build on a Linked machine.
       const at = commits.findIndex((commit) => sameCommit(commit.sha, draftCommit))
-      setNewCommits({ of: commitsFor, count: at < 0 ? null : at })
+      setNewCommits({ of: commitsFor, count: at < 0 ? null : since === undefined ? at : since })
     })
     return () => {
       current = false

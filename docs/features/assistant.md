@@ -209,7 +209,8 @@ answered. Under the text stands the moment it holds for, "As of 03:10", with lik
 - When nothing goes on and nothing waits, or all the text told of is over 16 hours old, there is no text and no request: "Nothing goes on, and nothing waits for you." So it is when only items that ask nothing of the user are left.
 - **Waits for you** is for what the user has to answer, decide or do. A blocked Ticket has it only when its `Waits:` names the
   owner or a Machine; one that was declined, or that waits for a date or an agent, is told to the model as a Ticket that asks nothing of
-  the user, and so is a Run of Autopilot that did all its Tickets or that the user stopped, cancelled or discarded.
+  the user, and so is a Run of Autopilot that did all its Tickets or that the user stopped, cancelled or discarded. A window
+  of the Limits near its end, or reached, asks nothing either: it resets by itself.
 - worfy joins two parts the model wrote for one Project, and takes the Project's name away from the beginning of a heading or a line under it.
 - The names of Projects, headings, the three labels and bold are all the form it has. A link, a picture, HTML, code or a command in it is only
   words, and so is a label worfy does not know; a line of a list under a heading without any label is shown without one. A text kept from before this form shows as paragraphs, and one from before the names of Projects shows its headings as they were.
@@ -228,7 +229,9 @@ another tab or section, a closed sidebar or a restart of worfy, and goes with th
 take comes back into the box, before what is written there by then, with an empty line between. The answer comes when the Assistant has finished it; until then
 its steps show what it does, and before the first one three dots show that it works. An answer that had not come when worfy quit shows "I was turned off before I
 answered. What I did until then stays." after the next start. A message that came while the tab was out of sight, in a collapsed sidebar or behind
-another section, is in sight when it is back.
+another section, is in sight when it is back. While the user is at the end of the chat it stays at its end as it grows:
+with a message, a step, a list that has been read, or a smaller sidebar. It does not move under a user who scrolled up, who opened something in it, or
+who types an answer to a poll.
 
 **The steps.** Above the answer stands the same line of icons as in a Session on Compact ([Transcripts and
 usage](transcripts-and-usage.md)): one icon for each step in its order, the last one live, and beside it what goes on now
@@ -1287,7 +1290,7 @@ hooks](skills-agents-and-hooks.md)). The Assistant runs on Claude Code only, not
 
 **The text of Summary** is written without the Assistant's Session: one request to Haiku with no tools, no settings, no
 Session and no transcript, by the way the narrator of a Product Session goes. main puts together what the request reads,
-one JSON record per line: the items that wait, the blocked Tickets and finished Runs that ask nothing of the user, after what waits and what is in work, the questions already answered with their answers, each Session with its
+one JSON record per line: the items that wait, the blocked Tickets, finished Runs and states of the Limits that ask nothing of the user, after what waits and what is in work, the questions already answered with their answers, each Session with its
 state, the last message given to its agent, what the agent said before and after it and what the user answered since, the
 Tickets in work or done in
 the last 16 hours with their Epics, Autopilot, and the Schedules. A Ticket says what it is for: the paragraphs and list

@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TasksContext } from '../../src/renderer/live-blocks/tasks-context'
 import { AssistantPanel } from '../../src/renderer/assistant/AssistantPanel'
 import { AssistantWords } from '../../src/renderer/assistant/parts'
@@ -233,6 +233,78 @@ describe('the place of the chat', () => {
     above(300)
     act(() => setView(({ conversation }) => ({ conversation: [...conversation, said('m9', 'you', 'And now?'), PENDING('m10')] })))
     expect(scroll).toHaveLength(1)
+  })
+
+  describe('while what is in it grows (worfy-polish ticket 605)', () => {
+    let resized: Set<() => void>
+    beforeEach(() => {
+      resized = new Set()
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(private readonly told: () => void) {}
+          observe(element: Element): void {
+            if (element.matches('.w-asst-body, .w-asst-chat')) resized.add(this.told)
+          }
+          unobserve(): void {}
+          disconnect(): void {
+            resized.delete(this.told)
+          }
+        },
+      )
+    })
+    afterEach(() => void vi.unstubAllGlobals())
+    /** The content is `px` taller than the body shows below the place. */
+    const grows = (px: number): void => {
+      const body = document.querySelector('.w-asst-body')!
+      Object.defineProperty(body, 'scrollHeight', { configurable: true, writable: true, value: body.scrollTop + body.clientHeight + px })
+      act(() => resized.forEach((told) => told()))
+    }
+
+    it('stays at its end with the person who is there, and leaves one who is not', () => {
+      chat(said('m1', 'you', 'Look at it'), PENDING('m2'))
+      above(0)
+      scroll.length = 0
+      grows(200)
+      expect(scroll).toMatchObject([{ block: 'end' }])
+      above(300)
+      scroll.length = 0
+      grows(500)
+      expect(scroll).toEqual([])
+    })
+
+    it('a scroll event that comes after it grew is no step of the person away from the end', () => {
+      chat(said('m1', 'you', 'Look at it'), PENDING('m2'))
+      above(0)
+      const body = document.querySelector('.w-asst-body')!
+      Object.defineProperty(body, 'scrollHeight', { configurable: true, writable: true, value: 1200 })
+      fireEvent.scroll(body)
+      scroll.length = 0
+      wake('w1')
+      expect(scroll).toHaveLength(1)
+    })
+
+    it('what the person opens in it, or writes in a poll of it, does not move them', async () => {
+      chat(said('m2', 'assistant', ROUND))
+      above(0)
+      await press(screen.getAllByRole('button', { name: 'Answer in your own words' })[0]!)
+      act(() => screen.getByRole('textbox', { name: /own words|Time/ }).focus())
+      scroll.length = 0
+      grows(200)
+      expect(scroll).toEqual([])
+      act(() => (document.activeElement as HTMLElement).blur())
+      const opener = document.querySelector('.w-asst-chat')!.appendChild(document.createElement('button'))
+      opener.setAttribute('aria-expanded', 'false')
+      above(0)
+      fireEvent.click(opener)
+      grows(200)
+      expect(scroll).toEqual([])
+      // Closed again, the end is in sight: it follows as before.
+      grows(0)
+      grows(100)
+      expect(scroll).toHaveLength(1)
+      opener.remove()
+    })
   })
 
   it('a message sent after a jump from the Journal opens the chat at its end, not at the card of the jump', async () => {

@@ -124,11 +124,18 @@ function decoded(target: string): string {
   }
 }
 
-/** The target of a link without its angle brackets and its `#fragment` or `?query`, decoded. */
-function cleanTarget(raw: string): string {
+/** A place in a file after its name: `:42`, `:42:7`, `:42-50`. */
+const PLACE = /:\d+(?:[:-]\d+)?$/u
+/** What a place may follow: a name with an extension or a folder, and never an address (`https://example.com:80`). */
+const FILE_NAME = /[\\/]|\.[A-Za-z]\w*$/u
+
+/** The target of a link without its angle brackets, its `#fragment` or `?query` and the place in the file, decoded. */
+export function cleanTarget(raw: string): string {
   const bare = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw
   const cut = bare.search(/[#?]/u)
-  return decoded((cut === -1 ? bare : bare.slice(0, cut)).trim())
+  const target = decoded((cut === -1 ? bare : bare.slice(0, cut)).trim())
+  const file = target.replace(PLACE, '')
+  return FILE_NAME.test(file) && !SCHEME.test(file) ? file : target
 }
 
 /**

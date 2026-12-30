@@ -15,7 +15,7 @@ import type { ChangesPrRef, ChangesScope, ChangesSubjectRef } from '../../shared
 import { gitProbe } from '../changes/base'
 import type { ChangesGit } from '../changes/git'
 import { ghApiGet, OtherHeadError, PrDiffs, prFileDiff, type GhGet, type GhReader } from '../changes/github'
-import { compareBranches, fileDiff, listChanges, listCommits, resolveBase, scopeKinds, type ChangesContext, type RepoBase } from '../changes/scopes'
+import { compareBranches, countSince, fileDiff, listChanges, listCommits, resolveBase, scopeKinds, type ChangesContext, type RepoBase } from '../changes/scopes'
 import { ticketSubjects, type RepoSubject, type TicketSubjectRef } from '../changes/subjects'
 import { changesTargets as listTargets, lastRecords, type TargetsDeps } from '../changes/targets'
 import type { ProjectLayout } from '../workflow/folder'
@@ -214,12 +214,15 @@ export function changesHandlers(deps: ChangesDeps): HandlerModule {
       const context = await contextOf(deps, projectId, ticketOf(subject), repo)
       return { file: await fileDiff(context, scope, { path, oldPath, untracked }, { whole, expand, hideWhitespace }) }
     }),
-    defineHandler(changesCommits, async ({ projectId, subject, repo }) => {
+    defineHandler(changesCommits, async ({ projectId, subject, repo, since }) => {
       if (subject.kind === 'pr') {
         samePrRepo(subject, repo)
-        const source = await prSource(deps, projectId, subject)
-        if (source.kind === 'git') return listCommits(source.context)
-        return { base: githubBase(subject), commits: await diffs.commits(source.reader, subject) }
+        const source = await prSource(deps, projectId, subject, since === undefined ? undefined : { kind: 'compare', repo, ref: since })
+        const [listed, count] = await Promise.all([
+          source.kind === 'git' ? listCommits(source.context) : diffs.commits(source.reader, subject).then((commits) => ({ base: githubBase(subject), commits })),
+          since === undefined ? undefined : (source.kind === 'git' ? countSince(source.context, since) : diffs.since(source.reader, subject, since).then(({ commits }) => commits)).catch(() => null),
+        ])
+        return { ...listed, ...(count === undefined ? {} : { since: count }) }
       }
       return listCommits(await contextOf(deps, projectId, ticketOf(subject), repo))
     }),

@@ -5,7 +5,7 @@
 // into the archive, at its old place, or hides it again.
 import type { LayoutNode } from '../../shared/layout/types'
 import { kindLabel } from '../find/search-index'
-import { showToast } from '../toast/toasts'
+import { settleToast, showToast } from '../toast/toasts'
 import { applyRecorded, grouped } from './history'
 import { refusalWords } from './said-refusal'
 import { showOps } from './show-ops'
@@ -30,10 +30,14 @@ export async function showNode(projectId: string, node: Pick<LayoutNode, 'id' | 
   })
 }
 
-/** showNode() for a click with no place of its own for a refusal: a toast says it. Resolves to whether the Node is on the Canvas. */
+/** showNode() for a click with no place of its own for a refusal: a toast says it, until the Node is shown. Resolves to whether the Node is on the Canvas. */
 export async function showNodeSaid(projectId: string, node: Pick<LayoutNode, 'id' | 'hidden' | 'archived'> & { kind?: string }): Promise<boolean> {
   const refused = await showNode(projectId, node)
-  if (refused === undefined) return true
-  showToast({ kind: 'error', key: `show-refused:${projectId}`, projectId, text: `Could not show the ${node.kind === undefined ? 'Node' : kindLabel(node.kind)} on the Canvas: ${refused}`, testId: 'show-refused' })
+  const key = `show-refused:${projectId}`
+  if (refused === undefined) {
+    settleToast(key, node.id)
+    return true
+  }
+  showToast({ kind: 'error', key, about: node.id, projectId, text: `Could not show the ${node.kind === undefined ? 'Node' : kindLabel(node.kind)} on the Canvas: ${refused}`, testId: 'show-refused' })
   return false
 }

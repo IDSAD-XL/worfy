@@ -4,7 +4,7 @@
 // React Flow), so it can move the viewport.
 //
 // ⌘F opens a bar over the Canvas. It searches Node titles, Ticket titles, the transcripts of the
-// Sessions open in this window, HANDOFF.md and the visible text of Cards (`card.text`, ticket 26);
+// Sessions this window has the text of (of the others it says how many: unread-sessions.ts), HANDOFF.md and the visible text of Cards (`card.text`, ticket 26);
 // with Nodes selected when it opens, only those (and what is inside them). It shows the count;
 // Enter / ⇧Enter go to the next / previous match: the Canvas moves to its Node and outlines it.
 // Esc closes. The index (search-index.ts) is updated when its sources change, not per keystroke.
@@ -34,6 +34,7 @@ import { label, matches as matchesShortcut } from '../shortcuts/match'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { closeFind, drawnUnderTagFilter, openFind, useCanvasRequests } from './canvas-requests'
 import { rectOf, type Rect } from './node-rect'
+import { useUnreadSessions, type UnreadSessions } from './unread-sessions'
 import { FIND_LIMIT, findDocs, FindIndex, kindLabel, MIN_FIND_QUERY, orderMatches, selectionScope, snippet, stepMatch, type FindField, type FindMatch } from './search-index'
 
 export const order = 60
@@ -228,7 +229,29 @@ const barStyles = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   },
+  unread: { display: 'flex', alignItems: 'center', minHeight: 30, gap: 'var(--space-2)', whiteSpace: 'normal' },
 } satisfies Record<string, CSSProperties>
+
+const sessionsOf = (count: number): string => `${count} ${count === 1 ? 'Session' : 'Sessions'}`
+
+/** Under the bar: how many Sessions the search left out, and the press that reads them. */
+function UnreadLine({ unread: { count, failed, reading, read } }: { unread: UnreadSessions }) {
+  if (count === 0) return null
+  const lost = failed === count
+  const said = reading !== null ? `Reading ${reading.at} of ${sessionsOf(reading.of)}…` : `${sessionsOf(count)} ${lost ? 'could not be read' : 'not searched'}`
+  return (
+    <div style={{ ...barStyles.where, ...barStyles.unread }} data-testid="find-unread">
+      <span role="status" title={reading !== null || lost ? undefined : 'They ended, and this window does not have their text now'}>
+        {said}
+      </span>
+      {reading !== null ? null : (
+        <button type="button" style={filterStyles.button} onClick={read}>
+          {lost ? 'Try again' : count === 1 ? 'Search it too' : 'Search them too'}
+        </button>
+      )}
+    </div>
+  )
+}
 
 /** The Cards' visible text, asked when the bar opens and again after the Canvas or its Cards change. */
 function useCardTexts(cards: readonly { nodeId: string; cardId: string }[]): Readonly<Record<string, string>> {
@@ -311,6 +334,7 @@ function FindBar({ projectId, root }: FindBarProps) {
   // The Sessions on the Canvas only: an event of another one starts no search.
   const sessionIds = useMemo(() => layoutNodes.flatMap(({ data }) => (typeof data.sessionId === 'string' ? [data.sessionId] : [])), [layoutNodes])
   const logs = useSessionLogsOf(sessionIds)
+  const unread = useUnreadSessions(root, layoutNodes, logs, scope, () => setCurrent(-1))
   const { state: docsState } = useDocs(projectId)
   const handoff = useDocText(projectId, docsState?.handoff?.path, docsState?.handoff?.version).text
   const cardNodes = useMemo(() => layoutNodes.filter((node) => node.kind === 'card' && shownOnCanvas(node)).map((node) => ({ nodeId: node.id, cardId: cardIdOf(node) })), [layoutNodes])
@@ -322,11 +346,11 @@ function FindBar({ projectId, root }: FindBarProps) {
         nodes: layoutNodes,
         epics: model?.error === null ? model.epics : [],
         tickets: model?.error === null ? model.tickets : [],
-        transcripts: logs,
+        transcripts: { ...unread.texts, ...logs },
         handoff: docsState?.handoff ? handoff : undefined,
         cards,
       }),
-    [layoutNodes, model, logs, docsState, handoff, cards],
+    [layoutNodes, model, unread.texts, logs, docsState, handoff, cards],
   )
   const [index] = useState(() => new FindIndex())
   // The index changes only here, when a source changed; typing only searches it.
@@ -444,6 +468,18 @@ function FindBar({ projectId, root }: FindBarProps) {
           <span style={{ color: 'var(--text-muted)' }}>{FIELD_LABELS[match.field]}</span> · {snippet(text, match.offset, q.length)}
         </div>
       ) : null}
+      {q.length < MIN_FIND_QUERY ? null : (
+        <UnreadLine
+          unread={{
+            ...unread,
+            // The button goes with its press.
+            read: () => {
+              input.current?.focus()
+              unread.read()
+            },
+          }}
+        />
+      )}
     </Panel>
   )
 }

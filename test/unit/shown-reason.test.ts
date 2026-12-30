@@ -1,0 +1,37 @@
+// The reason of a refusal as a person reads it (src/shared/ipc/channels.ts, shownReason): no channel, no Machine's id, and
+// the home folder as `~` (worfy-polish ticket 605). Every name here is made up.
+import { describe, expect, it } from 'vitest'
+import { shownReason } from '../../src/shared/ipc/channels'
+
+describe('shownReason', () => {
+  it.each([
+    ['layout.apply failed: The disk is full.', 'The disk is full.'],
+    ['layout.apply: Mini is unreachable', 'Mini is unreachable'],
+    ['Machine 0b0c1d2e-1111-4222-8333-444455556666 is off', 'The Machine is off'],
+  ])('%s', (error, shown) => {
+    expect(shownReason('layout.apply', error)).toBe(shown)
+  })
+
+  it.each([
+    ["ENOSPC: no space left on device, open '/Users/user/shop/.lock'", "ENOSPC: no space left on device, open '~/shop/.lock'"],
+    ["EACCES: permission denied, rename '/home/user/a' -> '/home/user/b'", "EACCES: permission denied, rename '~/a' -> '~/b'"],
+    ['The folder /Users/user.name is not a repository.', 'The folder ~ is not a repository.'],
+    ['Nothing was found in /home/user.', 'Nothing was found in ~.'],
+    ["EPERM: operation not permitted, open 'C:\\Users\\user\\shop\\.lock'", "EPERM: operation not permitted, open '~\\shop\\.lock'"],
+    ["EPERM: open 'c:/Users/Two Words/shop'", "EPERM: open '~/shop'"],
+    ['Not a folder: C:\\Users\\user', 'Not a folder: ~'],
+  ])('the home folder: %s', (error, shown) => {
+    expect(shownReason('x', error)).toBe(shown)
+  })
+
+  it.each([
+    // The folder of no person, the inside of another path, and an address.
+    "open '/Users/Shared/shop'",
+    "open 'C:\\Users\\Public\\shop'",
+    "open '/Volumes/backup/Users/user/shop'",
+    'https://example.com/home/user/page',
+    'Look in /home and in /Users/',
+  ])('leaves %s', (error) => {
+    expect(shownReason('x', error)).toBe(error)
+  })
+})

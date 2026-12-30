@@ -512,14 +512,43 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
   // On the screen it follows what comes as the chat of a Session does: while the person is at its end, and to what they
   // sent. Somebody who types an answer to a poll keeps their place.
   const atEnd = useRef(true)
+  const isTyping = (): boolean => document.activeElement instanceof HTMLTextAreaElement && end.current?.parentElement?.contains(document.activeElement) === true
   useEffect(() => {
-    const body = end.current?.closest('.w-asst-body')
-    if (body == null) return
+    const chat = end.current?.parentElement
+    const body = chat?.closest('.w-asst-body')
+    if (chat == null || body == null) return
+    const isNear = (): boolean => body.scrollHeight - body.scrollTop - body.clientHeight < 24
+    let top = body.scrollTop
+    let opened = false
+    // Only a step up leaves the end: an event that comes after the chat grew finds it further away, and nobody moved.
     const onScroll = (): void => {
-      if (body.clientHeight > 0) atEnd.current = body.scrollHeight - body.scrollTop - body.clientHeight < 24
+      if (body.clientHeight === 0) return
+      if (isNear()) atEnd.current = true
+      else if (body.scrollTop < top) atEnd.current = false
+      top = body.scrollTop
+    }
+    // What the person opens grows below their eyes: they read it from its start.
+    const onClick = ({ target }: Event): void => {
+      if (target instanceof Element && target.closest('[aria-expanded]:not([aria-haspopup])') !== null) opened = true
+    }
+    const onSize = (): void => {
+      if (body.clientHeight === 0) return
+      if (isNear()) atEnd.current = true
+      else if (opened) atEnd.current = false
+      else if (atEnd.current && !isTyping()) end.current?.scrollIntoView?.({ block: 'end' })
+      opened = false
     }
     body.addEventListener('scroll', onScroll, { passive: true })
-    return () => body.removeEventListener('scroll', onScroll)
+    chat.addEventListener('click', onClick, true)
+    // Steps under an answer, a list that is read, a narrower panel: the chat grows without a new message too.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onSize)
+    observer?.observe(body)
+    observer?.observe(chat)
+    return () => {
+      body.removeEventListener('scroll', onScroll)
+      chat.removeEventListener('click', onClick, true)
+      observer?.disconnect()
+    }
   }, [])
   useEffect(() => {
     const before = seen.current
@@ -530,8 +559,7 @@ function Chat({ view }: { view: AssistantView }): ReactElement {
     seen.current = { rows, newest, now: true, mine }
     // As a statement: Chromium may answer scrollIntoView with a Promise, and React calls what an effect returns (worfy-polish 165).
     const news = before === null || before.rows !== rows || (!before.now && before.newest !== newest)
-    const typing = document.activeElement instanceof HTMLTextAreaElement && end.current?.parentElement?.contains(document.activeElement) === true
-    const follows = before?.now !== true || before.mine !== mine || (atEnd.current && !typing)
+    const follows = before?.now !== true || before.mine !== mine || (atEnd.current && !isTyping())
     if (!news || !follows) return
     atEnd.current = true
     end.current?.scrollIntoView?.({ block: 'end' })

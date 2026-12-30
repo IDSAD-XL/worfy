@@ -2,6 +2,7 @@
 // text of spec.md the Spec tab draws, the words of a section title for its table of contents, and where a file link of
 // the spec or of a result leads — only to a material the channel found. Pure: nothing here reads a file.
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
+import { cleanTarget } from '../../shared/workflow/epic-materials'
 
 type OverviewSpec = NonNullable<EpicRead['overview']['spec']>
 type OverviewTicket = EpicRead['overview']['tickets'][number]
@@ -42,18 +43,6 @@ export function specBody(text: string, spec: OverviewSpec): string {
     .filter((_, at) => !drop.has(at))
     .join('\n')
     .replace(/^\s*\n/u, '')
-}
-
-/** A link target as the materials name it: without angle brackets, `#fragment` and `?query`, decoded. */
-function refOf(href: string): string {
-  const bare = href.startsWith('<') && href.endsWith('>') ? href.slice(1, -1) : href
-  const cut = bare.search(/[#?]/u)
-  const target = (cut === -1 ? bare : bare.slice(0, cut)).trim()
-  try {
-    return decodeURIComponent(target)
-  } catch {
-    return target
-  }
 }
 
 /** `/` between the parts, `.` and `..` resolved; a `..` above the start of a relative path is kept. */
@@ -104,7 +93,7 @@ function epicFolderOf(materials: readonly EpicMaterial[], epic: string): string 
 export function fileLinkOf(materials: readonly EpicMaterial[], epic: string, from: string): (href: string) => string | null {
   const folder = epicFolderOf(materials, epic)
   return (href) => {
-    const ref = refOf(href)
+    const ref = cleanTarget(href)
     const target = isAbsolute(ref) ? normal(ref) : folder === null ? null : normal(`${folder}/${folderOf(from)}/${ref}`)
     // shortcut: without a material that tells the Epic's folder, the link is matched by its names alone, as before ticket 05's review
     const material = materials.find((each) => each.from.includes(from) && each.refs.includes(ref) && (target === null || (each.path !== null && normal(each.path) === target)))

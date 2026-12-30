@@ -198,9 +198,10 @@ export function isUrgentStop(item: Pick<AttentionItem, 'kind' | 'stopReason'>): 
 /**
  * Whether an open item asks nothing of the person (worfy-polish 589): a Run that did its Tickets or that the person
  * stopped, and a blocked Ticket whose `Waits:` names neither the owner nor a Machine (one it names is of `ticket-waits`),
- * a declined one among them. Waits still lists it; the counts of Summary and its text do not say that it waits.
+ * a declined one among them; and a window of the Limits, which resets by itself. Waits still lists it; the counts of Summary and its text do not say that it waits.
  */
 export function asksNothing(item: Pick<AttentionItem, 'source' | 'kind' | 'stopReason'>): boolean {
+  if (item.source === 'limits') return true
   if (item.source === 'workflow') return item.kind === 'blocked'
   return item.source === 'autopilot' && (item.kind === 'run-finished' || USER_STOP_REASONS.has(item.stopReason ?? ''))
 }

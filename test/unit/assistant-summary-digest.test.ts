@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OpenRequestEvent } from '../../src/shared/agent/events'
 import type { AttentionEvent } from '../../src/shared/assistant/attention'
-import { autopilotAttention, workflowAttention } from '../../src/main/assistant/core/sources'
+import { autopilotAttention, limitsAttention, workflowAttention } from '../../src/main/assistant/core/sources'
 import { DIGEST_MAX, DIGEST_TEXT_MAX, LOOK_BACK_MS, marksChanged } from '../../src/main/assistant/summary/digest'
 import { languageName, reportsLanguage, summaryInstructions } from '../../src/main/assistant/summary/instructions'
 import { SUMMARY_EVERY_MS, SUMMARY_PAUSE_MS } from '../../src/main/assistant/summary/teller'
@@ -381,6 +381,18 @@ describe('what the records say', () => {
       w.items.push(...runs(stopped('run-1', reason)), waits({ id: 'mine' }))
       const { records } = await asked(w)
       expect(records.map((each) => each.kind)).toEqual(['now', 'waits for the person', 'autopilot run the person stopped, that asks nothing of the person'])
+    })
+
+    it('a window of the Limits near its end, or reached, does not: it resets by itself (worfy-polish 605)', async () => {
+      const w = await world()
+      const windows = { five_hour: { status: 'allowed_warning' }, seven_day: { status: 'rejected' } } as unknown as Parameters<typeof limitsAttention>[1]['windows']
+      w.items.push(...itemsOf((core) => limitsAttention(core, { windows })), waits({ id: 'mine', source: 'health', kind: 'check-failed', text: 'Sign in again' }))
+      const { records } = await asked(w)
+      expect(records.map((each) => [each.kind, each.text]).slice(1)).toEqual([
+        ['waits for the person', 'Sign in again'],
+        ['state of the Limits that asks nothing of the person', 'Limits: five_hour close to its end'],
+        ['state of the Limits that asks nothing of the person', 'Limits: seven_day reached'],
+      ])
     })
 
     it('many of them leave every item that waits in the digest, and take the room that is left', async () => {
