@@ -22,12 +22,12 @@
   font-size: var(--text-12);
   overflow: hidden;
   white-space: nowrap;
-}
-.w-browser-frame__title {
-  font-weight: 600;
+  /* It takes the mouse, which the frame itself lets through to the page: see .w-browser-frame__body. */
+  pointer-events: all;
 }
 .w-browser-frame__title {
   flex: none;
+  font-weight: 600;
 }
 /* Back, forward, reload: left of the address bar, quiet until hovered, faded while inactive. */
 .w-browser-frame__nav {
@@ -102,9 +102,6 @@
 .w-browser-frame,
 .w-browser-frame__body {
   pointer-events: none;
-}
-.w-browser-frame__header {
-  pointer-events: all;
 }
 
 /* The Open bar (worfy-browser ticket 11): over the top of the page, right under the header, the
