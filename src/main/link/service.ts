@@ -1200,6 +1200,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       deliver: (channel, payload, out) => stream.deliver(channel, payload, out),
       // What the Machine said over the connection its events go over now: after a short drop, the next one.
       takesPatches: (watch) => this.patchesTaken.get(stream.over)?.has(watch) === true,
+      isPhone: () => isPhone(this.store.get(record.id)?.platform),
       local: () => this.localMachine(),
       ...(this.options.addClient === undefined ? {} : { addClient: this.options.addClient }),
       warn: this.warn,

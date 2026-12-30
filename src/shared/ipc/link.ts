@@ -21,7 +21,9 @@ export type LinkPlatform = (typeof LINK_PLATFORMS)[number]
 /**
  * Whether a Machine of `platform` is a phone. One that named none is a computer: a build before worfy-acceptance ticket 07.
  * The platform is what the Machine says of itself: it decides whom worfy dials, waits for and offers, and what a row
- * says, never a right (ADR-0133).
+ * says (ADR-0133). One thing it opens: a phone with Full access is a screen of the Assistant, which a computer outside the
+ * pair is not (worfy-mobile ticket 07; ADR-0066, Amendment of 2026-12-31). A computer with Full access that calls itself a
+ * phone gains no more than its Terminal here gives it already.
  */
 export function isPhone(platform: LinkPlatform | undefined): boolean {
   return platform === 'ios'

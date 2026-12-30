@@ -1,7 +1,11 @@
 // One screen of the Assistant on both Machines of a pair (worfy-assistant-home ticket 03; ADR-0129). The window of the
 // Machine where the Assistant does not work calls `assistant.*` of its own main as ever; that main passes the calls on to
 // the home of the Assistant by the channels here (src/main/assistant/home/forward.ts), and the home answers the
-// other Machine of its pair alone (src/main/ipc/assistant-home-view.ts), whatever access another Linked machine has.
+// other Machine of its pair (src/main/ipc/assistant-home-view.ts), whatever access another Linked machine has.
+//
+// A phone with Full access is a screen of the Assistant beside the pair, with a pair or without one (worfy-mobile ticket 07;
+// ADR-0129, Amendment of 2026-12-31): `open`, `changed`, `steps` and the operations of SCREEN_OPS are open to it, and no other
+// channel of `assistantHome.*`.
 import { z } from 'zod'
 import { assistantViewSchema, windowProposalSchema } from '../assistant/window'
 // It also brings the channels of `assistant.*` into the contract that HOME_ROUTES is held to.
@@ -62,6 +66,35 @@ export type HomeOp = { [K in keyof Routes]: Routes[K] extends 'do' ? (K extends 
 export const HOME_OPS = Object.entries(HOME_ROUTES).flatMap(([channel, route]) => (route === 'do' ? [channel.slice('assistant.'.length) as HomeOp] : [])) as [HomeOp, ...HomeOp[]]
 
 /**
+ * What a phone does by `assistantHome.do`, written out: an operation the pair gets later is closed to a phone until it stands
+ * here. `answer` is the phone's alone: the other Machine of a pair has the number of the questions (HOME_ROUTES). Not here is
+ * `cardClosed`, of the speech card over the Canvas, which a phone does not have.
+ */
+export const SCREEN_OPS = [
+  'item',
+  'snooze',
+  'rate',
+  'forgetRule',
+  'dismissProposal',
+  'start',
+  'send',
+  'newChat',
+  'stop',
+  'unsend',
+  'shown',
+  'apply',
+  'undo',
+  'summary',
+  'answer',
+] as const satisfies readonly (HomeOp | 'answer')[]
+export type ScreenOp = (typeof SCREEN_OPS)[number]
+
+/** What an answer to a question of the chat gets when the question has its answer already, or is over: nothing was done. */
+export const ALREADY_ANSWERED = 'Already answered'
+/** What a phone is refused with on a Machine where the Assistant does not work; `name`: the one where it does. */
+export const worksOn = (name: string): string => `The Assistant works on ${name}`
+
+/**
  * The Assistant's screen as the home gives it to the other Machine: without what is each Machine's own — what waits on its
  * other Linked machines, the offer to turn the Assistant on, and `home`. `conversation` is absent while it is as it was
  * sent last. A card of a Schedule comes without its fields: it is set up where the Assistant works. Of the questions of
@@ -74,14 +107,29 @@ export const homeScreenSchema = assistantViewSchema.omit({ linked: true, offer: 
 export type HomeScreen = z.output<typeof homeScreenSchema>
 
 /**
- * `screen` is a HomeScreen, typed loosely: one of a worfy with something this build does not know must reach the Machine
- * that asked, which then says what to update, and not be dropped by the link. `n` grows with each one sent to a client: one
- * that comes late does not undo a later one.
+ * The screen as a phone gets it: with the questions of the chat themselves, whole, their hidden values out, in place of their
+ * number. Projects and items have the names the other Machine of a pair gets: `<id of this Machine>/<its id here>`.
  */
-const sentScreenSchema = z.object({ n: z.number().int().positive(), screen: z.unknown() })
+export const phoneScreenSchema = homeScreenSchema.extend({ questions: assistantViewSchema.shape.questions })
+export type PhoneScreen = z.output<typeof phoneScreenSchema>
+
+/**
+ * `screen` is a HomeScreen, a PhoneScreen for a phone, typed loosely: one of a worfy with something this build does not know
+ * must reach the Machine that asked, which then says what to update, and not be dropped by the link. `n` grows with each one
+ * sent to a client: one that comes late does not undo a later one.
+ */
+const sentScreenSchema = z.object({
+  n: z.number().int().positive(),
+  screen: z.unknown(),
+  /** To a phone alone, and `screen` is null then: the Assistant works on the Machine of this name from now on. It is said once. */
+  elsewhere: z.string().optional(),
+})
 export type SentScreen = z.output<typeof sentScreenSchema>
 
-/** The whole screen now; the Machine that asked then gets `assistantHome.changed` until its connection, or its access, is gone. */
+/**
+ * The whole screen now; the Machine that asked then gets `assistantHome.changed` until its connection, or its access, is
+ * gone. The mark `read` is the pair's: a phone needs Full access for it.
+ */
 export const assistantHomeOpen = invokeChannel('assistantHome.open', z.void(), sentScreenSchema, 'project', 'read')
 
 /** The screen after a change, once a second at most: the last one counts. */
@@ -90,8 +138,8 @@ export const assistantHomeChanged = eventChannel('assistantHome.changed', sentSc
 /** The steps of answers in the chat, asked as `assistant.steps`; each with its name, its state and its time alone (ChatStrip.bare). */
 export const assistantHomeSteps = invokeChannel('assistantHome.steps', assistantSteps.input, assistantSteps.output, 'project', 'read')
 
-/** One operation of the window there: `input` and `value` are those of the channel `assistant.<op>`, whose schemas hold them. */
-export const assistantHomeDo = invokeChannel('assistantHome.do', z.object({ op: z.enum(HOME_OPS), input: z.unknown().optional() }), z.object({ value: z.unknown() }), 'project', 'write')
+/** One operation of the window there, or of a phone (SCREEN_OPS): `input` and `value` are those of the channel `assistant.<op>`, whose schemas hold them. */
+export const assistantHomeDo = invokeChannel('assistantHome.do', z.object({ op: z.enum([...HOME_OPS, 'answer']), input: z.unknown().optional() }), z.object({ value: z.unknown() }), 'project', 'write')
 
 const toldNoteSchema = z.object({
   /** The seconds since the person last used the home. */

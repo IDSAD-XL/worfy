@@ -1,18 +1,20 @@
-// The Assistant's screen as its home gives it to the other Machine of the pair (worfy-assistant-home ticket 03; ADR-0129).
+// The Assistant's screen as its home gives it to the other Machine of the pair (worfy-assistant-home ticket 03; ADR-0129),
+// and to a phone, with a pair or without one (worfy-mobile ticket 07).
 //
 // - What goes: the section's view without what is of a Project local to this Machine (AssistantWindow.sources), field by
 //   field, so that a field the view gets later stays here until someone decides how it goes. What waits on other Linked
 //   machines never goes, for that is not this Machine's to give on; the offer to turn the Assistant on is each Machine's.
 // - Masking: the texts of an item, of a line of the journal and of a card go by the rules of their Project, as in
 //   `assistant.waiting`; those of the other Machine's own items came masked. The chat, the Summary and the rules are of no
-//   Project: every text goes through redactSecrets, and for these it is all there is.
+//   Project: every text goes through redactSecrets, and for these, and for a question a phone gets, it is all there is.
 // - Names: outward() on what leaves, turn() on what comes, both by turnScreen() and turnInput(). No id with a source's text in it goes.
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import { foreignOf } from '../../../shared/assistant/foreign'
-import type { JournalRow, OpenTarget, PrepareView, StartedView, WindowItem, WindowProposal } from '../../../shared/assistant/window'
-import type { HomeOp, HomeScreen } from '../../../shared/ipc/assistant-home-view'
-import { redactSecrets } from '../../../shared/terminal-ai/redact'
+import type { ChatQuestion, JournalRow, OpenTarget, PrepareView, StartedView, WindowItem, WindowProposal } from '../../../shared/assistant/window'
+import type { HomeOp, HomeScreen, PhoneScreen, ScreenOp } from '../../../shared/ipc/assistant-home-view'
+import { REDACTED, redactSecrets } from '../../../shared/terminal-ai/redact'
 import { maskedQuote, type LinkedText } from '../../agent/client-events'
+import { maskedData } from '../../agent/session/masking'
 import { bareStrip } from '../window/steps'
 import { publicItemId } from '../public-id'
 import { journalId, type AssistantWindow } from '../window/view'
@@ -21,8 +23,30 @@ import { journalItemText, lineOf, sessionOfItem, sessionOfLine, type Hide } from
 
 type TextsOf = (owner: { id: string | null; cwd: string }) => LinkedText
 
-/** The screen now, with the ids of this Machine still: turnScreen() gives them the names that may leave. */
-export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScreen & { conversation: NonNullable<HomeScreen['conversation']> } {
+/** Hides the secrets in a text of a call; a text that is one by the name of its field alone, `{ password: … }`, goes whole. */
+const hideOfCall = (text: string, field?: string): string => {
+  const hidden = redactSecrets(text)
+  if (field === undefined || hidden.startsWith(REDACTED)) return hidden
+  const name = JSON.stringify(field)
+  return redactSecrets(`${name}:${JSON.stringify(text)}`).startsWith(`${name}:"${REDACTED}`) ? REDACTED : hidden
+}
+
+/**
+ * A question of the chat as a phone gets it: every field of it, one this worfy gets later too, for the person must see all
+ * that Allow lets go. Its texts are hidden as those of the chat are; what the answer is given by stays.
+ */
+const questionOut = (question: ChatQuestion): ChatQuestion => ({
+  ...(maskedData(question, hideOfCall) as ChatQuestion),
+  type: question.type,
+  requestId: question.requestId,
+  options: question.options.map(({ id, kind, label }) => ({ id, kind, label: redactSecrets(label) })),
+})
+
+/**
+ * The screen now, with the ids of this Machine still: turnScreen() gives them the names that may leave. `to`: a phone gets
+ * the questions of the chat, the other Machine of the pair their number.
+ */
+export function homeScreen(section: AssistantWindow, textsOf: TextsOf, to: 'pair' | 'phone' = 'pair'): PhoneScreen & { conversation: NonNullable<HomeScreen['conversation']> } {
   const view = section.view({ shared: true })
   const { projects, items, lines, proposals } = section.sources({ shared: true })
   const paths = new Map(projects.map((project) => [project.id, project.path]))
@@ -147,8 +171,8 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     ...(compacting === undefined ? {} : { compacting }),
     // The name, the state and the time of each step. What was run, and what came of it, stays here as a question does.
     ...(work === undefined ? {} : { work: bareStrip(work) }),
-    // What is asked, a command as it is, stays here: only this Machine answers it.
-    ...(questions.length === 0 ? {} : { asks: questions.length }),
+    // What is asked, a command, goes to a phone alone, which answers it too; the other Machine of the pair does not.
+    ...(questions.length === 0 ? {} : to === 'phone' ? { questions: questions.map(questionOut) } : { asks: questions.length }),
   }
 }
 
@@ -186,7 +210,7 @@ export function turnScreen(screen: HomeScreen, names: Names): HomeScreen {
  * The input of the operation `op`, a click on such a screen, with its ids named by `names`. An item gone by now keeps the
  * name that came, for the section to say so.
  */
-export function turnInput(op: HomeOp, input: unknown, names: Names): unknown {
+export function turnInput(op: HomeOp | ScreenOp, input: unknown, names: Names): unknown {
   if (typeof input !== 'object' || input === null) return input
   const fields = input as Record<string, unknown>
   const item = (id: unknown): unknown => (typeof id === 'string' ? (names.item(id) ?? id) : id)
@@ -214,6 +238,7 @@ export function turnInput(op: HomeOp, input: unknown, names: Names): unknown {
     case 'unsend':
     case 'apply':
     case 'undo':
+    case 'answer':
     case 'summary':
       return input
   }
