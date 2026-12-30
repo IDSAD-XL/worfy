@@ -22,18 +22,20 @@ import {
   installImageProtocol,
   COPY_FALLBACK_LOG_INTERVAL_MS,
   copyOutcomes,
+  CopyTimeout,
   offMainOnlyResizer,
   parseImageUrl,
   PICTURE_COPY_TIME_LIMIT_MS,
   pictureResizerFor,
   pngSize,
+  readImageFile,
   RENDITION_JPEG_QUALITY,
   resolveImageFile,
   thumbnailResizer,
   type ImageStore,
   type ImageStoreLocator,
 } from '../../src/main/images/protocol'
-import { CopyLarger, CopyNotReady } from '../../src/main/images/copy-renderer'
+import { CopyLarger, CopyNotReady, CopyRendererGone } from '../../src/main/images/copy-renderer'
 import { startWatchdog, type Block } from '../../src/main/perf/watchdog'
 import { ATTACHMENT_IMAGES_STORE, attachmentImageUrl, IMAGE_SCHEME, imageHost, parseImageHost } from '../../src/shared/images'
 import { removeTestTree } from '../remove'
@@ -559,6 +561,70 @@ describe('copies made outside main on every system (worfy-polish ticket 228)', (
       const system = grid(() => Promise.reject(new CopyLarger('41 bytes for a picture of 40')))
       system.letReady()
       expect(await offMainOnlyResizer('win32', system)(JPEG, 600)).toBeNull()
+    })
+
+    it('a copy whose renderer is gone is tried once more, alone: the picture that ends it twice has no copy, the others at its side have theirs', async () => {
+      const killer = new Uint8Array([0, 0, 0])
+      /** The copies under way in the stand-in: the killer ends them all, as its renderer's end does. */
+      let under: ((error: Error) => void)[] = []
+      const system = grid((bytes, width) =>
+        new Promise((resolve, reject) => {
+          under.push(reject)
+          setImmediate(() => {
+            if (bytes === killer) {
+              for (const each of under) each(new CopyRendererGone('the renderer of the copies is gone'))
+              under = []
+            } else if (under.includes(reject)) {
+              under = under.filter((each) => each !== reject)
+              resolve({ bytes: new Uint8Array(Buffer.from(`renderer:${width}`)), type: 'image/jpeg' })
+            }
+          })
+        }),
+      )
+      system.letReady()
+      const resize = offMainOnlyResizer('win32', system)
+      const copies = await Promise.allSettled([killer, JPEG, pngOf(1600, 1000), JPEG].map((bytes) => resize(bytes, 600)))
+      expect(copies.map((copy) => (copy.status === 'fulfilled' ? text(copy.value) : copy.reason))).toEqual([expect.any(CopyRendererGone), 'renderer:600', 'renderer:600', 'renderer:600'])
+      expect(system.offMain).toHaveBeenCalledTimes(8)
+      // Each try waited for a renderer that is ready.
+      expect(system.ready).toHaveBeenCalledTimes(8)
+      expect(system.inMain).not.toHaveBeenCalled()
+      // A picture that ended it is no reason to refuse the next one.
+      expect(text(await resize(JPEG, 600))).toBe('renderer:600')
+    })
+
+    it('a hidden renderer that does not answer within PICTURE_COPY_TIME_LIMIT_MS is not waited for: the copy rejects, and the job is told to stop', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      let signal: AbortSignal | undefined
+      const system = grid((_bytes, _width, given) => {
+        signal = given
+        return new Promise(() => undefined)
+      })
+      system.letReady()
+      let ended: unknown
+      void Promise.resolve(offMainOnlyResizer('win32', system)(JPEG, 600)).catch((error: unknown) => (ended = error))
+      await vi.advanceTimersByTimeAsync(PICTURE_COPY_TIME_LIMIT_MS - 1)
+      expect([ended, signal?.aborted]).toEqual([undefined, false])
+      await vi.advanceTimersByTimeAsync(1)
+      expect(ended).toBeInstanceOf(CopyTimeout)
+      expect(signal?.aborted).toBe(true)
+      expect(system.offMain).toHaveBeenCalledTimes(1)
+    })
+
+    it('the picture is read from the file that was checked: another file put in its place before the read is missing', async () => {
+      const file = join(images, NAME)
+      const picture = Buffer.from(pngOf(1600, 1000))
+      writeFileSync(file, picture)
+      expect(await readImageFile(store, NAME)).toEqual({ bytes: new Uint8Array(picture), mtimeMs: expect.closeTo(statSync(file).mtimeMs, 0) })
+      const other = join(outside, 'other.png')
+      writeFileSync(other, Buffer.from(pngOf(1600, 1000)))
+      const swapped = await readImageFile(store, NAME, {
+        open: async (path) => {
+          renameSync(other, file)
+          return open(path, 'r')
+        },
+      })
+      expect(swapped).toBe('missing')
     })
   })
 

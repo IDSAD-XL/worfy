@@ -57,7 +57,7 @@ const SMALL_PARTS: Partial<Record<ResultFilePart, PictureTheme>> = { 'light-smal
  * How many smaller copies are made at once, reading the picture included: a phone may ask for a grid of sixty in one go,
  * and each is a git process, up to 8 MB in memory and a job whose time limit runs from its start (PICTURE_COPY_TIME_LIMIT_MS).
  */
-export const COPIES_AT_ONCE = 4
+const COPIES_AT_ONCE = 4
 
 /** A file to send, whole, or why there is none. */
 type WholeFile = { bytes: Uint8Array; extension: string; mtimeMs: number } | Exclude<ResultFileAnswer, { status: 'file' }>

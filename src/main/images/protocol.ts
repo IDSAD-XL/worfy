@@ -81,7 +81,7 @@ import { COMMIT_SHA, EVIDENCE_COMMIT_PARAM } from '../../shared/workflow/evidenc
 import { readFileChunk, type LinkedFile } from '../link/file-chunks'
 import { labelled } from '../perf/watchdog'
 import { leadsToRemote, type LinkFs, type PathRules } from '../remote-links'
-import { CopyLarger, CopyNotReady, createCopyRenderer } from './copy-renderer'
+import { CopyLarger, CopyNotReady, CopyRendererGone, createCopyRenderer } from './copy-renderer'
 import { appLinkedImageSource } from './remote'
 
 /** The extensions served, and their content types: those of the stored images. Any other name is a 404. */
@@ -407,16 +407,29 @@ export function pictureResizerFor(platform: NodeJS.Platform, parts: PictureResiz
  * The resizer of a grid a phone asks for (worfy-mobile ticket 27): as pictureResizerFor, but main decodes no picture, so
  * sixty asked for at once do not hold it; it only encodes the small picture QuickLook gives (macOS). A copy waits for the
  * hidden renderer to be ready, outside its time limit, and rejects when none can be made; null also for a picture whose
- * copy would be larger than itself.
+ * copy would be larger than itself. A picture that ends the renderer takes the copies at its side with it: each is tried
+ * once more, one after another, so that picture ends only its own copy the second time.
  */
 export function offMainOnlyResizer(platform: NodeJS.Platform, parts: Pick<PictureResizers, 'thumbnail' | 'temp' | 'offMain'> & { ready: () => Promise<void> }): PictureResizer {
-  const hidden: PictureResizer = async (bytes, width) => {
+  const once = async (bytes: Uint8Array, width: number): Promise<Rendition | null> => {
     await parts.ready()
     try {
       return await withinTimeLimit((signal) => parts.offMain(bytes, width, signal))
     } catch (error) {
       if (error instanceof CopyLarger) return null
       throw error
+    }
+  }
+  /** The last second try, ended either way: the next begins after it. */
+  let last: Promise<unknown> = Promise.resolve()
+  const hidden: PictureResizer = async (bytes, width) => {
+    try {
+      return await once(bytes, width)
+    } catch (error) {
+      if (!(error instanceof CopyRendererGone)) throw error
+      const again = last.then(() => once(bytes, width))
+      last = again.catch(() => undefined)
+      return again
     }
   }
   return platform === 'darwin' ? thumbnailResizer({ thumbnail: parts.thumbnail, temp: parts.temp, fallback: hidden }) : hidden
@@ -833,12 +846,12 @@ async function readChecked(file: string, named: FileIdentity, limit: number, opt
  * The whole of a picture a name stands for in a store, for this Machine to make a copy of (worfy-mobile ticket 27): found
  * and checked as for its own window (findImageFile), read from one descriptor (readChecked). `mtimeMs` as fs.stat gives it.
  */
-export async function readImageFile(store: ImageStore, name: string): Promise<{ bytes: Uint8Array; mtimeMs: number } | 'missing' | 'too-large'> {
+export async function readImageFile(store: ImageStore, name: string, options: Pick<ImageFileOptions, 'open'> = {}): Promise<{ bytes: Uint8Array; mtimeMs: number } | 'missing' | 'too-large'> {
   const found = await findImageFile(store, name)
   if (typeof found === 'string') return found
   try {
     const named = await lstat(found.path, { bigint: true })
-    const bytes = await readChecked(found.path, named, store.limit, {})
+    const bytes = await readChecked(found.path, named, store.limit, options)
     return bytes === null ? 'missing' : { bytes, mtimeMs: Number(named.mtimeNs) / 1e6 }
   } catch {
     return 'missing'

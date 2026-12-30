@@ -351,8 +351,9 @@ pictures, a Card's details and a prototype is reading: it works at Read only acc
   Machine of the Project finds the picture inside the same checks and the same 8 MB as the whole one, makes the copy at
   each request and keeps it nowhere. A picture no wider comes as it is. A clip, and a picture that cannot be read, answer
   `no-copy`; a Code story, which has no picture, `missing`. The copies are made four at a time, and a picture is never decoded
-  in the app's main process, not even when Quick Look and the hidden page fail: the answer is then `no-copy`. A worfy that
-  does not know the part refuses the call.
+  in the app's main process, not even when Quick Look and the hidden page fail: the answer is then `no-copy`. When the
+  hidden page crashes, each copy it had is tried once more, one after another. A worfy that does not know the part refuses
+  the call.
 - **The address in the window** is `worfy-image://results.<machine label>/<result id>`, with the Project, the part and a
   key that changes with the file, so a new file is a new address. A clip is served in ranges, as on its own Machine.
 

@@ -31,7 +31,7 @@ import { fetchLinkedFile, FILE_CHUNK_BYTES, type LinkedFileDeps } from '../../sr
 import { readOnlyRefusal } from '../../src/main/link/ipc-adapter'
 import { prototypeTopicFolder } from '../../src/main/product/topic'
 import { ResultsHub } from '../../src/main/results/hub'
-import { COPIES_AT_ONCE, readResultFileChunk, type ResultFileRequest, type ResultFilesDeps } from '../../src/main/results/result-files'
+import { readResultFileChunk, type ResultFileRequest, type ResultFilesDeps } from '../../src/main/results/result-files'
 import { fullLayout } from '../../src/main/workflow/folder'
 import { machineLabel } from '../../src/shared/cards/bridge'
 import { cardPicturesStore, evidenceImagesStore, IMAGE_SCHEME, resultFileUrl } from '../../src/shared/images'
@@ -410,7 +410,7 @@ describe('the smaller copy of a picture, light-small and dark-small (worfy-mobil
     expect([git(['status', '--porcelain', '--ignored']), readdirSync(picturesDir)]).toEqual(before)
   })
 
-  it('a grid of 60 makes a few copies at once, and the same picture asked for by two is made once', async () => {
+  it('a grid of 60 makes four copies at once, and the same picture asked for by two is made once', async () => {
     let now = 0
     let most = 0
     let full = (): void => undefined
@@ -422,7 +422,7 @@ describe('the smaller copy of a picture, light-small and dark-small (worfy-mobil
       resize: async (bytes) => {
         most = Math.max(most, (now += 1))
         // None ends before as many as may be made at once are; then a moment for one too many to begin.
-        if (now >= COPIES_AT_ONCE) full()
+        if (now >= 4) full()
         await reached
         now -= 1
         return { bytes: new Uint8Array(copyOf(bytes)), type: 'image/jpeg' }
@@ -432,7 +432,7 @@ describe('the smaller copy of a picture, light-small and dark-small (worfy-mobil
     const answers = await Promise.all([...list, ...list].map(({ id }) => readResultFileChunk(slow, { projectId: PROJECT, resultId: id, part: 'light-small', offset: 0, length: FILE_CHUNK_BYTES })))
     expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1)
     expect(answers[0]).toMatchObject({ status: 'file', extension: '.jpg' })
-    expect(most).toBe(COPIES_AT_ONCE)
+    expect(most).toBe(4)
     expect(resized).toHaveBeenCalledTimes(60)
   })
 

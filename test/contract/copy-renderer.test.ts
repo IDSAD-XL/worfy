@@ -99,7 +99,7 @@ vi.mock('electron', () => {
 
 electron.Contents = FakeContents
 
-const { COPY_RENDERER_PARTITION, COPY_RENDERER_READY_LIMIT_MS, CopyLarger, CopyNotReady, copyRendererScript, createCopyRenderer } = await import('../../src/main/images/copy-renderer')
+const { COPY_RENDERER_PARTITION, COPY_RENDERER_READY_LIMIT_MS, CopyLarger, CopyNotReady, CopyRendererGone, copyRendererScript, createCopyRenderer } = await import('../../src/main/images/copy-renderer')
 
 const contentsOf = (index: number) => electron.views[index]!.webContents as FakeContents
 const jobs = (contents: FakeContents) => contents.sent.filter(({ channel }) => channel === `${IPC_CHANNEL_PREFIX}picture-copies.job`).map(({ payload }) => payload as { id: number; width: number; bytes: Uint8Array })
@@ -202,7 +202,7 @@ describe('the hidden renderer of the picture copies (worfy-polish ticket 228)', 
     expect(contentsOf(1).isDestroyed()).toBe(false)
   })
 
-  it('ready() makes it, and resolves once its page is ready, is not in time, does not load, or is closed; a renderer already ready answers at once', async () => {
+  it('ready() makes it, and resolves once its page is ready, is not in time or does not load; a renderer already ready answers at once', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     /** Whether `promise` has resolved by now. */
     const known = async (promise: Promise<void>): Promise<boolean> => {
@@ -226,12 +226,35 @@ describe('the hidden renderer of the picture copies (worfy-polish ticket 228)', 
     await vi.advanceTimersByTimeAsync(1)
     expect(await known(late)).toBe(true)
 
-    const closed = createCopyRenderer(80).ready()
-    contentsOf(2).close()
-    expect(await known(closed)).toBe(true)
-
     FakeContents.load = () => Promise.reject(new Error('ERR_ABORTED'))
     expect(await known(createCopyRenderer(80).ready())).toBe(true)
+  })
+
+  it('a renderer whose process is gone rejects its copies, and who waits for it to be ready, with CopyRendererGone; the next one is a new renderer', async () => {
+    const renderer = createCopyRenderer(80)
+    const waiting = renderer.ready().catch((error: unknown) => error)
+    contentsOf(0).emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(await waiting).toBeInstanceOf(CopyRendererGone)
+
+    const again = renderer.ready()
+    expect(electron.views).toHaveLength(2)
+    contentsOf(1).ready()
+    await again
+    const copy = renderer.resize(new Uint8Array([1]), 600, unlimited()).catch((error: unknown) => error)
+    await settle()
+    contentsOf(1).emit('render-process-gone', {}, { reason: 'oom' })
+    expect(await copy).toBeInstanceOf(CopyRendererGone)
+  })
+
+  it('is made no more once the app quits: a copy that waits rejects, and so does every one after it', async () => {
+    const renderer = createCopyRenderer(80)
+    const waiting = renderer.ready().catch((error: unknown) => error)
+    electron.quit[0]!()
+    expect(await waiting).toBeInstanceOf(CopyRendererGone)
+    await expect(renderer.ready()).rejects.toBeInstanceOf(CopyNotReady)
+    await expect(renderer.resize(new Uint8Array([1]), 600, unlimited())).rejects.toBeInstanceOf(CopyNotReady)
+    expect(electron.views).toHaveLength(1)
+    expect(contentsOf(0).isDestroyed()).toBe(true)
   })
 
   it('a copy larger than its picture is told apart from a failure (CopyLarger)', async () => {
