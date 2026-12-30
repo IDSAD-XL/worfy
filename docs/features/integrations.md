@@ -108,8 +108,10 @@ Session. Add to claude.ai is on the Project's machine only, like Add integration
   window of a token do the same; a token worfy has already kept is not asked about.
 - **A custom server** takes an address and a way to sign in, or a command with its arguments and its environment
   variables. A variable marked Secret goes to worfy's secret store, not into the Integration's list.
-- **Command takes the program alone**, and Arguments what stands after it, separated by spaces; one with a space in it goes
-  in quotes. No shell reads them, so `$NAME` and `*` stay as they are. With a whole line in Command, such as
+- **Command takes the program alone**, and Arguments what stands after it, separated by spaces. An argument with spaces goes
+  in quotes, which the program does not get: `"/srv/my files"`, `--dir="C:\My Files\"`. Quotes count at the beginning of an
+  argument and after `=` or `:`; elsewhere they stay, as in `O'Brien` and `{"a":1}`. The `\` at the end of the lines of a
+  pasted command goes. No shell reads them, so `$NAME` and `*` stay as they are. With a whole line in Command, such as
   `npx -y some-server`, the window says so, and **Move to Arguments** puts the rest of the line there, before what Arguments
   already has; nothing is added until the person presses Add. The window does not look at the disk: a path without
   quotes that has a space in it stays whole, and so does a line that begins with a variable (`LEVEL=info npx …`).
@@ -338,7 +340,7 @@ row. A sign-in that works again, or a Remove, takes the rows away.
   connection too. So does, in an error and in the answer of a tool that failed, a key that stands in the address, the
   arguments or the environment of a custom server: a password, the value of `api_key=…`, `--token …`, `x-api-key: …` or
   the like, what stands after `Bearer`, and a long mix of letters and digits, also one that ends with `=`; as the address
-  has it (`%3D`) and decoded, and inside a value in JSON. A word such as `true`, `none` or `local` is no key under any
+  has it (`%3D`) and decoded, inside a value in JSON, and inside an argument with spaces, such as `-c "npx some-server --api-key …"`. A word such as `true`, `none` or `local` is no key under any
   name. An
   argument of letters only, with no such name before it, is not known for a key. Two accounts on one address are two servers with two names, so the limit of one
   connector per service and account does not apply. While worfy is closed, the tools of the Integrations do not work.
