@@ -115,6 +115,13 @@ export function withFacts(body: string, facts: Facts): string | undefined {
   return text && `${text.before}\n${blockOf(facts)}\n${text.behind}`
 }
 
+/** Whether the hypothesis was right, as a person says by a label; null when no label says it, or both do. */
+export type Verdict = 'right' | 'wrong' | null
+export function verdictOf(labels: readonly string[]): Verdict {
+  const [right, wrong] = [labels.includes('cause-right'), labels.includes('cause-wrong')]
+  return right === wrong ? null : right ? 'right' : 'wrong'
+}
+
 /** What a person wrote behind `Fixed in:` and `Tell users:`, and what of it cannot be used. */
 export interface Lines {
   fixedIn: number | null

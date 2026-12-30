@@ -66,6 +66,13 @@ export class LocalGitHub {
     this.touch(issue)
   }
 
+  /** A person puts these labels on an issue, and takes every other one of the cause away. */
+  label(number: number, ...labels: string[]): void {
+    const issue = this.issue(number)
+    issue.labels = ['bug', 'from-worfy', ...labels]
+    this.touch(issue)
+  }
+
   /** What was asked with a method, `POST /issues` and the like, without the repository and the query. */
   calls(method: string): string[] {
     return this.asked.filter((asked) => asked.method === method).map(({ path }) => path.replace(`/repos/${LocalGitHub.repo}`, '').replace(/\?.*/, ''))
@@ -83,8 +90,9 @@ export class LocalGitHub {
       return
     }
     const [status, value] = this.result(asked)
+    const shown = (issue: unknown): unknown => (issue instanceof Object && 'labels' in issue ? { ...issue, labels: (issue.labels as string[]).map((name) => ({ name })) } : issue)
     if (instead === 'lost') response.destroy()
-    else response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+    else response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(Array.isArray(value) ? value.map(shown) : shown(value)))
   }
 
   private result({ method, path, headers, body }: Asked): [number, unknown] {

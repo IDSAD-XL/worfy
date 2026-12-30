@@ -1,9 +1,10 @@
-// The database of the insights server: every SQL statement is here (worfy-insights tickets 04, 07 and 09).
+// The database of the insights server (worfy-insights tickets 04, 07 and 09): every SQL statement is here, but for the sums of a week in
+// ./digest.ts.
 //
 // A list goes into a statement as one JSON parameter, through json_each: D1 takes at most 100 bound
 // parameters in a query. What belongs together goes into one batch, which D1 runs as one transaction.
 import { ERRORS_MAX, type Answer, type Diagnosis, type ErrorGroup, type Report } from '../../src/shared/insights/schema'
-import type { Facts, Lines } from './issues'
+import type { Facts, Lines, Verdict } from './issues'
 import { CALL_MIN, CALLS_PER_DAY, MONTH_MAX } from './spend'
 
 /**
@@ -82,7 +83,7 @@ export const NOT_CLEANED = '<not cleaned>'
  * `which`: the fingerprints it is about, by the JSON ?1; ?2 is today.
  */
 const comeBack = (which: string): string => `
-  UPDATE issues SET back = groups.last_build, void = issues.fixed_in, fixed_in = NULL, tell_users = NULL, fixed_day = NULL, tell_day = coalesce(issues.tell_day, ?2)
+  UPDATE issues SET back = groups.last_build, back_day = ?2, void = issues.fixed_in, fixed_in = NULL, tell_users = NULL, fixed_day = NULL, tell_day = coalesce(issues.tell_day, ?2)
   FROM groups WHERE groups.fingerprint = issues.fingerprint AND groups.known = 1 AND issues.fixed_in <= groups.last_build AND issues.fingerprint IN (${which})`
 /** The issue has to be told something, whatever the day. */
 const TO_TELL = '(issues.back IS NOT NULL OR (issues.problem IS NOT NULL AND issues.problem IS NOT issues.told))'
@@ -154,14 +155,15 @@ export async function addReport(db: Database, report: Report, today: string): Pr
       .bind(JSON.stringify(report.usage), install, day),
     db
       .prepare(
-        `INSERT INTO code_days (install, day, added_code, added_tests, added_docs, deleted_code, deleted_tests, deleted_docs, branches, tickets)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+        `INSERT INTO code_days (install, day, added_code, added_tests, added_docs, deleted_code, deleted_tests, deleted_docs, branches, tickets, build)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
          ON CONFLICT (install, day) DO UPDATE SET
            added_code = added_code + excluded.added_code, added_tests = added_tests + excluded.added_tests, added_docs = added_docs + excluded.added_docs,
            deleted_code = deleted_code + excluded.deleted_code, deleted_tests = deleted_tests + excluded.deleted_tests, deleted_docs = deleted_docs + excluded.deleted_docs,
-           branches = branches + excluded.branches, tickets = tickets + excluded.tickets`,
+           branches = branches + excluded.branches, tickets = tickets + excluded.tickets,
+           build = max(coalesce(build, excluded.build), coalesce(excluded.build, build))`,
       )
-      .bind(install, day, code.added.code, code.added.tests, code.added.docs, code.deleted.code, code.deleted.tests, code.deleted.docs, code.branches, code.tickets),
+      .bind(install, day, code.added.code, code.added.tests, code.added.docs, code.deleted.code, code.deleted.tests, code.deleted.docs, code.branches, code.tickets, app.build),
     db.prepare(comeBack("SELECT value ->> 'fingerprint' FROM json_each(?1)")).bind(errors, today),
     // What GitHub has to hear of. The sender does not wait for it: the schedule takes the jobs one by one. A new issue is for an
     // uncaught exception of main and for an error two installations had or one on two days: two rows of group_days. An error
@@ -396,6 +398,11 @@ export async function endJob(db: Database, fingerprint: string): Promise<void> {
   await db.batch(ended(db, fingerprint))
 }
 
+/** The Diagnosis of an error that counts: a cause before none, of the larger model, of the newest build. */
+export const bestDiagnosis = (fingerprint: string): string =>
+  `FROM diagnoses JOIN installs ON installs.id = diagnoses.install AND installs.known = 1 WHERE diagnoses.fingerprint = ${fingerprint}
+   ORDER BY json ->> 'outcome' = 'cause' DESC, json ->> 'weak' IS NULL DESC, json ->> 'build' DESC, day DESC LIMIT 1`
+
 /** What an issue says of an error, from known installations only; undefined when none of them has sent it. */
 export async function factsOf(db: Database, fingerprint: string): Promise<Facts | undefined> {
   const [groups, platforms, errors, diagnoses] = (await db.batch<unknown>([
@@ -416,11 +423,9 @@ export async function factsOf(db: Database, fingerprint: string): Promise<Facts 
          WHERE error.value ->> 'fingerprint' = ?1 ORDER BY example IS NULL, sent.day DESC LIMIT 1`,
       )
       .bind(fingerprint),
-    // The best one: a cause before none, of the larger model, of the newest build.
     db
       .prepare(
-        `SELECT json FROM diagnoses JOIN installs ON installs.id = install AND known = 1 WHERE fingerprint = ?1
-         ORDER BY json ->> 'outcome' = 'cause' DESC, json ->> 'weak' IS NULL DESC, json ->> 'build' DESC, day DESC LIMIT 1`,
+        `SELECT json ${bestDiagnosis('?1')}`,
       )
       .bind(fingerprint),
   ])) as [
@@ -453,7 +458,8 @@ export async function releaseIssue(db: Database, fingerprint: string): Promise<v
   await db.prepare('DELETE FROM issues WHERE fingerprint = ?1 AND number IS NULL').bind(fingerprint).all()
 }
 
-type Written = Lines & { number: number }
+/** What a person wrote into an issue, and what its labels say of the cause. */
+type Written = Lines & { number: number; verdict: Verdict }
 
 /** The issue is there, with the numbers of today. */
 export async function issueMade(db: Database, fingerprint: string, number: number, today: string): Promise<void> {
@@ -502,8 +508,9 @@ function taken(db: Database, issues: Written[], today: string): Statement[] {
       .prepare(
         `UPDATE issues SET problem = written.problem, tell_day = iif(written.problem IS NULL, issues.tell_day, coalesce(issues.tell_day, ?2)),
            fixed_in = iif(${holds}, written.fixed_in, NULL), tell_users = iif(${holds}, written.tell_users, NULL),
-           fixed_day = iif(${holds}, iif(written.fixed_in IS issues.fixed_in, issues.fixed_day, ?2), NULL)
-         FROM (SELECT value ->> 'number' AS number, value ->> 'fixedIn' AS fixed_in, value ->> 'tellUsers' AS tell_users, value ->> 'problem' AS problem
+           fixed_day = iif(${holds}, iif(written.fixed_in IS issues.fixed_in, issues.fixed_day, ?2), NULL),
+           verdict = written.verdict, verdict_day = iif(written.verdict IS issues.verdict, issues.verdict_day, iif(written.verdict IS NULL, NULL, ?2))
+         FROM (SELECT value ->> 'number' AS number, value ->> 'fixedIn' AS fixed_in, value ->> 'tellUsers' AS tell_users, value ->> 'problem' AS problem, value ->> 'verdict' AS verdict
                FROM json_each(?1)) AS written
          WHERE issues.number = written.number AND issues.gone = 0`,
       )
@@ -534,13 +541,18 @@ export async function gitHubWorks(db: Database): Promise<void> {
   await db.prepare("DELETE FROM settings WHERE name IN ('github_pause', 'github_failed')").all()
 }
 
-/** Whether anybody looks for the causes of what this installation sends: its own setting, else that of all. */
-const LOOKED_FOR = "known = 1 AND coalesce(diagnosis, (SELECT value FROM settings WHERE name = 'diagnosis'), 'off') <> 'off'"
+/** Who looks for the causes of what an installation sends: its own setting, else that of all. */
+const LOOKS = "coalesce(installs.diagnosis, (SELECT value FROM settings WHERE name = 'diagnosis'), 'off')"
+const LOOKED_FOR = `installs.known = 1 AND ${LOOKS} <> 'off'`
 
-/** What waits because a key of the owner is refused, or its money is spent. No cause does while the search is off for everybody. */
+/**
+ * What waits because a key of the owner is refused, or its money is spent. No cause does while the server looks for none: the search is off
+ * for everybody, or each installation looks itself and has no question here. One with Codex alone has: its questions come here all the same.
+ */
 export async function whatWaits(db: Database): Promise<('issues' | 'causes')[]> {
+  const asks = `(${LOOKS} = 'server' OR EXISTS (SELECT 1 FROM diagnose_jobs WHERE install = installs.id AND ${TO_ASK}))`
   const { results } = await db
-    .prepare(`SELECT name FROM settings WHERE name = 'github_failed' OR (name = 'diagnose_failed' AND EXISTS (SELECT 1 FROM installs WHERE ${LOOKED_FOR}))`)
+    .prepare(`SELECT name FROM settings WHERE name = 'github_failed' OR (name = 'diagnose_failed' AND EXISTS (SELECT 1 FROM installs WHERE ${LOOKED_FOR} AND ${asks}))`)
     .all<{ name: string }>()
   const names = results.map(({ name }) => name)
   return [...(names.includes('github_failed') ? (['issues'] as const) : []), ...(names.includes('diagnose_failed') ? (['causes'] as const) : [])]
@@ -561,6 +573,8 @@ export interface CauseJob {
 
 /** Tries of one question that ended without an answer. */
 const CAUSE_TRIES = 3
+/** A model is still to be asked. */
+const TO_ASK = `step IN ('ask', 'ask-weak') AND tries < ${CAUSE_TRIES}`
 
 /** Whether the installation of a job is still a known one, and its Report still here. */
 const HAS_REPORT =
@@ -589,11 +603,13 @@ async function queueCauses(db: Database, { id, install, day, app, errors }: Repo
 
 /** The calls of the day ?1. */
 const CALLS = '(SELECT count(*) FROM spend WHERE day = ?1)'
-/** Whether the day ?1 has a call left, and the month since `month` this much money. */
+/** What the calls of a month cost, by its name: `2027-02`. */
+export const spentIn = (month: string): string => `(SELECT coalesce(sum(microdollars), 0) FROM spend WHERE day BETWEEN ${month} || '-01' AND ${month} || '-31')`
+/** Whether the day ?1 has a call left, and the month this much money. */
 const canPay = (microdollars: string, month: string): string =>
-  `${CALLS} < ${CALLS_PER_DAY} AND (SELECT coalesce(sum(microdollars), 0) FROM spend WHERE day >= ${month}) + ${microdollars} <= ${MONTH_MAX}`
-/** The first day of its month. */
-const monthOf = (time: string): string => `${time.slice(0, 7)}-01`
+  `${CALLS} < ${CALLS_PER_DAY} AND ${spentIn(month)} + ${microdollars} <= ${MONTH_MAX}`
+/** The month of a day or a time. */
+export const monthOf = (time: string): string => time.slice(0, 7)
 
 /**
  * Takes one job as takeJob does. None for an installation the owner has taken out of the known ones since, or switched off; and none at all
@@ -605,7 +621,7 @@ export async function takeCause(db: Database, now: string, later: string): Promi
       `UPDATE diagnose_jobs SET after = ?3, tries = tries + 1
        WHERE NOT EXISTS (SELECT 1 FROM settings WHERE name = 'diagnose_pause' AND value > ?2) AND ${canPay('?4', '?5')} AND fingerprint = (
          SELECT fingerprint FROM diagnose_jobs JOIN installs ON installs.id = install
-         WHERE step IN ('ask', 'ask-weak') AND after <= ?2 AND tries < ${CAUSE_TRIES} AND ${LOOKED_FOR}
+         WHERE ${TO_ASK} AND after <= ?2 AND ${LOOKED_FOR}
          ORDER BY after, day, fingerprint LIMIT 1)
        RETURNING fingerprint, build, install, report, step`,
     )
@@ -672,4 +688,15 @@ const settled = (db: Database, { day, id, microdollars, result }: Call): Stateme
 /** Puts the real price in place of what was taken. */
 export async function settle(db: Database, call: Call): Promise<void> {
   await settled(db, call).all()
+}
+
+// ---- promises.json (ticket 08) ----
+
+/** The file of today, by its schema (./promises.ts). */
+export async function keepPromises(db: Database, json: string): Promise<void> {
+  await db.batch([db.prepare(SET).bind('promises', json), db.prepare("DELETE FROM settings WHERE name = 'promises_problem'")])
+}
+
+export async function promisesNotRead(db: Database, reason: string): Promise<void> {
+  await db.prepare(SET).bind('promises_problem', reason).all()
 }
