@@ -293,8 +293,10 @@ describe('the Fix button of a Terminal Node', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
     expect(screen.queryByTestId('terminal-fix-refused')).toBeNull()
     // A second refusal: one toast again, not two.
-    await answer(callsOf(main, 'terminalAi.fix.run')[1], { ok: true, value: { ok: false, message: 'Limits reached until 14:25' } })
+    await answer(callsOf(main, 'terminalAi.fix.run')[1], { ok: true, value: { ok: false, message: 'Limits reached until 03:25', until: new Date(2026, 9, 14, 8, 5).getTime() } })
     expect(screen.getAllByTestId('terminal-fix-refused')).toHaveLength(1)
+    // By the clock of this window (worfy-polish ticket 610).
+    expect(screen.getByTestId('terminal-fix-refused').textContent).toMatch(/: Limits reached until Oct 14, 08:05$/)
   })
 
   it('an error of the channel shows the handler\'s own reason', async () => {

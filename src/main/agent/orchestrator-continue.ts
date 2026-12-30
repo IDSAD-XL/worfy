@@ -108,6 +108,8 @@ export interface LimitsWaitRecord {
   window: string | null
   far: boolean
   rateLimited: boolean
+  /** When the first refusal came that got a try (LimitsWait.tried); absent when none did, and in a record of an older worfy. */
+  triedAt?: number | undefined
 }
 
 /** One Project's Orchestrator: its current Session and what waits on it. */
@@ -240,7 +242,7 @@ export class OrchestratorContinue {
   /** The waits for the Limits that go on now, each with the Session of this run that waits (`sessionId`). */
   limitsWaits(): (LimitsWaitRecord & { sessionId: string })[] {
     return [...this.entries.values()].flatMap(({ projectId, sessionId, vendor, limits }) =>
-      limits.until === null ? [] : [{ projectId, sessionId, vendor, until: limits.until, since: limits.began, window: limits.window, far: limits.far, rateLimited: limits.rateLimited }],
+      limits.until === null ? [] : [{ projectId, sessionId, vendor, until: limits.until, since: limits.began, window: limits.window, far: limits.far, rateLimited: limits.rateLimited, ...(limits.tried === null ? {} : { triedAt: limits.tried }) }],
     )
   }
 
@@ -252,7 +254,7 @@ export class OrchestratorContinue {
   restoreLimitsWait(record: LimitsWaitRecord): boolean {
     const entry = this.entries.get(record.projectId)
     if (entry === undefined || entry.inTurn || this.waiting(entry) || this.owned(entry) || !this.deps.enabled(record.projectId)) return false
-    entry.limits.restore(record.window, record.far, record.rateLimited, record.since)
+    entry.limits.restore(record.window, record.far, record.rateLimited, record.since, record.since, record.triedAt ?? null)
     this.waitForLimits(entry, record.until, record.window !== null)
     this.tell()
     return true

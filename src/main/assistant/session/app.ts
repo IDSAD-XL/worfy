@@ -11,6 +11,7 @@
 // reaches the model. The e2e scenario with the fake agent is tickets 14–16.
 import { existsSync } from 'node:fs'
 import { app } from 'electron'
+import { limitsOfModel } from '../../../shared/agent/limits'
 import { chatRightsOf, dailyWakeLimitOf } from '../../../shared/assistant/settings'
 import { guideLanguage } from '../../../shared/guide/language'
 import { appLimits } from '../../agent/limits'
@@ -19,7 +20,7 @@ import { appNow } from '../../clock'
 import { appSettingsStore } from '../../settings/store'
 import { projectStore } from '../../projects/store'
 import { dataRoot } from '../../storage/paths'
-import { claudeAssistantQuery, type AssistantQueryStarter } from '../../vendors/claude/assistant-session'
+import { ASSISTANT_SESSION_MODEL, claudeAssistantQuery, type AssistantQueryStarter } from '../../vendors/claude/assistant-session'
 import { startClosedList } from '../actions/app'
 import { appAssistantUsage } from '../budget/ledger'
 import { assistantWakeGate } from '../budget/wake-gate'
@@ -117,7 +118,7 @@ export function startAssistant(power: PowerEvents): (() => void) | null {
       freedom: appChatFreedom(),
       now: appNow,
       limits: () => appLimits().snapshot(),
-      mayCompact: () => assistantWakeGate({ limits: appLimits().snapshot(), urgent: false, wakesToday: ledger.automaticWakesToday(), limit: dailyWakeLimitOf(appSettingsStore().get()), now: appNow() }).ok,
+      mayCompact: () => assistantWakeGate({ limits: limitsOfModel(appLimits().snapshot(), ASSISTANT_SESSION_MODEL), urgent: false, wakesToday: ledger.automaticWakesToday(), limit: dailyWakeLimitOf(appSettingsStore().get()), now: appNow() }).ok,
       changed: () => {
         for (const listener of [...compactingListeners]) listener()
       },

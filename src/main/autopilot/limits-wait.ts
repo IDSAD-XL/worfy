@@ -248,8 +248,11 @@ export class LimitsWait {
    * The plan of a wait a restart of the app cut off, as the run's journal has it (worfy-polish ticket 315): its window,
    * whether it is far, and whether it is for a passing 429. wait() goes on with it. Its clock goes on from `since`; without
    * it, it starts at the next refusal. `refusedAt`: when the refusal came, so that newer data tell of its end (sooner).
+   * `triedAt`: `tried` of the wait that was cut off; with null, for a record without it, any newer data end the wait for a
+   * window that only may refuse, a status line's too (worfy-polish ticket 610).
    */
-  restore(window: string | null, far: boolean, rateLimited = false, since: number | null = null, refusedAt = since): void {
+  restore(window: string | null, far: boolean, rateLimited = false, since: number | null = null, refusedAt = since, triedAt: number | null = null): void {
+    this.triedAt = triedAt
     this.windowValue = window
     this.farValue = far
     this.rateLimitedValue = rateLimited
@@ -263,6 +266,11 @@ export class LimitsWait {
   /** When the current wait began: its first refusal, in ms; null when none goes on. */
   get began(): number | null {
     return this.since
+  }
+
+  /** The first refusal of the Limits in the current wait that got a try after RECHECK_MS, in ms (ResumeInput.triedAt); null when none did. */
+  get tried(): number | null {
+    return this.triedAt
   }
 
   /**

@@ -330,8 +330,9 @@ export class Session {
   private settingsValue: SessionSettings
   /** Settings changes run one after another, in the order they were asked for. */
   private configuring: Promise<unknown> = Promise.resolve()
-  /** The model of the last `init`: the model list's fallback. */
+  /** The model of the last `init`: the model list's fallback; and the model chosen for the Session as it came. */
   private initModel: string | null = null
+  private chosenAtInit: string | null = null
   /** The background tasks of the agent's current process (ADR-0029); a new process starts empty. */
   private taskFold: TaskFold = emptyTaskFold()
   /** Processes started for this Session without a Vendor session to resume. */
@@ -509,6 +510,15 @@ export class Session {
 
   get settings(): SessionSettings {
     return { ...this.settingsValue }
+  }
+
+  /**
+   * The model the next turn runs on, for whose windows of the Limits count (worfy-polish ticket 610): that of the last
+   * `init`, or the one chosen since; null when neither tells, as with the Vendor's default before the first turn on it.
+   */
+  get model(): string | null {
+    const chosen = this.settingsValue.model
+    return this.initModel !== null && chosen === this.chosenAtInit ? this.initModel : chosen
   }
 
   info(): SessionInfo {
@@ -1963,6 +1973,7 @@ export class Session {
         this.sdkSessionId = event.sdkSessionId
         this.masker?.rekey(event.sdkSessionId)
         this.initModel = event.model
+        this.chosenAtInit = this.settingsValue.model
         if (event.sdkSessionId !== this.current) {
           const from = this.current
           this.current = event.sdkSessionId

@@ -17,7 +17,7 @@
 import { clientOf, type Client } from '../clients'
 import type { ShellEvent, ShellState } from '../terminal/osc'
 import { appAssist, type AssistService } from '../terminal-ai/assist'
-import { NOT_READY, refusalText, requestCommand } from '../terminal-ai/features/command-request'
+import { NOT_READY, refusalOf, requestCommand } from '../terminal-ai/features/command-request'
 import type { ShellLink } from '../terminal-ai/shell-link'
 import { REQUEST_CANCELLED, terminalAiRequest, terminalAiRequestCancel, terminalAiRequestChanged, terminalAiRequestState, type TerminalAiRequestState } from '../../shared/ipc/terminal-ai-request'
 import { featureEnabled } from '../../shared/terminal-ai/settings'
@@ -133,7 +133,7 @@ export function terminalAiRequestHandlers(deps: TerminalAiRequestDeps): HandlerM
         await wire()
         const answer = await requestCommand({ shellState: (terminal) => deps.registry().shellState(terminal), assist: deps.assist }, key, text, line, abort.signal)
         if (answer === null) return { ok: false, message: NOT_READY }
-        if (!answer.ok) return { ok: false, message: refusalText(answer) ?? REQUEST_CANCELLED }
+        if (!answer.ok) return refusalOf(answer, REQUEST_CANCELLED)
         if (abort.signal.aborted) return { ok: false, message: REQUEST_CANCELLED }
         // The command lands in the line; Enter stays the user's.
         // A shell that still counts as connected but takes nothing has left its line: a command is starting.

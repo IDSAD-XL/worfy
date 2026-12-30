@@ -27,6 +27,7 @@ import type { TerminalAiFixState } from '../../../shared/ipc/terminal-ai-fix'
 import type { TerminalAiRequestState } from '../../../shared/ipc/terminal-ai-request'
 import { SHORTCUTS } from '../../../shared/shortcuts'
 import { CURSOR_BLINK } from '../../../shared/terminal/cursor-answer'
+import { refusalHere } from '../../../shared/terminal-ai/limits-note'
 import { NODE_HEADER } from '../node-header'
 
 // A Terminal: the user's interactive shell in the root of the Project (CONTEXT.md, "Terminal").
@@ -230,7 +231,7 @@ function useFix(projectId: string | undefined, nodeId: string, shell: string, fi
       setAnswered({ key, state: { available: false } })
       fixedRef.current(pressedAt)
     } else {
-      const reason = result.ok ? (result.value.ok ? null : result.value.message) : failureReason('terminalAi.fix.run', result.error)
+      const reason = result.ok ? (result.value.ok ? null : refusalHere(result.value)) : failureReason('terminalAi.fix.run', result.error)
       if (reason !== null) showToast({ kind: 'error', key: toastKey, projectId, text: `Fix in Terminal${shell === '' ? '' : ` ${shell}`}: ${reason}`, testId: 'terminal-fix-refused' })
     }
   }

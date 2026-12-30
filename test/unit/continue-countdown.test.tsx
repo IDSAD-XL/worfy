@@ -83,8 +83,11 @@ const view = (sessionId: string): OrchestratorView => ({ projectId: PROJECT, nod
 /** The wait shown in a paused Project's chat, once its time has come (worfy-polish ticket 183). */
 async function acceptPaused(paused: boolean): Promise<void> {
   const { acceptProjectsState } = await import('../../src/renderer/projects/useProjects')
-  act(() => acceptProjectsState({ projects: [{ id: PROJECT, name: 'demo', path: '/work/demo', branch: 'main', ...(paused ? { paused: true } : {}) }], activeId: PROJECT, revision: paused ? 2 : 3 }))
+  revision += 1
+  act(() => acceptProjectsState({ projects: [{ id: PROJECT, name: 'demo', path: '/work/demo', branch: 'main', ...(paused ? { paused: true } : {}) }], activeId: PROJECT, revision }))
 }
+/** Grows over the repeats too: the window takes no state older than the one it has. */
+let revision = 1
 
 const settle = () =>
   act(async () => {

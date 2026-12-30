@@ -187,6 +187,41 @@ describe('LimitsWait: a wait that is over before its time', () => {
     expect(fired).not.toHaveBeenCalled()
   })
 
+  // worfy-polish ticket 610: the window has no status and was waited for after a try, as nobody knows that it has room.
+  describe('a restored wait for a window that only may refuse', () => {
+    const drawn = (): LimitsState => ({ windows: { five_hour: free({ utilization: 0.95, receivedAt: NOW + 2 * MINUTE, source: 'statusline' }) } })
+    const restoredAfterTry = (state: LimitsState, triedAt: number | null) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: NOW + 60 * MINUTE })
+      const wait = new LimitsWait({ state: () => state, observeSession: () => () => undefined, send: () => undefined })
+      wait.restore('five_hour', false, false, NOW, NOW, triedAt)
+      const fired = vi.fn()
+      wait.wait(RESET + RESUME_MARGIN_MS, fired)
+      return { wait, fired }
+    }
+
+    it('goes on although the status line draws it with room, and ends once the usage request tells of room', async () => {
+      const state = drawn()
+      const { wait, fired } = restoredAfterTry(state, NOW + MINUTE)
+      expect(wait.tried).toBe(NOW + MINUTE)
+      await vi.advanceTimersByTimeAsync(10 * MINUTE)
+      expect(fired).not.toHaveBeenCalled()
+      state.windows = { five_hour: free() }
+      await vi.advanceTimersByTimeAsync(MINUTE)
+      expect(fired).toHaveBeenCalledTimes(1)
+    })
+
+    it('without the time of the try, a record of an older worfy, it goes at once', async () => {
+      const { fired } = restoredAfterTry(drawn(), null)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fired).toHaveBeenCalledTimes(1)
+    })
+
+    it('refused once more by the text alone, it waits for the reset of that window, not another 30 minutes', () => {
+      const { wait } = restoredAfterTry(drawn(), NOW + MINUTE)
+      expect(wait.plan({ window: null, resetsAt: null })).toEqual({ kind: 'at', at: RESET + RESUME_MARGIN_MS, resetsAt: RESET, window: 'five_hour' })
+    })
+  })
+
   it('the time of a restored refusal is not that of the next one', async () => {
     const state: LimitsState = { windows: { five_hour: free({ receivedAt: NOW + MINUTE }) } }
     const { wait, fired } = restored(state)

@@ -194,6 +194,12 @@ export const conversationMessageSchema = z.object({
   steps: z.literal(true).optional().catch(undefined),
   /** The round of questions in the answer is somebody's that the Assistant read (worfy-live-blocks ticket 08): it is drawn as text. */
   copied: z.literal(true).optional().catch(undefined),
+  /**
+   * The time `text` names, by the clock of the Machine the Assistant works on (NamedTime; worfy-polish ticket 610): a window
+   * writes it by its own. An older worfy, which does not know the field, shows the words of a conversation it is shown; a
+   * move of the Assistant to it is refused as a whole ("Update worfy", src/main/assistant/home/set.ts), and nothing is lost.
+   */
+  time: z.object({ at: z.number(), words: z.string().min(1) }).optional().catch(undefined),
 })
 export type ConversationMessage = z.output<typeof conversationMessageSchema>
 

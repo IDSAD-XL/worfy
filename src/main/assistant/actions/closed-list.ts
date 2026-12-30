@@ -11,21 +11,22 @@
 // 4. the Session the action is for is there and may take a message: no Autopilot run owns it, it is idle, and for an
 //    Orchestrator no background task of it is alive; the Limits allow work (wake), or the wait for their reset is over
 //    (continue);
-// 5. a wake asked by main or the Assistant is within WAKES_PER_DAY wakes of that Orchestrator in 24 hours (`cap`).
+// 5. a wake asked by main or the Assistant does not follow one that found another model's Limits used up, before they
+//    reset (`limits`, heldForModel), and is within WAKES_PER_DAY wakes of that Orchestrator in 24 hours (`cap`).
 // In between, with the Session there: main and the Assistant start nothing in a paused Project (`paused`,
 // src/main/projects/pause.ts, worfy-polish ticket 183); the user's click does.
-// Then main sends its own text (WAKE_ORCHESTRATOR_TEXT, continueSessionText()), never one the caller gives, and every
+// Then main sends its own text (wakeOrchestratorText(), continueSessionText()), never one the caller gives, and every
 // call — done or refused — is a line of the Assistant's journal with the item that caused it. check() answers the same
 // verdict without acting and without a line: auto.ts asks it so a condition that does not hold yet fills no journal.
 // A Session that queues the message (Session.send answers `queued`) gets it taken back, and the line says `busy`: a
 // queued message would go out later — after a restart — with no fresh look at the Session or the Limits.
 import type { Attachment } from '../../../shared/agent/attachments'
-import type { LimitsState } from '../../../shared/agent/limits'
+import type { LimitsState, ModelWait } from '../../../shared/agent/limits'
 import type { SessionState } from '../../../shared/agent/events'
 import {
   continueSessionText,
   isClosedAction,
-  WAKE_ORCHESTRATOR_TEXT,
+  wakeOrchestratorText,
   type ActionActor,
   type ActionJournalLine,
   type ActionRefusal,
@@ -70,8 +71,16 @@ export interface ClosedListDeps {
   orchestratorOf(projectId: string): string | null
   /** The live Session `sessionId`; null when it is gone. */
   session(sessionId: string): ActionTarget | null
-  /** The Limits of the Claude Code account the Session runs under (worfy-polish ticket 603): its Project may name another one by now. */
+  /**
+   * The Limits the next turn of the Session goes by: of the account it runs under (worfy-polish ticket 603; its Project may
+   * name another one by now), the windows of its own Vendor and model alone (ticket 610). None when they are not known.
+   */
   limits(sessionId: string): LimitsState
+  /**
+   * The other models of the Session's Vendor whose own windows are used up now under its account (modelsWaiting), the first
+   * to reset first: its Subagents on them would be refused (worfy-polish ticket 610).
+   */
+  modelsWait?(sessionId: string): readonly ModelWait[]
   /** Whether Auto-continue of the Project's Orchestrator waits to continue it (OrchestratorContinue.wait): it is not woken then. */
   continuing?(projectId: string): boolean
   /** Whether the Project is paused now (ProjectStore.paused). */
@@ -92,6 +101,13 @@ interface Verdict {
   wait: SessionLimitsWait | null
 }
 
+/** A wake by main or the Assistant; `modelsWaitUntil` as in its line of the journal. */
+interface Wake {
+  sessionId: string
+  at: number
+  modelsWaitUntil: number | undefined
+}
+
 const AUTO_MODES: ReadonlySet<DutyActionMode> = new Set(['self', 'pre-approved'])
 
 /** Whether `mode` lets `by` do the action. */
@@ -106,19 +122,19 @@ export class ClosedList {
    * memory: a journal that cannot be written loses its lines, not these counts. The journal only restores them after a
    * restart (restore()).
    */
-  private wakes: { sessionId: string; at: number }[] | null = null
+  private wakes: Wake[] | null = null
   private readonly escalated = new Set<string>()
 
   constructor(private readonly deps: ClosedListDeps) {}
 
   /** The counts of an earlier run of worfy, read back once from the journal; an unreadable journal restores none. */
-  private restore(): { sessionId: string; at: number }[] {
+  private restore(): Wake[] {
     if (this.wakes !== null) return this.wakes
     this.wakes = []
     try {
       for (const line of this.deps.journal.lines()) {
         if (line.outcome === 'escalated') this.escalated.add(line.item)
-        else if (line.action === 'wake-orchestrator' && line.outcome === 'done' && line.by !== 'user' && line.sessionId !== null) this.wakes.push({ sessionId: line.sessionId, at: line.at })
+        else if (line.action === 'wake-orchestrator' && line.outcome === 'done' && line.by !== 'user' && line.sessionId !== null) this.wakes.push({ sessionId: line.sessionId, at: line.at, modelsWaitUntil: line.modelsWaitUntil })
       }
     } catch (error) {
       console.warn('[assistant] the journal of actions could not be read back', error)
@@ -126,9 +142,30 @@ export class ClosedList {
     return this.wakes
   }
 
-  /** The wakes of the Orchestrator `sessionId` in the 24 hours before `now` by main and the Assistant; the user's are not kept. */
+  /**
+   * The wakes of the Orchestrator `sessionId` in the 24 hours before `now` by main and the Assistant; the user's are not
+   * kept. One sent while the Limits of another model were used up is left out: the one at their reset counts in its place.
+   */
   private wakesWithinDay(sessionId: string, now: number): number {
-    return this.restore().filter((wake) => wake.sessionId === sessionId && wake.at > now - DAY_MS).length
+    return this.restore().filter((wake) => wake.sessionId === sessionId && wake.at > now - DAY_MS && wake.modelsWaitUntil === undefined).length
+  }
+
+  /** What a wake of the Orchestrator `sessionId` would send now. */
+  wakeText(sessionId: string): string {
+    return wakeOrchestratorText(this.modelsWait(sessionId))
+  }
+
+  private modelsWait(sessionId: string): readonly ModelWait[] {
+    return this.deps.modelsWait?.(sessionId) ?? []
+  }
+
+  /**
+   * Whether the last wake of the Orchestrator by main or the Assistant went while the Limits of another model were used up,
+   * and they still are: another one before the first of them resets would find its Subagents refused as that one did.
+   */
+  private heldForModel(sessionId: string, now: number): boolean {
+    const until = this.restore().findLast((wake) => wake.sessionId === sessionId)?.modelsWaitUntil
+    return until !== undefined && until > now && this.modelsWait(sessionId).length > 0
   }
 
   /** The verdict act() would give now; nothing is sent and nothing is written. */
@@ -145,7 +182,8 @@ export class ClosedList {
     const now = this.deps.now()
     // Null only for wake-orchestrator (Verdict.wait).
     const wait = verdict.wait as SessionLimitsWait
-    const text = action === 'wake-orchestrator' ? WAKE_ORCHESTRATOR_TEXT : continueSessionText(wait.since, now, wait.rateLimited)
+    const waiting = action === 'wake-orchestrator' ? this.modelsWait(sessionId) : []
+    const text = action === 'wake-orchestrator' ? wakeOrchestratorText(waiting) : continueSessionText(wait.since, now, wait.rateLimited)
     const session = this.deps.session(sessionId)
     try {
       if (session?.send(text, [], { own: true }) === 'queued') {
@@ -158,8 +196,8 @@ export class ClosedList {
       return this.refused(request, verdict, 'failed')
     }
     if (action === 'continue-session') this.deps.waits.resume(sessionId)
-    else if (request.by !== 'user') this.restore().push({ sessionId, at: now })
-    const line = this.write(this.line(request, verdict, { outcome: 'done', text }))
+    else if (request.by !== 'user') this.restore().push({ sessionId, at: now, modelsWaitUntil: waiting[0]?.until })
+    const line = this.write(this.line(request, verdict, { outcome: 'done', text, ...(waiting[0] === undefined ? {} : { modelsWaitUntil: waiting[0].until }) }))
     return { ok: true, line }
   }
 
@@ -208,6 +246,7 @@ export class ClosedList {
     if (request.action === 'wake-orchestrator') {
       if (session.backgroundTasks().length > 0 || this.deps.continuing?.(item.projectId) === true) return refuse('busy')
       if (!limitsCheck(this.deps.limits(item.subject.id), 'on-demand', now).ok) return refuse('limits')
+      if (request.by !== 'user' && this.heldForModel(item.subject.id, now)) return refuse('limits')
       if (request.by !== 'user' && this.wakesWithinDay(item.subject.id, now) >= WAKES_PER_DAY) return refuse('cap')
       return verdict
     }
@@ -220,7 +259,7 @@ export class ClosedList {
     return { ok: false, reason, line: this.write(this.line(request, verdict, { outcome: 'refused', reason })) }
   }
 
-  private line(request: ActionRequest, verdict: Verdict, outcome: Pick<ActionJournalLine, 'outcome'> & Partial<Pick<ActionJournalLine, 'reason' | 'text'>>): ActionJournalLine {
+  private line(request: ActionRequest, verdict: Verdict, outcome: Pick<ActionJournalLine, 'outcome'> & Partial<Pick<ActionJournalLine, 'reason' | 'text' | 'modelsWaitUntil'>>): ActionJournalLine {
     const item = verdict.shown?.item ?? null
     return {
       at: this.deps.now(),

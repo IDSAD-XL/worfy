@@ -22,7 +22,7 @@
 import type { ShellEvent, ShellState } from '../terminal/osc'
 import { outputTail } from '../../shared/terminal-ai/output-tail'
 import type { AssistService } from './assist'
-import { NOT_READY, refusalText } from './features/command-request'
+import { NOT_READY, refusalOf } from './features/command-request'
 import { terminalAiInput } from './input'
 import type { MainMessage } from './protocol'
 
@@ -67,7 +67,7 @@ export class FailedCommands {
 }
 
 /** The answer of a Fix to the button: the command is in the line, or why nothing was put there. */
-export type FixResult = { ok: true } | { ok: false; message: string }
+export type FixResult = { ok: true } | { ok: false; message: string; until?: number }
 
 /** The note of a Terminal with no failed command to fix (the button was stale). */
 export const NOTHING_TO_FIX = 'Nothing to fix'
@@ -105,7 +105,7 @@ export async function runFix(context: FixContext, terminal: string, signal?: Abo
   // While the link is closed for a moment nothing goes: the channel says it again after the shell's next hello.
   context.push(terminal, { type: 'fix', id })
   const answer = await (await context.assist()).request('fix', input, signal)
-  if (!answer.ok) return { ok: false, message: refusalText(answer) ?? FIX_CANCELLED }
+  if (!answer.ok) return refusalOf(answer, FIX_CANCELLED)
   // A new command started meanwhile, or the caller gave up: the answer is for a line that is gone.
   if (signal?.aborted === true || context.failed.get(terminal) !== failed) return { ok: false, message: FIX_CANCELLED }
   // The command lands in the line; Enter stays the user's.

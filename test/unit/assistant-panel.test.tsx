@@ -839,6 +839,23 @@ describe('the time of each message in Chat (worfy-polish ticket 171)', () => {
     chat(message('m1', ANSWERED, 'assistant', 'failed'))
     expect(within(answer()).getByTestId('transcript-clock').textContent).toBe('16:09')
   })
+
+  // worfy-polish ticket 610: the text was written by the clock of the Machine the Assistant works on.
+  it.each<[string, string, string]>([
+    ['on that day', '03:20', 'They reset at 18:20: send your message again after that.'],
+    ['with the day there', '2026-11-26 03:20', 'They reset at 18:20: send your message again after that.'],
+    ['in a text that lost the words', 'nowhere', 'They reset at 03:20: send your message again after that.'],
+  ])('the time a text names is written by the clock of this window, %s', (_what, words, shown) => {
+    const text = `They reset at ${words === 'nowhere' ? '03:20' : words}: send your message again after that.`
+    chat({ ...message('m1', ANSWERED, 'assistant', 'failed'), text, time: { at: new Date(2026, 10, 25, 18, 20).getTime(), words } } as never)
+    expect(answer().textContent).toContain(shown)
+  })
+
+  it('the time a text names has its day when that is not the day of the answer, whenever it is read', () => {
+    const text = 'They reset at 03:20: send your message again after that.'
+    chat({ ...message('m1', new Date(2026, 10, 23, 16, 9).getTime(), 'assistant', 'failed'), text, time: { at: TODAY, words: '03:20' } } as never)
+    expect(answer().textContent).toContain('They reset at 2026-11-25 18:00: send')
+  })
 })
 
 describe('the section by the keyboard and a screen reader (worfy-polish ticket 530)', () => {
