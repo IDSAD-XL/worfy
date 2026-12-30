@@ -490,6 +490,9 @@ type InMain = Pick<BackMessage, 'settled' | 'files'>
 const NOT_IN_MAIN: InMain = { settled: true }
 /** The lines a queue names `chips` in, at the end of the text; '' for none. */
 const linesOf = (chips: readonly Chip[]): string => lineFeeds(messageText('', chips.map(({ attachment }) => attachment)))
+/** Whether a message back with `files` had `chips`. Pasted pictures share a name: the hash tells them apart when both sides know it. */
+const areFilesOf = ({ lines, tokens }: NonNullable<BackMessage['files']>, chips: readonly Chip[]): boolean =>
+  lines === linesOf(chips) && chips.every((chip) => chip.ref === undefined || tokens.includes(chipToken(chip)) || tokens.includes(chipToken({ ...chip, ref: undefined })))
 /** A message with `chips` main may still have. */
 const mayBeInMain = (chips: readonly Chip[]): InMain => ({ files: { lines: linesOf(chips), tokens: chips.map(chipToken) } })
 
@@ -555,7 +558,7 @@ function backAlready(key: string, messages: readonly ReturnedToField[]): Map<Ret
     }
     // Of two with one text, the one whose files are named there is the one with the files. The same words with other files
     // are another message.
-    for (const same of [({ text }: BackMessage) => namesFilesOf(text, one), ({ text, files }: BackMessage) => text === one.text && (files === undefined || files.lines === linesOf(one.chips))]) {
+    for (const same of [({ text }: BackMessage) => namesFilesOf(text, one), ({ text, files }: BackMessage) => text === one.text && (files === undefined || areFilesOf(files, one.chips))]) {
       for (const draft of drafts) {
         const message = unitOf(draft, same)
         if (message !== undefined) return { key: draft.key, message }

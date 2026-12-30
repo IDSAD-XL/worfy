@@ -1060,6 +1060,25 @@ describe('the messages of a closed Session\'s queue (worfy-polish ticket 568)', 
           expect(shown(key)).toEqual({ text: 'look at it\n\ngo on', files: ['a.txt'] })
         })
 
+        // A pasted picture has no name of its own: each is image.png, and the hash of its bytes tells them apart.
+        it.each([
+          ['another picture of the same name is another message', '1', '2', 2],
+          ['the same picture is the same message', '1', '1', 1],
+          ['so is one the field had no copy of yet', undefined, '1', 1],
+          ['so is one main has no copy of', '1', undefined, 1],
+        ])('of the same words with a pasted picture, %s once main answers the close', async (_case, inField, queued, times) => {
+          const { chipOf } = await import('../../src/renderer/session/draft-attachments')
+          const picture = (hash: string | undefined) => chipOf({ attachment: { kind: 'image', name: 'image.png', mediaType: 'image/png', data: 'QQ==', size: 1 }, ref: hash?.repeat(64) })
+          const before = await load()
+          before.drafts.giveBack({ key: before.key, text: true }, { text: 'look at it', chips: [picture(inField)], turn: 1, lost: true, earlier: undefined })
+          before.drafts.flushDrafts()
+          const { drafts, key, shown } = again ? await next(before) : before
+          expect(shown(key).text).toBe('look at it')
+          drafts.returnQueue(key, [{ text: 'look at it', chips: [picture(queued)] }])
+          expect(shown(key).text).toBe(Array.from({ length: times }, () => 'look at it').join('\n\n'))
+          if (times === 2) expect(shown(key).files).toEqual(['image.png', 'image.png'])
+        })
+
         it('a file the person took away stays away once main answers the close', async () => {
           const { key, shown } = await answered([{ text: 'look at it', files: ['a.txt', 'b.txt'] }, { text: 'go on', files: [] }], remove('a.txt'))
           expect(shown(key)).toEqual({ text: 'look at it\n\ngo on', files: ['b.txt'] })
