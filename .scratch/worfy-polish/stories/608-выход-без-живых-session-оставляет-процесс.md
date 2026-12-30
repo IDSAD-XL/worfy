@@ -48,7 +48,7 @@ Code: `src/main/ipc/terminal.ts:284-289` · key lines: 284, 288
 
 ## 4. Модель выхода Electron
 
-Code: `test/electron-quit.ts:34-46` · key lines: 35, 41, 43
+Code: `test/electron-quit.ts:36-48` · key lines: 37, 43, 45
 
 ```ts
     const returned = (): void => {
@@ -88,7 +88,7 @@ Code: `test/electron-quit.ts:34-46` · key lines: 35, 41, 43
 
 ### 1. Почему с живой Session выход почти всегда доходил до конца и раньше?
 Ответ: остановка Session занимает время, и к моменту второго `app.quit()` Electron уже закончил раздавать первый `before-quit`. Затирать было нечего.
-Строки: `test/electron-quit.ts:34-46`
+Строки: `test/electron-quit.ts:36-48`
 
 ### 2. Почему стадия `released` ставится после ожидания, а не до него?
 Ответ: пока стадия не `released`, координатор задерживает любой `before-quit`. Иначе выход, пришедший в этот промежуток, прошёл бы внутри чужой раздачи.
