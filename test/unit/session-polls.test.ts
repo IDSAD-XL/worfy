@@ -1,17 +1,18 @@
 // The round of questions a Session waits with (src/main/asks/session-polls.ts, worfy-live-blocks ticket 06): what its events
 // leave of it, and what its transcript says of it. That main and the chat give one answer is checked against the reader the
 // chat has, over the same events.
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { openRounds, pollAfter, showsPoll, type PollFold } from '../../src/main/asks/session-polls'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { roundsAsked, pollAfter, SessionPolls, showsPoll, type PollFold } from '../../src/main/asks/session-polls'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { answerText } from '../../src/shared/polls/answer'
 import { pollReader } from '../../src/shared/polls/read-polls'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { good, near, SKILL_ROUND } from '../poll-samples'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 type Text = Extract<AgentEvent, { type: 'text' }>
 
@@ -28,11 +29,12 @@ const NEXT = SKILL_ROUND.replace('Storage', 'Price').replace('Q1', 'Q3').replace
 /** The buttons' answer to SKILL_ROUND. */
 const ANSWER = answerText(QUESTIONS.map((each) => ({ ...each, given: { kind: 'yes' as const } })))
 const after = (...events: AgentEvent[]): PollFold => events.reduce<PollFold>((fold, event) => pollAfter(fold, event, T0 + 1), { asked: [], called: false })
-const titles = ({ asked }: PollFold): string[] => asked.map(({ questions }) => questions.map(({ title }) => title).join(', '))
+/** The rounds the person said nothing to. */
+const titles = ({ asked }: PollFold): string[] => asked.filter(({ settled }) => !settled).map(({ questions }) => questions.map(({ title }) => title).join(', '))
 
 describe('what the events of a Session leave of a round', () => {
   it('its titles and the end of its turn', () => {
-    expect(after(prompt('grill me'), SKILL, says(SKILL_ROUND), ended())).toEqual({ asked: [{ questions: QUESTIONS, messageId: 'm1', turnEndedAt: T0 }], called: true })
+    expect(after(prompt('grill me'), SKILL, says(SKILL_ROUND), ended())).toEqual({ asked: [{ questions: QUESTIONS, messageId: 'm1', turnEndedAt: T0, settled: false }], called: true })
     expect(after(says(SKILL_ROUND)).asked[0]?.turnEndedAt).toBeNull()
   })
 
@@ -46,7 +48,7 @@ describe('what the events of a Session leave of a round', () => {
     ['a round still being written', [says(SKILL_ROUND, ''), ended()]],
     ['a round in a code block', [says(`\`\`\`\n${SKILL_ROUND}\n\`\`\``), ended()]],
   ])('no round after %s', (_what, events) => {
-    expect(after(...events).asked).toEqual([])
+    expect(titles(after(...events))).toEqual([])
   })
 
   it.each<[string, AgentEvent[]]>([
@@ -71,6 +73,11 @@ describe('what the events of a Session leave of a round', () => {
     expect(titles(pollAfter(both, prompt(ANSWER), T0))).toEqual(['Price, Retries'])
   })
 
+  it('a round answered in words stays known, for an answer of the buttons that comes after a newer one; not every round of a long Session', () => {
+    expect(titles(after(says(SKILL_ROUND), prompt('What is Q2?'), says(NEXT, 'm2'), prompt(ANSWER)))).toEqual(['Price, Retries'])
+    expect(after(...Array.from({ length: 50 }, (_, n) => says(SKILL_ROUND, `m${n}`))).asked.map(({ messageId }) => messageId)).toEqual(Array.from({ length: 20 }, (_, n) => `m${n + 30}`))
+  })
+
   it('the text is not kept, however long: the titles and a time', () => {
     const long = `${'What I read. '.repeat(5000)}\n\n${SKILL_ROUND}\n\n---\n\n${'More of it. '.repeat(5000)}`
     const fold = after(prompt(long), SKILL, says(long), ended())
@@ -80,6 +87,86 @@ describe('what the events of a Session leave of a round', () => {
     const nothing: PollFold = { asked: [], called: false }
     expect([prompt(long), says('Done.'), ended()].reduce((kept, event) => pollAfter(kept, event, T0), nothing)).toBe(nothing)
   })
+})
+
+// The histories are random and the same in every run: the seed is the number of the history.
+describe('the round of a Session and the open poll of its chat', () => {
+  let dir: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'worfy-session-polls-'))
+  })
+  afterEach(() => removeTestTree(dir))
+
+  it('are one, whatever is asked, answered and read, before worfy hears the Session and while its transcript is read', async () => {
+    let opens = 0
+    for (let seed = 1; seed <= 300; seed += 1) {
+      let last = seed
+      const random = (below: number): number => {
+        last = (last * 1103515245 + 12345) % 2147483648
+        return Math.floor((last / 2147483648) * below)
+      }
+      const path = join(dir, `${seed}.jsonl`)
+      let clock = T0
+      const write = (type: 'user' | 'assistant', message: object): void =>
+        appendFileSync(path, `${JSON.stringify({ type, uuid: `u${(clock += 1000)}`, isSidechain: false, timestamp: new Date(clock).toISOString(), message: { role: type, ...message } })}\n`)
+      let release: () => void = () => undefined
+      const readable = new Promise<void>((resolve) => (release = resolve))
+      const session = new SessionPolls({ history: () => ({ transcript: async () => (await readable, path) }), changed: () => undefined, now: () => clock, log: (message, error) => expect.unreachable(`${message}: ${String(error)}`) })
+      const chat: AgentEvent[] = []
+      const reader = pollReader()
+      const trail: string[] = []
+      let id = 's'
+      // The first steps are written before worfy hears the Session, the next while its transcript is read.
+      const heardFrom = random(5)
+      const readFrom = heardFrom + random(4)
+      const rounds: { n: number; title: string }[][] = []
+      const tell = (event: AgentEvent, row = event): void => {
+        if (trail.length > heardFrom) session.hear(id, event)
+        chat.push(row)
+      }
+      const say = (text: string, own?: true): void => {
+        write('user', { content: text })
+        // Before worfy hears it, nothing tells its own words from the person's.
+        const more = own === true && trail.length > heardFrom ? { own } : {}
+        tell(prompt(text, { ...more, at: clock }), { type: 'notice', kind: 'user', text, ...more })
+      }
+      write('assistant', { id: 'm0', content: [{ type: 'tool_use', id: 't1', name: 'Skill', input: { skill: 'worfy:grilling' } }] })
+      tell(SKILL)
+      for (let step = 0; step <= readFrom + 4; step += 1) {
+        if (step === heardFrom) session.see(id, false)
+        if (step === readFrom) release()
+        const what = random(11)
+        const round = rounds[random(rounds.length)]
+        const textOf = (asked: readonly { n: number; title: string }[]): string => asked.map(({ n, title }) => `❓ **Q${n}** - **${title}**: What of it?\n\n➡️ Yes.`).join('\n\n---\n\n')
+        trail.push(`${what}`)
+        if (what < 3) {
+          const asked = (random(5) === 0 ? round : undefined) ?? Array.from({ length: 1 + random(2) }, (_, at) => ({ n: rounds.length + at, title: ['Storage', 'Retries', 'Price', 'Owner'][random(4)]! }))
+          rounds.push(asked)
+          const text = textOf(asked)
+          write('assistant', { id: `m${step}x`, content: [{ type: 'text', text }] })
+          tell(says(text, `m${step}x`))
+        } else if (what < 5 && round !== undefined) say(answerText(round.map((each) => ({ ...each, given: { kind: 'yes' as const } }))))
+        else if (what === 5) say('In my own words')
+        else if (what === 6) say(`worfy goes on, ${step}`, true)
+        else if (what === 7) say('/compact')
+        else if (what === 8) session.hear(id, ended({ at: clock }))
+        else if (what === 9 && step >= heardFrom) session.hear((id += 'x'), { type: 'renamed', from: id.slice(0, -1) } as AgentEvent)
+        else if (what === 10) {
+          // Read from a file: asked with these words later, it is a copy.
+          const inFile = [{ n: rounds.length, title: 'Limits' }]
+          rounds.push(inFile)
+          write('user', { content: [{ type: 'tool_result', tool_use_id: 't2', content: textOf(inFile) }] })
+          tell({ type: 'tool_result', toolUseId: 't2', content: textOf(inFile), isError: false, parentToolUseId: null } as unknown as AgentEvent)
+        }
+        if (step < readFrom) continue
+        const open = [...reader(chat, true).values()].findLast(({ state }) => state.kind === 'open')
+        if (open !== undefined) opens += 1
+        const titlesOf = (questions: readonly { n: number; title: string }[] | undefined): string => (questions ?? []).map(({ n, title }) => `${n} ${title}`).join()
+        await vi.waitFor(() => expect(titlesOf(session.of(id, [])?.questions), `history ${seed}: ${trail.join(' ')}`).toBe(titlesOf(open?.round.questions)), { timeout: ms(1_000), interval: 1 })
+      }
+    }
+    expect(opens).toBeGreaterThan(300)
+  }, ms(60_000))
 })
 
 describe('what the transcript of a Session says of a round', () => {
@@ -99,7 +186,7 @@ describe('what the transcript of a Session says of a round', () => {
     return path
   }
   /** The rounds of a Session at rest over these lines, by the titles of their questions. */
-  const found = async (...lines: string[]): Promise<string[]> => titles({ asked: await openRounds(write(...lines), NOW, false), called: true })
+  const found = async (...lines: string[]): Promise<string[]> => titles({ asked: await roundsAsked(write(...lines), NOW, false), called: true })
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'worfy-session-polls-'))
@@ -144,17 +231,17 @@ describe('what the transcript of a Session says of a round', () => {
   it('a round stands under later messages and turns, with the end of the turn that asked it', async () => {
     const asked = wrote(SKILL_ROUND)
     const end = wrote('Answer in any form.')
-    expect(await openRounds(write(skill(), asked, end, report(1), wrote('Agent 1 is done.', 'm2'), read('a file'), wrote('So is agent 2.', 'm3')), NOW, false)).toEqual([{ questions: QUESTIONS, messageId: 'm1', turnEndedAt: at(end) }])
+    expect(await roundsAsked(write(skill(), asked, end, report(1), wrote('Agent 1 is done.', 'm2'), read('a file'), wrote('So is agent 2.', 'm3')), NOW, false)).toEqual([{ questions: QUESTIONS, messageId: 'm1', turnEndedAt: at(end), settled: false }])
     // Text Claude Code puts into a turn, as the body of a skill, begins none.
     const meta = line('user', { content: 'The body of a skill' }, { isMeta: true })
     const later = wrote('Loaded.', 'm2')
-    expect((await openRounds(write(skill(), asked, meta, later), NOW, false))[0]!.turnEndedAt).toBe(at(later))
+    expect((await roundsAsked(write(skill(), asked, meta, later), NOW, false))[0]!.turnEndedAt).toBe(at(later))
   })
 
   it('a round of the turn that goes on has no end yet; one of a turn before has', async () => {
     const asked = wrote(SKILL_ROUND)
-    expect((await openRounds(write(skill(), asked), NOW, true)).map(({ turnEndedAt }) => turnEndedAt)).toEqual([null])
-    expect((await openRounds(write(skill(), asked, report()), NOW, true)).map(({ turnEndedAt }) => turnEndedAt)).toEqual([at(asked)])
+    expect((await roundsAsked(write(skill(), asked), NOW, true)).map(({ turnEndedAt }) => turnEndedAt)).toEqual([null])
+    expect((await roundsAsked(write(skill(), asked, report()), NOW, true)).map(({ turnEndedAt }) => turnEndedAt)).toEqual([at(asked)])
   })
 
   it('no round once the person said something, in words, by the buttons or into a turn; the mark of a stop is nothing said', async () => {
@@ -164,7 +251,7 @@ describe('what the transcript of a Session says of a round', () => {
     expect(await found(...asked, line('user', {}, { type: 'attachment', message: undefined, attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'S3' } }))).toEqual([])
     expect(await found(...asked, person('[Request interrupted by user]'))).toEqual(['Storage, Retries'])
     expect(await found(person('hello'))).toEqual([])
-    expect(await openRounds(join(dir, 'missing.jsonl'), NOW, false)).toEqual([])
+    expect(await roundsAsked(join(dir, 'missing.jsonl'), NOW, false)).toEqual([])
   })
 
   it('of two rounds nobody answered the later is the last; a copy after an open one hides nothing', async () => {
@@ -189,7 +276,7 @@ describe('what the transcript of a Session says of a round', () => {
     const word = 'worfy updated to 2.0.0; continue photos.'
     const sent = person(word)
     const file = write(skill(), wrote(SKILL_ROUND), sent)
-    const told = async (after: number) => titles({ asked: await openRounds(file, NOW, false, [{ text: `${word}\n`, at: at(sent) + after }]), called: true })
+    const told = async (after: number) => titles({ asked: await roundsAsked(file, NOW, false, [{ text: `${word}\n`, at: at(sent) + after }]), called: true })
     expect(await told(1_000)).toEqual(['Storage, Retries'])
     expect(await told(60_000)).toEqual([])
     expect(await found(skill(), wrote(SKILL_ROUND), sent)).toEqual([])

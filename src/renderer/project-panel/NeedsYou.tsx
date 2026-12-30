@@ -40,6 +40,7 @@
 import { useContext, useEffect, useId, useMemo, useState } from 'react'
 import { needYouCount, ticketForm, type Ask } from '../../shared/asks/asks'
 import { sendProblem } from '../../shared/ipc/linked'
+import { saysRound } from '../../shared/polls/text'
 import type { Ticket } from '../../shared/workflow/types'
 import { useTicketText } from '../canvas/nodes/ticket-text'
 import { useLayout } from '../canvas/useLayout'
@@ -73,8 +74,9 @@ function lead(ask: Ask, actions: NeedsYouActions, orchestrator: ReadonlySet<stri
     // `error`): the Orchestrator, which main starts again if it is down.
     if (isOrchestratorAsk(ask, orchestrator) && requestId !== undefined) return () => actions.showOrchestratorCard(sessionId, requestId)
     const open = isOrchestratorAsk(ask, orchestrator) ? actions.openOrchestrator : () => actions.openSession(sessionId)
-    if (requestId !== undefined || (ask.kind !== 'session-question' && ask.kind !== 'product-session')) return open
-    // It waits with what its last message asks: a round of questions there is a poll.
+    // Without a request a Session's question is a round of questions, which its chat shows as a poll. A Product Session waits
+    // with its last message, whatever that says.
+    if (requestId !== undefined || !(ask.kind === 'session-question' || (ask.kind === 'product-session' && saysRound(ask.text)))) return open
     return () => {
       actions.showPoll(sessionId)
       open()

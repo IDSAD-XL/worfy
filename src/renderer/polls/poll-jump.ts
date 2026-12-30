@@ -41,9 +41,9 @@ interface Jumps {
 
 /**
  * The jumps of a chat, `other`, and the one to its poll; the newer of the two is the one the Transcript gets. `earlier`: the
- * messages before those the chat has.
+ * messages before those the chat has, which begin at `from` in its history.
  */
-export function usePollJump(polls: PollsHere | null, other: Jumps, earlier: EarlierControl | undefined): Jumps {
+export function usePollJump(polls: PollsHere | null, other: Jumps, earlier: EarlierControl | undefined, from: number | null): Jumps {
   const { jump: otherJump, onJump: onOther } = other
   const ask = usePollAsk((state) => state.ask)
   const [mine, setMine] = useState<{ ask: number; jump: TranscriptJump; over: TranscriptJump | null } | null>(null)
@@ -54,9 +54,14 @@ export function usePollJump(polls: PollsHere | null, other: Jumps, earlier: Earl
   useEffect(() => {
     load.current = earlier?.load
   })
+  // Where it was read from last: a read that failed, or brought nothing, is not begun again by the same press.
+  const readFrom = useRef('')
+  const place = `${ask?.seq} ${from}`
   useEffect(() => {
-    if (readsOn) load.current?.()
-  }, [readsOn])
+    if (!readsOn || readFrom.current === place) return
+    readFrom.current = place
+    load.current?.()
+  }, [readsOn, place])
   if (isAsked) {
     const anchor = openPoll(polls)
     // Between the whole numbers: never the `seq` of a jump of the comments, nor of a call (session-mode.ts).

@@ -1360,6 +1360,41 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect(rounds(window)).toEqual([])
   })
 
+  it('so does the answer to a round the person had answered in words, opened again and sent late', async () => {
+    const h = standIns()
+    const { window } = await start(h)
+    askRound(h)
+    h.session('s1', { type: 'prompt', text: 'What do you mean by Q2?' })
+    const late = answerText([{ n: 1, title: 'Storage', given: { kind: 'yes' } }, { n: 2, title: 'Retries', given: null }])
+    h.queue = [{ id: 'q1', text: late }]
+    h.session('s1', { type: 'queue', items: h.queue, paused: false })
+    h.session('s1', text(NEXT, 'm-2'))
+    h.session('s1', done(T0 + 8 * SECOND))
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Price, Retries' }])
+    h.queue = []
+    h.session('s1', { type: 'prompt', text: late })
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Price, Retries' }])
+  })
+
+  it('and the late answer to a round that only the transcript tells of', async () => {
+    const h = standIns()
+    writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, { type: 'assistant', id: 'm-1', content: [{ type: 'text', text: ROUND }] }, { type: 'user', content: 'What do you mean by Q2?' }))
+    h.sessions[0]!.state = 'starting'
+    const { window } = await start(h)
+    // Asked before the transcript is looked at, which has it later.
+    h.session('s1', text(NEXT, 'm-2'))
+    h.sessions[0]!.state = 'idle'
+    h.session('s1', done(T0 + 8 * SECOND))
+    h.session('s1', { type: 'state', state: 'idle', error: null })
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Price, Retries' }])
+    h.session('s1', { type: 'prompt', text: answerText([{ n: 1, title: 'Storage', given: { kind: 'yes' } }, { n: 2, title: 'Retries', given: null }]) })
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Price, Retries' }])
+  })
+
   it('a round is asked again after the answer to the one before, and what worfy sends itself is no answer', async () => {
     const h = standIns()
     const { window } = await start(h)
@@ -1513,6 +1548,46 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     go()
     await settle()
     expect(rounds(window)).toHaveLength(1)
+  })
+
+  it('a transcript that could not be read is read again at the next event of the Session, for a round of before and for one just asked', async () => {
+    const h = standIns()
+    const asked = { type: 'assistant' as const, id: 'm-1', content: [{ type: 'text', text: ROUND }] }
+    writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, asked))
+    const history = h.parts.pollHistory!
+    let broken = true
+    h.parts.pollHistory = (sessionId) => ({ transcript: () => (broken ? Promise.reject(new Error('EMFILE')) : history(sessionId)!.transcript()) })
+    const { window } = await start(h)
+    await settle()
+    expect(rounds(window)).toEqual([])
+    broken = false
+    h.session('s1', { type: 'state', state: 'idle', error: null })
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Storage, Retries' }])
+
+    broken = true
+    h.session('s1', text(NEXT, 'm-2'))
+    h.session('s1', done(T0 + 8 * SECOND))
+    await settle()
+    writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, asked, { type: 'assistant', id: 'm-2', content: [{ type: 'text', text: NEXT }] }))
+    broken = false
+    h.session('s1', { type: 'state', state: 'idle', error: null })
+    await settle()
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Price, Retries' }])
+  })
+
+  it('a Session that gets another id while its transcript is read keeps what is found', async () => {
+    const h = standIns()
+    writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, { type: 'assistant', id: 'm-1', content: [{ type: 'text', text: ROUND }] }))
+    let go: () => void = () => undefined
+    const read = new Promise<void>((resolve) => (go = resolve))
+    h.parts.pollHistory = () => ({ transcript: async () => (await read, join(scratch, 's1.jsonl')) })
+    const { window } = await start(h)
+    h.sessions[0]!.sessionId = 's9'
+    h.session('s9', { type: 'renamed', from: 's1' })
+    go()
+    await settle()
+    expect(rounds(window)).toMatchObject([{ id: 'session:s9:poll', text: '2 questions: Storage, Retries' }])
   })
 
   it('what the person writes while the transcript is read counts', async () => {

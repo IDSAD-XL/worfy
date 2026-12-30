@@ -1093,7 +1093,9 @@ describe('a round of questions a Session waits with (worfy-live-blocks ticket 06
   it('is one line that opens the Session on its poll, the Orchestrator and a Product Session too', async () => {
     const led: string[] = []
     const actions = { showPoll: (id: string) => void led.push(`poll ${id}`), openSession: (id: string) => void led.push(`open ${id}`), openOrchestrator: () => void led.push('open the Orchestrator') } as unknown as NeedsYouActions
-    const asks = [round('s-2'), round(ORCHESTRATOR), product, failed]
+    // A Product Session that waits with no round has no poll to look for in its history.
+    const plain = { ...product, id: 'session:s-5:product', text: 'Pricing: I have 2 questions: may we begin?', target: { kind: 'session' as const, sessionId: 's-5' } }
+    const asks = [round('s-2'), round(ORCHESTRATOR), product, plain, failed]
     render(<NeedsYouList projectId="alpha" asks={asks} revision={1} orchestrator={ORCHESTRATOR} orchestratorIds={new Set([ORCHESTRATOR])} actions={actions} />)
     await settle()
     for (const { id } of asks) {
@@ -1101,7 +1103,7 @@ describe('a round of questions a Session waits with (worfy-live-blocks ticket 06
       expect(line.getAttribute('aria-expanded')).toBeNull()
       await click(line)
     }
-    expect(led).toEqual(['poll s-2', 'open s-2', `poll ${ORCHESTRATOR}`, 'open the Orchestrator', 'poll s-3', 'open s-3', 'open s-4'])
+    expect(led).toEqual(['poll s-2', 'open s-2', `poll ${ORCHESTRATOR}`, 'open the Orchestrator', 'poll s-3', 'open s-3', 'open s-5', 'open s-4'])
     expect(lineOf(round('s-2').id).textContent).toMatch(/Answer.*2 questions: Storage, Retries/)
   })
 

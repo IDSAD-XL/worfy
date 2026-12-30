@@ -6,6 +6,9 @@ import { parseRound, type Round } from './round'
 /** «5 questions: Storage, Retries, …», every title in it: a reader cuts the line where it has no more room. */
 export const roundInWords = ({ questions }: { questions: readonly Pick<Round['questions'][number], 'title'>[] }): string => `${questions.length} ${questions.length === 1 ? 'question' : 'questions'}: ${questions.map(({ title }) => title).join(', ')}`
 
+/** Whether the text of an Ask of a Product Session, its topic and its last message, says a round in words. */
+export const saysRound = (text: string): boolean => /(?:^|: )\d+ questions?: /.test(text)
+
 /** The round a message of the agent asks, in words; null when it asks none. */
 export function roundWords(message: string): string | null {
   const round = parseRound(message)

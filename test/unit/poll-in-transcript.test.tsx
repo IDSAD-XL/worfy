@@ -245,6 +245,27 @@ describe('a press in Needs you (worfy-live-blocks ticket 06)', () => {
     expect(windowsRead()).toBe(0)
   })
 
+  it('reads no further when a read brings nothing, and a new press tries once more', async () => {
+    inWindows(above, ...reports)
+    const { showPoll } = await import('../../src/renderer/polls/poll-jump')
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const { invoke } = bridge
+    bridge.invoke = (channel, input) => {
+      const answer = invoke(channel, input)
+      return channel === 'claudeHome.transcript' && offsetOf(input) !== undefined ? Promise.resolve({ ok: false, error: 'EIO' }) : answer
+    }
+    const button = () => screen.getByTestId('transcript-load-earlier')
+    act(() => showPoll(SESSION))
+    await live()
+    await waitFor(() => expect(windowsRead()).toBeGreaterThan(0), { timeout: ms(10_000) })
+    for (let quiet = 0; quiet < 5; quiet += 1) await settle()
+    expect(windowsRead()).toBe(1)
+    expect(button().textContent).toBe('Load earlier')
+    act(() => showPoll(SESSION))
+    for (let quiet = 0; quiet < 5; quiet += 1) await settle()
+    expect(windowsRead()).toBe(2)
+  })
+
   it('reads none for another Session, nor without a press', async () => {
     inWindows(above, ...reports)
     await live()

@@ -26,11 +26,16 @@ export interface AskedRound {
   messageId: string
   /** The end of the turn it was asked in; null while that goes on. */
   turnEndedAt: number | null
+  /** The person said something to it, or to a later one. */
+  settled: boolean
 }
 
 /** What is kept of a Session's events. */
 export interface PollFold {
-  /** The rounds asked since the person last said something, oldest first: of those the chat shows, the last is open. */
+  /**
+   * The last rounds asked, oldest first: of those the chat shows, the last is open unless settled. The settled ones stay for
+   * an answer that comes late, from a poll opened again: it is theirs, and leaves a newer round open.
+   */
   asked: readonly AskedRound[]
   /** Whether the skill was called, as far as worfy heard. */
   called: boolean
@@ -38,25 +43,38 @@ export interface PollFold {
 
 const NOTHING: PollFold = { asked: [], called: false }
 
+/** How many rounds of a Session are kept. */
+const KEPT_ROUNDS = 20
+
 /** The words of `text` alone: a part of a string keeps the whole string in memory. */
 const alone = (text: string): string => Buffer.from(text, 'utf8').toString('utf8')
+
+/** The round of each text read: a text told again has the same one, with what was found out about it. */
+const roundsRead = new WeakMap<TextEvent, AskedRound | null>()
 
 /** The round `event` asks, by its text alone; null when it reads as none. */
 function roundIn(event: TextEvent): AskedRound | null {
   if (!event.text.includes('❓')) return null
+  const known = roundsRead.get(event)
+  if (known !== undefined) return known
   const read = parseRound(event.text)
-  return read.kind === 'round' ? { questions: read.questions.map(({ n, title }) => ({ n, title: alone(title) })), messageId: event.messageId, turnEndedAt: null } : null
+  const round = read.kind === 'round' ? { questions: read.questions.map(({ n, title }) => ({ n, title: alone(title) })), messageId: event.messageId, turnEndedAt: null, settled: false } : null
+  roundsRead.set(event, round)
+  return round
 }
 
 /** What the person says in a `prompt`, read as the chat reads the row it makes of it. */
 const saidInPrompt = ({ text, own, waited }: Pick<Extract<AgentEvent, { type: 'prompt' }>, 'text' | 'own' | 'waited'>): string | null =>
   saidIn({ type: 'notice', kind: 'user', text, ...(own === true ? { own: true as const } : {}), ...(waited === true ? { waited: true as const } : {}) })
 
-/** The rounds still asked after the person `said` something: an answer is to the newest round it reads for, other words to the last. */
-function leftAfter(asked: readonly AskedRound[], said: string): readonly AskedRound[] {
+/** The rounds after the person `said` something: an answer is to the newest round it reads for, other words to the last. */
+function settledBy(asked: readonly AskedRound[], said: string): readonly AskedRound[] {
   const at = isAnswer(said) ? asked.findLastIndex(({ questions }) => parseAnswer(said, questions) !== null) : -1
-  return at === -1 ? [] : asked.slice(at + 1)
+  return asked.map((round, n) => (round.settled || (at !== -1 && n > at) ? round : { ...round, settled: true }))
 }
+
+/** Whether a round of `fold` may be open. */
+const waits = (fold: PollFold): boolean => fold.asked.some(({ settled }) => !settled)
 
 /** Whether `event` ends a turn: a process that went away tells no `result`. */
 const endsTurn = (event: AgentEvent): boolean => event.type === 'result' || (event.type === 'state' && (event.state === 'idle' || event.state === 'error'))
@@ -66,12 +84,12 @@ export function pollAfter(fold: PollFold, event: AgentEvent, now: number): PollF
   if (!fold.called && callsSkill(event)) return { ...fold, called: true }
   if (isOwnText(event)) {
     const round = roundIn(event)
-    return round === null ? fold : { ...fold, asked: [...fold.asked, round] }
+    return round === null ? fold : { ...fold, asked: [...fold.asked, round].slice(-KEPT_ROUNDS) }
   }
   if (fold.asked.length === 0) return fold
   if (event.type === 'prompt') {
     const said = saidInPrompt(event)
-    return said === null ? fold : { ...fold, asked: leftAfter(fold.asked, said) }
+    return said === null ? fold : { ...fold, asked: settledBy(fold.asked, said) }
   }
   if (!endsTurn(event)) return fold
   return { ...fold, asked: fold.asked.map((round) => (round.turnEndedAt === null ? { ...round, turnEndedAt: event.at ?? now } : round)) }
@@ -167,27 +185,34 @@ function turnsOf(lines: readonly string[]): Map<string, Turn> {
 const writtenAt = (line: string): number | null => mainThreadEvents(parseTranscriptLines([line])).at(-1)?.at ?? null
 
 /**
- * The rounds the Session of the transcript `path` waits with, as PollFold has them; none when its chat shows no open poll.
- * `own`: what worfy itself sent it, as far as heard.
+ * The rounds of the transcript `path`, as PollFold has them; when the end of the file has none open, those of its end alone.
+ * `own`: what worfy itself sent the Session, as far as heard.
  */
-export async function openRounds(path: string, now: number, turnGoesOn: boolean, own: readonly OwnMessage[] = []): Promise<AskedRound[]> {
+export async function roundsAsked(path: string, now: number, turnGoesOn: boolean, own: readonly OwnMessage[] = []): Promise<AskedRound[]> {
   const read = (lines: readonly string[]): AgentEvent[] => pollEventsIn(lines).map(withOwn(own))
   const tail = await lastLinesOf(path, (window) => read(window).some(settles), SEARCHED_BYTES, 'stop')
-  // Without the beginning the reader takes a round for a poll sooner, never later: none here is none at all.
-  if (tail === null || ![...pollReader()(read(tail.lines), false).values()].some(({ state }) => state.kind === 'open')) return []
+  if (tail === null) return []
+  // Without the beginning the reader takes a round for a poll sooner, never later: none open here is none at all.
+  let events = read(tail.lines)
+  let polls = [...pollReader()(events, false)]
+  if (polls.some(([, { state }]) => state.kind === 'open')) {
+    events = await pollEvents(path, own)
+    polls = [...pollReader()(events, true)]
+  }
   const turns = turnsOf(tail.lines)
-  const events = await pollEvents(path, own)
-  const polls = [...pollReader()(events, true)]
   const texts = new Map(events.filter(isOwnText).map((event) => [quoteAnchor(event.messageId, event.text), event]))
   // What came before the person last said something is settled; the open poll, when there is one, is the last.
-  return polls.slice(polls.findLastIndex(([, { state }]) => state.kind === 'answered' || state.kind === 'chat') + 1).flatMap(([anchor]) => {
-    const event = texts.get(anchor)
-    const round = event === undefined ? null : roundIn(event)
-    if (event === undefined || round === null) return []
-    const turn = turns.get(event.messageId)
-    if (turn?.over === false && turnGoesOn) return [round]
-    return [{ ...round, turnEndedAt: (turn === undefined ? null : writtenAt(turn.last)) ?? event.at ?? now }]
-  })
+  const last = polls.findLastIndex(([, { state }]) => state.kind === 'answered' || state.kind === 'chat')
+  return polls
+    .flatMap(([anchor], n) => {
+      const event = texts.get(anchor)
+      const round = event === undefined ? null : roundIn(event)
+      if (event === undefined || round === null) return []
+      const turn = turns.get(event.messageId)
+      const turnEndedAt = turn?.over === false && turnGoesOn ? null : ((turn === undefined ? null : writtenAt(turn.last)) ?? event.at ?? now)
+      return [{ ...round, turnEndedAt, settled: n <= last }]
+    })
+    .slice(-KEPT_ROUNDS)
 }
 
 /** Where the history of a Session is. */
@@ -205,9 +230,10 @@ export interface SessionPollParts {
   log(message: string, error: unknown): void
 }
 
-/** A Session whose transcript is being looked at: its id now, and what was heard of it since. */
+/** A Session whose transcript is being looked at: its id now, its rounds as the look began, and what was heard of it since. */
 interface Looking {
   sessionId: string
+  asked: readonly AskedRound[]
   events: AgentEvent[]
 }
 
@@ -227,8 +253,8 @@ export class SessionPolls {
   /** The round the chat of the Session shows open, once the person's messages in its queue, `queued`, are said; null: none. */
   of(sessionId: string, queued: readonly string[]): AskedRound | null {
     const said = queued.flatMap((text) => saidInPrompt({ text }) ?? [])
-    const asked = said.reduce(leftAfter, this.folds.get(sessionId)?.asked ?? [])
-    return asked.findLast(({ questions }) => this.shown.has(questions)) ?? null
+    const asked = said.reduce(settledBy, this.folds.get(sessionId)?.asked ?? [])
+    return asked.findLast(({ questions, settled }) => !settled && this.shown.has(questions)) ?? null
   }
 
   /** Takes an event of a Session; answers whether what `of` says may have changed. */
@@ -260,12 +286,13 @@ export class SessionPolls {
       own.push({ text: event.text, at: event.at ?? this.parts.now() })
       this.own.set(sessionId, own)
     }
-    if (event.type === 'prompt' || endsTurn(event)) this.looking.get(sessionId)?.events.push(event)
+    const round = isOwnText(event) ? roundIn(event) : null
+    if (event.type === 'prompt' || round !== null || endsTurn(event)) this.looking.get(sessionId)?.events.push(event)
     const before = this.folds.get(sessionId) ?? NOTHING
     const after = pollAfter(before, event, this.parts.now())
     if (after !== before) this.folds.set(sessionId, after)
-    if (isOwnText(event) && after.asked.length > before.asked.length) this.find(sessionId, after.asked.at(-1)!.questions, event, after.called)
-    return (before.asked.length > 0 || after.asked.length > 0) && (after !== before || event.type === 'queue')
+    if (isOwnText(event) && round !== null) this.find(sessionId, round.questions, event, after.called)
+    return (waits(before) || waits(after)) && (after !== before || event.type === 'queue')
   }
 
   /** A Session in the list: one resumed, or in work before anybody asked for Asks, may have asked before it was heard. */
@@ -274,28 +301,38 @@ export class SessionPolls {
     this.looked.add(sessionId)
     const history = this.parts.history(sessionId)
     if (history === null) return
-    const looking: Looking = { sessionId, events: [] }
+    const looking: Looking = { sessionId, asked: this.folds.get(sessionId)?.asked ?? [], events: [] }
     this.looking.set(sessionId, looking)
     // One list, kept: what worfy sends while the file is read counts too.
     const own = this.own.get(sessionId) ?? []
     this.own.set(sessionId, own)
     void history
       .transcript()
-      .then((path) => (path === null ? [] : openRounds(path, this.parts.now(), turnGoesOn, own)))
+      .then((path) => (path === null ? [] : roundsAsked(path, this.parts.now(), turnGoesOn, own)))
       .then((found) => {
         const id = looking.sessionId
         if (this.looking.get(id) !== looking) return
         this.looking.delete(id)
         this.own.delete(id)
-        const { asked } = looking.events.reduce<PollFold>((fold, event) => pollAfter(fold, event, this.parts.now()), { asked: found, called: true })
-        if (asked.length === 0) return
-        for (const { questions } of asked) this.shown.add(questions)
-        const heard = this.folds.get(id)?.asked ?? []
-        // One the file had already when it was heard is there twice.
-        this.folds.set(id, { asked: [...asked.filter(({ messageId }) => heard.every((round) => round.messageId !== messageId)), ...heard], called: true })
+        if (found.length === 0) return
+        const fold = this.folds.get(id) ?? NOTHING
+        for (const { questions } of found) this.shown.add(questions)
+        // The file may lack what was heard last. The events since the look began are told again after its rounds, so an answer
+        // among them finds its own; a round the file has too is there twice, and is settled twice.
+        const asked = [...found, ...looking.asked.filter(({ messageId }) => found.every((round) => round.messageId !== messageId))]
+        const told = looking.events.reduce<PollFold>((all, event) => pollAfter(all, event, this.parts.now()), { ...fold, asked })
+        // Without those the chat was found to show as no poll meanwhile.
+        const stay = new Set([...found, ...fold.asked].map(({ questions }) => questions))
+        this.folds.set(id, { ...told, asked: told.asked.filter(({ questions }) => stay.has(questions)) })
         this.parts.changed(id)
       })
-      .catch((error: unknown) => this.parts.log(`[asks] the last rounds of ${sessionId} could not be read`, error))
+      .catch((error: unknown) => {
+        this.parts.log(`[asks] the last rounds of ${sessionId} could not be read`, error)
+        const id = looking.sessionId
+        if (this.looking.get(id) !== looking) return
+        this.looking.delete(id)
+        this.looked.delete(id)
+      })
   }
 
   /** Forgets every Session. */
@@ -315,20 +352,26 @@ export class SessionPolls {
 
   /** Finds out whether the chat shows the round `questions` of `event`, and drops it when not. */
   private find(sessionId: string, questions: AskedRound['questions'], event: TextEvent, called: boolean): void {
-    const settled = (shows: boolean): void => {
-      // The Session may have another id by now, or the person an answer given.
+    /** Takes the answer in; the id the Session has by now, undefined once it is forgotten. */
+    const found = (shows: boolean): string | undefined => {
       const [id, fold] = [...this.folds].find(([, { asked }]) => asked.some((round) => round.questions === questions)) ?? []
-      if (id === undefined || fold === undefined) return
+      if (id === undefined || fold === undefined) return undefined
       if (shows) this.shown.add(questions)
       else this.folds.set(id, { ...fold, asked: fold.asked.filter((round) => round.questions !== questions) })
       if (shows) this.parts.changed(id)
+      return id
     }
     const history = this.parts.history(sessionId)
-    if (history === null) return settled(false)
+    if (history === null) return void found(false)
     void history
       .transcript()
       .then((path) => showsPoll(path, event, called))
-      .then(settled)
-      .catch((error: unknown) => this.parts.log(`[asks] the history of ${sessionId} could not be read`, error))
+      .then(found)
+      .catch((error: unknown) => {
+        this.parts.log(`[asks] the history of ${sessionId} could not be read`, error)
+        // Its text is not kept: the next look at the transcript has it.
+        const id = found(false)
+        if (id !== undefined) this.looked.delete(id)
+      })
   }
 }
