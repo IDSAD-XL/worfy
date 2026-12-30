@@ -61,7 +61,7 @@ version comes in only as a PR of its own.
 | `to-tickets` | `/worfy:to-tickets`, by hand only | Cuts a plan into Tickets, each with its `Blocked by` |
 | `wayfinder` | `/worfy:wayfinder`, by hand only | A map of decision Tickets for work larger than one Session, resolved one at a time |
 | `grill-me` | `/worfy:grill-me`, by hand only | A grilling of a plan, through `grilling` |
-| `grilling` | The model | Questions about a plan, one at a time |
+| `grilling` | The model | Questions about a plan, in rounds: each with advice, as a choice of lettered options or as a yes or no |
 | `handoff` | `/worfy:handoff`, by hand only | Compacts the conversation into a document for the next agent |
 | `teach` | `/worfy:teach`, by hand only | Teaches a topic inside the working folder |
 | `to-questionnaire` | `/worfy:to-questionnaire`, by hand only | A questionnaire for the person who knows the answer |

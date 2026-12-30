@@ -300,8 +300,8 @@ the pr-review skill», «gh: team members», «worfy: schedules.list»).
 - Список, который worfy не смог прочитать, остаётся блоком кода, под ним — «worfy could not draw this».
 
 **Вопросы в ответе.** Когда Assistant-у нужно два ответа или больше, чтобы идти дальше, он спрашивает всё одним
-сообщением, и чат рисует его опросом, тем же, что в чате Session ([Sessions](sessions.md), «Polls»): варианты, совет, «Answer
-in your own words», «Yes to all advice». «Send answers» отправляет одно сообщение. Ответить текстом в поле тоже можно.
+сообщением, и чат рисует его опросом, тем же, что в чате Session ([Sessions](sessions.md), «Polls»): варианты, совет, «Yes»
+и «No» там, где вариантов нет, «Answer in your own words», «Yes to all advice». «Send answers» отправляет одно сообщение. Ответить текстом в поле тоже можно.
 
 - **New chat** складывает опросы над своей линией — «A new chat began below», — и ответить на них уже нельзя; что было
   выбрано, можно прочитать. Отвеченный раньше остаётся отвеченным.

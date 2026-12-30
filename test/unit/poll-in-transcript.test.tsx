@@ -176,13 +176,15 @@ describe('a Codex Session (worfy-live-blocks ticket 07)', () => {
   it('has its round as a poll, answered by one message; a round it read with a command is text', async () => {
     await live(person('ask me about the photos'), ...GRILLING, says(SKILL_ROUND))
     expect(polls()).toHaveLength(1)
+    fireEvent.click(screen.getAllByRole('button', { name: 'No' })[1]!)
     fireEvent.click(screen.getByRole('button', { name: 'Yes to all advice' }))
     fireEvent.click(screen.getByRole('button', { name: 'Send answers' }))
     await settle()
-    const text = 'Answers to your questions (2 of 2):\n\nQ1. Storage: yes, as you advise\nQ2. Retries: yes, as you advise'
+    const text = 'Answers to your questions (2 of 2):\n\nQ1. Storage: yes, as you advise\nQ2. Retries: no, not as you advise'
     expect(asked.filter(({ channel }) => channel === 'agent.send').map(({ input }) => input)).toEqual([{ sessionId: SESSION, text, answerText: true }])
     arrive(person(text))
     expect(polls()[0]!.dataset.state).toBe('answered')
+    expect(screen.getAllByTestId('poll-answer').map((each) => each.textContent)).toEqual(['Q1StorageYes, as advised', 'Q2RetriesNo, not as advised'])
     const other = SKILL_ROUND.replace('Storage', 'Price')
     arrive(...command(`Notes\n${other}`), says(other, { messageId: 'm2' }))
     expect(log().textContent).toContain('Q1 - Price')

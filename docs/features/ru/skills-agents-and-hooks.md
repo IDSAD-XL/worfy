@@ -60,7 +60,7 @@ Ticket-ов Project-а (`tickets.root` из Profile) как свой tracker, с
 | `to-tickets` | `/worfy:to-tickets`, только вручную | Режет план на Ticket-ы, у каждого свой `Blocked by` |
 | `wayfinder` | `/worfy:wayfinder`, только вручную | Карта Ticket-ов-решений для работы больше одной Session, решаемых по одному |
 | `grill-me` | `/worfy:grill-me`, только вручную | Допрос по плану, через `grilling` |
-| `grilling` | Модель | Вопросы о плане, по одному |
+| `grilling` | Модель | Вопросы о плане, раундами: у каждого совет и либо варианты с буквами, либо «да» или «нет» |
 | `handoff` | `/worfy:handoff`, только вручную | Сжимает разговор в документ для следующего агента |
 | `teach` | `/worfy:teach`, только вручную | Учит теме внутри рабочей папки |
 | `to-questionnaire` | `/worfy:to-questionnaire`, только вручную | Опросник для человека, который знает ответ |

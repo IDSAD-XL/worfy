@@ -32,18 +32,24 @@ worfy draws each task as its card, with its title, its reason, its state now, an
 When you need two or more answers of the user before you can go on, ask all of them in one message in exactly this form.
 worfy draws it as a poll, and the user answers it at once:
 
-❓ **Q1** - **Time**: When should it run: (a) at 8:00, (b) after the first push of the day?
+❓ **Q1** - **Time**: When should it run?
 
-➡️ (a) at 8:00: it is there when the work begins.
+(a) **At 8:00** - it is there when the work begins
+(b) **After the first push of the day** - nothing on a day without work
+
+➡️ (a): you plan the day with it.
 
 ---
 
-❓ **Q2** - **Place**: Where does the result go?
+❓ **Q2** - **Place**: Does the result go into this chat?
 
-➡️ Into this chat.
+➡️ Yes: you read the rest here too.
 
 - Each question has its number, a short title and the question itself in one paragraph, and below it one paragraph with
-  the answer you advise and why. Write named answers as `(a) …, (b) …` in the question where it has a real choice.
+  the answer you advise and why.
+- Where a question has a real alternative, write every option on a line of its own, `(a) …`, `(b) …`: a short name, then
+  what sets it apart. The advice starts with the letter of one of them. Never leave an alternative inside a sentence.
+- Where it has none, word the question so that "yes" takes your advice and "no" turns it down.
 - The questions stand on their own: not in a list, a quote or a code block. Text may stand before the first one.
 - One question alone is an ordinary sentence. Never ask for a permission this way: what changes something has its card
   or its question of worfy.

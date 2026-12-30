@@ -174,9 +174,9 @@
   text-decoration: line-through;
 }
 
-/* «Answer in your own words» and «Clear answer» stand on one line, beside «Yes» too: in a narrow poll «Own words» and «Clear».
-   Their whole names are their labels. */
-@container (max-width: 359px) {
+/* «Answer in your own words» and «Clear answer» stand on one line, beside «Yes» and «No» too: in a narrow poll «Own words» and
+   «Clear». Their whole names are their labels. */
+@container (max-width: 409px) {
   .w-poll__wide {
     display: none;
   }
@@ -197,7 +197,12 @@
     flex-basis: 96px;
   }
 
-  /* Beside «Yes» and «Clear» no word of it would fit: it takes the line under them. */
+  .w-poll__yes {
+    min-width: 40px;
+    padding: 0 var(--space-2);
+  }
+
+  /* Beside «Yes», «No» and «Clear» no word of it would fit: it takes the line under them. */
   .w-poll__yes ~ .w-poll__own {
     order: 1;
     flex-basis: 100%;

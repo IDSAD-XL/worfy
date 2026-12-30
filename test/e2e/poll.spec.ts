@@ -67,7 +67,11 @@ test('a round is answered with two presses, «Yes to all advice» and one messag
     await expect(options.nth(0)).toHaveAttribute('aria-checked', 'true')
     await expect(options.nth(1)).toHaveAttribute('aria-checked', 'false')
     expect(await height()).toBe(before)
+    await first.getByTestId('poll-no').nth(0).click()
+    await expect(first.getByTestId('poll-no').nth(0)).toHaveAttribute('aria-pressed', 'true')
+    expect(await height()).toBe(before)
     await first.getByTestId('poll-yes').nth(0).click()
+    await expect(first.getByTestId('poll-no').nth(0)).toHaveAttribute('aria-pressed', 'false')
     await expect(first.getByTestId('poll-status')).toHaveText('2 of 3 answered')
     for (const scheme of ['light', 'dark'] as const) {
       await window.emulateMedia({ colorScheme: scheme })

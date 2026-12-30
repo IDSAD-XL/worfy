@@ -18,8 +18,8 @@ import { ownWords, type GivenAnswer, type PollAnswer } from '../../shared/polls/
 import type { Round } from '../../shared/polls/round'
 import type { Polls, PollState } from './read-polls'
 
-/** «Yes», or the place of an option among the question's. */
-export type PollPick = 'yes' | number
+/** «Yes» or «No» to the advice, or the place of an option among the question's. */
+export type PollPick = 'yes' | 'no' | number
 
 export interface PollDraft {
   /** The button pressed for each question, by its number. */
@@ -56,12 +56,14 @@ const VERSION = 1
 const byQuestion = <T extends z.ZodType>(value: T) => z.record(z.string().regex(/^\d{1,2}$/), value)
 /**
  * An entry has `editing` too, the questions left open in worfy before ticket 13: it is not read, and written empty. That
- * version requires it: after a rollback it would find no answers, and a poll whose message waits open again.
+ * version requires it: after a rollback it would find no answers, and a poll whose message waits open again. For the same
+ * reason the questions answered «No» (ticket 14) stand in a list of their own: an earlier version refuses them in `picks`.
  */
 const entrySchema = z.object({
   v: z.literal(VERSION),
   at: z.number(),
   picks: byQuestion(z.union([z.literal('yes'), z.number().int().nonnegative()])),
+  no: z.array(z.number()).default([]),
   words: byQuestion(z.string()),
   reopened: z.boolean(),
   message: z.string().nullable(),
@@ -81,8 +83,8 @@ function readStorage(): Record<string, PollDraft> {
       try {
         const parsed = entrySchema.safeParse(JSON.parse(storage.getItem(name) ?? 'null'))
         if (!parsed.success) continue
-        const { at, picks, words, reopened, message, copy = false } = parsed.data
-        drafts[name.slice(PREFIX.length)] = { ...EMPTY_DRAFT, at, picks, words, reopened, message, copy, sending: message === null ? 'no' : 'sent' }
+        const { at, picks, no, words, reopened, message, copy = false } = parsed.data
+        drafts[name.slice(PREFIX.length)] = { ...EMPTY_DRAFT, at, picks: { ...picks, ...Object.fromEntries(no.map((n) => [n, 'no' as const])) }, words, reopened, message, copy, sending: message === null ? 'no' : 'sent' }
       } catch {
         // Not JSON: nothing filled in.
       }
@@ -122,9 +124,10 @@ export function flushPolls(): void {
   const holds = (key: string): boolean => drafts[key] !== undefined && holdsAnswer(drafts[key])
   for (const key of keys.filter(holds)) {
     const { at, picks, words, reopened, message, copy } = drafts[key]!
+    const no = Object.keys(picks).map(Number).filter((n) => picks[n] === 'no')
     movedTo.delete(key)
     try {
-      globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ v: VERSION, at, picks, words, editing: {}, reopened, message, ...(copy ? { copy } : {}) }))
+      globalThis.localStorage.setItem(PREFIX + key, JSON.stringify({ v: VERSION, at, picks: no.reduce(without, picks), ...(no.length > 0 ? { no } : {}), words, editing: {}, reopened, message, ...(copy ? { copy } : {}) }))
     } catch (error) {
       refused.add(key)
       console.error('[polls] could not keep the answers to a poll', error)
@@ -300,7 +303,7 @@ type Question = Round['questions'][number]
 /** What the draft answers to `question`; null: nothing yet. */
 export function givenTo({ n, options }: Question, { picks, words }: Pick<PollDraft, 'picks' | 'words'>): GivenAnswer | null {
   const pick = picks[n]
-  if (pick === 'yes') return { kind: 'yes' }
+  if (pick === 'yes' || pick === 'no') return { kind: pick }
   const option = pick === undefined ? undefined : options[pick]
   if (option !== undefined) return { kind: 'option', letter: option.letter, label: option.label }
   const text = words[n] ?? ''

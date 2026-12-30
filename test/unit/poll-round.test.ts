@@ -143,17 +143,42 @@ describe('a copy of a round', () => {
   })
 })
 
+const SKILL_FILE = 'harness/skills/grilling/SKILL.md'
+const fileOf = (path: string): string => readFileSync(join(import.meta.dirname, '../..', path), 'utf8').replaceAll('\r\n', '\n')
+
 // Both files hold the format. An agent that shows them, in a code block or not, asks nothing.
 describe('the files that describe the format', () => {
-  for (const path of ['harness/skills/grilling/SKILL.md', 'harness/evals/grill-with-docs-refunds/graders/round-of-questions.md']) {
+  for (const path of [SKILL_FILE, 'harness/evals/grill-with-docs-refunds/graders/round-of-questions.md']) {
     it(`${path} shown by the agent is no round`, () => {
-      const file = readFileSync(join(import.meta.dirname, '../..', path), 'utf8')
+      const file = fileOf(path)
       expect(kind(file)).toBe('none')
       expect(kind(`Here it is:\n\n\`\`\`\`\n${file}\n\`\`\`\``)).toBe('none')
-      // The same with the fence of the file itself lost on the way.
-      expect(kind(file.replaceAll('```', ''))).toBe('none')
+      // The same with the fence of the file itself lost on the way: the example of the skill reads, and is known for a copy.
+      const bare = parseRound(file.replaceAll('```', ''))
+      expect(bare.kind === 'none' || standsIn(bare, file)).toBe(true)
     })
   }
+})
+
+// What the model is shown is what it writes: the example has to read as it stands (worfy-live-blocks ticket 14).
+describe('the example round the agent is given', () => {
+  it('of the skill: a choice with every option a button and the advised one marked, and a question of yes or no', () => {
+    const example = /```\n(❓[\s\S]*?)\n```/.exec(fileOf(SKILL_FILE))?.[1] ?? ''
+    const [choice, yesOrNo, ...more] = round(example).questions
+    expect(more).toEqual([])
+    expect(choice).toMatchObject({ n: 1, listed: true, recommended: 0, after: '' })
+    expect(choice!.options.map(({ letter, label, note }) => [letter, label !== '', note !== ''])).toEqual([['a', true, true], ['b', true, true]])
+    expect(choice!.body).not.toMatch(/\([a-h]\)/)
+    expect(yesOrNo).toMatchObject({ n: 2, options: [], recommended: null, advice: expect.stringMatching(/^Yes\b/) as string })
+    // As a message, with words around it.
+    expect(round(`Two decisions are open.\n\n${example}\n\n---\n\nAnswer in any form.`).questions).toEqual(round(example).questions)
+  })
+
+  it('of the Assistant: the same two kinds', () => {
+    const example = /^❓ \*\*Q1\*\*[\s\S]*?(?=\n\n- )/m.exec(fileOf('src/main/mcp/agent-instructions-chat-blocks.md'))?.[0] ?? ''
+    const { questions } = round(example)
+    expect(questions.map(({ options, listed, recommended }) => [options.length, listed, recommended])).toEqual([[2, true, 0], [0, false, null]])
+  })
 })
 
 describe('options: the rows of the table in spec.md', () => {
