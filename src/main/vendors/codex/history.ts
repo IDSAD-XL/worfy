@@ -35,8 +35,6 @@ import { codexHomes, codexThere } from '../../storage/vendor-homes'
 import { turnForWindow } from '../../usage/transcript-index/turns'
 import { appCodexStarter, CODEX_ASK_TIMEOUT_MS, withCodex, type CodexAsk, type StartCodex } from './account'
 import { CodexItems, cutOffResult, toolUse } from './items'
-import type { CollabAgentStatus } from './protocol/ts/v2/CollabAgentStatus'
-import type { CollabAgentTool } from './protocol/ts/v2/CollabAgentTool'
 import type { GetAccountTokenUsageResponse } from './protocol/ts/v2/GetAccountTokenUsageResponse'
 import type { Thread } from './protocol/ts/v2/Thread'
 import type { ThreadItem } from './protocol/ts/v2/ThreadItem'
@@ -45,6 +43,7 @@ import type { ThreadReadResponse } from './protocol/ts/v2/ThreadReadResponse'
 import type { ThreadSourceKind } from './protocol/ts/v2/ThreadSourceKind'
 import type { ThreadUsage } from './protocol/ts/v2/ThreadUsage'
 import type { Turn } from './protocol/ts/v2/Turn'
+import { subagentEvent, subagentEvents, type SubagentEvent } from './subagent-events'
 
 /** The sources a person starts a thread from; the Subagents' threads (`subAgent*`) are not Sessions of their own. */
 export const HISTORY_SOURCE_KINDS: readonly ThreadSourceKind[] = ['cli', 'vscode', 'exec', 'appServer']
@@ -111,83 +110,43 @@ function userText(item: Extract<ThreadItem, { type: 'userMessage' }>): string {
 const isoOf = (seconds: number | null | undefined): string | undefined => (typeof seconds === 'number' ? new Date(seconds * 1000).toISOString() : undefined)
 const isoOfMs = (ms: number | null | undefined): string | undefined => (typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString() : undefined)
 
-type SubagentEvent = Extract<AgentEvent, { type: 'subagent' }>
-
-/** The name the model gave a Subagent: the last part of its agent path (`/root/impl_40` → `impl_40`). */
-const agentName = (path: string): string | null => path.split('/').filter((part) => part !== '').at(-1) ?? null
-
-/** How a Subagent's state ends, in the words of a task-notification (`completed`, `failed`, `stopped`); null while it works. */
-const ENDED_AS: Readonly<Record<CollabAgentStatus, string | null>> = {
-  pendingInit: null,
-  running: null,
-  completed: 'completed',
-  shutdown: 'completed',
-  errored: 'failed',
-  notFound: 'failed',
-  interrupted: 'stopped',
-}
-
-/** The collab tools that set a Subagent working again (send_message, followup_task…). */
-const RESUMING_TOOLS: ReadonlySet<CollabAgentTool> = new Set(['sendMessage', 'followupTask', 'sendInput', 'resumeAgent'])
-
-const subagentEvent = (phase: SubagentEvent['phase'], taskId: string, toolUseId: string, fields: Partial<Pick<SubagentEvent, 'description' | 'status' | 'summary' | 'result'>> = {}): SubagentEvent => ({
-  type: 'subagent',
-  phase,
-  taskId,
-  toolUseId,
-  description: fields.description ?? null,
-  subagentType: null,
-  status: fields.status ?? null,
-  summary: fields.summary ?? null,
-  ...(fields.result === undefined ? {} : { result: fields.result }),
-})
-
-/**
- * What an item of a parent thread says of its Subagents (worfy-multi-vendor ticket 40), as the
- * `subagent` events a Claude transcript gives for its agents: `started` when one is spawned or set
- * working again (send_message, followup_task), `finished` when it ends, each at its own time. A
- * `subAgentActivity` names the agent by the last part of its path; a `wait` or `closeAgent` gives the
- * states the Subagents ended in, with their answers. A spawn that failed is a start and a failed end,
- * with the state's message as the reason; one that names no thread stands for its Subagent by the
- * call's id, so the attempt still shows. Null for an item of another type.
- */
-function subagentEvents(item: ThreadItem): { at: number | null | undefined; event: SubagentEvent }[] | null {
-  if (item.type === 'subAgentActivity') {
-    const description = agentName(item.agentPath)
-    const ended = item.kind === 'completed' ? 'completed' : item.kind === 'interrupted' ? 'stopped' : null
-    const event = ended === null ? subagentEvent('started', item.agentThreadId, item.id, { description }) : subagentEvent('finished', item.agentThreadId, item.id, { description, status: ended })
-    return [{ at: item.startedAtMs, event }]
-  }
-  if (item.type !== 'collabAgentToolCall') return null
-  const started = item.startedAtMs
-  const done = item.completedAtMs ?? item.startedAtMs
-  if (item.status === 'failed') {
-    if (item.tool !== 'spawnAgent') return []
-    const agents = item.receiverThreadIds.length > 0 ? item.receiverThreadIds : [item.id]
-    return agents.flatMap((agent) => [
-      { at: started, event: subagentEvent('started', agent, item.id) },
-      { at: done, event: subagentEvent('finished', agent, item.id, { status: 'failed', summary: item.agentsStates[agent]?.message ?? null }) },
-    ])
-  }
-  if (item.tool === 'spawnAgent' || RESUMING_TOOLS.has(item.tool)) return item.receiverThreadIds.map((agent) => ({ at: started, event: subagentEvent('started', agent, item.id) }))
-  if (item.tool === 'interruptAgent') return item.receiverThreadIds.map((agent) => ({ at: done, event: subagentEvent('finished', agent, item.id, { status: 'stopped' }) }))
-  if (item.tool !== 'wait' && item.tool !== 'closeAgent') return []
-  return Object.entries(item.agentsStates).flatMap(([agent, state]) => {
-    const status = state === undefined ? null : ENDED_AS[state.status]
-    return status === null || state === undefined ? [] : [{ at: done, event: subagentEvent('finished', agent, item.id, { status, result: state.message }) }]
-  })
-}
-
 /** Whether Codex has no end of the item, whatever kind of tool it is: `inProgress` is the same word in each status. */
 const unfinished = (item: ThreadItem): boolean => 'status' in item && item.status === 'inProgress'
+
+/**
+ * When the thread last gave a sign, in ms: the latest time of its turns and items; null when they have none. A turn's own
+ * time is in whole seconds, so it counts to the end of its second. Not `thread.updatedAt`: Codex may move it when a thread
+ * is resumed, and worfy resumes its Sessions after a restart.
+ */
+function lastSign(turns: readonly Turn[]): number | null {
+  const times = turns.flatMap((turn) => [
+    ...[turn.startedAt, turn.completedAt].flatMap((at) => (typeof at === 'number' ? [at * 1000 + 999] : [])),
+    ...turn.items.flatMap(({ startedAtMs, completedAtMs }) => [startedAtMs, completedAtMs].flatMap((at) => (typeof at === 'number' ? [at] : []))),
+  ])
+  return times.length === 0 ? null : times.reduce((a, b) => Math.max(a, b))
+}
+
+/**
+ * Whether nothing of the thread runs any more (worfy-polish ticket 601): worfy started it, and it gave no sign since the
+ * worfy that reads it started, at `startedAt`. A Codex worfy runs ends with worfy, so what it left open is cut off. Null
+ * for `startedAt`: not known, and a thread of a terminal says nothing by its age: its turn may be a long quiet command.
+ * shortcut: a thread of worfy resumed in a terminal, whose command there is quiet since before worfy started, reads as cut
+ * off until its next item, redo when `thread/read` tells which process holds a turn.
+ */
+function deadThread(thread: Thread, startedAt: number | null): boolean {
+  const sign = startedAt === null || originOf(thread) !== 'worfy' ? null : lastSign(thread.turns ?? [])
+  return sign !== null && startedAt !== null && sign < startedAt
+}
 
 /**
  * Whether the turn may still run. Only the Codex that runs a turn knows it as `inProgress`: worfy reads the thread by an
  * app-server of its own, which gives a turn whose end is not recorded as `interrupted`, with no end time and no error
  * (codex-messages/threads.jsonl), so one that works in a terminal reads as one that was killed. Such a turn runs while it is
- * the last of the thread; the turn inside a `/review` runs as long as the review, its root, does.
+ * the last of the thread and the thread is not dead (deadThread); the turn inside a `/review` runs as long as the review,
+ * its root, does.
  */
-function mayRun(turns: readonly Turn[], turn: Turn): boolean {
+function mayRun(turns: readonly Turn[], turn: Turn, dead: boolean): boolean {
+  if (dead) return false
   const open = (each: Turn): boolean => each.status === 'inProgress' || (each.status === 'interrupted' && typeof each.completedAt !== 'number' && (each.error ?? null) === null)
   const root = turns.find(({ id }) => id === turn.rootTurnId) ?? turn
   const last = turns.at(-1)
@@ -200,8 +159,8 @@ function mayRun(turns: readonly Turn[], turn: Turn): boolean {
  * still run has none yet (mayRun), and the inner turn of a `/review` gets none: nothing completes it, so Codex names it
  * interrupted though the review went well (codex-messages/threads.jsonl).
  */
-function turnEnd(thread: Thread, turn: Turn, items: CodexItems): AgentEvent[] {
-  if ((turn.status !== 'failed' && turn.status !== 'interrupted') || mayRun(thread.turns, turn)) return []
+function turnEnd(thread: Thread, turn: Turn, items: CodexItems, dead: boolean): AgentEvent[] {
+  if ((turn.status !== 'failed' && turn.status !== 'interrupted') || mayRun(thread.turns, turn, dead)) return []
   const root = turn.rootTurnId === turn.id ? undefined : thread.turns.find(({ id }) => id === turn.rootTurnId)
   if (root?.items.some(({ type }) => type === 'enteredReviewMode') === true) return []
   return items.take({ method: 'turn/completed', params: { threadId: thread.id, turn } })
@@ -218,12 +177,19 @@ function turnEnd(thread: Thread, turn: Turn, items: CodexItems): AgentEvent[] {
  * ticket 504): in a turn that may still run (mayRun) it is a call that still works, in any other a call that was cut off,
  * whose end says so (cutOffResult). Either way a restart counts it among the calls that may or may not have run.
  *
- * A turn that failed or was interrupted ends with its `result` (turnEnd), at the time it ended.
+ * A turn that failed or was interrupted ends with its `result` (turnEnd), at the time it ended. An interrupted one ends the
+ * Subagents still open before it, as in the live chat (LiveSubagents), and so does the last turn of a dead thread: Codex
+ * records no end of a Subagent that worked on after its turn.
+ *
+ * `startedAt` is when the worfy that reads the thread started, in ms (deadThread); null when it is not known.
  */
-export function codexTranscript(thread: Thread): TranscriptEntry[] {
+export function codexTranscript(thread: Thread, startedAt: number | null = null): TranscriptEntry[] {
   // Only item/completed and the end of a turn go in: the context is asked for a turn's init, which a read never gives.
   const items = new CodexItems({ threadId: () => thread.id, cwd: () => thread.cwd, version: () => thread.cliVersion, model: () => thread.model ?? '', preset: () => '' })
   const turns = thread.turns ?? []
+  const dead = deadThread(thread, startedAt)
+  /** The Subagents that run at the entry being read, each with its last start. */
+  const open = new Map<string, SubagentEvent>()
   return turns.flatMap((turn: Turn) => {
     const turnStart = isoOf(turn.startedAt)
     const entry = (item: ThreadItem, event: AgentEvent, ms: number | null | undefined): TranscriptEntry => {
@@ -233,16 +199,26 @@ export function codexTranscript(thread: Thread): TranscriptEntry[] {
     const entries = turn.items.flatMap((item) => {
       if (item.type === 'userMessage') return [entry(item, { type: 'notice', kind: 'user', text: userText(item) }, item.startedAtMs)]
       const ofSubagents = subagentEvents(item)
-      if (ofSubagents !== null) return ofSubagents.map(({ at, event }) => entry(item, event, at))
+      if (ofSubagents !== null) {
+        for (const { event } of ofSubagents) {
+          if (event.phase === 'started') open.set(event.taskId, { ...event, description: event.description ?? open.get(event.taskId)?.description ?? null })
+          else open.delete(event.taskId)
+        }
+        return ofSubagents.map(({ at, event }) => entry(item, event, at))
+      }
       const use = unfinished(item) ? toolUse(item) : null
       if (use !== null) {
-        return [entry(item, use, item.startedAtMs), ...(mayRun(turns, turn) ? [] : cutOffResult(item).map((event) => entry(item, event, item.completedAtMs ?? item.startedAtMs)))]
+        return [entry(item, use, item.startedAtMs), ...(mayRun(turns, turn, dead) ? [] : cutOffResult(item).map((event) => entry(item, event, item.completedAtMs ?? item.startedAtMs)))]
       }
       const events = items.take({ method: 'item/completed', params: { threadId: thread.id, turnId: turn.id, item, completedAtMs: 0 } })
       return events.map((event) => entry(item, event, event.type === 'tool_use' ? item.startedAtMs : (item.completedAtMs ?? item.startedAtMs)))
     })
     const timestamp = isoOf(turn.completedAt) ?? entries.at(-1)?.timestamp ?? turnStart
-    return [...entries, ...turnEnd(thread, turn, items).map((event): TranscriptEntry => ({ uuid: turn.id, ...(timestamp === undefined ? {} : { timestamp }), sidechain: false, event }))]
+    const end = turnEnd(thread, turn, items, dead)
+    const over = end.some((event) => event.type === 'result' && event.interrupted) || (dead && turn === turns.at(-1))
+    const left = over ? [...open.values()].map(({ taskId, toolUseId, description }) => subagentEvent('finished', taskId, toolUseId ?? taskId, { description, status: 'stopped' })) : []
+    if (over) open.clear()
+    return [...entries, ...[...left, ...end].map((event): TranscriptEntry => ({ uuid: turn.id, ...(timestamp === undefined ? {} : { timestamp }), sidechain: false, event }))]
   })
 }
 
@@ -288,6 +264,8 @@ export interface CodexHistoryOptions {
   codexHomes?: () => Promise<readonly string[]>
   /** The rules paths compare by; process.platform by default. */
   platform?: NodeJS.Platform
+  /** When the worfy that asks started, in ms (deadThread); the start of this process by default. */
+  startedAt?: number
 }
 
 /** Every thread `thread/list` gives of a started app-server, of any folder: the newest first, THREAD_PAGES pages at most. */
@@ -307,6 +285,9 @@ export async function listCodexThreads(ask: CodexAsk): Promise<Thread[]> {
   return all
 }
 
+/** When this process started, in ms. */
+const processStart = (): number => Date.now() - process.uptime() * 1000
+
 /** The history part of the Codex driver over `options`. */
 export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart {
   const start = options.start ?? appCodexStarter
@@ -320,7 +301,7 @@ export function codexHistoryPart(options: CodexHistoryOptions = {}): HistoryPart
     async read(id) {
       if (!(await codexThere(homes))) throw new Error(`Codex has no thread ${id}: it has no home folder`)
       const answer = await withCodex(start, undefined, (ask) => ask.request<ThreadReadResponse, 'thread/read'>('thread/read', { threadId: id, includeTurns: true }, CODEX_ASK_TIMEOUT_MS))
-      return codexTranscript(answer.thread)
+      return codexTranscript(answer.thread, options.startedAt ?? processStart())
     },
     async usage(id) {
       if (!(await codexThere(homes))) throw new Error(`Codex has no thread ${id}: it has no home folder`)
@@ -345,9 +326,10 @@ const codexTurnOf = (thread: Thread, id: string | undefined): Turn | undefined =
  * end, and in its section's result how long it took and how it ended — which its items alone do not give. A turn of
  * worfy that is part of a Codex turn (a message steered into it) takes the start only when it is the first, and the end
  * and the result only when it is the last. A Subagent of Codex has no transcript: it is one lane with no steps.
+ * `startedAt`: as codexTranscript takes it.
  */
-export function codexOldTurn(thread: Thread, question: TurnQuestion): AgentTurnAnswer {
-  const entries = codexTranscript(thread)
+export function codexOldTurn(thread: Thread, question: TurnQuestion, startedAt: number | null = null): AgentTurnAnswer {
+  const entries = codexTranscript(thread, startedAt)
   // Without the ends of the turns: Codex's own, with their times, go on below, and a `result` among the events means a live Session there.
   const turns = agentTurns(mainThreadEvents(entries.filter(({ event }) => event.type !== 'result')), { vendor: 'codex' })
   const prompt = (at: number | null): TranscriptEntry | undefined => entries.find((entry) => entry.event.type === 'notice' && entry.event.kind === 'user' && entry.timestamp !== undefined && Date.parse(entry.timestamp) === at)
@@ -398,7 +380,7 @@ export function codexTurnReader(options: CodexHistoryOptions = {}): CodexTurnRea
     async turn(id, question) {
       if (!(await codexThere(homes))) return NO_CODEX_TURN
       const answer = await withCodex(start, undefined, (ask) => ask.request<ThreadReadResponse, 'thread/read'>('thread/read', { threadId: id, includeTurns: true }, CODEX_ASK_TIMEOUT_MS))
-      return codexOldTurn(answer.thread, question)
+      return codexOldTurn(answer.thread, question, options.startedAt ?? processStart())
     },
   }
 }

@@ -66,7 +66,7 @@ export function InterruptQuestion({ sessionId, action, silent, onKeep, onConfirm
   const keep = useRef<HTMLButtonElement>(null)
   const work = workOf(useTasksOf(sessionId), useVendorSubagentsAtWork(sessionId))
   const turn = useTurnOf(sessionId)
-  const { items, sure } = work
+  const { items } = work
   const more = items.length - NAMES_SHOWN
   return (
     <Dialog
@@ -107,7 +107,7 @@ export function InterruptQuestion({ sessionId, action, silent, onKeep, onConfirm
           Keep working
         </Button>
         {/* Not by the second click of a double click on the button that asked, which may stand right under this one. */}
-        <Button variant="danger" data-testid="interrupt-question-confirm" onClick={(event) => (event.detail > 1 ? undefined : onConfirm(sure ? items.length : 0))}>
+        <Button variant="danger" data-testid="interrupt-question-confirm" onClick={(event) => (event.detail > 1 ? undefined : onConfirm(work.tasks))}>
           {action}
         </Button>
       </div>

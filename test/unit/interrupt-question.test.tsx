@@ -203,6 +203,22 @@ describe('the question before an Interrupt', () => {
     expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 0)
   })
 
+  it('a Codex Session with a Subagent from the turn before counts each once, and the answer covers its tasks (worfy-polish ticket 601)', async () => {
+    const { useSubagentsStore } = await import('../../src/renderer/claude-home/subagents')
+    const agent = (id: string, description: string) =>
+      ({ id: `agent:${id}`, agentId: id, toolUseId: null, parentAgentId: null, name: null, subagentType: null, model: null, description, status: 'running', background: true, startedAt: 1, durationMs: null, summary: null, verdict: null, depth: 1, transcript: false, children: [] }) satisfies SubagentInfo
+    // The tree is asked for once in a while: it has no agent the tasks have only just told of.
+    useSubagentsStore.setState({ bySession: { [`/work/demo\0${SESSION}`]: { signals: [], files: [], found: true, tree: [agent('thr_a', 'docs'), agent('thr_b', 'parser')] } } })
+    listed = [task('thr_a', 'local_agent', 'docs'), task('thr_c', 'local_agent', 'release')]
+    const { done, press } = await mount()
+    await press()
+    expect(said()).toBe('3 agents work in the background. Interrupt may stop them too:')
+    expect(names()).toEqual(['docs', 'parser', 'release'])
+    // Main refuses an Interrupt that ends more tasks than the person agreed to.
+    await answer('interrupt-question-confirm')
+    expect(done).toHaveBeenCalledExactlyOnceWith(SESSION, 2)
+  })
+
   it('the title names what stops: the turn, the background tasks, or both, as it is now (worfy-polish ticket 582)', async () => {
     listed = [task('a')]
     more = { turn: false }

@@ -193,6 +193,8 @@ interface HarnessOptions {
   elsewhere?: (vendor: VendorId) => Promise<string | null>
   /** Auto-continue on for the Project (worfy-retry ticket 05): AutopilotDeps.retry with the switch on. */
   autoContinue?: boolean
+  /** AutopilotDeps.tasksGraceMs: the wait for a turn after the last background task ended. */
+  tasksGraceMs?: number
 }
 
 /**
@@ -386,6 +388,7 @@ function harness(options: HarnessOptions) {
     harness: () => 'plugin',
     keepAwake: () => ({ start: () => undefined, stop: () => undefined }),
     settleMs: 60_000,
+    ...(options.tasksGraceMs === undefined ? {} : { tasksGraceMs: options.tasksGraceMs }),
   })
   autopilots.push(autopilot)
   launcher.attachAutopilot(autopilot)
@@ -446,6 +449,26 @@ describe('Autopilot on a Codex Orchestrator (worfy-multi-vendor ticket 37)', () 
     expect(h.data()).toMatchObject({ sessionId: WAVE_THREAD, vendor: 'codex' })
     // The unattended Full access is not saved as the person's pick.
     expect([...h.picks.values()].every((picks) => picks.permissionMode !== 'bypassPermissions' && picks.permissionMode !== 'full-access')).toBe(true)
+  })
+
+  // worfy-polish ticket 601: a Codex Subagent that works on after the Wave's turn is a background task of the run.
+  it.each([
+    ['ends', false],
+    ['is gone with the process of Codex', true],
+  ])('waits for a Subagent that works on after the turn, until it %s', async (_name, dies) => {
+    const h = harness({ vendor: () => 'codex', scripts: ['turn', 'autopilot-subagent', 'resume'], hooksApproved: true, tasksGraceMs: 20 })
+    await h.autopilot.start(PROJECT, EPIC)
+    await until(() => h.autopilot.state(PROJECT).backgroundTasks === 1, 'the run to wait for the Subagent')
+    expect(h.autopilot.state(PROJECT)).toMatchObject({ status: 'running', backgroundTasks: 1 })
+    const tasks = async () => (await h.journal()).flatMap((event) => (event.kind === 'background-tasks' ? [event.tasks.map(({ description }) => description)] : []))
+    await until(async () => (await tasks()).length === 1, 'the line of the journal')
+    expect(await tasks()).toEqual([['impl_01']])
+    expect((await h.journal()).some((event) => event.kind === 'run-stopped' || event.kind === 'wave-finished')).toBe(false)
+    if (dies) children.findLast((child) => !hasExited(child))?.kill('SIGKILL')
+    // The fake ends the Subagent after this request.
+    else await h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!).commands()
+    await until(() => h.autopilot.state(PROJECT).status === 'stopped', 'the run to go on')
+    expect(h.autopilot.state(PROJECT).backgroundTasks).toBe(0)
   })
 
   it("starts on the Project's defaultVendor: a Node saved with a Claude Code session starts a new Codex thread on the Vendor's own model, and the next start resumes that thread", async () => {

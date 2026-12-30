@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DEFAULT_SETTINGS, type SessionSettings } from '../../src/shared/agent/settings'
 import { PermissionGate, UNKNOWN_AGENT } from '../../src/main/agent/permissions'
@@ -29,12 +29,18 @@ import { hasExited, within } from '../../src/main/agent/session/process'
 import { NOT_STARTED, type AgentProcess, type PermissionAsk, type PermissionAsker, type PermissionPick, type RefusalDetails, type SessionHandle, type SessionPart, type SessionStart } from '../../src/main/vendors/session'
 import { OUTPUT_AFTER_EXIT_MS } from '../../src/main/vendors/codex/app-server'
 import { UNATTENDED_DECLINED_MESSAGE } from '../../src/main/vendors/codex/approvals'
+import { codexTranscript } from '../../src/main/vendors/codex/history'
+import type { Thread } from '../../src/main/vendors/codex/protocol/ts/v2/Thread'
+import { agentTurns } from '../../src/shared/agent-turn/model'
+import { mainThreadEvents } from '../../src/shared/transcript/parse'
+import { idle } from '../../src/main/update/idle'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { sessionAttention } from '../../src/main/assistant/core/sources'
 import type { CodexRuntime } from '../../src/main/vendors/codex/binary'
 import { codexDriver } from '../../src/main/vendors/codex'
 import { CODEX_CAPABILITIES, codexCapabilities, codexRunnableModels } from '../../src/main/vendors/codex/capabilities'
-import { CODEX_COMPACT_PROMPT, codexSessions } from '../../src/main/vendors/codex/session'
+import { CODEX_COMPACT_PROMPT, codexSessions, SUBAGENT_LOOK_MS, SUBAGENT_LOOKS } from '../../src/main/vendors/codex/session'
+import { BACKGROUND_STALL_MS } from '../../src/shared/autopilot/cycle'
 import { dataRoot } from '../../src/main/storage/paths'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
@@ -1457,6 +1463,44 @@ describe('a Codex Session: the slash menu (worfy-multi-vendor ticket 22)', () =>
     expect(refused).toMatchObject({ type: 'result', subtype: 'error', error: expect.stringMatching(/^Codex did not run \/compact: Codex app-server refused thread\/compact\/start: fake app-server: waits for nothing: the script compact has ended/) as string })
   })
 
+  // Codex answers thread/compact/start with nothing: only turn/started names the turn to stop (worfy-polish ticket 601).
+  it('Interrupt after /compact, before Codex named its turn, stops it once it is named; the next turn is not touched', async () => {
+    const at = fake('compact-interrupt')
+    const session = await live(at)
+    await session.handle.send(message('/compact'))
+    await session.handle.interrupt()
+    expect(at.requests('turn/interrupt')).toEqual([])
+    // The fake names the turn after this request.
+    await session.handle.commands()
+    expect(await session.until(isResult, 'the result of the compaction')).toMatchObject({ interrupted: true })
+    expect(at.requests('turn/interrupt').map((request) => request.params)).toEqual([{ threadId: 'thr_fake_1', turnId: 'turn_c1' }])
+    await session.handle.send(message('Say hello'))
+    await eventually(() => session.events.filter(isResult).length === 2, 'the result of the next turn')
+    expect(session.events.filter(isResult)[1]).toMatchObject({ interrupted: false })
+    expect(at.requests('turn/interrupt')).toHaveLength(1)
+  })
+
+  it('an Interrupt after a /compact that Codex never began stops no later turn, and a refusal to stop is a notice', async () => {
+    const steps = scriptOf('compact-interrupt')
+    const compact = steps.findIndex((step) => step['expect'] === 'thread/compact/start')
+    const next = steps.findIndex((step) => step['expect'] === 'turn/start')
+    // The compaction names no turn at all: the message after it starts one.
+    const lost = fakeOf([...steps.slice(0, compact + 1), ...steps.slice(next)])
+    const session = await live(lost)
+    await session.handle.send(message('/compact'))
+    await session.handle.interrupt()
+    await session.handle.send(message('Say hello'))
+    expect(await session.until(isResult, 'the result of the next turn')).toMatchObject({ interrupted: false })
+    expect(lost.requests('turn/interrupt')).toEqual([])
+
+    const refusing = fakeOf([...steps.slice(0, compact + 2), { expect: 'skills/list', result: { data: [] } }, { expect: 'model/list', result: { data: [], nextCursor: null } }])
+    const other = await live(refusing)
+    await other.handle.send(message('/compact'))
+    await other.handle.interrupt()
+    await other.handle.commands()
+    expect(await other.until((event) => event.type === 'notice', 'the notice')).toMatchObject({ kind: 'notification', text: expect.stringMatching(/^Codex did not interrupt the turn: /) as string })
+  })
+
   it('/review reviews the uncommitted changes inline, and /review with text gives Codex those instructions', async () => {
     const at = fake('review')
     const session = await live(at)
@@ -1790,6 +1834,120 @@ describe('a Codex Session: a quiet turn (worfy-stuck-agents ticket 03)', () => {
         expect(session.openRequests()[0]).not.toHaveProperty('background')
       }
     } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+})
+
+// worfy-polish ticket 601: the Subagents of a live Codex Session, on scripts written after the protocol types.
+describe('the Subagents of a Codex Session while its turn runs and after it', () => {
+  const PARTS: SessionVendorParts = { capabilities: codexCapabilities, commands: { list: (handle) => handle.commands() } }
+  /** A Session over `at`, started, with its events. */
+  const started = async (at: Fake): Promise<{ session: Session; events: AgentEvent[]; results: () => number }> => {
+    const events: AgentEvent[] = []
+    // With the time of each, as the registry sends them on.
+    const session = new Session(at.root, at.part, (_id, event) => events.push({ ...event, at: Date.now() }), () => undefined, undefined, DEFAULT_SETTINGS, ATTENDED, PARTS)
+    session.start()
+    await eventually(() => session.state === 'idle', 'the Session is idle')
+    return { session, events, results: () => events.filter(isResult).length }
+  }
+  /** "Restart when idle", with this Session alone. */
+  const mayUpdate = (session: Session): boolean => idle({ sessions: () => [{ state: session.state, backgroundTasks: session.backgroundTasks().length, openRequests: session.openRequests().length }], autopilot: () => [] })
+  const lanes = (events: readonly AgentEvent[]) => agentTurns(events, { vendor: 'codex' }).at(-1)?.subagents.map(({ taskId, description, status, end }) => ({ taskId, description, status, over: end !== null }))
+  /** The thread as thread/read gives it after the script `name`, up to the step `until`. */
+  const readBack = (name: string, until?: (step: ScriptStep) => boolean): Thread => {
+    const all = scriptOf(name)
+    const steps = until === undefined ? all : all.slice(0, all.findIndex(until))
+    const of = (method: string) => steps.filter((step) => step['notify'] === method).map((step) => step['params'] as { threadId: string; turnId: string; item: object; turn: { id: string; status: string } }).filter(({ threadId }) => threadId === 'thr_fake_1')
+    const { thread } = (all.find((step) => step['expect'] === 'thread/start') as { result: { thread: Thread } }).result
+    const turns = of('turn/started').map(({ turn }) => {
+      const over = of('turn/completed').find((each) => each.turn.id === turn.id)?.turn
+      return { ...(over ?? { ...turn, status: 'interrupted' }), rootTurnId: turn.id, items: [{ type: 'userMessage', id: `u_${turn.id}`, clientId: null, content: [{ type: 'text', text: 'Do it', text_elements: [] }] }, ...of('item/completed').filter(({ turnId }) => turnId === turn.id).map(({ item }) => item)] }
+    })
+    return { ...thread, turns: turns as unknown as Thread['turns'] }
+  }
+
+  it('two Subagents are two lanes while the turn runs, and the same two after a restart; one that works on holds an Update till its end', async () => {
+    const at = fake('subagents-turn')
+    const { session, events, results } = await started(at)
+    try {
+      session.send('Do it')
+      await eventually(() => results() === 1 && session.state === 'idle', 'the end of the turn')
+      const parser = { taskId: 'thr_sub_a', description: 'parser', status: 'completed', over: true }
+      const docs = { taskId: 'thr_sub_b', description: 'docs' }
+      const running = events.slice(0, events.findIndex((event) => event.type === 'result'))
+      expect(lanes(running)).toEqual([parser, { ...docs, status: null, over: false }])
+      const both = running.findIndex((event) => event.type === 'subagent' && event.taskId === 'thr_sub_b')
+      expect(lanes(running.slice(0, both + 1))).toEqual([{ ...parser, status: null, over: false }, { ...docs, status: null, over: false }])
+
+      expect(session.backgroundTasks()).toMatchObject([{ taskId: 'thr_sub_b', description: 'docs' }])
+      expect(mayUpdate(session)).toBe(false)
+      // The fake ends the Subagent after this request.
+      await session.commands()
+      await eventually(() => session.backgroundTasks().length === 0, 'the end of the Subagent')
+      expect(mayUpdate(session)).toBe(true)
+      expect(lanes(events)).toEqual([parser, { ...docs, status: 'completed', over: true }])
+      expect(results()).toBe(1)
+
+      // After a restart the items of the thread say the same; Codex records no end of one that worked on, so worfy's start ends it.
+      const history = (startedAt?: number) => lanes(mainThreadEvents(codexTranscript(readBack('subagents-turn'), startedAt)))
+      expect(history()).toEqual([parser, { ...docs, status: null, over: false }])
+      expect(history(Date.now())).toEqual([parser, { ...docs, status: 'stopped', over: true }])
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
+  it('no end from Codex holds nothing: neither one with no turn, nor one of an interrupted turn, nor one whose process died', async () => {
+    const at = fake('subagents-no-end')
+    const { session, events, results } = await started(at)
+    const ends = () => events.flatMap((event) => (event.type === 'subagent' && event.phase === 'finished' ? [[event.taskId, event.status]] : []))
+    try {
+      session.send('Do it')
+      await eventually(() => results() === 1 && session.state === 'idle', 'the first turn')
+      expect(ends()).toEqual([['thr_sub_c', 'stopped']])
+      expect(session.backgroundTasks().map(({ taskId }) => taskId)).toEqual(['thr_sub_b'])
+
+      session.send('Go on')
+      await eventually(() => session.state === 'busy' && at.requests('turn/start').length === 2, 'the second turn')
+      await session.interrupt()
+      await eventually(() => results() === 2 && session.state === 'idle', 'the interrupted turn')
+      expect(ends()).toEqual([['thr_sub_c', 'stopped'], ['thr_sub_b', 'stopped']])
+      expect(mayUpdate(session)).toBe(true)
+
+      session.send('Once more')
+      await eventually(() => results() === 3 && session.state === 'idle', 'the third turn')
+      expect(session.backgroundTasks().map(({ taskId }) => taskId)).toEqual(['thr_sub_e'])
+      expect(mayUpdate(session)).toBe(false)
+      // The fake exits after this request.
+      void session.commands()
+      await eventually(() => session.state !== 'idle', 'the death of the process')
+      expect(session.backgroundTasks()).toEqual([])
+      expect(mayUpdate(session)).toBe(true)
+    } finally {
+      session.close()
+      await session.exited()
+    }
+  })
+
+  it('one that gives no sign for longer than Autopilot waits is given up; each sign starts the count again', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const at = fake('subagents-turn')
+    const { session, results } = await started(at)
+    try {
+      session.send('Do it')
+      await eventually(() => results() === 1 && session.state === 'idle', 'the end of the turn')
+      expect(SUBAGENT_LOOKS * SUBAGENT_LOOK_MS).toBeGreaterThan(BACKGROUND_STALL_MS)
+      vi.advanceTimersByTime((SUBAGENT_LOOKS - 1) * SUBAGENT_LOOK_MS)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(session.backgroundTasks()).toHaveLength(1)
+      vi.advanceTimersByTime(SUBAGENT_LOOK_MS)
+      await eventually(() => session.backgroundTasks().length === 0, 'the end worfy gives it')
+      expect(mayUpdate(session)).toBe(true)
+    } finally {
+      vi.useRealTimers()
       session.close()
       await session.exited()
     }

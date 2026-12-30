@@ -265,6 +265,15 @@ describe('one event at a time', () => {
     expect(reads).toBeLessThanOrEqual(4)
   })
 
+  it('a Codex Subagent that ended and was set working again has its line again, from its new steps (worfy-polish ticket 601)', () => {
+    const SUB = 'thr_sub_1'
+    const task = (phase: 'started' | 'finished'): AgentEvent => ({ type: 'subagent', phase, taskId: SUB, toolUseId: SUB, description: 'parser', subagentType: null, status: phase === 'started' ? null : 'completed', summary: null })
+    const lines = (...events: AgentEvent[]) => agentStatusLines(agentStatusOf(events), { [SUB]: [call('cmd_1', 'commandExecution', { command: 'pnpm test' }, AT, SUB)] }).subagents
+    expect([...lines(prompt(), task('started')).keys()]).toEqual([SUB])
+    expect([...lines(prompt(), task('started'), task('finished')).keys()]).toEqual([])
+    expect([...lines(prompt(), task('started'), task('finished'), task('started')).keys()]).toEqual([SUB])
+  })
+
   it('the tracker takes a delta the store joined to the last one, and the event appended after it in the same update, without a pass', () => {
     const track = statusTracker()
     const events = history(5000, [done('x', AT + 8000), thinkingDelta('weigh')])
