@@ -53,6 +53,7 @@ import { isInsidePath } from '../claude-home/registry'
 import type { ConnectScript, ScriptRun } from './connect'
 import { folderMissing, placeOf, profilesOfPath, type GateEntry } from './missing-folder'
 import { projectOfFolder } from './project-of-folder'
+import { parseJsonText } from '../storage/json-text'
 
 interface ListedProject {
   id: string
@@ -114,7 +115,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 /** The Profile's own file, or an empty object when it cannot be read: the Harness removes a broken one all the same. */
 function readProfile(profileDir: string): Record<string, unknown> {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(join(profileDir, 'profile.json'), 'utf8'))
+    const parsed: unknown = parseJsonText(readFileSync(join(profileDir, 'profile.json'), 'utf8'))
     return isObject(parsed) ? parsed : {}
   } catch {
     return {}

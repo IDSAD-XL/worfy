@@ -463,7 +463,7 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   changes, when the 10 seconds are over, when the missed events are no longer all kept, when the other worfy started
   again, or when the access level changed. Meanwhile calls wait for the next connection and run in the order they were
   made; a call of a window that has closed or loaded another page does not run, unless it lets go of something. A read that the drop left without an
-  answer is asked again, once. Both sides need a build that names its stream of events in `hello`; with an older build
+  answer is asked again, once; only `assistantHome.tell`, which shows a system notification, is not. Both sides need a build that names its stream of events in `hello`; with an older build
   on either side every drop changes the epoch.
 - **A drop that left a write without an answer changes the epoch.** The write may have run or not, and what the window
   does next may hang on it: the keys of a Terminal go one call each. The write is not repeated. It answers
@@ -479,7 +479,8 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   their one Assistant works, or that the sender shares none with the other
   ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). The pair itself is made, moved and ended over IPC
   channels, `assistantHome.*` ([Assistant](assistant.md#one-assistant-for-two-machines)): what changes the other Machine
-  needs Full access there, what moves with the Assistant and what it asks of the Projects there are read with Read only too, and only the Machine of the pair gets it. `hello` also carries the build version and,
+  needs Full access there, what moves with the Assistant and what it asks of the Projects there are read with Read only too, and only the Machine of the pair gets it. `assistantHome.tell`, which asks the other Machine to show the Assistant's one
+  notification, goes with Read only too. `hello` also carries the build version and,
   since worfy-acceptance ticket 07, the platform (`mac`, `windows` or `linux`). Main keeps both for the connection the
   calls use while it is open, and windows get them with `linked.state`. An older build sends no platform, and its
   receiver drops the field.

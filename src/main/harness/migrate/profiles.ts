@@ -12,7 +12,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { ProfileFields } from '../../../shared/ipc/harness-migration'
+import { gitEnv } from '../../workflow/main-ref'
 import { defaultAttribution } from '../attribution'
+import { parseJsonText } from '../../storage/json-text'
 
 export interface Homes {
   claudeHome: string
@@ -142,7 +144,7 @@ export function gitTopLevel(dir: string, env: NodeJS.ProcessEnv = process.env): 
     const top = execFileSync('git', ['-C', current, 'rev-parse', '--show-toplevel'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-      env: { ...env, GIT_OPTIONAL_LOCKS: '0' },
+      env: gitEnv(env),
     }).trim()
     return top === '' ? null : top
   } catch {
@@ -239,7 +241,7 @@ export function readLegacyProfiles(
     const text = readFileSync(jsonPath, 'utf8')
     let json: unknown
     try {
-      json = JSON.parse(text)
+      json = parseJsonText(text)
     } catch {
       continue
     }

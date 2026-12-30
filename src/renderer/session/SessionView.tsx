@@ -4,6 +4,7 @@ import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { failureReason } from '../../shared/ipc/channels'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
+import { isArchived } from '../../shared/layout/types'
 import { isVendorId, UNNAMED_VENDOR, vendorLabel } from '../../shared/vendors/vendor'
 import { turnBack, useSessionMode } from '../agent-turn/session-mode'
 import { SequenceView } from '../agent-turn/SequenceView'
@@ -48,7 +49,7 @@ import { useSessionNodeView } from './node-sessions'
 import { railBlocks, type RailBlock } from './rail/index'
 import { SessionRail } from './SessionRail'
 import { useShowSession } from './shown-session'
-import { ensureAgentEvents, joinPastAndLive, keepsTurnBeforeResume, useSessionControls, useSessionLog } from './store'
+import { ensureAgentEvents, joinPastAndLive, keepsTurnBeforeResume, useSessionControls, useSessionLog, useSessionLogs } from './store'
 import { Transcript } from './Transcript'
 import { VendorBadge } from './VendorBadge'
 import { DetailedButton } from './DetailedButton'
@@ -287,6 +288,8 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // A turn waiting for a permission answer still runs: Interrupt refuses the request (ticket 21).
   const busy = state === 'busy' || state === 'needs_permission'
   const { queue } = useSessionControls(sessionId)
+  // What waits is known of a live Session alone: a closed one may be a Node whose Continue sends it (view.restart).
+  const queued = useMemo(() => (state === 'closed' || queue === null ? null : queue.items.map((item) => typedText(item.text))), [state, queue])
   // The SDK session id: the live id once it is Claude Code's own — a resumed Session's is a temporary
   // `pending-…` until system/init (src/main/agent/session.ts) — else the one the Session resumes.
   const claudeSessionId = sessionId !== null && !sessionId.startsWith('pending-') ? sessionId : (transcriptId ?? null)
@@ -303,30 +306,6 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const orchestratorNode = savedNode?.kind === ORCHESTRATOR_KIND
   const otherSession = savedNode !== undefined ? !orchestratorNode : orchestrator === undefined && nodeSession !== undefined
   const toOrchestrator = otherSession && !product
-  // ⌘F (worfy-ui ticket 26): the live events and the transcript before them; main searches the part
-  // of the file not read yet — only once the window shows a turn from before Resume (pastSettled).
-  const logRef = useRef<HTMLDivElement>(null)
-  const beforeResume = useMemo(() => keepsTurnBeforeResume(events.slice(0, events.length - live.length)), [events, live])
-  const find = useTranscriptFind({
-    events,
-    firstIndex,
-    compact: !detailed,
-    product,
-    log: logRef,
-    source:
-      root === undefined || transcriptId === undefined
-        ? undefined
-        : {
-            root,
-            sessionId: transcriptId,
-            earlier: past.earlier,
-            opening: past.opening,
-            loadEarlier: () => loadEarlierTranscript(root, transcriptId),
-            earlierNow: () => sessionTranscriptNow(root, transcriptId).earlier,
-            settled: pastSettled(beforeResume, live.length, past.earlier),
-            settle: loadPast,
-          },
-  })
   const heading = orchestrator !== undefined || nodeSession === undefined ? 'Orchestrator' : product ? 'Product Session' : 'Session'
   // The Vendor whose agent runs the Session, the Orchestrator's too (worfy-multi-vendor ticket 24, worfy-polish ticket
   // 310): its view's, else the one its Node saved, Claude Code for a Node saved without one.
@@ -337,6 +316,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const conversationVendor = orchestratorNode && claudeSessionId !== sessionId ? savedVendor : vendor
   // «orch» is the Orchestrator's alone (worfy-daily ticket 24); any other Session answers by its Vendor's name, «claude» or «codex».
   const assistantLabel = orchestrator !== undefined || orchestratorNode ? 'orch' : vendorLabel(vendor, 'agent')
+  const logRef = useRef<HTMLDivElement>(null)
   // Comments on quotes of the agent's messages (worfy-polish ticket 102): kept per SDK session, as its
   // messages are; none on a read-only screen, which has no input field to send them.
   const readOnly = useReadOnly()
@@ -438,10 +418,38 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // where the Session does, so a skill not called in them was not called.
   const polls = usePolls({
     events,
-    whole: !pastControl && log.first === 0 && (transcriptId === undefined || (past.loaded && past.first === 0)),
-    session: conversationVendor === UNNAMED_VENDOR ? `${projectId}/${claudeSessionId ?? nodeId}` : null,
+    latest: () => withRecords(joinPastAndLive(past.events, sessionId === null ? live : (useSessionLogs.getState().logs[sessionId]?.events ?? live)), records),
+    whole: !pastControl && log.first === 0 && (transcriptId === undefined || (past.loaded && past.first <= 0)),
+    // Under the id the comments on quotes are kept by. Before a Session has one, its agent has said nothing.
+    session: conversationVendor === UNNAMED_VENDOR ? quotesKey : null,
     sessionId,
-    refusal: readOnly ?? (sessionId === null || state === 'closed' ? 'Resume this Session to answer' : null),
+    refusal: readOnly ?? (sessionId === null || state === 'closed' || (savedNode !== undefined && isArchived(savedNode)) ? 'Resume this Session to answer' : null),
+    queued,
+  })
+
+  // ⌘F (worfy-ui ticket 26): the live events and the transcript before them; main searches the part
+  // of the file not read yet — only once the window shows a turn from before Resume (pastSettled).
+  const beforeResume = useMemo(() => keepsTurnBeforeResume(events.slice(0, events.length - live.length)), [events, live])
+  const find = useTranscriptFind({
+    events,
+    firstIndex,
+    compact: !detailed,
+    product,
+    log: logRef,
+    polls,
+    source:
+      root === undefined || transcriptId === undefined
+        ? undefined
+        : {
+            root,
+            sessionId: transcriptId,
+            earlier: past.earlier,
+            opening: past.opening,
+            loadEarlier: () => loadEarlierTranscript(root, transcriptId),
+            earlierNow: () => sessionTranscriptNow(root, transcriptId).earlier,
+            settled: pastSettled(beforeResume, live.length, past.earlier),
+            settle: loadPast,
+          },
   })
 
   // The transcript and the input field: the body of a plain Session, the chat of a Product Session.

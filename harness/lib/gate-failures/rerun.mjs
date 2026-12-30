@@ -53,6 +53,7 @@ import {
 
 const require = createRequire(import.meta.url)
 const locks = require("../e2e-lock.cjs")
+const { renameBusy } = require("../rename-busy.cjs")
 
 export const summary = "run the failed tests of a red run again one at a time on its SHA (--run <id> | --last, --file, --limit N, --dry-run)"
 
@@ -154,7 +155,12 @@ function writeRerunFile(state, record) {
     const file = path.join(dir, recordFileName(record))
     const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.tmp`)
     fs.writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`)
-    fs.renameSync(tmp, file)
+    try {
+        renameBusy(tmp, file)
+    } catch (e) {
+        fs.rmSync(tmp, { force: true })
+        throw e
+    }
     return file
 }
 

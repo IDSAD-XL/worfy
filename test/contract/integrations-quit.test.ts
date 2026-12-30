@@ -273,6 +273,16 @@ describe('worfy goes on (worfy-polish ticket 470)', () => {
     await goneSoon(started)
   }, ms(30_000))
 
+  // The MCP SDK gives that end the code -32000, which is a service's own code too (worfy-polish ticket 596).
+  it('a server that ended in the middle of a call gave no answer: the call may have run', async () => {
+    const id = addServer('Local tool', {})
+    await proxy.serviceToolsOf(id)
+    const running = proxy.request(id, 'slow', { ms: ms(20_000) }, ms(20_000))
+    await vi.waitFor(() => expect(readFileSync(log, 'utf8')).toContain('slow '), { timeout: ms(5_000) })
+    process.kill(started()[0]!)
+    expect(await running).toMatchObject({ ok: false, failure: { kind: 'connection', unanswered: true } })
+  }, ms(30_000))
+
   it('a server that failed initialize is ended with the process it started', async () => {
     vi.mocked(execFile).mockClear()
     await expect(proxy.serviceToolsOf(addServer('Refuses', { ...STUBBORN, STUB_REFUSE_INIT: '1' }))).rejects.toThrow(/not today/u)

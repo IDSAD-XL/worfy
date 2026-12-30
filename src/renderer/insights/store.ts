@@ -68,36 +68,44 @@ const inFront = (): boolean => document.hasFocus() && document.visibilityState =
 /** How often a window that shows the notice looks whether it is in front: a page is not always told that worfy went behind. */
 const LOOK_MS = 500
 
-/** Calls `seen` once `shown` held for NOTICE_SEEN_MS in one go while the window was in front, `behind` when it is not in front. */
+/** Calls `seen` once the window was in front for NOTICE_SEEN_MS in one go, `behind` when it is not in front; answers its end. */
+export function watchSeen(seen: () => void, behind?: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let held = 0
+  const look = (): void => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      held += LOOK_MS
+      look()
+    }, LOOK_MS)
+    if (!inFront()) {
+      held = 0
+      behind?.()
+    } else if (held === NOTICE_SEEN_MS) {
+      // Once: when main could not save it, the button tries again, and so does the next time in front.
+      seen()
+    }
+  }
+  look()
+  window.addEventListener('blur', look)
+  document.addEventListener('visibilitychange', look)
+  return () => {
+    clearTimeout(timer)
+    window.removeEventListener('blur', look)
+    document.removeEventListener('visibilitychange', look)
+  }
+}
+
+/** The same while `shown` holds. */
 export function useSeen(shown: boolean, seen: () => void, behind?: () => void): void {
   const onSeen = useEffectEvent(seen)
   const onBehind = useEffectEvent(() => behind?.())
   useEffect(() => {
     if (!shown) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let held = 0
-    const look = (): void => {
-      clearTimeout(timer)
-      if (!inFront()) {
-        held = 0
-        onBehind()
-      } else if (held === NOTICE_SEEN_MS) {
-        // Once: when main could not save it, the button tries again, and so does the next time in front.
-        onSeen()
-      }
-      timer = setTimeout(() => {
-        held += LOOK_MS
-        look()
-      }, LOOK_MS)
-    }
-    look()
-    window.addEventListener('blur', look)
-    document.addEventListener('visibilitychange', look)
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener('blur', look)
-      document.removeEventListener('visibilitychange', look)
-    }
+    return watchSeen(
+      () => onSeen(),
+      () => onBehind(),
+    )
   }, [shown])
 }
 

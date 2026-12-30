@@ -190,6 +190,24 @@ describe('FolderBrowser', () => {
     expect(screen.getByTestId('folder-browser-error').textContent).toBe('No permission to read C:\\Users\\someone\\locked')
   })
 
+  it.each([
+    ['Up', 'C:\\Users'],
+    ['Home', 'C:\\Users\\someone'],
+  ])('%s works while a folder opens, and wins over that folder; it does not go inactive meanwhile (worfy-polish ticket 595)', async (name, path) => {
+    await open()
+    holdPaths.add('C:\\Users\\someone\\code')
+    const button = screen.getByRole('button', { name }) as HTMLButtonElement
+    fireEvent.click(within(rowNamed('code')).getByRole('button'))
+    expect(screen.getByTestId('folder-browser').getAttribute('data-loading')).toBe('yes')
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    expect(asked).toEqual([null, 'C:\\Users\\someone\\code', name === 'Up' ? path : null])
+    await settled()
+    expect(shownPath()).toBe(path)
+    await act(async () => held.get('C:\\Users\\someone\\code')?.())
+    expect(shownPath()).toBe(path)
+  })
+
   it('Escape and Cancel cancel', async () => {
     const { cancelled } = await open()
     fireEvent.keyDown(screen.getByTestId('folder-browser'), { key: 'Escape' })

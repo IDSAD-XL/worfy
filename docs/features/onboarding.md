@@ -70,7 +70,7 @@ as "Fix", in the primary colour; its tooltip says what it does ("Use alice"). Th
 | Claude Code, Codex | Sign-in · `<label>` | One row per [Vendor account](vendors.md) added after the first: the sign-in read in its folder | Failed when not signed in, with "Sign in…", which opens the account's sign-in Terminal. A Claude Code account's row is critical only while a Project of the list uses it; a Codex account's row is never critical |
 | Codex | MCP sign-ins · `<label>` | With two Codex accounts or more, whether each Codex folder keeps its MCP sign-ins in a file (`mcp_oauth_credentials_store = "file"` in its `config.toml`) | Warning, non-critical, when it does not: the accounts then share them in the system keychain. "Fix" asks first, then writes that line into that folder's `config.toml`; one that is a link stays a link and the file it leads to is written, with its permissions kept. When the top level of the file cannot be read (a string or an array without an end) or sets the key twice, nothing is written, and the error names the line to correct by hand |
 | Claude Code | Claude Code in the terminal | `claude --version` against the version this build carries | Warning when missing, older or unreadable, with `claude update` unless it is missing. Sessions in worfy run their own copy either way |
-| Command-line tools | git, gh, jq | `--version` | Failed, with `brew install <tool>`, which needs Homebrew, as the row of a missing tool says; the git of macOS without the Command Line Tools fails with `xcode-select --install`; `unknown`, with nothing to install, when it gave no answer within 15 s |
+| Command-line tools | git, gh, jq | `--version` | Failed, with `brew install <tool>`, which needs Homebrew, as the row of a missing tool says; the git of macOS without the Command Line Tools fails with `xcode-select --install`, and one stopped by the license of Xcode with `sudo xcodebuild -license accept` (below); `unknown`, with nothing to install, when it gave no answer within 15 s |
 | Command-line tools | git identity | `user.name` and `user.email`, asked outside any repository | Warning, with the two `git config --global` commands |
 | Command-line tools | node | Version 22 or newer | Failed, with `brew install node`; `unknown`, with nothing to install, when it gave no answer within 15 s |
 | GitHub | GitHub accounts | `gh auth status` | Failed when gh is missing, and when no account is signed in, with "Sign in…"; `unknown`, without a button, when gh gave no answer within 15 s |
@@ -117,6 +117,17 @@ attempt failed: …", until the next attempt or until the check itself passes.
 **"Check again"** first reads the login shell environment again, so a tool added by an rc file since the start shows up. A
 Project of the sidebar whose Layout failed to read then tries again at once. It answers when the rows checked over the
 network have answered too.
+
+**git stopped by the license of Xcode.** After Xcode was installed or updated by itself, the git of macOS answers every
+command with an error until a person accepts Apple's license. The row git then says "git is stopped by the Xcode license"
+and gives `sudo xcodebuild -license accept`, with the note that the command accepts Apple's license. worfy neither runs it
+nor accepts anything for you. As the other screens have no git to read from, each window says it once too, in a message
+with "Copy command" and "Open Health"; it goes by itself when git answers again. Closed, it does not come back until git
+has worked in between. On macOS the row also asks the git worfy itself finds: a worfy opened from Finder does not have the
+PATH of your terminal, so the git of Xcode may be stopped while the terminal has another one. The two git rows are
+checked again when a read of worfy meets the refusal, when the git of those reads answers after it (a fetch that works by
+another git does not count), and, while the row says so, each time a
+worfy window gets the focus.
 
 **The report between checks.** The rows always come with their level: `critical` when the main work does not go without
 the row, `non-critical` when a feature only degrades. `gh` and GitHub accounts are critical only while a Project of this
@@ -202,6 +213,9 @@ action counts only while its check does not pass, so a cause fixed outside worfy
 - `src/main/first-run/health-reports.ts` holds the report between checks: the rows of the last checks, the rows checked over
   the network, the features' messages (`reportFailure`, `reportOk`) and the checks of one row. The level of each row is
   `src/shared/health/severity.ts`, with the worst level of a report.
+- `src/main/first-run/git-row.ts` checks the two git rows again as the license of Xcode stops git and lets it go. What git
+  answered worfy's reads is noted in `src/main/git/xcode-license.ts`, the message of the window is
+  `src/renderer/shell/xcode-license-toast.ts`, and the command is in `src/shared/health/xcode-license.ts`.
 - `src/main/ipc/first-run.ts` wires them to the app, writes and reads the mark, and tells Getting started about each report. The
   channels are in `src/shared/ipc/first-run.ts`, all with the access mark `local`; `firstRun.reportChanged` carries each
   change of the report.
@@ -210,6 +224,7 @@ action counts only while its check does not pass, so a cause fixed outside worfy
   Fix, and runs the actions for the dialog and for `src/renderer/settings/HealthSection.tsx`. `src/renderer/shell/first-run-store.ts` keeps the state outside React.
 - `WORFY_FIRST_RUN_AUTO=0` keeps the dialog from opening by itself, for e2e runs other than its own.
 - Main tests: `test/contract/first-run-checks.test.ts`, `test/contract/health-reports.test.ts`,
+  `test/contract/health-git-row.test.ts`, `test/unit/xcode-license-toast.test.tsx`,
   `test/unit/health-severity.test.ts`, `test/unit/settings-health.test.tsx`, `test/unit/first-run-windows.test.ts`,
   `test/unit/first-run-concepts.test.tsx` and `test/e2e/first-run.spec.ts`, which uses the stand-in tools of
   `test/fixtures/first-run-tools/`.

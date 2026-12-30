@@ -11,13 +11,14 @@ const OURS = 'from-worfy'
 /**
  * Why there is no result:
  * - `token`: GitHub does not take the token or does not know the repository. Every request would end so.
+ * - `rights`: the token may not do this, a token for reading only, say. Every request that writes would end so.
  * - `limit`: too many requests. The same.
  * - `other`: this request was refused.
  * - `lost`: no answer, or one of a broken server. What was asked may have happened.
  */
 export class GitHubError extends Error {
   constructor(
-    readonly reason: 'token' | 'limit' | 'other' | 'lost',
+    readonly reason: 'token' | 'rights' | 'limit' | 'other' | 'lost',
     readonly status?: number,
   ) {
     super(`GitHub: ${reason}${status === undefined ? '' : ` ${status}`}`)
@@ -33,10 +34,17 @@ const issueSchema = z.object({
 export type Issue = z.infer<typeof issueSchema>
 const commentSchema = z.object({ body: z.string().nullable() })
 
-async function isLimit(response: Response): Promise<boolean> {
-  if (response.status === 429) return true
-  if (response.status !== 403) return false
-  return response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(await response.text())
+async function reasonOf(response: Response): Promise<GitHubError['reason']> {
+  const { status, headers } = response
+  if (status >= 500) return 'lost'
+  if (status === 429) return 'limit'
+  if (status === 403) {
+    const said = await response.text().catch(() => '')
+    if (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(said)) return 'limit'
+    if (/not accessible by personal access token/i.test(said)) return 'rights'
+  }
+  // 410: the issues of the repository are switched off, or this one was deleted.
+  return [401, 403, 404, 410].includes(status) ? 'token' : 'other'
 }
 
 export class GitHub {
@@ -70,12 +78,7 @@ export class GitHub {
       throw new GitHubError('lost')
     }
     const { status } = response
-    if (!response.ok) {
-      if (status >= 500) throw new GitHubError('lost', status)
-      if (await isLimit(response).catch(() => false)) throw new GitHubError('limit', status)
-      // 410: the issues of the repository are switched off, or this one was deleted.
-      throw new GitHubError([401, 403, 404, 410].includes(status) ? 'token' : 'other', status)
-    }
+    if (!response.ok) throw new GitHubError(await reasonOf(response), status)
     const parsed = schema.safeParse(await response.json().catch(() => undefined))
     if (!parsed.success || parsed.data === undefined) throw new GitHubError('lost', status)
     this.answered = true

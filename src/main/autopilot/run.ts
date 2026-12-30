@@ -5463,7 +5463,8 @@ export class Autopilot {
     if (prs === undefined || run.waveTickets.size === 0) return []
     const branches = [...run.waveTickets].map((num) => `${run.epic}/${ticketNumber(num)}`)
     try {
-      return (await prs.read(run.root, branches)).pulls
+      // By the branch alone: what somebody writes on the PR of their own fork is not this run's (worfy-polish ticket 593).
+      return (await prs.read(run.root, branches)).pulls.filter((pull) => pull.foreignFork !== true)
     } catch (error) {
       console.warn(`[autopilot] ${run.projectId}: could not read the pull requests`, error)
       return []

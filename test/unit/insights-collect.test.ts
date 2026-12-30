@@ -566,6 +566,45 @@ describe('the quit', () => {
   })
 })
 
+describe('the count of the cases of this computer', () => {
+  const cases = (): { count: number; lastBuild: number | null; lastDay: string }[] => (existsSync(insights('fixed.json')) ? (JSON.parse(readFileSync(insights('fixed.json'), 'utf8')) as { errors: never[] }).errors : [])
+
+  it('grows as the day closes, not before, with the errors of the logs and those that are too many for the Report', async () => {
+    writeFileSync(join(folder, 'process-gone.jsonl'), `${JSON.stringify({ time: new Date(NOON).toISOString(), process: 'GPU', reason: 'crashed', exitCode: 5 })}\n`)
+    const made = collector()
+    for (let index = 0; index < 51; index += 1) made.take(record(`[label-${String.fromCharCode(97 + (index % 26))}${index < 26 ? '' : 'z'}] it failed`))
+    await round(() => countOf() === 51)
+    expect(cases()).toEqual([])
+    const { errors } = await report(made)
+    expect([errors.length, cases().length]).toEqual([50, 52])
+    expect(new Set(cases().map(({ count, lastBuild, lastDay }) => `${count} ${lastBuild} ${lastDay}`))).toEqual(new Set(['1 3522 2026-12-28']))
+  })
+
+  it('is not doubled by a close that was cut off before the day was forgotten', async () => {
+    const first = collector()
+    first.take(record('[update] it failed'))
+    first.take(record('[update] it failed'))
+    first.stop()
+    const before = readFileSync(insights('day.json'))
+    const second = collector()
+    await report(second)
+    second.stop()
+    expect(cases().map(({ count }) => count)).toEqual([2])
+    writeFileSync(insights('day.json'), before)
+    collector()
+    await round(() => counted().every(({ day }) => day === '2026-12-29'))
+    expect(cases().map(({ count }) => count)).toEqual([2])
+  })
+
+  it('that the disk refuses costs the Report nothing', async () => {
+    mkdirSync(insights('fixed.json'), { recursive: true })
+    const made = collector()
+    made.take(record('[update] it failed'))
+    expect((await report(made)).errors).toHaveLength(1)
+    expect(warned).toEqual([expect.stringMatching(/^the errors of a day were not counted for the person: E[A-Z]+$/)])
+  })
+})
+
 describe('a restart', () => {
   it('in the middle of the day neither loses nor doubles the count', async () => {
     const first = collector()

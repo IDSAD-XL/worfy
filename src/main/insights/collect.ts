@@ -15,6 +15,7 @@
 //   round asks for the names even with nothing to clean: a Project may leave the list before its name is in the log.
 // - The lines of the log around an error the server asks about are kept as they are cleaned, the last of them in memory and
 //   those of the error with its count. app.log itself is never read: a name in a line of an earlier worfy may be known no more.
+// - A day that closes is counted into ./fixed/store.ts too: how often each error came here, for the toast «Fixed: …» (ticket 11).
 // - What cannot be cleaned is left out: its text goes nowhere, and app.log says so without quoting it. An Autopilot stop,
 //   a process that ended and a block of the main thread carry only words of worfy's own and need no cleaning.
 import { hash as nodeHash, randomUUID } from 'node:crypto'
@@ -29,6 +30,7 @@ import { parseProcessGoneLine } from '../diagnostics/process-gone'
 import { blockLogFiles, parseBlockLine, runLabelled } from '../perf/watchdog'
 import { readJsonFile } from '../storage/json-file'
 import { Cleaner, type PrivateNames } from './clean'
+import { countCases } from './fixed/store'
 import { DAY_MS, dayOf, OUTBOX_DAYS, writePrivate, writeReport } from './outbox'
 import type { UseCounter } from './usage/count'
 
@@ -82,6 +84,18 @@ const dayFileSchema = z.object({
 })
 type CountedDay = z.infer<typeof countedDaySchema>
 type CountedGroup = z.infer<typeof countedGroupSchema>
+
+/**
+ * The highest build each error came in, of the days that are not closed yet: as day.json has them, a minute behind at most, and
+ * without what is read of the logs as a day closes.
+ */
+export function openBuilds(folder: string): Map<string, number> {
+  const builds = new Map<string, number>()
+  for (const { groups } of readJsonFile(join(folder, DAY_FILE), dayFileSchema)?.days ?? []) {
+    for (const { fingerprint, firstBuild, lastBuild } of groups) builds.set(fingerprint, Math.max(builds.get(fingerprint) ?? 0, firstBuild ?? 0, lastBuild ?? 0))
+  }
+  return builds
+}
 
 /** The merged lines of the days that are over (./usage/merged.ts). */
 export interface MergedLines {
@@ -478,7 +492,7 @@ export class Collector implements UseCounter {
 
   /** Writes the Report of `day` and forgets the day; one the disk refuses is tried again. */
   private async close(day: CountedDay): Promise<void> {
-    const report = await this.reportOf(day)
+    const { report, groups } = await this.reportOf(day)
     // The quit wrote the count meanwhile: the next start closes the day.
     if (this.stopped) return
     const checked = outboxReportSchema.safeParse(report)
@@ -492,12 +506,19 @@ export class Collector implements UseCounter {
     } else {
       this.warn(`the report was not written: ${checked.error.issues[0]?.path.join('.') ?? ''}`)
     }
+    try {
+      // Whatever becomes of the Report: the person had these errors.
+      countCases(this.options.folder, { id: day.id, day: day.day, groups }, this.now())
+    } catch (error) {
+      this.sayOnce(`the errors of a day were not counted for the person: ${reasonOf(error)}`)
+    }
     this.days.splice(this.days.indexOf(day), 1)
     this.closed = day.day
     this.changed = true
   }
 
-  private async reportOf(counted: CountedDay): Promise<OutboxReport> {
+  /** The Report of a day, and all its errors: the Report has the most frequent ones. */
+  private async reportOf(counted: CountedDay): Promise<{ report: OutboxReport; groups: readonly CountedGroup[] }> {
     // A copy: a Report that could not be written is made anew, and nothing is counted twice.
     const day = structuredClone(counted)
     this.addProcessGone(day, await textOf(this.options.processGone))
@@ -507,7 +528,7 @@ export class Collector implements UseCounter {
     for (const group of errors) if (!wanted.includes(group.fingerprint)) delete group.context
     const none = { code: 0, tests: 0, docs: 0 }
     const code = this.options.merged?.of(day.day) ?? { added: { ...none }, deleted: { ...none }, branches: 0, tickets: 0 }
-    return {
+    const report: OutboxReport = {
       v: 1,
       id: day.id,
       day: day.day,
@@ -517,6 +538,7 @@ export class Collector implements UseCounter {
       usage: day.usage,
       code,
     }
+    return { report, groups: day.groups }
   }
 
   private addProcessGone(day: CountedDay, log: string): void {

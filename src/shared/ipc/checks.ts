@@ -5,6 +5,7 @@
 // src/main/github/prs.ts and src/main/ipc/checks.ts.
 import { z } from 'zod'
 import { absolutePathSchema, isWindowsAbsolutePath } from '../paths'
+import { repoOfPullUrl, ticketNaming, type PrLines } from '../pr-inbox/rows'
 import { pushClosedSchema, pushFields } from '../push'
 import { parseTicketBranch, parseWorktreeFolder } from '../workflow/ticket-ref'
 import { eventChannel, invokeChannel } from './channels'
@@ -98,6 +99,11 @@ export const pullRequestSchema = z.object({
    * Autopilot run journals it.
    */
   narrow: z.array(narrowStateSchema).optional(),
+  /**
+   * It comes from the fork of somebody else, or of nobody known (src/main/github/own-pull.ts, worfy-polish ticket 593):
+   * the name of its branch ties it to no Ticket, only a `PR:` line does (pullOfTicket). Set only when true.
+   */
+  foreignFork: z.literal(true).optional(),
 })
 export type PullRequest = z.infer<typeof pullRequestSchema>
 
@@ -185,7 +191,7 @@ declare module './channels' {
 // ── what a badge shows ──────────────────────────────────────────────────────
 
 /** A Ticket as the selectors need it; `branch` is its `Branch:` line, when it has one. */
-export interface TicketLike {
+export interface TicketLike extends PrLines {
   epic: string
   num: number
   branch?: string | null | undefined
@@ -240,9 +246,12 @@ export function checksSourcesOfTicket(repos: readonly ProjectRepoView[], ticket:
 
 const PR_STATE_RANK: Record<PullRequest['state'], number> = { OPEN: 0, MERGED: 1, CLOSED: 2 }
 
-/** The pull request of a Ticket's branch: an open one first, then a merged one, newest first. */
+/**
+ * The pull request of a Ticket's branch: an open one first, then a merged one, newest first. A PR of somebody else's fork
+ * is the Ticket's only when a `PR:` line of it names the PR, as in the PR inbox (ticketOfRow of ../pr-inbox/rows.ts).
+ */
 export function pullOfTicket(snapshot: ChecksSnapshot, ticket: TicketLike): PullRequest | null {
-  const pulls = snapshot.pulls.filter((pull) => sameTicket(ticket, pull.branch))
+  const pulls = snapshot.pulls.filter((pull) => (pull.foreignFork ? ticketNaming({ repo: repoOfPullUrl(pull.url), number: pull.number }, [ticket]) !== undefined : sameTicket(ticket, pull.branch)))
   pulls.sort((a, b) => PR_STATE_RANK[a.state] - PR_STATE_RANK[b.state] || b.number - a.number)
   return pulls[0] ?? null
 }

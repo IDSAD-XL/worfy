@@ -186,10 +186,11 @@ export function FolderBrowser({ machine, machineName, title, hint, onChoose, onC
         </p>
       </div>
       <div style={styles.bar}>
-        <button type="button" className="w-action" disabled={parent === null || loading} onClick={() => parent !== null && go(parent)}>
+        {/* Both work while a folder opens, as the rows do: `seq` drops the older answer. */}
+        <button type="button" className="w-action" disabled={parent === null} onClick={() => parent !== null && go(parent)}>
           Up
         </button>
-        <button type="button" className="w-action" disabled={loading} onClick={() => go(null)}>
+        <button type="button" className="w-action" onClick={() => go(null)}>
           Home
         </button>
         <span style={styles.path} data-testid="folder-browser-path">

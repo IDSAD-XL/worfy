@@ -1,7 +1,7 @@
 import { memo, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { answerText, type GivenAnswer, type PollAnswer } from '../../shared/polls/answer'
 import type { PollQuestion, Round } from '../../shared/polls/round'
-import { roundInWords } from '../../shared/polls/text'
+import { roundInWords, withoutLetter } from '../../shared/polls/text'
 import { isNotMasked } from '../../shared/masking/unreadable'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { invoke, windowMachine } from '../ipc'
@@ -14,7 +14,8 @@ import { label as shortcutLabel, matches as matchesShortcut } from '../shortcuts
 import { Button } from '../theme/Button'
 import { Radio, RadioGroup } from '../theme/kit/RadioGroup'
 import { layerOf } from '../theme/open-layers'
-import { answersOf, changePoll, EMPTY_DRAFT, givenTo, isFolded, pollDraft, usePollDrafts, without, yesToAll, type PollDraft, type PollPick } from './poll-store'
+import { pollPart, type PollReveal } from './poll-find'
+import { answersOf, changePoll, EMPTY_DRAFT, followPoll, givenTo, isFolded, isOpen, markSent, pollDraft, pollKey, settlePolls, unsentOf, usePollDrafts, useUnsaved, without, yesToAll, type PollDraft, type PollPick } from './poll-store'
 import { PollsContext, type PollsHere } from './polls'
 import type { ShownPoll } from './read-polls'
 import './poll.css'
@@ -41,6 +42,9 @@ import './poll.css'
 // What the history says of it (read-polls.ts) folds it: answered — the questions with their answers; answered in the chat,
 // with «Open again»; a newer round came. A click on its line shows the message as it was written.
 //
+// Find (⌘F) looks in the agent's texts alone (poll-find.ts): each has its id in `data-find`. The current match opens the
+// question or the folded poll it is in. No comment is put on a part of a poll (`data-no-quote`, ../session/quote-text.ts).
+//
 // The texts are the agent's: they are drawn as Markdown or as plain text and run nothing, and a code block has no Run
 // (no `runId`). A poll is an answer in words, never a permission: a tool asks for its own (PermissionCard.tsx).
 
@@ -51,28 +55,40 @@ export interface AgentTextProps extends TextProps {
   runId?: string | undefined
   /** The anchor of the finished message this text is; undefined while it is being written and for Claude Code's own text. */
   poll: string | undefined
+  /** The id find knows a part of this message by (transcript-find.ts). */
+  find: (part: string) => string
+  /** What find's current match in this message needs opened, and by which step to it: `question:3 <step>`. */
+  reveal: string | null
 }
 
 /** A message of the agent in a chat: Markdown, with its round of questions, if it asks one, as a poll. */
-export function AgentText({ text, runId, poll: anchor, ...rest }: AgentTextProps) {
+export function AgentText({ text, runId, poll: anchor, find, reveal, ...rest }: AgentTextProps) {
   const here = useContext(PollsContext)
   const shown = anchor === undefined ? undefined : here?.polls.get(anchor)
   if (here === null || anchor === undefined || shown === undefined) return <Markdown text={text} runId={runId} {...rest} />
   const { intro, tail, tailAt } = shown.round
   return (
     <div className="w-poll-message">
-      {intro.trim() === '' ? null : <Markdown text={intro} runId={runId} {...rest} />}
-      <Poll anchor={anchor} shown={shown} here={here} {...rest} />
+      {intro.trim() === '' ? null : (
+        <div data-find={find(pollPart.intro)}>
+          <Markdown text={intro} runId={runId} {...rest} />
+        </div>
+      )}
+      <Poll anchor={anchor} shown={shown} here={here} row={find('')} reveal={reveal} {...rest} />
       {/* A code block of the message is known by its place in it: blank lines keep the place, and draw nothing. */}
-      {tail.trim() === '' ? null : <Markdown text={'\n'.repeat(tailAt) + tail} runId={runId} {...rest} />}
+      {tail.trim() === '' ? null : (
+        <div data-find={find(pollPart.tail)}>
+          <Markdown text={'\n'.repeat(tailAt) + tail} runId={runId} {...rest} />
+        </div>
+      )}
     </div>
   )
 }
 
 /** The agent's text inside a poll: no code block of it can be run, and a link names the host it opens. */
-const Said = ({ text, className, ...rest }: TextProps & { text: string; className?: string }): ReactNode =>
+const Said = ({ text, className, find, ...rest }: TextProps & { text: string; className?: string; find: string }): ReactNode =>
   text === '' ? null : (
-    <div className={className}>
+    <div className={className} data-find={find}>
       <Markdown text={text} showLinkHost {...rest} />
     </div>
   )
@@ -110,12 +126,35 @@ const answerIn = (question: HTMLElement): HTMLElement | null =>
 // jsdom has no scrollIntoView.
 const intoView = (element: HTMLElement | null | undefined): void => void element?.scrollIntoView?.({ block: 'nearest' })
 
-const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { anchor: string; shown: ShownPoll; here: PollsHere }) {
+/** The last step of find into something that folds in each poll: what the person folds after it stays folded, also when the row is drawn again. */
+const revealedBy = new Map<string, string>()
+
+/** `draft` with what find's current match is in opened; the same draft when it is open. */
+function opened({ questions }: Round, draft: PollDraft, reveal: string): PollDraft {
+  const [what] = reveal.split(' ') as [Exclude<PollReveal, null>]
+  if (what === 'poll') return draft.unfolded ? draft : { ...draft, unfolded: true }
+  const question = questions.find(({ n }) => what === `question:${n}`)
+  return question === undefined || !isFolded(question, draft) ? draft : { ...draft, editing: { ...draft.editing, [question.n]: true } }
+}
+
+const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...rest }: TextProps & { anchor: string; shown: ShownPoll; here: PollsHere; row: string; reveal: string | null }) {
   const { round, state } = shown
-  const { session, sessionId, refusal } = here
+  const { session, sessionId, refusal, queued } = here
   const masking = useContext(MaskingContext)
-  const key = `${session}:${anchor}`
-  const draft = usePollDrafts((all) => all[key]) ?? EMPTY_DRAFT
+  const key = pollKey(session, anchor)
+  const kept = usePollDrafts((all) => all[key]) ?? EMPTY_DRAFT
+  // Opened in this very render: find scrolls to the match as soon as it is drawn.
+  const toOpen = reveal !== null && revealedBy.get(key) !== reveal ? reveal : null
+  const draft = toOpen === null ? kept : opened(round, kept, toOpen)
+  useLayoutEffect(() => {
+    if (reveal === null) revealedBy.delete(key)
+    if (toOpen === null) return
+    revealedBy.set(key, toOpen)
+    const now = pollDraft(key)
+    const next = opened(round, now, toOpen)
+    if (next !== now) changePoll(key, next)
+  }, [key, reveal, toOpen, round])
+  const unsaved = useUnsaved(key)
   const fold = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
   const poll = useRef<HTMLElement>(null)
@@ -125,13 +164,15 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
   const [told, setTold] = useState<readonly { id: number; text: string }[]>([])
 
   const sent = draft.sending === 'sent'
-  // The message came to the agent, though it does not read as this poll's answer: Masking hid a value the titles name.
-  const delivered = state.kind === 'chat' && draft.message !== null && state.said.includes(draft.message)
+  // The message came to the agent, though it may not read as this poll's answer: Masking hid a value the titles name.
+  const delivered = (state.kind === 'chat' || state.kind === 'answered') && draft.message !== null && state.said.includes(draft.message)
+  const inQueue = sent && queued !== null && queued.includes(draft.message ?? '')
   const answers = state.kind === 'answered' ? state.answers : sent ? answersOf(round, draft) : null
-  const open = answers === null && (state.kind === 'open' || (state.kind === 'chat' && state.last && draft.reopened))
+  const open = isOpen(state, draft)
 
-  // Folded by a newer round, or by an answer from elsewhere, before these were sent: they stay in sight.
-  const unsent = draft.sending === 'sent' ? [] : answersOf(round, draft).filter(({ given }, at) => given !== null && JSON.stringify(given) !== JSON.stringify(answers?.[at]?.given))
+  // Folded by a newer round, or by an answer from elsewhere, before these were sent: they stay in sight, but for the ones
+  // on their way to the agent.
+  const unsent = inQueue || delivered ? [] : unsentOf(round, draft, answers)
 
   // The button that sent it is gone with the questions: the focus goes to the line they fold into.
   useLayoutEffect(() => {
@@ -205,11 +246,25 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
     const now = pollDraft(key)
     const given = answersOf(round, now)
     if (sessionId === null || refusal !== null || now.sending !== 'no' || given.every((answer) => answer.given === null)) return
+    // An answer from another window or Machine may have come since the last render: the poll folds, and nothing goes.
+    const latest = here.now().get(anchor)
+    if (latest !== undefined && !isOpen(latest.state, now)) return
     changePoll(key, { sending: 'now', problem: null })
     const text = answerText(given)
-    const result = await invoke('agent.send', { sessionId, text, answerText: true, ...(asIs ? { masking: { reveal: [], override: MASKING_OFF } } : {}) })
-    changePoll(key, result.ok ? { sending: 'sent', message: result.value?.text ?? text, reopened: false, unfolded: false } : { sending: 'no', problem: result.error })
+    const follow = followPoll(key)
+    const result = await invoke('agent.send', { sessionId, text, answerText: true, ...(asIs ? { masking: { reveal: [], override: MASKING_OFF } } : {}) }).finally(() => follow.stop())
+    if (!result.ok) return changePoll(follow.key(), { sending: 'no', problem: result.error })
+    markSent(follow.key(), result.value?.text ?? text)
+    // The chat may have shown the message before main answered here.
+    settlePolls(follow.key().slice(0, -anchor.length - 1), here.now())
   }
+
+  const notSaved =
+    unsaved && (open || sent || unsent.length > 0) ? (
+      <div className="w-poll__unsaved" role="status" data-testid="poll-unsaved">
+        These answers could not be saved. They stay in this window until it closes: a restart loses them.
+      </div>
+    ) : null
 
   const name = unmask(roundInWords(round), masking.shown)
   if (!open) {
@@ -217,8 +272,11 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
     const says = waiting ? 'Waiting to send' : answers !== null ? 'Answered' : state.kind === 'chat' ? 'Answered in the chat' : 'Newer questions are below'
     // Not while the message waits: what is changed then would never go. Taken out of the queue, it opens the poll itself.
     const reopens = refusal === null && state.kind === 'chat' && state.last && answers === null
+    // Close gives a queue back to the field of the Node, and another window can take the message out: nothing here says so.
+    // Only of a live Session is it known. Pressed while the message may still go, the answers would go twice.
+    const back = waiting && queued !== null && !inQueue
     return (
-      <section className="w-poll w-poll--folded" aria-label={name} data-testid="poll" data-state={waiting ? 'waiting' : answers !== null ? 'answered' : state.kind}>
+      <section className="w-poll w-poll--folded" aria-label={name} data-no-quote="" data-testid="poll" data-state={waiting ? 'waiting' : answers !== null ? 'answered' : state.kind}>
         <div className="w-poll__line">
           <button ref={fold} type="button" className="w-poll__fold" aria-expanded={draft.unfolded} title={draft.unfolded ? 'Hide the questions' : 'Show the questions as the agent wrote them'} data-testid="poll-fold" onClick={() => changePoll(key, { unfolded: !draft.unfolded })}>
             <Chevron open={draft.unfolded} />
@@ -230,6 +288,11 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
               Open again
             </Button>
           ) : null}
+          {back ? (
+            <Button variant="link" title="This answer is not in the queue of the Session any more: open the poll to send it again" data-testid="poll-back" onClick={() => changePoll(key, { sending: 'no', message: null, reopened: state.kind === 'chat' })}>
+              Back to the answers
+            </Button>
+          ) : null}
         </div>
         {answers === null ? null : <Answers answers={answers} testId="poll-answer" />}
         {reopens || unsent.length === 0 ? null : (
@@ -238,7 +301,8 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
             <Answers answers={unsent} testId="poll-unsent-answer" />
           </div>
         )}
-        {draft.unfolded ? <Said className="w-poll__source" text={round.source} {...rest} /> : null}
+        {notSaved}
+        {draft.unfolded ? <Said className="w-poll__source" text={round.source} find={row + pollPart.source} {...rest} /> : null}
       </section>
     )
   }
@@ -255,6 +319,7 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
       ref={poll}
       className="w-poll"
       aria-label={name}
+      data-no-quote=""
       data-testid="poll"
       data-state="open"
       onClickCapture={(event: MouseEvent) => {
@@ -284,7 +349,7 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
         </div>
       ) : null}
       {round.questions.map((question) => (
-        <Question key={question.n} question={question} draft={draft} acts={acts} hint={refusal} busy={busy} text={rest} />
+        <Question key={question.n} question={question} draft={draft} acts={acts} hint={refusal} busy={busy} row={row} text={rest} />
       ))}
       <div className="w-poll__foot">
         <Button ref={sendButton} variant="primary" data-testid="poll-send" {...control(refusal, answered === 0 || busy, () => void send(), `Send the answers as one message (${keys})`)}>
@@ -313,6 +378,7 @@ const Poll = memo(function Poll({ anchor, shown, here, ...rest }: TextProps & { 
             ) : null}
           </div>
         )}
+        {notSaved}
       </div>
       <div className="w-poll__told" role="status" aria-atomic="false" data-testid="poll-told">
         {told.map(({ id, text }) => (
@@ -330,12 +396,14 @@ interface QuestionProps {
   /** Why nothing can be answered; null: it can. */
   hint: string | null
   busy: boolean
+  /** What the id of a part begins with, for find. */
+  row: string
   /** How the agent's texts are drawn. */
   text: TextProps
 }
 
 function Question(props: QuestionProps) {
-  const { question, draft, acts, text } = props
+  const { question, draft, acts, row, text } = props
   const { n, lead } = question
   const title = useId()
   const group = useRef<HTMLDivElement>(null)
@@ -344,14 +412,18 @@ function Question(props: QuestionProps) {
   useLeft(group, answered && !folded, () => acts.leave(n))
   return (
     <div ref={group} className="w-poll__question" role="group" tabIndex={-1} aria-labelledby={title} data-testid="poll-question" data-question={n} data-answered={answered} data-folded={folded}>
-      <Said className="w-poll__lead" text={lead} {...text} />
+      <Said className="w-poll__lead" text={lead} find={row + pollPart.of(n, 'lead')} {...text} />
       {folded ? <FoldedQuestion titleId={title} {...props} /> : <OpenQuestion titleId={title} {...props} />}
     </div>
   )
 }
 
-/** Whether `node` is in a dialog, a menu or a list over the page of `place`: it gives the focus back when it closes. */
+/**
+ * Whether `node` is in a dialog, a menu or a list over the page of `place`: it gives the focus back when it closes. Or in the
+ * find bar, whose buttons step through the matches of `place` itself.
+ */
 function inLayerOver(place: Node | null, node: EventTarget | null): boolean {
+  if (node instanceof Element && node.closest('.w-session-find') !== null) return true
   // The portal holds what keeps the focus in the layer, too: it has the focus for a moment.
   const layer = layerOf(node) ?? (node instanceof Element ? node.closest('[data-base-ui-portal]') : null)
   return layer !== null && !layer.contains(place)
@@ -402,7 +474,7 @@ function useLeft(place: RefObject<HTMLElement | null>, watch: boolean, left: () 
 }
 
 /** Its number, its title, the answer and «Change», on one line. */
-function FoldedQuestion({ question, draft, acts, hint, busy, titleId }: QuestionProps & { titleId: string }) {
+function FoldedQuestion({ question, draft, acts, hint, busy, row, titleId }: QuestionProps & { titleId: string }) {
   const { shown } = useContext(MaskingContext)
   const { n, title } = question
   const given = givenTo(question, draft)
@@ -415,7 +487,7 @@ function FoldedQuestion({ question, draft, acts, hint, busy, titleId }: Question
         <span className="w-question__chip w-mono" data-answered="true">
           Q{n}
         </span>
-        <span className="w-poll__done-title" id={titleId} title={unmask(title, shown)}>
+        <span className="w-poll__done-title" id={titleId} title={unmask(title, shown)} data-find={row + pollPart.of(n, 'title')}>
           {maskedText(title, shown)}
         </span>
         <span className="w-poll__done-answer" title={unmask(answer, shown)} data-testid="poll-done-answer">
@@ -434,7 +506,7 @@ function FoldedQuestion({ question, draft, acts, hint, busy, titleId }: Question
   )
 }
 
-function OpenQuestion({ question, draft, acts, hint, busy, text, titleId }: QuestionProps & { titleId: string }) {
+function OpenQuestion({ question, draft, acts, hint, busy, row, text, titleId }: QuestionProps & { titleId: string }) {
   const { shown } = useContext(MaskingContext)
   const leftOut = useId()
   const reason = useId()
@@ -470,11 +542,11 @@ function OpenQuestion({ question, draft, acts, hint, busy, text, titleId }: Ques
     <>
       <div className="w-poll__head">
         <span className="w-question__chip w-mono">Q{n}</span>
-        <span className="w-poll__title" id={titleId}>
+        <span className="w-poll__title" id={titleId} data-find={row + pollPart.of(n, 'title')}>
           {maskedText(question.title, shown)}
         </span>
       </div>
-      <Said text={question.body} {...text} />
+      <Said text={question.body} find={row + pollPart.of(n, 'body')} {...text} />
       {options.length === 0 ? null : (
         <RadioGroup
           className="w-poll__options"
@@ -504,22 +576,22 @@ function OpenQuestion({ question, draft, acts, hint, busy, text, titleId }: Ques
                 acts.pick(n, at, true, event.detail === 0)
               })}
             >
-              <AnswerOption dense {...(option.letter === null ? {} : { sign: option.letter })} label={option.label} description={option.note} advised={at === recommended} />
+              <AnswerOption dense {...(option.letter === null ? {} : { sign: option.letter })} label={option.label} description={option.note} advised={at === recommended} find={{ label: row + pollPart.option(n, at, 'label'), note: row + pollPart.option(n, at, 'note') }} />
             </Radio>,
             at === recommended ? (
               <div key="reason" id={reason} className="w-poll__reason" data-lettered={option.letter !== null} data-testid="poll-reason">
-                <Said text={withoutLetter(advice, option.letter)} {...text} />
+                <Said text={withoutLetter(advice, option.letter)} find={row + pollPart.of(n, 'advice')} {...text} />
               </div>
             ) : null,
           ])}
         </RadioGroup>
       )}
-      <Said text={question.after} {...text} />
+      <Said text={question.after} find={row + pollPart.of(n, 'after')} {...text} />
       {advice === '' || recommended !== null ? null : (
         <div className="w-poll__advice" data-testid="poll-advice">
           {/* With options that the advice names none of, nothing else shows that «Yes to all advice» took it. */}
           <span className="w-question__advised">{pick === 'yes' && options.length > 0 ? 'Advice, your answer' : 'Advice'}</span>
-          <Said className="w-poll__advice-text" text={advice} {...text} />
+          <Said className="w-poll__advice-text" text={advice} find={row + pollPart.of(n, 'advice')} {...text} />
         </div>
       )}
       <div className="w-poll__answer">
@@ -563,28 +635,6 @@ function OpenQuestion({ question, draft, acts, hint, busy, text, titleId }: Ques
       </div>
     </>
   )
-}
-
-/** What ends a letter: one sign, a dash, or both. Not «...», and not the minus of «-5 %». */
-const LETTER_ENDS = /^[ \t]*(?:[.,:;](?![.,:;]))?[ \t]*(?:[\u2013\u2014]|-(?=\s))?/
-
-/** What Markdown reads at the start of a line as a quote, a heading or an item of a list: «> 90 %» would lose its sign. */
-const MARKDOWN_BLOCK = /^[ \t]*(?:>|(?:#{1,6}|[+*-]|\d{1,9}[.)])[ \t])/
-
-/**
- * The advice without the letter it begins with («(b): …», «b) …», «**(b)** …»): it stands under the option that has it.
- * Whole when nothing would be left to read, or what is left would begin with a sign of Markdown. `letter` is one letter (../../shared/polls/round.ts).
- */
-function withoutLetter(advice: string, letter: string | null): string {
-  const start = letter === null ? null : new RegExp(`^\\s*(\\*\\*?|__?|)(?:\\(?${letter}\\)(?!-\\S)|${letter}(?= ?[:\\u2013\\u2014]))`, 'iu').exec(advice)
-  if (start === null) return advice
-  const mark = start[1]!
-  let rest = advice.slice(start[0].length).replace(LETTER_ENDS, '')
-  // Of «**(b)**: …» nothing is left in bold; of «**(b) Card**: …» the name is.
-  const closed = mark !== '' && rest.startsWith(mark)
-  if (closed) rest = rest.slice(mark.length).replace(LETTER_ENDS, '')
-  if (MARKDOWN_BLOCK.test(rest)) return advice
-  return /[\p{L}\p{N}]/u.test(rest) ? (closed ? '' : mark) + rest.replace(/^[ \t]+/, '') : advice
 }
 
 const countOf = (answers: readonly PollAnswer[]): string => `${answers.filter(({ given }) => given !== null).length} of ${answers.length}`

@@ -46,6 +46,7 @@ import type { AvailableUpdate, UpdateBuildStep, UpdateState } from '../../shared
 import { getVar, type CapturedEnv } from '../agent/env'
 import { killTool, toolStart } from '../first-run/checks'
 import { removeFile, removeTree, removeTreeAsync } from '../storage/remove'
+import { gitEnv } from '../workflow/main-ref'
 import { electronBinary, ELECTRON_INSTALL_SCRIPT } from './electron-binary'
 import { startedNow, stillRuns } from './left-process'
 import { changeUpdateState, readUpdateState, setUpdateBuild } from './state'
@@ -118,6 +119,9 @@ export function withoutTokens(env: Env): Record<string, string> {
   for (const [name, value] of Object.entries(env)) if (value !== undefined && !TOKEN_VARIABLES.has(name.toUpperCase())) kept[name] = value
   return kept
 }
+
+/** The environment of a build: no token, and no variable that would point `git clean` and `git checkout` at another repository than the clone. */
+export const buildEnvironment = (env: Env): Record<string, string> => withoutTokens(gitEnv(env))
 
 /** An executable file `name` in a folder of the PATH of `env` (macOS, Linux). */
 function onPosixPath(name: string, env: Env): boolean {
@@ -537,7 +541,7 @@ export class UpdateBuilder implements UpdateBuilds {
 
     const captured = await this.options.env()
     if (captured.from === 'fallback' && captured.error !== null) note(`The environment of the login shell was not read; the build runs with a minimal one: ${captured.error}`)
-    const env = withoutTokens(captured.env)
+    const env = buildEnvironment(captured.env)
 
     const missing = missingTools(env, this.platform)
     if (missing.length > 0) {

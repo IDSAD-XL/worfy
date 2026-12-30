@@ -294,6 +294,15 @@
   overflow-wrap: anywhere;
 }
 
+.w-poll__unsaved {
+  flex: 1 0 100%;
+  color: var(--text-secondary);
+}
+
+.w-poll--folded > .w-poll__unsaved {
+  padding: 2px var(--space-3) 7px;
+}
+
 /* Folded: one line, and under it what was answered. */
 .w-poll__line {
   display: flex;

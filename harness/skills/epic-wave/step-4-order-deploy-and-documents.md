@@ -133,15 +133,15 @@ echo "EXIT=$rc"
    In Silent mode `ticket` has already written the statuses into the Workflow folder, and the state
    file, the result sections and the lessons are files there too: the repository gets no documents
    PR and no documents commit. When the Workflow folder is a git repository of its own, the wave ends
-   with a local commit there, without push (the story of the wave is its message):
+   with a local commit there, without push (the story of the wave is its message). The script finds the
+   folder by the profile; `git commit` in it by hand is refused by the guard, which cannot tell the folder:
 
 ```bash
-F() { "${CLAUDE_PLUGIN_ROOT}/bin/profile" -C <repo> --field "$@"; }
-W=$(F _resolved.workflow_folder)
-if git -C "$W" rev-parse --git-dir >/dev/null 2>&1 && [ -z "$(git -C "$W" rev-parse --show-prefix)" ]; then   # its own repository; no path compare: Git Bash spells C:/ and /c/
-  git -C "$W" add -A . && git -C "$W" commit -q -m "<epic>: wave of tickets <NN>, <NN> — statuses, state file"; echo "EXIT=$?"
-else echo "the Workflow folder is not a git repository of its own: the files are saved, nothing to commit"; fi
+"${CLAUDE_PLUGIN_ROOT}/bin/workflow-commit" -C <repo> -m "<epic>: wave of tickets <NN>, <NN> — statuses, state file"; echo "EXIT=$?"
 ```
+
+   `EXIT=0` — committed, or nothing to commit (the line says which). Another code — the files are saved and
+   not committed: the reason goes into the report.
 
 
 ```bash

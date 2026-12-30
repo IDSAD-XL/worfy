@@ -371,8 +371,8 @@ With Linked machines, "Add project" first asks for the Machine: this one, then t
 is asleep, not online, without access, read-only or with a changed certificate cannot be chosen, and says why.
 
 The system picker opens only on its own Machine, so a Linked machine's folder is chosen in a browser inside worfy. It
-starts in the home folder of that Machine, has "Up" and "Show hidden folders", and shows at most the first 2000 folders by
-name. Every step then runs on that Machine, and the dialog says so. It offers no gh sign-in and no first-run screen. The
+starts in the home folder of that Machine, has "Up", "Home" and "Show hidden folders", and shows at most the first 2000 folders by
+name. A press on a folder, "Up" or "Home" while another folder opens takes its place. Every step then runs on that Machine, and the dialog says so. It offers no gh sign-in and no first-run screen. The
 Project joins the list there without changing that Machine's active Project, and this window opens it.
 
 The link waits 30 seconds for an answer. A longer draft or write goes on there, and the dialog waits for its end; Stop

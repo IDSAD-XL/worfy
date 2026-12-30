@@ -2,6 +2,8 @@
 // over a fake preload: the switch, when the last Report went, the window that shows it, and the id of this installation.
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { rowFound, wordsOf } from '../../src/renderer/settings/search'
+import { NOTICE_TEXT } from '../../src/shared/insights/notice'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { InsightsState } from '../../src/shared/ipc/insights'
 import { ms } from '../time-scale'
@@ -73,6 +75,16 @@ describe('the daily Reports in Settings', () => {
     fireEvent.click(toggle)
     await settle()
     expect(turned).toEqual([false, true])
+  })
+
+  it('say in the words of the notice who else may get the lines of an error, and the search finds it', async () => {
+    preload(SENT)
+    await mount()
+    const said = 'To find the cause of an error, the cleaned lines about it may also go to Anthropic, the maker of Claude.'
+    expect(NOTICE_TEXT).toContain(said)
+    expect(text('settings-insights-row')).toContain(said)
+    const { reportRows } = await import('../../src/renderer/insights/report-rows')
+    expect(rowFound({ title: 'Diagnostics', rows: [], words: '', whole: false }, reportRows.reports, wordsOf('cause Anthropic'))).toBe(true)
   })
 
   it('a change that was not saved says why', async () => {

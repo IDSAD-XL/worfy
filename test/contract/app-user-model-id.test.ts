@@ -65,6 +65,8 @@ vi.mock('../../src/main/notify', () => ({
   installPrInboxNotifications: () => stopPrInboxNotices,
   followAppLinkPauses: () => () => undefined,
   electronNotifyDeps: {},
+  // Taken by the section of the Assistant as it starts.
+  electronWindowNoteDeps: { focused: () => false, show: () => undefined },
 }))
 
 vi.mock('../../src/main/link/service', () => ({

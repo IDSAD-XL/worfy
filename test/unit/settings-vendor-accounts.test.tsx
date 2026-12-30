@@ -332,6 +332,51 @@ describe('Add account, opened through its hook', () => {
     )
   })
 
+  it('what is typed and not added yet is not lost: leaving the section asks, until the account is added (worfy-polish ticket 595)', async () => {
+    const main = preload([CLAUDE_ONLY, CODEX_FIRST], { [WORK.id]: SIGNED_IN_WORK })
+    const { closeSettings, openSettings, useSettingsUnsaved, useSettingsWindow } = await import('../../src/renderer/settings/settings-window')
+    const { SettingsDialogView } = await import('../../src/renderer/settings/SettingsDialog')
+    const section = await import('../../src/renderer/settings/VendorsSection')
+    const { collectSections } = await import('../../src/renderer/settings/sections')
+    const hook: { open?: (vendor: string) => void } = {}
+    ;(globalThis as { __worfyAddAccount?: object }).__worfyAddAccount = hook
+    render(<SettingsDialogView sections={collectSections({ './VendorsSection.tsx': section })} />)
+    act(() => openSettings('VendorsSection'))
+    await screen.findAllByTestId('vendor-row')
+    act(() => hook.open?.('claude'))
+    const flow = await screen.findByTestId('vendor-add-account')
+    const unsaved = () => useSettingsUnsaved.getState().edits !== null
+    const type = (name: string, value: string) => fireEvent.change(within(flow).getByRole('textbox', { name }), { target: { value } })
+    const asks = () => {
+      act(() => closeSettings())
+      expect(screen.getByRole('alertdialog').textContent).toContain('Close without saving your edits?')
+      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+      return useSettingsWindow.getState().open
+    }
+    // Opened and left as it was: nothing to lose.
+    expect(unsaved()).toBe(false)
+    type('Label of the account you have now', 'Personal')
+    expect(unsaved()).toBe(true)
+    type('Label of the account you have now', 'Default')
+    expect(unsaved()).toBe(false)
+    type('Label', 'Work')
+    expect(asks()).toBe(true)
+    expect(within(flow).getByRole<HTMLInputElement>('textbox', { name: 'Label' }).value).toBe('Work')
+    fireEvent.click(within(flow).getByRole('button', { name: 'Next' }))
+    fireEvent.click(await within(flow).findByRole('radio', { name: 'Use existing folder' }))
+    type('Folder', '/home/someone/claude-work')
+    expect(asks()).toBe(true)
+    expect(within(flow).getByRole<HTMLInputElement>('textbox', { name: 'Folder' }).value).toBe('/home/someone/claude-work')
+    // Added: the account is in worfy, and its sign-in can wait.
+    fireEvent.click(within(flow).getByRole('button', { name: 'Add' }))
+    await within(flow).findByRole('button', { name: 'Open the Terminal' })
+    expect(callsOf(main, 'vendors.addAccount')).toHaveLength(1)
+    await waitFor(() => expect(unsaved()).toBe(false))
+    act(() => closeSettings())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('a refused account is a line in the flow, and it stays open', async () => {
     const main = preload([CLAUDE_ONLY, CODEX_FIRST], {})
     const { flow } = await openFlow(main)

@@ -3,9 +3,11 @@
 // which worfy starts under its own Node on every system (src/main/program.ts).
 //
 // - WT_GH_DATA: a JSON file `{ "repo": "<owner>/<name>", "prs": [...], "runs": [...] }`. A PR is
-//   `{ number, title, headRefName, createdAt, mergedAt, mergeOid, headOid }`; a run is a workflow run as the
+//   `{ number, title, headRefName, createdAt, mergedAt, mergeOid, headOid, fork? }` (`fork`: the owner of the fork it
+//   comes from; null - the fork is deleted); a run is a workflow run as the
 //   REST API gives it (`id`, `name`, `head_branch`, `head_sha`, `status`, `conclusion`, `created_at`,
-//   `run_started_at`, `updated_at`, `pull_requests`).
+//   `run_started_at`, `updated_at`, `pull_requests`, `repository`, `head_repository`).
+// - `api user --jq .login`: WT_GH_ACCOUNT.
 // - `api graphql -f query=… -f q=… [-f after=<cursor>]`: the search of merged PRs. `q` must hold
 //   `repo:<repo> is:pr is:merged merged:<from>..<to>` (both ends included); the page size is the `first:` of the
 //   query; the cursor is the offset of the next page. Answers `{ data: { search: { issueCount, pageInfo, nodes } } }`.
@@ -80,8 +82,13 @@ if (command === 'auth token') {
     mergedAt: pr.mergedAt,
     mergeCommit: { oid: pr.mergeOid },
     commits: { nodes: [{ commit: { oid: pr.headOid } }] },
+    // As GitHub does, only when the query asks.
+    ...(query.includes('isCrossRepository') ? { isCrossRepository: pr.fork !== undefined } : {}),
+    ...(/headRepositoryOwner \{ login \}/.test(query) ? { headRepositoryOwner: pr.fork === null ? null : { login: pr.fork ?? repo.split('/')[0] } } : {}),
   }))
   out(JSON.stringify({ data: { search: { issueCount: found.length, pageInfo: { hasNextPage: next < found.length, endCursor: String(next) }, nodes } } }))
+} else if (args.join(' ') === 'api user --jq .login') {
+  out(`${env.WT_GH_ACCOUNT}\n`)
 } else if (command.startsWith('api repos/')) {
   const { repo, runs } = data()
   const url = new URL(args[1], 'https://api.github.invalid/')

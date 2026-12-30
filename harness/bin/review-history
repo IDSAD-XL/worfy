@@ -95,6 +95,7 @@ const { spawnSync, execFileSync } = require("node:child_process")
 const { git: GIT } = require("../hooks/eval-env.cjs")
 const { jsonPlace } = require("../lib/json-place.cjs")
 const { githubRepository } = require("../lib/github-remote.cjs")
+const { renameBusy } = require("../lib/rename-busy.cjs")
 
 const BIN = path.dirname(fs.realpathSync(__filename))
 const PROFILE = process.env.CLAUDE_PROFILE_BIN || path.join(BIN, "profile")
@@ -290,7 +291,7 @@ function writeText(file, text) {
     const tmp = `${file}.${process.pid}.tmp`
     try {
         fs.writeFileSync(tmp, text)
-        fs.renameSync(tmp, file)
+        renameBusy(tmp, file)
     } catch (e) {
         fs.rmSync(tmp, { force: true })
         throw e
@@ -940,7 +941,7 @@ function cmdFetch(opts, R, f) {
             perRepo.push({ repo: `${repo.owner}/${repo.name}`, pull_requests: count, last_pr: newest })
         }
         fs.rmSync(f.raw, { recursive: true, force: true })
-        fs.renameSync(f.next, f.raw)
+        renameBusy(f.next, f.raw)
     } catch (e) {
         fs.rmSync(f.next, { recursive: true, force: true })
         throw e
@@ -1111,7 +1112,7 @@ function cmdInstall(opts, R, f) {
     for (const x of files) if (fs.existsSync(x.to)) writeText(x.previous, fs.readFileSync(x.to))
     if (opts.refresh && fs.existsSync(check)) {
         fs.mkdirSync(path.dirname(checkBefore), { recursive: true })
-        fs.renameSync(check, checkBefore)
+        renameBusy(check, checkBefore)
     }
     for (const x of files) writeText(x.to, fs.readFileSync(x.from))
     const isPage = new RegExp(`^${PR}\\.md$`)

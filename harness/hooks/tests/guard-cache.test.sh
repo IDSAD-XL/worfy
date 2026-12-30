@@ -348,6 +348,13 @@ fi
 tail -n 7 "$T/warm.txt" | grep -c '"deny"' | grep -qx 5 && ok "the set: the push into main, the force push, the removal of main and both merges refused; the push into ep/07 and the push with a lease allowed" \
     || bad "the set: $(tail -n 7 "$T/warm.txt" | cut -c1-120)"
 
+# --- an entry another process has open (Windows: rename answers EPERM for that moment) ---------------------
+. "$HARNESS/bin/tests/busy-rename.sh"
+printf 'import(process.argv[2]).then(({ store, lookup }) => {\n    store("busy", ["k"], [], "kept")\n    console.log(lookup("busy", ["k"]))\n})\n' >"$T/busy-store.js"
+got="$(busy_rename 5 .json "$T/busy.log" node "$T/busy-store.js" "$(node -p 'require("url").pathToFileURL(process.argv[1]).href' "$(node_path "$HOOKS/hook-cache.mjs")")")"
+[ "$got" = kept ] && [ "$(busy_tries "$T/busy.log")" = 6 ] && ok "an entry another process has open: five renames refused, the sixth writes" \
+    || bad "a busy entry: '$got', $(busy_tries "$T/busy.log") tries"
+
 # --- the real home -----------------------------------------------------------------------
 after="$(real_home_snapshot "$REAL_HOME" "$T")"
 [ "$before" = "$after" ] && ok "the real ~/.claude and ~/.claude/worfy-harness are unchanged" \

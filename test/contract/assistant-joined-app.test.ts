@@ -12,31 +12,45 @@ import type { IpcResult } from '../../src/shared/ipc/channels'
 import type { AssistantSessionsOptions } from '../../src/main/assistant/session/runner'
 import type { AssistantWake } from '../../src/main/assistant/wake/planner'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 
 const app = vi.hoisted(() => ({
   online: false,
   sharing: 'yes',
   link: undefined as unknown,
   calls: undefined as unknown,
-  answer: (_machine: string, channel: string): Promise<IpcResult<unknown>> => Promise.resolve({ ok: false, error: `${channel}: no answer in this test` }),
+  answer: ((_machine, channel) => Promise.resolve({ ok: false, error: `${channel}: no answer in this test` })) as (machine: string, channel: string, input?: unknown, options?: { once?: () => void }) => Promise<IpcResult<unknown>>,
   asked: [] as string[],
   sessions: null as AssistantSessionsOptions | null,
+  /** What runs as the Assistant once it is started; null: it does not start. */
+  assistant: null as unknown,
+  /** What each look whether a Linked machine answers at all went to. */
+  checked: [] as unknown[],
+  /** The system notifications shown, and the seconds since the person used this computer. */
+  notes: [] as { body: string }[],
+  idle: 0,
 }))
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', on: () => undefined, getPreferredSystemLanguages: () => ['en'] },
-  BrowserWindow: { getAllWindows: () => [], fromWebContents: () => null },
+  BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null, fromWebContents: () => null },
   Notification: class {
-    static isSupported = () => false
+    static isSupported = () => true
+    constructor(private readonly note: { body: string }) {}
+    on(): void {}
+    show(): void {
+      app.notes.push(this.note)
+    }
   },
+  powerMonitor: { getSystemIdleTime: () => app.idle },
 }))
 vi.mock('../../src/main/link/service', async (original) => ({ ...(await original<object>()), appLinkService: () => app.link, onAppLinkStart: () => () => undefined }))
 vi.mock('../../src/main/link/remote-calls', async (original) => ({
   ...(await original<object>()),
   appRemoteCalls: () => app.calls,
-  callOn: (machine: string, channel: string) => {
+  callOn: (machine: string, channel: string, input?: unknown, options?: { once?: () => void }) => {
     app.asked.push(`${machine} ${channel}`)
-    return app.answer(machine, channel)
+    return app.answer(machine, channel, input, options)
   },
 }))
 vi.mock('../../src/main/agent/limits', async (original) => ({ ...(await original<object>()), appLimits: () => ({ snapshot: () => ({ windows: {} }), subscribe: () => () => undefined }) }))
@@ -50,7 +64,7 @@ vi.mock('../../src/main/assistant/session/runner', async (original) => ({
     }
     stop(): void {}
   },
-  composeAssistant: () => null,
+  composeAssistant: () => app.assistant,
 }))
 
 const [MAC, PC, LAPTOP] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333']
@@ -78,13 +92,18 @@ beforeEach(() => {
     online: false,
     sharing: 'yes',
     asked: [],
+    checked: [],
     sessions: null,
+    assistant: null,
+    notes: [],
+    idle: 0,
     link: Object.assign(new EventEmitter(), {
       machine: { id: MAC, name: 'Mac' },
       localMachine: () => ({ id: MAC, name: 'Mac', protocol: 1, build: '0.4.0+aaaaaaa' }),
       settings: { levelOf: () => 'all' },
       linkedMachines: () => [{ id: PC, name: 'PC' }, { id: LAPTOP, name: 'Laptop' }],
       isLinked: () => true,
+      connectionTo: (id: string) => ({ call: (channel: string) => (app.checked.push([id, channel]), Promise.resolve({ ok: true, value: {} })) }),
       accepts: () => false,
       registerMessage: () => undefined,
     }),
@@ -340,4 +359,47 @@ it('the Machine where the Assistant does not work leaves its snoozed items alone
   expect(await adapter.call(pc, 'assistantHome.mark', { itemId: sent!.id, from: 'snoozed', to: 'new' }, 'Mac')).toEqual({ ok: true, value: { state: 'new' } })
   expect(await adapter.call(pc, 'assistantHome.mark', { itemId: 'gone', from: 'new', to: 'seen' }, 'Mac')).toMatchObject({ ok: false, error: expect.stringContaining(ITEM_GONE) })
   expect(heard).toEqual(['assistantHome.itemsChanged'])
+})
+
+// worfy-assistant-home ticket 07: the wiring of ../../src/main/assistant/window/app.ts; the rules are in assistant-home-tell.test.ts.
+it('an urgent item at the home: the PC is asked once with the time this computer was not used, and what it did not show shows here', async () => {
+  const stopped = item('d1', { source: 'autopilot', subject: { kind: 'run', id: 'run-1', label: 'Autopilot' }, kind: 'run-stopped', text: 'The Run stopped', duty: 'work-stalled' })
+  const told: unknown[] = []
+  let shown = true
+  app.answer = (machine, channel, input, options) => {
+    if (channel !== 'assistantHome.tell') return answered(told.length === 0 ? [stopped] : [stopped, { ...stopped, id: 'd2' }])(machine, channel)
+    options!.once!()
+    told.push([machine, input])
+    return Promise.resolve({ ok: true, value: { shown, inFront: false } })
+  }
+  Object.assign(app, { idle: 42, assistant: { stop: () => undefined, newChat: () => undefined, escalate: () => undefined, compacting: () => false } })
+  await start()
+  const { startAssistant } = await import('../../src/main/assistant/session/app')
+  stops.push(startAssistant({ on: () => undefined, removeListener: () => undefined })!)
+  connect()
+  await vi.waitFor(() => expect(told).toEqual([[PC, { idleSeconds: 42, title: 'worfy Assistant', body: 'docs: The Run stopped', itemId: `${PC}/d1` }]]), { timeout: ms(10_000) })
+  expect(app.notes).toEqual([])
+  shown = false
+  ;(app.calls as EventEmitter).emit('event', { machine: PC, channel: 'assistantHome.itemsChanged', payload: {} })
+  await vi.waitFor(() => expect(app.notes).toMatchObject([{ body: 'docs: The Run stopped' }]), { timeout: ms(10_000) })
+  expect(told).toHaveLength(2)
+  expect(app.checked).toEqual([[PC, 'link.ping'], [PC, 'link.ping']])
+})
+
+it("what the home tells of shows by this Machine's own switch and its own time without input", async () => {
+  await start(PC)
+  const { createLinkIpc, LinkPeer } = await import('../../src/main/link/ipc-adapter')
+  const { appSettingsStore } = await import('../../src/main/settings/store')
+  const adapter = await createLinkIpc({ modules: { './assistant-home-view.ts': () => import('../../src/main/ipc/assistant-home-view').then((module) => module.default) }, isLinked: () => true })
+  const pc = new LinkPeer({ machineId: PC, describe: () => 'PC', push: () => undefined, local: () => ({ id: MAC, name: 'Mac', protocol: 1, build: 'test' }), warn: () => undefined })
+  pc.setAccess('read')
+  stops.push(() => pc.close())
+  const tell = (itemId: string) => adapter.call(pc, 'assistantHome.tell', { idleSeconds: 42, title: 'worfy Assistant', body: itemId, itemId }, 'Mac')
+  app.idle = 42
+  expect(await tell('a')).toEqual({ ok: true, value: { shown: false, inFront: false } })
+  app.idle = 41
+  expect(await tell('b')).toEqual({ ok: true, value: { shown: true, inFront: false } })
+  appSettingsStore().set({ assistant: { systemNotices: false } })
+  expect(await tell('c')).toEqual({ ok: true, value: { shown: false, inFront: false } })
+  expect(app.notes).toMatchObject([{ body: 'b' }])
 })

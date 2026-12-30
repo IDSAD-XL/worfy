@@ -544,6 +544,17 @@ describe('the move', () => {
     expect(readJson(join(sandbox.claudeHome, 'settings.json')).statusLine).toEqual({ ...before, command: bridgeLine(bridge) })
   })
 
+  it('a settings.json and a Profile saved with a byte order mark move as the others do (worfy-polish ticket 596)', async () => {
+    const mark = String.fromCharCode(0xfeff)
+    const settings = join(sandbox.claudeHome, 'settings.json')
+    const profile = join(sandbox.claudeHome, 'profiles', 'bazaar', 'profile.json')
+    for (const file of [settings, profile]) writeFileSync(file, `${mark}${read(file)}`)
+    const result = await applyMigration(selection(plan()), applyOptions())
+    expect(result.outcome).toBe('done')
+    expect(hookCommands(settings)).toEqual(['$HOME/.claude/bin/notify-mcp --hello'])
+    expect(readJson(join(sandbox.harnessHome, 'projects', 'bazaar', 'profile.json')).schema).toBe(2)
+  })
+
   it('the bridge inside an app: the move copies the bridge of this build into the Harness home and points the status line there (worfy-harness-standalone 04)', async () => {
     const resources = join(sandbox.root, 'worfy.app', 'Contents', 'Resources')
     mkdirSync(resources, { recursive: true })
@@ -660,6 +671,18 @@ describe('restore and refusals', () => {
     // Nothing changed after the move: after/ holds only the .git the move created, nothing else.
     expect(readdirSync(join(backupDir(), 'after'))).toEqual(['harness-git'])
     expect(existsSync(join(backupDir(), 'after', 'harness-git', '.git', 'HEAD'))).toBe(true)
+  })
+
+  it('with GIT_DIR of a Project in the environment the move and restore.mjs still commit in ~/.claude (worfy-polish 593)', async () => {
+    const heads = () => [sandbox.claudeHome, sandbox.repos.bazaar].map((dir) => git(dir, 'rev-list', '--count', 'HEAD').trim())
+    expect(heads()).toEqual(['1', '1'])
+    const foreign = { ...sandbox.env, GIT_DIR: join(sandbox.repos.bazaar, '.git') }
+    const options = applyOptions()
+    expect((await applyMigration(selection(plan()), { ...options, env: foreign })).outcome).toBe('done')
+    expect(heads()).toEqual(['2', '1'])
+    const restored = run(findNode(), [join(backupDir(), 'restore.mjs'), '--keep-plugin'], { env: foreign, cwd: sandbox.root })
+    expect([restored.status, restored.stderr]).toEqual([0, ''])
+    expect(heads()).toEqual(['3', '1'])
   })
 
   it('restore.mjs without claude in PATH prints the command that disables the plugin and still restores', async () => {

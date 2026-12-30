@@ -55,6 +55,7 @@
     "insights-server/scripts/test-error.ts",
     "insights-server/test/d1.ts",
     "insights-server/test/github.ts",
+    "insights-server/test/anthropic.ts",
     "test/app-url.ts",
     "test/asar.ts",
     "test/live-sessions.ts",
@@ -106,5 +107,5 @@
     "test/acceptance/**/*.ts",
     "playwright.acceptance.config.ts"
   ],
-  "exclude": ["node_modules", "out", ".claude/worktrees/**", "**/*.tsx"]
+  "exclude": ["node_modules", "out", ".claude/worktrees/**", "**/*.tsx", "insights-server/src/worker.ts"]
 }

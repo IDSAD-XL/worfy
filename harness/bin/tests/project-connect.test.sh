@@ -702,6 +702,25 @@ check "demo3 is connected" 0 '"profileDir"' env PROJECT_CONNECT_QMD="$QMD_NODE" 
 check "a failing qmd keeps the removal and names the reason" 0 "collection is locked" env QMD_FAIL=1 PROJECT_CONNECT_QMD="$QMD_NODE" "$CONNECT" --remove demo3
 [ ! -e "$HARNESS_HOME/projects/demo3" ] && ok "a failing qmd still removed projects/demo3/" || bad "projects/demo3/ is still there"
 
+# A profile saved with a byte order mark, as Notepad does: its collections are known, of another project and of this one.
+with_bom() { cp "$HARNESS_HOME/projects/$1/profile.json" "$T/plain-$1.json"; { printf '\357\273\277'; cat "$T/plain-$1.json"; } >"$HARNESS_HOME/projects/$1/profile.json"; git -C "$HARNESS_HOME" commit -q -am "byte order mark"; }
+connect5() { env PROJECT_CONNECT_QMD="$QMD_NODE" PROJECT_CONNECT_QMD_BIN="$T/bin/qmd-collections-shared" "$CONNECT" <"$T/demo5.json"; }
+repo "$T/demo5"
+draft demo5 full null "$T/demo5" >"$T/demo5.json"
+check "demo5 is connected" 0 '"profileDir"' connect5
+with_bom keep
+: >"$QMD_LOG"
+check "--remove demo5 beside a profile with a byte order mark" 0 '"removed"' env PROJECT_CONNECT_QMD="$QMD_NODE" "$CONNECT" --remove demo5
+check "the collection of demo5 alone is removed" 0 "collection remove demo5-docs" cat "$QMD_LOG"
+check "the collection the profile with a byte order mark names is not" 1 "" grep -q "remove shared" "$QMD_LOG"
+cp "$T/plain-keep.json" "$HARNESS_HOME/projects/keep/profile.json"
+git -C "$HARNESS_HOME" commit -q -am "no byte order mark"
+check "demo5 is connected again" 0 '"profileDir"' connect5
+with_bom demo5
+: >"$QMD_LOG"
+check "--remove of a profile with a byte order mark" 0 '"removed"' env PROJECT_CONNECT_QMD="$QMD_NODE" "$CONNECT" --remove demo5
+check "its own collection is removed" 0 "collection remove demo5-docs" cat "$QMD_LOG"
+
 # The staging folder cannot be deleted after the commit: the removal holds, the folder is named in leftover.
 repo "$T/demo4"
 draft demo4 full null "$T/demo4" >"$T/demo4.json"

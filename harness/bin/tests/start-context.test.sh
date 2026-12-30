@@ -122,6 +122,12 @@ got="$(field 'j.agents[0].parts.find((p) => p.name.startsWith("skill"))?.bytes')
 [ "$got" = "$(spelled "$H/skills/ship-ticket/SKILL.md")" ] && ok "skill: plugin root counted at 150 bytes, as in the definition ($got B)" || bad "skill: $got B, want $(spelled "$H/skills/ship-ticket/SKILL.md")"
 got="$(field 'j.agents.slice(1).filter((a) => a.parts.some((p) => p.name.startsWith("skill"))).length')"
 [ "$got" = 0 ] && ok "reviewer, verifier, scout: no skill part" || bad "$got of reviewer, verifier, scout have a skill part"
+cp "$T/out" "$T/plain.json"; mkdir -p "$T/profile-bom"; cp "$P/rules.md" "$T/profile-bom/"
+{ printf '\357\273\277'; cat "$P/profile.json"; } >"$T/profile-bom/profile.json"
+run "$H/bin/start-context" --profile "$(tn "$T/profile-bom")" --instructions "$(tn "$T/instr-a")" --json
+[ "$rc" = 0 ] && [ "$(field 'j.agents[0].parts.find((p) => p.name.startsWith("skill"))?.name ?? "none"')" = "skill skills/ship-ticket/SKILL.md" ] \
+    && ok "a profile.json with a byte order mark names its skill" || bad "a profile.json with a byte order mark: exit $rc $(cat "$T/err")"
+cp "$T/plain.json" "$T/out"
 # tokens = the counted parts' tokens; total = constant + every part's tokens; each part bytes / bytesPerToken rounded.
 got="$(field 'j.agents.every((a) => a.tokens === a.parts.filter((p) => p.counted).reduce((s, p) => s + p.tokens, 0) && a.total === a.constant + a.parts.reduce((s, p) => s + p.tokens, 0) && a.parts.every((p) => p.tokens === Math.round(p.bytes / j.bytesPerToken)))')"
 [ "$got" = true ] && ok "tokens = counted parts, total = constant + every part, bytes / bytes per token" || bad "the token sums do not add up"

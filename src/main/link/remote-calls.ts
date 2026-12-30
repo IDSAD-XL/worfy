@@ -47,7 +47,7 @@ import { EventEmitter } from 'node:events'
 import { z } from 'zod'
 import { accessOf, definitionOf, type IpcContract, type IpcResult } from '../../shared/ipc/channels'
 import { accessLevelSchema, type AccessLevel } from '../../shared/ipc/link'
-import { noAnswer, unreachable, type LinkedMachineInfo } from '../../shared/ipc/linked'
+import { noAnswer, outsideContract, unreachable, type LinkedMachineInfo } from '../../shared/ipc/linked'
 import type { LinkConnection } from './connection'
 import { CONTINUE_WITHIN_MS } from './event-stream'
 import { defineLinkMessage } from './messages'
@@ -125,6 +125,12 @@ interface Tracked {
   /** How many times it said its level: an answer to a call from before the last one says nothing of the access now. */
   told: number
   epoch: number
+}
+
+/** See RemoteCalls.call. */
+export interface CallOptions {
+  gone?: () => boolean
+  once?: () => void
 }
 
 export interface RemoteCallsEvents {
@@ -212,13 +218,14 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
   /**
    * Calls `channel` on Linked machine `machine` over its current connection; resolves with its
    * IpcResult and never rejects. Only `project` and `desktop` channels go. `gone`: whether the window
-   * that called has gone meanwhile; a call that waited for a connection does not run then.
+   * that called has gone meanwhile; a call that waited for a connection does not run then. `once`: a read that does
+   * something there which must not be done twice: it is not asked again after a drop, and `once` is told right before it goes.
    */
-  call(machine: string, channel: string, input: unknown, options: { gone?: () => boolean } = {}): Promise<IpcResult<unknown>> {
-    return this.attempt(machine, channel, input, options.gone, true)
+  call(machine: string, channel: string, input: unknown, options: CallOptions = {}): Promise<IpcResult<unknown>> {
+    return this.attempt(machine, channel, input, options, true)
   }
 
-  private async attempt(machine: string, channel: string, input: unknown, gone: (() => boolean) | undefined, first: boolean): Promise<IpcResult<unknown>> {
+  private async attempt(machine: string, channel: string, input: unknown, options: CallOptions, first: boolean): Promise<IpcResult<unknown>> {
     const definition = definitionOf(channel)
     if (definition?.kind !== 'invoke' || !callsOnProjectMachine(channel)) {
       return { ok: false, error: `${channel}: a channel of this Machine; it is not called on a Linked machine` }
@@ -233,16 +240,17 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
     }
     // From here to the call nothing waits: the connection cannot close in between.
     if (connection === undefined) return { ok: false, error: unreachable(channel, record.name) }
-    if (gone?.() === true) return { ok: false, error: `${channel}: the window is gone` }
+    if (options.gone?.() === true) return { ok: false, error: `${channel}: the window is gone` }
     const { epoch, told } = this.track(machine)
     const write = definition.use !== 'read'
     const counts = write && !renewed.has(channel)
     if (counts) this.countWrite(connection, 1)
+    options.once?.()
     const result = await connection.call(channel, input)
     if (counts && (result.ok || !(CONNECTION_LOST.test(result.error) || NO_ANSWER.test(result.error)))) this.countWrite(connection, -1)
     if (!result.ok) {
       // Asked again over the next connection, when the Machine goes on there or may yet.
-      if (first && !write && CONNECTION_LOST.test(result.error) && this.goesOn(machine, connection, epoch)) return this.attempt(machine, channel, input, gone, false)
+      if (first && !write && options.once === undefined && CONNECTION_LOST.test(result.error) && this.goesOn(machine, connection, epoch)) return this.attempt(machine, channel, input, options, false)
       if (ACCESS_OFF.test(result.error) && this.track(machine).told === told) this.setSharing(machine, 'no')
       // The connection's own words name no Machine and a call number (connection.ts); a window
       // shows these, so they say which Machine is gone, the way a call with no connection does.
@@ -257,7 +265,7 @@ export class RemoteCalls extends EventEmitter<RemoteCallsEvents> {
     const parsed = await definition.output.safeParseAsync(result.value)
     if (!parsed.success) {
       this.warn(`[link] Machine ${machine} answered ${JSON.stringify(channel)} outside its schema; refused`)
-      return { ok: false, error: `${channel}: ${record.name} answered outside the contract` }
+      return { ok: false, error: outsideContract(channel, record.name) }
     }
     return { ok: true, value: parsed.data }
   }
@@ -444,8 +452,8 @@ export function appRemoteCalls(): RemoteCalls | undefined {
  * Calls `channel` on Linked machine `machine` from main (worfy-link ticket 10 reads Card files this
  * way); `{ok:false}` while the link has not started.
  */
-export function callOn(machine: string, channel: string, input?: unknown): Promise<IpcResult<unknown>> {
+export function callOn(machine: string, channel: string, input?: unknown, options?: CallOptions): Promise<IpcResult<unknown>> {
   const calls = appRemoteCalls()
   if (calls === undefined) return Promise.resolve({ ok: false, error: `${channel}: the link service has not started` })
-  return calls.call(machine, channel, input)
+  return calls.call(machine, channel, input, options)
 }

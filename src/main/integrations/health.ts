@@ -34,6 +34,7 @@ function adviceFor(integration: Integration, status: { state: 'needs-sign-in' | 
     return { step: token ? TOKEN_STEP : 'The server asks for a sign-in, and this Integration has none: add it again with one.', signIn: false }
   }
   if (trouble === 'unreachable') return { step: `Check the network and the address, then press Test in ${PLACE}.${integration.auth === 'none' ? '' : ' The sign-in is kept.'}`, signIn: false }
+  if (trouble === 'certificate') return { step: `Check the date of this computer and the address, and whether a proxy or a VPN stands between, then press Test in ${PLACE}.${integration.auth === 'none' ? '' : ' The sign-in is kept.'}`, signIn: false }
   if (trouble === 'command') return { step: `Install the command, or add the Integration again with another one, then press Test in ${PLACE}.`, signIn: false }
   if (trouble === 'access' && token) return { step: `The service does not let this token in: put in another one with "New token…" in ${PLACE}.`, signIn: false }
   const again = `Press Test in ${PLACE} to try again.`

@@ -85,9 +85,19 @@ function ToastView({ toast }: { toast: Toast }) {
       onKeyDown={onKeyDown}
     >
       {/* A new version remounts only the text: it is announced again, and the focus stays on the buttons. */}
-      <span key={toast.version} className="w-toast__text" title={unmask(toast.text, values)}>
-        {maskedText(toast.text, values)}
-      </span>
+      {toast.lines === undefined ? (
+        <span key={toast.version} className="w-toast__text" title={unmask(toast.text, values)}>
+          {maskedText(toast.text, values)}
+        </span>
+      ) : (
+        <ul key={toast.version} className="w-toast__lines">
+          {toast.lines.map((line, index) => (
+            <li key={index} className="w-toast__text" title={unmask(line, values)}>
+              {maskedText(line, values)}
+            </li>
+          ))}
+        </ul>
+      )}
       {/* The actions get a row of their own under the text (toast.css), so they never squeeze it; the row
           stays before Dismiss in the document, and so in the Tab order. */}
       {toast.actions !== undefined && toast.actions.length > 0 && (

@@ -13,10 +13,12 @@ export interface AnswerOptionProps {
   advised?: boolean
   /** The name and what is said of it run on as one text, for a poll: an option takes one line where they fit. Its button has `w-question__option--dense`. */
   dense?: boolean
+  /** The ids find knows the name and what is said of it by (transcript-find.ts). */
+  find?: { label: string; note: string }
 }
 
 /** The inside of an option's button, in the question card and in a poll (../polls/Poll.tsx): its mark, its whole name and what is said of it. */
-export function AnswerOption({ sign, label, description, multi = false, advised = false, dense = false }: AnswerOptionProps) {
+export function AnswerOption({ sign, label, description, multi = false, advised = false, dense = false, find }: AnswerOptionProps) {
   const { shown } = useContext(MaskingContext)
   return (
     <>
@@ -28,12 +30,12 @@ export function AnswerOption({ sign, label, description, multi = false, advised 
       <span className="w-question__mark" aria-hidden="true" data-multi={multi} />
       <span className={dense ? 'w-question__label w-question__label--dense' : 'w-question__label'}>
         <span className="w-question__name">
-          {maskedText(label, shown)}
+          {find === undefined ? maskedText(label, shown) : <span data-find={find.label}>{maskedText(label, shown)}</span>}
           {dense && advised ? ' ' : null}
           {advised ? <span className="w-question__advised">Advice</span> : null}
         </span>
         {dense && description !== '' ? ' ' : null}
-        {description !== '' ? <span className="w-question__description">{maskedText(description, shown)}</span> : null}
+        {description !== '' ? <span className="w-question__description" data-find={find?.note}>{maskedText(description, shown)}</span> : null}
       </span>
     </>
   )

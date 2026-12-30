@@ -30,6 +30,7 @@ import { codeLines, evidenceItems } from '../../shared/workflow/evidence'
 import { manualChecks } from '../../shared/workflow/manual-checks'
 import { rebasedBranch } from '../git/rebase'
 import { parseWorktreeList } from '../git/worktree-list'
+import { noteGit } from '../git/xcode-license'
 import { remotePageUrl, type SshHost } from '../github/ssh-host'
 import { versionOf } from '../docs/watch'
 import { branchNamesTicket, parseTicketBranch } from '../../shared/workflow/ticket-ref'
@@ -697,9 +698,11 @@ export function repoUrlOf(root: string, now: number = Date.now(), sshHost?: SshH
 
 function git(cwd: string, args: string[]): Promise<string> {
   return new Promise((resolvePromise, reject) => {
-    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: TIMEOUT_MS, env: gitEnv(process.env) }, (error, stdout) =>
-      error ? reject(error) : resolvePromise(stdout),
-    )
+    execFile('git', args, { cwd, encoding: 'utf8', maxBuffer: MAX_OUTPUT, timeout: TIMEOUT_MS, env: gitEnv(process.env) }, (error, stdout) => {
+      noteGit(error)
+      if (error) reject(error)
+      else resolvePromise(stdout)
+    })
   })
 }
 

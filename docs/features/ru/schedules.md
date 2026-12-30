@@ -157,7 +157,8 @@ started», если run кончился до своей Session; «Session not 
 «offline», если до сервера не удалось достучаться и run начат от локальной основной ветки, и «worktree kept» с **Remove
 worktree**, если run оставил свой worktree. «Without the project's skills: <причина>» говорит, что [собственные
 skill-ы](#собственные-skill-ы-project-а) Project-а не удалось прочитать. PR попадает в строку, как только [PR
-inbox](pr-inbox.md) Project-а видит открытый PR этой ветки, и остаётся в ней после merge или закрытия PR.
+inbox](pr-inbox.md) Project-а видит открытый PR этой ветки, и остаётся в ней после merge или закрытия PR. PR из
+чужого fork-а, ветка которого называется так же, не берётся ([Gate и GitHub](gate-and-github.md)).
 
 Строка относится к Project-у, в котором шёл её run. Когда вы даёте Schedule другой Project, Open Session, ревью, PR и
 Remove worktree прежних строк по-прежнему ведут в старый. Строка, записанная до того, как worfy стал записывать Project,

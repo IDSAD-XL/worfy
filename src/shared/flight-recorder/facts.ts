@@ -275,6 +275,8 @@ export interface LostFact {
   source: LostSource
   start?: Iso
   end?: Iso
+  /** Why the source gave nothing, in its own words. */
+  note?: string
 }
 
 /**

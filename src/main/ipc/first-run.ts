@@ -35,12 +35,12 @@
 // WORFY_HARNESS_CONTRACT, and without that variable there are no such rows: the e2e runs of other features count
 // the rows of Health.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog } from 'electron'
 import { firstRunChecks, firstRunClose, firstRunHarnessClaude, firstRunHealth, firstRunReportChanged, firstRunRun, firstRunStartup, type Check, type CheckId, type FirstRunReport } from '../../shared/ipc/first-run'
 import { DEFAULT_SETTINGS } from '../../shared/agent/settings'
 import { agentEnv } from '../agent/env'
+import { homedirIn } from '../agent/home-folder'
 import { toEveryWindow } from '../broadcast'
 import type { AccountInfoLike } from '../agent/session'
 import { FirstRunActions, type Confirmation } from '../first-run/actions'
@@ -49,6 +49,7 @@ import {
   askAccount,
   ghAuthCheck,
   ghOverride,
+  gitCheck,
   githubAccessRow,
   githubAccessRows,
   githubAccessUnknown,
@@ -61,10 +62,12 @@ import {
   type GithubProject,
   type ProjectProfile,
 } from '../first-run/checks'
+import { followGitRows } from '../first-run/git-row'
 import { followHarnessRow } from '../first-run/harness-row'
 import { contractSetRun, copyOfRow, fakeSetRun, HARNESS_CLAUDE_CACHE, HarnessClaudeCheck, showInHealth, terminalClaude, type ClaudeFound } from '../first-run/harness-claude'
 import { healthReports } from '../first-run/health-reports'
 import { appAccountDeps, appVendorRows, claudeFirstAccountUse } from '../first-run/vendor-checks'
+import { onXcodeLicense } from '../git/xcode-license'
 import { remoteRepos } from '../github/inbox'
 import { ghRunner } from '../github/prs'
 import { noteFirstRunReport } from '../getting-started/progress'
@@ -99,7 +102,7 @@ function accountInfo(env: Env, signal?: AbortSignal): Promise<AccountInfoLike> {
   const open = () =>
     queryFactoryFromEnv()({
       prompt: silence(),
-      cwd: env.HOME ?? homedir(),
+      cwd: homedirIn(env),
       resume: undefined,
       stderr: () => undefined,
       settings: { ...DEFAULT_SETTINGS, permissionMode: 'default' },
@@ -207,6 +210,7 @@ async function checkDeps(): Promise<CheckDeps> {
   const limits = limitsBridgeDeps()
   return {
     env,
+    ownEnv: process.env,
     gh: ghOverride(process.env),
     scriptEnv: harnessScriptEnv,
     bundledClaudeCodeVersion: bundledClaudeCodeVersion(),
@@ -319,6 +323,9 @@ health.subscribe((report) => {
 app.on('browser-window-focus', () => void health.focus())
 // GitHub accounts on the focus too: a sign-in in a terminal, or a gh that gave no answer in time (worfy-polish ticket 452).
 health.registerRecheck('gh-auth', async () => ghAuthCheck(await checkDeps()))
+// The git rows as the license of Xcode stops git and lets it go; on the focus at once while it does (worfy-polish ticket 593).
+const gitRows = followGitRows(health, async (id) => gitCheck(await checkDeps(), id), onXcodeLicense)
+app.on('browser-window-focus', () => gitRows.focus())
 // GitHub access of each Project on GitHub (worfy-auth-check ticket 05): after the local checks, and again
 // after a feature's failure or on the focus. The re-check never rejects: a Project gone, or no longer on
 // GitHub, drops its row (null); one whose repositories cannot be read is `unknown`.

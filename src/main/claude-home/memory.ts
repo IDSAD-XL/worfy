@@ -43,6 +43,7 @@ import { INDEX_CHAR_LIMIT, INDEX_LINE_LIMIT, MEMORY_TYPES, type MemoryType } fro
 import { claudeConfigDir } from '../storage/paths'
 import { claudeConfigKey, type KeyDisk } from '../vendors/claude/project-mcp'
 import { projectDirName } from './registry'
+import { parseJsonText } from '../storage/json-text'
 
 export { INDEX_CHAR_LIMIT, INDEX_LINE_LIMIT, MEMORY_TYPES, type MemoryType }
 
@@ -122,7 +123,7 @@ export function claudeMemoryDir(input: MemoryDirInput): ClaudeMemoryDir {
 
 async function settingValue(file: string): Promise<string | undefined> {
   try {
-    const value = (JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown> | null)?.autoMemoryDirectory
+    const value = (parseJsonText(await readFile(file, 'utf8')) as Record<string, unknown> | null)?.autoMemoryDirectory
     return typeof value === 'string' ? value : undefined
   } catch {
     return undefined

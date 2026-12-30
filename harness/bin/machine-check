@@ -73,6 +73,8 @@ const installCommand = (name) => (WINDOWS ? `winget install ${WINGET_IDS[name]}`
 const HOMEBREW = WINDOWS ? "" : "; the command needs Homebrew (brew.sh)"
 /** The git of macOS without the Command Line Tools: a stand-in that names xcode-select or xcrun and exits. */
 const NO_COMMAND_LINE_TOOLS = /\b(?:xcode-select|xcrun)\b/
+/** The git of macOS while nobody accepted the license of Xcode: it names the command and exits 69. */
+const XCODE_LICENSE = /\bxcodebuild -license\b/
 const isWindowsAbsolute = (dir) => /^(?:[A-Za-z]:[\\/]|\\\\)/.test(dir)
 /** The folders of the PATH on Windows: full paths only, quotes taken off. */
 const windowsPathDirs = () =>
@@ -151,6 +153,7 @@ function tool(name) {
     const status = optional ? "warn" : "fail"
     if (run.missing) return row(status, NOT_FOUND, optional ? JQ_WINDOWS_HINT : `worfy does not install it: run the command in a terminal${HOMEBREW}`, install)
     if (run.timedOut) return optional ? { ...unanswered(run), status: "warn", hint: JQ_WINDOWS_HINT } : unanswered(run)
+    if (run.code !== 0 && name === "git" && XCODE_LICENSE.test(run.stderr)) return row("fail", "git is stopped by the Xcode license", "Nobody on this Mac has accepted the license of Xcode since it was installed or updated. Run the command in a terminal yourself: it accepts Apple's license", "sudo xcodebuild -license accept")
     if (run.code !== 0 && name === "git" && NO_COMMAND_LINE_TOOLS.test(run.stderr)) return row("fail", "git needs the Command Line Tools of macOS", "Run the command in a terminal: macOS opens a window that installs them", "xcode-select --install")
     if (run.code !== 0) return row(status, `${name} --version failed: ${lastLine(run.stderr) || `exit ${String(run.code)}`}`, optional ? `Reinstall it. ${JQ_WINDOWS_HINT}` : "Reinstall it", install)
     return row("ok", firstLine(run.stdout))

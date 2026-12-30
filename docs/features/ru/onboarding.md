@@ -72,7 +72,7 @@ Project, «Projects · <name>»; у входа в Codex и у Linked machine-о�
 | Claude Code, Codex | Sign-in · `<label>` | По строке на каждый [Vendor account](vendors.md), добавленный после первого: вход, прочитанный в его папке | Failed, если вход не выполнен, с «Sign in…», которая открывает Terminal для входа в этот аккаунт. Строка аккаунта Claude Code critical, только пока его использует какой-то Project из списка; строка аккаунта Codex никогда не critical |
 | Codex | MCP sign-ins · `<label>` | Когда аккаунтов Codex два или больше: хранит ли каждая папка Codex свои входы MCP в файле (`mcp_oauth_credentials_store = "file"` в её `config.toml`) | Warning, non-critical, если нет: тогда аккаунты делят их в системном keychain. «Fix» сначала спрашивает, затем пишет эту строку в `config.toml` той папки; если это ссылка, она остаётся ссылкой, а запись идёт в файл, на который она ведёт, с сохранением его прав. Если верхний уровень файла не читается (строка или массив без конца) или ключ задан в нём дважды, ничего не пишется, а ошибка называет строку, которую надо исправить руками |
 | Claude Code | Claude Code in the terminal | `claude --version` против версии в этой сборке | Warning, если его нет, он старее или версия не читается, с `claude update`, кроме случая, когда его нет. Session-ы в worfy в любом случае работают на своей копии |
-| Command-line tools | git, gh, jq | `--version` | Failed, с `brew install <tool>`, которой нужен Homebrew, о чём и говорит строка; git macOS без Command Line Tools — Failed с `xcode-select --install`; `unknown`, без команды установки, если ответа не было за 15 с |
+| Command-line tools | git, gh, jq | `--version` | Failed, с `brew install <tool>`, которой нужен Homebrew, о чём и говорит строка; git macOS без Command Line Tools — Failed с `xcode-select --install`, а остановленный лицензией Xcode — с `sudo xcodebuild -license accept` (ниже); `unknown`, без команды установки, если ответа не было за 15 с |
 | Command-line tools | git identity | `user.name` и `user.email`, вне любого репозитория | Warning, с двумя командами `git config --global` |
 | Command-line tools | node | Версия 22 или новее | Failed, с `brew install node`; `unknown`, без команды установки, если ответа не было за 15 с |
 | GitHub | GitHub accounts | `gh auth status` | Failed, если нет gh и если ни одна учётная запись не вошла, с «Sign in…»; `unknown`, без кнопки, если gh не ответил за 15 с |
@@ -120,6 +120,17 @@ script-ы Harness, поэтому этой папке не обязательн�
 **«Check again»** сначала заново читает окружение login shell, поэтому инструмент, добавленный rc-файлом после запуска, становится
 виден. Project в sidebar, у которого не прочитался Layout, затем пробует снова сразу. Ответ приходит, когда ответили и строки,
 проверяемые по сети.
+
+**git остановлен лицензией Xcode.** Когда Xcode установили или он обновился сам, git macOS отвечает на каждую команду
+ошибкой, пока человек не примет лицензию Apple. Тогда строка git говорит «git is stopped by the Xcode license» и даёт
+`sudo xcodebuild -license accept`; рядом сказано, что эта команда принимает лицензию Apple. worfy не запускает её и ничего
+не принимает за вас. Остальным экранам в это время неоткуда читать git, поэтому и каждое окно говорит об этом один раз —
+сообщением с «Copy command» и «Open Health»; оно уходит само, когда git снова отвечает. Закрытое, оно не возвращается,
+пока git в промежутке не заработал. На macOS строка спрашивает и тот git, который находит сам worfy: у worfy, открытого из
+Finder, нет PATH вашего терминала, и git Xcode может стоять, когда в терминале другой. Две строки git проверяются заново,
+когда чтение worfy встретило отказ, когда git этих чтений после него ответил (fetch, который прошёл через другой git, не
+считается) и, пока строка об этом говорит, каждый раз, когда окно
+worfy получает фокус.
 
 **Отчёт между проверками.** Строки всегда приходят со своим уровнем: `critical`, когда основная работа без строки не идёт,
 `non-critical`, когда фича только работает хуже. `gh` и аккаунты GitHub critical, только пока у Project-а этой Machine `origin` на
@@ -201,6 +212,9 @@ Machine: Codex — в браузере, Integration — в своём окне.
 - `src/main/first-run/health-reports.ts` держит отчёт между проверками: строки последних проверок, строки, проверенные по сети,
   сообщения фич (`reportFailure`, `reportOk`) и проверки одной строки. Уровень каждой строки — в `src/shared/health/severity.ts`,
   там же худший уровень отчёта.
+- `src/main/first-run/git-row.ts` проверяет две строки git заново, когда лицензия Xcode останавливает git и когда отпускает. Что git
+  ответил чтениям worfy, отмечает `src/main/git/xcode-license.ts`, сообщение окна — `src/renderer/shell/xcode-license-toast.ts`,
+  команда — в `src/shared/health/xcode-license.ts`.
 - `src/main/ipc/first-run.ts` связывает их с приложением, пишет и читает отметку и сообщает Getting started о каждом отчёте. Каналы — в
   `src/shared/ipc/first-run.ts`, все с отметкой доступа `local`; `firstRun.reportChanged` несёт каждое изменение отчёта.
 - `src/renderer/shell/FirstRun.tsx` — диалог. `src/renderer/shell/FirstRunConcepts.tsx` — страница приветствия.
@@ -208,6 +222,7 @@ Machine: Codex — в браузере, Integration — в своём окне.
   для диалога и для `src/renderer/settings/HealthSection.tsx`. `src/renderer/shell/first-run-store.ts` держит состояние вне React.
 - `WORFY_FIRST_RUN_AUTO=0` не даёт диалогу открыться самому, для e2e-запусков, кроме его собственных.
 - Главные test-ы: `test/contract/first-run-checks.test.ts`, `test/contract/health-reports.test.ts`,
+  `test/contract/health-git-row.test.ts`, `test/unit/xcode-license-toast.test.tsx`,
   `test/unit/health-severity.test.ts`, `test/unit/settings-health.test.tsx`, `test/unit/first-run-windows.test.ts`,
   `test/unit/first-run-concepts.test.tsx` и `test/e2e/first-run.spec.ts`, который использует подставные инструменты из
   `test/fixtures/first-run-tools/`.

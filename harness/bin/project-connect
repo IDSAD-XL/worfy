@@ -377,7 +377,7 @@ if (mode === "remove") {
     // Read before the removal: the qmd step needs its collections. A broken profile is still removed.
     let stored = null
     try {
-        stored = JSON.parse(fs.readFileSync(profileFile, "utf8"))
+        stored = JSON.parse(fs.readFileSync(profileFile, "utf8").replace(/^\uFEFF/, ""))
     } catch {
         /* removed all the same; its qmd collections are not known */
     }
@@ -481,7 +481,7 @@ if (mode === "remove") {
         const projectsDir = path.join(HARNESS_HOME, "projects")
         for (const other of fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir) : []) {
             try {
-                const theirs = JSON.parse(fs.readFileSync(path.join(projectsDir, other, "profile.json"), "utf8")).qmd
+                const theirs = JSON.parse(fs.readFileSync(path.join(projectsDir, other, "profile.json"), "utf8").replace(/^\uFEFF/, "")).qmd
                 for (const c of (isObject(theirs) && Array.isArray(theirs.collections) && theirs.collections) || []) elsewhere.add(c)
             } catch {
                 /* not a profile folder, or an unreadable profile: it names nothing */

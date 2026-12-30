@@ -497,6 +497,9 @@ function refreshTrouble({ status, body }: Captured): string | null {
   return status < 500 && REFUSALS.includes(String(error)) ? null : `the service answered HTTP ${status}`
 }
 
+/** What a refresh that failed for no reason of the sign-in's says. */
+export const notRefreshed = (why: string): string => `the sign-in could not be refreshed: ${why}. The sign-in is kept; try again later. If it goes on, sign in again in worfy.`
+
 /**
  * The error of a refresh that failed for no reason of the sign-in's (worfy-polish ticket 330). An OAuthError other than
  * ServerError is what the package's auth() passes on as it is; anything else thrown there it swallows and goes to a new
@@ -505,7 +508,7 @@ function refreshTrouble({ status, body }: Captured): string | null {
  */
 async function refreshFailed(why: string): Promise<Error> {
   const { TemporarilyUnavailableError } = await import('@modelcontextprotocol/sdk/server/auth/errors.js')
-  return new TemporarilyUnavailableError(`the sign-in could not be refreshed: ${why}. The sign-in is kept; try again later. If it goes on, sign in again in worfy.`)
+  return new TemporarilyUnavailableError(notRefreshed(why))
 }
 
 /** Sends a refresh and reads its answer whole: tokens or a refusal; a failure of the service throws refreshFailed. */

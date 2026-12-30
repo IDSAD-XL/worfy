@@ -80,7 +80,7 @@ describe('what became of a poll', () => {
     expect(after(person(ANSWER))).toEqual(['answered'])
     expect(after(person('What do you mean by storage?'), person(ANSWER))).toEqual(['answered'])
     const [poll] = [...pollReader()([...asked, says(SKILL_ROUND), person(ANSWER)], true).values()]
-    expect(poll!.state).toEqual({ kind: 'answered', answers: titles.map((each) => ({ ...each, given: { kind: 'yes' } })) })
+    expect(poll!.state).toEqual({ kind: 'answered', answers: titles.map((each) => ({ ...each, given: { kind: 'yes' } })), said: [ANSWER] })
   })
 
   it('answered in the chat: by any other message', () => {
@@ -138,6 +138,18 @@ describe('the reader', () => {
     }
     expect(looked.mock.calls.filter(([text]) => text.startsWith('notes'))).toHaveLength(10)
     expect(compared).toHaveBeenCalledTimes(20)
+  })
+
+  it('takes a copy for one still when the file it was read from leaves the window, and looks at a file that came in place of another', () => {
+    const [file, notes, other] = [result(SKILL_ROUND), result('notes of Q3'), result('notes of Q4')]
+    const message = says(SKILL_ROUND)
+    const long = pollReader()
+    expect(long([file, notes, message], false).size).toBe(0)
+    expect(long([notes, message], false).size).toBe(0)
+    // As many texts as before, with another one first.
+    const moved = pollReader()
+    expect(moved([notes, other, message], false).size).toBe(1)
+    expect(moved([file, notes, message], false).size).toBe(0)
   })
 
   it('looks again at a round when «Load earlier» brings the file it is a copy of', () => {

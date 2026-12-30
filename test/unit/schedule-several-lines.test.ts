@@ -271,7 +271,7 @@ describe('how src/main/schedules/app.ts wires a run over several repositories, r
   it('the policy gets them with the run, and a PR of the inbox the GitHub repositories of the runs', () => {
     expect(code).toContain('approval: async ({ projectId, ...run }) => openScheduleApproval({ ...run,')
     expect(code).toContain('await githubOfRuns(scheduleStore(), { id: projectId, root }, remoteRepos)')
-    expect(code).toContain('notePullRequests(scheduleStore(), projectId, pulls, github)')
+    expect(code).toContain('notePullRequests(scheduleStore(), projectId, pulls, github, viewer)')
   })
 })
 

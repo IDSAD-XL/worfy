@@ -8,7 +8,12 @@
 // A table the person sorted (markdown/DataTable.tsx, worfy-live-blocks ticket 05) has its rows moved on the page; each
 // says its place in the text in `data-row-at`. The quote's text has them as they are written, so a quote and its offsets
 // are the same whatever the order on screen.
+//
+// A poll in a message (polls/Poll.tsx, `data-no-quote`; worfy-live-blocks ticket 04) is no part of the quote's text: it folds
+// and opens as it is answered, and a quote before or after it keeps its place.
 import { MASKED_PLACEHOLDER } from './transcript-view'
+
+const NO_QUOTE = '[data-no-quote]'
 
 interface Piece {
   node: Text
@@ -59,8 +64,10 @@ function pieces(element: HTMLElement): Piece[] {
   const walker = element.ownerDocument.createTreeWalker(element, 4 /* NodeFilter.SHOW_TEXT */)
   const out: Piece[] = []
   let lastSpan: HTMLElement | null = null
+  const hasPoll = element.querySelector(NO_QUOTE) !== null
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     const text = node as Text
+    if (hasPoll && text.parentElement?.closest(NO_QUOTE) != null) continue
     const span = maskedSpan(text, element)
     if (span === null) out.push({ node: text, quoted: text.data, masked: false, at: 0 })
     else out.push({ node: text, quoted: span === lastSpan ? '' : (span.getAttribute(MASKED_PLACEHOLDER) ?? ''), masked: true, at: 0 })
@@ -99,10 +106,23 @@ export function quoteOffset(element: HTMLElement, node: Node, offset: number, si
   return first.at + (first.node === node && !first.masked ? offset : 0)
 }
 
+/** Whether `range` takes in some text of `node`. */
+const covers = (range: Range, node: Text): boolean =>
+  range.intersectsNode(node) && (range.endContainer === node ? range.endOffset : node.data.length) > (range.startContainer === node ? range.startOffset : 0)
+
+/** Whether `range` has text of a poll in it: no quote can hold that. A press on a whole paragraph ends at the start of what stands after it, and takes none. */
+export function touchesPoll(element: HTMLElement, range: Range): boolean {
+  return [...element.querySelectorAll(NO_QUOTE)].some((poll) => {
+    const walker = element.ownerDocument.createTreeWalker(poll, 4 /* NodeFilter.SHOW_TEXT */)
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (covers(range, node as Text)) return true
+    return false
+  })
+}
+
 /** Whether `range` runs over rows of a sorted table that do not follow each other in the text: no quote says what it shows. */
 export function crossesMovedRows(element: HTMLElement, range: Range): boolean {
   if (!hasMovedRows(element)) return false
-  const covered = pieces(element).filter(({ node }) => range.intersectsNode(node) && (range.endContainer === node ? range.endOffset : node.data.length) > (range.startContainer === node ? range.startOffset : 0))
+  const covered = pieces(element).filter(({ node }) => covers(range, node))
   return covered.some((piece, index) => index > 0 && piece.at !== covered[index - 1]!.at + covered[index - 1]!.quoted.length)
 }
 

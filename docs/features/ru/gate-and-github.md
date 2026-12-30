@@ -341,9 +341,13 @@ commit-ов или squash с `[skip ci]`, а после него push докум
 PR, который уже влит в ветку другого PR, закрывает свой Ticket, когда тот другой PR вместе с ним влит в основную ветку, на любой
 глубине: `land` делает squash, поэтому ищет commit в head влитого PR, а если ветку перебазировали, то само
 изменение. Изменение, которое там отменили revert-ом до этого merge или чьих файлов другой PR не принёс, не засчитывается;
-revert этого revert-а возвращает его. PR, влитый merge commit-ом в ветку, которую потом перебазировали, `land` не находит:
+revert этого revert-а возвращает его. Файл, который по дороге переименовали, — тот же файл. Revert узнаётся по строке, которая
+начинается словами `git revert`, `This reverts commit <SHA>`, или кнопки Revert на GitHub, `Reverts <repository>#<N>`; те же слова
+посреди строки — цитата. Когда commit, который он называет, не прочитать, о том, что отменено, говорит обратное изменение самого
+revert-а. Если и оно не отвечает, а revert меняет те же файлы, PR ждёт как не проверенный, и причина велит посмотреть основную ветку и закрыть
+Ticket руками. PR, влитый merge commit-ом в ветку, которую потом перебазировали, `land` не находит:
 его Ticket закрывают руками. Пока другой PR открыт, первый ждёт и называет его. Влитый в ветку, которую никакой PR не несёт в основную, даёт
-`LAND=red`. Если fetch основной ветки или commit-а, который называет revert, не прошёл или `gh` не перечислил PR-ы, ответ — unverified, а не red.
+`LAND=red`. Если fetch основной ветки или commit-а влитого PR не прошёл или `gh` не перечислил PR-ы, ответ — unverified, а не red.
 
 `wave-gate check` убирает из набора PR с другой base, а `wave-gate merge` читает каждую base ещё раз перед её merge. Пока из
 набора ничего не влито, другая base или молчание `gh` заканчивают merge кодом 3, и тот же набор можно влить позже.
@@ -867,8 +871,8 @@ approvals из [PR inbox](pr-inbox.md), `1/2 approvals`, на отдельной
 requested» пара была бы шире карточки. Ticket над несколькими репозиториями показывает свой первый PR, которому не хватает
 approvals, и tooltip его называет. На доске Pipeline у карточки на Human review написано `Waits: team · 1/2 approvals`.
 
-**Ничего не пишется.** Badges только читают. Для них worfy не запускает никаких команд gh, кроме `gh pr list` и
-`gh auth token -u <account>`, и ничего не меняет на GitHub, в Project-е и в состоянии Gate.
+**Ничего не пишется.** Badges только читают. Для них worfy не запускает никаких команд gh, кроме `gh pr list`,
+`gh auth token -u <account>` и, когда встретился PR из fork-а, `gh api user`, и ничего не меняет на GitHub, в Project-е и в состоянии Gate.
 
 #### On a Linked machine
 
@@ -891,6 +895,19 @@ approvals, и tooltip его называет. На доске Pipeline у ка�
   убирает старый вердикт ([ADR-0067](../../adr/0067-pipeline-in-profile-and-sha-bound-agent-marks.md)). Первая строка комментария
   `NARROW:` по-прежнему читается, для journal-а Autopilot, а не для chip-а ([ADR-0046](../../adr/0046-autopilot-narrow-round-without-owner.md)).
 - **Поиски совпадают точно.** `--head <branch>` совпадает с именем точно, а `--search head:<branch>` нашёл бы `demo/18` для `demo/1`.
+- **PR из чужого fork-а принадлежит Ticket-у только по его строке `PR:`.** gh находит PR по имени ветки, а посторонний может назвать
+  ветку своего fork-а так же. PR — свой, когда он не из fork-а или когда fork принадлежит аккаунту, под которым Project запускает gh
+  (`gh api user`): можно работать из собственного fork-а. Любой другой PR из fork-а принадлежит Ticket-у, когда его называет строка
+  `PR:` этого Ticket-а, как и в [PR inbox](pr-inbox.md): команда, которая работает из fork-ов, видит свои PR на карточках. То, чего gh
+  не сказал о PR, ничего не решает, и PR берётся по ветке; удалённый fork — ничей.
+- **Аккаунт, под которым запущен gh, запоминается.** Его спрашивают, только когда встретился PR из fork-а, снова через 5 минут и один раз
+  на чтение многих веток. Когда gh отказал, остаётся логин, известный раньше. Когда логин ещё ни разу не был известен, worfy не гадает:
+  доска Pipeline говорит «gh could not look up the PR of branch …» с причиной от gh, [Run history](flight-recorder.md),
+  [Work track](work-track.md) и строка Stable copy в [Acceptance](acceptance.md) говорят, что GitHub не ответил, а следующее чтение
+  спрашивает снова. На доске, в Run history и в строке Stable copy так отвечает только ветка, на которой рядом с PR из fork-а нет своего; у остальных PR остаются.
+  Влитые строки в Insights тем временем не считаются, если среди прочитанных есть влитый PR из fork-а: иначе он был бы пропущен
+  навсегда. Все они следуют одному правилу из `src/main/github/own-pull.ts`; у запусков [Schedules](schedules.md) строки `PR:`
+  нет, и для них решает только fork. На GitHub Enterprise Server собственный fork не узнаётся: назовите его PR строкой `PR:`.
 - **Что принимает main.** `checks.get` принимает корень Project-а или один из его репозиториев и ветки вида `<epic>/<NN>` или названные
   моделью workflow для Ticket-ов этого репозитория. Любая другая отклоняет весь вызов, поэтому renderer отправляет только подходящие ветки.
   В одном вызове — не больше 500 веток длиной не больше 200 символов каждая.
@@ -912,6 +929,7 @@ approvals, и tooltip его называет. На доске Pipeline у ка�
 | Отпечаток worktree, посчитанный без блокировки main | `src/main/gate/fingerprint.ts` |
 | Где папка Gate | `src/main/harness/locate.ts` |
 | Чтение gh: runner, аккаунт, tracker, CI и вердикт | `src/main/github/prs.ts` |
+| Чей это PR: из fork-а аккаунта или из чужого | `src/main/github/own-pull.ts` |
 | GitHub-аккаунт Project-а из его Profile-а | `src/main/workflow/profile.ts` |
 | Chip-ы | `src/renderer/canvas/badges/ChecksBadges.tsx`, `src/renderer/canvas/badges/checks-badges.css` |
 | Нити review и место на карточке | `src/renderer/canvas/badges/ReviewThreads.tsx`, `src/renderer/canvas/badges/review-threads.css`, `src/renderer/canvas/ticket-card.ts` |

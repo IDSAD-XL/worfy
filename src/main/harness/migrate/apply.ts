@@ -31,7 +31,9 @@ import { jsonText, profileToSchema2, rewriteHarnessPaths, type Homes } from './p
 import { BACKUP_AFTER_DIR, BACKUP_CLAUDE_DIR, PENDING, restoreCommand, RESTORE_SCRIPT, treeHash, writeManifest, writeRestoreFiles, type Manifest } from './restore'
 import { realpathOnDisk } from '../../projects/real-path'
 import { removeFile, removeTree } from '../../storage/remove'
+import { gitEnv } from '../../workflow/main-ref'
 import { placeBridge, statusLineCommandOf, withStatusLineCommand } from '../status-line'
+import { parseJsonText, withoutBom } from '../../storage/json-text'
 
 export const MIGRATION_STEPS: readonly MigrationStep[] = ['backup', 'settings', 'claude-json', 'claude-md', 'state', 'files', 'epic-status', 'commit']
 
@@ -155,11 +157,11 @@ function filesOf(dir: string, base = ''): string[] {
   return out
 }
 
-/** The environment of every `git` the move runs (set once per move from ApplyOptions.env). */
-let gitEnv: NodeJS.ProcessEnv = process.env
+/** The environment of every `git` the move runs (set once per move from ApplyOptions.env): with a GIT_DIR in it the move would commit in that repository. */
+let moveEnv: NodeJS.ProcessEnv = process.env
 
 function git(cwd: string, args: string[]): string {
-  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv })
+  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: moveEnv })
 }
 
 /**
@@ -239,7 +241,7 @@ function notIgnoredOne(dir: string, rel: string): boolean {
 /** The files `git ls-files` lists under `paths`, or null when its answer is longer than `maxBuffer`. */
 function trackedFiles(dir: string, paths: string[], maxBuffer: number): string[] | null {
   try {
-    return execFileSync('git', ['-C', dir, 'ls-files', '-z', '--', ...paths], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv, maxBuffer })
+    return execFileSync('git', ['-C', dir, 'ls-files', '-z', '--', ...paths], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: moveEnv, maxBuffer })
       .split('\0')
       .filter((file) => file !== '')
   } catch (error) {
@@ -252,7 +254,7 @@ function trackedFiles(dir: string, paths: string[], maxBuffer: number): string[]
 function ignoredPaths(dir: string, paths: string[]): Set<string> | null {
   try {
     // -z only with --stdin: the names come back NUL-separated and unquoted.
-    const out = execFileSync('git', ['-C', dir, 'check-ignore', '-z', '--stdin'], { encoding: 'utf8', input: paths.map((rel) => `${rel}\0`).join(''), stdio: ['pipe', 'pipe', 'pipe'], env: gitEnv })
+    const out = execFileSync('git', ['-C', dir, 'check-ignore', '-z', '--stdin'], { encoding: 'utf8', input: paths.map((rel) => `${rel}\0`).join(''), stdio: ['pipe', 'pipe', 'pipe'], env: moveEnv })
     return new Set(out.split('\0').filter((file) => file !== ''))
   } catch (error) {
     // Exit 1: none of the paths is ignored. Anything else: ask path by path, as before.
@@ -357,7 +359,7 @@ function refuseLinks(claudeHome: string, claudeJson: string, actions: Actions): 
 }
 
 async function run(selection: MigrationSelection, options: ApplyOptions): Promise<MigrationResult> {
-  gitEnv = options.env ?? process.env
+  moveEnv = gitEnv(options.env ?? process.env)
   let claudeHome: string
   let harnessHome: string
   let actions: Actions
@@ -683,7 +685,7 @@ function backup(backupDir: string, manifest: Manifest, actions: Actions, claudeH
 function writeSettings(claudeHome: string, actions: Actions, touching: () => void): boolean {
   if (actions.hooks.length === 0 && actions.statusLine === null) return false
   const path = under(claudeHome, 'settings.json')
-  const original = readFileSync(path, 'utf8')
+  const original = withoutBom(readFileSync(path, 'utf8'))
   const settings = JSON.parse(original) as Json
   // The record indices come from the plan: a file changed since (Claude Code, another worfy) fails the step.
   const records = hookRecords(settings)
@@ -732,7 +734,7 @@ function writtenFile(path: string): string {
  */
 export function writeStatusLine(settingsFile: string, expected: string | null, command: string): void {
   const file = writtenFile(settingsFile)
-  const original = existsSync(file) ? readFileSync(file, 'utf8') : null
+  const original = existsSync(file) ? withoutBom(readFileSync(file, 'utf8')) : null
   const now = original === null ? null : statusLineCommandOf(original)
   if (now !== expected) throw new Error(`settings.json changed since the dialog: its statusLine command is now ${now === null ? 'not set' : `"${now}"`}`)
   const settings = original === null ? {} : (JSON.parse(original) as Json)
@@ -773,7 +775,7 @@ function moveState(backupDir: string, manifest: Manifest, copies: StateCopy[], h
     mkdirSync(dirname(target), { recursive: true })
     const rewritten = rewrittenFile(copy)
     if (copy.profile !== undefined && rewritten === 'profile.json') {
-      const before = JSON.parse(readFileSync(copy.from, 'utf8')) as Json
+      const before = parseJsonText(readFileSync(copy.from, 'utf8')) as Json
       writeFileSync(target, jsonText(profileToSchema2(before, copy.profile.fields, homes)))
     } else if (rewritten === 'rules.md') {
       writeFileSync(target, rewriteHarnessPaths(readFileSync(copy.from, 'utf8'), homes))

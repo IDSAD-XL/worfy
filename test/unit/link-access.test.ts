@@ -221,6 +221,8 @@ describe('the initial marks', () => {
       'assistantHome.steps': ['invoke', 'project', 'read'],
       'assistantHome.changed': ['event', 'project', 'read'],
       'assistantHome.do': ['invoke', 'project', 'write'],
+      // Ticket 07: the one notification of an item comes with read-only access too, as those of Sessions do.
+      'assistantHome.tell': ['invoke', 'project', 'read'],
       'assistantHome.serve': ['invoke', 'project', 'write'],
       'assistantHome.act': ['invoke', 'project', 'write'],
       // Ticket 06: the workflow, the PRs, the runs and the tail of a Session, masked; read-only access is enough.
@@ -270,7 +272,7 @@ describe('the initial marks', () => {
   // worfy-insights ticket 05: a window on a Project of a Linked machine speaks of the reports of its own Machine.
   it('the daily Reports: every insights channel and event is `local`', () => {
     const insights = channels.filter((channel) => channel.name.startsWith('insights.'))
-    expect(insights.map((channel) => channel.name).sort()).toEqual(['changed', 'lastReport', 'state', 'tell', 'told', 'turn'].map((name) => `insights.${name}`))
+    expect(insights.map((channel) => channel.name).sort()).toEqual(['changed', 'fixed', 'fixedChanged', 'fixedShown', 'lastReport', 'state', 'tell', 'told', 'turn'].map((name) => `insights.${name}`))
     for (const channel of insights) expect([channel.access, channel.use], channel.name).toEqual(['local', null])
   })
 
@@ -331,6 +333,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'assistantHome.steps',
     // Why it could not take what moves (worfy-assistant-home ticket 05).
     'assistantHome.stuck',
+    // A system notification of the pair's Assistant (worfy-assistant-home ticket 07): shown to the person, nothing changes.
+    'assistantHome.tell',
     // The Orchestrator modes of a Project (worfy-retry ticket 13): a read-only screen sees them in the Modes menu.
     'autoApproval.read',
     'autoContinue.read',

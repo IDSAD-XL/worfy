@@ -4,7 +4,8 @@
 #   busy_tries <log>
 #
 # busy_rename runs the command with fixtures/busy-rename.cjs in every node it starts: there the first renames onto the
-# target are refused with EPERM, as on Windows. busy_tries prints how many renames were tried.
+# target are refused with EPERM, as on Windows. The end of the path begins with no slash: Git Bash would make a Windows
+# path of it. busy_tries prints how many renames were tried.
 BUSY_FIXTURE="$(cd "$(dirname "${BASH_SOURCE[0]}")/fixtures" && { pwd -W 2>/dev/null || pwd -P; })/busy-rename.cjs"
 busy_rename() {
     local n="$1" target="$2" log="$3"

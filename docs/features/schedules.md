@@ -160,7 +160,8 @@ or the Project of the run is gone), the branch, the PR of the branch ("PR #41", 
 it), "offline" when the server could not be reached and the run started from the local default branch, and "worktree kept" with
 **Remove worktree** when the run left its worktree. "Without the project's skills: <reason>" says that the Project's
 [own skills](#the-projects-own-skills) could not be read. The PR comes onto the line once the Project's
-[PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed.
+[PR inbox](pr-inbox.md) sees an open PR of that branch, and stays there after the PR is merged or closed. A PR from the
+fork of somebody else whose branch has the same name is not taken ([Gate and GitHub](gate-and-github.md)).
 
 A line belongs to the Project its run went in. When you give the Schedule another Project, Open Session, the reviews, the PR
 and Remove worktree of the earlier lines still go to the old one. A line written before worfy recorded the Project goes by

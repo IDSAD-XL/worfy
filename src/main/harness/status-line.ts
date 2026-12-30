@@ -30,6 +30,7 @@
 // Limits file and never the first account's. Only the id goes into the command: no e-mail, no token.
 import { chmodSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
+import { parseJsonText } from '../storage/json-text'
 
 /** The sh entry of the bridge, which macOS `statusLine` commands name (electron-builder.yml). */
 export const BRIDGE_ENTRY = 'statusline-bridge.sh'
@@ -271,7 +272,7 @@ export interface LimitsBridgeOptions {
 
 /** The statusLine command of a settings.json text; null when there is none. Throws on JSON that is no object. */
 export function statusLineCommandOf(text: string): string | null {
-  const parsed: unknown = JSON.parse(text)
+  const parsed = parseJsonText(text)
   if (!isObject(parsed)) throw new Error('settings.json holds no JSON object')
   const statusLine = parsed.statusLine
   return isObject(statusLine) && typeof statusLine.command === 'string' ? statusLine.command : null

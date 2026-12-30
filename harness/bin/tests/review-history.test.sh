@@ -139,7 +139,7 @@ project() { # project <name> <origin url or "">
     mkdir -p "$HH/projects/$1" && printf '{"schema":2,"name":"%s","mode":"full"}\n' "$1" >"$HH/projects/$1/profile.json"
     entries="$entries${entries:+,}{\"key\":\"$1\",\"match\":\"$TN/r/$1\",\"profile\":\"$1\"}"
 }
-for p in filt readon v29 v30 chars cap since probe probe2 rl rlmid rlsec rlpri deny nogh clean upg upgnone upgbad put putlink inst trbase tr504 trtrunc trshrink trfloor tr502 tr502b tr503 trempty tr400 trrl trrlpage trrlmix tron; do project "$p" "git@github.com:acme/$p.git"; done
+for p in filt readon v29 v30 chars cap since probe probe2 rl rlmid rlsec rlpri deny nogh clean upg upgnone upgbad put putlink inst trbase tr504 trtrunc trshrink trfloor tr502 tr502b tr503 trempty tr400 trrl trrlpage trrlmix tron busy; do project "$p" "git@github.com:acme/$p.git"; done
 project local "$T/elsewhere.git"
 printf '{"repos":[%s]}\n' "$entries" >"$HH/gate/config.json"
 state() { echo "$HH/projects/$1/state/human-review"; }
@@ -667,6 +667,22 @@ if on_windows; then :; else
     linked "an installed file that is a link" "$S/SKILL.md" /SKILL.md
     linked "a previous/ that is a link" "$I/previous"
 fi
+
+# --- 8e. a file or a folder another process has open (Windows: rename answers EPERM for that moment) ---------------------
+. "$HERE/busy-rename.sh"
+B="$(state busy)"
+busy_rename 5 human-review/raw "$T/busy.log" rh busy "$FIX/filter" fetch; rc=$?
+[ "$rc" -eq 0 ] && [ -f "$B/raw/prs.jsonl" ] && [ "$(busy_tries "$T/busy.log")" -eq 6 ] \
+    && ok "fetch, raw/ is open elsewhere: five renames refused, the sixth writes" || bad "fetch, busy raw/: exit $rc, $(busy_tries "$T/busy.log") tries, $(cat "$T/err")"
+mkdir -p "$B/raw/skill" "$B/raw/refresh/check" "$B/check"
+for x in SKILL.md voice-examples.md lint.json; do echo "one $x" >"$B/raw/skill/$x"; done
+echo research >"$B/raw/refresh/research.md"; echo page >"$B/raw/refresh/check/web-2.md"; echo page >"$B/check/web-1.md"
+busy_rename 5 human-review/SKILL.md "$T/busy.log" rh busy "$FIX/filter" install; rc=$?
+[ "$rc" -eq 0 ] && [ "$(cat "$B/.claude/skills/human-review/SKILL.md")" = "one SKILL.md" ] && [ "$(busy_tries "$T/busy.log")" -eq 6 ] \
+    && ok "install, an installed file is open elsewhere: five renames refused, the sixth writes" || bad "install, a busy file: exit $rc, $(busy_tries "$T/busy.log") tries, $(cat "$T/err")"
+REVIEW_HISTORY_NOW="2026-07-01T00:00:00Z" busy_rename 5 previous/check-2026-07-01T00-00-00 "$T/busy.log" rh busy "$FIX/filter" install --refresh; rc=$?
+[ "$rc" -eq 0 ] && [ -f "$B/previous/check-2026-07-01T00-00-00/web-1.md" ] && [ "$(ls "$B/check")" = web-2.md ] && [ "$(busy_tries "$T/busy.log")" -eq 6 ] \
+    && ok "install --refresh, check/ is open elsewhere: five renames refused, the sixth keeps it in previous/" || bad "install --refresh, busy check/: exit $rc, $(busy_tries "$T/busy.log") tries, $(cat "$T/err")"
 
 # --- 9. usage ------------------------------------------------------------------------------------------------------------
 rh filt "$FIX/filter" probe --since 2026-01-01; rc=$?

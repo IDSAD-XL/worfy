@@ -33,8 +33,10 @@ import { HintTooltips } from './theme/kit/Tooltip'
 import { useScrollingMark } from './theme/scrolling-mark'
 import { ToastRegion } from './toast/ToastRegion'
 import { installPrInboxDigest } from './pr-inbox/digest'
+import { installFixedToast } from './update/fixed-toast'
 import { installUpdateToasts } from './update/toasts'
 import { installHarnessClaudeToasts } from './shell/harness-claude-toasts'
+import { installXcodeLicenseToast } from './shell/xcode-license-toast'
 import { MemoryPressure } from './memory/MemoryPressure'
 import { followFirstRunReport } from './shell/first-run-store'
 import { InsightsNotice } from './insights/InsightsNotice'
@@ -118,9 +120,13 @@ if (container) {
   // The sticky toasts of Update: a ready build, an Available update, a failed build, a Harness out of
   // date and the end of the last restart (worfy-update ticket 07).
   installUpdateToasts()
+  // Under it, which errors this person had are fixed in the running build (worfy-insights ticket 11).
+  installFixedToast()
   // A failed row "Harness on Claude Code" of Health: the Harness does not hold on a Claude Code version
   // (worfy-harness-guarantees ticket 09).
   installHarnessClaudeToasts()
+  // The license of Xcode stops git: one message with the command, gone once git works (worfy-polish ticket 593).
+  installXcodeLicenseToast()
   // The checks shown take the rows that come after a check answered (the same ticket).
   followFirstRunReport()
   // The offer of the team reviewer after a Project is added (worfy-human-review ticket 09), and the

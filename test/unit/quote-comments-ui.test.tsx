@@ -14,6 +14,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { messageText, type Attachment, type AttachmentSource } from '../../src/shared/agent/attachments'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import { flushPolls, usePollDrafts } from '../../src/renderer/polls/poll-store'
+import { PollsContext, usePolls } from '../../src/renderer/polls/polls'
+import { quoteRange } from '../../src/renderer/session/quote-text'
 import { useQuoteComments, type QuoteCommentsLayer, type QuoteCommentsOptions } from '../../src/renderer/session/QuoteComments'
 import { queuedMessageRemoved } from '../../src/renderer/session/queue-removals'
 import { agentItems, agentText, parseQuoted, quoteAnchor, type CodeComment, type CommentImage, type QuoteComment } from '../../src/renderer/session/quote-comments'
@@ -1052,5 +1055,103 @@ describe('the bubble of a sent message', () => {
     await waitFor(() => expect(onJump).toHaveBeenCalledTimes(1))
     const [row] = onJump.mock.calls[0] as [HTMLElement]
     expect(row.querySelector('[data-testid="quoted-prompt"]')).not.toBeNull()
+  })
+})
+
+// worfy-live-blocks ticket 04: a poll in a message folds and opens, and no comment is put on a part of it.
+describe('a message with a poll in it', () => {
+  const ROUND = 'First the plan is read.\n\n❓ **Q1** - **Storage**: Where do the photos go?\n\n➡️ S3, it survives a move.\n\n---\n\nThen the work starts.'
+  const NONE_YET: readonly AgentEvent[] = []
+  const SKILL: AgentEvent = { type: 'tool_use', id: 'toolu_skill', name: 'Skill', input: { skill: 'worfy:grilling' }, parentToolUseId: null }
+  const ANSWER: AgentEvent = { type: 'notice', kind: 'user', text: 'Answers to your questions (1 of 1):\n\nQ1. Storage: yes, as you advise' }
+  const asked = (): AgentEvent[] => [SKILL, { type: 'text', text: ROUND, messageId: `m${key}`, parentToolUseId: null, synthetic: false }]
+
+  function Chat({ events = NONE_YET, withPolls = true }: { events?: readonly AgentEvent[]; withPolls?: boolean }) {
+    const log = useRef<HTMLDivElement>(null)
+    const polls = usePolls({ events, whole: true, session: withPolls ? storeKey : null, sessionId: 'live-1', refusal: null })
+    const layer = useQuoteComments({ storeKey, sessionId: 'live-1', log, assistant: 'claude', refusal: null, prompts: NONE })
+    return (
+      <PollsContext.Provider value={polls}>
+        <Transcript events={events} logRef={log} />
+        {layer.overlay}
+        {layer.tray}
+      </PollsContext.Provider>
+    )
+  }
+  const message = () => document.querySelector<HTMLElement>('[data-quote-anchor]')!
+  /** The text node of the page that holds `words`. */
+  const holds = (words: string): Text => {
+    const walker = document.createTreeWalker(message(), 4)
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if ((node as Text).data.includes(words)) return node as Text
+    throw new Error(`no ${words}`)
+  }
+  const choose = (from: string, to: string, end = holds(to).data.indexOf(to) + to.length) => {
+    const range = document.createRange()
+    range.setStart(holds(from), holds(from).data.indexOf(from))
+    range.setEnd(holds(to), end)
+    const chosen = document.getSelection()!
+    chosen.removeAllRanges()
+    chosen.addRange(range)
+    fireEvent.mouseDown(holds(from).parentElement!, { button: 0 })
+    fireEvent.mouseUp(holds(from).parentElement!)
+  }
+  const write = async (words: string, text: string) => {
+    choose(words, words)
+    fireEvent.click(await screen.findByTestId('quote-button'))
+    const popover = await screen.findByTestId('quote-popover')
+    fireEvent.change(within(popover).getByTestId('quote-popover-text'), { target: { value: text } })
+    fireEvent.click(within(popover).getByTestId('quote-popover-save'))
+    await waitFor(() => expect(screen.queryByTestId('quote-popover')).toBeNull())
+  }
+  const drafts = () => readQuotes(storeKey).drafts.map((each) => each as QuoteComment & { start: number; end: number; quote: string })
+
+  afterEach(() => {
+    usePollDrafts.setState({}, true)
+    flushPolls()
+  })
+
+  it('takes comments on the text before and after the poll, which keep their places when it folds and opens', async () => {
+    const events = asked()
+    const { rerender } = render(<Chat events={events} />)
+    await write('the plan', 'Which plan?')
+    await write('the work', 'Whose work?')
+    const places = () => drafts().map(({ start, end }) => quoteRange(message(), start, end)?.toString())
+    expect(drafts().map(({ quote }) => quote)).toEqual(['the plan', 'the work'])
+    expect(places()).toEqual(['the plan', 'the work'])
+    rerender(<Chat events={[...events, ANSWER]} />)
+    expect(screen.getByTestId('poll').dataset.state).toBe('answered')
+    expect(places()).toEqual(['the plan', 'the work'])
+    fireEvent.click(screen.getByTestId('poll-fold'))
+    expect(places()).toEqual(['the plan', 'the work'])
+  })
+
+  it('offers no comment on a part of the poll, nor on a selection that runs into it', async () => {
+    render(<Chat events={asked()} />)
+    const offered = async () => {
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)))
+      return screen.queryByTestId('quote-button') !== null
+    }
+    choose('the plan', 'the plan')
+    expect(await offered()).toBe(true)
+    choose('photos', 'photos')
+    expect(await offered()).toBe(false)
+    choose('the plan', 'photos')
+    expect(await offered()).toBe(false)
+    choose('photos', 'the work')
+    expect(await offered()).toBe(false)
+    // Three clicks on the paragraph before the poll: the browser ends the selection at the start of the poll's first text.
+    choose('First the', 'Q', 0)
+    expect(await offered()).toBe(true)
+  })
+
+  it('keeps in the tray a comment made on the round while it was text', () => {
+    const events = asked()
+    const { rerender } = render(<Chat events={events} withPolls={false} />)
+    const text = message().textContent
+    const start = text.indexOf('Where do')
+    act(() => addDraft(storeKey, { id: 'old', anchor: message().dataset.quoteAnchor!, start, end: start + 'Where do the photos go?'.length, quote: 'Where do the photos go?', text: 'Which photos?', images: [], messageAt: null, at: 1 }))
+    rerender(<Chat events={events} />)
+    expect(screen.getByTestId('poll')).toBeTruthy()
+    expect(screen.getAllByTestId('quote-chip')).toHaveLength(1)
   })
 })

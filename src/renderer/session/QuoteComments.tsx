@@ -12,7 +12,7 @@ import { MoveAllToBackground } from './MoveToBackground'
 import { anchorRange, chipWords, composeRound, imageRefusal, inTextOrder, linesLabel, NOT_WAITING, onMessages, overlapping, squash, trimRange, type CommentImage, type PendingRound, type QuoteComment } from './quote-comments'
 import { ClockIcon, CommentPopover, ContextMenu, HoverCard, ImageIcon, QuoteIcon, SelectionButton, type Menu, type MenuItem, type Popover, type Selected, type Selection } from './QuoteCommentParts'
 import { onQueuedMessageRemoved } from './queue-removals'
-import { crossesMovedRows, quoteOffset, quoteRange, quoteText } from './quote-text'
+import { crossesMovedRows, quoteOffset, quoteRange, quoteText, touchesPoll } from './quote-text'
 import { addDraft, changeQuotePopover, editDraft, imageDataOf, keepImageData, markPending, noteLiveQuotes, onQuoteStoreError, openedQuotePopover, putQuotePopover, quotePopover, readQuotes, removeDrafts, settlePending, useQuotePopover, useQuotes, type OpenPopover } from './quote-store'
 import { typedText } from '../../shared/agent/attachments'
 import type { SentQuotes } from './sent-quotes'
@@ -301,6 +301,8 @@ export function useQuoteComments({ storeKey, sessionId, log: logRef, assistant, 
     const first = anchorElement(range.startContainer)
     const last = anchorElement(range.endContainer)
     if ((first === null && last === null) || !element.contains(first ?? last)) return null
+    // Inside a poll the buttons and its own field answer (polls/Poll.tsx).
+    if (first !== null && first === last && touchesPoll(first, range)) return null
     const boxes = Array.from(range.getClientRects?.() ?? [])
     const rect = boxes.at(-1) ?? range.getBoundingClientRect?.() ?? new DOMRect()
     if (first !== last || first === null) return { cross: 'messages', rect }

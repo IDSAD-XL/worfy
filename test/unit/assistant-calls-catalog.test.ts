@@ -191,7 +191,8 @@ describe('the lists of the chat', () => {
     const deps = { machine: null, read, about: () => Promise.resolve(''), has: () => false, valid: () => Promise.resolve(false) }
     const shown = (name: string, input: object, more: object = {}): ReturnType<typeof present> => present(channels.find((channel) => channel.name === name) as InvokeChannel, input, { ...deps, ...more })
     const noteOf = async (name: string, input: object, more: object = {}): Promise<string | null> => (await shown(name, input, more)).note
-    expect(await noteOf('link.setMachineAccess', { id: 'mini', access: 'all' })).toBe('Full access: Works with your Projects as you do: Sessions, Terminal, Autopilot.')
+    expect(await noteOf('link.setMachineAccess', { id: 'mini', access: 'all' })).toBe('Full access: Works with your Projects as you do: Sessions, Terminal, Autopilot. It applies only while «Linked machines can work with my Projects» is on in Settings → Machines.')
+    expect(await noteOf('link.setMachineAccess', { id: 'mini', access: 'read' })).toMatch(/^Read only: .* It applies only while «Linked machines can work with my Projects» is on in Settings → Machines\.$/)
     expect(await noteOf('link.setMachineAccess', { id: 'mini', access: 'off' })).toBe('Off: Cannot see or change your Projects.')
     expect(await noteOf('link.setAccess', { projectsAccess: true })).toContain('Linked machines can work with my Projects')
     expect(await noteOf('link.setAccess', { projectsAccess: false })).toContain('Work already started from a Linked machine keeps running')

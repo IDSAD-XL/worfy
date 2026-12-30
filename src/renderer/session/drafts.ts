@@ -127,11 +127,16 @@ const attachments = new Map<string, readonly Chip[]>()
 const NO_CHIPS: readonly Chip[] = []
 /** What a message that came back stands apart from the rest by, in a field of several lines. */
 const EMPTY_LINE = '\n\n'
-/** A message back in a draft: `turn` tells which was sent first; `settled`: main has it no more, so no queue brings it again. */
+/**
+ * A message back in a draft: `turn` tells which was sent first; `settled`: main has it no more, so no queue brings it
+ * again; `files`: those it came back with, for one that main may still have: `lines`, how a queue names them, '' for none,
+ * and `tokens` (chipToken). Not there when they are not known: it came from a queue, or the record is of an older worfy.
+ */
 interface BackMessage {
   turn: number
   text: string
   settled?: true
+  files?: { lines: string; tokens: readonly string[] }
 }
 /** The messages back in a draft, by key, in the order they came to stand in it. Read with the drafts; none for a draft of an older worfy. */
 const backs = new Map<string, readonly BackMessage[]>()
@@ -182,7 +187,7 @@ function parsedWords(stored: string | null): string[] | undefined {
   }
 }
 
-const storedBacksSchema = z.array(z.tuple([z.number(), z.number(), z.number()]).rest(z.literal('settled')))
+const storedBacksSchema = z.array(z.tuple([z.number(), z.number(), z.number()]).rest(z.union([z.literal('settled'), z.object({ files: z.object({ lines: z.string(), tokens: z.array(z.string()) }) })])))
 /** The messages back in the stored draft `text`; none that does not stand there apart from the rest. Undefined: no record that reads. */
 function parsedBacks(stored: string | null, text: string): BackMessage[] | undefined {
   let read: z.output<typeof storedBacksSchema> | undefined
@@ -191,9 +196,10 @@ function parsedBacks(stored: string | null, text: string): BackMessage[] | undef
   } catch {
     return undefined
   }
-  return read?.flatMap(([turn, at, length, settled]) => {
+  return read?.flatMap(([turn, at, length, ...more]) => {
     const message = text.slice(at, at + length)
-    return length > 0 && message.length === length && alone(text).startsWith(alone(message), at) ? [{ turn, text: message, ...(settled === undefined ? {} : { settled: true as const }) }] : []
+    if (length === 0 || message.length !== length || !alone(text).startsWith(alone(message), at)) return []
+    return [more.reduce<BackMessage>((back, each) => ({ ...back, ...(each === 'settled' ? { settled: true } : each) }), { turn, text: message })]
   })
 }
 
@@ -284,7 +290,7 @@ function store(key: string): void {
     else globalThis.localStorage.removeItem(QUEUE_LOST_PREFIX + key)
     // Also with none of them left: a draft without the record is one of an older worfy.
     if (text === '' || !backs.has(key)) globalThis.localStorage.removeItem(BACKS_PREFIX + key)
-    else globalThis.localStorage.setItem(BACKS_PREFIX + key, JSON.stringify(standing(key).map(({ message, at }) => [message.turn, at, message.text.length, ...(message.settled ? ['settled'] : [])])))
+    else globalThis.localStorage.setItem(BACKS_PREFIX + key, JSON.stringify(standing(key).map(({ message: { turn, text, settled, files }, at }) => [turn, at, text.length, ...(settled ? ['settled'] : files === undefined ? [] : [{ files }])])))
   } catch (error) {
     console.error('[drafts] could not keep the marks of a message that came back', error)
   }
@@ -412,8 +418,12 @@ export function whereBack(key: string, text: string, lost: boolean): Back {
   return { key: to, apart, text: text !== '' && (!typed || !lost), typed, stands: !nothingIn(to) || waitFor(to) !== undefined }
 }
 
-/** A message that was not sent. `turn`: of its take; `earlier`: the mark it had before this send; `lost`: this send may have reached main. */
+/**
+ * A message that was not sent. `turn`: of its take; `earlier`: the mark it had before this send; `lost`: this send may have
+ * reached main; `queued`: it is known as a queue shows it, so with no `chips` nobody knows whether it had files.
+ */
 export interface Unsent {
+  queued?: true
   text: string
   chips: readonly Chip[]
   turn: number
@@ -422,9 +432,9 @@ export interface Unsent {
 }
 
 /** Puts a message back where whereBack says. True: the draft there says that it may have been sent. */
-export function giveBack(to: Pick<Back, 'key' | 'text'>, { text, chips, turn, lost, earlier }: Unsent): boolean {
+export function giveBack(to: Pick<Back, 'key' | 'text'>, { text, chips, turn, lost, earlier, queued }: Unsent): boolean {
   const doubted = lost || earlier !== undefined
-  if (to.text) returnText(to.key, text, turn, !doubted)
+  if (to.text) returnText(to.key, text, turn, !doubted ? NOT_IN_MAIN : queued && chips.length === 0 ? {} : mayBeInMain(chips))
   returnChips(to.key, chips)
   return doubted && markMayBeSent(to.key, to.text ? text : '', chips, lost ? undefined : earlier)
 }
@@ -475,6 +485,33 @@ function standing(key: string): (Place & { message: BackMessage })[] {
   return found.sort((a, b) => a.at - b.at)
 }
 
+/** What main has of a message that came back (BackMessage). */
+type InMain = Pick<BackMessage, 'settled' | 'files'>
+const NOT_IN_MAIN: InMain = { settled: true }
+/** The lines a queue names `chips` in, at the end of the text; '' for none. */
+const linesOf = (chips: readonly Chip[]): string => lineFeeds(messageText('', chips.map(({ attachment }) => attachment)))
+/** Whether a message back with `files` had `chips`. Pasted pictures share a name: the hash tells them apart when both sides know it. */
+const areFilesOf = ({ lines, tokens }: NonNullable<BackMessage['files']>, chips: readonly Chip[]): boolean =>
+  lines === linesOf(chips) && chips.every((chip) => chip.ref === undefined || tokens.includes(chipToken(chip)) || tokens.includes(chipToken({ ...chip, ref: undefined })))
+/** A message with `chips` main may still have. */
+const mayBeInMain = (chips: readonly Chip[]): InMain => ({ files: { lines: linesOf(chips), tokens: chips.map(chipToken) } })
+
+/**
+ * Those of `chips` that `lines`, the end of a message as a queue shows it, names, each name there for one of them. The
+ * longest goes first: a path may begin another one, also up to a comma in its name.
+ */
+function namedIn(lines: string, chips: readonly Chip[]): Chip[] {
+  let left = lines
+  const nameOf = ({ attachment }: Chip) => (attachment.kind === 'file' ? attachment.path : attachment.name)
+  const named = [...chips].sort((one, other) => nameOf(other).length - nameOf(one).length).filter((chip) => {
+    const at = left.indexOf(nameOf(chip))
+    if (at === -1) return false
+    left = left.slice(0, at) + left.slice(at + nameOf(chip).length)
+    return true
+  })
+  return chips.filter((chip) => named.includes(chip))
+}
+
 /** Whether `text` is `message` as a window sees it in the queue: there its files are named in the text, not beside it. */
 function namesFilesOf(text: string, message: ReturnedToField): boolean {
   if (message.chips.length === 0) return false
@@ -508,28 +545,33 @@ const doubtedChips = (key: string): Chip[] => readAttachments(key).filter((chip)
 function backAlready(key: string, messages: readonly ReturnedToField[]): Map<ReturnedToField, Found> {
   const found = new Map<ReturnedToField, Found>()
   const drafts = [key, ...apartKeys(key)].flatMap((each) => {
-    const marked = readMayBeSent(each)
-    return marked === undefined ? [] : [{ key: each, all: alone(readDraft(each)), units: standing(each), chips: doubtedChips(each), marked: (text: string) => wordsOf(text).every((word) => marked.includes(word)), taken: [] as Place[] }]
+    const units = standing(each)
+    // A text without a word has no mark once its file is taken away: its record still knows it.
+    const marked = readMayBeSent(each) ?? (units.some(({ message }) => message.settled !== true) ? [] : undefined)
+    return marked === undefined ? [] : [{ key: each, all: alone(readDraft(each)), units, chips: doubtedChips(each), marked: (text: string) => wordsOf(text).every((word) => marked.includes(word)), taken: [] as Place[] }]
   })
   const find = (one: ReturnedToField): Found | undefined => {
-    const unitOf = (draft: (typeof drafts)[number], same: (text: string) => boolean): BackMessage | undefined => {
-      const unit = draft.units.find(({ message, at }) => message.settled !== true && same(message.text) && draft.marked(message.text) && !draft.taken.some((other) => other.at === at))
+    const unitOf = (draft: (typeof drafts)[number], same: (message: BackMessage) => boolean): BackMessage | undefined => {
+      const unit = draft.units.find(({ message, at }) => message.settled !== true && same(message) && draft.marked(message.text) && !draft.taken.some((other) => other.at === at))
       if (unit !== undefined) draft.taken.push(unit)
       return unit?.message
     }
-    // Of two with one text, the one whose files are named there is the one with the files.
-    for (const same of [(text: string) => namesFilesOf(text, one), (text: string) => text === one.text]) {
+    // Of two with one text, the one whose files are named there is the one with the files. The same words with other files
+    // are another message.
+    for (const same of [({ text }: BackMessage) => namesFilesOf(text, one), ({ text, files }: BackMessage) => text === one.text && (files === undefined || areFilesOf(files, one.chips))]) {
       for (const draft of drafts) {
         const message = unitOf(draft, same)
         if (message !== undefined) return { key: draft.key, message }
       }
     }
     if (one.text === '') return undefined
-    // The send lost its answer, and then the close: the message is back with its files, and the window's queue names them in its text.
+    // The send lost its answer, and then the close: the message is back with its files, and the window's queue names them in
+    // its text. By what its record says they were, also when the person took one away since; with no such record, by those
+    // that are there.
     for (const draft of one.chips.length > 0 ? [] : drafts) {
-      const chips = draft.chips.filter(({ attachment }) => one.text.includes(attachment.kind === 'file' ? attachment.path : attachment.name))
-      if (chips.length === 0) continue
-      const message = unitOf(draft, (text) => namesFilesOf(one.text, { text, chips }))
+      const beside = (text: string): Chip[] => (one.text.startsWith(text) ? namedIn(one.text.slice(text.length), draft.chips) : [])
+      const message = unitOf(draft, ({ text, files }) => (files === undefined ? namesFilesOf(one.text, { text, chips: beside(text) }) : files.lines !== '' && one.text === text + EMPTY_LINE + files.lines))
+      const chips = message?.files?.tokens.flatMap((token) => draft.chips.find((chip) => chipToken(chip) === token) ?? []) ?? beside(message?.text ?? '')
       if (message === undefined && !namesFilesOf(one.text, { text: '', chips })) continue
       draft.chips = draft.chips.filter((chip) => !chips.includes(chip))
       return { key: draft.key, ...(message === undefined ? {} : { message }), withFiles: true }
@@ -578,7 +620,7 @@ function replaceBack(key: string, message: BackMessage, text: string): void {
  * One that may not join waits beside the field (mayJoin), and so does one the field has no room for (hasRoom). `lost`: the
  * link lost the answer to the close, so the queue may still have them. The next close brings them again: a text that is
  * back already comes no second time, only the files main gives with it, and the lines that named them in the text go. A
- * file that came back with a send whose answer was lost comes no second time either.
+ * file that came back with a send whose answer was lost comes no second time either, also when the person took it away.
  */
 export function returnQueue(key: string, messages: readonly ReturnedToField[], lost = false): void {
   const queued = messages.map(({ text, chips }) => ({ text: lineFeeds(text), chips }))
@@ -594,8 +636,11 @@ export function returnQueue(key: string, messages: readonly ReturnedToField[], l
     const to = there?.key ?? whereBack(key, text, false).key
     // An image without a copy in main has only its name, and another image can have the same one: it comes.
     const isBack = (chip: Chip): boolean => {
-      const at = chip.attachment.kind === 'image' && chip.ref === undefined ? -1 : chipsBack.findIndex((each) => each.key === to && each.token === chipToken(chip))
-      return at !== -1 && chipsBack.splice(at, 1).length > 0
+      if (chip.attachment.kind === 'image' && chip.ref === undefined) return false
+      const at = chipsBack.findIndex((each) => each.key === to && each.token === chipToken(chip))
+      if (at !== -1) return chipsBack.splice(at, 1).length > 0
+      // It came back with its message and is not there: the person took it away.
+      return there?.message?.files?.tokens.includes(chipToken(chip)) === true
     }
     const missing = one.chips.filter((chip) => !isBack(chip))
     const fits = hasRoom(to, text, missing)
@@ -605,7 +650,7 @@ export function returnQueue(key: string, messages: readonly ReturnedToField[], l
     // It was sent before the next ones: with one of them back already, it goes before that one.
     const next = queued.slice(index + 1).map((each) => back.get(each)).find((each) => each?.key === to && each.message !== undefined)?.message
     const turn = next === undefined ? (turns += 1) : next.turn - 0.5
-    giveBack({ key: fits ? to : nextApart(key), text: text !== '' }, { text, chips, turn, lost, earlier: undefined })
+    giveBack({ key: fits ? to : nextApart(key), text: text !== '' }, { text, chips, turn, lost, earlier: undefined, queued: true })
   }
   // main has them no more: the storage does before the window may go.
   flushDrafts()
@@ -644,7 +689,7 @@ export function putApartBack(from: string): void {
   const key = fieldOf(from)
   const [text, chips, words] = [readDraft(from), readAttachments(from), readMayBeSent(from)]
   const back = backs.get(from)?.[0]
-  returnText(key, text, back?.turn ?? 0, back?.settled ?? words === undefined)
+  returnText(key, text, back?.turn ?? 0, back?.settled === true || words === undefined ? NOT_IN_MAIN : back?.files === undefined ? {} : { files: back.files })
   returnChips(key, chips)
   if (words !== undefined) markMayBeSent(key, text, chips, words)
   // The storage has it in its new place before it leaves the old one.
@@ -653,7 +698,7 @@ export function putApartBack(from: string): void {
 }
 
 /** Puts `message` before the text of a draft, after the last of the messages sent before it that are back and stand there as they came. */
-function returnText(key: string, sent: string, turn: number, settled: boolean): void {
+function returnText(key: string, sent: string, turn: number, inMain: InMain): void {
   if (sent === '') return
   const message = lineFeeds(sent)
   const now = readDraft(key)
@@ -663,7 +708,7 @@ function returnText(key: string, sent: string, turn: number, settled: boolean): 
   const end = stand[count - 1]?.end ?? 0
   const at = count === 0 ? 0 : Math.min(end + EMPTY_LINE.length, now.length)
   const next = withReturned(withReturned(now.slice(0, end), message), now.slice(at))
-  backs.set(key, [...back.slice(0, count), { turn, text: message, ...(settled ? { settled } : {}) }, ...back.slice(count)])
+  backs.set(key, [...back.slice(0, count), { turn, text: message, ...inMain }, ...back.slice(count)])
   moves.set(key, [...(moves.get(key) ?? []), { at, by: next.length - now.length }])
   keepDraft(key, next)
 }
