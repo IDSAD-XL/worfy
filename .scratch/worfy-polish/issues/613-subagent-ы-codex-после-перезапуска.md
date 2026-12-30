@@ -28,6 +28,7 @@ Source: остатки worfy-polish 601 и 602 (review)
 ## Готово, когда
 
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/codex-subagents.test.ts test/contract/codex-orchestrator.test.ts test/unit/subagent-trees.test.tsx --repeats 9` exit 0 · mac - · 3bbd2fa7b2e10738aa3a943cf0ef9d11a99d1170
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -60,6 +61,13 @@ Source: остатки worfy-polish 601 и 602 (review)
 - `claude-home/subagents.ts` (2): время не сверяется; любое начало удерживает шаги.
 - `agent/orchestrator.ts` (2): `turnSinceLastTask` не смотрит на `reportTurn`; строка в чате появляется и на Claude Code.
 - `autopilot/run.ts` (1): срок всегда две минуты.
+
+**Проверено**
+
+- Красные на прежнем коде: 6 test-ов в `codex-subagents.test.ts` (пункт 1), 3 в `codex-orchestrator.test.ts` (пункты 3 и 4), 1 в `subagent-trees.test.tsx` (пункт 2).
+- 482 файла test-ов, которые называют изменённые файлы или обходят весь repository: красным был один, `codex-compat.test.ts` — новый сценарий fake-а читал thread Subagent-а, которого нет в записи настоящего Codex.
+  Форма сценария приведена к записи, а чего в ней нет, названо исключениями со ссылкой на схему протокола. После правки exit 0.
+- ESLint изменённых файлов и type check: exit 0. `pnpm lint` и `pnpm test` целиком на этой машине не запускались: это делает CI.
 
 **Известные пределы**
 
