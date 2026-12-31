@@ -88,13 +88,14 @@ describe('the made-up computers', () => {
 
   it('answer through the same contract, and link only with their own code', async () => {
     const computers = await app('new')
-    computers.browse(true)
+    computers.browse()
     await vi.waitFor(() => expect(computers.get().nearby.map(({ name }) => name)).toEqual(['Studio Mac', 'Attic PC']), { timeout: ms(10_000) })
     expect(await computers.pair('192.0.2.20:51234', '000000')).toBe(WRONG_CODE)
     expect(await computers.pair('192.0.2.20:51234', DEMO_CODE)).toBe('')
     expect(await createTransport(computers).call(ID, linkPing, undefined)).toMatchObject({ name: 'Studio Mac' })
     expect(computers.get().nearby.map(({ name }) => name)).toEqual(['Attic PC'])
-    expect(await computers.forget(ID)).toEqual({ told: true })
+    await computers.forget(ID)
+    expect(computers.get()).toMatchObject({ computers: [], forgotten: [] })
   })
 
   const STATES: Record<keyof typeof SCENES, object> = {
@@ -106,13 +107,13 @@ describe('the made-up computers', () => {
     read: { computers: [{ state: 'on', access: 'read' }] },
     connecting: { computers: [{ state: 'connecting', slow: true }] },
     away: { computers: [{ state: 'away', why: '', sleeping: false }] },
-    sleeps: { computers: [{ state: 'connecting', sleeping: true }] },
+    sleeps: { computers: [{ state: 'connecting', sleeping: true, justLost: true }] },
     removed: { computers: [], removed: [{ name: 'Studio Mac' }] },
     newer: { computers: [{ state: 'away', why: 'Update the app: Studio Mac has a newer worfy than this app knows' }] },
     older: { computers: [{ state: 'away', why: 'Update worfy on Studio Mac: it is older than this app' }] },
     stranger: { computers: [{ state: 'away', why: 'Something else answers at the address of Studio Mac. The phone told it nothing' }] },
     found: { found: true, computers: [{ name: 'Attic PC' }, { name: 'Studio Mac' }] },
-    locked: { error: 'The Keychain of the phone cannot be read (-25308)' },
+    locked: { error: 'The Keychain of the phone cannot be read' },
   }
   it.each(Object.keys(SCENES))('show the state of the scene "%s"', async (scene) => {
     const computers = await app(scene)

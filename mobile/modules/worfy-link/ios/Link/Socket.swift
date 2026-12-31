@@ -196,8 +196,11 @@ public final class Socket: @unchecked Sendable {
     }, uniquingKeysWith: { first, _ in first })
     if status != 101 {
       self.status = status
-      // The end of the body is where its length says, or where the connection ends (end()).
-      if let length = headers["content-length"].flatMap(Int.init), rest.count >= length { settle(.refused(status: status, body: body(rest.prefix(length)))) }
+      // The end of the body is where its length says, or where the connection ends (end()). Anybody may answer here while pairing: a
+      // length below zero is none, and nobody is listened to for longer than a refusal can be.
+      let length = headers["content-length"].flatMap(Int.init).flatMap { $0 >= 0 ? $0 : nil } ?? .max
+      let end = min(length, 16 * 1024)
+      if rest.count >= end { settle(.refused(status: status, body: body(rest.prefix(end)))) }
       return
     }
     let accept = Data(Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()

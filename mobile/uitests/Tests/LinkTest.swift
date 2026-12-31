@@ -18,7 +18,7 @@ final class LinkTest: Hands {
         computer.tap()
         press("Forget this computer")
         press("Forget")
-        if app.buttons["Done"].waitForExistence(timeout: 5) { app.buttons["Done"].tap() }
+        if app.buttons["OK"].waitForExistence(timeout: 5) { app.buttons["OK"].tap() }
       }
     }
     appears(first)

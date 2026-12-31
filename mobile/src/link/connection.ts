@@ -67,7 +67,8 @@ export class Connection {
   constructor(
     private readonly socket: Socket,
     private readonly waits: Waits,
-    private readonly on: { message(name: string, payload: unknown): void; event(event: Told): void; ended(code: number | null, why: string): void },
+    /** `silent`: the phone waited for a sign of life, and none came. */
+    private readonly on: { message(name: string, payload: unknown): void; event(event: Told): void; ended(code: number | null, why: string, silent: boolean): void },
   ) {
     this.rest()
   }
@@ -116,15 +117,16 @@ export class Connection {
     this.socket.ping()
     this.stopWatch = alarm(within, () => {
       if (this.heardAt >= asked) this.rest()
-      else this.end(1001, 'The computer does not answer any more')
+      else this.end(1001, 'The computer does not answer any more', true)
     })
   }
 
   /** Ends it from this side. */
-  end(code: number, why: string): void {
+  end(code: number, why: string, silent = false): void {
     if (this.over) return
+    // In this order: the socket may tell of its end at once, and the reason is the one given here.
+    this.finish(null, why, silent)
     this.socket.close(code)
-    this.finish(null, why)
   }
 
   private rest(): void {
@@ -159,7 +161,7 @@ export class Connection {
     }
   }
 
-  private finish(code: number | null, why: string): void {
+  private finish(code: number | null, why: string, silent = false): void {
     if (this.over) return
     this.over = true
     this.stopWatch()
@@ -169,6 +171,6 @@ export class Connection {
       call.stop()
       call.fail(new Unanswered(why, true))
     }
-    this.on.ended(code, why)
+    this.on.ended(code, why, silent)
   }
 }

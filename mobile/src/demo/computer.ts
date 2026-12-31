@@ -149,7 +149,7 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
     send: (socket, text) => sockets.get(socket)?.(JSON.parse(text) as { t: string }),
     ping: (socket) => void setTimeout(() => sockets.has(socket) && say('pong', { socket }), 0),
     close: (socket, code) => end(socket, code),
-    kept: () => (scene.locked === true ? Promise.reject(new Error('The Keychain of the phone cannot be read (-25308)')) : Promise.resolve([...kept.values()])),
+    kept: () => (scene.locked === true ? Promise.reject(new Error('The Keychain of the phone cannot be read')) : Promise.resolve([...kept.values()])),
     async keep(id, about) {
       kept.set(id, { id, about })
     },

@@ -1,19 +1,20 @@
 // The computers this phone is linked with: finds each at home and away, keeps the connection to it, and says how it is. No React
 // here: use-computers.ts draws it. Decisions: ADR-0135, Amendment on the link of the phone.
 //
-// Finding. Every address the computer has named and the one Bonjour sees are dialled at once, and the first that opens with the
-// certificate kept at linking is the one. Swift checks the certificate before it writes a byte, so nobody else gets the token.
+// Finding. Every address the computer has named and all Bonjour sees under its id are dialled at once, and the first that opens with
+// the certificate kept at linking is the one: anybody in the network may announce any id. Swift checks the certificate before it writes a byte, so nobody else gets the token.
 //
 // A short drop. The computer numbers its events and keeps the last ones. Within `short` of a loss the next connection asks to go
 // on after the last event that came (src/main/link/event-stream.ts of worfy): what was subscribed stays, and no event is lost or
 // comes twice. Otherwise `epoch` grows, and a screen reads and subscribes again.
 import { z } from 'zod'
 import { accessLevelSchema, type AccessLevel, parseLinkAddress } from '../../../src/shared/ipc/link'
-import { createSeen } from '../data/seen'
+import { createSeen, type Forgotten, type Seen } from '../data/seen'
 import { Connection, type Result, type Told, Unanswered, type Waits, WAITS } from './connection'
 import { type Hello, helloOf, helloSchema, jsonOf, NO_NETWORK, pair, refusalOf } from './pairing'
 import { alarm, CONNECT_PATH, createDial, type Socket, wordsOf } from './sockets'
 import type { Nearby, Opened, Phone, Wire } from './wire'
+import { strangerAt } from './words'
 
 /** What the Keychain keeps of a computer beside its secrets: a phone with a new app says by it whom it was linked with. */
 const aboutSchema = z.object({
@@ -31,13 +32,15 @@ export interface ComputerView {
   name: string
   /** `connecting`: also for a short while after a connection was lost. `away`: it did not answer; the phone goes on trying. */
   state: 'connecting' | 'on' | 'away'
-  /** It has been connecting for more than a moment: the person is told so. */
+  /** It has been connecting for more than a moment, or the person has waited already: they are told so. */
   slow: boolean
+  /** Of `connecting`: it was `on` just before, and nothing changes for the person yet (words.ts, `seemsOn`). */
+  justLost: boolean
   /** Of `away`, in words. */
   why: string
   /** What the phone may do there; null until the computer has said it. */
   access: AccessLevel | null
-  /** It said that it goes to sleep, and has not been back since. */
+  /** It said that it goes to sleep, and nothing has answered at its addresses since. */
   sleeping: boolean
   /** When it was last there, in ms by the clock of the phone; null: never. */
   lastSeen: number | null
@@ -61,6 +64,8 @@ export interface Links {
   found: boolean
   /** Computers that removed this phone, until acknowledge(). */
   removed: { id: string; name: string }[]
+  /** Computers the person forgot, where something is left, until acknowledge(). */
+  forgotten: Forgotten[]
   /** Computers in this network this phone is not linked with. */
   nearby: Nearby[]
 }
@@ -70,8 +75,10 @@ export class NotConnected extends Error {
   override readonly name = 'NotConnected'
 }
 
-/** More addresses than this are not dialled at once. */
+/** So many addresses that the computer named are dialled at once, and as many that Bonjour sees. */
 const MOST = 16
+/** So often a call that only reads is asked: the answer itself may be what ends each connection. */
+const ASKED_MOST = 10
 /** After this a person is told that the phone is still connecting. */
 const SLOW_MS = 2_000
 /** CLOSE_REVOKED and CLOSE_UNLINKED of worfy. */
@@ -82,6 +89,22 @@ const ACCEPTS = ['hello', 'revoked', 'projects-access', 'sleeping', 'awake']
 
 const unique = (addresses: (string | undefined)[]): string[] => [...new Set(addresses.filter((address) => address !== undefined && address !== ''))] as string[]
 
+/** Tells a screen. One that fails takes nothing from the others; the log names no computer and no word of what came. */
+function tell(what: string, act: () => void): void {
+  try {
+    act()
+  } catch (error) {
+    console.warn(`A screen failed on ${what}: ${error instanceof Error ? error.name : typeof error}`)
+  }
+}
+
+/** One look at all addresses at once: it ends with the first that opens, or when none has. */
+interface Round {
+  asked: Set<string>
+  sockets: Set<Socket>
+  failed: Opened[]
+}
+
 export function createComputers(wire: Wire, { build, waits = WAITS }: { build: string; waits?: Waits }) {
   const dial = createDial(wire)
   const seen = createSeen(wire)
@@ -89,39 +112,51 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
   const all = new Map<string, Desk>()
   let phone: Phone | null = null
   let front = false
-  let wanted = false
+  /** So many pages look for a computer to link. */
+  let wanted = 0
   let browsing = false
   let visible: Nearby[] = []
-  let links: Links = { loaded: false, error: '', computers: [], found: false, removed: [], nearby: [] }
+  let links: Links = { loaded: false, error: '', computers: [], found: false, removed: [], forgotten: [], nearby: [] }
+
+  /** Not while the links could not be read: the file alone says that the app was not deleted, and nobody has been asked yet. */
+  const remember = (next: Partial<Seen>): void => {
+    if (links.error === '') void seen.change(next)
+  }
 
   const change = (next: Partial<Links> = {}): void => {
     const computers = [...all.values()].map((desk) => desk.view).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-    links = { ...links, ...next, computers, removed: seen.get().removed, nearby: visible.filter(({ id }) => !all.has(id)) }
+    const { removed, forgotten } = seen.get()
+    links = { ...links, ...next, computers, removed, forgotten, nearby: visible.filter(({ id }) => !all.has(id)) }
     // Bonjour is asked while it can help: a person links a computer, or one of the linked is not there.
-    const browse = front && (wanted || (!links.found && computers.some(({ state }) => state !== 'on')))
+    const browse = front && (wanted > 0 || (!links.found && computers.some(({ state }) => state !== 'on')))
     if (browse !== browsing) {
       browsing = browse
       wire.browse(browse)
     }
-    for (const listener of listeners) listener()
+    for (const listener of listeners) tell('the links', listener)
   }
 
   const seenBut = (id: string): Record<string, number> => Object.fromEntries(Object.entries(seen.get().lastSeen).filter(([other]) => other !== id))
+  /** What the person has still to read, without what is about computer `id`. */
+  const unread = (id: string): Pick<Seen, 'removed' | 'forgotten'> => ({ removed: seen.get().removed.filter((one) => one.id !== id), forgotten: seen.get().forgotten.filter((one) => one.id !== id) })
 
   /** One linked computer. */
   class Desk {
     view: ComputerView
     /** The open connection, whether or not it is ready for calls. */
     link: Connection | null = null
-    /** Sockets that are being opened, by the count of the round. */
-    private dialling: Socket[] = []
-    private round = 0
+    /** The look that goes on. */
+    private round: Round | null = null
     private tries = 0
     private stopRetry = (): void => undefined
     private stopSlow = (): void => undefined
-    /** After a loss: until then it is `connecting`, not `away`. */
-    private patientUntil = 0
+    /** For a short while after a loss it is `connecting`, not `away`. */
+    private patient = false
+    /** Why the last look found nothing, kept until that while is over. */
+    private missedWhy: string | null = null
     private stopPatience = (): void => undefined
+    /** What the computer last said of itself over the open connection. */
+    private hello: Hello | null = null
     /** The events of the computer that go to the screens, and the last one that came. */
     private stream: string | undefined
     private received = 0
@@ -142,12 +177,12 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       public about: About,
     ) {
       const { name, build, addresses } = about
-      this.view = { id, name, build, address: addresses[0] ?? '', state: 'connecting', slow: false, why: '', access: null, sleeping: false, lastSeen: seen.get().lastSeen[id] ?? null, nearby: false, epoch: 0 }
-      this.set({ nearby: this.sighting() !== undefined })
+      this.view = { id, name, build, address: addresses[0] ?? '', state: 'connecting', slow: false, justLost: false, why: '', access: null, sleeping: false, lastSeen: seen.get().lastSeen[id] ?? null, nearby: this.sightings().length > 0, epoch: 0 }
     }
 
-    sighting(): string | undefined {
-      return visible.find(({ id }) => id === this.id)?.address
+    /** Where Bonjour sees it. */
+    sightings(): string[] {
+      return visible.filter(({ id }) => id === this.id).map(({ address }) => address)
     }
 
     set(next: Partial<ComputerView>): void {
@@ -155,11 +190,10 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       this.view = { ...this.view, ...next }
       if (this.view.state !== before) {
         this.stopSlow()
-        if (this.view.state === 'connecting') this.watchSlow()
-        else {
+        if (this.view.state !== 'connecting') {
           this.stopPatience()
-          this.view = { ...this.view, slow: false }
-        }
+          this.view = { ...this.view, slow: false, justLost: false }
+        } else if (!this.view.slow) this.watchSlow()
       }
       if (all.get(this.id) === this) change()
     }
@@ -169,10 +203,12 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
     }
 
     /** Looks for the computer now, everywhere at once. `shown`: the person waits for it. */
-    async look(shown: boolean): Promise<void> {
+    look(shown: boolean): void {
       if (this.gone || this.link !== null || !front) return
       if (shown) {
         this.tries = 0
+        // What an earlier look found is old news.
+        this.missedWhy = null
         if (this.view.state === 'away') this.set({ state: 'connecting', why: '' })
         else if (!this.view.slow) {
           this.stopSlow()
@@ -181,56 +217,91 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       }
       this.stopRetry()
       this.stopRound()
-      const mine = ++this.round
-      const addresses = unique([this.about.addresses[0], this.sighting(), ...this.about.addresses]).slice(0, MOST)
-      const sockets = addresses.map((address) => ({ address, socket: dial({ address, path: CONNECT_PATH, within: waits.open, computer: this.id }) }))
-      this.dialling = sockets.map(({ socket }) => socket)
-      const failed: Opened[] = []
-      await Promise.all(
-        sockets.map(async ({ address, socket }) => {
-          const opened = await socket.opened
-          if (opened.how !== 'open') return failed.push(opened)
-          if (mine !== this.round || this.gone) return socket.close()
-          // The first one that opens is the one; the others are let go.
-          this.round++
-          this.dialling = this.dialling.filter((other) => other !== socket)
-          this.stopRound()
-          this.meet(socket, address)
-        }),
-      )
-      if (mine === this.round && !this.gone) this.missed(failed)
+      const round: Round = { asked: new Set(), sockets: new Set(), failed: [] }
+      this.round = round
+      const { addresses } = this.about
+      this.ask(round, [addresses[0], ...this.sightings().slice(0, MOST), ...addresses.slice(0, MOST)])
+      if (round.sockets.size === 0) this.missed(round)
+    }
+
+    /** Bonjour sees it at new addresses: worfy was started again and has another port, or the phone came home. */
+    sighted(fresh: string[]): void {
+      // A look that goes on is not begun anew: whoever changes what they announce again and again would keep it from its end.
+      if (this.round === null) this.look(false)
+      else this.ask(this.round, fresh)
+    }
+
+    /** Dials beside what is dialled already. */
+    private ask(round: Round, addresses: (string | undefined)[]): void {
+      for (const address of unique(addresses)) {
+        if (round.asked.has(address) || round.asked.size >= 2 * MOST) continue
+        round.asked.add(address)
+        const socket = dial({ address, path: CONNECT_PATH, within: waits.open, computer: this.id })
+        round.sockets.add(socket)
+        void socket.opened.then((opened) => this.answered(round, socket, address, opened))
+      }
+    }
+
+    private answered(round: Round, socket: Socket, address: string, opened: Opened): void {
+      round.sockets.delete(socket)
+      if (opened.how === 'open') {
+        if (round !== this.round) return socket.close()
+        // The first one that opens is the one; the others are let go.
+        this.stopRound()
+        return this.meet(socket, address)
+      }
+      round.failed.push(opened)
+      if (round === this.round && round.sockets.size === 0) this.missed(round)
     }
 
     private stopRound(): void {
-      for (const socket of this.dialling.splice(0)) socket.close()
+      const { round } = this
+      this.round = null
+      for (const socket of round?.sockets ?? []) socket.close()
     }
 
     /** No address of the round opened. */
-    private missed(failed: Opened[]): void {
+    private missed({ failed }: Round): void {
+      this.round = null
       const refusals = failed.filter((opened) => opened.how === 'refused')
       // The certificate was right, so it is the computer itself that no longer knows this phone.
       if (refusals.some(({ status }) => status === 401)) return void this.removed()
       const refused = refusals.find(({ status }) => status === 400) ?? refusals[0]
       const { name } = this.view
+      const stranger = failed.some(({ how }) => how === 'stranger')
+      // Nobody answers for a computer that sleeps.
+      if (this.view.sleeping && (refused !== undefined || stranger)) this.set({ sleeping: false })
       const why =
         refused !== undefined
           ? refusalOf(refused.status, refused.body, name)
-          : failed.some(({ how }) => how === 'stranger')
-            ? `Something else answers at the address of ${name}. The phone told it nothing`
+          : stranger
+            ? strangerAt(name)
             : failed.some((opened) => opened.how === 'unreachable' && opened.denied === true)
               ? NO_NETWORK
               : ''
       if (refused === undefined) this.giveUp(why)
       else this.away(why)
       const pause = Math.min(waits.retry * 2 ** this.tries++, waits.longest)
-      this.stopRetry = alarm(pause, () => void this.look(false))
+      this.stopRetry = alarm(pause, () => this.look(false))
+    }
+
+    /** A connection was lost. A plain timer: whatever happens to the clock of the phone, the while is no longer than `short`. */
+    private waitABit(): void {
+      this.patient = true
+      this.missedWhy = null
+      const timer = setTimeout(() => {
+        this.patient = false
+        if (this.missedWhy !== null && this.link === null) this.away(this.missedWhy)
+      }, waits.short)
+      this.stopPatience = () => {
+        clearTimeout(timer)
+        this.patient = false
+      }
     }
 
     /** It is away now, or once the short while after a loss is over. */
     private giveUp(why: string): void {
-      this.stopPatience()
-      const left = this.patientUntil - Date.now()
-      if (left > 0) this.stopPatience = alarm(left, () => this.away(why))
+      if (this.patient) this.missedWhy = why
       else this.away(why)
     }
 
@@ -248,25 +319,27 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
     private meet(socket: Socket, address: string): void {
       this.stopRetry()
       this.held = []
-      let met = false
+      this.hello = null
+      // It has the right certificate, so it is awake.
+      if (this.view.sleeping) this.set({ sleeping: false })
       const link: Connection = new Connection(socket, waits, {
         message: (name, payload) => {
           if (link !== this.link) return
-          if (name === 'hello') {
-            const hello = helloSchema.safeParse(payload)
-            if (!hello.success) return
-            if (met) return this.heardAgain(hello.data)
-            met = true
-            stop()
-            void this.settle(link, hello.data, address)
-          } else this.message(name, payload)
+          if (name !== 'hello') return this.message(name, payload)
+          const hello = helloSchema.safeParse(payload)
+          if (!hello.success) return
+          const first = this.hello === null
+          this.hello = hello.data
+          if (!first) return this.heardAgain(hello.data)
+          stop()
+          void this.settle(link, hello.data, address)
         },
         event: (event) => {
           if (link === this.link) this.event(event)
         },
-        ended: (code) => {
+        ended: (code, _why, silent) => {
           stop()
-          if (link === this.link) this.ended(link, code)
+          if (link === this.link) this.ended(link, code, silent)
         },
       })
       const stop = alarm(waits.open, () => link.end(1002, 'The computer did not say who it is'))
@@ -277,10 +350,10 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
     }
 
     /** The computer said who it is: asks it to go on after a short drop, and lets the calls go. */
-    private async settle(link: Connection, hello: Hello, address: string): Promise<void> {
+    private async settle(link: Connection, first: Hello, address: string): Promise<void> {
       const { lost } = this
       let goes = false
-      if (lost !== null && hello.stream !== undefined && Date.now() - lost.at < waits.short) {
+      if (lost !== null && first.stream !== undefined && Date.now() - lost.at < waits.short) {
         try {
           const answer = await link.call('link.continue', { stream: lost.stream, received: lost.received }, waits.short)
           goes = answer.ok && answer.value === true
@@ -291,13 +364,16 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
         }
       }
       if (link !== this.link) return
+      // It may have said hello again meanwhile: a change of the access ends both streams, and the events come over a third.
+      const hello = this.hello ?? first
+      goes &&= hello.stream === first.stream || hello.stream === lost?.stream
       this.lost = null
       this.stream = goes ? lost?.stream : hello.stream
       this.received = goes ? (lost?.received ?? 0) : 0
       this.onAt = Date.now()
       this.learn(hello, address)
       this.set({ state: 'on', why: '', address, sleeping: false, lastSeen: this.onAt, epoch: this.view.epoch + (goes ? 0 : 1) })
-      void seen.change({ lastSeen: { ...seen.get().lastSeen, [this.id]: this.onAt } })
+      remember({ lastSeen: { ...seen.get().lastSeen, [this.id]: this.onAt } })
       const held = this.held ?? []
       this.held = null
       for (const event of held) this.event(event)
@@ -306,8 +382,10 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
 
     /** `hello` comes again when the computer has a new address, or began a new stream because it changed the access. */
     private heardAgain(hello: Hello): void {
+      // Until it is on, settle() takes the last one.
+      if (this.view.state !== 'on') return
       this.learn(hello, this.view.address)
-      if (this.view.state !== 'on' || hello.stream === undefined || hello.stream === this.stream) return
+      if (hello.stream === undefined || hello.stream === this.stream) return
       this.stream = hello.stream
       this.received = 0
       this.set({ epoch: this.view.epoch + 1 })
@@ -326,9 +404,10 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       if (name === 'revoked') return void this.removed()
       if (name === 'sleeping' || name === 'awake') return this.set({ sleeping: name === 'sleeping' })
       if (name !== 'projects-access') return
-      const said = z.object({ on: z.boolean(), level: accessLevelSchema.optional().catch(undefined) }).safeParse(payload)
+      // A level of a later worfy: nothing here says that the phone may write.
+      const said = z.object({ on: z.boolean(), level: accessLevelSchema.optional().catch('read') }).safeParse(payload)
       if (!said.success) return
-      const access = said.data.level ?? (said.data.on ? 'all' : 'off')
+      const access = said.data.on ? (said.data.level ?? 'all') : 'off'
       // From Off there was no stream to begin anew, and what the screens asked for was refused.
       this.set({ access, epoch: this.view.epoch + (this.view.access === 'off' && access !== 'off' ? 1 : 0) })
     }
@@ -340,10 +419,10 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
         if (event.s !== this.stream || (event.n ?? 0) <= this.received) return
         this.received = event.n ?? this.received
       }
-      for (const heard of this.hears.get(event.channel) ?? []) heard(event.payload)
+      for (const heard of this.hears.get(event.channel) ?? []) tell(event.channel, () => heard(event.payload))
     }
 
-    private ended(link: Connection, code: number | null): void {
+    private ended(link: Connection, code: number | null, silent: boolean): void {
       this.link = null
       this.farewell?.(code)
       if (this.gone) return
@@ -351,23 +430,24 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       const wasOn = this.view.state === 'on'
       if (wasOn) {
         if (this.stream !== undefined) this.lost = { stream: this.stream, received: this.received, at: Date.now() }
-        this.patientUntil = Date.now() + waits.short
-        void seen.change({ lastSeen: { ...seen.get().lastSeen, [this.id]: link.heardAt } })
-        this.set({ state: 'connecting', lastSeen: link.heardAt })
+        remember({ lastSeen: { ...seen.get().lastSeen, [this.id]: link.heardAt } })
+        // After a silence the person has waited already.
+        this.set({ state: 'connecting', justLost: !silent, slow: silent, lastSeen: link.heardAt })
+        this.waitABit()
       } else this.giveUp('')
       // At once after a connection that held; one that opens and ends again and again is not asked without a pause.
       if (wasOn && Date.now() - this.onAt > waits.retry) this.tries = 0
       const pause = this.tries === 0 && wasOn ? 0 : Math.min(waits.retry * 2 ** this.tries, waits.longest)
       this.tries++
-      this.stopRetry = alarm(pause, () => void this.look(false))
+      this.stopRetry = alarm(pause, () => this.look(false))
     }
 
     /** The person at the computer removed this phone. What the phone had of it goes. */
-    private async removed(): Promise<void> {
+    async removed(): Promise<void> {
       if (this.gone) return
       const { id, view } = this
       this.leave()
-      void seen.change({ lastSeen: seenBut(id), removed: [...seen.get().removed.filter((one) => one.id !== id), { id, name: view.name }] })
+      remember({ lastSeen: seenBut(id), removed: [...seen.get().removed.filter((one) => one.id !== id), { id, name: view.name }] })
       change()
       await wire.drop(id).catch(() => undefined)
     }
@@ -375,7 +455,8 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
     /** Lets go of everything; the desk is of no use any more. */
     leave(): void {
       this.gone = true
-      all.delete(this.id)
+      // Linked anew meanwhile, another desk has the place.
+      if (all.get(this.id) === this) all.delete(this.id)
       this.rest()
       this.stopSlow()
       this.stopPatience()
@@ -412,26 +493,58 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
     return desk
   }
   const lookAll = (): void => {
-    if (!links.found) for (const desk of all.values()) void desk.look(true)
+    if (!links.found) for (const desk of all.values()) desk.look(true)
   }
 
   wire.addListener('nearby', ({ computers }) => {
-    const before = new Map([...all.values()].map((desk) => [desk, desk.sighting()]))
+    const before = new Map([...all.values()].map((desk) => [desk, desk.sightings()]))
     visible = computers
-    for (const [desk, address] of before) {
-      const now = desk.sighting()
-      if ((now !== undefined) !== desk.view.nearby) desk.set({ nearby: now !== undefined })
-      // worfy was started again and has another port, or the phone came home.
-      if (now !== undefined && now !== address && !links.found) void desk.look(false)
+    for (const [desk, addresses] of before) {
+      const now = desk.sightings()
+      if (now.length > 0 !== desk.view.nearby) desk.set({ nearby: now.length > 0 })
+      const fresh = now.filter((address) => !addresses.includes(address))
+      if (fresh.length > 0 && !links.found) desk.sighted(fresh)
     }
     change()
   })
   wire.addListener('network', () => {
     for (const desk of all.values()) {
       if (desk.link !== null) desk.link.check(waits.front)
-      else if (!links.found) void desk.look(false)
+      else if (!links.found) desk.look(false)
     }
   })
+
+  /** Says goodbye to a computer that is there, and deletes what the phone has of it. What is left is kept for the person to read. */
+  async function letGoOf(desk: Desk): Promise<void> {
+    const { id } = desk
+    const { name } = desk.view
+    let told = false
+    if (desk.view.state === 'on') {
+      told = await new Promise<boolean>((resolve) => {
+        const stop = alarm(waits.forget, () => resolve(false))
+        desk.gone = true
+        desk.farewell = (code) => {
+          stop()
+          resolve(code === UNLINKED || code === REVOKED)
+        }
+        desk.link?.say('revoked', {})
+      })
+    }
+    // Linked anew meanwhile: that link stays.
+    if (all.get(id) !== desk) return
+    desk.leave()
+    let left: Forgotten['left'] | null = told ? null : 'there'
+    try {
+      await wire.drop(id)
+    } catch {
+      left = 'here'
+    }
+    const others = seen.get().forgotten.filter((one) => one.id !== id)
+    remember({ lastSeen: seenBut(id), forgotten: left === null ? others : [...others, { id, name, left }] })
+    change()
+  }
+  /** Goodbyes that go on, by the id of the computer. */
+  const goodbyes = new Map<string, Promise<void>>()
 
   return {
     get: (): Links => links,
@@ -465,15 +578,22 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
         for (const desk of all.values()) desk.rest()
         const lastSeen = { ...seen.get().lastSeen }
         for (const { view, link } of all.values()) if (link !== null && view.state === 'on') lastSeen[view.id] = link.heardAt
-        if (links.loaded && !links.found) void seen.change({ leftAt: Date.now(), lastSeen })
+        if (links.loaded && !links.found) remember({ leftAt: Date.now(), lastSeen })
       }
       change()
     },
 
-    /** A person looks for a computer to link: Bonjour is asked meanwhile. */
-    browse(on: boolean): void {
-      wanted = on
+    /** A person looks for a computer to link: Bonjour is asked until every page that wants it has called what this returns. */
+    browse(): () => void {
+      let stopped = false
+      wanted++
       change()
+      return () => {
+        if (stopped) return
+        stopped = true
+        wanted--
+        change()
+      }
     },
 
     /** Links with the computer at `address`. Empty when it worked, else what to tell the person. */
@@ -488,9 +608,9 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
           before?.leave()
           const desk = new Desk(machine.id, about)
           all.set(machine.id, desk)
-          void seen.change({ removed: seen.get().removed.filter(({ id }) => id !== machine.id) })
+          remember(unread(machine.id))
           // The computer hears of the kept link first, by the close of the pairing: until then it knows no token.
-          setTimeout(() => void desk.look(true), 0)
+          setTimeout(() => desk.look(true), 0)
           change({ found: false })
         })
         return ''
@@ -501,56 +621,57 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
 
     /** "Try again". */
     again(id: string): void {
-      void all.get(id)?.look(true)
+      const desk = all.get(id)
+      desk?.look(true)
+      // The press is answered at once.
+      if (desk?.view.state === 'connecting') desk.set({ slow: true })
     },
 
-    /** Another address of a linked computer, typed by the person. Empty when it answers there, else why not. The link stays as it is. */
-    async setAddress(id: string, typed: string): Promise<string> {
+    /**
+     * Another address of a linked computer, typed by the person. Empty when it answers there, else why not. The link stays as it is,
+     * unless the computer says there that it removed this phone. After an abort of `signal` nothing is kept, and the answer is empty.
+     */
+    async setAddress(id: string, typed: string, signal?: AbortSignal): Promise<string> {
       const parsed = parseLinkAddress(typed)
       if (!parsed.ok) return parsed.error
       const desk = deskOf(id)
       const address = typed.trim()
+      const { name } = desk.view
       const socket = dial({ address, path: CONNECT_PATH, within: waits.open, computer: id })
+      signal?.addEventListener('abort', () => socket.close())
       const opened = await socket.opened
-      if (opened.how === 'stranger') return `This is not ${desk.view.name}: something else answers at ${address}. The phone told it nothing`
-      if (opened.how === 'refused') return refusalOf(opened.status, opened.body, desk.view.name)
+      if (opened.how === 'open') socket.close()
+      if (signal?.aborted === true || desk.gone) return ''
+      if (opened.how === 'stranger') return `This is not ${name}: something else answers at ${address}. The phone told it nothing`
+      if (opened.how === 'refused' && opened.status === 401) {
+        void desk.removed()
+        return `${name} removed this phone`
+      }
+      if (opened.how === 'refused') return refusalOf(opened.status, opened.body, name)
       if (opened.how === 'unreachable') return `Nothing answers at ${address}`
-      socket.close()
       desk.about = { ...desk.about, addresses: unique([address, ...desk.about.addresses]) }
       try {
         await wire.keep(id, JSON.stringify(desk.about), null)
       } catch (error) {
         return wordsOf(error)
       }
-      void desk.look(true)
+      desk.look(true)
       return ''
     },
 
-    /** Forgets the computer, and tells it. `told`: it answered, and this phone is gone from its list. */
-    async forget(id: string): Promise<{ told: boolean }> {
-      const desk = deskOf(id)
-      let told = false
-      if (desk.view.state === 'on') {
-        told = await new Promise<boolean>((resolve) => {
-          const stop = alarm(waits.forget, () => resolve(false))
-          desk.gone = true
-          desk.farewell = (code) => {
-            stop()
-            resolve(code === UNLINKED)
-          }
-          desk.link?.say('revoked', {})
-        })
-      }
-      desk.leave()
-      void seen.change({ lastSeen: seenBut(id) })
-      change()
-      await wire.drop(id)
-      return { told }
+    /** Forgets the computer, and tells it. What could not be done stands in `forgotten` then, whatever page is open. */
+    forget(id: string): Promise<void> {
+      const desk = all.get(id)
+      const going = goodbyes.get(id)
+      if (going !== undefined || desk === undefined) return going ?? Promise.resolve()
+      const goodbye = letGoOf(desk).finally(() => goodbyes.delete(id))
+      goodbyes.set(id, goodbye)
+      return goodbye
     },
 
     /** The links iOS kept over a deleted app are used again. */
     goOn(): void {
-      void seen.change({})
+      remember({})
       change({ found: false })
       lookAll()
     },
@@ -564,25 +685,26 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       change({ found: false })
     },
 
-    /** The person has read that the computer removed this phone. */
+    /** The person has read what became of the link with the computer. */
     acknowledge(id: string): void {
-      void seen.change({ removed: seen.get().removed.filter((one) => one.id !== id) })
+      remember(unread(id))
       change()
     },
 
     /**
-     * Calls a channel of computer `id`. While it is connecting, the call waits. `again`: the call only reads, so it is asked once more
-     * when the connection broke off before the answer. Rejects with NotConnected when it was not sent, with Unanswered when it was.
+     * Calls a channel of computer `id`. While it is connecting, the call waits. `again`: the call only reads, so it is asked again
+     * whenever the connection broke off before the answer: `epoch` may stay as it was, and the screen would wait for ever. Rejects with
+     * NotConnected when the computer is away, with Unanswered when the call was sent and may have been done.
      */
     async call(id: string, channel: string, input: unknown, again: boolean): Promise<Result> {
       const desk = deskOf(id)
-      await desk.ready()
-      try {
-        return await linkOf(desk).call(channel, input)
-      } catch (error) {
-        if (!again || !(error instanceof Unanswered) || !error.ended) throw error
+      for (let asked = 1; ; asked++) {
         await desk.ready()
-        return linkOf(desk).call(channel, input)
+        try {
+          return await linkOf(desk).call(channel, input)
+        } catch (error) {
+          if (!again || asked === ASKED_MOST || !(error instanceof Unanswered) || !error.ended) throw error
+        }
       }
     },
 

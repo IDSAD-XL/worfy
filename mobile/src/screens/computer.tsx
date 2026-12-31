@@ -8,20 +8,20 @@ import { Button } from '../kit/button'
 import { Card } from '../kit/card'
 import { Field } from '../kit/field'
 import { Page } from '../kit/page'
+import { Problem } from '../kit/problem'
 import { Row } from '../kit/row'
 import { Sheet } from '../kit/sheet'
 import { Words } from '../kit/words'
 import type { ComputerView } from '../link/computers'
-import { wordsOf } from '../link/sockets'
 import { computers, useComputer } from '../link/use-computers'
-import { adviceFor, timeOf, wordsFor } from '../link/words'
+import { adviceFor, seemsOn, timeOf, wordsFor } from '../link/words'
 
 const ACCESS = { off: 'Off', read: 'Read only', all: 'Full access' }
 
 export function ComputerScreen({ navigation, route }: NativeStackScreenProps<Pages, 'Computer'>) {
   const computer = useComputer(route.params.id)
   const focused = useIsFocused()
-  // The computer removed this phone while its page was open: the first page says so.
+  // The computer is gone from the phone while its page was open: the first page says why.
   useEffect(() => {
     if (computer === undefined && focused) navigation.popToTop()
   }, [computer, focused, navigation])
@@ -43,7 +43,7 @@ export function ComputerScreen({ navigation, route }: NativeStackScreenProps<Pag
         <Row title="Access" note={computer.access === null ? 'Known once it is connected' : ACCESS[computer.access]} />
         <Row title="Address" note={computer.address} />
         <Row title="worfy" note={computer.build} />
-        {computer.state !== 'on' && computer.lastSeen !== null && <Row title="Last seen" note={timeOf(computer.lastSeen)} />}
+        {!seemsOn(computer) && computer.lastSeen !== null && <Row title="Last seen" note={timeOf(computer.lastSeen)} />}
       </Card>
       <Address computer={computer} />
       <Button title="Forget this computer" look="critical" onPress={() => navigation.navigate('Forget', { id: computer.id, name: computer.name })} />
@@ -55,58 +55,52 @@ export function ComputerScreen({ navigation, route }: NativeStackScreenProps<Pag
 function Address({ computer }: { computer: ComputerView }) {
   const [typed, setTyped] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
-  const [busy, setBusy] = useState(false)
-  if (typed === null) return <Button title="Change address" look="plain" onPress={() => setTyped(computer.address)} />
+  const [looking, setLooking] = useState<AbortController | null>(null)
+  /** Opens the form with `address`, or closes it with null: nothing of the last time comes back. */
+  function show(address: string | null) {
+    looking?.abort()
+    setLooking(null)
+    setProblem('')
+    setTyped(address)
+  }
+  if (typed === null) return <Button title="Change address" look="plain" onPress={() => show(computer.address)} />
 
   async function save(address: string) {
     Keyboard.dismiss()
-    setBusy(true)
-    const said = await computers.setAddress(computer.id, address)
-    setBusy(false)
+    const stop = new AbortController()
+    setLooking(stop)
+    setProblem('')
+    const said = await computers.setAddress(computer.id, address, stop.signal)
+    if (stop.signal.aborted) return
+    setLooking(null)
     setProblem(said)
     if (said === '') setTyped(null)
   }
+  const busy = looking !== null
   return (
     <>
       <Field label="New address" testID="new-address" value={typed} onChangeText={setTyped} selectTextOnFocus keyboardType="url" autoCapitalize="none" autoCorrect={false} />
-      {problem !== '' && (
-        <Words look="small" color="critical" testID="address-problem">
-          {problem}
-        </Words>
-      )}
+      <Problem text={problem} testID="address-problem" />
       <Button title={busy ? 'Looking there' : 'Save address'} disabled={busy || typed.trim() === ''} onPress={() => void save(typed)} />
-      <Button title="Cancel" look="plain" onPress={() => setTyped(null)} />
+      <Button title="Cancel" look="plain" onPress={() => show(null)} />
     </>
   )
 }
 
-/** Asks first. When the computer could not be told, it says what stays there. */
+/** Asks first. What could not be done, the first page says: the person may put this sheet away before the phone knows. */
 export function ForgetScreen({ navigation, route }: NativeStackScreenProps<Pages, 'Forget'>) {
   const { id, name } = route.params
   const connected = useComputer(id)?.state === 'on'
   const [busy, setBusy] = useState(false)
-  const [end, setEnd] = useState<{ title: string; words: string } | null>(null)
   const stays = `${name} keeps this phone in its list until you remove it there: Settings \u2192 Machines.`
 
   async function forget() {
     setBusy(true)
-    try {
-      const { told } = await computers.forget(id)
-      if (told) navigation.popToTop()
-      else setEnd({ title: `${name} is forgotten`, words: `${name} was not told. ${stays}` })
-    } catch (error) {
-      setEnd({ title: `${name} is not forgotten yet`, words: `The key stays on the phone: ${wordsOf(error)}. Open the app again and forget it once more.` })
-    }
-    setBusy(false)
+    await computers.forget(id)
+    // Without the sheet, the page under it goes back by itself.
+    if (navigation.isFocused()) navigation.popToTop()
   }
 
-  if (end !== null)
-    return (
-      <Sheet title={end.title}>
-        <Words testID="forgotten">{end.words}</Words>
-        <Button title="Done" onPress={() => navigation.popToTop()} />
-      </Sheet>
-    )
   return (
     <Sheet title={`Forget ${name}?`}>
       <Words testID="forget-words">

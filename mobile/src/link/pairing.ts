@@ -44,17 +44,20 @@ export const AAD = ascii(`worfy-link/${PROTOCOL}`)
 export const olderThan = (theirs: number, name: string): string =>
   theirs > PROTOCOL ? `Update the app: ${name} has a newer worfy than this app knows` : `Update worfy on ${name}: it is older than this app`
 
-/** What the computer said instead of taking the connection, for the person. */
-export function refusalOf(status: number, body: string, name = 'the computer'): string {
+/** What the computer said instead of taking the connection, for the person: no code of an error and no word of a protocol. */
+export function refusalOf(status: number, body: string, name?: string): string {
+  const it = name ?? 'The computer'
   if (status === 400) {
     const theirs = /speaks link protocol (\d+)/.exec(body)?.[1]
-    return theirs === undefined ? `The computer refused the phone: ${body}` : olderThan(Number(theirs), name)
+    return theirs === undefined ? `${it} and this app do not understand each other. Update both` : olderThan(Number(theirs), name ?? 'the computer')
   }
+  // The Host of the request is not one of its own: src/main/link/server.ts of worfy.
+  if (status === 403 && body.includes('forbidden')) return `${it} takes no connection at this address. Type the one that Link a machine shows there. For an address of Tailscale, turn on Link through Tailscale there: Settings \u2192 Machines`
   if (body.includes('not open')) return 'Open Link a machine on the computer first: it shows the code'
   if (body.includes('expired')) return 'The code has expired. Type the new one the computer shows'
   if (body.includes('paused')) return 'The computer takes no codes for a while: too many were wrong'
   if (status === 409) return 'Another device is linking with the computer. Try again in a moment'
-  return `The computer refused the phone (${status}${body === '' ? '' : `: ${body}`})`
+  return `${it} did not take the connection. Try again in a moment`
 }
 
 export interface Paired {

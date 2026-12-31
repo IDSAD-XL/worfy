@@ -2,11 +2,12 @@
 // network, an app that was in the background. The clock is that of the test.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDemo, DEMO_CODE } from '../src/demo/computer'
-import { createComputers, NotConnected } from '../src/link/computers'
+import { type ComputerView, createComputers, NotConnected } from '../src/link/computers'
 import { Connection, Unanswered, WAITS } from '../src/link/connection'
 import { pair, WRONG_CODE } from '../src/link/pairing'
 import type { Heard, Socket } from '../src/link/sockets'
-import type { Wire } from '../src/link/wire'
+import type { Wire, WireEvents } from '../src/link/wire'
+import { wordsFor } from '../src/link/words'
 
 beforeEach(() => void vi.useFakeTimers())
 afterEach(() => void vi.useRealTimers())
@@ -216,9 +217,8 @@ describe('the app comes to the front', () => {
     expect(pings).toEqual([Date.now()])
     await vi.advanceTimersByTimeAsync(WAITS.front)
     expect(state()).toBe('connecting')
-    expect(computers.get().computers[0]?.slow).toBe(false)
-    await vi.advanceTimersByTimeAsync(2_000)
-    expect(computers.get().computers[0]?.slow).toBe(true)
+    // The person has waited for the pong already: nothing stays as it was for two seconds more.
+    expect(wordsFor(computers.get().computers[0] as ComputerView).short).toBe('Connecting\u2026')
     computers.front(false)
   })
 
@@ -264,38 +264,206 @@ describe('a computer that opens the connection and never says who it is', () => 
   })
 })
 
+/** The app beside a made-up computer it is connected with, and what the test makes that computer do. */
+async function beside(change: (demo: Wire) => Partial<Wire> = () => ({})) {
+  const demo = createDemo('1')
+  const at = { socket: 0, stream: '' }
+  type Tell = { [E in 'message' | 'closed' | 'nearby']: WireEvents[E] }
+  const heard: Partial<Tell> = {}
+  const wire: Wire = {
+    ...demo,
+    addListener(event, listener) {
+      if (event === 'closed') heard.closed = listener as WireEvents['closed']
+      if (event === 'nearby') heard.nearby = listener as WireEvents['nearby']
+      if (event !== 'message') return demo.addListener(event, listener)
+      heard.message = listener as WireEvents['message']
+      return demo.addListener('message', (given) => {
+        const frame = JSON.parse(given.text) as { name?: string; payload?: { stream: string } }
+        if (frame.name === 'hello') Object.assign(at, { socket: given.socket, stream: frame.payload?.stream })
+        heard.message?.(given)
+      })
+    },
+    ...change(demo),
+  }
+  const computers = createComputers(wire, { build: '1' })
+  const tell = heard as Tell
+  computers.front(true)
+  await computers.start()
+  await vi.advanceTimersByTimeAsync(100)
+  const view = () => computers.get().computers[0] as ComputerView
+  expect(view().state).toBe('on')
+  return {
+    computers,
+    view,
+    says: (frame: object): void => tell.message({ socket: at.socket, text: JSON.stringify(frame) }),
+    event: (payload: string, n: number, s = at.stream): void => tell.message({ socket: at.socket, text: JSON.stringify({ t: 'event', channel: 'x', payload, s, n }) }),
+    breaks: (): void => tell.closed({ socket: at.socket, code: null, why: '' }),
+    sees: (addresses: string[]): void => tell.nearby({ computers: addresses.map((address) => ({ id: view().id, name: 'Studio Mac', address, protocol: 3 })) }),
+  }
+}
+
 describe('an event', () => {
   it('that comes a second time, or of a stream that is over, is not heard', async () => {
-    const demo = createDemo('1')
-    let computer: (text: string) => void = () => undefined
-    let stream = ''
-    const wire: Wire = {
-      ...demo,
-      addListener(event, heard) {
-        if (event !== 'message') return demo.addListener(event, heard)
-        const hears = (given: { socket: number; text: string }): void => {
-          const frame = JSON.parse(given.text) as { name?: string; payload?: { stream: string } }
-          if (frame.name === 'hello') stream = frame.payload?.stream ?? ''
-          ;(heard as typeof hears)(given)
-          computer = (text) => (heard as typeof hears)({ socket: given.socket, text })
-        }
-        return demo.addListener('message', hears)
-      },
-    }
-    const computers = createComputers(wire, { build: '1' })
-    computers.front(true)
-    await computers.start()
-    await vi.advanceTimersByTimeAsync(100)
+    const { computers, view, event } = await beside()
     const heard: unknown[] = []
-    computers.hear(computers.get().computers[0]?.id ?? '', 'x', (payload) => heard.push(payload))
-    const says = (payload: string, n: number, s = stream): void => computer(JSON.stringify({ t: 'event', channel: 'x', payload, s, n }))
-    says('one', 1)
-    says('two', 2)
-    says('one again', 1)
-    says('two again', 2)
-    says('of the old stream', 9, 'old')
-    says('three', 3)
+    computers.hear(view().id, 'x', (payload) => heard.push(payload))
+    event('one', 1)
+    event('two', 2)
+    event('one again', 1)
+    event('two again', 2)
+    event('of the old stream', 9, 'old')
+    event('three', 3)
     expect(heard).toEqual(['one', 'two', 'three'])
+    computers.front(false)
+  })
+
+  it('reaches every screen when one of them fails on it, and the log has nothing of what it says', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { computers, view, event } = await beside()
+    const heard: unknown[] = []
+    computers.hear(view().id, 'x', (payload) => {
+      throw new RangeError(`cannot draw ${String(payload)}`)
+    })
+    computers.hear(view().id, 'x', (payload) => heard.push(payload))
+    const stop = computers.subscribe(() => {
+      throw new Error('a page')
+    })
+    event('secret words', 1)
+    event('more', 2)
+    computers.browse()()
+    stop()
+    expect(heard).toEqual(['secret words', 'more'])
+    expect(view().state).toBe('on')
+    expect(log.mock.calls.flat()).toContain('A screen failed on x: RangeError')
+    expect(JSON.stringify(log.mock.calls)).not.toContain('secret')
+    log.mockRestore()
+    computers.front(false)
+  })
+})
+
+describe('the access a computer names', () => {
+  it.each([
+    [{ on: true }, 'all'],
+    [{ on: true, level: 'read' }, 'read'],
+    // A later worfy may have a level this app does not know: the phone then takes itself for one that may only look.
+    [{ on: true, level: 'guest' }, 'read'],
+    [{ on: false, level: 'guest' }, 'off'],
+    [{ on: false }, 'off'],
+  ])('%j is %s', async (payload, access) => {
+    const { computers, view, says } = await beside()
+    says({ t: 'msg', name: 'projects-access', payload })
+    expect(view().access).toBe(access)
+    computers.front(false)
+  })
+})
+
+describe('a connection that broke off', () => {
+  /** No connection is taken while `at.gone`; `at.mute`: the computer is there and answers no call. */
+  function moody() {
+    const at = { gone: false, mute: false, calls: 0 }
+    const change = (demo: Wire): Partial<Wire> => ({
+      open: (socket, to) => (at.gone ? Promise.resolve({ how: 'unreachable', why: '' }) : demo.open(socket, to)),
+      send(socket, text) {
+        const { t, channel } = JSON.parse(text) as { t: string; channel?: string }
+        const reads = t === 'call' && channel === 'link.ping'
+        if (reads) at.calls++
+        if (!reads || !at.mute) demo.send(socket, text)
+      },
+    })
+    return { at, change }
+  }
+
+  it('changes nothing for the person for two seconds, and then the phone says that it connects', async () => {
+    const { at, change } = moody()
+    const { computers, view, breaks } = await beside(change)
+    at.gone = true
+    breaks()
+    expect(view().state).toBe('connecting')
+    expect(wordsFor(view()).short).toBe('Connected')
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(wordsFor(view()).short).toBe('Connected')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(wordsFor(view()).short).toBe('Connecting\u2026')
+    // "Try again" is answered at once.
+    await vi.advanceTimersByTimeAsync(WAITS.short)
+    expect(view().state).toBe('away')
+    computers.again(view().id)
+    expect(wordsFor(view()).short).toBe('Connecting\u2026')
+    computers.front(false)
+  })
+
+  it('is over after its ten seconds, also when the clock of the phone is set back meanwhile', async () => {
+    const { at, change } = moody()
+    const { computers, view, breaks } = await beside(change)
+    at.gone = true
+    breaks()
+    vi.setSystemTime(Date.now() - 3_600_000)
+    const call = computers.call(view().id, 'link.ping', undefined, true).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(WAITS.short - 1)
+    expect(view().state).toBe('connecting')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(view().state).toBe('away')
+    expect(await call).toBeInstanceOf(NotConnected)
+    computers.front(false)
+  })
+
+  it('has a reading call asked again as often as it breaks off, until there is an answer', async () => {
+    const { at, change } = moody()
+    const { computers, view, breaks } = await beside(change)
+    at.mute = true
+    const read = computers.call(view().id, 'link.ping', undefined, true)
+    const write = computers.call(view().id, 'link.ping', undefined, false).catch((error: unknown) => error)
+    for (const calls of [2, 3, 4]) {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(at.calls).toBe(calls)
+      if (calls === 4) at.mute = false
+      breaks()
+      await vi.advanceTimersByTimeAsync(WAITS.longest)
+    }
+    expect(await write).toBeInstanceOf(Unanswered)
+    expect(await read).toMatchObject({ ok: true })
+    expect(at.calls).toBe(5)
+    computers.front(false)
+  })
+
+  it('does not have a reading call asked for ever when the answer itself ends each connection', async () => {
+    const { at, change } = moody()
+    const { computers, view, breaks } = await beside(change)
+    at.mute = true
+    const read = computers.call(view().id, 'link.ping', undefined, true).catch((error: unknown) => error)
+    // Twenty connections, with a pause of up to WAITS.longest before each.
+    for (let i = 0; i < 600; i++) {
+      await vi.advanceTimersByTimeAsync(1_000)
+      if (view().state === 'on') breaks()
+    }
+    expect(await read).toBeInstanceOf(Unanswered)
+    expect(at.calls).toBe(10)
+    computers.front(false)
+  })
+})
+
+describe('what Bonjour sees', () => {
+  it('does not break a try that goes on, however often it changes, and a new address is asked beside it', async () => {
+    const asked: string[] = []
+    let slow = false
+    const { computers, view, breaks, sees } = await beside((demo) => ({
+      async open(socket, to) {
+        if (!slow) return demo.open(socket, to)
+        asked.push(to.address)
+        if (to.address !== '192.0.2.20:51234') return new Promise(() => undefined)
+        await new Promise((done) => setTimeout(done, 3_000))
+        return demo.open(socket, to)
+      },
+    }))
+    slow = true
+    breaks()
+    for (let i = 0; i < 8; i++) {
+      await vi.advanceTimersByTimeAsync(500)
+      if (view().state !== 'on') sees([`192.0.2.${100 + (i % 2)}:51234`])
+    }
+    expect(view().state).toBe('on')
+    expect(asked.filter((address) => address === '192.0.2.20:51234')).toHaveLength(1)
+    expect(asked).toEqual(expect.arrayContaining(['192.0.2.100:51234', '192.0.2.101:51234']))
     computers.front(false)
   })
 })

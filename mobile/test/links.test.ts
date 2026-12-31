@@ -173,8 +173,8 @@ describe('linking', () => {
 
   it('keeps nothing when the Keychain takes nothing, and the computer neither', async () => {
     const computers = await app(wire)
-    wire.keep = () => Promise.reject(new Error("Calling the 'keep' function has failed\n\u2192 Caused by: The phone could not keep the link (-34018)"))
-    expect(await link(computers, desk)).toBe('The phone could not keep the link (-34018)')
+    wire.keep = () => Promise.reject(new Error("Calling the 'keep' function has failed\n\u2192 Caused by: The phone could not keep the link"))
+    expect(await link(computers, desk)).toBe('The phone could not keep the link')
     expect(computers.get().computers).toEqual([])
     await until(() => expect(desk.service.linkedMachines()).toEqual([]))
   })
@@ -184,20 +184,56 @@ describe('letting go', () => {
   it('Forget tells the computer, and the phone is gone from its Machines', async () => {
     const computers = await linked()
     expect(desk.service.linkedMachines()).toHaveLength(1)
-    expect(await computers.forget(idOf(desk))).toEqual({ told: true })
-    expect(computers.get()).toMatchObject({ computers: [], removed: [] })
+    // Pressed twice, it is one goodbye.
+    await Promise.all([computers.forget(idOf(desk)), computers.forget(idOf(desk))])
+    expect(computers.get()).toMatchObject({ computers: [], removed: [], forgotten: [] })
     expect(wire.keychain.size).toBe(0)
     expect(desk.service.linkedMachines()).toEqual([])
   })
 
-  it('Forget without a connection forgets here, and says that the computer was not told', async () => {
+  it('Forget without a connection forgets here, and says that the computer was not told until the person has read it', async () => {
     const computers = await linked({ short: 50 })
     goOffline()
     await until(() => expect(viewOf(computers)?.state).toBe('away'))
-    expect(await computers.forget(idOf(desk))).toEqual({ told: false })
-    expect(computers.get().computers).toEqual([])
+    await computers.forget(idOf(desk))
+    const notice = [{ id: idOf(desk), name: 'desk', left: 'there' }]
+    expect(computers.get()).toMatchObject({ computers: [], forgotten: notice })
     expect(wire.keychain.size).toBe(0)
     expect(desk.service.linkedMachines()).toHaveLength(1)
+    // Also when the app was closed meanwhile.
+    wire.offline = false
+    const again = await app(await nodeWire(wire))
+    expect(again.get()).toMatchObject({ found: false, forgotten: notice })
+    // Linked again, the computer has this phone on its list with right.
+    expect(await link(again, desk)).toBe('')
+    expect(again.get().forgotten).toEqual([])
+    const third = await app(await nodeWire(wire))
+    third.acknowledge(idOf(desk))
+    expect(third.get().forgotten).toEqual([])
+  })
+
+  it('Forget with a Keychain that lets go of nothing says that the key is still here', async () => {
+    const computers = await linked()
+    wire.drop = () => Promise.reject(new Error('The phone could not delete the link'))
+    await computers.forget(idOf(desk))
+    expect(computers.get()).toMatchObject({ computers: [], forgotten: [{ name: 'desk', left: 'here' }] })
+  })
+
+  it('a phone that was removed hears it also at an address the person types', async () => {
+    // Without another link the computer would not listen any more.
+    await bench.link(await bench.machine('attic'), desk)
+    const computers = await linked({ short: 50 })
+    const old = addressOf(desk)
+    await desk.service.stop()
+    await until(() => expect(viewOf(computers)?.state).toBe('away'))
+    const taken = net.createServer((socket) => socket.destroy())
+    await new Promise<void>((resolve) => taken.listen(Number(old.split(':')[1]), '127.0.0.1', resolve))
+    stops.push(() => taken.close())
+    await bench.restart(desk)
+    desk.service.revoke((await wire.phone()).id)
+    expect(await computers.setAddress(idOf(desk), addressOf(desk))).toBe('desk removed this phone')
+    expect(computers.get()).toMatchObject({ computers: [], removed: [{ name: 'desk' }] })
+    await until(() => expect(wire.keychain.size).toBe(0))
   })
 
   it.each(['while it is connected', 'while it is away'])('Remove on the computer reaches the phone %s: its key goes, and it says who did it', async (when) => {
@@ -269,6 +305,18 @@ describe('what the phone may do', () => {
     await until(() => expect(viewOf(computers)).toMatchObject({ state: 'on', why: '' }))
   })
 
+  it('says in plain words that the computer takes no connection at a name it does not know, and what helps', async () => {
+    const computers = await linked()
+    const open = wire.open.bind(wire)
+    // worfy answers so when the name in the address is not one of its own (src/main/link/server.ts).
+    wire.open = () => Promise.resolve({ how: 'refused', status: 403, body: 'forbidden' })
+    const why = 'desk takes no connection at this address. Type the one that Link a machine shows there. For an address of Tailscale, turn on Link through Tailscale there: Settings \u2192 Machines'
+    expect(await computers.setAddress(idOf(desk), `desk.example.com:${bench.portOf(desk)}`)).toBe(why)
+    wire.cut()
+    await until(() => expect(viewOf(computers)).toMatchObject({ state: 'away', why }))
+    wire.open = open
+  })
+
   it('says that the computer sleeps until it is back', async () => {
     const power = new EventEmitter()
     const notice = new SleepNotice(desk.service, { power, log: () => undefined })
@@ -279,7 +327,51 @@ describe('what the phone may do', () => {
     await until(() => expect(viewOf(computers)).toMatchObject({ state: 'away', sleeping: true }))
     wire.offline = false
     await until(() => expect(viewOf(computers)).toMatchObject({ state: 'on', sleeping: false }))
+    // Any answer says that it is awake, also a refusal: it had an Update while the app was open.
+    power.emit('suspend')
+    await until(() => expect(viewOf(computers)?.sleeping).toBe(true))
+    const open = wire.open.bind(wire)
+    wire.open = (socket, to) => open(socket, { ...to, protocol: PROTOCOL + 1 })
+    wire.cut()
+    await until(() => expect(viewOf(computers)).toMatchObject({ state: 'away', sleeping: false, why: 'Update worfy on desk: it is older than this app' }))
     notice.stop()
+  })
+
+  it('hears the events also when the access changes while the phone asks to go on after a drop', async () => {
+    const computers = await linked()
+    allow('all')
+    await until(() => expect(viewOf(computers)?.access).toBe('all'))
+    const transport = createTransport(computers)
+    const heard: number[] = []
+    transport.on(idOf(desk), ticked, ({ n }) => heard.push(n))
+    // A screen as the README has it: it reads and subscribes when the epoch grows.
+    let epoch = -1
+    const failed: unknown[] = []
+    const draw = (): void => {
+      const now = viewOf(computers)?.epoch ?? epoch
+      if (now === epoch) return
+      epoch = now
+      void transport.call(idOf(desk), watch, undefined).catch((error: unknown) => failed.push(error))
+    }
+    stops.unshift(computers.subscribe(draw))
+    draw()
+    await until(() => expect(watching.size).toBe(1))
+    tick(1)
+    await until(() => expect(heard).toEqual([1]))
+    const [send, before] = [wire.send.bind(wire), [...watching.keys()]]
+    let asked = 0
+    wire.send = (socket, text) => {
+      if (text.includes('link.continue') && asked++ === 0) allow('read')
+      send(socket, text)
+    }
+    wire.cut()
+    await until(() => expect([...watching.keys()].filter((client) => !before.includes(client))).toHaveLength(1))
+    expect(asked).toBe(1)
+    tick(2)
+    tick(3)
+    await until(() => expect(heard).toEqual([1, 2, 3]))
+    expect(failed).toEqual([])
+    expect(viewOf(computers)).toMatchObject({ state: 'on', access: 'read' })
   })
 })
 
@@ -331,7 +423,7 @@ describe('a drop', () => {
     expect(heard).toEqual([1, 3])
   })
 
-  it('asks a reading call once more, and never a call that changes something', async () => {
+  it('asks a reading call again, and never a call that changes something', async () => {
     const { transport } = await reading()
     const read = transport.call(idOf(desk), slowRead, undefined)
     await until(() => expect(slow).toHaveLength(1))
@@ -398,6 +490,55 @@ describe('where the computer is', () => {
     await until(() => expect(viewOf(computers)).toMatchObject({ state: 'on', nearby: true, address: addressOf(desk) }))
     expect(wire.browsing).toBe(false)
     expect(await computers.setAddress(idOf(desk), addressOf(desk))).toBe('')
+  })
+
+  it('asks every address that is announced with the id of the computer: anybody in the network can announce it', async () => {
+    const computers = await linked({ short: 50 })
+    const right = addressOf(desk)
+    computers.front(false)
+    wire.stop()
+    const next = await nodeWire(wire)
+    rewrite(next, { addresses: ['127.0.0.1:1'] })
+    const again = await app(next)
+    await until(() => expect(viewOf(again)?.state).toBe('away'))
+    next.sees(['127.0.0.1:2', '127.0.0.1:3', right].map((address, i) => ({ id: idOf(desk), name: `${i}`, address, protocol: 3 })))
+    await until(() => expect(viewOf(again)).toMatchObject({ state: 'on', address: right }))
+    expect(aboutOf(next).addresses).not.toContain('127.0.0.1:2')
+  })
+
+  it('lets go of an address the person no longer wants while it looks there', async () => {
+    const computers = await linked()
+    const about = aboutOf(wire)
+    const open = wire.open.bind(wire)
+    let answer: () => void = () => undefined
+    // The answer comes, and too late.
+    wire.open = async (socket, to) => {
+      const opened = await open(socket, to)
+      await new Promise<void>((resolve) => (answer = resolve))
+      return opened
+    }
+    const other = `localhost:${bench.portOf(desk)}`
+    const stop = new AbortController()
+    const said = computers.setAddress(idOf(desk), other, stop.signal)
+    await until(() => expect(wire.dials.at(-1)).toBe(other))
+    stop.abort()
+    await vi.waitFor(async () => {
+      answer()
+      expect(await Promise.race([said, new Promise((resolve) => setTimeout(resolve, 5, 'nothing yet'))])).toBe('')
+    }, { timeout: ms(10_000) })
+    expect(aboutOf(wire)).toEqual(about)
+    expect(viewOf(computers)?.state).toBe('on')
+  })
+
+  it('looks by Bonjour for as long as one of the pages that ask for it is open', async () => {
+    const computers = await app(wire)
+    const [home, page] = [computers.browse(), computers.browse()]
+    expect(wire.browsing).toBe(true)
+    page()
+    page()
+    expect(wire.browsing).toBe(true)
+    home()
+    expect(wire.browsing).toBe(false)
   })
 
   it('gives no token to an address with a certificate of somebody else, also after a good connection there', async () => {
@@ -478,11 +619,28 @@ describe('the app is deleted and installed again', () => {
 
   it('a Keychain that cannot be read is not a phone without links', async () => {
     const { kept } = wire
-    wire.kept = () => Promise.reject(new Error('The Keychain of the phone cannot be read (-25308)'))
+    wire.kept = () => Promise.reject(new Error('The Keychain of the phone cannot be read'))
     const computers = await app(wire)
-    expect(computers.get()).toMatchObject({ loaded: true, error: 'The Keychain of the phone cannot be read (-25308)' })
+    expect(computers.get()).toMatchObject({ loaded: true, error: 'The Keychain of the phone cannot be read' })
     wire.kept = kept
     await computers.start()
     expect(computers.get()).toMatchObject({ error: '', computers: [] })
+  })
+
+  it('asks also when the Keychain could not be read at first, and the app was away from the front meanwhile', async () => {
+    const first = await linked()
+    first.front(false)
+    wire.stop()
+    const next = await nodeWire(wire)
+    next.files.clear()
+    const kept = next.kept.bind(next)
+    next.kept = () => Promise.reject(new Error('The Keychain of the phone cannot be read'))
+    const computers = await app(next)
+    computers.front(false)
+    computers.front(true)
+    next.kept = kept
+    await computers.start()
+    expect(computers.get()).toMatchObject({ error: '', found: true, computers: [{ name: 'desk' }] })
+    expect(next.dials).toEqual([])
   })
 })

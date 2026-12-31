@@ -179,6 +179,18 @@ final class SocketTests: XCTestCase {
     }
   }
 
+  /** While pairing anybody may answer: a length that is no length, and a refusal without an end over a connection that stays open. */
+  func testARefusalIsReadUpToALimit() async throws {
+    let long = String(repeating: "x", count: 20 * 1024)
+    for header in ["Content-Length: -1\r\n", "Content-Length: 9223372036854775807\r\n", ""] {
+      let stand = try Stand { _ in "HTTP/1.1 403 Forbidden\r\n\(header)\r\n\(long)" }
+      let address = try await stand.start()
+      let opened = await (try socket(address, pin: nil)).open(within: 60)
+      XCTAssertEqual(opened, .refused(status: 403, body: String(long.prefix(1000))), header)
+      stand.stop()
+    }
+  }
+
   func testNobodyThereAndSomebodySilent() async throws {
     let silent = try Stand { _ in nil }
     let address = try await silent.start()
@@ -306,6 +318,24 @@ final class FrameTests: XCTestCase {
     for size in [1, 2, 3, 7, bytes.count] {
       XCTAssertEqual(try read(bytes, by: size), [.text("a"), .ping(Data([1])), .text("b" + String(repeating: "a", count: 300)), .close(nil)])
     }
+  }
+
+  /** Each byte in a frame of its own. With a copy of all that is there for each part it took two minutes, and it takes less than a second. */
+  func testAMessageInVeryManyPartsIsPutTogetherInATimeOfItsLength() throws {
+    let count = 1 << 20
+    var bytes = theirs(0x01, Data("a".utf8))
+    let one = theirs(0x00, Data("a".utf8))
+    for _ in 0..<count { bytes.append(one) }
+    bytes.append(theirs(0x80, Data()))
+    var reader = FrameReader()
+    var all: [Frame] = []
+    let end = Date().addingTimeInterval(30)
+    // As NWConnection gives them.
+    for start in stride(from: 0, to: bytes.count, by: 256 * 1024) {
+      all += try reader.take(Data(bytes[start..<min(start + 256 * 1024, bytes.count)]))
+      guard Date() < end else { return XCTFail("only \(start) of \(bytes.count) bytes were read") }
+    }
+    XCTAssertEqual(all, [.text(String(repeating: "a", count: count + 1))])
   }
 
   func testWhatALinkDoesNotCarryIsRefused() {

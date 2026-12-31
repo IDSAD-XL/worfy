@@ -12,7 +12,7 @@ new Update and starts none of the jobs that test the window.
 | Folder | What it holds |
 |---|---|
 | `src/screens/` | one file for each page; `src/App.tsx` puts them together |
-| `src/kit/` | colours and sizes (`theme.ts`), text, row, card, button, field, page, sheet. A screen takes its parts from here |
+| `src/kit/` | colours and sizes (`theme.ts`), text, row, card, button, field, page, sheet, and `Problem`: an error that VoiceOver reads aloud. A screen takes its parts from here |
 | `src/link/` | the link, without React Native: `computers.ts` holds the linked computers, finds each and keeps its connection; `transport.ts` calls a channel of worfy and checks both sides of it; `words.ts` says how a computer is; `pairing.ts`, `connection.ts` and `sockets.ts` are what the two sides say to each other. `wire.ts` is all they need from the phone, and `use-computers.ts` gives them to a screen |
 | `src/data/` | what the phone remembers in a file: `seen.ts` |
 | `src/demo/` | made-up computers inside the app, for the UI tests and the pictures |
@@ -50,7 +50,9 @@ const stop = transport.on(id, linkState, (state) => show(state))
 - **`epoch` of a computer** grows when what was subscribed there is gone: after a drop of more than ten seconds, and when the computer changed the access. A
   screen that names it in its effect (`[id, epoch]`) reads and subscribes again then, and only then.
 - A call made while the phone is connecting waits. One to a computer that is away ends at once with `NotConnected`: it was not sent.
-- A call that only reads is asked once more after a drop. One that changes something ends with `MaybeDone`: nobody knows whether it was done.
+- A call that only reads is asked again after each drop until there is an answer or the computer is away, ten times at most. So a screen gets its
+  answer also when `epoch` did not grow. One that changes something ends with `MaybeDone`: nobody knows whether it was done.
+- A listener that throws takes nothing from the others: the log of the app names its channel and the kind of the error, and no word of what came.
 - A call without an answer ends alone after 30 seconds. The connection ends only when the computer gives no sign of life at all.
 
 ## What stays on the phone
@@ -58,7 +60,7 @@ const stop = transport.on(id, linkState, (state) => show(state))
 | Where | What | When the app is deleted |
 |---|---|---|
 | Keychain, only on this phone and only while it is unlocked | the phone's own key and id; of each computer its token, certificate, name and addresses | **stays**: iOS keeps it |
-| `seen.json` of the app, encrypted, in no backup | when each computer was last there, which ones removed this phone, when the app was last put away | goes |
+| `seen.json` of the app, encrypted, in no backup | when each computer was last there, which ones removed this phone and what was left after "Forget" until the person has read it, when the app was last put away | goes |
 
 So an app that finds links and no `seen.json` was deleted and is back. It names the computers and connects to none until the person says "Go on with
 them" or "Delete them and link anew". The phone's own key stays in both cases: linked again, it is the same phone to the computer and not a second one.

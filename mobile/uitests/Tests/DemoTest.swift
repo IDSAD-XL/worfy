@@ -99,7 +99,9 @@ final class DemoTest: Hands {
     press("Forget")
     appears(app.textFields["address"])
 
-    // One that is not there cannot be told: the phone says what stays in its list.
+    XCTAssertFalse(element("forgotten-title").exists)
+
+    // One that is not there cannot be told: the phone says what stays in its list, until that has been read.
     open("away")
     appears(row("Studio Mac, Not reachable"))
     row("Studio Mac, Not reachable").tap()
@@ -107,11 +109,13 @@ final class DemoTest: Hands {
     appears(element("forget-words"))
     try shot("forget-away")
     press("Forget")
-    appears(element("forgotten"))
-    XCTAssertTrue(element("forgotten").label.contains("Studio Mac keeps this phone in its list until you remove it there"))
-    try shot("forgotten")
-    press("Done")
+    appears(element("forgotten-title"))
+    XCTAssertEqual(element("forgotten-title").label, "Studio Mac is forgotten")
+    XCTAssertEqual(element("forgotten-note").label, "Studio Mac was not told. It keeps this phone in its list until you remove it there: Settings \u{2192} Machines.")
     appears(app.textFields["address"])
+    try shot("forgotten")
+    press("OK")
+    XCTAssertTrue(element("forgotten-title").waitForNonExistence(timeout: 20))
   }
 
   func testAnAddressIsChangedByHand() throws {
@@ -124,6 +128,13 @@ final class DemoTest: Hands {
     appears(element("address-problem"))
     XCTAssertEqual(element("address-problem").label, "Nothing answers at 192.0.2.77:1")
     try shot("address")
+
+    // Opened again, the form is as new.
+    press("Cancel")
+    press("Change address")
+    appears(app.textFields["new-address"])
+    XCTAssertFalse(element("address-problem").exists)
+    XCTAssertEqual(app.textFields["new-address"].value as? String, "192.0.2.20:51234")
   }
 
   func testAWrongCodeIsNamedAndTheRightOneLinks() throws {

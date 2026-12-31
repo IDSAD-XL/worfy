@@ -8,6 +8,7 @@ import { Button } from '../kit/button'
 import { Card } from '../kit/card'
 import { Field } from '../kit/field'
 import { Page } from '../kit/page'
+import { Problem } from '../kit/problem'
 import { Row } from '../kit/row'
 import { Words } from '../kit/words'
 import { computers, useLinks } from '../link/use-computers'
@@ -25,10 +26,7 @@ export function LinkForm({ linked }: { linked?: () => void }) {
   const [code, setCode] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    computers.browse(true)
-    return () => computers.browse(false)
-  }, [])
+  useEffect(() => computers.browse(), [])
 
   async function link() {
     const typed = parseLinkAddress(address)
@@ -58,11 +56,7 @@ export function LinkForm({ linked }: { linked?: () => void }) {
       )}
       <Field label="Address" testID="address" value={address} onChangeText={setAddress} placeholder="192.0.2.20:51234" keyboardType="url" autoCapitalize="none" autoCorrect={false} />
       <Field label="Code" testID="code" value={code} onChangeText={setCode} placeholder="6 digits" keyboardType="number-pad" maxLength={6} />
-      {problem !== '' && (
-        <Words look="small" color="critical" testID="problem">
-          {problem}
-        </Words>
-      )}
+      <Problem text={problem} testID="problem" />
       <Button title={busy ? 'Linking' : 'Link'} disabled={busy || address.trim() === '' || code.length !== 6} onPress={() => void link()} />
     </>
   )

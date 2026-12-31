@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import Security
 
 /**
@@ -46,12 +47,17 @@ enum Vault {
 
   static func drop(_ id: String) throws {
     let status = SecItemDelete(item(computers, id) as CFDictionary)
-    guard status == errSecSuccess || status == errSecItemNotFound else { throw LinkError("The phone could not delete the link (\(status))") }
+    guard status == errSecSuccess || status == errSecItemNotFound else { throw failed("The phone could not delete the link", status) }
   }
 
   private static func item(_ service: String, _ account: String) -> [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account] }
   /** Not the same as "there is none": a locked phone gives nothing either. */
-  private static func unread(_ status: OSStatus) -> LinkError { LinkError("The Keychain of the phone cannot be read (\(status))") }
+  private static func unread(_ status: OSStatus) -> LinkError { failed("The Keychain of the phone cannot be read", status) }
+  /** The words are for the person, the number is for the log. */
+  private static func failed(_ words: String, _ status: OSStatus) -> LinkError {
+    Logger(subsystem: "worfy", category: "link").error("\(words, privacy: .public): \(status, privacy: .public)")
+    return LinkError(words)
+  }
 
   private static func read(_ service: String, _ account: String) throws -> Data? {
     var found: CFTypeRef?
@@ -65,7 +71,7 @@ enum Vault {
     let query = item(service, account)
     var status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
     if status == errSecItemNotFound { status = SecItemAdd(query.merging([kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 } as CFDictionary, nil) }
-    guard status == errSecSuccess else { throw LinkError("The phone could not keep the link (\(status))") }
+    guard status == errSecSuccess else { throw failed("The phone could not keep the link", status) }
   }
 }
 
