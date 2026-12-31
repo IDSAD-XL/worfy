@@ -46,7 +46,9 @@ export interface LinkAddress {
   port: number
 }
 
-const HOST_NAME = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$/
+const HOST_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/
+/** A host name, with a full stop at its end or without. Label by label: one expression for all ran out of stack in Hermes (worfy-mobile ticket 01). */
+const isHostName = (host: string): boolean => host.length <= 253 && host.replace(/\.$/, '').split('.').every((label) => HOST_LABEL.test(label))
 const IPV6 = /^[0-9A-Fa-f:.]+(?:%[A-Za-z0-9._-]+)?$/
 
 /**
@@ -75,7 +77,7 @@ export function parseLinkAddress(text: string): { ok: true; address: LinkAddress
     const [first = '', second] = value.split(':')
     host = first
     portText = second
-    if (!HOST_NAME.test(host)) return { ok: false, error: `Not a host name or address: ${host === '' ? '(empty)' : host}` }
+    if (!isHostName(host)) return { ok: false, error: `Not a host name or address: ${host === '' ? '(empty)' : host}` }
   }
   if (portText === undefined) return { ok: false, error: 'Add the port: host:port' }
   if (!/^\d{1,5}$/.test(portText)) return { ok: false, error: `Not a port: ${portText === '' ? '(empty)' : portText}` }

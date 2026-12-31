@@ -41,7 +41,7 @@ function hasLongGap(text: string): boolean {
  * line (hasLongGap): the block does not wrap, so what follows such a gap is out of sight.
  */
 export function runnableText(text: string): boolean {
-  return text.trim() !== '' && text.length <= RUN_COMMAND_LIMIT && !/[^\P{C}\n\t]|\p{DI}|[^\P{Z} ]/u.test(text) && !hasLongGap(text)
+  return text.trim() !== '' && text.length <= RUN_COMMAND_LIMIT && !/(?![\n\t])\p{C}|\p{DI}|(?! )\p{Z}/u.test(text) && !hasLongGap(text)
 }
 
 const SHELLS: ReadonlySet<string> = new Set(['bash', 'sh', 'zsh', 'shell'])

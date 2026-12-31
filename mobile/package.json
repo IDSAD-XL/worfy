@@ -1,0 +1,35 @@
+{
+  "name": "worfy-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "worfy on an iPhone: a remote control for the worfy of a computer",
+  "main": "index.ts",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "bundle": "expo export:embed --platform ios --dev false --minify false --entry-file index.ts --bundle-output build/main.jsbundle --sourcemap-output build/main.jsbundle.map --assets-dest build/assets --reset-cache",
+    "hermes": "node hermes/check.mjs",
+    "prebuild": "expo prebuild --platform ios --no-install",
+    "start": "expo start --dev-client"
+  },
+  "dependencies": {
+    "@react-navigation/native": "7.5.5",
+    "@react-navigation/native-stack": "7.22.0",
+    "expo": "58.1.5",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "5.11.1",
+    "react-native-screens": "4.31.0",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "remark-rehype": "11.1.2",
+    "unified": "11.0.5",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "typescript": "6.0.3"
+  }
+}
