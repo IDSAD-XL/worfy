@@ -1,0 +1,239 @@
+// A Check recipe: the file beside a Ticket that says what to open for one manual item and where to look
+// (worfy-guided-acceptance ticket 02). `<Tickets root>/<epic>/checks/<NN>-<item>.json`, named by the line
+// `- check: ../checks/<NN>-<item>.json` under the item (src/shared/workflow/evidence.ts). The implementer writes it and
+// `check-recipe` of the Harness checks it before the PR; worfy only reads it (ADR-0002) and runs nothing it says: there is
+// no field for a command.
+//
+// This is the second copy of the rules of harness/lib/recipe.cjs. The two give the same answer, word for word: they are
+// held together by test/contract/recipe-rules-agree.test.ts on the shared cases of the Harness
+// (harness/bin/tests/fixtures/recipe/cases.json). A change of a rule goes into both. Pure: no Node, no DOM. What needs the
+// disk — the Ticket, the section, the pictures, the folder of the data — is not looked at here.
+import { z } from 'zod'
+import { evidenceFileOf } from '../workflow/evidence'
+
+export const RECIPE_PLACES = ['text', 'pictures', 'app'] as const
+/** Names kept for later: a recipe with one of them is not broken, it is not supported yet. */
+export const RECIPE_PLACES_LATER = ['page', 'terminal'] as const
+/** Why worfy cannot open the check: another machine, an account, days of waiting, the system itself, live work. */
+export const RECIPE_CANNOT = ['machine', 'account', 'time', 'system', 'live'] as const
+/** What `app` opens: every ShellView (src/renderer/shell/Toolbar.tsx; test/unit/view-registry.test.tsx) and the Settings. */
+export const RECIPE_VIEWS = ['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'jira', 'acceptance', 'schedules', 'story', 'changes', 'epic-overview', 'week', 'settings'] as const
+export const RECIPE_THEMES = ['light', 'dark'] as const
+export const RECIPE_FILE_BYTES = 64 * 1024
+/** The limits of the folder of `data`, all its files together. */
+export const RECIPE_DATA_FILES = 50
+export const RECIPE_DATA_BYTES = 2 * 1024 * 1024
+const SOURCES = ['spec', 'ticket', 'adr', 'epic'] as const
+const TITLE_MAX = 120
+const LINE_MAX = 200
+
+const ITEM = /^[0-9a-f]{16}$/u
+const COMMIT = /^[0-9a-f]{7,40}$/iu
+const HEADING = /^ {0,3}#{1,6}[ \t]+\S/u
+const NOT_ONE_LINE = /[\p{Cc}\u2028\u2029]/u
+const PICTURE = /[^/]\.(?:png|jpe?g|webp|gif)$/iu
+
+/** One thing wrong with a recipe: `not-supported` — a newer worfy may open it; `form` — the file is broken. */
+export interface RecipeProblem {
+  kind: 'form' | 'not-supported'
+  /** The field, as `look[0].see`; '' — the file as a whole. */
+  field: string
+  /** Why, in a few words after the field's name: "is missing". */
+  text: string
+}
+
+// --- the rules of a value: why it does not fit, null when it does ----------------------------------------------------
+type Rule = (value: unknown) => string | null
+
+const MISSING = 'is missing'
+const NOT_OBJECT = 'expected an object'
+
+const line =
+  (most: number): Rule =>
+  (value) => {
+    if (value === undefined) return MISSING
+    if (typeof value !== 'string') return 'expected text'
+    if (value.trim() === '') return 'is empty'
+    if (NOT_ONE_LINE.test(value)) return 'expected one line'
+    return value.length > most ? `is longer than ${most} characters` : null
+  }
+const matching =
+  (pattern: RegExp, wanted: string): Rule =>
+  (value) =>
+    value === undefined ? MISSING : typeof value === 'string' && pattern.test(value) ? null : `expected ${wanted}`
+const oneOf =
+  (list: readonly string[]): Rule =>
+  (value) =>
+    value === undefined ? MISSING : typeof value === 'string' && list.includes(value) ? null : `expected one of ${list.join(', ')}`
+const number: Rule = (value) => (value === undefined ? MISSING : Number.isSafeInteger(value) && (value as number) >= 1 ? null : 'expected a whole number from 1')
+const heading: Rule = (value) => line(Infinity)(value) ?? (HEADING.test(value as string) ? null : 'expected the whole heading line, marks included: "## …"')
+// The folder of the Epic does not matter for the form: the path leads out of `checks/` to its own `evidence/` whatever its name.
+const picture: Rule = (value) =>
+  value === undefined
+    ? MISSING
+    : typeof value === 'string' && recipePictureOf('epic', value) !== null
+      ? null
+      : 'expected a picture of the evidence folder of this epic: "../evidence/<name>.png", also jpg, jpeg, webp, gif'
+const dataFolder: Rule = (value) => (typeof value === 'string' && recipeDataOf('epic', value) !== null ? null : 'expected a folder inside checks/: "data/<name>"')
+
+// --- the shape ---------------------------------------------------------------------------------------------------------
+/** A value of type T by `rule`, with the rule's own words as the reason. `abort: false`: a list still says its size after a wrong entry. */
+const by = <T>(rule: Rule): z.ZodType<T, T> => z.custom<T>((value) => rule(value) === null, { abort: false, error: (issue) => rule(issue.input) ?? '' })
+const object = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape, { error: (issue) => (issue.input === undefined ? MISSING : NOT_OBJECT) })
+// Not `.min().max()`: zod names no entry of a list that is too long, and calls a text too short a list.
+const list = <T extends z.ZodType>(entry: T, least: number, most: number) =>
+  z
+    .array(entry, { error: (issue) => (issue.input === undefined ? MISSING : 'expected a list') })
+    .refine((value) => value.length >= least && value.length <= most, {
+      error: (issue) => `expected ${least} to ${most} entries, got ${(issue.input as unknown[]).length}`,
+      when: ({ value }) => Array.isArray(value),
+    })
+/** One of several shapes, told apart by the value of `key`. */
+const wrongKey =
+  (key: string, rule: Rule) =>
+  (issue: { code?: string | undefined; input?: unknown }): string =>
+    issue.code === 'invalid_union' ? (rule((issue.input as Record<string, unknown>)[key]) ?? '') : issue.input === undefined ? MISSING : NOT_OBJECT
+
+const common = {
+  version: z.literal(1),
+  item: by<string>(matching(ITEM, "the hash of the item's text: 16 hex digits")),
+  title: by<string>(line(TITLE_MAX)),
+  written_for: by<string>(matching(COMMIT, 'a commit: 7 to 40 hex digits')),
+}
+const look = list(object({ do: by<string>(line(LINE_MAX)), see: by<string>(line(LINE_MAX)) }), 1, 3)
+const prepared = list(by<string>(line(LINE_MAX)), 0, 5).optional()
+const notReal = by<string>(line(LINE_MAX))
+const section = by<string>(heading)
+
+const textRecipe = object({
+  ...common,
+  place: z.literal('text'),
+  open: z.discriminatedUnion(
+    'from',
+    [
+      object({ from: z.literal('spec'), section }),
+      object({ from: z.literal('ticket'), ticket: by<number>(number), section }),
+      object({ from: z.literal('adr'), adr: by<number>(number), section }),
+      object({ from: z.literal('epic') }),
+    ],
+    { error: wrongKey('from', oneOf(SOURCES)) },
+  ),
+  look,
+  prepared,
+  not_real: notReal.optional(),
+})
+const picturesRecipe = object({
+  ...common,
+  place: z.literal('pictures'),
+  open: object({ files: list(object({ path: by<string>(picture), theme: by<(typeof RECIPE_THEMES)[number]>(oneOf(RECIPE_THEMES)) }), 1, 4) }),
+  look,
+  prepared,
+  not_real: notReal,
+})
+const VIEWS_WITHOUT_TITLE = RECIPE_VIEWS.filter((view) => view !== 'session')
+const appRecipe = object({
+  ...common,
+  place: z.literal('app'),
+  open: z.discriminatedUnion('view', [object({ view: z.literal('session'), session: by<string>(line(LINE_MAX)) }), object({ view: z.enum(VIEWS_WITHOUT_TITLE) })], {
+    error: wrongKey('view', oneOf(RECIPE_VIEWS)),
+  }),
+  data: by<string>(dataFolder).optional(),
+  look,
+  prepared,
+  not_real: notReal,
+})
+const cannotRecipe = object({ ...common, cannot: by<(typeof RECIPE_CANNOT)[number]>(oneOf(RECIPE_CANNOT)), why: by<string>(line(LINE_MAX)) })
+/** What is judged when the place is not known: the fields every recipe has. The rest depends on the place. */
+const anyRecipe = z.looseObject({ ...common, look: look.optional(), prepared })
+
+/** A recipe worfy opens, by `place`. */
+export type OpenRecipe = z.infer<typeof textRecipe> | z.infer<typeof picturesRecipe> | z.infer<typeof appRecipe>
+/** A recipe that says why worfy cannot open the check. */
+export type CannotRecipe = z.infer<typeof cannotRecipe>
+export type Recipe = OpenRecipe | CannotRecipe
+export type RecipeReading = { ok: true; recipe: Recipe } | { ok: false; problems: RecipeProblem[] }
+
+const fieldOf = (path: readonly PropertyKey[]): string => path.map((part) => (typeof part === 'number' ? `[${part}]` : `.${String(part)}`)).join('').replace(/^\./u, '')
+
+/** The problems of `value` by `schema`, one for each error. */
+function problemsOf(schema: z.ZodType, value: unknown): RecipeProblem[] {
+  const read = schema.safeParse(value)
+  if (read.success) return []
+  return read.error.issues.flatMap((issue): RecipeProblem[] =>
+    issue.code === 'unrecognized_keys'
+      ? issue.keys.map((key) => ({ kind: 'form', field: fieldOf([...issue.path, key]), text: 'no such field here' }))
+      : [{ kind: 'form', field: fieldOf(issue.path), text: issue.message }],
+  )
+}
+
+const byField = (a: RecipeProblem, b: RecipeProblem): number => (a.field === b.field ? 0 : a.field < b.field ? -1 : 1)
+const broken = (...problems: RecipeProblem[]): RecipeReading => ({ ok: false, problems: [...problems].sort(byField) })
+const form = (field: string, text: string): RecipeProblem => ({ kind: 'form', field, text })
+const later = (field: string, what: unknown): RecipeProblem => ({ kind: 'not-supported', field, text: `${String(what)} is not supported yet` })
+
+/** The recipe of the file `text`, or everything that is wrong with it, by field. */
+export function readRecipe(text: string): RecipeReading {
+  if (new TextEncoder().encode(text).length > RECIPE_FILE_BYTES) return broken(form('', 'is larger than 64 KB'))
+  let value: unknown
+  try {
+    value = JSON.parse(text.replace(/^\uFEFF/u, ''))
+  } catch {
+    // Not the parser's own reason: it quotes the text of the file.
+    return broken(form('', 'is not JSON'))
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return broken(form('', NOT_OBJECT))
+  const raw = value as Record<string, unknown>
+  const has = (key: string): boolean => Object.hasOwn(raw, key)
+  if (!has('version')) return broken(form('version', MISSING))
+  if (typeof raw['version'] !== 'number') return broken(form('version', 'expected the number 1'))
+  // Another version has other fields: nothing more can be said of it.
+  if (raw['version'] !== 1) return broken(later('version', raw['version']))
+  if (has('cannot') && has('place')) return broken(form('cannot', 'a recipe has place or cannot, not both'))
+  const place = raw['place']
+  if (typeof place === 'string' && (RECIPE_PLACES_LATER as readonly string[]).includes(place)) return broken(later('place', place))
+  const schema = has('cannot') ? cannotRecipe : place === 'text' ? textRecipe : place === 'pictures' ? picturesRecipe : place === 'app' ? appRecipe : null
+  if (schema === null) {
+    const why = has('place') ? oneOf(RECIPE_PLACES)(place) : `${MISSING}: a recipe has place or cannot`
+    return broken(form('place', why ?? ''), ...problemsOf(anyRecipe, raw))
+  }
+  const problems = problemsOf(schema, raw)
+  return problems.length > 0 ? broken(...problems) : { ok: true, recipe: raw as Recipe }
+}
+
+/** The Ticket and the item a recipe's file name says, `<NN>-<item>.json`; null for another name. */
+export function recipeNameOf(name: string): { ticket: number; item: number } | null {
+  const match = /^(\d{2,})-([1-9]\d*)\.json$/u.exec(name)
+  return match === null ? null : { ticket: Number(match[1]), item: Number(match[2]) }
+}
+
+/**
+ * The file a path of `open.files` names, `<epic>/evidence/…` below the Tickets root, by the rule of a path in an Evidence
+ * line: `checks/` lies beside `issues/`, so a path reads the same from both. Null when it is no picture there, or leads to
+ * another Epic.
+ */
+export function recipePictureOf(epic: string, path: string): string | null {
+  if (NOT_ONE_LINE.test(path) || !PICTURE.test(path)) return null
+  const file = evidenceFileOf(epic, `\`${path}\``)
+  return file !== null && file.startsWith(`${epic}/`) ? file : null
+}
+
+/** The folder `data` names, `<epic>/checks/…` below the Tickets root; null when it is not below the Epic's `checks/`. */
+export function recipeDataOf(epic: string, path: string): string | null {
+  if (NOT_ONE_LINE.test(path) || /^\/|[\\:\s]/u.test(path)) return null
+  const parts = [epic, 'checks']
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue
+    if (part !== '..') parts.push(part)
+    else if (parts.pop() === undefined) return null
+  }
+  return parts.length >= 3 && parts[0] === epic && parts[1] === 'checks' ? parts.join('/') : null
+}
+
+/**
+ * Whether the recipe was written for other words than the item has now: `hash` is that of the item's text
+ * (itemTextHash of src/main/acceptance/sent-store.ts). An item with its box ticked is closed, and its recipe is not opened
+ * again.
+ */
+export function recipeIsStale(recipe: { item: string }, item: { hash: string; checked: boolean }): boolean {
+  return !item.checked && recipe.item !== item.hash
+}

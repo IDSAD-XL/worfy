@@ -240,6 +240,11 @@ export const evidenceItemSchema = z.object({
   /** A `(<manual mark>)` item: only `owner-check`, `screenshot` and `video` prove it. */
   manual: z.boolean(),
   needs: evidenceNeedsSchema.nullable(),
+  /**
+   * `- check: ../checks/<NN>-<item>.json`: the Check recipe of the item, as a path from the Ticket file. Optional: absent
+   * without such a line, and from an older worfy (a Linked machine), which does not read it.
+   */
+  check: z.string().optional(),
   evidence: z.array(evidenceLineSchema),
   /** The lines under the item that do not read, as "line N: why". */
   errors: z.array(z.string()),

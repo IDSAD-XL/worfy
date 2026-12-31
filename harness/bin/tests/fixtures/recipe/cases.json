@@ -1,0 +1,238 @@
+{
+  "about": "Check recipes (<tickets root>/<epic>/checks/<NN>-<item>.json) and how they read. The Harness reader (harness/lib/recipe.cjs) and the worfy app's copy (src/shared/acceptance/recipe.ts) must agree on every case; test/contract/recipe-rules-agree.test.ts holds both to the answers written here. 'recipes': 'recipe' is the file as JSON, 'text' the file as it is; without 'problems' it reads. A problem is [kind, field, text].",
+  "recipes": [
+    {
+      "name": "text: a section of the spec",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "A red dot for every sign-in failure", "place": "text", "open": { "from": "spec", "section": "## Levels" }, "look": [{ "do": "Read the first row", "see": "A failed sign-in is critical" }], "written_for": "3f2a1b9c" }
+    },
+    {
+      "name": "text: a section of a ticket, with what was prepared and what is not real",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "The order of the rows", "place": "text", "open": { "from": "ticket", "ticket": 5, "section": "### 2. The order  of rows" }, "look": [{ "do": "Read it", "see": "Critical first" }], "prepared": ["Found the decision"], "not_real": "Nothing here is made up", "written_for": "3F2A1B9" }
+    },
+    {
+      "name": "text: a section of a decision record",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "Where the text lives", "place": "text", "open": { "from": "adr", "adr": 127, "section": "# The title" }, "look": [{ "do": "Read it", "see": "It stays on the computer" }], "prepared": [], "written_for": "0123456789abcdef0123456789abcdef01234567" }
+    },
+    {
+      "name": "text: the line that the owner accepted the epic",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "The epic as a whole", "place": "text", "open": { "from": "epic" }, "look": [{ "do": "Read the list", "see": "Every other check is closed" }], "written_for": "3f2a1b9c" }
+    },
+    {
+      "name": "pictures: four of them",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "The page in both themes", "place": "pictures", "open": { "files": [{ "path": "../evidence/x-light.png", "theme": "light" }, { "path": "../evidence/x-dark.png", "theme": "dark" }, { "path": "../evidence/more/y.WEBP", "theme": "light" }, { "path": "../evidence/z.jpg", "theme": "dark" }] }, "look": [{ "do": "Compare", "see": "The labels read" }, { "do": "Look at the edges", "see": "Nothing is cut" }, { "do": "Read the title", "see": "It is whole" }], "not_real": "Pictures, not a window", "written_for": "3f2a1b9c" }
+    },
+    {
+      "name": "app: a session with its data",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "The meter reads well", "place": "app", "open": { "view": "session", "session": "Half full" }, "data": "data/half-full", "look": [{ "do": "Press the ring", "see": "What fills it" }], "prepared": ["1", "2", "3", "4", "5"], "not_real": "The agent is a stand-in", "written_for": "3f2a1b9c" }
+    },
+    {
+      "name": "app: the settings, without data",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "The settings", "place": "app", "open": { "view": "settings" }, "look": [{ "do": "Read the first row", "see": "It is whole" }], "not_real": "A copy with nothing in it", "written_for": "3f2a1b9c" }
+    },
+    {
+      "name": "cannot: with its reason",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "A real pull request", "cannot": "account", "why": "Needs a pull request on a real test repository", "written_for": "3f2a1b9c" }
+    },
+    { "name": "not JSON", "text": "{ \"version\": 1, ", "problems": [["form", "", "is not JSON"]] },
+    { "name": "an empty file", "text": "", "problems": [["form", "", "is not JSON"]] },
+    { "name": "a list", "text": "[]", "problems": [["form", "", "expected an object"]] },
+    { "name": "null", "text": "null", "problems": [["form", "", "expected an object"]] },
+    { "name": "an empty object", "recipe": {}, "problems": [["form", "version", "is missing"]] },
+    { "name": "a version that is no number", "recipe": { "version": "1" }, "problems": [["form", "version", "expected the number 1"]] },
+    { "name": "a newer version: its fields are not judged", "recipe": { "version": 2, "steps": [] }, "problems": [["not-supported", "version", "2 is not supported yet"]] },
+    {
+      "name": "the place page",
+      "recipe": { "version": 1, "item": "x", "place": "page", "open": { "url": "https://example.com" } },
+      "problems": [["not-supported", "place", "page is not supported yet"]]
+    },
+    { "name": "the place terminal", "recipe": { "version": 1, "place": "terminal" }, "problems": [["not-supported", "place", "terminal is not supported yet"]] },
+    {
+      "name": "another place: what every recipe has is still judged",
+      "recipe": { "version": 1, "item": "3F0C9A1BE27D4410", "title": "", "place": "browser", "look": [{ "do": "Read" }], "written_for": "main" },
+      "problems": [
+        ["form", "item", "expected the hash of the item's text: 16 hex digits"],
+        ["form", "look[0].see", "is missing"],
+        ["form", "place", "expected one of text, pictures, app"],
+        ["form", "title", "is empty"],
+        ["form", "written_for", "expected a commit: 7 to 40 hex digits"]
+      ]
+    },
+    {
+      "name": "neither place nor cannot, and nothing else",
+      "recipe": { "version": 1 },
+      "problems": [["form", "item", "is missing"], ["form", "place", "is missing: a recipe has place or cannot"], ["form", "title", "is missing"], ["form", "written_for", "is missing"]]
+    },
+    {
+      "name": "both place and cannot",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "Both", "place": "text", "open": { "from": "epic" }, "cannot": "time", "why": "Needs a week", "written_for": "3f2a1b9c" },
+      "problems": [["form", "cannot", "a recipe has place or cannot, not both"]]
+    },
+    {
+      "name": "cannot without why, of an unknown kind, with steps nobody would see",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "A week", "cannot": "patience", "look": [{ "do": "Wait", "see": "It is there" }], "written_for": "3f2a1b9c" },
+      "problems": [["form", "cannot", "expected one of machine, account, time, system, live"], ["form", "look", "no such field here"], ["form", "why", "is missing"]]
+    },
+    {
+      "name": "misspelt fields at each level, one line for each",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "Typo", "place": "app", "open": { "view": "canvas", "session": "One" }, "look": [{ "do": "Look", "see": "It", "then": "More" }], "not_reel": "A stand-in", "command": "rm", "written_for": "3f2a1b9c" },
+      "problems": [["form", "command", "no such field here"], ["form", "look[0].then", "no such field here"], ["form", "not_real", "is missing"], ["form", "not_reel", "no such field here"], ["form", "open.session", "no such field here"]]
+    },
+    {
+      "name": "a field every object of the language has is no such field either",
+      "text": "{\"version\":1,\"item\":\"3f0c9a1be27d4410\",\"title\":\"T\",\"cannot\":\"live\",\"why\":\"W\",\"written_for\":\"3f2a1b9c\",\"__proto__\":{},\"constructor\":1,\"toString\":2}",
+      "problems": [["form", "__proto__", "no such field here"], ["form", "constructor", "no such field here"], ["form", "toString", "no such field here"]]
+    },
+    {
+      "name": "data at a place other than app, and pictures without not_real",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "Pictures", "place": "pictures", "open": { "files": [{ "path": "../evidence/x.png", "theme": "light" }] }, "data": "data/x", "look": [{ "do": "Look", "see": "It" }], "written_for": "3f2a1b9c" },
+      "problems": [["form", "data", "no such field here"], ["form", "not_real", "is missing"]]
+    },
+    {
+      "name": "four steps, six prepared lines",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "Long", "place": "text", "open": { "from": "epic" }, "look": [{ "do": "1", "see": "1" }, { "do": "2", "see": "2" }, { "do": "3", "see": "3" }, { "do": "4", "see": "4" }], "prepared": ["1", "2", "3", "4", "5", "6"], "written_for": "3f2a1b9c" },
+      "problems": [["form", "look", "expected 1 to 3 entries, got 4"], ["form", "prepared", "expected 0 to 5 entries, got 6"]]
+    },
+    {
+      "name": "no step at all, a list that is text, an entry that is not one",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "Short", "place": "text", "open": { "from": "epic" }, "look": [], "prepared": "Found it", "written_for": "3f2a1b9c" },
+      "problems": [["form", "look", "expected 1 to 3 entries, got 0"], ["form", "prepared", "expected a list"]]
+    },
+    {
+      "name": "entries of the wrong shape next to too many of them",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "Mixed", "place": "text", "open": { "from": "epic" }, "look": ["Read", null, { "do": 1, "see": "  " }, { "do": "4", "see": "4" }], "prepared": [null, "two\nlines"], "written_for": "3f2a1b9c" },
+      "problems": [
+        ["form", "look", "expected 1 to 3 entries, got 4"],
+        ["form", "look[0]", "expected an object"],
+        ["form", "look[1]", "expected an object"],
+        ["form", "look[2].do", "expected text"],
+        ["form", "look[2].see", "is empty"],
+        ["form", "prepared[0]", "expected text"],
+        ["form", "prepared[1]", "expected one line"]
+      ]
+    },
+    {
+      "name": "open: missing",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "text", "look": [{ "do": "1", "see": "1" }], "written_for": "3f2a1b9c" },
+      "problems": [["form", "open", "is missing"]]
+    },
+    {
+      "name": "open of text: an unknown source",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "text", "open": { "from": "story", "section": "## One" }, "look": [{ "do": "1", "see": "1" }], "written_for": "3f2a1b9c" },
+      "problems": [["form", "open.from", "expected one of spec, ticket, adr, epic"]]
+    },
+    {
+      "name": "open of text: no source",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "text", "open": {}, "look": [{ "do": "1", "see": "1" }], "written_for": "3f2a1b9c" },
+      "problems": [["form", "open.from", "is missing"]]
+    },
+    {
+      "name": "open of text: a heading without its marks, a ticket number that is text",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "text", "open": { "from": "ticket", "ticket": "05", "section": "Levels" }, "look": [{ "do": "1", "see": "1" }], "written_for": "3f2a1b9c" },
+      "problems": [["form", "open.section", "expected the whole heading line, marks included: \"## …\""], ["form", "open.ticket", "expected a whole number from 1"]]
+    },
+    {
+      "name": "open of text: a decision record number that is no number of one, the section missing",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "text", "open": { "from": "adr", "adr": 1.5 }, "look": [{ "do": "1", "see": "1" }], "written_for": "3f2a1b9c" },
+      "problems": [["form", "open.adr", "expected a whole number from 1"], ["form", "open.section", "is missing"]]
+    },
+    {
+      "name": "open of text: the epic has no section",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "text", "open": { "from": "epic", "section": "## One" }, "look": [{ "do": "1", "see": "1" }], "written_for": "3f2a1b9c" },
+      "problems": [["form", "open.section", "no such field here"]]
+    },
+    {
+      "name": "open of pictures: a path outside, another theme, a clip",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "pictures", "open": { "files": [{ "path": "../../other/evidence/x.png", "theme": "light" }, { "path": "../evidence/x.png", "theme": "sepia" }, { "path": "../evidence/x.webm" }] }, "look": [{ "do": "1", "see": "1" }], "not_real": "N", "written_for": "3f2a1b9c" },
+      "problems": [
+        ["form", "open.files[0].path", "expected a picture of the evidence folder of this epic: \"../evidence/<name>.png\", also jpg, jpeg, webp, gif"],
+        ["form", "open.files[1].theme", "expected one of light, dark"],
+        ["form", "open.files[2].path", "expected a picture of the evidence folder of this epic: \"../evidence/<name>.png\", also jpg, jpeg, webp, gif"],
+        ["form", "open.files[2].theme", "is missing"]
+      ]
+    },
+    {
+      "name": "open of pictures: none, and a misspelt field beside",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "pictures", "open": { "files": [], "path": "x" }, "look": [{ "do": "1", "see": "1" }], "not_real": "N", "written_for": "3f2a1b9c" },
+      "problems": [["form", "open.files", "expected 1 to 4 entries, got 0"], ["form", "open.path", "no such field here"]]
+    },
+    {
+      "name": "open of app: an unknown view, data that leaves the folder",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "app", "open": { "view": "terminal" }, "data": "../evidence", "look": [{ "do": "1", "see": "1" }], "not_real": "N", "written_for": "3f2a1b9c" },
+      "problems": [
+        ["form", "data", "expected a folder inside checks/: \"data/<name>\""],
+        ["form", "open.view", "expected one of canvas, session, pipeline, history, pull-requests, jira, acceptance, schedules, story, changes, epic-overview, week, settings"]
+      ]
+    },
+    {
+      "name": "open of app: a session without its title",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "app", "open": { "view": "session" }, "look": [{ "do": "1", "see": "1" }], "not_real": "N", "written_for": "3f2a1b9c" },
+      "problems": [["form", "open.session", "is missing"]]
+    },
+    {
+      "name": "open of app: text instead of an object",
+      "recipe": { "version": 1, "item": "3f0c9a1be27d4410", "title": "T", "place": "app", "open": "canvas", "look": [{ "do": "1", "see": "1" }], "not_real": "N", "written_for": "3f2a1b9c" },
+      "problems": [["form", "open", "expected an object"]]
+    }
+  ],
+  "names": [
+    ["11-2.json", { "ticket": 11, "item": 2 }],
+    ["03-10.json", { "ticket": 3, "item": 10 }],
+    ["120-1.json", { "ticket": 120, "item": 1 }],
+    ["1-2.json", null],
+    ["11-0.json", null],
+    ["11-02.json", null],
+    ["11.json", null],
+    ["11-2.JSON", null],
+    ["11-2.json.bak", null],
+    ["notes.json", null]
+  ],
+  "pictures": [
+    ["../evidence/x.png", "demo/evidence/x.png"],
+    ["../evidence/more/./x.jpeg", "demo/evidence/more/x.jpeg"],
+    ["../../demo/evidence/x.gif", "demo/evidence/x.gif"],
+    ["../evidence/x", null],
+    ["../evidence/.png", null],
+    ["../evidence/x.svg", null],
+    ["evidence/x.png", null],
+    ["../issues/x.png", null],
+    ["../evidence/../issues/x.png", null],
+    ["../../other/evidence/x.png", null],
+    ["../../../evidence/x.png", null],
+    ["/evidence/x.png", null],
+    ["..\\evidence\\x.png", null],
+    ["../evidence/x.png:stream.png", null],
+    ["../evidence/a b.png", null],
+    ["../evidence/a`b.png", null],
+    ["../evidence/a\u0000b.png", null]
+  ],
+  "data": [
+    ["data/half-full", "demo/checks/data/half-full"],
+    ["./data/x/", "demo/checks/data/x"],
+    ["half-full", "demo/checks/half-full"],
+    [".", null],
+    ["", null],
+    ["data/..", null],
+    ["../evidence/x", null],
+    ["../../other/checks/x", null],
+    ["/data/x", null],
+    ["C:/data", null],
+    ["data\\x", null],
+    ["data/a b", null],
+    ["data/a\u0000b", null]
+  ],
+  "sections": [
+    { "name": "found once, up to the next heading of its level", "file": "# T\n\n## One\n\ntext\n\n### Deep\n\n## Two\n", "heading": "## One", "answer": { "from": 2, "to": 8 } },
+    { "name": "spaces at its end and Windows line ends do not matter", "file": "\ufeff## One  \r\ntext\r\n", "heading": "## One ", "answer": { "from": 0, "to": 2 } },
+    { "name": "the words of another level are another heading", "file": "## One\n", "heading": "### One", "answer": "no-section" },
+    { "name": "a part of the words is not the heading", "file": "## One and two\n", "heading": "## One", "answer": "no-section" },
+    { "name": "a heading inside a code block is text", "file": "```md\n## One\n```\n", "heading": "## One", "answer": "no-section" },
+    { "name": "the heading after a code block that holds the same line", "file": "~~~\n## One\n~~~\n## One\n", "heading": "## One", "answer": { "from": 3, "to": 4 } },
+    { "name": "twice", "file": "## One\n## Two\n## One\n", "heading": "## One", "answer": "ambiguous" },
+    { "name": "an empty file", "file": "", "heading": "## One", "answer": "no-section" }
+  ],
+  "stale": [
+    { "name": "the item's text is as it was", "item": "3f0c9a1be27d4410", "hash": "3f0c9a1be27d4410", "checked": false, "stale": false },
+    { "name": "the item's text has changed", "item": "3f0c9a1be27d4410", "hash": "aaaaaaaaaaaaaaaa", "checked": false, "stale": true },
+    { "name": "the item is closed: nobody opens the recipe again", "item": "3f0c9a1be27d4410", "hash": "aaaaaaaaaaaaaaaa", "checked": true, "stale": false }
+  ]
+}

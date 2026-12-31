@@ -26,6 +26,7 @@ import { buildCommands, type CommandContext } from '../../src/renderer/palette/c
 import { useNavigation } from '../../src/renderer/session/navigation'
 import { ToolbarView, type ShellView } from '../../src/renderer/shell/Toolbar'
 import { VIEWS } from '../../src/renderer/shell/views'
+import { RECIPE_VIEWS } from '../../src/shared/acceptance/recipe'
 import { VIEW_BUTTON_IDS } from '../../src/shared/layout/view-buttons'
 // The registry's eight buttons all in the header (worfy-layout ticket 04 puts them in three zones; test/unit/view-zones.test.tsx).
 const ALL_IN_HEADER = { header: [...VIEW_BUTTON_IDS], rail: [], footer: [] }
@@ -68,6 +69,10 @@ describe('the registry', () => {
       ['week', 'Weekly analytics'],
     ])
     expect(VIEWS.filter((view) => view.button !== undefined).map((view) => view.id)).toEqual(['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'jira', 'acceptance', 'schedules'])
+  })
+
+  it('is what a Check recipe may open: each view, and the Settings', () => {
+    expect([...RECIPE_VIEWS]).toEqual([...VIEWS.map((view) => view.id), 'settings'])
   })
 })
 
