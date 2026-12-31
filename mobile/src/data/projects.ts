@@ -48,7 +48,9 @@ export const sameRow = (a: ListRow, b: ListRow): boolean => ([...Object.keys(a),
 
 export const TONES = { Waits: 'waits', Stopped: 'stopped', Works: 'works', Quiet: 'quiet' } as const
 const chatTone = (chat: HomeChat): Tone => (chat.state === 'needs_permission' ? 'waits' : chat.state === 'error' ? 'stopped' : chatWorks(chat) ? 'works' : 'quiet')
-export const askTone = (ask: HomeAsk): Tone => (ask.known && ask.verb === 'Resume' ? 'stopped' : 'waits')
+/** A Ticket whose answer is sent waits for the Orchestrator, not for the person. */
+export const isSent = (ask: HomeAsk): boolean => ask.known && ask.sent?.state === 'sent'
+export const askTone = (ask: HomeAsk): Tone => (isSent(ask) ? 'quiet' : ask.known && ask.verb === 'Resume' ? 'stopped' : 'waits')
 const later = (a: { at: number | null }, b: { at: number | null }): number => (b.at ?? 0) - (a.at ?? 0)
 const sentence = (parts: readonly string[]): string => parts.filter((part) => part !== '').join(', ')
 

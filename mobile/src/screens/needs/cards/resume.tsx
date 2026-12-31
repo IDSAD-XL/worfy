@@ -8,7 +8,7 @@ import { Field } from '../../../kit/field'
 import { Long } from '../../../kit/long'
 import { Words } from '../../../kit/words'
 
-/** `name`: of the chat, the Ticket or the Epic. `text`: what worfy says of it, which it cuts to 300 letters. */
+/** `name`: of the chat or the Ticket; empty for a run. `text`: what worfy says of it, which it cuts to 300 letters. */
 export function ResumeAsked({ shown: { title, label, note }, name, text }: { shown: ResumeShown; name: string; text: string }) {
   const [whole, setWhole] = useState(false)
   return (
@@ -16,9 +16,11 @@ export function ResumeAsked({ shown: { title, label, note }, name, text }: { sho
       <Words look="section" testID="need-title">
         {title}
       </Words>
-      <Words look="small" color="muted" testID="need-ticket">
-        {visible(name)}
-      </Words>
+      {name !== '' && (
+        <Words look="small" color="muted" testID="need-ticket">
+          {visible(name)}
+        </Words>
+      )}
       <Long text={`${label === '' ? '' : `${label}: `}${visibleLines(text)}`} whole={whole} onWhole={() => setWhole(true)} look="line" testID="need-text" />
       {note !== '' && (
         <Words look="small" color="text2" testID="need-note">

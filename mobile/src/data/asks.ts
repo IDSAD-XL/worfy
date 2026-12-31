@@ -21,6 +21,7 @@ import { MaybeDone, type Transport } from '../link/transport'
 import { tellAutopilot } from './autopilot'
 import { type HomeStore, NO_HOME } from './home'
 import { type AskPlace, askPlace, isClosed, keyOf, NotDone, type Way } from './needs'
+import { isSent } from './projects'
 
 /** A Ticket that waits for the person, whole: the list of the computer has only the beginning of what it asks. */
 export interface TicketShown {
@@ -114,10 +115,11 @@ export function createWays({ transport, home, nameOf, settle = 15_000 }: { trans
     const { fresh, problem } = home.get().get(place.computer) ?? NO_HOME
     if (!fresh) throw problem === '' ? new NotConnected('No connection') : new NotDone(`Not sent: ${problem}`)
     const { ask } = here(place)
-    return ask !== undefined && !(ask.known && ask.sent?.state === 'sent')
+    return ask !== undefined && !isSent(ask)
   }
 
-  /** Resolves once the list has the thing no more; false when it went on having it. */
+  const isFresh = ({ computer }: AskPlace): boolean => home.get().get(computer)?.fresh === true
+  /** Resolves once the list has the thing no more; false when it went on having it, and when no new list came: an old one says nothing. */
   const goes = (place: AskPlace): Promise<boolean> =>
     new Promise((done) => {
       const end = (went: boolean): void => {
@@ -125,7 +127,7 @@ export function createWays({ transport, home, nameOf, settle = 15_000 }: { trans
         clearTimeout(timer)
         done(went)
       }
-      const look = (): void => void (here(place).ask === undefined && end(true))
+      const look = (): void => void (isFresh(place) && here(place).ask === undefined && end(true))
       const stop = home.subscribe(look)
       const timer = setTimeout(() => end(false), settle)
       look()
@@ -189,7 +191,7 @@ export function createWays({ transport, home, nameOf, settle = 15_000 }: { trans
         look: `The list of ${name} shows it once it is connected.`,
         async tell() {
           await press(place, ask, act, text)
-          if (!(await goes(place))) throw new NotDone(`${name} took it, and its list still shows it. Look there before you press again.`)
+          if (!(await goes(place))) throw new NotDone(`${name} took it, and ${isFresh(place) ? 'its list still shows it' : 'the phone has no new list from it'}. Look there before you press again.`)
           return { counts: true }
         },
       }

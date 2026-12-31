@@ -85,6 +85,7 @@ describe('what waits over two computers', () => {
       ['nobody-knows', 'Stopped, returns-shop on Studio Mac', true],
       ['sent', 'Sent, lantern on Studio Mac', false],
     ])
+    expect(rows.map(({ tone }) => tone)).toEqual(['waits', 'waits', 'waits', 'waits', 'stopped', 'quiet'])
     expect(there.map(({ title, word, count }) => [title, word, count])).toEqual([
       ['lantern on Studio Mac', '3 more to answer', 3],
       ['lantern on Studio Mac', '2 to review', 2],

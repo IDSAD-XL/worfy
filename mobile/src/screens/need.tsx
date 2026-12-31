@@ -15,7 +15,7 @@ import type { ComputerHome } from '../data/home'
 import { needIn } from '../data/need-words'
 import { type Answer, type AskPlace, askPlace, keyOf, type NeedPlace, type Way } from '../data/needs'
 import { chatsPage, isOld, type NeedRow } from '../data/projects'
-import { roundOf, standing } from '../data/queue'
+import { roundOf, standing, whose } from '../data/queue'
 import { useNow, useProject } from '../data/use-home'
 import { needs, usePicks, useReply, useRequest } from '../data/use-needs'
 import { useQueue, useTicket, ways } from '../data/use-queue'
@@ -28,6 +28,7 @@ import { Row } from '../kit/row'
 import { TONE_COLOR } from '../kit/sign'
 import { Words } from '../kit/words'
 import type { ComputerView } from '../link/computers'
+import { useLinks } from '../link/use-computers'
 import { wordsFor } from '../link/words'
 import { PermissionAnswers, PermissionShown } from './needs/cards/permission'
 import { QuestionAnswers, QuestionShown } from './needs/cards/question'
@@ -68,6 +69,7 @@ export function NeedScreen({ navigation, route }: Screen) {
 function Thing({ navigation, route, onward }: Screen & { onward: ReactNode }) {
   const { computer, project: id, ask } = route.params
   const { view, home, project } = useProject(route.params)
+  const { computers } = useLinks()
   const now = useNow()
   useGone(navigation, view === undefined || project === undefined)
   const found = useMemo(() => (project === undefined ? undefined : needIn(project, ask)), [project, ask])
@@ -98,7 +100,7 @@ function Thing({ navigation, route, onward }: Screen & { onward: ReactNode }) {
   return (
     <Page>
       <Words look="state" color={TONE_COLOR[row.tone]} testID="need-word">
-        {row.at === null ? row.word : `${row.word}, ${ageOf(row.at, now)}`}
+        {[row.word, whose(project.name, view, computers), ...(row.at === null ? [] : [ageOf(row.at, now)])].join(', ')}
       </Words>
       {waits.kind === 'request' ? (
         <Request key={waits.request} place={{ computer, session: waits.session, request: waits.request }} {...parts} />
@@ -304,7 +306,8 @@ function Resume({ place, ask, view, home, project, listed, chat, onward }: Parts
   const { waits, may, disabled, own, onOwn, act } = asked
   return (
     <>
-      <ResumeAsked shown={shown} name={ask.title} text={ask.text} />
+      {/* The title of a run has its Epic already. */}
+      <ResumeAsked shown={shown} name={ask.target.kind === 'run' ? '' : ask.title} text={ask.text} />
       {chat}
       <OldList view={view} home={home} />
       <Became place={place} asked={asked} act view={view} project={project} onward={onward} again="Press again" />

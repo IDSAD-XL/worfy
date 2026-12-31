@@ -198,7 +198,16 @@ worfy is open on it, and leaves when that is closed.
   says "Already answered", and when the chat has ended meanwhile, "This chat is closed". When the connection was lost in the
   middle, it says that nobody knows whether the answer arrived, sends nothing again by itself and asks this computer with each new
   connection whether the request still waits, also when the page is closed; if it does, it can be answered again. With Read only
-  the request is there, and no button. A poll is answered in its chat, and anything else that waits on the computer.
+  the request is there, and no button. A poll is answered in its chat.
+- **It opens with what waits for you**, the tab Overview: the open Asks of all its computers in one list, the one that waits longest
+  first. The tab shows their number, as worfy counts it. A tap opens one, "2 of 4" says how many can be answered, and Next goes on to
+  the following; the page never changes by itself. A Ticket is answered by an option, in your own words or with Done: the message goes
+  to the Orchestrator, as from Needs you in worfy, and the Ticket counts as answered. Without a running Orchestrator nothing is sent.
+  When the message arrived and this computer could not keep that it did, the page says so and sends nothing twice. What stands still
+  goes on by one press: a run that was cut off or failed, a chat that ended in an error or that a restart cut off, a Ticket with calls
+  nobody knows the end of. "Done" stands there only once the list of this computer has it no more. These too have the four seconds of
+  Undo and need Full access. A paused Schedule, what is to review and to accept, and the pull requests and checks are listed or
+  counted, and dealt with on the computer.
 - **A chat** has a page, which for now says how it is and where to open it: on the computer.
 
 - **It can show the Assistant of this computer**, with Full access alone

@@ -328,6 +328,18 @@ describe('what stands still', () => {
     expect(reply()).toMatchObject({ state: 'failed', problem: 'Studio Mac took it, and its list still shows it. Look there before you press again.' })
   })
 
+  it('a list that is old, or was taken from the phone meanwhile, says nothing of it', async () => {
+    const { calls, reply, show } = press('side-effects', { kind: 'ticket', epic: 'returns', num: 7 }, 'include')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done(run)
+    await settle()
+    show({ asks: [] }, false)
+    await settle()
+    expect(reply()).toMatchObject({ state: 'sending' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reply()).toMatchObject({ state: 'failed', problem: 'Studio Mac took it, and the phone has no new list from it. Look there before you press again.' })
+  })
+
   it.each<[string, (call: { refuse(error: string): void; fail(error: Error): void; done(value: unknown): void }) => void, object]>([
     ['it is not connected', (call) => call.fail(new NotConnected('away')), { state: 'failed', problem: 'Not sent: Studio Mac is not connected. Press again once it is.' }],
     ['it refuses', (call) => call.refuse('sessions.views: the disk is full'), { state: 'failed', problem: 'Not sent: the disk is full' }],

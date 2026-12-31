@@ -8,7 +8,7 @@ import type { ComputerView } from '../link/computers'
 import { type Homes, NO_HOME } from './home'
 import { replyWord } from './need-words'
 import { placeOf, type Replies, replyIn } from './needs'
-import { askTone, awayWord, emptyWords, isOld, type ListRow } from './projects'
+import { askTone, awayWord, emptyWords, isOld, isSent, type ListRow } from './projects'
 
 export interface QueueRow extends ListRow {
   computer: string
@@ -28,6 +28,9 @@ export interface Queue {
 
 const NOTHING: Replies = new Map()
 
+/** A Project by its name, with that of its computer when more than one is linked: two of them may have the same Project. */
+export const whose = (project: string, { name }: ComputerView, computers: readonly ComputerView[]): string => (computers.length > 1 ? `${project} on ${name}` : project)
+
 export function queueOf(homes: Homes, computers: readonly ComputerView[], replies: Replies = NOTHING): Queue {
   const rows: QueueRow[] = []
   const there: QueueRow[] = []
@@ -38,37 +41,36 @@ export function queueOf(homes: Homes, computers: readonly ComputerView[], replie
     const home = homes.get(computer.id) ?? NO_HOME
     const pale = isOld(computer, home)
     const away = awayWord(computer)
-    const on = computers.length > 1 ? ` on ${computer.name}` : ''
     // Why the list is old says more than where it is.
     const old = away !== '' ? `, ${away}` : pale && home.problem !== '' ? `, an old list of ${computer.name}` : ''
     for (const { id, name, asks, asksMore, counts } of home.projects ?? []) {
       waits += counts.waits
-      const where = `${name}${old === '' ? on : old}`
+      const whole = whose(name, computer, computers)
+      const where = old === '' ? whole : `${name}${old}`
       for (const ask of asks) {
         const reply = replyIn(replies, placeOf(computer.id, id, ask))
         const said = reply === undefined ? null : replyWord(reply)
         const key = `${computer.id} ${id} ${ask.id}`
-        const isSent = ask.known && ask.sent?.state === 'sent'
-        if (isSent) sent.add(key)
+        if (isSent(ask)) sent.add(key)
         rows.push({
           key,
           computer: computer.id,
           project: id,
           ask: ask.id,
           title: ask.title,
-          tone: said?.tone ?? (isSent ? 'quiet' : askTone(ask)),
+          tone: said?.tone ?? askTone(ask),
           word: `${said?.word ?? askWord(ask)}, ${where}`,
           line: ask.text,
           at: ask.since,
           count: 0,
           pale,
-          open: reply === undefined ? !isSent : reply.state === 'failed' || reply.state === 'unknown',
+          open: reply === undefined ? !isSent(ask) : reply.state === 'failed' || reply.state === 'unknown',
         })
       }
       const numbers = [[asksMore, 'more to answer'], [counts.review, 'to review'], [counts.accept, 'to accept']] as const
       for (const [count, word] of numbers) {
         if (count === 0) continue
-        there.push({ key: `${computer.id} ${id} ${word}`, computer: computer.id, project: id, ask: null, title: `${name}${on}`, tone: 'waits', word: `${count} ${word}${old}`, line: 'Open on the computer', at: null, count, pale, open: false })
+        there.push({ key: `${computer.id} ${id} ${word}`, computer: computer.id, project: id, ask: null, title: whole, tone: 'waits', word: `${count} ${word}${old}`, line: 'Open on the computer', at: null, count, pale, open: false })
       }
     }
   }

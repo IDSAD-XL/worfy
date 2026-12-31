@@ -67,8 +67,10 @@ final class OverviewTest: NeedsHands {
     openNeed("queue", "Folded by hand, ")
     title("4 of 6")
     appears(option("The club"))
+    XCTAssertTrue(element("need-word").label.hasPrefix("Question, paper-boat on Attic PC, "))
     skip()
     title("5 of 6")
+    XCTAssertTrue(element("need-word").label.hasPrefix("Your step, returns-shop on Studio Mac, "))
     XCTAssertEqual(element("need-title").label, "Plug the printer into the computer at the counter and print the test page.")
     skip()
     title("6 of 6")
@@ -109,12 +111,13 @@ final class OverviewTest: NeedsHands {
   }
 
   func testOneThatIsAnsweredElsewhereSaysSoAndLeadsOn() throws {
+    // It is answered at the computer once this page has read it.
     openNeed("vanishes", "A place for the parcels, ")
-    appears(option("The shelf at the door"))
-    title("1 of 5")
     replies("Already answered")
     XCTAssertEqual(answers, [])
     title("Waits for you")
+    // What it was is still there, as the page read it.
+    XCTAssertTrue(element("need-title").label.hasSuffix("Say which shelf, and whether the driver gets a key."))
     try shot("gone")
     press("Next, 4 more wait")
     title("1 of 4")
