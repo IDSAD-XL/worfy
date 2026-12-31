@@ -9,6 +9,10 @@ public class WorfyLinkModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WorfyLink")
     Events("state", "message")
+    OnCreate {
+      TypedText.keep
+      TypedText.hitch
+    }
     // The UI tests start the app so: it shows the made-up computer of src/demo/ and opens no connection.
     Constant("demo") { ProcessInfo.processInfo.environment["WORFY_DEMO"] == "1" }
 

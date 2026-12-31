@@ -48,7 +48,7 @@ afterEach(async () => {
 it('shows the made-up computer, its sheet and the first page', async () => {
   const { status, output } = await hands('DemoTest')
   expect(status, output).toBe(0)
-  expect(output).toContain('Executed 2 tests, with 0 failures')
+  expect(output).toContain('Executed 3 tests, with 0 failures')
 })
 
 it('is linked with a real LinkService and shows the name it answers to link.ping', async () => {

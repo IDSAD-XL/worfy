@@ -27,6 +27,12 @@ Epic `worfy-mobile`, Ticket [01](../../.scratch/worfy-mobile/issues/01-осно�
    приложение в Simulator с выдуманным компьютером и с настоящим `LinkService`. Pull request только с `mobile/` не запускает job-ы окна. На push в main
    эти два не идут: spec хотел там `mobile-ios`, но его уже прошёл тот же pull request, а восемь macOS job-ов push-а и так ждут пяти мест.
 
+8. **Поле ввода React Native 0.88.2 поправлено в Swift** (`mobile/modules/worfy-link/ios/TypedText.swift`). После первой буквы React Native пишет в поле тот же
+   текст ещё раз: отличаются только атрибуты буквы. Если main thread в этот момент занят, UIKit принимает ждущие буквы, а старый текст затирает их:
+   «192.0.2.20» становится «1.20». JavaScript этого не решает: с `value` и с `defaultValue` поле ведёт себя одинаково. Поэтому, пока человек печатает,
+   сравнение внутри React Native считает равный текст равным, и второй записи нет. Правка заменяет закрытый метод `_textOf:equals:`. Кто обновляет React Native,
+   проверяет, нужна ли она: если метод пропал, а ошибка осталась, краснеет `testNoLetterIsLostWhileTheAppIsBusy`.
+
 **Чем Hermes 260318099.0.5 отличается от Node.** Всё это молчит, пока не запустишь:
 
 | Что | В Hermes | Что писать |
