@@ -118,6 +118,13 @@ describe('a chat read from its file and heard live', () => {
     expect(rows(chatRead(chat, file(0, 10), 'end', KEEP))).toEqual(WHOLE.slice(0, 7))
   })
 
+  it('leaves the old conversation when another one began in the Session, as its new file does', () => {
+    const old = hear(chatRead(chatFollowed(EMPTY_CHAT), file(0, 2), 'end', KEEP), live(2, 8))
+    const cleared = hear(old, [prompt('go on'), { type: 'renamed', from: 'sdk-1', newConversation: true }, call('t9')])
+    expect(rows(cleared)).toEqual([...WHOLE.slice(0, 5), '> go on', 't9 runs'])
+    expect(rows(chatRead(cleared, [typed('go on'), text('m9', 'New.'), call('t9')], 'end', KEEP))).toEqual(['> go on', 'New.', 't9 runs'])
+  })
+
   it('puts what was missed of a turn before the end of that turn', () => {
     // The connection was away for the answer of t2 and the last words; the end of the turn came live.
     const chat = hear(chatFollowed(hear(chatFollowed(EMPTY_CHAT), live(0, 5))), live(7, 8))

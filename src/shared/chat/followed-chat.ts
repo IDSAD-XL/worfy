@@ -72,8 +72,12 @@ export function chatFollowed(chat: FollowedChat): FollowedChat {
   return { ...chat, log: { ...chat.log, events, first, ...(steps === undefined ? {} : { steps }) }, heardFrom: first + events.length }
 }
 
-/** An event came live, or with the answer of `agent.requests`. A `renamed` one changes nothing: the chat goes on under the new id. */
+/**
+ * An event came live, or with the answer of `agent.requests`. After a `renamed` one the chat goes on under the new id. When
+ * another conversation began with it (`/clear`), its file is another one: the read of its end leaves the old conversation.
+ */
 export function chatHeard(chat: FollowedChat, event: TimedEvent, keep: Keep): FollowedChat {
+  if (event.type === 'renamed' && event.newConversation === true) return { ...chatFollowed(chat), file: [] }
   if (holdsRequest(chat.log, event) || chat.log.events.some((each) => repeats(event, each))) return chat
   return { ...chat, log: logAfter(chat.log, event, keep) }
 }
