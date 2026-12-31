@@ -62,44 +62,93 @@ function xcrun(args, env = {}) {
   return { status, stdout, stderr }
 }
 
-function start(target, bundleId, check) {
+const wordsOf = (error) => (error instanceof Error ? error.message : String(error))
+
+function start(run, target, bundleId, check) {
   const { args, env } = startCommand(target, bundleId, check)
-  const { status, stderr } = xcrun(args, env)
+  const { status, stderr } = run(args, env)
   if (status !== 0) throw new Error(`the app did not start: ${stderr.trim()}`)
 }
 
 /** The file of the app, or null while there is none. */
-function fileOf({ simulator, device }, bundleId, folder) {
+function fileOf(run, { simulator, device }, bundleId, folder) {
   let file = join(folder, 'phone.json')
   rmSync(file, { force: true })
-  if (simulator === undefined) xcrun(copyCommand(device, bundleId, file))
-  else file = join(xcrun(['simctl', 'get_app_container', simulator, bundleId, 'data']).stdout.trim(), ON_THE_PHONE)
+  if (simulator === undefined) run(copyCommand(device, bundleId, file))
+  else file = join(run(['simctl', 'get_app_container', simulator, bundleId, 'data']).stdout.trim(), ON_THE_PHONE)
   if (!existsSync(file)) return null
   const text = readFileSync(file, 'utf8')
   if (simulator === undefined) rmSync(file)
-  return JSON.parse(text)
+  try {
+    return JSON.parse(text)
+  } catch {
+    // Its own words would show what is in the file.
+    throw new Error('the file of the app cannot be read')
+  }
 }
 
-/** The device token and the key of the phone, both in hex; a Simulator has no token. Leaves nothing of them on the phone or on this Mac. */
-export async function secretsOf(target, bundleId) {
-  const folder = mkdtempSync(join(tmpdir(), 'worfy-push-check-'))
-  try {
-    start(target, bundleId, true)
-    let told = null
-    for (let tries = 0; told === null && tries < 20; tries++) {
-      await wait(1500)
-      told = fileOf(target, bundleId, folder)
+/** What is missing in the file of the app, and why; '' when nothing is. A Simulator never has a token. */
+function missing(told, simulator) {
+  if (told === null) return 'the app wrote no file, so the key and the device token are missing: is the phone unlocked, with worfy on the screen?'
+  const parts = []
+  if (told.key === undefined) parts.push(`the key is missing: ${told.error}`)
+  if (told.device === undefined && !simulator) parts.push(`the device token is missing: ${told.noDevice ?? 'the app said nothing of it; keep worfy on the screen of the phone until the script goes on'}`)
+  return parts.join('; ')
+}
+
+/** Starts the app without the variable, which takes its file away. '' when the file is gone, else what the person has to do. */
+async function takeAway(run, target, bundleId, folder, seen, every) {
+  let why = ''
+  // Twice: Ctrl+C ends an xcrun that runs right then too.
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      start(run, target, bundleId, false)
+      await wait(every)
+      if (fileOf(run, target, bundleId, folder) === null) return ''
+      why = 'the app has started and did not remove it'
+    } catch (error) {
+      why = wordsOf(error)
     }
-    start(target, bundleId, false)
-    await wait(1500)
-    if (fileOf(target, bundleId, folder) !== null) throw new Error('the file with the key is still on the phone: open worfy there once')
-    if (told === null) throw new Error('the app gave no key and no device token: is the phone unlocked, and does it reach the internet?')
-    if (told.error !== undefined) throw new Error(told.error)
-    if (told.device === undefined && target.simulator === undefined) throw new Error(`iOS gave no device token: ${told.noDevice}`)
-    return { key: told.key, device: told.device ?? '' }
+  }
+  return `${seen ? 'the file with the key is still on the phone' : 'a file with the key may be on the phone'}: ${why}. Unlock the phone and open worfy there once: that removes it`
+}
+
+/**
+ * The device token and the key of the phone, both in hex; a Simulator has no token. However it ends, also by Ctrl+C, nothing of them is
+ * left on this Mac, and the file on the phone is removed; when that cannot be done, the error says so.
+ */
+export async function secretsOf(target, bundleId, { run = xcrun, signals = process, every = 1500 } = {}) {
+  const stop = new AbortController()
+  const end = () => stop.abort()
+  const names = ['SIGINT', 'SIGTERM', 'SIGHUP']
+  for (const name of names) signals.on(name, end)
+  const folder = mkdtempSync(join(tmpdir(), 'worfy-push-check-'))
+  const simulator = target.simulator !== undefined
+  let told = null
+  const problems = []
+  try {
+    try {
+      start(run, target, bundleId, true)
+      // The app writes the key at once, and what became of the token within 20 s.
+      const whole = () => told !== null && (told.key ?? told.error) !== undefined && (told.device ?? told.noDevice) !== undefined
+      for (let tries = 0; !whole() && tries < 24; tries++) {
+        await wait(every, undefined, { signal: stop.signal })
+        told = fileOf(run, target, bundleId, folder) ?? told
+      }
+      problems.push(missing(told, simulator))
+    } catch (error) {
+      if (!stop.signal.aborted) problems.push(wordsOf(error))
+    }
+    const left = await takeAway(run, target, bundleId, folder, told !== null, every)
+    if (stop.signal.aborted) problems.unshift('stopped')
+    problems.push(left)
   } finally {
     rmSync(folder, { recursive: true, force: true })
+    for (const name of names) signals.off(name, end)
   }
+  const words = problems.filter((one) => one !== '').join('\n')
+  if (words !== '') throw new Error(words)
+  return { key: told.key, device: told.device ?? '' }
 }
 
 /** The answer of the push server in its own words. Nothing of the request is in it. */
@@ -112,20 +161,19 @@ export async function send(url, sender, device, text, fetcher = fetch) {
 }
 
 /** One line from the person. `hidden`: nothing of it is shown. */
-async function ask(question, hidden = false) {
-  let quiet = false
-  const output = new Writable({ write: (part, _, done) => (quiet ? done() : void process.stdout.write(part, done)) })
-  const lines = createInterface({ input: process.stdin, output, terminal: process.stdin.isTTY })
+export async function ask(question, { hidden = false, input = process.stdin, output = process.stdout } = {}) {
+  // readline shows every letter that is typed: for a hidden answer it writes into nothing, so the question is written before it.
+  if (hidden) output.write(question)
+  const lines = createInterface({ input, output: hidden ? new Writable({ write: (_part, _encoding, done) => done() }) : output, terminal: input.isTTY })
   try {
     return await new Promise((done, refuse) => {
       lines.once('close', () => refuse(new Error('ended')))
-      lines.question(question, done)
-      quiet = hidden
+      lines.question(hidden ? '' : question, done)
     })
   } finally {
     lines.removeAllListeners('close')
     lines.close()
-    if (hidden) process.stdout.write('\n')
+    if (hidden) output.write('\n')
   }
 }
 
@@ -135,7 +183,7 @@ async function main() {
   const bundleId = existsSync(local) ? JSON.parse(readFileSync(local, 'utf8')).bundleId : undefined
   if (bundleId === undefined) throw new Error('mobile/local.json does not say which app is on the phone: mobile/README.md, "A phone of your own"')
   const target = { device: values.device ?? connectedPhone() }
-  const given = async (file, question) => (file === undefined ? await ask(question, true) : readFileSync(file, 'utf8'))
+  const given = async (file, question) => (file === undefined ? await ask(question, { hidden: true }) : readFileSync(file, 'utf8'))
   const url = serverUrl(await given(values['address-file'], 'The address of the push server (it is not shown): '))
   const sender = senderKey(await given(values['sender-file'], 'The key of the sender (it is not shown): '))
 
@@ -155,7 +203,7 @@ if (process.argv[1] === import.meta.filename) {
   try {
     await main()
   } catch (error) {
-    process.stderr.write(`push-check: ${error instanceof Error ? error.message : String(error)}\n`)
+    process.stderr.write(`push-check: ${wordsOf(error)}\n`)
     process.exitCode = 1
   }
 }
