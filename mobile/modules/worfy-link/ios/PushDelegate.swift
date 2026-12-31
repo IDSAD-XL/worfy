@@ -56,7 +56,7 @@ public final class PushDelegate: ExpoAppDelegateSubscriber, UNUserNotificationCe
     #else
       return try await withCheckedThrowingContinuation { next in
         waiting.append(next)
-        if waiting.count == 1 { UIApplication.shared.registerForRemoteNotifications() }
+        UIApplication.shared.registerForRemoteNotifications()
       }.hex
     #endif
   }

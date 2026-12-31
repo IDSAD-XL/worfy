@@ -7,7 +7,7 @@ public class WorfyPushModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WorfyPush")
     Events("pressed")
-    OnStartObserving("pressed") { Task { @MainActor in Pushes.shared.heard = { [weak self] in self?.sendEvent("pressed", [:]) } } }
+    OnStartObserving("pressed") { [weak self] in Task { @MainActor in Pushes.shared.heard = { self?.sendEvent("pressed", [:]) } } }
     OnStopObserving("pressed") { Task { @MainActor in Pushes.shared.heard = nil } }
 
     AsyncFunction("permission") { () async -> String in await permission() }

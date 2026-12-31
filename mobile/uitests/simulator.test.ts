@@ -4,7 +4,7 @@
 //   npm run simulator     (in mobile/) builds the app and puts it into the Simulator
 //   npm run uitest        runs these tests on the app that is there
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, realpathSync } from 'node:fs'
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
@@ -12,11 +12,11 @@ import { ClientRegistry } from '../../src/main/clients'
 import { homeHandlers } from '../../src/main/ipc/home'
 import { RemoteCalls } from '../../src/main/link/remote-calls'
 import { PushScheduler } from '../../src/main/push/scheduler'
+import { OPEN_TEXT } from '../../src/shared/phone-push'
 import { LinkBench } from '../../test/contract/link-bench'
 import { autopilotState, HomeStandIn } from '../../test/home-parts'
 import { removeTestTree } from '../../test/remove'
-import { OPEN_TEXT, sealPush } from '../../src/shared/phone-push'
-import { madeUp, pushToSimulator, secretsOf } from '../scripts/push-check.mjs'
+import { madeUp, secretsOf } from '../scripts/push-check.mjs'
 import { buildHands, hands, SIMULATOR } from './hands'
 
 vi.mock('electron', () => ({
@@ -49,7 +49,7 @@ it('says every state of the link with the made-up computers', async () => {
   const { status, output } = await hands('DemoTest')
   if (process.env.SHOTS !== undefined) process.stdout.write(`${output.split('\n').filter((line) => line.includes('PAIRING')).join('\n')}\n`)
   expect(status, output).toBe(0)
-  expect(output).toContain('Executed 9 tests, with 0 failures')
+  expect(output).toContain('Executed 10 tests, with 0 failures')
 })
 
 it('shows the Projects of the made-up computers, their chats, and what can be done with Autopilot', async () => {
@@ -97,26 +97,33 @@ it('reads the Projects of a real LinkService, and has them from its own file onc
   push.dispose()
 })
 
-it('opens a sealed push while the app is closed, and a press leads to the thing it is about', async () => {
+/** Hands the Simulator a push for the app, as if it had come from Apple. */
+function deliver(payload: object): void {
+  const file = join(folder!, 'push.json')
+  writeFileSync(file, JSON.stringify(payload))
+  simctl('push', SIMULATOR, APP_ID, file)
+}
+
+// A Simulator does not start the extension of the app for a push of simctl (iOS 27.3). So the first push here is as the extension leaves
+// one (PushNotice.swift, held by PushTests.swift), and the second is one it was not started for.
+it('opens the closed app at the thing a pressed push is about, and at the Projects for the general line', async () => {
   const text = 'Which plan do you want?'
   const { desk, push } = await readable((stand) => {
     stand.add('lantern')
     stand.ask('lantern', { sessions: [{ id: 's1', title: 'Plans', requests: [{ requestId: 'r1', type: 'question', at: stand.now, text }], error: null, restart: null, product: null, poll: null }] })
   })
   await phone('testNotificationsAreAllowedByAPress', {}, 'PushTest')
+  // The key of the phone, as scripts/push-check.mjs gets it, which also sees that its file is gone. No token: a Simulator would go to Apple.
   const { key, device } = await secretsOf({ simulator: SIMULATOR }, APP_ID)
-  // Asked for one, a Simulator would go to Apple.
+  expect(key).toMatch(/^[0-9a-f]{64}$/)
   expect(device).toBe('')
   simctl('terminate', SIMULATOR, APP_ID)
 
-  const place = { computer: desk.service.machine.id, project: 'lantern', ask: 'session:s1:request:r1' }
-  const sealed = await sealPush({ ...place, kind: 'answer', title: 'lantern on attic-desk', text, waits: 3, at: Date.now() }, Buffer.from(key, 'hex'))
-  pushToSimulator(SIMULATOR, APP_ID, sealed)
+  deliver({ aps: { alert: { title: 'lantern on attic-desk', body: text }, badge: 3 }, computer: desk.service.machine.id, project: 'lantern', ask: 'session:s1:request:r1', kind: 'answer' })
   await phone('testAPushOpensTheThingItIsAbout', { TITLE: 'lantern on attic-desk', BODY: text }, 'PushTest')
 
-  const broken = await madeUp(key, 1, { broken: true, place })
-  pushToSimulator(SIMULATOR, APP_ID, broken)
-  await phone('testAPushThatDoesNotOpenSaysOneLineAndOpensTheApp', { BODY: OPEN_TEXT, SEALED: broken.slice(0, 12) }, 'PushTest')
+  deliver({ aps: { alert: { body: OPEN_TEXT }, 'mutable-content': 1 }, text: await madeUp(key, 1, { broken: true }) })
+  await phone('testAPushThatDidNotOpenLeadsToTheProjects', { BODY: OPEN_TEXT }, 'PushTest')
   push.dispose()
 })
 

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { openPush } from '../../test/sealed-push'
-import { copyCommand, madeUp, payloadOf, send, senderKey, serverUrl, startCommand } from '../scripts/push-check.mjs'
+import { copyCommand, madeUp, send, senderKey, serverUrl, startCommand } from '../scripts/push-check.mjs'
 
 const key = randomBytes(32).toString('hex')
 const sender = 'ab'.repeat(32)
@@ -36,12 +36,6 @@ describe('scripts/push-check.mjs', () => {
     const broken = await madeUp(key, 4, { broken: true })
     expect(broken).toHaveLength(1404)
     expect(() => open(broken)).toThrow()
-  })
-
-  it('hands a Simulator what the push server hands to Apple', () => {
-    const server = readFileSync(join(import.meta.dirname, '../../push-server/src/apple.ts'), 'utf8')
-    expect(server).toContain("aps: { alert: { body: OPEN_TEXT }, sound: 'default', 'mutable-content': 1, 'interruption-level': kind === 'urgent' ? 'time-sensitive' : 'active' },\n        text,")
-    expect(payloadOf('c2VhbGVk')).toEqual({ aps: { alert: { body: 'worfy: something waits for you' }, sound: 'default', 'mutable-content': 1, 'interruption-level': 'active' }, text: 'c2VhbGVk' })
   })
 
   it('says the answer of the server and nothing of the request', async () => {

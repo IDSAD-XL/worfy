@@ -3,15 +3,16 @@
 //
 //   node scripts/push-check.mjs                       the iPhone connected to this Mac, through your push server
 //   node scripts/push-check.mjs --device <name or id> another one
-//   node scripts/push-check.mjs --simulator <name>    a Simulator, without a server and without Apple
 //   --address-file <file>  --sender-file <file>       the address of the push server and the key of the sender; asked for without them
+//
+// Only a real phone shows it: a Simulator does not start the extension for a push of `simctl` (iOS 27.3).
 //
 // Neither value is taken from the command line, which Terminal remembers, and neither is printed. The device token and the key of the
 // phone come out of the app, which writes them into a file only when this script starts it (PushDelegate.swift, PushCheck); they stay in the
 // memory of this script and the file is gone from the phone before the first push. The app has to be signed for development, as
 // scripts/install.mjs does.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -54,9 +55,6 @@ export async function madeUp(key, number, { broken = false, now = new Date(), pl
   bytes[100] ^= 1
   return bytes.toString('base64')
 }
-
-/** What the push server makes of it (push-server/src/apple.ts), for a Simulator, which takes it from a file. */
-export const payloadOf = (text) => ({ aps: { alert: { body: OPEN_TEXT }, sound: 'default', 'mutable-content': 1, 'interruption-level': 'active' }, text })
 
 function xcrun(args, env = {}) {
   const { error, status, stdout, stderr } = spawnSync('xcrun', args, { encoding: 'utf8', env: { ...process.env, ...env } })
@@ -104,18 +102,6 @@ export async function secretsOf(target, bundleId) {
   }
 }
 
-/** Hands `text` to a Simulator as if Apple had sent it. */
-export function pushToSimulator(simulator, bundleId, text) {
-  const folder = mkdtempSync(join(tmpdir(), 'worfy-push-check-'))
-  try {
-    writeFileSync(join(folder, 'push.json'), JSON.stringify(payloadOf(text)))
-    const { status, stderr } = xcrun(['simctl', 'push', simulator, bundleId, join(folder, 'push.json')])
-    if (status !== 0) throw new Error(`the Simulator did not take the push: ${stderr.trim()}`)
-  } finally {
-    rmSync(folder, { recursive: true, force: true })
-  }
-}
-
 /** The answer of the push server in its own words. Nothing of the request is in it. */
 export async function send(url, sender, device, text, fetcher = fetch) {
   const response = await fetcher(url, { method: 'POST', redirect: 'error', headers: { authorization: `Bearer ${sender}`, 'content-type': 'application/json', 'user-agent': 'worfy/push-check' }, body: JSON.stringify({ device, text, kind: 'normal' }), signal: AbortSignal.timeout(30_000) }).catch(() => null)
@@ -144,13 +130,14 @@ async function ask(question, hidden = false) {
 }
 
 async function main() {
-  const { values } = parseArgs({ options: { device: { type: 'string' }, simulator: { type: 'string' }, 'address-file': { type: 'string' }, 'sender-file': { type: 'string' } } })
+  const { values } = parseArgs({ options: { device: { type: 'string' }, 'address-file': { type: 'string' }, 'sender-file': { type: 'string' } } })
   const local = join(mobile, 'local.json')
-  const bundleId = (existsSync(local) ? JSON.parse(readFileSync(local, 'utf8')).bundleId : undefined) ?? 'com.example.worfy'
-  const target = values.simulator === undefined ? { device: values.device ?? connectedPhone() } : { simulator: values.simulator }
+  const bundleId = existsSync(local) ? JSON.parse(readFileSync(local, 'utf8')).bundleId : undefined
+  if (bundleId === undefined) throw new Error('mobile/local.json does not say which app is on the phone: mobile/README.md, "A phone of your own"')
+  const target = { device: values.device ?? connectedPhone() }
   const given = async (file, question) => (file === undefined ? await ask(question, true) : readFileSync(file, 'utf8'))
-  const url = target.simulator === undefined ? serverUrl(await given(values['address-file'], 'The address of the push server (it is not shown): ')) : ''
-  const sender = target.simulator === undefined ? senderKey(await given(values['sender-file'], 'The key of the sender (it is not shown): ')) : ''
+  const url = serverUrl(await given(values['address-file'], 'The address of the push server (it is not shown): '))
+  const sender = senderKey(await given(values['sender-file'], 'The key of the sender (it is not shown): '))
 
   process.stdout.write('The app starts twice on the phone. Keep the phone unlocked.\n')
   const { key, device } = await secretsOf(target, bundleId)
@@ -159,9 +146,8 @@ async function main() {
     const said = (await ask(`\nPush ${number}. Enter sends it; b and Enter one with a changed byte; q and Enter ends. `)).trim()
     if (said === 'q') return
     const text = await madeUp(key, number, { broken: said === 'b' })
-    if (target.simulator !== undefined) pushToSimulator(target.simulator, bundleId, text)
     const what = said === 'b' ? `the line "${OPEN_TEXT}" and nothing else` : `"worfy push check" and "Push ${number}, sealed on this Mac at \u2026"`
-    process.stdout.write(`${target.simulator === undefined ? `The push server: ${await send(url, sender, device, text)}. ` : ''}The phone has to show ${what}.\n`)
+    process.stdout.write(`The push server: ${await send(url, sender, device, text)}. The phone has to show ${what}.\n`)
   }
 }
 

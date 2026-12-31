@@ -189,6 +189,9 @@ worfy is open on it, and leaves when that is closed.
   everything for a Linked machine, and no line of a chat. Off, Remove here and "Forget this computer" delete it, the first two as
   soon as the iPhone hears of them. An iPhone that never connects again keeps it.
 - **A chat and a thing that waits** have their pages, which for now say how it is and where to open it: on the computer.
+- **It asks for notifications only when you press "Allow notifications"** on its page Computers, which says why first. iOS asks
+  once; after a no the same page opens the settings of iOS. worfy does not send notifications to an iPhone yet: the iPhone can
+  already open a sealed one, and a press on it leads to the thing it is about.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).

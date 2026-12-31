@@ -72,8 +72,7 @@ export const SCENES: Record<string, Scene> = {
   lost: { linked: [STUDIO], home: { [STUDIO.id]: 'lost' } },
   unread: { linked: [STUDIO], home: { [STUDIO.id]: 'unread' } },
   many: { linked: [STUDIO], home: { [STUDIO.id]: 'many' } },
-  // Whether the pushes are allowed: push.ts beside this file.
-  calls: { linked: [STUDIO] },
+  // The person said no to notifications: push.ts beside this file.
   muted: { linked: [STUDIO] },
 }
 const homeOf = (scene: Scene, { id }: Made): MadeKind | 'none' => scene.home?.[id] ?? (id === ATTIC.id ? 'other' : 'usual')

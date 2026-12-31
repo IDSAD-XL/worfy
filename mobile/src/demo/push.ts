@@ -1,11 +1,9 @@
 // The pushes of the made-up phone (computer.ts): iOS asks nobody here, so a UI test can look at the page before and after.
 import type { Permission, PushWire } from '../push/push'
 
-/** By the value of WORFY_DEMO; `unasked` for every other one. */
-const PERMISSIONS: Record<string, Permission> = { calls: 'allowed', muted: 'denied' }
-
+/** `name`: the value of WORFY_DEMO. */
 export function createDemoPush(name: string): PushWire {
-  let permission = PERMISSIONS[name] ?? 'unasked'
+  let permission: Permission = name === 'muted' ? 'denied' : 'unasked'
   return {
     permission: async () => permission,
     ask: async () => (permission = 'allowed'),
