@@ -85,6 +85,17 @@ const chatRow = (chat: HomeChat, pale: boolean): ChatRow => ({
   pale,
 })
 
+/** Whether `ask` is a thing of `chat`. */
+const isOf = (ask: HomeAsk, { sessionId, sdkSessionId }: HomeChat): boolean => {
+  const target = ask.known ? ask.target : null
+  return target?.kind === 'session' && (target.sessionId === sessionId || target.sessionId === sdkSessionId)
+}
+/** What a chat asks says more than its state: the turn of an agent that asked something may be over. */
+function asksOf({ asks }: HomeProjectShown, chat: HomeChat): Partial<ChatRow> {
+  const ask = asks.find((one) => isOf(one, chat))
+  return ask === undefined ? {} : { tone: askTone(ask), word: askWord(ask) }
+}
+
 export interface ProjectsPage {
   /** What waits for the person first. */
   active: ProjectRow[]
@@ -134,7 +145,7 @@ export function projectsPage(homes: Homes, computers: readonly ComputerView[], t
         : placed.flatMap(({ project, row }) =>
             chatsIn(project)
               .filter(({ title }) => has(title))
-              .map((chat) => ({ ...chatRow(chat, row.pale), key: `${row.key} ${chat.nodeId}`, line: `in ${project.name}`, computer: row.computer, project: row.project })),
+              .map((chat) => ({ ...chatRow(chat, row.pale), ...asksOf(project, chat), key: `${row.key} ${chat.nodeId}`, line: `in ${project.name}`, computer: row.computer, project: row.project })),
           ),
   }
 }
@@ -166,11 +177,7 @@ export interface ChatsPage {
 export function chatsPage(project: HomeProjectShown, history: readonly Earlier[] | null, pale = false): ChatsPage {
   const { orchestrator, live, asks, asksMore, counts } = project
   const chats = chatsIn(project)
-  const chatOf = (ask: HomeAsk): HomeChat | undefined => {
-    const target = ask.known ? ask.target : null
-    return target?.kind === 'session' ? chats.find(({ sessionId, sdkSessionId }) => target.sessionId === sessionId || target.sessionId === sdkSessionId) : undefined
-  }
-  const asked = asks.map((ask) => ({ ask, chat: chatOf(ask) }))
+  const asked = asks.map((ask) => ({ ask, chat: chats.find((chat) => isOf(ask, chat)) }))
   const waiting = new Set(asked.map(({ chat }) => chat?.nodeId))
   const needOf = ({ ask, chat }: (typeof asked)[number]): NeedRow => ({
     key: ask.id,

@@ -80,7 +80,7 @@ Code: `mobile/src/data/home.ts:146-169` · key lines: 149, 150, 157, 168
 
 ## 4. Порядок строк не прыгает
 
-Code: `mobile/src/data/projects.ts:125-130` · key lines: 129, 130
+Code: `mobile/src/data/projects.ts:136-141` · key lines: 140, 141
 
 ```ts
   const found = placed.filter(({ computer, project }) => has(project.name) || has(computer.name)).map(({ row }) => row)

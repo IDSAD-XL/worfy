@@ -86,6 +86,11 @@ describe('the Projects', () => {
     expect(found('orchestr')).toEqual([[], [['Orchestrator', 'in lantern', 's', 'lantern', 'o']]])
     expect(found('zebra')).toEqual([[], []])
   })
+
+  it('a chat that is found says that it waits, also when its turn is over', () => {
+    const homes = new Map([['s', home(project('lantern', { live: [chat('1'), chat('2')], asks: [ask('q', '1')] }))]])
+    expect(projectsPage(homes, [STUDIO], 'chat').chats.map(({ word, tone }) => [word, tone])).toEqual([['Question', 'waits'], ['Idle', 'quiet']])
+  })
 })
 
 describe('the chats of a Project', () => {

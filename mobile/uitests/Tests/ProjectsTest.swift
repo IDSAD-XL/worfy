@@ -25,7 +25,7 @@ final class ProjectsTest: DemoHands {
     appears(search)
     search.tap()
     search.typeText("refund")
-    appears(row("Words of the refund mail, "))
+    appears(row("Words of the refund mail, Question, "))
     XCTAssertFalse(row("lantern, ").exists)
     try shot("search")
     search.typeText("zz")
