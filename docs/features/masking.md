@@ -593,8 +593,10 @@ this version, the table counts as an old one.
   the title of the rule each came by, and the texts of Autopilot, of Schedules and of
   the Flight Recorder; what still goes there as it is stands under "What Masking does not cover".
 - **A long history is masked in steps.** The Subagents of a long Session may hold tens of MB of text. For a Linked machine they are
-  masked a few milliseconds at a time, and nothing of the answer leaves before all of it is masked. When the table or the
-  settings change meanwhile, what was masked before is looked at again. A masked Subagent is kept by its content for as long as somebody asks about
+  masked a few milliseconds at a time, and nothing of the answer leaves before all of it is masked. When the table gets new
+  values meanwhile, the masking goes on, and what was masked before is looked at again for them. When values come faster than that, the
+  answer leaves after five such looks, with every value the table had when the last look began; the next answer is masked with the rest. Changed settings, or a table
+  that lost a value, start the masking anew. A masked Subagent is kept by its content for as long as somebody asks about
   the Session, and 15 minutes more. It is masked again when it may hold a value the table got since.
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds. A word hidden with «Mask»

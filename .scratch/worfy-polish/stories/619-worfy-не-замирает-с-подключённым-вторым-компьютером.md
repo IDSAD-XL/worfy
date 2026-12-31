@@ -11,7 +11,7 @@ Kind: pr · Epic: worfy-polish · Ticket: 619 · PR: - · Language: ru
 
 ## 2. Ответ находит своё место без прохода по всем Subagent-ам
 
-Code: `src/shared/usage/ledger.ts:331-340` · key lines: 335, 338
+Code: `src/shared/usage/ledger.ts:336-345` · key lines: 340, 343
 
 ```ts
   const rejectedAt = new Map<string, number>()
@@ -34,12 +34,17 @@ Code: `src/shared/usage/ledger.ts:331-340` · key lines: 335, 338
 
 ## 3. Останавливают только worker, который молчит
 
-Code: `src/main/usage/transcript-index/client.ts:154-173` · key lines: 159, 160, 167
+Code: `src/main/usage/transcript-index/client.ts:173-197` · key lines: 176, 183, 184, 191
 
 ```ts
-  private judge(id: number): void {
+  private judge(id: number, late: number): void {
     const asked = this.waiting.get(id)
     if (asked === undefined) return
+    if (late > this.graceMs) {
+      asked.at += late
+      asked.timer = this.look(id, this.graceMs)
+      return
+    }
     const { worker, method, at, reject } = asked
     const now = performance.now()
     const silence = this.deadlineMs - (now - Math.max(at, this.heardAt.get(worker) ?? -Infinity))
@@ -52,18 +57,18 @@ Code: `src/main/usage/transcript-index/client.ts:154-173` · key lines: 159, 160
     const left = this.longestMs - (now - at)
     if (left <= 0) {
       this.waiting.delete(id)
-      reject(new Error(`The transcript index did not answer ${method} within ${this.longestMs} ms, though it works on`))
+      reject(Object.assign(new Error(`The transcript index did not answer ${method} within ${this.longestMs} ms, though it works on`), { [TOO_LONG]: true }))
       return
     }
     asked.timer = this.look(id, Math.min(silence, left))
   }
 ```
 
-- Что делает: отличает зависший worker от занятого. Занятый говорит о себе раз в секунду; молчал 30 секунд — остановлен. Вопрос к занятому ждёт до 5 минут и кончается ошибкой один.
+- Что делает: отличает зависший worker от занятого. Занятый говорит о себе раз в секунду; молчал 30 секунд — остановлен. Вопрос к занятому ждёт до 5 минут и кончается ошибкой один. Таймер, опоздавший больше чем на 3 секунды, значит, что компьютер спал: эта пауза не считается, и у worker-а есть 3 секунды, чтобы отозваться.
 - Почему здесь: файл назван в ticket-е. Судит функция не сразу по таймеру, а после того, как прочитаны уже пришедшие сообщения: так пауза самого главного потока не делает ответ опоздавшим.
 - Без него: один долгий вопрос отменяет все остальные, и новый worker загружает весь индекс снова.
 - Требование: [Что делаем](../issues/619-worfy-не-замирает-с-подключённым-вторым-компьютером.md#что-делаем)
-- Риски и пробелы test-ов: сроки в test-ах — одна секунда вместо тридцати. Worker, занятый одним долгим куском без единого шага, по-прежнему считается зависшим через 30 секунд.
+- Риски и пробелы test-ов: сроки в test-ах — одна секунда вместо тридцати, а сон компьютера изображают два остановленных потока. Worker, занятый одним долгим куском без единого шага, по-прежнему считается зависшим через 30 секунд.
 
 ## 4. Файл, загрузку которого остановили мы, остаётся
 
@@ -92,41 +97,42 @@ Code: `src/main/usage/transcript-index/store.ts:291-302` · key lines: 293, 298,
 
 ## 5. Ответ маскируется порциями и отдаётся целиком
 
-Code: `src/main/agent/session/masked-records.ts:115-135` · key lines: 118, 122, 132
+Code: `src/main/agent/session/masked-records.ts:138-159` · key lines: 142, 148, 150, 159
 
 ```ts
-      for (const { records, shape } of lists) {
-        const masked: object[] = []
-        for (const record of records) {
-          if (step.over()) {
-            masker.hold()
-            await step.turn()
-            waited = true
-            if ((outdated = masker.outdated())) break
-          }
-          const each = this.recordOf(kept, record, shape, masker, count)
-          used.set(each.key, each)
-          masked.push(each.masked)
-        }
-        if (outdated) break
-        answer.push(masked)
+    for (let at = 0; ; at++) {
+      if (at === all.length) {
+        // The settings may have changed meanwhile too: the own word list, by «Always mask».
+        const same = !waited || make().goesOnFrom(kept.table) || renew()
+        if (same && (done.every(({ count }) => count === masker.count) || ++looks > MOST_LOOKS)) break
+        at = 0
       }
-      // The settings may have changed meanwhile too: the own word list, by «Always mask».
-      if (outdated || (waited && make().basisOf(count) !== kept.basis)) continue
-      masker.save()
-      kept.byContent = used
-      return answer
+      if (step.over()) {
+        held = masker.hold() || held
+        kept.found = masker.markNow
+        await step.turn()
+        waited = true
+        if (masker.outdated() && !renew()) at = 0
+      }
+      const { record, shape } = all[at]!
+      done[at] = this.recordOf(kept, record, shape, masker)
+    }
+    masker.save(held)
+    kept.found = masker.markNow
+    kept.byContent = new Map(done.map((each) => [each.key, each]))
+    let from = 0
+    return lists.map(({ records }) => done.slice(from, (from += records.length)).map(({ masked }) => masked))
 ```
 
-- Что делает: каждые 10 миллисекунд отдаёт ход главному потоку. Если таблицу за это время изменил кто-то другой или изменились настройки, начинает проход снова. Наружу ответ уходит только из последней строки.
+- Что делает: каждые 10 миллисекунд отдаёт ход главному потоку. Если таблица за это время выросла, идёт дальше, а в конце просматривает готовые записи на новые значения, пока новых не останется, но не больше пяти раз. Из-за настроек или таблицы, которая изменилась иначе, начинает снова. Наружу ответ уходит только из последней строки.
 - Почему здесь: порции оставлены в главном потоке, а не в worker-е: иначе таблица с настоящими значениями жила бы в двух местах. Причина записана в ADR-0116.
-- Без него: главный поток стоит 13–15 секунд на том же ответе. С ним самая долгая пауза — 131 миллисекунда в десяти повторах.
+- Без него: главный поток стоит 13–15 секунд на том же ответе. С ним самый долгий кусок работы — 79 миллисекунд; по часам на занятом компьютере пауза бывает и дольше.
 - Требование: [Что делаем](../issues/619-worfy-не-замирает-с-подключённым-вторым-компьютером.md#что-делаем)
-- Риски и пробелы test-ов: одна запись не делится. Текст в 80 000 символов при 2000 значений в таблице занимает до 95 миллисекунд одним куском.
+- Риски и пробелы test-ов: одна запись не делится. Текст в 80 000 символов при 2000 значений в таблице занимает до 95 миллисекунд одним куском. Значение, которое пришло после начала пятого просмотра, скроет только следующий ответ: так же ответил бы один проход, начатый тогда же.
 
 ## 6. Снова маскируется только то, где может стоять новое значение
 
-Code: `src/main/agent/session/masking.ts:1069-1084` · key lines: 1071, 1076, 1078
+Code: `src/main/agent/session/masking.ts:1093-1108` · key lines: 1095, 1100, 1102
 
 ```ts
   meets(value: unknown, shape: HistoryShape, count: number): boolean {
@@ -160,20 +166,20 @@ Code: `src/main/agent/session/masking.ts:1069-1084` · key lines: 1071, 1076, 10
 
 ## 8. Как проверено
 
-- Сценарий в `test/contract/main-thread-budget.test.ts` (3000 Subagent-ов, 25 000 сигналов, 60 MB текста): на прежнем коде exit 1, пауза 13–15 секунд; после правки exit 0, пауза до 102 миллисекунд, а в десяти повторах — до 131.
+- Сценарий в `test/contract/main-thread-budget.test.ts` (3000 Subagent-ов, 25 000 сигналов, 60 MB текста): на прежнем коде exit 1, пауза 13–15 секунд; после правки exit 0. В десяти повторах 29 пауз из 30 короче 200 миллисекунд, одна 221: Mac был занят. По времени процессора самый долгий ход — 79.
 - Worker, остановка и отложенные файлы: девять test-ов красные до правки, зелёные после.
 - Ледгер: test на число обращений — 11 701 000 до правки, не больше 1200 после.
-- Тринадцать поломок, внесённых нарочно, — все пойманы; список в «Итог» ticket-а.
+- Тринадцать поломок, внесённых нарочно, и ещё шестнадцать после review — все пойманы; списки в «Итог» ticket-а.
 - Собранное приложение, e2e, Windows и настоящая вторая машина здесь не запускались.
 
 ## Проверить себя
 
 1. Почему worker, который не ответил за 30 секунд, теперь могут и не остановить?
    - Ответ: останавливают за молчание, а не за долгий вопрос. Занятый worker говорит о себе раз в секунду, и срок отсчитывается от последнего его слова.
-   - Строки: `src/main/usage/transcript-index/client.ts:159-165`
+   - Строки: `src/main/usage/transcript-index/client.ts:181-189`
 2. Чат Session нашёл новый секрет, пока половина ответа уже замаскирована. Что увидит Linked machine?
-   - Ответ: ничего до конца. Проход начинается снова, и записи, где новое значение может стоять, маскируются заново.
-   - Строки: `src/main/agent/session/masked-records.ts:118-132`
+   - Ответ: ничего до конца. Маскирование идёт дальше, потом готовые записи просматриваются на новое значение, и те, где оно может стоять, маскируются заново.
+   - Строки: `src/main/agent/session/masked-records.ts:139-151`
 3. Зачем файл откладывать, если на нём остановили две загрузки подряд, хотя остановили их мы?
    - Ответ: возможно, worker зависает именно на нём. Без этого правила каждый следующий worker зависал бы там же, и индекса не было бы вовсе.
    - Строки: `src/main/usage/transcript-index/store.ts:292-300`

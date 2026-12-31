@@ -206,7 +206,8 @@ With Bindings on the Canvas the main process first asks which Sessions the scope
 those, then asks for the view. Work track gets the facts with no responses. A worker that works says so once a second. One that
 says nothing for 30 seconds while a question waits hangs: the question fails, the worker is stopped, and the next question starts a new
 one. A question may take longer while the worker works, 5 minutes at most: then it fails alone and the worker goes on. The main
-process first reads the answers that came, so its own pause makes no answer late. A worker that
+process first reads the answers that came, so its own pause makes no answer late. After a pause of more than 3 seconds, such as a
+sleep of the computer, the worker gets 3 seconds to be heard, and the pause does not count for the question. A worker that
 never started leaves the index to the main process, with one warning. The index keeps the names of each folder, the stamp of each file and the parse of each
 file. One recursive watch of `<Claude home>/projects` (`fs.watch`: FSEvents on macOS, ReadDirectoryChangesW on Windows,
 inotify on Linux) tells it which files changed; only those, and one whose last stat or listing failed, are stated and
