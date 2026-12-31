@@ -13,8 +13,8 @@ import type { Question, QuestionPick } from '../../src/shared/agent/questions'
 import type { HomeAsk } from '../../src/shared/home/read'
 import { type BenchMachine, LinkBench } from '../../test/contract/link-bench'
 import { ms } from '../../test/time-scale'
-import { type Answer, createNeeds, HOLD_MS, LATE_MS, type NeedPlace, needsOf, type Needs, pieces, waitsOn } from '../src/data/needs'
-import { type Computers, createComputers, NotConnected } from '../src/link/computers'
+import { type Answer, createNeeds, endOf, HOLD_MS, LATE_MS, type NeedPlace, needsOf, type Needs, pieces, readRequest, shownOf, waitsOn } from '../src/data/needs'
+import { type Computers, type ComputerView, createComputers, type Links, NotConnected } from '../src/link/computers'
 import { Unanswered, WAITS } from '../src/link/connection'
 import { createTransport, type Transport } from '../src/link/transport'
 import { type NodeWire, nodeWire } from './node-wire'
@@ -53,8 +53,11 @@ describe('with a real link service', () => {
   let reads: number
   /** Called before the computer takes an answer. */
   let before: () => void
+  /** Whether the Session runs. */
+  let live: boolean
 
   beforeEach(async () => {
+    live = true
     said = []
     answered = []
     reads = 0
@@ -69,7 +72,7 @@ describe('with a real link service', () => {
     }
     const registry = {
       get: (id: string) => {
-        if (id !== SESSION) throw new Error(`No Session ${id}`)
+        if (!live || id !== SESSION) throw new Error(`No live Session ${id}`)
         return session
       },
       find: () => session,
@@ -85,7 +88,7 @@ describe('with a real link service', () => {
     wire = await nodeWire()
     computers = createComputers(wire, { build: '1.0.0', waits: { ...WAITS, retry: 20, longest: 100 } })
     transport = createTransport(computers)
-    needs = createNeeds({ transport, nameOf: () => 'desk', hold: 40 })
+    needs = createNeeds({ transport, computers, nameOf: () => 'desk', hold: 40 })
     computers.front(true)
     await computers.start()
     const code = await bench.codeOf(desk)
@@ -179,7 +182,7 @@ describe('with a real link service', () => {
   })
 
   it('an app that leaves the front sends what it holds at once, and once', async () => {
-    const slow = createNeeds({ transport, nameOf: () => 'desk', hold: 60_000 })
+    const slow = createNeeds({ transport, computers, nameOf: () => 'desk', hold: 60_000 })
     const one = ask('npm test')
     slow.answer(place(one.id), { kind: 'option', id: 'allow' }, 'Allow')
     computers.front(false)
@@ -233,6 +236,42 @@ describe('with a real link service', () => {
     await until(() => expect(reply(one.id)).toMatchObject({ state: 'failed', problem: expect.stringMatching(/^Not sent: .*read/i) as string }))
     expect(gate.pending).toBe(1)
   })
+
+  it.each(['read', 'off'] as const)('an answer that is held while the access is set to %s does not count, and the page says so', async (level) => {
+    const slow = createNeeds({ transport, computers, nameOf: () => 'desk', hold: 60_000 })
+    const one = ask('npm test')
+    slow.answer(place(one.id), { kind: 'option', id: 'allow' }, 'Allow')
+    desk.service.settings.setLevel(desk.service.linkedMachines()[0]!.id, level)
+    await until(() => expect(computers.get().computers[0]).toMatchObject({ state: 'on', access: level }))
+    expect(slow.reply(place(one.id))).toMatchObject({ state: 'held' })
+    slow.leave()
+    await until(() => expect(slow.reply(place(one.id))).toMatchObject({ state: 'failed', problem: expect.stringMatching(/^Not sent: /) as string }))
+    expect([answered, gate.pending]).toEqual([[], 1])
+  })
+
+  it('a Session that ended while its page is open: the chat is closed, an answer did not count, and nobody reads an inner id', async () => {
+    const one = ask('npm test')
+    expect(await readRequest(transport, place(one.id))).toMatchObject({ is: 'waits', request: { requestId: one.id } })
+    live = false
+    const read = await readRequest(transport, place(one.id))
+    expect(read).toEqual({ is: 'closed' })
+    expect(endOf(read, true, false)).toBe('closed')
+    needs.answer(place(one.id), { kind: 'option', id: 'allow' }, 'Allow')
+    await until(() => expect(reply(one.id)).toEqual({ state: 'already', words: 'Allow' }))
+    expect(answered).toEqual([])
+  })
+
+  it('nothing of a computer that is forgotten stays: no answer goes out, and no word of one is kept', async () => {
+    const slow = createNeeds({ transport, computers, nameOf: () => 'desk', hold: 60_000 })
+    const one = question(TEXTS)
+    const picks = [{ selected: [], other: 'ask the shop' }]
+    slow.pick(place(one.id), picks)
+    slow.answer(place(one.id), { kind: 'picks', picks }, 'ask the shop')
+    await computers.forget(idOf())
+    await until(() => expect([slow.reply(place(one.id)), slow.picks(place(one.id)), slow.replies().size]).toEqual([undefined, undefined, 0]))
+    slow.leave()
+    expect(slow.replies().size).toBe(0)
+  })
 })
 
 // ---------- What a person is told, and when
@@ -253,8 +292,28 @@ describe('the four seconds and after', () => {
       call: (_id, channel, input, again) => new Promise<Reply>((resolve, reject) => calls.push({ channel, input, again, done: (value) => resolve({ ok: true, value }), refuse: (error) => resolve({ ok: false, error }), fail: reject })),
       hear: () => () => undefined,
     })
-    const needs = createNeeds({ transport, nameOf: () => 'Studio Mac', awake: (on) => awake.push(on) })
-    return { needs, calls, awake, allow: () => needs.answer(at, { kind: 'option', id: 'allow' }, 'Allow'), names: () => calls.map(({ channel }) => channel) }
+    // What the phone says of the computer, as far as an answer looks at it.
+    const listeners = new Set<() => void>()
+    let links = {} as Links
+    const say = (view: Partial<ComputerView> | null, over: Partial<Links> = {}): void => {
+      const all = view === null ? [] : [{ id: at.computer, state: 'on', access: 'all', epoch: 1, ...view } as ComputerView]
+      links = { loaded: true, error: '', found: false, removed: [], forgotten: [], nearby: [], computers: all, ...over }
+      for (const listener of listeners) listener()
+    }
+    say({})
+    const computers = { get: () => links, subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)) }
+    const needs = createNeeds({ transport, computers, nameOf: () => 'Studio Mac', awake: (on) => awake.push(on) })
+    /** An answer whose word got lost: the connection is gone, and the phone does not know whether it arrived. */
+    const lose = async (): Promise<void> => {
+      needs.answer(at, { kind: 'option', id: 'allow' }, 'Allow')
+      await vi.advanceTimersByTimeAsync(HOLD_MS)
+      calls.at(-1)!.done({ requests: [REQUEST] })
+      await settle()
+      say({ state: 'connecting' })
+      calls.at(-1)!.fail(new Unanswered('The connection is closed', true))
+      await settle()
+    }
+    return { needs, calls, transport, awake, say, lose, allow: () => needs.answer(at, { kind: 'option', id: 'allow' }, 'Allow'), names: () => calls.map(({ channel }) => channel) }
   }
 
   it('holds for four seconds, reads the request again, and sends then', async () => {
@@ -283,9 +342,10 @@ describe('the four seconds and after', () => {
     allow()
     needs.answer({ ...at, request: 'r2' }, { kind: 'decline' }, 'Decline')
     needs.undo(at)
-    expect(awake).toEqual([true])
+    // For each anew: the time of the first may be over already. The phone has one, however often it is asked (WorfyLinkModule.swift).
+    expect(awake).toEqual([true, true])
     needs.undo({ ...at, request: 'r2' })
-    expect(awake).toEqual([true, false])
+    expect(awake).toEqual([true, true, false])
   })
 
   it.each<[string, (call: ReturnType<typeof stand>['calls'][number]) => void, string]>([
@@ -318,27 +378,60 @@ describe('the four seconds and after', () => {
   })
 
   it('one the computer did not confirm stays unknown until the computer has said what waits', async () => {
-    const { needs, calls, allow } = stand()
-    allow()
-    await vi.advanceTimersByTimeAsync(HOLD_MS)
-    calls[0]!.done({ requests: [REQUEST] })
-    await settle()
-    calls[1]!.fail(new Unanswered('The connection is closed', true))
-    await settle()
+    const { needs, calls, allow, lose } = stand()
+    await lose()
     const words = 'The connection was lost while your answer was on its way. The phone does not know whether it arrived, and does not send it twice.'
     expect(needs.reply(at)).toEqual({ state: 'unknown', words: 'Allow', problem: words })
     // A press meanwhile would be the second one.
     allow()
     expect(needs.reply(at)?.state).toBe('unknown')
-    calls[2]!.fail(new NotConnected('away'))
-    await settle()
-    expect(needs.reply(at)).toMatchObject({ state: 'unknown', problem: words })
     // Another Session of the same computer says nothing about this one.
     needs.learned({ computer: 's', session: 'live-2' }, [{ id: 'r1', request: REQUEST }])
     expect(needs.reply(at)).toMatchObject({ state: 'unknown', problem: words })
     // The page has read what waits, over the next connection.
     needs.learned({ computer: 's', session: SESSION }, [{ id: 'r1', request: REQUEST }])
     expect(needs.reply(at)).toMatchObject({ state: 'failed' })
+    expect(calls).toHaveLength(2)
+  })
+
+  it('each new connection asks once for what is unknown, with no page open, until the computer has said it', async () => {
+    const { needs, calls, say, lose, names } = stand()
+    await lose()
+    needs.answer({ ...at, request: 'r2' }, { kind: 'decline' }, 'Decline')
+    needs.undo({ ...at, request: 'r2' })
+    say({ state: 'away' })
+    // The computer is there and has not said yet what the phone may do; with the access off it would refuse.
+    say({ epoch: 2, access: null })
+    say({ epoch: 2, access: 'off' })
+    expect(names()).toEqual(['agent.requests', 'agent.permission'])
+    say({ epoch: 3 })
+    say({ epoch: 3, sleeping: true })
+    expect(calls).toHaveLength(3)
+    expect(calls[2]).toMatchObject({ channel: 'agent.requests', input: { sessionId: SESSION }, again: true })
+    calls[2]!.fail(new NotConnected('away'))
+    await settle()
+    say({ epoch: 3 })
+    expect([calls.length, needs.reply(at)?.state]).toEqual([3, 'unknown'])
+    say({ epoch: 4 })
+    calls[3]!.done({ requests: [REQUEST] })
+    await settle()
+    expect(needs.reply(at)).toEqual({ state: 'failed', words: 'Allow', problem: 'Studio Mac still waits: your answer did not arrive. Answer again.' })
+    say({ epoch: 5 })
+    expect(calls).toHaveLength(4)
+  })
+
+  it.each<[string, (call: ReturnType<typeof stand>['calls'][number]) => void]>([
+    ['its request is over', (call) => call.done({ requests: [] })],
+    ['its Session ended', (call) => call.refuse(`agent.requests: No live Session ${SESSION}`)],
+  ])('what is unknown is asked for over the same connection too, and not again once %s', async (_why, says) => {
+    const { needs, calls, say, lose } = stand()
+    await lose()
+    // The answer was lost, and the computer goes on where it was: `epoch` stays.
+    say({})
+    says(calls[2]!)
+    await settle()
+    expect(needs.reply(at)).toMatchObject({ state: 'unknown', problem: expect.stringMatching(/^It does not wait any more/) as string })
+    say({ epoch: 2 })
     expect(calls).toHaveLength(3)
   })
 
@@ -399,6 +492,76 @@ describe('the four seconds and after', () => {
     expect(needs.picks(at)).toBeUndefined()
   })
 
+  it('what was typed goes too when somebody else was faster', async () => {
+    const { needs, calls } = stand()
+    const picks = [{ selected: [], other: 'ask the shop' }]
+    needs.pick(at, picks)
+    needs.answer(at, { kind: 'picks', picks }, 'ask the shop')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done({ requests: [] })
+    await settle()
+    expect([needs.reply(at)?.state, needs.picks(at)]).toEqual(['already', undefined])
+    // Nothing was answered here, and the page reads that the request is over.
+    const next = { ...at, request: 'r2' }
+    needs.pick(next, picks)
+    needs.learned(at, [{ id: 'r2', request: null }])
+    expect(needs.picks(next)).toBe(picks)
+    needs.learned(at, [])
+    expect(needs.picks(next)).toBeUndefined()
+  })
+
+  it('a computer the phone is not linked with any more takes its answers along, and only then', async () => {
+    const { needs, calls, awake, say, allow } = stand()
+    needs.pick({ ...at, request: 'r2' }, [{ selected: [], other: 'both' }])
+    allow()
+    // The Keychain is not read yet, or cannot be; an app that is back asks the person first.
+    say(null, { loaded: false })
+    say(null, { error: 'The Keychain cannot be read' })
+    say(null, { found: true })
+    expect([needs.replies().size, needs.picks({ ...at, request: 'r2' })]).toEqual([1, [{ selected: [], other: 'both' }]])
+    say(null)
+    expect([needs.replies().size, needs.picks({ ...at, request: 'r2' })]).toEqual([0, undefined])
+    expect(awake).toEqual([true, false])
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    expect(calls).toEqual([])
+
+    // One that is on its way leaves nothing behind either, and is not sent any more.
+    say({})
+    allow()
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    say(null)
+    calls[0]!.done({ requests: [REQUEST] })
+    await settle()
+    expect([calls.length, needs.replies().size, awake]).toEqual([1, 0, [true, false, true, false]])
+  })
+
+  it('a Session that ends between the two calls does not wait any more, and its id is not shown', async () => {
+    const { needs, calls, allow } = stand()
+    allow()
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done({ requests: [REQUEST] })
+    await settle()
+    calls[1]!.refuse(`agent.permission: No live Session ${SESSION}`)
+    await settle()
+    expect(needs.reply(at)).toEqual({ state: 'already', words: 'Allow' })
+  })
+
+  it('a request is over when the newest list has it no more and the computer refuses to read it', async () => {
+    const { calls, transport } = stand()
+    const read = readRequest(transport, at)
+    calls[0]!.refuse('agent.requests: the disk does not answer')
+    const refused = await read
+    expect(refused).toEqual({ is: 'refused', problem: 'the disk does not answer' })
+    expect([endOf(refused, false, false), endOf(refused, true, false), endOf(refused, false, true)]).toEqual(['over', null, null])
+    const away = readRequest(transport, at)
+    calls[1]!.fail(new NotConnected('Studio Mac is not reachable'))
+    // The list says nothing of what waits beyond its most: only the computer can.
+    expect(endOf(await away, false, false)).toBeNull()
+    const over = readRequest(transport, at)
+    calls[2]!.done({ requests: [] })
+    expect(endOf(await over, true, false)).toBe('over')
+  })
+
   it('a request of a newer worfy is there without its content, and takes none of the others along', async () => {
     const { calls } = stand()
     const transport = createTransport({ call: () => Promise.resolve({ ok: true, value: { requests: [{ type: 'signature_request', requestId: 'r9' }, { type: 'nothing' }, REQUEST] } }), hear: () => () => undefined })
@@ -433,5 +596,13 @@ describe('a long command', () => {
     // It throws for half a letter.
     expect(() => pieces(long).map(encodeURIComponent)).not.toThrow()
     expect(pieces('')).toEqual([''])
+  })
+
+  it('shows its first five pieces, says how much is left, and then all of it', () => {
+    const text = `${'x'.repeat(10_000)}end`
+    expect(shownOf(text, false)).toEqual({ some: Array.from({ length: 5 }, () => 'x'.repeat(2_000)), left: 3 })
+    expect(shownOf(text, true).some.join('')).toBe(text)
+    expect(shownOf(text, true).left).toBe(0)
+    expect(shownOf('x'.repeat(10_000), false).left).toBe(0)
   })
 })

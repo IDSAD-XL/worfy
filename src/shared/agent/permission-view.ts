@@ -61,7 +61,7 @@ export const jsonValue = (value: unknown): string => visible(JSON.stringify(valu
  * The files a Codex file change would change, in its order, each with the place the change moves it to (`kind.move_path`):
  * an input whose `changes` each name a `path`; null for any other request. A path is one line, whatever characters it holds.
  */
-function filesOf(toolName: string, input: unknown): string[] | null {
+export function filesOf(toolName: string, input: unknown): string[] | null {
   if (toolName !== 'fileChange') return null
   const changes = fields(input)?.changes
   if (!Array.isArray(changes) || changes.length === 0) return null

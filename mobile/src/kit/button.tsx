@@ -8,6 +8,8 @@ interface Props {
   title: string
   /** What the title does not say of it, in smaller letters under it. */
   note?: string
+  /** Read aloud by VoiceOver after the title: why it cannot be pressed. The page says it too. */
+  hint?: string
   onPress: () => void
   look?: ButtonLook
   disabled?: boolean
@@ -15,13 +17,14 @@ interface Props {
   small?: boolean
 }
 
-export function Button({ title, note = '', onPress, look = 'fill', disabled = false, small = false }: Props) {
+export function Button({ title, note = '', hint, onPress, look = 'fill', disabled = false, small = false }: Props) {
   const theme = useTheme()
   const color = disabled ? theme.muted : look === 'fill' ? theme.primaryText : look === 'critical' ? theme.critical : theme.text
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={note === '' ? title : `${title}, ${note}`}
+      accessibilityHint={hint}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.button, small && styles.small, { backgroundColor: disabled ? theme.raised : look === 'fill' ? theme.primary : small ? theme.press : theme.surface, opacity: pressed ? 0.75 : 1 }]}

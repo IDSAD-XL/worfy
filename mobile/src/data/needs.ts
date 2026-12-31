@@ -6,16 +6,18 @@
 // waits is answered. The computer decides at the end: it takes the first answer and says to the other that it did not count.
 //
 // An answer goes out once at most. When its word did not come back, nobody knows whether it arrived: the page says so, takes no
-// other press, and asks the computer what waits as soon as it can. Only a request that still waits then can be answered again,
-// and by the person, never by the phone itself.
+// other press, and each new connection asks the computer once what waits, whatever page is open. Only a request that still waits
+// then can be answered again, and by the person, never by the phone itself.
+//
+// All of it is in memory only, and what is of a computer goes with its link: after Forget, and when the computer removes the phone.
 import { z } from 'zod'
 import { type OpenRequestEvent, openRequestEvent } from '../../../src/shared/agent/events'
 import { picksToSend, type QuestionPick } from '../../../src/shared/agent/questions'
 import type { HomeAsk } from '../../../src/shared/home/read'
 import { agentAnswerQuestion, agentPermission, agentRequests } from '../../../src/shared/ipc/agent'
-import { NotConnected } from '../link/computers'
+import { type Computers, NotConnected } from '../link/computers'
 import { Unanswered } from '../link/connection'
-import { ContractError, MaybeDone, type Transport } from '../link/transport'
+import { ContractError, MaybeDone, Refused, type Transport } from '../link/transport'
 
 /** How long an answer can be taken back. */
 export const HOLD_MS = 4_000
@@ -76,8 +78,37 @@ export async function needsOf(transport: Transport, computer: string, session: s
   })
 }
 
+/** The computer does not run the Session any more, so nothing waits in it. It says so with the id of the Session, which no person knows: these words are never shown. */
+const isClosed = (error: unknown, session: string): boolean => error instanceof Refused && error.message.includes(session)
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+/** One request as the computer says now. `refused`: it did not say, and why; `unread`: the same, for want of a connection or of words this app knows. */
+export type RequestRead = { is: 'waits'; request: OpenRequestEvent | null } | { is: 'over' | 'closed' } | { is: 'refused' | 'unread'; problem: string }
+
+/** `heard`: told what else the Session waits for. */
+export async function readRequest(transport: Transport, { computer, session, request }: NeedPlace, heard: (needs: readonly Need[]) => void = () => undefined): Promise<RequestRead> {
+  try {
+    const all = await needsOf(transport, computer, session)
+    heard(all)
+    const one = all.find(({ id }) => id === request)
+    return one === undefined ? { is: 'over' } : { is: 'waits', request: one.request }
+  } catch (error) {
+    if (!isClosed(error, session)) return { is: error instanceof Refused ? 'refused' : 'unread', problem: reasonOf(error) }
+    heard([])
+    return { is: 'closed' }
+  }
+}
+
+/** Why a request can be answered no more; null while it can. `listed`: the list of the computer has it. `old`: that list is not the newest one. */
+export function endOf(read: RequestRead | null, listed: boolean, old: boolean): 'over' | 'closed' | null {
+  if (read?.is === 'over' || read?.is === 'closed') return read.is
+  return read?.is === 'refused' && !listed && !old ? 'over' : null
+}
+
 /** The longest piece of a text that is drawn as one: iOS leaves one of many thousand letters empty. */
 const PIECE = 2_000
+/** So many pieces of a text stand on a page at first: one of a hundred thousand letters is slow to come. */
+const FIRST = 5
 
 /** A long text in pieces, cut at the ends of its lines, and inside a line that is longer than a piece. */
 export function pieces(text: string): string[] {
@@ -106,19 +137,31 @@ export function pieces(text: string): string[] {
   return all
 }
 
+/** What stands on a page of a long text, in pieces: all of it when it is opened (`whole`), else its beginning. `left`: how many letters are hidden. */
+export function shownOf(text: string, whole: boolean): { some: string[]; left: number } {
+  const all = pieces(text)
+  const some = whole ? all : all.slice(0, FIRST)
+  return { some, left: all.slice(some.length).reduce((sum, piece) => sum + piece.length, 0) }
+}
+
 const UNKNOWN = 'The connection was lost while your answer was on its way. The phone does not know whether it arrived, and does not send it twice.'
 const GONE = 'It does not wait any more. The connection was lost while your answer was on its way, so the phone cannot say whether it was yours that counted: the chat shows it.'
 
 export function createNeeds({
   transport,
+  computers,
   nameOf,
   awake = () => undefined,
   hold = HOLD_MS,
 }: {
   transport: Transport
+  computers: Pick<Computers, 'get' | 'subscribe'>
   /** The name of a computer. */
   nameOf: (computer: string) => string
-  /** Asks iOS to let the app work on while an answer is under way, also when the person leaves it. */
+  /**
+   * Asks iOS to let the app work on while an answer is under way, also when the person leaves it: `true` with each new answer, for
+   * the time iOS gave for the one before may be over, and `false` once none is under way.
+   */
   awake?: (on: boolean) => void
   hold?: number
 }) {
@@ -126,6 +169,8 @@ export function createNeeds({
   /** What is held: how it is sent at once, and the timer that does it otherwise. */
   const held = new Map<string, { send: () => void; timer: ReturnType<typeof setTimeout> }>()
   const drafts = new Map<string, readonly QuestionPick[]>()
+  /** The `epoch` of the connection over which was asked for an answer that is unknown. */
+  const asked = new Map<string, number>()
   const listeners = new Set<() => void>()
   let working = false
 
@@ -137,48 +182,92 @@ export function createNeeds({
     if (reply === null) next.delete(key)
     else next.set(key, reply)
     replies = next
+    if (reply?.state === 'sent' || reply?.state === 'already') drafts.delete(key)
     const works = [...replies.values()].some(({ state }) => state === 'held' || state === 'sending')
-    if (works !== working) awake((working = works))
+    if (reply?.state === 'held' || (working && !works)) awake(works)
+    working = works
     tell()
   }
 
   const stillWaits = (place: NeedPlace): string => `${nameOf(place.computer)} still waits: your answer did not arrive. Answer again.`
   function notSent(place: NeedPlace, error: unknown): string {
     if (error instanceof NotConnected || error instanceof Unanswered) return `Not sent: ${nameOf(place.computer)} is not connected. Answer again once it is.`
-    return `Not sent: ${error instanceof Error ? error.message : String(error)}`
+    return `Not sent: ${reasonOf(error)}`
   }
 
   async function send(place: NeedPlace, answer: Answer, words: string): Promise<void> {
     const key = keyOf(place)
     const began = Date.now()
     held.delete(key)
-    set(key, { state: 'sending', words })
+    const sending: Reply = { state: 'sending', words }
+    set(key, sending)
+    /** Nothing once the computer is forgotten: its answers went with it. */
+    const end = (reply: Reply): void => {
+      if (replies.get(key) === sending) set(key, reply)
+    }
     const { computer, session: sessionId, request: requestId } = place
     try {
-      if (!(await needsOf(transport, computer, sessionId)).some(({ id }) => id === requestId)) return set(key, { state: 'already', words })
-      if (Date.now() - began > LATE_MS) return set(key, { state: 'failed', words, problem: 'Not sent in time. It still waits for you.' })
+      if (!(await needsOf(transport, computer, sessionId)).some(({ id }) => id === requestId)) return end({ state: 'already', words })
+      if (Date.now() - began > LATE_MS) return end({ state: 'failed', words, problem: 'Not sent in time. It still waits for you.' })
     } catch (error) {
-      return set(key, { state: 'failed', words, problem: notSent(place, error) })
+      return end(isClosed(error, sessionId) ? { state: 'already', words } : { state: 'failed', words, problem: notSent(place, error) })
     }
+    if (replies.get(key) !== sending) return
     try {
       const { answered } =
         answer.kind === 'option'
           ? await transport.call(computer, agentPermission, { sessionId, requestId, decision: answer.id })
           : await transport.call(computer, agentAnswerQuestion, { sessionId, requestId, answers: answer.kind === 'picks' ? picksToSend(answer.picks) : null })
-      drafts.delete(key)
-      set(key, { state: answered ? 'sent' : 'already', words })
+      end({ state: answered ? 'sent' : 'already', words })
     } catch (error) {
-      if (!(error instanceof MaybeDone || error instanceof ContractError)) return set(key, { state: 'failed', words, problem: notSent(place, error) })
-      set(key, { state: 'unknown', words, problem: UNKNOWN })
-      // Without an answer the page asks again, over the next connection.
-      const now = await needsOf(transport, computer, sessionId).catch(() => null)
-      if (now !== null) learned(place, now)
+      if (isClosed(error, sessionId)) return end({ state: 'already', words })
+      if (!(error instanceof MaybeDone || error instanceof ContractError)) return end({ state: 'failed', words, problem: notSent(place, error) })
+      asked.delete(key)
+      end({ state: 'unknown', words, problem: UNKNOWN })
+      // Now when the connection holds, else over the next one.
+      look()
     }
   }
 
-  /** The computer said what a Session waits for: by it an answer nobody knew of is known again. */
+  /** What the links say now: whose answers go, and whom to ask for those that are unknown. */
+  function look(): void {
+    const links = computers.get()
+    // Without the Keychain nobody knows who is linked; an app that is back asks the person first.
+    if (!links.loaded || links.error !== '' || links.found) return
+    const linked = new Set(links.computers.map(({ id }) => id))
+    for (const key of new Set([...replies.keys(), ...drafts.keys()])) if (!linked.has(key.slice(0, key.indexOf(' ')))) forget(key)
+    for (const { id, state, access, epoch } of links.computers) if (state === 'on' && access !== null && access !== 'off') ask(id, epoch)
+  }
+
+  function forget(key: string): void {
+    clearTimeout(held.get(key)?.timer)
+    held.delete(key)
+    drafts.delete(key)
+    asked.delete(key)
+    set(key, null)
+  }
+
+  /** Asks each Session of `computer` with an answer that is unknown what it waits for, once over a connection. */
+  function ask(computer: string, epoch: number): void {
+    const sessions = new Set<string>()
+    for (const [key, reply] of replies) {
+      const [of, session] = key.split(' ')
+      if (of !== computer || reply.state !== 'unknown' || reply.problem === GONE || asked.get(key) === epoch) continue
+      asked.set(key, epoch)
+      sessions.add(session!)
+    }
+    for (const session of sessions) {
+      needsOf(transport, computer, session).then(
+        (all) => learned({ computer, session }, all),
+        (error: unknown) => isClosed(error, session) && learned({ computer, session }, []),
+      )
+    }
+  }
+
+  /** The computer said what a Session waits for: by it an answer nobody knew of is known again, and what is typed for a request that is over goes. */
   function learned({ computer, session }: SessionPlace, needs: readonly Need[]): void {
     const start = `${computer} ${session} `
+    for (const key of drafts.keys()) if (key.startsWith(start) && !needs.some(({ id }) => id === key.slice(start.length))) drafts.delete(key)
     for (const [key, reply] of replies) {
       if (reply.state !== 'unknown' || !key.startsWith(start)) continue
       const request = key.slice(start.length)
@@ -186,6 +275,8 @@ export function createNeeds({
       else if (reply.problem !== GONE) set(key, { state: 'unknown', words: reply.words, problem: GONE })
     }
   }
+
+  computers.subscribe(look)
 
   return {
     /** Another object after every change. */

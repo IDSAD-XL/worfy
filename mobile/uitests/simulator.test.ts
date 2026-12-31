@@ -58,7 +58,7 @@ it('shows the Projects of the made-up computers, their chats, and what can be do
 it('answers what waits at the made-up computers: a permission and a question, once, with Undo, and also when the app is left', async () => {
   const { status, output } = await hands('NeedsTest')
   expect(status, output).toBe(0)
-  expect(output).toContain('Executed 7 tests, with 0 failures')
+  expect(output).toContain('Executed 9 tests, with 0 failures')
 })
 
 /** What `simctl` does to the app in the Simulator of these tests. */

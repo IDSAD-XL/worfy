@@ -33,6 +33,9 @@ export const AlreadyAnswered = ({ words = '' }: { words?: string }) => (
   <Said title={ALREADY_ANSWERED} note={`${words === '' ? '' : `Your answer did not count: ${words}. `}It was answered somewhere else, or the agent does not wait for it any more. The chat shows which.`} />
 )
 
+/** The Session ended, and its request with it. */
+export const ChatClosed = ({ words = '' }: { words?: string }) => <Said title="This chat is closed" note={`${words === '' ? '' : `Your answer did not count: ${words}. `}Nothing waits in it any more.`} />
+
 /** `name`: the computer. A reply that failed is not here: its words stand over the buttons, which are there again. */
 export function ReplyShown({ reply, name, onUndo }: { reply: Exclude<Reply, { state: 'failed' }>; name: string; onUndo: () => void }) {
   switch (reply.state) {

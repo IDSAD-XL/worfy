@@ -4,6 +4,8 @@ import XCTest
 final class NeedsTest: DemoHands {
   private let always = "Always allow this command, for the rest of this Session"
 
+  private let hidden = "Some of it is still hidden. Show all of it before you allow it."
+
   private func openNeed(_ scene: String, _ words: String) {
     open(scene)
     tap("returns-shop, ")
@@ -65,13 +67,45 @@ final class NeedsTest: DemoHands {
     let more = row("Show the other ")
     for _ in 0..<12 where !(more.exists && more.isHittable) { app.swipeUp(velocity: .fast) }
     try shot("long-more")
+    // What is hidden is said, and nobody allows it: only a refusal can be pressed.
+    reach(app.buttons["Deny"])
+    XCTAssertEqual(element("need-hidden").label, hidden)
+    XCTAssertFalse(app.buttons["Allow"].isEnabled)
+    XCTAssertFalse(app.buttons[always].isEnabled)
+    XCTAssertTrue(app.buttons["Deny"].isEnabled)
+    try shot("long-hidden")
+    for _ in 0..<12 where !(more.exists && more.isHittable) { app.swipeDown() }
     more.tap()
     let last = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "npm run labels -- --from labels/table.csv --delete-old")).firstMatch
     appears(last)
     for _ in 0..<12 where !(app.buttons["Deny"].exists && app.buttons["Deny"].isHittable) { app.swipeUp(velocity: .fast) }
+    XCTAssertFalse(element("need-hidden").exists)
+    XCTAssertTrue(app.buttons["Allow"].isEnabled)
+    XCTAssertTrue(app.buttons[always].isEnabled)
     try shot("long-end")
     press("Deny")
     replies("You answered: Deny")
+  }
+
+  func testAChangeOfManyFilesNamesEachUnderAShortTitle() throws {
+    openNeed("asks", "The shelves have new numbers, Permission, Codex wants to change files")
+    appears(element("need-code"))
+    XCTAssertEqual(element("need-title").label, "Codex wants to change files")
+    XCTAssertTrue(element("need-code").label.hasPrefix("labels/shelf-01/small.csv\nlabels/shelf-01/middle.csv"))
+    XCTAssertEqual(element("need-note").label, "Deletes: labels/shelf-14/small.csv, labels/shelf-14/middle.csv, labels/shelf-14/large.csv")
+    try shot("change")
+    reach(app.buttons["Decline and stop the turn"])
+    XCTAssertEqual(answers, ["Accept", "Accept for this Session, for the rest of this Session", "Decline", "Decline and stop the turn"])
+    XCTAssertTrue(app.buttons["Accept"].isEnabled)
+    try shot("change-end")
+  }
+
+  func testAChatThatEndedWhileItsPageIsOpenSaysSo() throws {
+    openLabel("closed")
+    replies("This chat is closed")
+    XCTAssertEqual(answers, [])
+    XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "live-label")).firstMatch.exists)
+    try shot("closed")
   }
 
   func testUndoTakesAnAnswerBackAndLeavingTheAppSendsItOnce() throws {

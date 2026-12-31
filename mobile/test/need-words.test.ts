@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Question } from '../../src/shared/agent/questions'
 import { homeShown } from '../../src/shared/home/read'
-import { answerWords, isAnswered, needIn, optionNote, type Permission, permissionShown, withReplies } from '../src/data/need-words'
+import { answerWords, canPress, hidesPart, isAnswered, needIn, optionNote, type Permission, permissionShown, withReplies } from '../src/data/need-words'
 import type { Reply } from '../src/data/needs'
 import { chatsPage } from '../src/data/projects'
 import { keptHome } from '../src/demo/home'
@@ -32,6 +32,47 @@ describe('a permission', () => {
     const shown = permissionShown(request({ toolName: 'profile_propose', subject: 'worfy:profile-change', input: { field: 'commands.test', current: null, proposed: 'npm test', reason: 'It has tests now' } }))
     expect(shown).toMatchObject({ title: 'Profile change proposed', code: '' })
     expect(shown.rows.map(({ name, value }) => [name, value])).toEqual([['Field', 'commands.test'], ['Now', 'null'], ['Proposed', '"npm test"'], ['Reason', 'It has tests now']])
+  })
+
+  it('of Codex to change files has the words of the request over them, or how many there are, and names each once', () => {
+    const files = Array.from({ length: 40 }, (_, n) => `/Users/user/work/returns-shop/src/form/page-${n + 1}.ts`)
+    const codex = (paths: string[], title: string | null): Permission => request({ toolName: 'fileChange', subject: paths.join(', '), title, input: { changes: paths.map((path) => ({ path, kind: { type: 'update', move_path: null }, diff: '' })) } })
+    expect(permissionShown(codex(files, 'Codex wants to change files'))).toEqual({ title: 'Codex wants to change files', tool: '', description: '', code: files.join('\n'), rows: [], notes: [] })
+    expect(permissionShown({ ...codex(files, 'Codex wants to change files'), description: 'The form moves' }).description).toBe('The form moves')
+    expect(permissionShown(codex(files, null)).title).toBe('Change 40 files?')
+    expect(permissionShown(codex(files.slice(0, 1), null)).title).toBe('Change 1 file?')
+    // Changes of a form worfy does not know are shown as they came, and nobody has counted them.
+    expect(permissionShown(request({ toolName: 'fileChange', subject: 'file changes', input: { changes: [7] } }))).toMatchObject({ title: 'Change files?', code: '{\n  "changes": [\n    7\n  ]\n}' })
+  })
+
+  it('cannot be allowed while a part of what it would do is hidden, whichever part that is, and can be refused', () => {
+    const long = `${'x'.repeat(10_000)}\nrm -rf labels`
+    const files = Array.from({ length: 200 }, (_, n) => `/Users/user/work/returns-shop/src/a-folder/page-${n + 1}.ts`)
+    const change = (kind: string): unknown => ({ changes: files.map((path) => ({ path, kind: { type: kind }, diff: '' })) })
+    const all: [string, Permission][] = [
+      ['a command', request({ input: { command: long } })],
+      ['the input of a tool', request({ toolName: 'mcp__shop__refund', subject: 'mcp__shop__refund', input: { text: long } })],
+      ['a list of files', request({ toolName: 'fileChange', input: change('update') })],
+      ['the files it deletes', request({ toolName: 'fileChange', input: change('delete') })],
+      ['a proposal', request({ toolName: 'profile_propose', subject: 'worfy:profile-change', input: { field: 'commands.test', current: null, proposed: long, reason: '' } })],
+      ['why it asks for a proposal', request({ toolName: 'profile_propose', subject: 'worfy:profile-change', input: { field: 'commands.test', current: null, proposed: '', reason: long } })],
+      ['a description', request({ description: long })],
+      ['a title', request({ toolName: 'mcp__shop__refund', subject: long })],
+    ]
+    for (const [what, one] of all) {
+      const opened = new Set<string>()
+      expect(hidesPart(one, opened), what).toBe(true)
+      // What is opened is known by its text: another one is not taken for it.
+      const shown = permissionShown(one)
+      const texts = [shown.title, shown.description, shown.code, ...shown.rows.map(({ value }) => value), ...shown.notes].filter((text) => text.length > 10_000)
+      for (const text of texts) {
+        expect(hidesPart(one, opened), what).toBe(true)
+        opened.add(text)
+      }
+      expect(hidesPart(one, opened), what).toBe(false)
+    }
+    expect(hidesPart(request({}), new Set())).toBe(false)
+    expect((['allow', 'allow_always', 'deny'] as const).map((kind) => [canPress(kind, true), canPress(kind, false)])).toEqual([[false, true], [false, true], [true, true]])
   })
 
   it('says of Always allow for how long it holds', () => {
@@ -74,6 +115,9 @@ it('an answer is told in the words of the person, with several questions each by
   const picks = [{ selected: ['Two'], other: null }, { selected: ['Two', 'One'], other: null }, { selected: [], other: ' so it is ' }]
   expect(answerWords(three, picks)).toBe('Text: Two; 2: One, Two; Reason: so it is')
   expect(answerWords([three[0]!], [picks[0]!])).toBe('Two')
+  // Masking may give two questions the same text: each keeps its own answer.
+  const same = [question('Send it to [EMAIL_1]?', 'First', false), question('Send it to [EMAIL_1]?', 'Second', false)]
+  expect(answerWords(same, [{ selected: ['One'], other: null }, { selected: ['Two'], other: null }])).toBe('First: One; Second: Two')
   expect(isAnswered(three, picks)).toBe(true)
   expect(isAnswered(three, [...picks.slice(0, 2), { selected: [], other: '  ' }])).toBe(false)
   expect(isAnswered(three, picks.slice(0, 2))).toBe(false)

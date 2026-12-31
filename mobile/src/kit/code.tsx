@@ -2,20 +2,20 @@
 // how much is left, and shows that too.
 import { useMemo, useState } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
-import { pieces } from '../data/needs'
-import { Button } from './button'
+import { shownOf } from '../data/needs'
+import { More } from './long'
 import { size, useTheme } from './theme'
 
-/** Of `pieces`, about ten thousand letters: a page of a hundred thousand is slow to come. */
-const FIRST = 5
-
-/** `wide`: its lines are not broken but go under a finger to the side: a drawing made of letters. */
-export function Code({ text, wide = false, testID }: { text: string; wide?: boolean; testID?: string }) {
+/**
+ * `wide`: its lines are not broken but go under a finger to the side: a drawing made of letters. `whole` and `onWhole`: for a page
+ * that has to know whether all of it is open.
+ */
+export function Code({ text, wide = false, whole, onWhole, testID }: { text: string; wide?: boolean; whole?: boolean; onWhole?: () => void; testID?: string }) {
   const theme = useTheme()
-  const [whole, setWhole] = useState(false)
-  const all = useMemo(() => pieces(text), [text])
-  const left = whole ? 0 : all.slice(FIRST).reduce((sum, piece) => sum + piece.length, 0)
-  const letters = (whole ? all : all.slice(0, FIRST)).map((piece, at) => (
+  const [own, setOwn] = useState(false)
+  const all = whole ?? own
+  const { some, left } = useMemo(() => shownOf(text, all), [text, all])
+  const letters = some.map((piece, at) => (
     <Text key={at} selectable testID={at === 0 ? testID : undefined} style={[styles.letters, { color: theme.text }]}>
       {piece}
     </Text>
@@ -31,7 +31,7 @@ export function Code({ text, wide = false, testID }: { text: string; wide?: bool
           <View style={styles.pad}>{letters}</View>
         )}
       </View>
-      {left > 0 && <Button title={`Show the other ${left.toLocaleString('en-US')} characters`} look="plain" onPress={() => setWhole(true)} />}
+      <More left={left} onPress={onWhole ?? (() => setOwn(true))} />
     </View>
   )
 }

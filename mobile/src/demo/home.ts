@@ -14,8 +14,9 @@ import { REQUESTS } from './needs'
  * discarded. `lost`: the connection ends in the middle of Stop. `unread`: it cannot read its lists until it is asked for a history
  * the second time. `asks`: its agents ask for each kind of thing, one of them twice. `taken`: somebody at the computer is always
  * faster with an answer. `broken`: the connection ends in the middle of one. `refuses`: it refuses each.
+ * `closed`: a chat ends soon after its request was read.
  */
-export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses'
+export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed'
 
 /** What the computer answers on a channel; `undefined`: it does not know the channel. An error it throws is its answer too. */
 export type Answers = Map<string, (input: Record<string, unknown>) => unknown>
@@ -65,9 +66,10 @@ const RETURNS = project('returns-shop', {
 })
 
 const permission = { verb: 'Allow', kind: 'permission' } as const
-/** More of what waits: a second request of one chat, several questions at once, a proposal, one this app does not know, and one that is over. */
+/** More of what waits: a second request of one chat, a change of many files, several questions at once, a proposal, one this app does not know, and one that is over. */
 const MORE_ASKS = [
   ask('a2', { ...permission, title: 'Print the return label', text: 'Bash: cat > labels/table.csv <<EOF', target: { kind: 'session', sessionId: 'live-label', requestId: 'r2' } }),
+  ask('c1', { ...permission, title: 'The shelves have new numbers', text: 'Codex wants to change files', target: { kind: 'session', sessionId: 'live-shelf', requestId: 'c1' } }),
   ask('q2', { title: 'A return is undone by the customer', text: 'Until when can a customer undo a return?', target: { kind: 'session', sessionId: 'live-undo', requestId: 'q2' } }),
   ask('p1', { ...permission, title: 'The list of returns', text: 'Profile change proposed: commands.test', target: { kind: 'session', sessionId: 'live-list', requestId: 'p1' } }),
   ask('s1', { ...permission, title: 'The form takes a photo', text: 'Signs the build', target: { kind: 'session', sessionId: 'live-photo', requestId: 's1' } }),
@@ -143,6 +145,16 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
     setTimeout(() => list((one) => (one.asks.some(isIt) ? { ...one, asks: one.asks.filter((each) => !isIt(each)), counts: { ...one.counts, waits: one.counts.waits - 1 }, live: one.live.map((each) => (each.sessionId === sessionId && waiting(sessionId).length === 0 ? { ...each, state: 'busy', now: 'It goes on.' } : each)) } : one)), 700)
     return { answered: waits && kind !== 'taken' }
   }
+  let read = false
+  function requests({ sessionId }: Record<string, unknown>): Answer<typeof agentRequests> {
+    if (kind === 'closed') {
+      if (read) throw new Error(`agent.requests: No live Session ${String(sessionId)}`)
+      read = true
+      const isIn = ({ target }: Ask): boolean => target.kind === 'session' && target.sessionId === sessionId
+      setTimeout(() => list((one) => ({ ...one, asks: one.asks.filter((each) => !isIn(each)), live: one.live.filter((each) => each.sessionId !== sessionId) })), 700)
+    }
+    return { requests: [...waiting(sessionId)] }
+  }
   /** The state of the run as worfy answers it; what the list shows comes after it. */
   const state = (projectId: unknown, over: object = {}): Answer<typeof autopilotStop> => ({
     projectId: String(projectId), epic: 'returns', status: 'running', wave: 4, backgroundTasks: 0, resumesAt: null, reason: null, message: null, resumable: [], stopping: false, ticketsInWork: 0, harnessBehind: null, revision: version, ...over,
@@ -161,10 +173,10 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
       if (kind === 'unread') setTimeout(() => change(null, null), 700)
       return { live: [], history: history(kind === 'many' ? 200 : String(projectRoot).endsWith('returns-shop') ? 9 : 2) }
     },
-    'agent.requests': ({ sessionId }: Record<string, unknown>): Answer<typeof agentRequests> => ({ requests: [...waiting(sessionId)] }),
+    'agent.requests': requests,
     'agent.permission': takes,
     'agent.answerQuestion': takes,
-    'claudeHome.close':(): Answer<typeof claudeHomeClose> => ({ closed: true }),
+    'claudeHome.close': (): Answer<typeof claudeHomeClose> => ({ closed: true }),
     'autopilot.stop': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotStop> | undefined => {
       if (kind === 'lost') return void lose()
       // Without a Ticket in work there is nothing to wait for.

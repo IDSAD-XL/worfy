@@ -167,15 +167,25 @@ describe('the made-up computers', () => {
     const answers = madeHome('asks', { push: (_, payload) => told.push(homePushed.payload.parse(payload)), lose: () => undefined })
     const waits = (sessionId: string): string[] => (answers.get('agent.requests')!({ sessionId }) as { requests: { requestId: string }[] }).requests.map(({ requestId }) => requestId)
     // The one of the photo is of a kind that no worfy sends yet.
-    for (const sessionId of ['live-label', 'live-mail', 'live-undo', 'live-list', 'live-nobody']) expect(agentRequests.output.safeParse(answers.get('agent.requests')!({ sessionId })).error?.message, sessionId).toBeUndefined()
+    for (const sessionId of ['live-label', 'live-mail', 'live-shelf', 'live-undo', 'live-list', 'live-nobody']) expect(agentRequests.output.safeParse(answers.get('agent.requests')!({ sessionId })).error?.message, sessionId).toBeUndefined()
     expect(waits('live-label')).toEqual(['r1', 'r2'])
     const allow = (): unknown => agentPermission.output.parse(answers.get('agent.permission')!({ sessionId: 'live-label', requestId: 'r1', decision: 'allow' }))
     expect([allow(), allow()]).toEqual([{ answered: true }, { answered: false }])
     expect(waits('live-label')).toEqual(['r2'])
     await vi.waitFor(() => expect(told).toHaveLength(2), { timeout: ms(10_000) })
     const { result } = told[0] as { result: { ok: boolean; value: { projects: { asks: { id: string }[] }[] } } }
-    expect(result.value.projects.flatMap(({ asks }) => asks.map(({ id }) => id))).toEqual(['o1', 'q1', 'a2', 'q2', 'p1', 's1', 'g1'])
+    expect(result.value.projects.flatMap(({ asks }) => asks.map(({ id }) => id))).toEqual(['o1', 'q1', 'a2', 'c1', 'q2', 'p1', 's1', 'g1'])
     expect(agentAnswerQuestion.output.parse(madeHome('taken', { push: () => undefined, lose: () => undefined }).get('agent.answerQuestion')!({ sessionId: 'live-mail', requestId: 'q1', answers: null }))).toEqual({ answered: false })
+  })
+
+  it('end a chat after its request was read once in the scene "closed", as worfy says it', async () => {
+    const push = vi.fn()
+    const read = (): unknown => madeClosed.get('agent.requests')!({ sessionId: 'live-label' })
+    const madeClosed = madeHome('closed', { push, lose: () => undefined })
+    expect(agentRequests.output.parse(read()).requests).not.toEqual([])
+    expect(read).toThrow('No live Session live-label')
+    await vi.waitFor(() => expect(push).toHaveBeenCalledTimes(1), { timeout: ms(10_000) })
+    expect(JSON.stringify(push.mock.calls)).not.toContain('live-label')
   })
 
   it('end the connection in the middle of an answer in the scene "broken"', () => {

@@ -20,6 +20,10 @@ const LONG = [
   'npm run labels -- --from labels/table.csv --delete-old',
 ].join('\n')
 
+/** What Codex asks before it changes files: more of them than fit on the screen, and three are deleted. */
+const SIZES = ['small', 'middle', 'large']
+const CHANGES = Array.from({ length: 42 }, (_, n) => ({ path: `labels/shelf-${String(Math.floor(n / 3) + 1).padStart(2, '0')}/${SIZES[n % 3]}.csv`, kind: { type: n > 38 ? 'delete' : 'update' }, diff: '' }))
+
 const MAIL = [
   '+--------------------------------------------+',
   '| Your refund is on its way                  |',
@@ -35,6 +39,17 @@ export const REQUESTS: Readonly<Record<string, readonly OpenRequestEvent[]>> = {
   'live-label': [
     permission('r1', 'npm install label-printer@4', 'Installs the driver of the label printer', { reason: 'npm install is not in the list of what may run without a question' }),
     permission('r2', LONG, 'Writes the table of the labels and prints them again'),
+  ],
+  'live-shelf': [
+    permission('c1', '', '', {
+      subject: CHANGES.map(({ path }) => path).join(', '), toolName: 'fileChange', title: 'Codex wants to change files', description: 'The labels get the new shelf numbers', input: { changes: CHANGES },
+      options: [
+        { id: 'accept', label: 'Accept', kind: 'allow' },
+        { id: 'acceptForSession', label: 'Accept for this Session', kind: 'allow_always' },
+        { id: 'decline', label: 'Decline', kind: 'deny' },
+        { id: 'cancel', label: 'Decline and stop the turn', kind: 'deny' },
+      ],
+    }),
   ],
   'live-mail': [
     {

@@ -24,7 +24,7 @@ import type { ComputerView } from '../link/computers'
 import { wordsFor } from '../link/words'
 import { PermissionAnswers, PermissionShown } from './needs/cards/permission'
 import { QuestionAnswers, QuestionShown } from './needs/cards/question'
-import { AlreadyAnswered, ReplyShown } from './needs/cards/reply'
+import { AlreadyAnswered, ChatClosed, ReplyShown } from './needs/cards/reply'
 import { OldList, OnTheComputer, useGone } from './project'
 
 export function NeedScreen({ navigation, route }: NativeStackScreenProps<Pages, 'Need'>) {
@@ -85,32 +85,35 @@ interface RequestProps {
 /** A permission or a question: what it asks, the way to its chat, and its answer at the end, where the thumb is. */
 function Request({ place, view, home, project, row, listed, chat }: RequestProps) {
   const { computer, session, request: id } = place
-  const { open, request, problem, again } = useRequest(view, place, listed)
+  const old = isOld(view, home)
+  const { end, request, problem, again } = useRequest(view, place, listed, old)
+  /** The long texts of the request that are open: while one is not, nobody can allow it. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const reply = useReply(place)
   const picks = usePicks(place) ?? []
   useEffect(() => () => needs.read({ computer, session, request: id }), [computer, session, id])
   const failed = reply?.state === 'failed'
   // With Read only there is no button and no field: the words of the page say why. By an old list nothing is pressed.
-  const asks = open !== false && (reply === undefined || failed)
+  const asks = end === null && (reply === undefined || failed)
   const may = asks && view.access === 'all'
-  const disabled = view.state !== 'on' || isOld(view, home)
+  const disabled = view.state !== 'on' || old
   // Nothing stands between the field of a question and its Send.
   const fields = may && request?.type === 'question_request'
   const answer = (given: Answer, words: string): void => needs.answer(place, given, words)
+  const Ended = end === 'closed' ? ChatClosed : AlreadyAnswered
   return (
     <>
       {request === undefined || request === null ? (
         <Words testID="need-text">{row.line}</Words>
       ) : request.type === 'permission_request' ? (
-        <PermissionShown request={request} />
+        <PermissionShown request={request} opened={opened} onOpen={(text) => setOpened(new Set(opened).add(text))} />
       ) : (
         <QuestionShown request={request} picks={picks} disabled={disabled} onPick={may ? (next) => needs.pick(place, next) : null} onAnswer={answer} />
       )}
       {!fields && chat}
       <OldList view={view} home={home} />
       {reply !== undefined && !failed && <ReplyShown reply={reply} name={view.name} onUndo={() => needs.undo(place)} />}
-      {reply === undefined && open === false && <AlreadyAnswered />}
-      {failed && open === false && <AlreadyAnswered words={reply.words} />}
+      {end !== null && (reply === undefined || failed) && <Ended words={reply?.words} />}
       {asks && (
         <>
           <Problem text={failed ? reply.problem : ''} testID="need-problem" />
@@ -126,7 +129,7 @@ function Request({ place, view, home, project, row, listed, chat }: RequestProps
               {wordsFor(view).long}
             </Words>
           )}
-          {request !== undefined && request !== null && may && (request.type === 'permission_request' ? <PermissionAnswers request={request} disabled={disabled} onAnswer={answer} /> : <QuestionAnswers request={request} picks={picks} disabled={disabled} onAnswer={answer} />)}
+          {request !== undefined && request !== null && may && (request.type === 'permission_request' ? <PermissionAnswers request={request} opened={opened} disabled={disabled} onAnswer={answer} /> : <QuestionAnswers request={request} picks={picks} disabled={disabled} onAnswer={answer} />)}
         </>
       )}
       {fields && chat}
