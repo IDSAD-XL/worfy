@@ -64,11 +64,24 @@ function messages(log: string): string[] {
 const bridgeCall = (window: Page, channel: string, input?: unknown) =>
   window.evaluate(([name, value]) => (globalThis as unknown as { worfy: Bridge }).worfy.invoke(name as string, value), [channel, input] as const)
 
-/** The state on the screen at both widths in both themes. */
+/** The buttons of the view whose words are wider than they are. */
+const wordsOutside = (window: Page): Promise<(string | null)[]> =>
+  window.locator('.w-acc .w-button').evaluateAll((buttons) =>
+    buttons
+      .filter((button) => {
+        const words = button.ownerDocument.createRange()
+        words.selectNodeContents(button)
+        return words.getBoundingClientRect().width > button.getBoundingClientRect().width + 1
+      })
+      .map(({ textContent }) => textContent),
+  )
+
+/** The state on the screen at both widths in both themes, each button with its words inside it. */
 async function shoot(window: Page, state: string): Promise<void> {
   for (const width of [1280, 700]) {
     await window.setViewportSize({ width, height: 800 })
     const shots = await snapshotThemes(window, `sitting-${state}-${width}`)
+    expect(await wordsOutside(window), `${state} at ${width} px`).toEqual([])
     for (const scheme of ['light', 'dark'] as const) copyFileSync(shots[scheme], join(SCREENS, `${state}-${width}-${scheme}.png`))
   }
   await window.setViewportSize({ width: 1280, height: 800 })

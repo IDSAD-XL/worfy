@@ -433,9 +433,9 @@
   .w-sitting-side__answer > p {
     flex: 1 0 100%;
   }
+  /* As wide as its words at least: one without room goes to the next line. */
   .w-sitting-side__answer > .w-button {
-    flex: 1;
-    min-width: 0;
+    flex: 1 0 auto;
   }
   .w-sitting-doc__page {
     padding: var(--space-4);
