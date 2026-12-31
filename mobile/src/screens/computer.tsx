@@ -68,7 +68,7 @@ function Address({ computer }: { computer: ComputerView }) {
   }
   return (
     <>
-      <Field label="New address" testID="new-address" value={typed} onChangeText={setTyped} keyboardType="url" autoCapitalize="none" autoCorrect={false} />
+      <Field label="New address" testID="new-address" value={typed} onChangeText={setTyped} selectTextOnFocus keyboardType="url" autoCapitalize="none" autoCorrect={false} />
       {problem !== '' && (
         <Words look="small" color="critical" testID="address-problem">
           {problem}
@@ -85,7 +85,7 @@ export function ForgetScreen({ navigation, route }: NativeStackScreenProps<Pages
   const { id, name } = route.params
   const connected = useComputer(id)?.state === 'on'
   const [busy, setBusy] = useState(false)
-  const [end, setEnd] = useState('')
+  const [end, setEnd] = useState<{ title: string; words: string } | null>(null)
   const stays = `${name} keeps this phone in its list until you remove it there: Settings \u2192 Machines.`
 
   async function forget() {
@@ -93,17 +93,17 @@ export function ForgetScreen({ navigation, route }: NativeStackScreenProps<Pages
     try {
       const { told } = await computers.forget(id)
       if (told) navigation.popToTop()
-      else setEnd(`${name} was not told. ${stays}`)
+      else setEnd({ title: `${name} is forgotten`, words: `${name} was not told. ${stays}` })
     } catch (error) {
-      setEnd(`The key stays on the phone: ${wordsOf(error)}. Open the app again and forget it once more.`)
+      setEnd({ title: `${name} is not forgotten yet`, words: `The key stays on the phone: ${wordsOf(error)}. Open the app again and forget it once more.` })
     }
     setBusy(false)
   }
 
-  if (end !== '')
+  if (end !== null)
     return (
-      <Sheet title={`${name} is forgotten`}>
-        <Words testID="forgotten">{end}</Words>
+      <Sheet title={end.title}>
+        <Words testID="forgotten">{end.words}</Words>
         <Button title="Done" onPress={() => navigation.popToTop()} />
       </Sheet>
     )

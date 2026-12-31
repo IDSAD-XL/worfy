@@ -2,7 +2,7 @@
 // network, an app that was in the background. The clock is that of the test.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDemo, DEMO_CODE } from '../src/demo/computer'
-import { createComputers } from '../src/link/computers'
+import { createComputers, NotConnected } from '../src/link/computers'
 import { Connection, Unanswered, WAITS } from '../src/link/connection'
 import { pair, WRONG_CODE } from '../src/link/pairing'
 import type { Heard, Socket } from '../src/link/sockets'
@@ -236,6 +236,66 @@ describe('the app comes to the front', () => {
     expect(dials).toHaveLength(before)
     computers.front(true)
     expect(dials).toHaveLength(before + 2)
+    computers.front(false)
+  })
+})
+
+describe('a computer that opens the connection and never says who it is', () => {
+  it('is not reachable, and a call does not wait for it without end', async () => {
+    const demo = createDemo('1')
+    let mute = true
+    const wire: Wire = {
+      ...demo,
+      addListener: (event, heard) => demo.addListener(event, event === 'message' ? (((given: never) => (mute ? undefined : (heard as (given: never) => void)(given))) as typeof heard) : heard),
+    }
+    const computers = createComputers(wire, { build: '1' })
+    computers.front(true)
+    await computers.start()
+    await vi.advanceTimersByTimeAsync(100)
+    const { id } = computers.get().computers[0] as { id: string }
+    const call = computers.call(id, 'link.ping', undefined, true).catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(WAITS.open)
+    expect(await call).toBeInstanceOf(NotConnected)
+    expect(computers.get().computers[0]?.state).toBe('away')
+    mute = false
+    await vi.advanceTimersByTimeAsync(WAITS.longest)
+    expect(computers.get().computers[0]?.state).toBe('on')
+    computers.front(false)
+  })
+})
+
+describe('an event', () => {
+  it('that comes a second time, or of a stream that is over, is not heard', async () => {
+    const demo = createDemo('1')
+    let computer: (text: string) => void = () => undefined
+    let stream = ''
+    const wire: Wire = {
+      ...demo,
+      addListener(event, heard) {
+        if (event !== 'message') return demo.addListener(event, heard)
+        const hears = (given: { socket: number; text: string }): void => {
+          const frame = JSON.parse(given.text) as { name?: string; payload?: { stream: string } }
+          if (frame.name === 'hello') stream = frame.payload?.stream ?? ''
+          ;(heard as typeof hears)(given)
+          computer = (text) => (heard as typeof hears)({ socket: given.socket, text })
+        }
+        return demo.addListener('message', hears)
+      },
+    }
+    const computers = createComputers(wire, { build: '1' })
+    computers.front(true)
+    await computers.start()
+    await vi.advanceTimersByTimeAsync(100)
+    const heard: unknown[] = []
+    computers.hear(computers.get().computers[0]?.id ?? '', 'x', (payload) => heard.push(payload))
+    const says = (payload: string, n: number, s = stream): void => computer(JSON.stringify({ t: 'event', channel: 'x', payload, s, n }))
+    says('one', 1)
+    says('two', 2)
+    says('one again', 1)
+    says('two again', 2)
+    says('of the old stream', 9, 'old')
+    says('three', 3)
+    expect(heard).toEqual(['one', 'two', 'three'])
     computers.front(false)
   })
 })

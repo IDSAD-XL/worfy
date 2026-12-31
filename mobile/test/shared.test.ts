@@ -79,7 +79,10 @@ describe('the versions', () => {
     const { packages } = walk([...walk(APP).seen].filter((file) => named(file).startsWith('src/shared/')))
     expect(packages).toContain('zod')
     // And the arithmetic of the pairing, which both sides of the Link do.
-    for (const name of [...packages, 'react', '@noble/curves', '@noble/hashes']) expect({ name, version: ours.dependencies[name] }).toEqual({ name, version: theirs.dependencies[name] })
+    for (const name of [...packages, 'react', '@noble/curves']) expect({ name, version: ours.dependencies[name] }).toEqual({ name, version: theirs.dependencies[name] })
+    // Its hashes come with it, so that the app has one copy of them.
+    const curves = JSON.parse(readFileSync(join(MOBILE, 'node_modules', '@noble', 'curves', 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
+    expect(ours.dependencies['@noble/hashes']).toBe(curves.dependencies['@noble/hashes'])
   })
 
   it('of the Hermes compiler is that of React Native in the app', () => {

@@ -220,13 +220,18 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
             : failed.some((opened) => opened.how === 'unreachable' && opened.denied === true)
               ? NO_NETWORK
               : ''
-      const left = this.patientUntil - Date.now()
-      if (left > 0 && refused === undefined) {
-        this.stopPatience()
-        this.stopPatience = alarm(left, () => this.away(why))
-      } else this.away(why)
+      if (refused === undefined) this.giveUp(why)
+      else this.away(why)
       const pause = Math.min(waits.retry * 2 ** this.tries++, waits.longest)
       this.stopRetry = alarm(pause, () => void this.look(false))
+    }
+
+    /** It is away now, or once the short while after a loss is over. */
+    private giveUp(why: string): void {
+      this.stopPatience()
+      const left = this.patientUntil - Date.now()
+      if (left > 0) this.stopPatience = alarm(left, () => this.away(why))
+      else this.away(why)
     }
 
     private away(why: string): void {
@@ -349,7 +354,7 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
         this.patientUntil = Date.now() + waits.short
         void seen.change({ lastSeen: { ...seen.get().lastSeen, [this.id]: link.heardAt } })
         this.set({ state: 'connecting', lastSeen: link.heardAt })
-      }
+      } else this.giveUp('')
       // At once after a connection that held; one that opens and ends again and again is not asked without a pause.
       if (wasOn && Date.now() - this.onAt > waits.retry) this.tries = 0
       const pause = this.tries === 0 && wasOn ? 0 : Math.min(waits.retry * 2 ** this.tries, waits.longest)
