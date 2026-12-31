@@ -149,6 +149,10 @@ describe('the initial marks', () => {
     const sitting = ['acceptance.askToFix', 'acceptance.askToPrepare', 'acceptance.sitting.answer', 'acceptance.sitting.changed', 'acceptance.sitting.get', 'acceptance.sitting.send', 'acceptance.sitting.start', 'acceptance.sitting.takeBack']
     expect(channels.map((channel) => channel.name).filter((name) => /^acceptance\.(sitting|askTo)/.test(name)).sort()).toEqual(sitting)
     expect(local).toEqual(expect.arrayContaining(sitting))
+    // The second window for a check of a screen opens on the computer the person sits at (ticket 06).
+    const checkCopy = ['checkCopy.ask', 'checkCopy.asked', 'checkCopy.changed', 'checkCopy.close', 'checkCopy.get', 'checkCopy.look', 'checkCopy.open', 'checkCopy.say']
+    expect(channels.map((channel) => channel.name).filter((name) => name.startsWith('checkCopy.')).sort()).toEqual(checkCopy)
+    expect(local).toEqual(expect.arrayContaining(checkCopy))
   })
 
   // worfy-link ticket 11: "Add project" on a Linked machine runs every step of the connection on

@@ -60,6 +60,8 @@ export interface SittingSources {
   orchestrator: (projectId: string, keep: NamedInMessage) => Promise<(text: string) => void>
   /** This Machine's platform, as an `owner-check` line names it. */
   platform: OwnerCheckPlatform
+  /** What this worfy is, as an `owner-check` line names it: a check of its screens was made in this copy. */
+  runs?: () => OwnerCheckCopy
   now?: () => number
 }
 
@@ -544,7 +546,7 @@ export class SittingService {
       if (row === undefined) stay.set(check.id, { problem: whyNoRow(rows, check) })
       else if (isDecided(row) || going.some((each) => each.row === row)) stay.set(check.id, { problem: CHECK_DECIDED })
       else if (open > 0) stay.set(check.id, { problem: openOthersText(open) })
-      else going.push({ check, row, decision: { ...decisionOf(check, row, this.sources.platform, queue.stableCommit ?? null), ...(whole ? { after: openOthers(rows, row).map(rowCheckKey) } : {}) } })
+      else going.push({ check, row, decision: { ...decisionOf(check, row, this.sources, queue.stableCommit ?? null), ...(whole ? { after: openOthers(rows, row).map(rowCheckKey) } : {}) } })
     }
     if (stay.size > 0) this.settle(part, stay)
     if (going.length === 0) return { sent: 0, held: 0 }
@@ -611,10 +613,15 @@ function oneLine(text: string): string {
 /**
  * The decision as "Record owner check" takes it: what worfy showed goes with the owner's words, and of a Fail also apart, for
  * its rework Ticket. In the words it reaches an Orchestrator that takes one decision at a time too, which has no `state`.
+ *
+ * A screen of worfy was looked at in the build that ran, so its line names that copy and that commit, whatever the Stable
+ * copy is by now.
  */
-function decisionOf(check: Kept, row: AcceptanceItemRow, platform: OwnerCheckPlatform, stableCommit: string | null): PlacedOwnerCheck {
+function decisionOf(check: Kept, row: AcceptanceItemRow, { platform, runs }: Pick<SittingSources, 'platform' | 'runs'>, stableCommit: string | null): PlacedOwnerCheck {
   const needed = OWNER_CHECK_COPIES.find((each) => each === row.item.needs?.copy)
-  const copy: OwnerCheckCopy = row.stable?.state === 'in' ? 'stable' : (needed ?? 'installed')
+  const screen = row.recipe?.state === 'ready' && row.recipe.place === 'app'
+  const copy: OwnerCheckCopy = screen ? (runs?.() ?? 'dev') : row.stable?.state === 'in' ? 'stable' : (needed ?? 'installed')
+  const commit = screen ? check.commit : copy === 'stable' ? stableCommit : null
   const shown = oneLine(check.shown)
   const where = [shown, ...(check.step === null ? [] : [`step ${check.step}`]), ...(check.commit === null ? [] : [`commit ${check.commit.slice(0, 7)}`])].join(', ')
   return {
@@ -625,7 +632,7 @@ function decisionOf(check: Kept, row: AcceptanceItemRow, platform: OwnerCheckPla
     verdict: check.answer === 'yes' ? 'pass' : 'fail',
     platform,
     copy,
-    sha: copy === 'stable' && stableCommit !== null && OWNER_CHECK_SHA.test(stableCommit) ? stableCommit : '-',
+    sha: commit !== null && OWNER_CHECK_SHA.test(commit) ? commit : '-',
     words: check.answer === 'yes' ? `yes (prepared data: ${shown})` : `${check.words}\n(worfy showed: ${where})`,
     ...(check.answer === 'yes' ? {} : { state: { place: row.recipe?.state === 'ready' ? row.recipe.place : undefined, recipe: row.item.check, step: check.step ?? undefined, build: check.commit ?? undefined } }),
   }

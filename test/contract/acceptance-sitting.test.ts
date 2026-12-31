@@ -463,6 +463,23 @@ describe('sending', () => {
     expect(sentTo(NOTES)).toHaveLength(1)
   })
 
+  it('a screen was looked at in the worfy that runs: the line names that copy and its commit', async () => {
+    const file = join(scratch, SHOP, 'tickets', 'demo', 'checks', '01-1.json')
+    const { open: _open, ...rest } = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    writeFileSync(file, JSON.stringify({ ...rest, place: 'app', open: { view: 'canvas' }, not_real: 'No Session runs' }))
+    // Another service: a recipe that was read is read again only with a change of the Tickets.
+    await acceptance.stop()
+    acceptance = makeAcceptance()
+    await recipesRead()
+    const service = await worfy({ over: { runs: () => 'stable' } })
+    const { checks } = await service.start()
+    const at = checks.findIndex(({ text }) => text === textOf('first'))
+    const seen = { itemText: textOf('first'), shown: 'an empty Project', commit: 'fedcba9876' }
+    await give(service, at, { kind: 'yes', ...seen })
+    await send(service)
+    expect(sentTo(SHOP)).toEqual([`/worfy:owner-check demo 01 1 pass mac stable fedcba9876 ${itemTextHash(textOf('first'))}\n\nOwner's words:\n> yes (prepared data: an empty Project)`])
+  })
+
   it('once an answer has gone, its words are in no file', async () => {
     const service = await worfy()
     await service.start()

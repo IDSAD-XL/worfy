@@ -1,0 +1,250 @@
+// Between the Sitting and its Check copy (worfy-guided-acceptance ticket 06): opens the second window for a check of a screen, takes the
+// answers given there to the Sitting, and says to the Acceptance view what became of it. The Sitting keeps every answer
+// (./sitting.ts), the process is ./check-copy.ts; nothing is kept here past the window.
+//
+// - One copy at a time. The next check goes to the same one when it has the same data, else a new one is started: a copy
+//   whose data a check has changed is still the copy of that data, as the person left it.
+// - The window opens by the button of a check, and goes on by itself as long as the next check of the Sitting is a screen too.
+//   After one that could not be prepared nothing opens by itself.
+// - An answer given in either window counts once and reaches the other. The Sitting refuses it when the check has changed
+//   meanwhile; the words then stay in the strip with the reason.
+// - The window closed without an answer leaves the check as it is.
+import { CHECK_CHANGED, changedRowOf, isDecided, itemRows, nextOpen, refText, rowOf, shownText, type RowWith } from '../../shared/acceptance/sitting'
+import type { AcceptanceItemRow, AcceptanceReady, SittingCheck, SittingState } from '../../shared/ipc/acceptance'
+import type { CheckAnswer, CheckAsk, CheckCopyState } from '../../shared/ipc/check-copy'
+import type { CheckCopy, StartInput } from './check-copy'
+import type { CopyData, LaidOut } from './check-copy-folder'
+import type { AcceptanceService } from './service'
+import type { SittingService } from './sitting'
+
+type AppReady = Extract<AcceptanceReady, { place: 'app' }>
+/** What the driver uses of a copy that runs. */
+export type RunningCopy = Pick<CheckCopy, 'ask' | 'end' | 'endNow' | 'running' | 'laid'>
+
+export interface DriverSources {
+  acceptance: Pick<AcceptanceService, 'get'>
+  sitting: Pick<SittingService, 'get' | 'answer'>
+  /** The root of a Project of the list; undefined for one that left it. */
+  rootOf: (projectId: string) => string | undefined
+  dataDir: (projectId: string) => string
+  readData: (root: string, epic: string, recipe: Pick<AppReady, 'open' | 'data'>, commit: string | null) => Promise<CopyData>
+  start: (input: StartInput, first: (laid: LaidOut) => CheckAsk) => Promise<RunningCopy>
+  /** The commit of this worfy, '' when it names none. */
+  build: () => string
+  /** Takes the folders of the person out of a reason. */
+  plain: (reason: string) => string
+}
+
+interface Open {
+  check: SittingCheck
+  row: RowWith<'ready'>
+  /** Which data the copy has. */
+  key: string
+  copy: RunningCopy
+  ask: CheckAsk
+  /** The view has stood on the screen. */
+  shown: boolean
+}
+
+const NONE = { check: null, state: null, left: null } as const
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+export class CheckCopyDriver {
+  private open: Open | null = null
+  private now: Omit<CheckCopyState, 'build'> = NONE
+  private n = 0
+  private queue: Promise<unknown> = Promise.resolve()
+
+  constructor(
+    private readonly sources: DriverSources,
+    private readonly onChange: (state: CheckCopyState) => void = () => {},
+  ) {}
+
+  state(): CheckCopyState {
+    return { ...this.now, build: this.sources.build() }
+  }
+
+  /** Opens the window for a check of the Sitting. Rejects when it is not one of a screen any more. */
+  show(id: string): Promise<CheckCopyState> {
+    return this.next(async () => {
+      if (!(await this.shows(id, null))) {
+        await this.leave(NONE)
+        throw new Error(CHECK_CHANGED)
+      }
+      return this.state()
+    })
+  }
+
+  /** The person left the checks, or the Sitting ended: the window goes. */
+  close(): Promise<void> {
+    return this.next(async () => {
+      if (this.open !== null || this.now.check !== null) await this.leave(NONE)
+    })
+  }
+
+  /** A check got its answer in the Acceptance view: the window goes on from it. */
+  answered(id: string): Promise<void> {
+    return this.next(async () => {
+      if (this.now.check === id) await this.goOn(id, null)
+    })
+  }
+
+  /** The Sitting changed: a window for a check that is not in it any more goes. */
+  follow({ checks }: Pick<SittingState, 'checks'>): void {
+    const { check } = this.now
+    if (check !== null && !checks.some(({ id }) => id === check)) void this.close()
+  }
+
+  /** This worfy quits, and waits for nothing. */
+  quit(): void {
+    this.open?.copy.endNow()
+  }
+
+  /** One thing at a time: a copy that starts, an answer on its way, a window closed meanwhile. */
+  private next<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task)
+    this.queue = run.catch(() => undefined)
+    return run
+  }
+
+  private heard(task: () => Promise<void>): void {
+    // Not the words of the person: an error of the disk or of the Sitting, which name none.
+    void this.next(task).catch((error: unknown) => console.warn('[acceptance] the check window:', messageOf(error)))
+  }
+
+  private tell(now: Omit<CheckCopyState, 'build'>): void {
+    this.now = now
+    this.onChange(this.state())
+  }
+
+  private async drop(): Promise<void> {
+    const { open } = this
+    this.open = null
+    await open?.copy.end()
+  }
+
+  /** Says `now` at once, and waits for the end of the copy: the next one starts after it. */
+  private async leave(now: Omit<CheckCopyState, 'build'>): Promise<void> {
+    this.tell(now)
+    await this.drop()
+  }
+
+  /** Shows the check; false when it is none of a screen now. `left`: the check the window comes from, when it was answered there. */
+  private async shows(id: string, left: string | null): Promise<boolean> {
+    const { checks, held } = await this.sources.sitting.get()
+    const at = checks.findIndex((each) => each.id === id)
+    const check = checks[at]
+    if (check === undefined) return false
+    const rows = itemRows(await this.sources.acceptance.get())
+    const row = rowOf(rows, check) ?? changedRowOf(rows, check, [...checks, ...held])
+    const root = this.sources.rootOf(check.projectId)
+    if (row === undefined || root === undefined || !isScreen(row) || isDecided(row)) return false
+    const recipe = row.recipe as AppReady
+    const key = JSON.stringify([check.projectId, check.epic, recipe.data, recipe.commit])
+    this.n += 1
+    const { n } = this
+    const askFor = (laid: LaidOut): CheckAsk => ({
+      n,
+      title: recipe.title,
+      ref: `${check.projectName} · ${refText(check)}`,
+      at: at + 1,
+      of: checks.length,
+      open: { view: recipe.open.view, node: recipe.open.session === undefined ? null : (laid.nodes.get(recipe.open.session) ?? null) },
+      look: recipe.look,
+      prepared: recipe.prepared,
+      notReal: recipe.notReal ?? '',
+      refused: null,
+    })
+    const running = this.open
+    this.tell({ check: id, state: 'opening', left })
+    if (running !== null && running.key === key && running.copy.running) {
+      const ask = askFor(running.copy.laid)
+      this.open = { ...running, check, row, ask, shown: false }
+      running.copy.ask(ask)
+      return true
+    }
+    await this.drop()
+    /** The copy these events are of: a later one may run when they are looked at. */
+    const mine = (): Open | null => (this.open !== null && this.open.copy === copy ? this.open : null)
+    let copy: RunningCopy | null = null
+    try {
+      const data = await this.sources.readData(root, check.epic, recipe, recipe.commit)
+      copy = await this.sources.start(
+        {
+          projectDataDir: this.sources.dataDir(check.projectId),
+          data,
+          onSaid: ({ seq, n: of, answer }) =>
+            this.heard(async () => {
+              const open = mine()
+              if (open !== null && open.ask.n === of) await this.said(open, seq, answer)
+            }),
+          onGone: ({ closed, stderr }) =>
+            this.heard(async () => {
+              const open = mine()
+              if (open === null) return
+              if (!open.shown && !closed) return this.broken(open.check, open.row, withLines('The check window ended before it showed anything', stderr))
+              await this.leave({ check: open.check.id, state: 'closed', left: null })
+            }),
+          onLate: (of, stderr) =>
+            this.heard(async () => {
+              const open = mine()
+              if (open !== null && open.ask.n === of) await this.broken(open.check, open.row, withLines('The check window did not show this check within 60 seconds', stderr))
+            }),
+        },
+        askFor,
+      )
+      this.open = { check, row, key, copy, ask: askFor(copy.laid), shown: false }
+    } catch (error) {
+      await this.broken(check, row, this.sources.plain(messageOf(error)))
+    }
+    return true
+  }
+
+  /** What the copy said of the check it shows. */
+  private async said(open: Open, seq: number, answer: CheckAnswer): Promise<void> {
+    const { check, row } = open
+    if (answer.kind === 'shown') {
+      this.open = { ...open, shown: true }
+      return this.tell({ check: check.id, state: 'shown', left: null })
+    }
+    if (answer.kind === 'failed') return this.broken(check, row, answer.error)
+    try {
+      const { version } = await this.sources.sitting.get()
+      const seen = { itemText: row.item.text, shown: shownText(row.recipe), commit: this.sources.build() || null }
+      await this.sources.sitting.answer({ id: check.id, version, answer: answer.kind === 'skip' ? { kind: 'skip' } : answer.kind === 'yes' ? { kind: 'yes', ...seen } : { kind: 'wrong', ...seen, words: answer.words, step: answer.step } })
+    } catch (error) {
+      // The words stand in the strip still: the person decides what becomes of them.
+      const ask = { ...open.ask, refused: { seq, text: messageOf(error) } }
+      this.open = { ...open, ask }
+      open.copy.ask(ask)
+      return
+    }
+    await this.goOn(check.id, check.id)
+  }
+
+  /** From a check that has its answer to the next one, in the window when that is a screen too. */
+  private async goOn(id: string, left: string | null): Promise<void> {
+    const { checks } = await this.sources.sitting.get()
+    const next = nextOpen(checks, checks.findIndex((each) => each.id === id))
+    // The person who closed the window with the answer does not get it again by itself.
+    if (next !== undefined && this.open?.copy.running === true && (await this.shows(next.id, left))) return
+    await this.leave({ ...NONE, left })
+  }
+
+  /** The check could not be prepared: the Sitting says why, and the window goes. */
+  private async broken(check: SittingCheck, row: AcceptanceItemRow, error: string): Promise<void> {
+    let left: string | null = null
+    try {
+      const { version } = await this.sources.sitting.get()
+      const { checks } = await this.sources.sitting.answer({ id: check.id, version, answer: { kind: 'broken', itemText: row.item.text, step: 'open', error: error.slice(0, 1000) } })
+      // An answer given before stays, and the person says what becomes of it: the view does not go on.
+      if (checks.find(({ id }) => id === check.id)?.answer === 'broken') left = check.id
+    } finally {
+      await this.leave({ ...NONE, left })
+    }
+  }
+}
+
+const isScreen = (row: AcceptanceItemRow): row is RowWith<'ready'> => row.recipe?.state === 'ready' && row.recipe.place === 'app'
+
+const withLines = (what: string, stderr: string): string => (stderr === '' ? what : `${what}:\n${stderr}`)

@@ -50,6 +50,7 @@ import { ANSWER_TEXT, answerCheck, answered, askToFix, checksOf, draftKey, fault
 
 const NOT_JUDGED = 'Nobody has judged the result yet: that is your answer.'
 const NOT_SHOWN = 'Wait until the place of the check is shown'
+const NO_WINDOW = 'Look at it in the check window first'
 
 // ── the list: the strip and the groups ──
 
@@ -226,7 +227,13 @@ export function SittingCheckScreen({ queue, sitting, at }: { queue: AcceptanceSt
 }
 
 /** Names what a recipe shows: another section, other pictures or pictures of another state are another place. */
-const placeId = (recipe: AcceptanceReady): string => JSON.stringify(recipe.place === 'text' ? recipe.open : [recipe.writtenFor, recipe.pictures])
+const placeId = (recipe: AcceptanceReady): string => JSON.stringify(recipe.place === 'text' ? recipe.open : recipe.place === 'app' ? [recipe.open, recipe.data] : [recipe.writtenFor, recipe.pictures])
+
+/** The last line of "Prepared by worfy": what the place shows. */
+function openedText(recipe: AcceptanceReady, shown: boolean): string {
+  if (recipe.place !== 'app') return `${shown ? 'Opened' : 'Opening'} ${shownText(recipe)}`
+  return `A second worfy with ${recipe.data === null ? shownText(recipe) : `the made-up data "${shownText(recipe)}"`}`
+}
 
 /** What stands in place of the place of a check; `gone`: no answer to the check counts any more. null: the place can be opened. */
 function insteadOfPlace(queue: AcceptanceState, check: SittingCheck, row: AcceptanceItemRow | undefined): { text: string; gone: boolean } | 'reading' | null {
@@ -255,7 +262,7 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
   const { busy, drafts } = useSitting()
   const root = useProjects()?.projects.find(({ id }) => id === check.projectId)?.path
   /** The place that stands on the screen, and the commit of it; null until one does, and with the id '' once it has left it. */
-  const [shown, setShown] = useState<{ id: string; commit: string } | null>(null)
+  const [shown, setShown] = useState<{ id: string; commit: string | null } | null>(null)
   const [wrong, setWrong] = useState(false)
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -288,7 +295,7 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
   const given = answered(check)
   // The answer was given while the place opened: it stays, and its words may still be changed.
   const stays = given && !changed && (fell !== null || (instead !== null && instead !== 'reading' && !instead.gone))
-  const notShown = fell ?? (instead !== null && instead !== 'reading' ? instead.text : seen === null ? NOT_SHOWN : null)
+  const notShown = fell ?? (instead !== null && instead !== 'reading' ? instead.text : seen === null ? (ready?.place === 'app' ? NO_WINDOW : NOT_SHOWN) : null)
   const saving = busy ? 'Saving…' : null
   const rows = itemRows(queue)
   const others = row !== undefined && isWholeEpic(row) ? openOthers(rows, row, yesOf(sitting)).length : 0
@@ -305,7 +312,7 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
   if (fell !== null) place = <Note text={fell} />
   else if (instead === 'reading') place = <DocumentOutlines />
   else if (instead !== null) place = <Note text={instead.text} />
-  else if (row !== undefined && ready !== null && id !== null) place = <CheckPlace key={id} row={row} recipe={ready} root={root} sitting={sitting} onShown={(commit) => setShown({ id, commit })} onBroken={broken} />
+  else if (row !== undefined && ready !== null && id !== null) place = <CheckPlace key={id} check={check} row={row} recipe={ready} root={root} sitting={sitting} onShown={(commit) => setShown({ id, commit })} onBroken={broken} />
 
   return (
     <div className="w-sitting-check">
@@ -436,7 +443,7 @@ function Before({ check, typed }: { check: SittingCheck; typed: string }) {
 }
 
 function Look({ recipe, shown }: { recipe: AcceptanceReady; shown: boolean }) {
-  const opened = `${shown ? 'Opened' : 'Opening'} ${shownText(recipe)}`
+  const opened = openedText(recipe, shown)
   return (
     <>
       <section>

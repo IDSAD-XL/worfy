@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto'
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { mkdirSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import { checkAnswerFileSchema, checkAskFileSchema, type CheckAnswer, type CheckAsk } from '../../shared/ipc/check-copy'
 import { findOnPath, powershellScriptCommand } from '../agent/env'
@@ -199,9 +199,14 @@ export class CheckCopy {
     }
   }
 
+  /** Whether it can be asked for anything. */
+  get running(): boolean {
+    return !this.gone && this.ending === null
+  }
+
   /** Shows another check, or the same one with a reason why its answer was not taken. */
   ask(ask: CheckAsk): void {
-    if (this.gone || this.ending !== null) return
+    if (!this.running) return
     writeAsk(this.folder, ask)
     if (ask.refused === null) this.expect(ask.n)
   }
@@ -306,19 +311,18 @@ const childOf = (pid: number): KilledChild => ({
 })
 
 /**
- * Ends the copies an earlier worfy left in these data folders of Projects, and removes their folders. `running`: the folders
- * of the copies of this worfy. Without a listing of the processes the folders stay: one could still be in use.
+ * Ends the copies an earlier worfy left in these data folders of Projects, and removes their folders. Called at the start of
+ * worfy, before it has a copy of its own: what lies there then is left. Without a listing of the processes the folders stay:
+ * one could still be in use.
  */
-export async function sweepCheckCopies(projectDataDirs: readonly string[], running: readonly string[] = [], system: CopySystem = appSystem()): Promise<void> {
-  const left = projectDataDirs.flatMap((dir) => {
+export async function sweepCheckCopies(projectDataDirs: readonly string[], system: CopySystem = appSystem()): Promise<void> {
+  const swept = projectDataDirs.flatMap((dir) => {
     try {
       return readdirSync(join(dir, CHECK_COPIES)).map((id) => ({ id, root: join(dir, CHECK_COPIES, id) }))
     } catch {
       return []
     }
   })
-  const own = new Set(running.map((root) => basename(root)))
-  const swept = left.filter(({ id }) => !own.has(id))
   if (swept.length === 0) return
   let pids: number[]
   try {

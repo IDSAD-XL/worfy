@@ -144,7 +144,9 @@ export function acceptanceQueue(projects: readonly QueueProject[], options: Queu
       for (const item of waiting) {
         const group = groupOf(ticket, item, options.now, stable)
         const sent = options.sent?.(project.projectId, ticket, item) ?? null
-        const recipe = group !== 'failed' && sent?.state !== 'sent' && options.recipe !== undefined ? recipeOf(ticket, item, options.recipe) : undefined
+        const said = group !== 'failed' && sent?.state !== 'sent' && options.recipe !== undefined ? recipeOf(ticket, item, options.recipe) : undefined
+        // A screen of worfy opens in the build that runs, and this one is from before the change.
+        const recipe: AcceptanceRecipe | undefined = group === 'update' && said?.state === 'ready' && said.place === 'app' ? { state: 'later', why: 'your Stable copy does not have the change yet: update worfy first' } : said
         const row: AcceptanceRow = {
           kind: 'item',
           ticket: ticketOf(project, ticket),

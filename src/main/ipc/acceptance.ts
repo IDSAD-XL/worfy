@@ -14,6 +14,7 @@
 //
 // The Sitting (worfy-guided-acceptance ticket 03, src/main/acceptance/sitting.ts) is this Machine's own too: every channel of it
 // is `local`, and the answer for a Linked machine has no `recipe`, so its window shows neither the strip nor the groups.
+import { homedir } from 'node:os'
 import { app } from 'electron'
 import {
   acceptanceAskToFix,
@@ -31,8 +32,12 @@ import {
   type AcceptanceRow,
   type AcceptanceState,
 } from '../../shared/ipc/acceptance'
+import { checkCopyChanged } from '../../shared/ipc/check-copy'
 import type { UpdateSnapshot } from '../../shared/ipc/update'
 import { acceptByUse } from '../acceptance/by-use'
+import { CheckCopy, lastLines } from '../acceptance/check-copy'
+import { CheckCopyDriver } from '../acceptance/check-copy-driver'
+import { readData } from '../acceptance/recipe-data'
 import { AcceptanceService } from '../acceptance/service'
 import { SittingService, type NamedInMessage } from '../acceptance/sitting'
 import { readStableBuilds, useRecorder } from '../acceptance/stable-builds'
@@ -41,6 +46,7 @@ import type { ActionLauncher } from '../actions/launch'
 import type { Autopilot } from '../autopilot/run'
 import { onAutopilotState } from '../autopilot/state-listeners'
 import { toEveryWindow } from '../broadcast'
+import { isCheckCopy } from '../check-copy-mode'
 import { runsFromStableCopy } from '../update/stable-copy'
 import { isRemoteCall } from '../link/caller'
 import { linkPlatform } from '../link/messages'
@@ -86,6 +92,7 @@ export function acceptanceHandlers(
   localOnly: () => ReadonlySet<string> = appLocalOnly,
   launcher: () => Promise<Pick<ActionLauncher, 'ownerCheck' | 'ownerCheckList'>> = appLauncher,
   sitting: () => Pick<SittingService, 'get' | 'start' | 'answer' | 'send' | 'takeBack' | 'askToFix' | 'askToPrepare'> = appSitting,
+  answeredHere: (check: string) => Promise<void> = async (check) => sharedCheckCopy?.answered(check),
 ): HandlerModule {
   /** The client holding each id leaves the service when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => void service().unsubscribe(id))
@@ -105,7 +112,12 @@ export function acceptanceHandlers(
     defineHandler(acceptanceByUseNotYet, ({ projectId, epic }) => service().byUseNotYet(projectId, epic)),
     defineHandler(sittingGet, () => sitting().get()),
     defineHandler(sittingStart, () => sitting().start()),
-    defineHandler(sittingAnswer, (answer) => sitting().answer(answer)),
+    defineHandler(sittingAnswer, async (answer) => {
+      const state = await sitting().answer(answer)
+      // The second window goes on from the check answered here; nothing of the answer waits for it.
+      void answeredHere(answer.id)
+      return state
+    }),
     defineHandler(sittingSend, ({ version }) => sitting().send(version)),
     defineHandler(sittingTakeBack, ({ id }) => sitting().takeBack(id)),
     defineHandler(acceptanceAskToFix, (key) => sitting().askToFix(key)),
@@ -201,10 +213,42 @@ export function appSitting(): SittingService {
       autopilotRuns: (projectId) => autopilot === undefined || autopilot.running(projectId) || autopilot.state(projectId).cutOff?.goesOn === true,
       orchestrator: openOrchestrator,
       platform: linkPlatform(),
+      runs: () => (runsFromStableCopy({ packaged: app.isPackaged, execPath: process.execPath, env: process.env }) ? 'stable' : app.isPackaged ? 'installed' : 'dev'),
     },
-    (state) => toEveryWindow((client) => emit(client, sittingChanged, state)),
+    (state) => {
+      toEveryWindow((client) => emit(client, sittingChanged, state))
+      sharedCheckCopy?.follow(state)
+    },
   )
   return sharedSitting
+}
+
+let sharedCheckCopy: CheckCopyDriver | undefined
+/** The commit of this worfy, read once; '' when it names none, and until the Update module has loaded. */
+let build: string | undefined
+
+/** The app's one Check copy at a time (worfy-guided-acceptance ticket 06), over its Sitting; every window of this Machine hears of it. */
+export function appCheckCopy(): CheckCopyDriver {
+  if (sharedCheckCopy === undefined) {
+    // A copy opens no copy: it has no Sitting of the person.
+    if (isCheckCopy()) throw new Error('This is a check copy already')
+    const driver = new CheckCopyDriver(
+      {
+        acceptance: appAcceptance(),
+        sitting: appSitting(),
+        rootOf: (projectId) => projectStore().list().find(({ id }) => id === projectId)?.path,
+        dataDir: (projectId) => projectStore().dataDir(projectId),
+        readData: (root, epic, recipe, commit) => readData({ layout: (of) => projectLayouts().get(of) }, root, epic, recipe, commit),
+        start: (input, first) => CheckCopy.start(input, first),
+        build: () => (update === undefined ? '' : (build ??= update.appRunning().commit)),
+        plain: (reason) => lastLines(reason, [homedir()]),
+      },
+      (state) => toEveryWindow((client) => emit(client, checkCopyChanged, state)),
+    )
+    app.on('will-quit', () => driver.quit())
+    sharedCheckCopy = driver
+  }
+  return sharedCheckCopy
 }
 
 /**

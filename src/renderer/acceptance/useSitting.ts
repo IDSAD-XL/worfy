@@ -3,7 +3,7 @@
 // check on it, and the words typed and not saved yet. An answer main did not take leaves the check on the screen.
 import { useEffect, type MouseEvent } from 'react'
 import { create } from 'zustand'
-import { countOf, itemRows, rowCheckKey, checkKeyOf, type CheckKey, type RowWith, type SeenItem } from '../../shared/acceptance/sitting'
+import { countOf, itemRows, nextOpen, rowCheckKey, checkKeyOf, type CheckKey, type RowWith, type SeenItem } from '../../shared/acceptance/sitting'
 import type { AcceptanceItemRow, AcceptanceState, SittingCheck, SittingState } from '../../shared/ipc/acceptance'
 import type { InvokeInput } from '../../shared/ipc/channels'
 import { invoke, readableReason, subscribe, windowMachine } from '../ipc'
@@ -102,8 +102,7 @@ export const showSummary = (): void => useSittingStore.setState({ view: 'summary
 
 /** The first check without an answer after `at`, round the end; the summary when every check has one. */
 function openNext(at: number): void {
-  const checks = checksOf(useSittingStore.getState().state)
-  const next = [...checks.slice(at + 1), ...checks.slice(0, at + 1)].find(({ answer }) => answer === null)
+  const next = nextOpen(checksOf(useSittingStore.getState().state), at)
   if (next === undefined) showSummary()
   else openCheck(next)
 }

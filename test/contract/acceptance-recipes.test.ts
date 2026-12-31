@@ -281,8 +281,12 @@ describe('what the row says', () => {
     expect(await read({ place: undefined, open: undefined, look: undefined, cannot: 'time', why: 'A week of use' })).toEqual({ state: 'cannot', title: 'The decision reads well', reason: 'time', why: 'A week of use' })
   })
 
-  it('a screen of worfy is not ready until worfy opens it, and is no fault of the recipe', async () => {
-    expect(await read({ place: 'app', open: { view: 'schedules' }, not_real: 'No Session runs' })).toMatchObject({ state: 'cannot', reason: 'app' })
+  it('a screen of worfy is ready, with the view', async () => {
+    expect(await read({ place: 'app', open: { view: 'schedules' }, not_real: 'No Session runs' })).toMatchObject({ state: 'ready', place: 'app', open: { view: 'schedules' }, data: null })
+  })
+
+  it('a Session of worfy is ready, with its data', async () => {
+    expect(await read({ place: 'app', open: { view: 'session', session: 'Orchestrator' }, data: 'data/long-talk', not_real: 'No model answers' })).toMatchObject({ state: 'ready', place: 'app', open: { view: 'session', session: 'Orchestrator' }, data: 'data/long-talk' })
   })
 
   it('a place of a newer worfy says so', async () => {

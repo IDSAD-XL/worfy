@@ -148,8 +148,6 @@ const anyRecipe = z.looseObject({ ...common, look: look.optional(), prepared })
 
 /** A recipe worfy opens, by `place`. */
 export type OpenRecipe = z.infer<typeof textRecipe> | z.infer<typeof picturesRecipe> | z.infer<typeof appRecipe>
-/** A recipe that opens a second worfy on made-up data. */
-export type AppRecipe = z.infer<typeof appRecipe>
 /** A recipe that says why worfy cannot open the check. */
 export type CannotRecipe = z.infer<typeof cannotRecipe>
 export type Recipe = OpenRecipe | CannotRecipe

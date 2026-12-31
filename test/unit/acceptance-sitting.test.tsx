@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AcceptanceGroupName, AcceptanceItemRow, AcceptanceReady, AcceptanceRecipe, AcceptanceRow, AcceptanceState, SittingCheck, SittingState } from '../../src/shared/ipc/acceptance'
 import type { InvokeInput, IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
+import type { CheckCopyState } from '../../src/shared/ipc/check-copy'
 import type { EvidenceItem } from '../../src/shared/workflow/types'
 import { ms } from '../time-scale'
 
@@ -160,7 +161,7 @@ afterEach(() => {
 describe('the list', () => {
   it('the strip counts what is ready, and the three groups say the rest, with the reason', async () => {
     const PC = row(5, 1, '(manual) The tray icon stays', { state: 'cannot', title: 'The tray icon stays', reason: 'machine', why: 'Only Windows has the tray' }, { item: item(1, '(manual) The tray icon stays', { needs: { platform: 'windows', copy: null } }) })
-    const SCREEN = row(5, 2, '(manual) The list opens', { state: 'cannot', title: 'The list opens', reason: 'app', why: 'worfy cannot open its own screens for a check yet' })
+    const SCREEN = row(5, 2, '(manual) The list opens', { state: 'cannot', title: 'The list opens', reason: 'live', why: 'The list fills while a model works' })
     const BROKEN = row(6, 1, '(manual) An empty search', { state: 'broken', title: null, file: 'shop/checks/06-1.json', step: 'look', error: 'look is missing' })
     preload(queue([CARTS, PC, BROKEN], [WHOLE, SCREEN]))
     await show()
@@ -168,7 +169,7 @@ describe('the list', () => {
     expect(screen.getByTestId('sitting-hero').textContent).toContain('2 checks are ready for you')
     expect(groups()).toEqual({
       'worfy can open these 2': ['Carts are kept for 30 daysDemo shop · shop 03 · 1Text to read', 'The whole EpicDemo shop · shop 09 · 1The whole Epic'],
-      'These need more than a screen 2': ['The tray icon staysDemo shop · shop 05 · 1Only Windows has the trayNeeds the PC', 'The list opensDemo shop · shop 05 · 2worfy cannot open its own screens for a check yetA screen of worfy'],
+      'These need more than a screen 2': ['The tray icon staysDemo shop · shop 05 · 1Only Windows has the trayNeeds the PC', 'The list opensDemo shop · shop 05 · 2The list fills while a model worksNeeds a real Session'],
       'Could not be prepared 1': ['An empty searchDemo shop · shop 06 · 1look: look is missingAsk the agent to fix it'],
     })
     // The groups of the queue and the pane stand below, as before.
@@ -807,6 +808,92 @@ describe('the way back to the list', () => {
     await show()
     await screen.findAllByTestId('acceptance-group')
     expect(screen.queryByTestId('sitting-strip')).toBeNull()
+  })
+})
+
+describe('a check of a screen, in the second window (ticket 06)', () => {
+  const appOf = (title: string, data: string | null = 'data/long-talk'): AcceptanceReady => ({ ...shared(title), place: 'app', open: { view: 'session', session: 'Prices' }, data })
+  const LIST = row(3, 1, '(manual) The list opens', appOf('The list opens'))
+  const MENU = row(3, 2, '(manual) The menu opens', appOf('The menu opens'))
+  const NONE: CheckCopyState = { check: null, state: null, build: 'fedcba9', left: null }
+  /** main's second window: `now` is what it says of it. */
+  let copy: CheckCopyState
+  const now = (over: Partial<CheckCopyState>): void => {
+    copy = { ...NONE, ...over }
+    act(() => emit('checkCopy.changed', copy))
+  }
+  const open = (rows: AcceptanceRow[], over: Record<string, Handler> = {}): void => {
+    copy = NONE
+    preload(queue(rows), {
+      'checkCopy.get': () => ({ ok: true, value: copy }),
+      'checkCopy.open': (({ check }: { check: string }) => {
+        now({ check, state: 'opening' })
+        return { ok: true, value: copy }
+      }) as Handler,
+      ...over,
+    })
+  }
+  const place = (): string => screen.getByTestId('sitting-window').textContent
+
+  it('opens by its button, and is answered here once the view stands there', async () => {
+    open([LIST])
+    await begin()
+    expect(place()).toBe('This check opens in a second worfyIts data is made up: none of your Projects and Sessions is in it.Open the check window')
+    expect(sent('checkCopy.open')).toEqual([])
+    expect([inactive('sitting-yes'), inactive('sitting-wrong'), inactive('sitting-skip')]).toEqual([true, true, false])
+    await click('sitting-open-window')
+    await waitFor(() => expect(place()).toContain('Opening…'))
+    expect(sent('checkCopy.open')).toEqual([{ check: '3.1' }])
+    fireEvent.click(screen.getByTestId('sitting-open-window'))
+    expect([sent('checkCopy.open').length, inactive('sitting-yes')]).toEqual([1, true])
+    now({ check: '3.1', state: 'shown' })
+    await active('sitting-yes')
+    expect(screen.getByTestId('sitting-prepared').textContent).toContain('A second worfy with the made-up data "long-talk"')
+    await click('sitting-yes')
+    await screen.findByTestId('sitting-summary')
+    expect(sent('acceptance.sitting.answer')).toEqual([{ id: '3.1', version: 1, answer: { kind: 'yes', itemText: LIST.item.text, shown: 'long-talk', commit: 'fedcba9' } }])
+  })
+
+  it('closed by the person it has no answer, and opens again', async () => {
+    open([LIST])
+    await begin()
+    now({ check: '3.1', state: 'closed' })
+    expect(place()).toContain('The check window is closed')
+    expect([title(), inactive('sitting-yes')]).toEqual(['The list opens', true])
+    expect(screen.getByTestId('sitting-open-window').textContent).toBe('Open it again')
+    await click('sitting-open-window')
+    await waitFor(() => expect(sent('checkCopy.open')).toEqual([{ check: '3.1' }]))
+  })
+
+  it('an answer given there opens the next check here, and leaves alone a person who looks at another', async () => {
+    open([LIST, MENU, MAIL])
+    await begin()
+    // The answers of the Sitting are main's: the view only goes on.
+    act(() => keep({ checks: kept.checks.map((each) => (each.id === '3.1' ? { ...each, answer: 'yes' as const, shown: 'long-talk' } : each)) }))
+    expect(title()).toBe('The list opens')
+    now({ check: '3.2', state: 'opening', left: '3.1' })
+    await waitFor(() => expect(title()).not.toBe('The list opens'))
+    const next = title()
+    now({ left: '3.1' })
+    expect(title()).toBe(next)
+  })
+
+  it('goes with the checks: Finish later closes it, once', async () => {
+    open([LIST])
+    await begin()
+    now({ check: '3.1', state: 'shown' })
+    await click('sitting-later')
+    await screen.findByTestId('acceptance-pane')
+    await waitFor(() => expect(sent('checkCopy.close')).toHaveLength(1))
+  })
+
+  it('says why it did not open', async () => {
+    open([LIST], { 'checkCopy.open': () => ({ ok: false, error: 'The check changed: look at it again' }) })
+    await begin()
+    await click('sitting-open-window')
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    await waitFor(() => expect(JSON.stringify(toasts.getState().toasts)).toContain('The check changed'))
+    expect(place()).toContain('Open the check window')
   })
 })
 

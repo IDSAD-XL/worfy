@@ -67,7 +67,7 @@ describe('the data of an app recipe', () => {
   })
 
   it('is none for a recipe that names none', async () => {
-    const { files, data } = await readData({ layout: () => Promise.reject(new Error('not asked')) }, root, 'shop', { open: { view: 'canvas' } }, 'abcdef1')
+    const { files, data } = await readData({ layout: () => Promise.reject(new Error('not asked')) }, root, 'shop', { data: null, open: { view: 'canvas' } }, 'abcdef1')
     expect(files.size).toBe(0)
     expect(data.sessions).toEqual([])
   })

@@ -230,16 +230,9 @@ describe('what an earlier worfy left', { timeout: ms(60_000) }, () => {
 
   it('is ended, and its folder removed', async () => {
     const { root, child } = await orphan()
-    await sweepCheckCopies([dataDir, join(scratch, 'no-copies')], [], system('stays'))
+    await sweepCheckCopies([dataDir, join(scratch, 'no-copies')], system('stays'))
     await until(() => expect(alive(child)).toBe(false))
     expect(existsSync(root)).toBe(false)
-  })
-
-  it('is left alone when this worfy runs it', async () => {
-    const { root, child } = await orphan()
-    await sweepCheckCopies([dataDir], [root], system('stays'))
-    expect(alive(child)).toBe(true)
-    expect(existsSync(root)).toBe(true)
   })
 
   it('is a folder alone when its pid belongs to another program by now: that program is not touched', async () => {
@@ -250,7 +243,7 @@ describe('what an earlier worfy left', { timeout: ms(60_000) }, () => {
     children.push(other)
     writeFileSync(join(root, 'ask.json'), JSON.stringify({ version: 1, parent: other.pid, ask: null }))
     const kill = vi.fn()
-    await sweepCheckCopies([dataDir], [], system('stays', { kill }))
+    await sweepCheckCopies([dataDir], system('stays', { kill }))
     expect(kill).not.toHaveBeenCalled()
     expect(alive(other)).toBe(true)
     expect(existsSync(root)).toBe(false)
@@ -259,10 +252,10 @@ describe('what an earlier worfy left', { timeout: ms(60_000) }, () => {
   it('stays when the processes could not be listed, or a process does not go', async () => {
     const { root } = await orphan()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    await sweepCheckCopies([dataDir], [], system('stays', { processes: () => Promise.reject(new Error('no ps')) }))
+    await sweepCheckCopies([dataDir], system('stays', { processes: () => Promise.reject(new Error('no ps')) }))
     expect(existsSync(root)).toBe(true)
     expect(warn).toHaveBeenCalledOnce()
-    await sweepCheckCopies([dataDir], [], system('stays', { kill: () => undefined, alive: () => true }))
+    await sweepCheckCopies([dataDir], system('stays', { kill: () => undefined, alive: () => true }))
     expect(existsSync(root)).toBe(true)
     warn.mockRestore()
   })
@@ -300,7 +293,7 @@ describe('the command line of a left copy', () => {
     const root = join(dataDir, 'check-copy', 'k1')
     mkdirSync(root, { recursive: true })
     const killed: (number | undefined)[] = []
-    await sweepCheckCopies([dataDir], [], system('stays', { platform: 'win32', execPath: windows, processes: () => Promise.resolve(`88 "${windows}"\r\n4120 "${windows}" ${copyArgument('k1')}\r\n`), kill: ({ pid }) => killed.push(pid), alive: () => false }))
+    await sweepCheckCopies([dataDir], system('stays', { platform: 'win32', execPath: windows, processes: () => Promise.resolve(`88 "${windows}"\r\n4120 "${windows}" ${copyArgument('k1')}\r\n`), kill: ({ pid }) => killed.push(pid), alive: () => false }))
     expect(killed).toEqual([4120])
     expect(existsSync(root)).toBe(false)
   })

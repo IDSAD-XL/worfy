@@ -4,13 +4,16 @@
 // systems can hold, and no `.git`, whose configuration could name a program. A link is refused, in either.
 import { lstat, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { readRecipeData, recipeDataOf, type AppRecipe } from '../../shared/acceptance/recipe'
+import { readRecipeData, recipeDataOf } from '../../shared/acceptance/recipe'
+import type { AcceptanceReady } from '../../shared/ipc/acceptance'
 import { COMMIT_SHA } from '../../shared/workflow/evidence'
 import { evidenceGit, readBlob, type BlobReader } from '../images/stores'
 import { workflowPlaces, type PlaceOptions } from '../ipc/shell'
 import type { ProjectLayout } from '../workflow/folder'
 import { resolveSource, type RefGitRunner } from '../workflow/main-ref'
 import type { CopyData } from './check-copy-folder'
+
+type AppReady = Extract<AcceptanceReady, { place: 'app' }>
 
 export const DATA_FILES_MAX = 50
 export const DATA_BYTES_MAX = 2 * 1024 * 1024
@@ -85,13 +88,13 @@ export interface DataSources {
 }
 
 /**
- * The data of the app recipe `recipe` of `epic`, as it was at `commit` (null: on the disk). A recipe without `data` opens an
- * empty Project. Rejects with a DataProblem that says what is wrong.
+ * The data of an app recipe of `epic`, as it was at `commit` (null: on the disk). Without `data` the copy opens an empty
+ * Project. Rejects with a DataProblem that says what is wrong.
  */
-export async function readData(sources: DataSources, root: string, epic: string, recipe: Pick<AppRecipe, 'data' | 'open'>, commit: string | null): Promise<CopyData> {
+export async function readData(sources: DataSources, root: string, epic: string, recipe: Pick<AppReady, 'data' | 'open'>, commit: string | null): Promise<CopyData> {
   const { git = evidenceGit, blob = readBlob } = sources
   const files = new Map<string, Uint8Array>()
-  if (recipe.data !== undefined) {
+  if (recipe.data !== null) {
     const path = recipeDataOf(epic, recipe.data)
     if (path === null) throw new DataProblem('the data of the recipe lies outside checks/ of its Epic')
     const layout = await sources.layout(root)
