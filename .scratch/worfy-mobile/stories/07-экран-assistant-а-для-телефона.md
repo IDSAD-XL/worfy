@@ -59,7 +59,7 @@ export const SCREEN_OPS = [
 
 ## 4. Вопрос уходит целиком, но без токенов
 
-Code: `src/main/agent/client-events.ts:462-466` · key lines: 464, 465
+Code: `src/main/agent/client-events.ts:469-473` · key lines: 471, 472
 
 ```ts
 export function requestOfNoSession<E extends OpenRequestEvent>(request: E): E {
