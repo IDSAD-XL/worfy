@@ -69,7 +69,11 @@ xcrun simctl ui "iPhone 17" appearance dark
 xcrun simctl ui "iPhone 17" content_size accessibility-extra-large
 ```
 
-The app opens with the made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456.
+The app opens with the made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456. With `WORFY_HITCH=1` too the
+app stands still for half a second after the first letter in a field, as a slow phone does: a UI test types into it so.
+
+React Native 0.88.2 loses letters there by itself; `modules/worfy-link/ios/TypedText.swift` mends it for every field of the app. A new version of
+React Native needs a look at that file.
 
 ## What it does not do yet
 
