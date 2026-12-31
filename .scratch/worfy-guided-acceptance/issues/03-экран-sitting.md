@@ -94,14 +94,68 @@ Source: [spec.md](../spec.md), «Как это выглядит для чело�
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал. Компоненты только свои (`src/renderer/theme/`, `theme/kit/`).
 
 - [ ] Unit test `canBeChecked`: каждая ветка; приёмка `open` с открытым пунктом без метки не готова; группы очереди на тех же данных прежние.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-queue.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] Contract test: recipe читается из commit-а main, а не из папки; в Silent mode — с диска; символическая ссылка не читается.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-recipes.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] Contract test: ответы и слова пережили новый экземпляр службы; после отправки слов в файле нет; ответ со старой версией отклонён.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] Contract test: «Skip» и закрытое окно не отправили ничего; до **Send** не ушло ни одного сообщения.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] Contract test: Run идёт — ничего не ушло; кончился — ушло ровно по одному разу, и после перезапуска worfy между ними тоже.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] Contract test: текст пункта сменился — ответ не ушёл, остальные ушли.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] Component test: «Yes» неактивна до показа; Enter после перехода не отвечает; без слов не сохранить; строка «принял Epic» последняя.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx test/unit/acceptance-sitting-rules.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] Component test: сломанный recipe уводит пункт в «Could not be prepared», подход идёт дальше.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] `link-access.test.ts`: каждый новый канал — `local`, поимённо; ответ для Linked machine без поля `recipe`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] e2e: от Start checking до Send на трёх пунктах; снимки в обеих темах, 1280 и 700 px, сравнены с прототипом.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
+
+## Итог
+
+В Acceptance над панелями стоит полоса «N checks are ready for you» со **Start checking**, под ней три группы. worfy открывает раздел документа, снимки или Epic целиком, берёт ответ и
+открывает следующее. Ответы лежат на этой Machine и уходят только по Send. Снимки каждого состояния в обеих темах при 1280 и 700 px сравнены с прототипом. Отличия: у строк списка нет
+значков, полоса прижата к левому краю, как панель под ней, а номера шагов не оранжевые: оранжевый в прототипе связывает их с рамками «Show marks» из части 2.
+
+### Решено без владельца
+
+- `app` и recipe для более новой worfy стоят во второй группе: «A screen of worfy», «Needs a newer worfy». Пункт, чья строка `needs:` называет не эту Machine, тоже там, даже с готовым recipe.
+- Место не открылось — recipe сломан до нового commit-а main (в Silent mode — до правки файла) или до перезапуска worfy.
+- Отложенные ответы уходят, когда старт worfy разобрался с прерванными Run-ами, когда Autopilot остановился, и раз в 60 секунд, пока есть что отправлять.
+- worfy остановилась, пока ответ был в пути: есть отметка Sent — ответ стёрт; нет — он остаётся в итоге с причиной, и сама worfy второй раз его не шлёт.
+- К словам владельца добавляется строка `(worfy showed: <место>, step N, commit abcdef1)`. `sha` уходит только с копией `stable`.
+- Каналы `acceptance.sitting.*` закрыты для Assistant-а: слова владельца личные до отправки. `acceptance.askToFix` ему открыт.
+- Проверка, которой во время подхода поставили Pass или Fail в панелях, говорит об этом и предлагает Skip.
+- Второй щелчок двойного ничего не отвечает: следующая проверка встаёт на то же место.
+
+### Вне списка файлов
+
+`src/main/storage/json-file.ts` получил права файла (`mode`), `src/main/index.ts` после старта разрешает отправку отложенных ответов, `src/main/assistant/calls/closed.ts` и `outcomes.ts` —
+новые каналы, `CONTEXT.md` — слово Sitting, `docs/features/evidence.md` и `storage-and-diagnostics.md` — что recipe-ы открываются и где лежат ответы. Ticket-ам 04, 05 и 08 встретятся
+`AcceptanceView.tsx`, `queue.ts` и `src/main/ipc/acceptance.ts`.
+
+### Нарочные поломки
+
+| Пункт | Mutant | Красный test |
+|---|---|---|
+| 1 | `canBeChecked` не смотрит на пункты без метки | `acceptance-queue.test.ts` |
+| 2 | recipe в Full mode читается из папки; символическая ссылка читается | `acceptance-recipes.test.ts` |
+| 3 | номер версии не сверяется; ушедший ответ остаётся в файле | `acceptance-sitting.test.ts` |
+| 4 | «Skip» считается ответом, который уходит | `acceptance-sitting.test.ts` |
+| 5 | Run не замечают ни служба, ни разбор отказа; отметка Sent после перезапуска не читается | `acceptance-sitting.test.ts` |
+| 6 | пункт ищут по номеру, а не по тексту | `acceptance-sitting.test.ts` |
+| 7 | «Yes» активна сразу; фокус не ставится на заголовок; сохранить можно без слов; строка «принял Epic» первая | `acceptance-sitting.test.tsx`, `acceptance-sitting-rules.test.ts` |
+| 8 | сломанный recipe не уводит проверку | `acceptance-sitting.test.tsx` |
+| 9 | `acceptance.askToFix` не `local`; поле `recipe` не вырезано | `link-access.test.ts`, `acceptance-sitting.test.ts` |
+
+У пункта 5 защиты две: служба не шлёт во время Run-а, а если Run начался в этот миг, отказ `ownerCheck` откладывает ответ. Сломать одну мало, test краснеет, когда сняты обе.
+
+### Не проверено
+
+- `test/e2e/acceptance-sitting.spec.ts` написан и не запускался: запускает Orchestrator. Снимки сделаны с HTML компонентов в headless Chrome, а не с собранной worfy.
+- Windows: права 0600 там ничего не значат, остальное проверит CI.
+- Живой Orchestrator ответов Sitting-а не получал.
