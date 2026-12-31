@@ -124,7 +124,7 @@ function gitHas(root) {
 
 ## 6. Что задела ветка
 
-Code: `harness/bin/check-recipe:380-387` · key lines: 380, 384, 387
+Code: `harness/bin/check-recipe:382-389` · key lines: 382, 386, 389
 
 ```js
     if (changed && top === null) process.stderr.write("check-recipe: --changed: the tickets root is outside the repository, every recipe is checked\n")
@@ -169,4 +169,4 @@ Code: `harness/bin/check-recipe:380-387` · key lines: 380, 384, 387
 
 ### 3. Ветка переименовала раздел в spec-е и не тронула ни одного recipe. Почему `check-recipe --changed` всё же найдёт сломанный?
 Ответ: документ раздела входит в то, на чём стоит recipe, поэтому recipe проверяется вместе с ним.
-Строки: `harness/bin/check-recipe:382-387`
+Строки: `harness/bin/check-recipe:384-389`
