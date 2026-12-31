@@ -61,7 +61,7 @@ import { MODEL_LINE } from '../../../shared/masking/model-line'
 import { decoded } from '../../../shared/masking/encoded'
 import { findAllValues, findOfDetectors, isPathUnder } from '../../../shared/masking/pairs'
 import { NOT_MASKED, notResumed, type ReadMaskingSettings, storeRefused } from '../../../shared/masking/unreadable'
-import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable, type PlaceholderTableSnapshot } from '../../../shared/masking/placeholders'
+import { normalized, parsePlaceholder, PLACEHOLDER, placeholderBefore, PlaceholderTable, unfinishedPlaceholder, type PlaceholderTableSnapshot } from '../../../shared/masking/placeholders'
 import { isNameOfSecret, isPlainWord, MIN_LETTERS, MIXED_CASE, spellingPattern, withoutClosingMarks } from '../../../shared/masking/words'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { MaskedNode, MaskedSession, MaskingStore } from '../../masking/store'
@@ -470,8 +470,8 @@ export function cutToLimits<T>(value: T, shape: HistoryShape): T {
 export function cutMasked(text: string, max: number): string {
   if (text.length <= max) return text
   let cut = text.slice(0, max)
-  const open = cut.lastIndexOf('‹')
-  if (open !== -1 && !cut.includes('›', open)) cut = cut.slice(0, open)
+  const open = unfinishedPlaceholder(cut)
+  if (open !== -1) cut = cut.slice(0, open)
   const last = cut.charCodeAt(cut.length - 1)
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut
 }

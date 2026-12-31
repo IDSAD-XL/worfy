@@ -214,6 +214,15 @@ describe('the history of a Session for a Linked machine', () => {
     expect(cutMasked(`a${'\u{1F600}'}`, 2)).toBe('a')
   })
 
+  it('a bracket that begins no placeholder moves no cut, and no cut leaves a part of a placeholder', () => {
+    expect(cutMasked('\u2039 Back to the list', 10)).toBe('\u2039 Back to ')
+    expect(cutMasked('\u2039Back\u2039 to the list', 12)).toBe('\u2039Back\u2039 to th')
+    for (const placeholder of ['\u2039A_1\u203a', '\u2039SECRET_12\u203a', `\u2039${'A'.repeat(41)}_123456789\u203a`]) {
+      for (let max = 1; max < placeholder.length; max++) expect(cutMasked(`${placeholder} and more`, max)).toBe('')
+      expect(cutMasked(`${placeholder} and more`, placeholder.length)).toBe(placeholder)
+    }
+  })
+
   it('keeps the Project’s path, as Session.send keeps the cwd', () => {
     const b = bench(() => ({ level: 'secrets', ownWords: ['demo'] }))
     expect(b.maskers(SESSION).text(`cd ${CWD} && cat demo.txt`)).toMatch(new RegExp(`^cd ${CWD} && cat ‹[A-Z_]+_1›\\.txt$`, 'u'))

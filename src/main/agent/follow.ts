@@ -20,6 +20,11 @@ export function followSessions(client: object, sessions: readonly string[], brie
   follows.set(client, { sessions: new Set(sessions), brief })
 }
 
+/** Whom a text being written is counted for (LinkedBlocks, client-events.ts): another one at each call, so it starts anew. */
+export function listenerOf(client: object): object {
+  return follows.get(client) ?? client
+}
+
 /** The requests that wait for the person, and what became of them: a client hears them of every Session, and whole. */
 const ASKS: ReadonlySet<AgentEvent['type']> = new Set(['permission_request', 'question_request', 'permission_resolved', 'question_resolved'])
 

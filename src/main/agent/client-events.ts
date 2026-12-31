@@ -12,10 +12,12 @@
 //
 // A `delta` is a piece of a text still being written, and a value may be cut between two of them, so no piece is masked
 // alone (LinkedBlocks): a Linked machine gets the text by whole lines, masked from the start of the block, the last line
-// held back. The `text` or `thinking` event that ends the block carries all of it.
+// held back. The `text` or `thinking` event that ends the block carries all of it. Each gets the block from its start: one
+// that comes in the middle, over a new connection or by a new `agent.follow`, lacks nothing.
 //
 // A Linked machine that called `agent.follow` hears the events of the Sessions it named alone (follow.ts), and with
-// `brief` the inputs and the output of tools cut (brief.ts); an event nobody there follows is not masked either.
+// `brief` the inputs and the output of tools cut (brief.ts). An event it does not hear is masked all the same while it is
+// connected, but for a `delta`: a value found there is known then, and hidden in a request that waits for the person.
 //
 // What is told of a Session outside its events goes the same way (worfy-polish ticket 272): an Ask, a notification, the
 // error on a view (textForLinked). Such a text stands in a line beside others, so when its masking fails the line still
@@ -36,7 +38,7 @@ import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
 import { sharedRegistry } from './app-registry'
 import { briefEvent } from './brief'
-import { hears } from './follow'
+import { hears, listenerOf } from './follow'
 import type { EventSink, Session, SessionRegistry } from './session'
 import { EVENT_SHAPE, historyMaskers, newMaskingMemory, NOT_SHOWN, settingsForLinked, type HistoryMasker, type HistoryMasking, type HistoryShape, type MaskText, type SessionMasking } from './session/masking'
 
@@ -512,24 +514,26 @@ export async function serversFromLinked(sessions: MaskedSessions, session: Sessi
 /**
  * Sends one event to every client: `payload` to a window, and what `linked` makes of it to a Linked machine, asked once
  * however many listen. Null: nothing goes to a Linked machine. A failure there is logged, and stops no other client.
- * `takes`: what one Linked machine takes of that, null when it does not hear the event at all; all of it by default.
+ * `takes`: what one Linked machine gets of what `linked` made, null for nothing; all of it by default.
  */
-export function sendToClients<C extends IpcContract[EventName]>(clients: Broadcast, channel: C, payload: Parameters<typeof emit<C>>[2], linked: () => typeof payload | null, takes: (client: EventTarget) => ((made: typeof payload) => typeof payload) | null = () => (made) => made): void {
+export function sendToClients<C extends IpcContract[EventName]>(clients: Broadcast, channel: C, payload: Parameters<typeof emit<C>>[2], linked: () => typeof payload | null, takes: (client: EventTarget, made: () => typeof payload | null) => typeof payload | null = (_client, made) => made()): void {
   let made: { payload: typeof payload | null } | undefined
+  const once = (): typeof payload | null => {
+    if (made === undefined) {
+      // Set first: what failed once is not tried again for the next Linked machine.
+      made = { payload: null }
+      made = { payload: linked() }
+    }
+    return made.payload
+  }
   clients((target) => {
     if (!isRemoteCall({ sender: target })) {
       emit(target, channel, payload)
       return
     }
     try {
-      const taken = takes(target)
-      if (taken === null) return
-      if (made === undefined) {
-        // Set first: what failed once is not tried again for the next Linked machine.
-        made = { payload: null }
-        made = { payload: linked() }
-      }
-      if (made.payload !== null) emit(target, channel, taken(made.payload))
+      const taken = takes(target, once)
+      if (taken !== null) emit(target, channel, taken)
     } catch (error) {
       console.warn(`[masking] an event of ${channel.name} was not sent to a Linked machine`, error)
     }
@@ -538,11 +542,11 @@ export function sendToClients<C extends IpcContract[EventName]>(clients: Broadca
 
 type DeltaEvent = Extract<AgentEvent, { type: 'delta' }>
 
-/** A text the agent is writing: all of it so far, how much of it was masked last, and what of that went out. */
+/** A text the agent is writing: all of it so far, how much of it was masked last, and what of that each listener has (listenerOf). */
 interface Block {
   text: string
   read: number
-  sent: string
+  sent: WeakMap<object, string>
 }
 
 /** Whether a value over several lines may have begun in `text`: its first line stands there. */
@@ -576,7 +580,7 @@ class LinkedBlocks {
       if (blocks === undefined) this.bySession.set(sessionId, (blocks = new Map()))
       const key = this.key(event.parentToolUseId, event.kind)
       const block = blocks.get(key)
-      if (block === undefined) blocks.set(key, { text: event.text, read: 0, sent: '' })
+      if (block === undefined) blocks.set(key, { text: event.text, read: 0, sent: new WeakMap() })
       else block.text += event.text
     } else if (event.type === 'thinking' || (event.type === 'text' && !event.synthetic)) {
       // The block is whole, and this event carries it. A text Claude Code wrote itself ends no block.
@@ -597,15 +601,19 @@ class LinkedBlocks {
     for (const kind of ['text', 'thinking'] as const) this.bySession.get(sessionId)?.delete(this.key(parentToolUseId, kind))
   }
 
+  private block(sessionId: string, event: DeltaEvent): Block | undefined {
+    return this.bySession.get(sessionId)?.get(this.key(event.parentToolUseId, event.kind))
+  }
+
   /**
-   * `event` with the masked text that may go out now; null while there is none. That is the block's whole lines but the
-   * last one: a value of the Project's word list may go on over a line's end. Once a longer value may have begun, or a
-   * later line changed how an earlier one is masked, the rest of the block waits for its `text` event.
+   * `event` with all the masked text of its block that may be out now, for `rest`; null when it brought no new line. That is
+   * the block's whole lines but the last one: a value of the Project's word list may go on over a line's end. Once a longer
+   * value may have begun, the rest of the block waits for its `text` event.
    *
    * shortcut: each new line masks the block from its start, redo when a block of many thousand lines holds main up.
    */
-  next(sessionId: string, event: DeltaEvent, masking: () => LinkedMasking): DeltaEvent | null {
-    const block = this.bySession.get(sessionId)?.get(this.key(event.parentToolUseId, event.kind))
+  settled(sessionId: string, event: DeltaEvent, masking: () => LinkedMasking): DeltaEvent | null {
+    const block = this.block(sessionId, event)
     if (block === undefined) return null
     const whole = block.text.slice(0, block.text.lastIndexOf('\n') + 1)
     if (whole.length === block.read) return null
@@ -614,11 +622,19 @@ class LinkedBlocks {
     if (longValueBegan(whole, values)) return null
     // Not saved: a key still being written would leave one value in the table for each of its lines.
     const masked = masker.text(whole)
-    const settled = masked.slice(0, masked.lastIndexOf('\n', masked.length - 2) + 1)
-    if (settled.length <= block.sent.length || !settled.startsWith(block.sent)) return null
-    const text = settled.slice(block.sent.length)
-    block.sent = settled
-    return { ...event, text }
+    return { ...event, text: masked.slice(0, masked.lastIndexOf('\n', masked.length - 2) + 1) }
+  }
+
+  /**
+   * What `listener` lacks of `settled`; null for nothing. One that came in the middle of the block gets it from its start.
+   * When a later line changed how an earlier one is masked, one that has the earlier waits for the `text` event.
+   */
+  rest(sessionId: string, settled: DeltaEvent, listener: object): DeltaEvent | null {
+    const block = this.block(sessionId, settled)
+    const sent = block?.sent.get(listener) ?? ''
+    if (block === undefined || settled.text.length <= sent.length || !settled.text.startsWith(sent)) return null
+    block.sent.set(listener, settled.text)
+    return { ...settled, text: settled.text.slice(sent.length) }
   }
 }
 
@@ -629,7 +645,7 @@ export function everyClientSink(clients: Broadcast, sessions: () => MaskedSessio
     const registry = sessions()
     const session = registry.get(sessionId)
     if (event.type !== 'delta') return eventForLinked(registry, session, event)
-    return masks(registry) ? blocks.next(sessionId, event, () => linkedMasking(registry, session)) : event
+    return masks(registry) ? blocks.settled(sessionId, event, () => linkedMasking(registry, session)) : event
   }
   return (sessionId, event) => {
     blocks.take(sessionId, event)
@@ -637,11 +653,18 @@ export function everyClientSink(clients: Broadcast, sessions: () => MaskedSessio
       const masked = linked(sessionId, event)
       return masked === null ? null : { sessionId, event: masked }
     }
-    sendToClients(clients, agentEvent, { sessionId, event }, made, (client) => {
+    sendToClients(clients, agentEvent, { sessionId, event }, made, (client, masked) => {
       const heard = hears(client, sessionId, event, (id) => sessionUnder(sessions(), id))
-      if (heard === 'none') return null
+      if (heard === 'none' && event.type === 'delta') return null
+      // Also when it is not heard: a value found in this event is hidden from now on, in a request that comes later too.
+      const whole = masked()
+      if (whole === null || heard === 'none') return null
+      if (whole.event.type === 'delta' && masks(sessions())) {
+        const rest = blocks.rest(sessionId, whole.event, listenerOf(client))
+        return rest === null ? null : { sessionId, event: rest }
+      }
       // Cut once it is masked: a value cut before would show its first part.
-      return (whole) => (heard === 'brief' ? { sessionId, event: briefEvent(whole.event) } : whole)
+      return heard === 'brief' ? { sessionId, event: briefEvent(whole.event) } : whole
     })
   }
 }

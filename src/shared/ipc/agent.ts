@@ -351,13 +351,21 @@ export const agentEvent = eventChannel('agent.event', agentEventEnvelope, 'proje
  *
  * The requests that wait for the person, permissions and questions, and what became of them come whole from every Session.
  * An id a Session had before names it too, and a followed Session stays followed under a new id (its `renamed` event). An id
- * that no Session has now is no error: it is heard once it runs. The view that opens a chat reads the rest itself:
- * `claudeHome.transcript`, `agent.requests`, `agent.controls`.
+ * that no Session has now is no error: it is heard once it runs.
+ *
+ * To open a chat and miss nothing, after each new connection too: first this call; then read the end of the transcript with
+ * `claudeHome.transcript` (`back`), and `agent.requests` and `agent.controls`; drop what both brought by its id (`id` of a
+ * `tool_use`, `toolUseId` of a `tool_result`; the texts of one answer share a `messageId`, so compare the text too); then
+ * read once more from the `cursor` of the answer, and drop doubles again: the file is written a little after the events, so
+ * what happened right before this call may not have been in it yet.
+ *
+ * Each call starts the text being written anew: its first `delta` brings the whole lines of the block from its beginning. So
+ * with the answer of this call the reader drops the unfinished text it has.
  *
  * `brief`: a tool's output, and the texts of its input, cut to 2 000 characters after Masking; a cut event says so in `cut`,
  * and the rest is read as `claudeHome.transcript` says. A worfy before this refuses the call and sends every event whole.
  */
-export const agentFollow = invokeChannel('agent.follow', z.object({ sessions: z.array(sessionId).max(100), brief: z.boolean().default(false) }), z.object({}), 'project', 'read')
+export const agentFollow = invokeChannel('agent.follow', z.object({ sessions: z.array(sessionId).max(20), brief: z.boolean().default(false) }), z.object({}), 'project', 'read')
 
 /**
  * The table "placeholder → value" of a Session's Masking (worfy-prompt-privacy ticket 08): the real values the chat

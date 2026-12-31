@@ -181,8 +181,10 @@ const transcriptBytes = z
  * phone; the same file is read, less is sent. A cut event says so in `cut`. The rest of it: this call without `brief`, with
  * a `cursor` at the event's place in `offsets` (`fileId`: the answer's cursor's) and a small `maxBytes`. The first events of
  * that answer are those of its line. In a Codex thread the place is the event's number from 0 on, and all after it comes
- * too. An event cut on `agent.event` has no place: it is found by its id in a brief read of the end. A worfy before this
- * sends the events whole.
+ * too. Compare the event's id: at the place 0 a file replaced meanwhile is not told by `reset`. An event cut on
+ * `agent.event` has no place: it is found by its id in a brief read of the end; one of a Subagent (`parentToolUseId`) in
+ * such a read of `claudeHome.subagentTranscript`, whose answer is read on in the same way. A worfy before this sends the
+ * events whole.
  */
 export const claudeHomeTranscript = invokeChannel(
   'claudeHome.transcript',

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { textForLinked } from '../../src/main/agent/client-events'
 import type { EventSink, SessionRegistry } from '../../src/main/agent/session'
 import { followSessions, hears } from '../../src/main/agent/follow'
 import { SessionMasker } from '../../src/main/agent/session/masking'
@@ -194,6 +195,7 @@ async function bench({ codex = [] as AgentEvent[] } = {}) {
     return { peer, heard, call, follow: (sessions, brief = false) => call('agent.follow', { sessions, brief }) }
   }
   return {
+    registry,
     window,
     windowHeard,
     connect,
@@ -350,6 +352,125 @@ describe('agent.follow', () => {
     const text = phone.heard.map(({ event }) => (event.type === 'delta' ? event.text : '')).join('')
     expect(text).toMatch(/^The first line names ‹WORD_1›\.\nThe second line\.\n/)
   })
+
+  it('a value read in a Session nobody follows is hidden in what comes of it later: a request, a question, the text of Needs you', async () => {
+    const b = await bench()
+    const phone = b.connect('phone')
+    await phone.follow([TWO])
+    const password = 'Vq9tramLk77'
+    b.send(ONE, gave('t1', `DB_HOST=db.example.com\nDB_PASSWORD=${password}\n`))
+    for (let step = 0; step < 1000; step++) b.send(ONE, says(`Step ${step}`))
+    const command = `echo ${password} | docker login --password-stdin`
+    b.send(ONE, { ...permission, input: { command } })
+    b.send(ONE, { type: 'question_request', requestId: 'q1', toolUseId: 't2', questions: [{ question: `Use ${password}?`, header: 'Login', multiSelect: false, options: [{ label: 'Yes', description: command, preview: null }] }] })
+    expect(kinds(phone.heard)).toEqual(['one permission_request', 'one question_request'])
+    expect(JSON.stringify(phone.heard)).toContain('‹PASSWORD_1›')
+    expect(JSON.stringify(phone.heard)).not.toContain(password)
+    expect(textForLinked(b.registry, { id: ONE, cwd: repo }, (mask) => mask(command))).toBe('echo ‹PASSWORD_1› | docker login --password-stdin')
+  })
+
+  it('takes at most 20 Sessions', async () => {
+    const b = await bench()
+    const phone = b.connect('phone')
+    const ids = Array.from({ length: 21 }, (_, at) => `session-${at}`)
+    expect(await phone.follow(ids.slice(1))).toEqual(OK)
+    expect(await phone.follow(ids)).toMatchObject({ ok: false })
+  })
+})
+
+describe('an answer still being written', () => {
+  const line = (n: number): string => `Line ${n} of ${HIDDEN}.\n`
+  const masked = (from: number, to: number): string => Array.from({ length: to - from + 1 }, (_, at) => `Line ${from + at} of ‹WORD_1›.\n`).join('')
+  const written = (heard: readonly Heard[]): string => heard.map(({ event }) => (event.type === 'delta' ? event.text : '')).join('')
+  /** Lines `from` to `to`, each in two pieces. */
+  const write = (b: Awaited<ReturnType<typeof bench>>, from: number, to: number): void => {
+    for (let n = from; n <= to; n++) for (const part of [line(n).slice(0, 12), line(n).slice(12)]) b.send(ONE, piece(part))
+  }
+
+  it('comes from its beginning to a phone that opens the chat in the middle, while a second computer hears it all', async () => {
+    const b = await bench()
+    const computer = b.connect('computer')
+    const phone = b.connect('phone')
+    await phone.follow([TWO])
+    write(b, 1, 4)
+    expect(phone.heard).toEqual([])
+    await phone.follow([ONE])
+    write(b, 5, 6)
+    // The last line is held back, as for everyone: a value may go on in the next one.
+    expect(written(phone.heard)).toBe(masked(1, 5))
+    expect(written(computer.heard)).toBe(masked(1, 5))
+  })
+
+  it('comes from its beginning again to a phone that went to another chat and came back', async () => {
+    const b = await bench()
+    b.connect('computer')
+    const phone = b.connect('phone')
+    await phone.follow([ONE])
+    write(b, 1, 3)
+    expect(written(phone.heard)).toBe(masked(1, 2))
+    await phone.follow([TWO])
+    write(b, 4, 5)
+    await phone.follow([ONE])
+    phone.heard.length = 0
+    write(b, 6, 7)
+    expect(written(phone.heard)).toBe(masked(1, 6))
+  })
+
+  it('comes to a second computer in the same pieces whatever a phone does', async () => {
+    const heardBy = async (withPhone: boolean): Promise<Heard[]> => {
+      const b = await bench()
+      const phone = withPhone ? b.connect('phone') : null
+      const computer = b.connect('computer')
+      await phone?.follow([TWO])
+      write(b, 1, 3)
+      await phone?.follow([ONE], true)
+      write(b, 4, 5)
+      await phone?.follow([])
+      write(b, 6, 7)
+      b.send(ONE, says(Array.from({ length: 7 }, (_, at) => line(at + 1)).join('')))
+      return computer.heard
+    }
+    const alone = await heardBy(false)
+    expect(alone.map(({ event }) => (event.type === 'delta' ? event.text : event.type))).toEqual([1, 2, 3, 4, 5, 6].map((n) => masked(n, n)).concat('text'))
+    expect(await heardBy(true)).toEqual(alone)
+  })
+
+  it('comes from its beginning over a new connection: what went to the lost one is not missing', async () => {
+    const b = await bench()
+    const before = b.connect('phone')
+    write(b, 1, 3)
+    before.peer.close()
+    const after = b.connect('phone')
+    write(b, 4, 5)
+    expect(written(after.heard)).toBe(masked(1, 4))
+  })
+
+  it('waits for its end where a line that went out reads otherwise by now, and comes as it reads now to a phone that opens the chat', async () => {
+    const b = await bench()
+    const computer = b.connect('computer')
+    const phone = b.connect('phone')
+    await phone.follow([TWO])
+    b.send(ONE, piece('Ask Kestrel.\nSecond.\n'))
+    expect(await b.window('agent.maskPiece', { sessionId: ONE, value: 'Kestrel' })).toMatchObject({ ok: true })
+    await phone.follow([ONE])
+    b.send(ONE, piece('Third.\n'))
+    expect(written(computer.heard)).toBe('Ask Kestrel.\n')
+    expect(written(phone.heard)).toBe('Ask ‹SECRET_1›.\nSecond.\n')
+  })
+
+  it('stops for a phone that opens the chat once a value over several lines may have begun', async () => {
+    const b = await bench()
+    const computer = b.connect('computer')
+    const phone = b.connect('phone')
+    await phone.follow([TWO])
+    write(b, 1, 3)
+    expect(await b.window('agent.maskPiece', { sessionId: ONE, value: 'Nightjar plan\nstep one: Lisbon\nstep two: Porto' })).toMatchObject({ ok: true })
+    b.send(ONE, piece('Nightjar plan\nstep one: Lisbon\n'))
+    await phone.follow([ONE])
+    b.send(ONE, piece('step two: Porto\nThe end.\nMore.\n'))
+    expect(written(phone.heard)).toBe('')
+    expect(written(computer.heard)).toBe(masked(1, 2))
+  })
 })
 
 describe('brief', () => {
@@ -401,6 +522,30 @@ describe('brief', () => {
     }
     const [emoji] = await heardOf(gave('t1', `${'x'.repeat(BRIEF - 1)}\u{1F98A}${'y'.repeat(9)}`))
     expect(emoji).toMatchObject({ content: 'x'.repeat(BRIEF - 1), cut: 11 })
+  })
+
+  it('cuts a text of an input at whole characters and never inside a placeholder', async () => {
+    const input = async (content: string): Promise<unknown> => {
+      const [event] = await heardOf(called('t1', 'Write', { content }))
+      return event?.type === 'tool_use' ? event.input : null
+    }
+    expect(await input(`${'x'.repeat(BRIEF - 1)}\u{1F98A}${'y'.repeat(9)}`)).toEqual({ content: 'x'.repeat(BRIEF - 1) })
+    expect(await input(`${'x'.repeat(BRIEF - 4)} ${HIDDEN} ${'y'.repeat(9)}`)).toEqual({ content: `${'x'.repeat(BRIEF - 4)} ` })
+  })
+
+  it('a bracket like the one of a placeholder cuts nothing off by itself', async () => {
+    const screen = `‹ Back\n${'x'.repeat(2 * BRIEF)}`
+    expect(await heardOf(gave('t1', screen))).toEqual([{ ...gave('t1', screen.slice(0, BRIEF)), cut: screen.length - BRIEF }])
+  })
+
+  it('is one client’s own: the next one gets the event whole', async () => {
+    const b = await bench()
+    const phone = b.connect('phone')
+    const computer = b.connect('computer')
+    await phone.follow([ONE], true)
+    b.send(ONE, gave('t1', LONG))
+    expect(phone.heard).toMatchObject([{ event: { cut: LONG.length - BRIEF } }])
+    expect(computer.heard).toEqual([{ sessionId: ONE, event: gave('t1', LONG) }])
   })
 
   /** One turn of an invented Session: a file read, a build, an edit, and what the agent said of them. */
@@ -460,5 +605,16 @@ describe('brief', () => {
     // The rest of a cut text of a Codex thread: read on from the number of its event.
     const rest = valueOf<Transcript>(await phone.call('claudeHome.transcript', { projectRoot: repo, sessionId: CODEX, cursor: { offset: 1, fileId: valueOf<Transcript>(await phone.call('claudeHome.transcript', { projectRoot: repo, sessionId: CODEX, back, brief: true })).cursor.fileId } }))
     expect(rest.events).toEqual([thread[1]])
+  })
+
+  it('a Subagent and a Codex thread are cut after Masking: no part of a hidden value shows at the cut', async () => {
+    const b = await bench({ codex: [gave('t1', `${'x'.repeat(BRIEF - 6)} ${HIDDEN} ${LONG}`)] })
+    b.write(turn)
+    b.writeSubagent('a1b2c3', turn)
+    const phone = b.connect('phone')
+    const outputs = (answer: IpcResult<unknown>): string[] => valueOf<Transcript>(answer).events.flatMap((event) => (event.type === 'tool_result' && event.cut !== undefined ? [event.content] : []))
+    const shown = [`${'x'.repeat(BRIEF - 6)} `]
+    expect(outputs(await phone.call('claudeHome.subagentTranscript', { projectRoot: repo, sessionId: ONE, agentId: 'a1b2c3', back, brief: true }))).toEqual(shown)
+    expect(outputs(await phone.call('claudeHome.transcript', { projectRoot: repo, sessionId: CODEX, back, brief: true }))).toEqual(shown)
   })
 })

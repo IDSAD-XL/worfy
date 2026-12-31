@@ -520,9 +520,12 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   is sent the whole answer each time, so the protocol version stays 3. A change too large for the connection goes as
   the whole answer, cut to fit. Either way the text is masked first.
 - **A Linked machine may ask to hear some Sessions only.** Every event of every live Session goes to each of them on
-  `agent.event`. A phone shows one chat: with `agent.follow { sessions, brief }` it hears the Sessions it names, until the
-  connection ends or its access level changes. Permission requests, questions and what became of them still come from every
-  Session, whole. No window of worfy asks for this, and a client that does not hears everything (worfy-mobile ticket 18).
+  `agent.event`. A phone shows one chat: with `agent.follow { sessions, brief }` it hears the Sessions it names, 20 at most,
+  until the connection ends or its access level changes. Permission requests, questions and what became of them still come
+  from every Session, whole. No window of worfy asks for this, and a client that does not hears everything (worfy-mobile
+  ticket 18). A text still being written comes from its beginning after each such call and over each new connection. While a
+  Linked machine is connected, the events it does not hear are masked too, so a password an agent read in another chat is
+  hidden in the request that names it. What an agent reads while none is connected is not looked through.
   `brief`, there and in `claudeHome.transcript` and `claudeHome.subagentTranscript`, cuts a tool's output, and the texts of
   its input together, to 2,000 characters. The cut comes after Masking. A cut event carries `cut`, the number of characters
   it lacks, and the reader gets the rest by the same read without `brief`, from the place of that event's line.
