@@ -558,6 +558,16 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   `brief`, there and in `claudeHome.transcript` and `claudeHome.subagentTranscript`, cuts a tool's output, and the texts of
   its input together, to 2,000 characters. The cut comes after Masking. A cut event carries `cut`, the number of characters
   it lacks, and the reader gets the rest by the same read without `brief`, from the place of that event's line.
+- **A phone reads all Projects at once.** `home.watch` answers what the first pages of the phone show of every Project in
+  one message: the Asks it can answer here, how many things wait at the computer, the run of Autopilot, the chats that live
+  and what each does, the Tickets done last, the newest Results and the runs of Schedules within 24 hours (worfy-mobile
+  ticket 17). Then it sends `home.pushed`, at most once a second, with only the Projects that changed; a Project whose
+  chats merely take their next step goes at most once in 5 seconds. For 20 Projects of a usual computer the answer is
+  about 55 KB. A phone with Read only gets it too; a computer and a window are refused, they have the channels of each
+  Project. Each field stands in the schema by name, each list has a longest length, and texts are masked. A Project kept on
+  this Machine only is not in the answer, and nothing counts it. While no phone is subscribed, main reads, follows and times
+  nothing for it. Results are not followed even then: they are read at the subscription and every 5 minutes, one Project
+  after another, so a new one comes up to 5 minutes late. A source that cannot be read leaves its own fields empty.
 - **An answer of a newer shape fails on an older build.** The calling side checks a call's answer against the
   channel's output schema (`src/main/link/remote-calls.ts`). When a newer build widens an answer, a window of an older
   build gets "answered outside the contract" for that call; the call itself has run. The protocol version stays: the
@@ -598,6 +608,7 @@ per retry.
 | The list of Linked machines; switches and levels | `src/main/link/store.ts`, `src/main/link/settings.ts` |
 | Calls from a Linked machine, its two clients | `src/main/link/ipc-adapter.ts` |
 | Which Sessions a Linked machine hears; the cut texts of tools | `src/main/agent/follow.ts`, `src/main/agent/brief.ts` (tests: `test/contract/agent-follow.test.ts`) |
+| All Projects for a phone: the contract, the state and the line of a Project, the reading of a newer answer; the sources in main | `src/shared/ipc/home.ts`, `src/shared/home/`, `src/main/ipc/home.ts`, `src/main/home/` (tests: `test/contract/link-home.test.ts`, `test/contract/home-app.test.ts`, `test/unit/home-read.test.ts`, `test/unit/home-shared.test.ts`) |
 | Calls to a Linked machine, the epoch, the level it gave | `src/main/link/remote-calls.ts` |
 | Paths inside Projects; Projects local to this Machine | `src/main/link/caller.ts` |
 | Keep awake; sleep messages; the journal | `src/main/link/keep-awake.ts`, `src/main/link/sleep-notice.ts`, `src/main/link/log-file.ts` |

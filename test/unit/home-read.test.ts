@@ -296,6 +296,31 @@ describe('the answer for all Projects', () => {
     expect(new Set(stand.reads.map((what) => what.split(' ')[1]))).toEqual(new Set(['usual-00000002']))
     expect(after.projects.map((project, n) => project === before.projects[n])).toEqual([true, false, true])
     expect(named(after, 'usual-00000002').finished.map(({ title }) => title)).toEqual(['Ninth'])
+    // Built again and come out the same, it is the same object: a phone is sent its place alone. So is every one at the safety tick.
+    bench.state.clock += MOTION_MS
+    stand.run('usual-00000002', null)
+    expect((await bench.read()).projects[1]).toBe(after.projects[1])
+    const ticked = await bench.read(true)
+    expect(ticked.projects.map((project, n) => project === after.projects[n])).toEqual([true, true, true])
+    expect(new Set(stand.reads.map((what) => what.split(' ')[1])).size).toBe(3)
+    bench.keeper.closed()
+  })
+
+  it('a read of the Results under way when the last phone goes is the last one', async () => {
+    const stand = new HomeStandIn(dir, { timing: { resultsAgainMs: 1 } })
+    stand.add('p1')
+    stand.add('p2')
+    let open = (): void => undefined
+    stand.held.set('results p1', new Promise((resolve) => (open = resolve)))
+    const { keeper, read, state } = keeping(stand)
+    await read()
+    await until(() => expect(stand.reads).toContain('results p1'))
+    keeper.closed()
+    const { touches } = state
+    open()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(stand.reads.filter((what) => what.startsWith('results'))).toEqual(['results p1'])
+    expect(state.touches).toBe(touches)
   })
 
   it('a Project whose chats alone moved is sent once in 5 seconds; any other change of it at once', async () => {
