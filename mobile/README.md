@@ -20,6 +20,7 @@ new Update and starts none of the jobs that test the window.
 | `modules/worfy-link/` | the Swift module behind `wire.ts`: the encrypted connection and its certificate check, the keys in the Keychain, Bonjour, scrypt; and the pushes: permission, device token, the press. `ios/Push/` opens a sealed one and is built into the extension too; `Tests/` are its own tests |
 | `targets/push/` | the extension of the app that iOS starts for a push: its class, `Info.plist` and entitlements |
 | `plugins/` | `push-extension.ts` puts that extension into the Xcode project each time Expo writes `ios/` |
+| `assets/` | the icon of the app: `icon.svg`, and `icon.png` made from it (the command is in the first) |
 | `hermes/` | runs the shared code in the engine of the app and compares its answers with those of Node |
 | `scripts/` | `install.mjs` builds and installs, `bundle.mjs` bundles, `push-check.mjs` sends a push to your phone, `seal-samples.mjs` writes the samples of the Swift tests |
 | `test/` | tests in Node, without a Mac |
@@ -91,21 +92,31 @@ A computer seals the text, the phone opens it; the push server and Apple see one
   not of today's format, and `node scripts/seal-samples.mjs` writes new ones.
 - **The extension** (`targets/push/`) reads the key from the Keychain and sets title, text, the number on the icon and the ids for a press. It opens no connection,
   writes nothing and logs nothing. Whatever goes wrong, the phone shows the one line.
-- **A press** ends in `createPresses` of `src/push/push.ts`: it shows the Projects, then opens `Need` with `{ computer, project, ask }` as soon as the list of
-  that computer has the thing. After 15 seconds, or when the person has gone on, it opens nothing.
+- **A press** ends in `createPresses` of `src/push/push.ts`: it goes back to the Projects, then opens `Need` with `{ computer, project, ask }` as soon as the list of
+  that computer has the thing. That the thing is not in the list (answered already, the Project gone) counts only once the computer has answered a `link.ping` sent
+  after the press: right after the app is back it takes a dead connection for a living one, and an old list for the newest. When the person has gone on to another
+  page, or 15 seconds have passed without a list, it opens nothing and says nothing.
+- **What is typed stays.** While the person has something typed into a `Field` (`src/kit/typed.ts`), a press brings the app to the front and is dropped: they stay on
+  that page, and the thing waits in the list. A field that is not `Field` or `Search` has to call `noteTyped` itself. `Search` needs none: the page of the Projects stays as it is.
 - **`nativePush.address()`** gives the device token and the key: what a computer needs to send. Both are secrets: over the link only, into no file and no log.
+  iOS may say nothing about the token, neither yes nor no: after 20 seconds the call fails and says so (`ios/DeviceToken.swift`). It asks iOS once the app is on the screen.
 
 **Try it on your iPhone.** You need a push server with its address and the key of a sender ([push-server/README.md](../push-server/README.md)), and the app on the phone
 (`npm run phone`, see "Work on it").
 
 1. In the app: **Computers → Allow notifications**, and **Allow** in the question of iOS. You see: Notifications, "On".
 2. On the Mac: `npm run push-check`. It asks for the address and the key of the sender and shows neither; `--address-file <file>` and `--sender-file <file>` read them from files.
-   The app starts twice on the phone.
+   The app starts twice on the phone: keep it unlocked, with worfy on the screen, until the script says "This Mac can seal for the phone now". Ctrl+C is fine at any
+   time: the script removes the file with the key from the phone first, and says so when it could not.
 3. Close the app (swipe it away), lock the phone, press Enter on the Mac. You see on the phone: "worfy push check", "Push 1, sealed on this Mac at ...", and a 1 on the icon.
 4. `b` and Enter sends one with a changed byte. You see: "worfy: something waits for you", and nothing else.
 
 | You see | What it is |
 |---|---|
+| `the device token is missing: iOS gave no device token within 20 seconds` | the phone does not reach Apple's push service: another network, no VPN, no filter; then once more |
+| `the key is missing` | the Keychain did not give it; the number after `status:` says why, `-34018` that the app is signed without its group |
+| `the app wrote no file` | the phone was locked, or the app did not start. When it could not write, the log of the phone says why: Console on the Mac, `push-check` |
+| `the file with the key is still on the phone` | the phone was locked when the script wanted to remove it: unlock it and open worfy once |
 | only the general line for a good push | the extension did not start or had no key. After a restart: unlock the phone once |
 | `200 gone` | Apple does not know the device token: `APNS_ENVIRONMENT` of the push server is not `sandbox` |
 | `200 refused` | Apple did not take the push; the log of the push server says why. `Apple refuses the topic`: `APNS_TOPIC` there is not the bundle id of the app |
@@ -182,4 +193,5 @@ of React Native needs a look at that file.
 - On the road it does not learn a new port of worfy, which worfy takes only when its own was taken at its start: the person types the address once.
 - worfy sends it no push yet, so after "Allow notifications" nothing comes but the pushes of `npm run push-check`. While the app is open a push shows nothing.
   The number on the icon stays as the last push set it: the app does not take it down yet.
-- It was never signed or put on a phone from this folder: only a Simulator ran it.
+- A pressed push whose computer cannot be reached leaves the person on the Projects without a word. The page that says so and offers "Try again" comes with tickets 08 and 10.
+- No push has reached a phone yet. The app with the extension was signed and put on an iPhone on 2026-12-31, over the one before it, and its links stayed.

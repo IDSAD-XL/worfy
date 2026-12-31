@@ -119,8 +119,10 @@ it('opens the closed app at the thing a pressed push is about, and at the Projec
   expect(device).toBe('')
   simctl('terminate', SIMULATOR, APP_ID)
 
-  deliver({ aps: { alert: { title: 'lantern on attic-desk', body: text }, badge: 3 }, computer: desk.service.machine.id, project: 'lantern', ask: 'session:s1:request:r1', kind: 'answer' })
-  await phone('testAPushOpensTheThingItIsAbout', { TITLE: 'lantern on attic-desk', BODY: text }, 'PushTest')
+  for (const test of ['testAPushOpensTheThingItIsAbout', 'testAPushLeadsFromAnotherPageToTheThing', 'testAPushTakesNobodyFromWhatTheyType']) {
+    deliver({ aps: { alert: { title: 'lantern on attic-desk', body: text }, badge: 3 }, computer: desk.service.machine.id, project: 'lantern', ask: 'session:s1:request:r1', kind: 'answer' })
+    await phone(test, { TITLE: 'lantern on attic-desk', BODY: text }, 'PushTest')
+  }
 
   deliver({ aps: { alert: { body: OPEN_TEXT }, 'mutable-content': 1 }, text: await madeUp(key, 1, { broken: true }) })
   await phone('testAPushThatDidNotOpenLeadsToTheProjects', { BODY: OPEN_TEXT }, 'PushTest')

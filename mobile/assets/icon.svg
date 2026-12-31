@@ -1,0 +1,17 @@
+<!--
+  The icon of the app on a phone: build/brand/icon.svg to the edges, without its border and its round corners. iOS cuts the corners
+  itself and takes no transparent picture. icon.png is made from this file on a Mac, through a JPEG, which has no transparency:
+    sips -s format jpeg -s formatOptions 100 mobile/assets/icon.svg -o /tmp/icon.jpg
+    sips -s format png /tmp/icon.jpg -o mobile/assets/icon.png
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 120 120">
+  <rect width="120" height="120" fill="#1B1A18"/>
+  <circle cx="60" cy="60" r="46" fill="none" stroke="#3B3834" stroke-width="3"/>
+  <path d="M30 46 C34 64 39 80 44 80 C51 80 55 56 60 56 C65 56 69 80 76 80 C81 80 86 64 90 46" fill="none" stroke="#ECE8E1" stroke-width="5.5" stroke-linecap="round"/>
+  <circle cx="30" cy="46" r="5" fill="#ECE8E1"/>
+  <circle cx="44" cy="80" r="5" fill="#ECE8E1"/>
+  <circle cx="76" cy="80" r="5" fill="#ECE8E1"/>
+  <circle cx="90" cy="46" r="5" fill="#ECE8E1"/>
+  <circle cx="60" cy="56" r="9.5" fill="#C8F25A"/>
+  <circle cx="89.6" cy="24.8" r="5.5" fill="#C8F25A"/>
+</svg>

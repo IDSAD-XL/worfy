@@ -61,7 +61,7 @@ public final class PushDelegate: ExpoAppDelegateSubscriber, UNUserNotificationCe
  */
 @MainActor private func onTheScreen() async {
   // It listens before it looks, so that nothing falls between the two.
-  var turns = NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification).makeAsyncIterator()
+  let turns = NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification).makeAsyncIterator()
   if UIApplication.shared.applicationState != .active { _ = await turns.next() }
 }
 

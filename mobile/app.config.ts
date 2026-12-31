@@ -18,6 +18,7 @@ const config: ExpoConfig = {
   version,
   platforms: ['ios'],
   orientation: 'portrait',
+  icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
   ios: {
     bundleIdentifier: local.bundleId ?? 'com.example.worfy',

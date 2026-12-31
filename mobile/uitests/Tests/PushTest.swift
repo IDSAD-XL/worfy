@@ -63,6 +63,34 @@ final class PushTest: Hands {
     stop()
   }
 
+  /** The page of another computer, over that of the computers. */
+  private func openLink() {
+    start()
+    appears(app.buttons["Computers"], 40)
+    press("Computers")
+    press("Link another computer")
+    appears(app.textFields["address"])
+  }
+
+  func testAPushLeadsFromAnotherPageToTheThing() throws {
+    openLink()
+    try open(notice())
+    appears(app.navigationBars["Waits for you"], 60)
+    // It lies over the first page, and nothing of the way before is left.
+    app.navigationBars.buttons["Projects"].tap()
+    appears(app.buttons["Computers"])
+    stop()
+  }
+
+  func testAPushTakesNobodyFromWhatTheyType() throws {
+    openLink()
+    type("192.0.2.77:1", into: "address")
+    try open(notice())
+    XCTAssertFalse(app.navigationBars["Waits for you"].waitForExistence(timeout: 5))
+    XCTAssertEqual(app.textFields["address"].value as? String, "192.0.2.77:1")
+    stop()
+  }
+
   func testAPushThatDidNotOpenLeadsToTheProjects() throws {
     XCTAssertNotEqual(app.state, .runningForeground)
     let notice = try notice()
