@@ -318,6 +318,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'agent.capabilities',
     'agent.commands',
     'agent.controls',
+    // Which Sessions the caller hears (worfy-mobile ticket 18): it narrows its own events and touches nobody else's.
+    'agent.follow',
     'agent.list',
     // The MCP servers of a Session and how each one is (worfy-mcp-live ticket 02): reading, as the Session's events.
     'agent.mcp',

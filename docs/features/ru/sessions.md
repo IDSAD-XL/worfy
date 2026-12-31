@@ -1350,7 +1350,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 **Поток данных.** Окно вызывает `agent.send`. Handler сообщает input observer-ам, проверяет вложения и передаёт сообщение
 Session, сохраняя порядок сообщений одной Session. Session передаёт его в SessionHandle своего Vendor-а, а во время turn-а —
 в очередь. Driver Vendor-а превращает сообщения своего агента в `AgentEvent`-ы — общую схему, в которую разбираются и файлы
-transcript-ов ([Vendors](vendors.md)). События идут всем клиентам по `agent.event`, а store в renderer хранит 5000 последних
+transcript-ов ([Vendors](vendors.md)). События идут всем клиентам по `agent.event` (Linked machine может попросить [только некоторые Session-ы](link.md)), а store в renderer хранит 5000 последних
 для каждой Session. События Subagent-а (его вызовы, ответы на них, его текст) в их число не входят: у каждого Subagent-а
 свои 100 последних, так что Subagent-ы не вытесняют ни одного из 5000. Список уходит, когда задача Subagent-а кончилась
 или его дерево говорит, что он кончился (live Session Codex не шлёт события о конце Subagent-а, которого запустил Subagent); конец в дереве раньше

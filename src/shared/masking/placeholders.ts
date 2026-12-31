@@ -57,6 +57,9 @@ export const PLACEHOLDER = /‹[A-Z][A-Z_]{0,40}_[0-9]{1,9}›/g
 const LONGEST = 53
 const AT_END = new RegExp(`${PLACEHOLDER.source}$`)
 
+/** Where the unfinished PLACEHOLDER at the end of `text` begins; -1 when it ends in none. A bracket with other words after it begins none. */
+export const unfinishedPlaceholder = (text: string): number => text.search(/‹(?:[A-Z][A-Z_]{0,40}(?:_[0-9]{0,9})?)?$/)
+
 /** The placeholder `text` has right before `end`, if any. */
 export const placeholderBefore = (text: string, end: number): string | undefined => AT_END.exec(text.slice(Math.max(0, end - LONGEST), end))?.[0]
 
