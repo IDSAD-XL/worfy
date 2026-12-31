@@ -1,18 +1,44 @@
 // The two diagrams of the Guide's Topic Autopilot (worfy-guide ticket 06): a thing drawn in both has
 // the same colour group in both, so the reader sees one Orchestrator, not two. And the labels of every
 // Topic's diagrams (worfy-guide-refresh ticket 23): none covers a label, a block, an area caption or a frame.
+// And the texts inside the blocks (worfy-polish ticket 617): none runs past the right side of its block.
 import type { ComponentType, ReactElement } from 'react'
 import { describe, expect, it } from 'vitest'
 import { GUIDE_CONTENT, GUIDE_STRINGS, type SceneProps } from '../../src/renderer/guide/content'
 import en from '../../src/renderer/guide/topics/autopilot/en.json'
 import ru from '../../src/renderer/guide/topics/autopilot/ru.json'
 import { AUTOPILOT_FLOW, AUTOPILOT_SCENE } from '../../src/renderer/guide/topics/autopilot/spec'
-import { boxOf, edgeId, edgeShape, labelBox, litParts, type Box, type SceneSpec } from '../../src/renderer/guide/scene/model'
+import { boxOf, edgeId, edgeShape, labelBox, litParts, noteLines, type Box, type SceneSpec } from '../../src/renderer/guide/scene/model'
 
 /** Each block of `spec` by its English title. */
 function byTitle(spec: SceneSpec, labels: Readonly<Record<string, string>>): Map<string, string> {
   return new Map(spec.blocks.map((block) => [labels[block.id] ?? block.id, block.group]))
 }
+
+/**
+ * How wide a character of a diagram is in the system font of macOS at the weight of a title, as a share
+ * of the font size: measured in headless Chrome (worfy-polish ticket 617) and grouped, each group with
+ * its average. A character in no group counts as the widest.
+ */
+const CHARACTER_WIDTHS: readonly (readonly [number, string])[] = [
+  [0.285, ' \u00a0ijl|'],
+  [0.335, "I/',.:;·"],
+  [0.41, 'ft()r‹›'],
+  [0.51, '-1*гт'],
+  [0.59, '?szxvcaykeJLF_зьхяэсвакеёуГ'],
+  [0.635, 'onuhpqbdg27T–члопбнийр'],
+  [0.675, '034568+<>~EPSBRYZцдЗТУБРВ'],
+  [0.735, 'KVXACDUNGКЯХАЧСЛ'],
+  [0.795, 'HOQПОИНмфыДЦ'],
+  [0.91, 'wMm@…✓—→⌘жюшщФМ'],
+]
+const WIDEST = 1.02
+/** A note is lighter than a title, and its characters a little narrower. */
+const NOTE_WEIGHT = 0.97
+
+/** About how wide `text` is at `size` px: for a text wider than 100 px, 0 to 6 % more than Chrome measures. */
+const textWidth = (text: string, size: number): number =>
+  size * [...text].reduce((sum, character) => sum + (CHARACTER_WIDTHS.find(([, group]) => group.includes(character))?.[0] ?? WIDEST), 0)
 
 describe('the diagrams of the Topic Autopilot', () => {
   const scene = byTitle(AUTOPILOT_SCENE, en.scene.labels)
@@ -105,6 +131,26 @@ describe('the labels of every Topic', () => {
 
   it.each(diagrams)('%s: no lit label covers another lit label, a block, an area caption or a frame, or leaves the diagram', (_diagram, spec, labels) => {
     expect(collisions(spec, labels)).toEqual([])
+  })
+
+  // Where LivingScene.tsx starts each text of a block, and the font size guide.css gives it. The note of
+  // a tab stands outside the tab, and a chip's note is not drawn.
+  const TITLES = { node: { left: 26, size: 13 }, tab: { left: 25, size: 14 }, chip: { left: 23, size: 12 } }
+  const NOTE_LEFT = 12
+
+  it.each(diagrams)('%s: no title or note runs past the right side of its block', (_diagram, spec, labels) => {
+    const past = spec.blocks.flatMap((block) => {
+      const shape = block.shape ?? 'node'
+      const { width } = boxOf(block)
+      const title = labels[block.id]!
+      const lines = shape === 'node' ? noteLines(labels[`${block.id}Note`] ?? '', width) : []
+      const ends: [string, number][] = [
+        [title, TITLES[shape].left + textWidth(title, TITLES[shape].size)],
+        ...lines.map((line): [string, number] => [line, NOTE_LEFT + NOTE_WEIGHT * textWidth(line, lines.length === 1 ? 11 : 10.5)]),
+      ]
+      return ends.filter(([, end]) => end > width).map(([text, end]) => `${block.id}: "${text}" ends at ${Math.round(end)} of ${width}`)
+    })
+    expect(past).toEqual([])
   })
 
   it.each(diagrams)('%s: every block, area caption, Edge label and step has its text', (_diagram, spec, labels) => {

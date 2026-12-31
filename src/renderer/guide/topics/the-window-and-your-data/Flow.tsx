@@ -27,7 +27,7 @@ const WINDOW_FLOW_SPEC: SceneSpec = {
     { id: 'target', x: 16, y: 280, group: 'machine' },
     { id: 'figure', x: 16, y: 400, group: 'machine' },
     // The main process.
-    { id: 'store', x: 408, y: 40, group: 'machine' },
+    { id: 'store', x: 399, y: 40, group: 'machine', width: 178 },
     { id: 'sessions', x: 408, y: 160, group: 'agents' },
     { id: 'notifier', x: 408, y: 280, group: 'machine' },
     { id: 'sampler', x: 408, y: 400, group: 'machine' },

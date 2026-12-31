@@ -32,10 +32,11 @@ export const WORKFLOW_SCENE: SceneSpec = {
     { id: 'epic', x: 52, y: 88, group: 'workflow', shape: 'tab', width: 72 },
     { id: 'wave', x: 446, y: 91, group: 'workflow', shape: 'chip', width: 150 },
     { id: 'ticketDone', x: 176, y: 168, group: 'workflow' },
-    { id: 'ticketReady', x: 436, y: 168, group: 'workflow' },
+    // The open Ticket's card is as wide as the bound agent's line under it.
+    { id: 'ticketReady', x: 436, y: 168, group: 'workflow', width: 180 },
     // Right under the open Ticket's card, as parts of it: the bound agent's line (computed from its events, stored
     // nowhere) and the Changes button, whose view reads git and keeps nothing.
-    { id: 'agentLine', x: 436, y: 232, group: 'agents', shape: 'chip', width: 160 },
+    { id: 'agentLine', x: 436, y: 232, group: 'agents', shape: 'chip', width: 180 },
     { id: 'changes', x: 436, y: 264, group: 'workflow', topic: 'pull-requests', page: page('changes'), shape: 'chip', width: 92 },
     // Under Changes, the chip Evidence n/m: computed from the Ticket file, stored nowhere.
     { id: 'evidence', x: 436, y: 298, group: 'workflow', topic: 'evidence-and-acceptance', page: page('evidence'), shape: 'chip', width: 92 },
@@ -60,7 +61,7 @@ export const WORKFLOW_SCENE: SceneSpec = {
     // meet with their lit labels.
     { from: 'ticketReady', to: 'session', label: 'shipTicket', fromSide: 'left', toSide: 'top', fromShift: 20, toShift: 40, labelAt: 0.55 },
     { from: 'session', to: 'ticketReady', label: 'binding', fromSide: 'top', toSide: 'left', fromShift: -64, toShift: 6 },
-    { from: 'session', to: 'agentLine', label: 'stepLine', fromSide: 'right', toSide: 'bottom', fromShift: -14, toShift: 66, labelAt: 0.39 },
+    { from: 'session', to: 'agentLine', label: 'stepLine', fromSide: 'right', toSide: 'bottom', fromShift: -14, toShift: 56, labelAt: 0.39 },
     { from: 'session', to: 'files', label: 'ticketClaim', fromSide: 'right', toSide: 'left', fromShift: 14, toShift: 14, labelAt: 0.46 },
     { from: 'pipeline', to: 'ticketReady', label: 'stepper', toShift: -12, labelAt: 0.38 },
     { from: 'files', to: 'pipeline', label: 'status' },
