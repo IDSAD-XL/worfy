@@ -1,178 +1,263 @@
 // One WebSocket to worfy's Link server: TLS 1.3 with the phone's certificate, the computer known by the SHA-256 of its own
-// (never by the system's trust), the version header, text frames of JSON.
+// (never by the system's trust), and text frames.
+//
+// The upgrade and the frames are written here, over a plain TLS connection, and not left to NWProtocolWebSocket: that one tells of
+// a refused upgrade only that the connection was aborted, while worfy says in the status and the body why it refuses (removed,
+// another protocol, an expired code). And here it is in one place that nothing is written before the certificate has been checked.
 import CryptoKit
 import Foundation
 import Network
 import Security
 
 public struct LinkError: LocalizedError, Equatable {
-  public let message: String
-  init(_ message: String) { self.message = message }
-  init(silentFor seconds: Double) { self.init("The computer did not answer in \(String(format: "%g", seconds)) s") }
-  public var errorDescription: String? { message }
+  public let errorDescription: String?
+  public init(_ message: String) { errorDescription = message }
 }
 
-public struct Address: Codable, Equatable, Sendable {
-  public var host: String
-  public var port: UInt16
+public struct Address: Equatable, Sendable {
+  public let host: String
+  public let port: UInt16
 
   /** `host:port`, an IPv6 address in brackets. */
   public init?(_ text: String) {
-    let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let colon = text.lastIndex(of: ":"), let port = UInt16(text[text.index(after: colon)...]), port > 0 else { return nil }
     let host = text[..<colon].trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
     guard !host.isEmpty else { return nil }
-    self.host = host
-    self.port = port
+    (self.host, self.port) = (host, port)
   }
 
   /** As a person types it. */
   public var text: String { host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)" }
 }
 
-/** How long the phone waits for a computer, in seconds. A test takes shorter ones. */
-public struct Waits: Sendable {
-  /** For each answer while they pair, as worfy does (src/main/link/pairing.ts). */
-  let step: Double
-  /** For the answer to a call. */
-  let answer: Double
-  /** Before a ping, and for its pong: a ping goes every 20 seconds. */
-  let pause: Double
-  let pong: Double
-
-  public init(step: Double = 15, answer: Double = 30, pause: Double = 10, pong: Double = 10) {
-    (self.step, self.answer, self.pause, self.pong) = (step, answer, pause, pong)
-  }
+/** What came of opening a socket: `Opened` of src/link/wire.ts. */
+public enum Opened: Equatable, Sendable {
+  case open(fingerprint: Data)
+  case refused(status: Int, body: String)
+  case stranger
+  /** `denied`: iOS does not let the app into the local network. */
+  case unreachable(String, denied: Bool)
 }
 
-final class Socket {
-  static let protocolVersion = 3
-  private let connection: NWConnection
-  private let queue = DispatchQueue(label: "worfy.link")
+public enum SocketEvent: Equatable, Sendable {
+  case message(String)
+  case part
+  case pong
+  case closed(code: UInt16?, why: String)
+}
 
-  /** `pin`: the SHA-256 of the computer's certificate; nil only while pairing, where SPAKE2 holds it. */
-  private init(_ address: Address, path: String, identity: PhoneIdentity, pin: Data?, token: String?) throws {
+public func randomBytes(_ count: Int) -> Data {
+  SymmetricKey(size: SymmetricKeySize(bitCount: count * 8)).withUnsafeBytes { Data($0) }
+}
+
+public final class Socket: @unchecked Sendable {
+  /** Everything of a socket happens here, one thing after another. */
+  private let queue = DispatchQueue(label: "worfy.link.socket")
+  private let connection: NWConnection
+  private let address: Address
+  private let request: String
+  private let key: String
+  private let pin: Data?
+  private let heard: @Sendable (SocketEvent) -> Void
+
+  private var opening: ((Opened) -> Void)?
+  /** The certificate the computer showed in this connection. */
+  private var certificate: Data?
+  private var stranger = false
+  private var head = Data()
+  private var status: Int?
+  private var upgraded = false
+  private var reader = FrameReader()
+  private var over = false
+  private var partAt = Date.distantPast
+
+  /**
+   * `pin`: the SHA-256 of the computer's certificate; nil only while pairing, where SPAKE2 proves it. `token` goes out only with a
+   * pin, after the certificate was found to be the right one. `heard` is called once the socket is open.
+   */
+  public init(_ address: Address, path: String, protocolVersion: Int, identity: PhoneIdentity, pin: Data?, token: String?, heard: @escaping @Sendable (SocketEvent) -> Void) throws {
+    (self.address, self.pin, self.heard) = (address, pin, heard)
+    key = randomBytes(16).base64EncodedString()
+    // worfy asks for a Host that names the port (src/main/link/checks.ts).
+    var lines = [
+      "GET \(path) HTTP/1.1", "Host: \(address.text)", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Key: \(key)", "Sec-WebSocket-Version: 13",
+      "x-worfy-link-protocol: \(protocolVersion)",
+    ]
+    if pin != nil, let token { lines.append("Authorization: Bearer \(token)") }
+    request = lines.joined(separator: "\r\n") + "\r\n\r\n"
+
     let tls = NWProtocolTLS.Options()
     let security = tls.securityProtocolOptions
     sec_protocol_options_set_min_tls_protocol_version(security, .TLSv13)
     sec_protocol_options_set_local_identity(security, try identity.identity())
-    let box = Box()
-    sec_protocol_options_set_verify_block(security, { _, trust, complete in
-      let chain = SecTrustCopyCertificateChain(sec_trust_copy_ref(trust).takeRetainedValue()) as? [SecCertificate]
-      guard let certificate = chain?.first.map({ SecCertificateCopyData($0) as Data }) else { return complete(false) }
-      box.certificate = certificate
-      complete(pin == nil || Data(SHA256.hash(data: certificate)) == pin)
-    }, queue)
-    let web = NWProtocolWebSocket.Options()
-    web.autoReplyPing = true
-    web.maximumMessageSize = 16 * 1024 * 1024
-    // Network.framework writes a Host without the port, and worfy asks for one that names it (src/main/link/checks.ts).
-    var headers = [(name: "x-worfy-link-protocol", value: String(Socket.protocolVersion)), (name: "Host", value: address.text)]
-    if let token { headers.append((name: "Authorization", value: "Bearer \(token)")) }
-    web.setAdditionalHeaders(headers)
-    let parameters = NWParameters(tls: tls)
-    parameters.defaultProtocolStack.applicationProtocols.insert(web, at: 0)
-    guard let url = URL(string: "wss://\(address.text)\(path)") else { throw LinkError("The address is not right") }
-    connection = NWConnection(to: .url(url), using: parameters)
-    self.box = box
+    // A resumed session shows no certificate, and the check below would not run.
+    sec_protocol_options_set_tls_resumption_enabled(security, false)
+    sec_protocol_options_set_tls_tickets_enabled(security, false)
+    let check = Check()
+    sec_protocol_options_set_verify_block(security, { _, trust, complete in complete(check.passes?(trust) ?? false) }, queue)
+    let tcp = NWProtocolTCP.Options()
+    tcp.noDelay = true
+    guard let port = NWEndpoint.Port(rawValue: address.port) else { throw LinkError("The address is not right") }
+    connection = NWConnection(host: NWEndpoint.Host(address.host), port: port, using: NWParameters(tls: tls, tcp: tcp))
+    check.passes = { [weak self] trust in self?.passes(trust) ?? false }
   }
 
-  private final class Box: @unchecked Sendable { var certificate: Data? }
-  private let box: Box
+  private final class Check: @unchecked Sendable { var passes: ((sec_trust_t) -> Bool)? }
 
-  /** The DER of the certificate the computer showed, once the handshake is over. */
-  var peerCertificate: Data { box.certificate ?? Data() }
+  private func passes(_ trust: sec_trust_t) -> Bool {
+    let chain = SecTrustCopyCertificateChain(sec_trust_copy_ref(trust).takeRetainedValue()) as? [SecCertificate]
+    guard let first = chain?.first else { return false }
+    let shown = Data(SHA256.hash(data: SecCertificateCopyData(first) as Data))
+    stranger = pin != nil && shown != pin
+    certificate = stranger ? nil : shown
+    return !stranger
+  }
 
-  static func open(_ address: Address, path: String, identity: PhoneIdentity, pin: Data?, token: String? = nil, within: TimeInterval = 15) async throws -> Socket {
-    let socket = try Socket(address, path: path, identity: identity, pin: pin, token: token)
-    let connection = socket.connection
+  public func open(within seconds: Double) async -> Opened {
+    await withCheckedContinuation { done in
+      queue.async { [self] in
+        if over { return done.resume(returning: .unreachable("closed", denied: false)) }
+        opening = { done.resume(returning: $0) }
+        connection.stateUpdateHandler = { [weak self] state in self?.follow(state) }
+        connection.start(queue: queue)
+        queue.asyncAfter(deadline: .now() + seconds) { [weak self] in self?.settle(.unreachable("no answer", denied: false)) }
+      }
+    }
+  }
+
+  public func send(_ text: String) {
+    queue.async { [self] in
+      guard upgraded, !over else { return }
+      let whole = frameOf(1, Data(text.utf8))
+      // In pieces: each one that is on its way is a sign of life of a slow network.
+      let size = 64 * 1024
+      for start in stride(from: 0, to: whole.count, by: size) {
+        connection.send(content: whole[start..<min(start + size, whole.count)], completion: .contentProcessed { [weak self] error in
+          if error == nil, whole.count > size { self?.part() }
+        })
+      }
+    }
+  }
+
+  public func ping() { queue.async { [self] in if upgraded, !over { connection.send(content: frameOf(9, Data()), completion: .idempotent) } } }
+
+  /** Ends it from this side; also an opening that is not over. */
+  public func close(_ code: UInt16, _ reason: String) {
+    queue.async { [self] in
+      guard upgraded, !over else { return finish(nil, "closed") }
+      connection.send(content: frameOf(8, Data([UInt8(code >> 8), UInt8(code & 255)]) + Data(reason.utf8.prefix(120))), completion: .idempotent)
+      // The computer answers with its own close. One that is gone does not. Held until then, whoever has let go of this socket.
+      queue.asyncAfter(deadline: .now() + 3) { [self] in finish(nil, "closed") }
+    }
+  }
+
+  private func follow(_ state: NWConnection.State) {
+    switch state {
+    case .ready:
+      // Without a certificate that was checked here nothing is written.
+      guard certificate != nil, !over, opening != nil else { return settle(.stranger) }
+      connection.send(content: Data(request.utf8), completion: .idempotent)
+      receive()
+    // NWConnection would try again by itself without an end; when to try again is for computers.ts to say.
+    case .waiting(let error), .failed(let error): fail(error)
+    default: break
+    }
+  }
+
+  private func fail(_ error: NWError) {
+    if opening != nil { settle(stranger ? .stranger : .unreachable("\(error)", denied: connection.currentPath?.unsatisfiedReason == .localNetworkDenied)) } else { finish(nil, "\(error)") }
+  }
+
+  private func receive() {
+    connection.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { [weak self] data, _, ended, error in
+      guard let self, !over else { return }
+      if let data { take(data) }
+      if over { return }
+      if let error { return fail(error) }
+      if ended { return end() }
+      receive()
+    }
+  }
+
+  private func take(_ data: Data) {
+    if upgraded { return read(data) }
+    head.append(data)
+    guard let line = head.range(of: Data("\r\n\r\n".utf8)) else {
+      if head.count > 16 * 1024 { settle(.unreachable("this is no worfy", denied: false)) }
+      return
+    }
+    let lines = String(decoding: head[..<line.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+    let parts = lines[0].split(separator: " ")
+    let rest = Data(head[line.upperBound...])
+    guard parts.count >= 2, parts[0] == "HTTP/1.1", let status = Int(parts[1]) else { return settle(.unreachable("this is no worfy", denied: false)) }
+    let headers = Dictionary(lines.dropFirst().compactMap { line -> (String, String)? in
+      guard let colon = line.firstIndex(of: ":") else { return nil }
+      return (line[..<colon].lowercased(), line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))
+    }, uniquingKeysWith: { first, _ in first })
+    if status != 101 {
+      self.status = status
+      // The end of the body is where its length says, or where the connection ends (end()).
+      if let length = headers["content-length"].flatMap(Int.init), rest.count >= length { settle(.refused(status: status, body: body(rest.prefix(length)))) }
+      return
+    }
+    let accept = Data(Insecure.SHA1.hash(data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))).base64EncodedString()
+    guard headers["sec-websocket-accept"] == accept, let certificate else { return settle(.unreachable("this is no worfy", denied: false)) }
+    upgraded = true
+    head = Data()
+    settle(.open(fingerprint: certificate))
+    if !rest.isEmpty { read(rest) }
+  }
+
+  private func body(_ data: Data) -> String { String(decoding: data.prefix(1000), as: UTF8.self) }
+
+  private func read(_ data: Data) {
     do {
-      try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
-        var waiting = true
-        let finish = { (result: Result<Void, Error>) in
-          guard waiting else { return }
-          waiting = false
-          done.resume(with: result)
-        }
-        connection.stateUpdateHandler = { state in
-          switch state {
-          case .ready: finish(.success(()))
-          case .failed(let error): finish(.failure(LinkError("The computer refused the connection: \(error)")))
-          // NWConnection would try again by itself without an end; here the person decides.
-          case .waiting(let error): finish(.failure(LinkError("The computer cannot be reached: \(error)")))
-          case .cancelled: finish(.failure(LinkError("The connection was closed")))
-          default: break
-          }
-        }
-        connection.start(queue: socket.queue)
-        socket.queue.asyncAfter(deadline: .now() + within) { finish(.failure(LinkError(silentFor: within))) }
-      }
-    } catch {
-      connection.cancel()
-      throw error
-    }
-    return socket
-  }
-
-  func send(_ json: Data) async throws {
-    let context = NWConnection.ContentContext(identifier: "text", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)])
-    try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
-      connection.send(content: json, contentContext: context, completion: .contentProcessed { error in
-        if let error { done.resume(throwing: LinkError("Nothing was sent: \(error)")) } else { done.resume() }
-      })
-    }
-  }
-
-  func receive() async throws -> Data {
-    while true {
-      let (data, metadata): (Data?, NWProtocolWebSocket.Metadata?) = try await withCheckedThrowingContinuation { done in
-        connection.receiveMessage { data, context, _, error in
-          if let error { return done.resume(throwing: LinkError("The connection broke off: \(error)")) }
-          done.resume(returning: (data, context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata))
+      for frame in try reader.take(data) {
+        switch frame {
+        case .text(let text): heard(.message(text))
+        case .ping(let body): connection.send(content: frameOf(10, body), completion: .idempotent)
+        case .pong: heard(.pong)
+        case .close(let code):
+          connection.send(content: frameOf(8, Data()), completion: .idempotent)
+          return finish(code, "closed by the computer")
         }
       }
-      guard let metadata else { throw LinkError("The computer closed the connection") }
-      switch metadata.opcode {
-      case .text: return data ?? Data()
-      case .close: throw LinkError("The computer closed the connection\(Socket.words(metadata.closeCode))")
-      default: continue
-      }
-    }
+      if reader.midway { part() }
+    } catch { finish(nil, error.localizedDescription) }
   }
 
-  private static func words(_ code: NWProtocolWebSocket.CloseCode) -> String {
-    if case .privateCode(let number) = code { return " (\(number))" }
-    return ""
+  private func part() {
+    guard Date().timeIntervalSince(partAt) >= 1, !over else { return }
+    partAt = Date()
+    heard(.part)
   }
 
-  /** Sends `json` and gives the answer. Without one in `seconds` the connection ends: a computer that is gone says nothing. */
-  func ask(_ json: Data, within seconds: Double) async throws -> Data {
-    var silent = false
-    let late = DispatchWorkItem { [connection] in
-      silent = true
-      connection.forceCancel()
-    }
-    queue.asyncAfter(deadline: .now() + seconds, execute: late)
-    defer { late.cancel() }
-    do {
-      try await send(json)
-      return try await receive()
-    } catch { throw silent ? LinkError(silentFor: seconds) : error }
+  /** The computer closed the connection. */
+  private func end() {
+    if let status, let line = head.range(of: Data("\r\n\r\n".utf8)) { return settle(.refused(status: status, body: body(head[line.upperBound...]))) }
+    if opening != nil { settle(.unreachable("the connection ended", denied: false)) } else { finish(nil, "the connection ended") }
   }
 
-  /** Asks for a sign of life; `came` says that it is there. */
-  func ping(_ came: @escaping @Sendable () -> Void) {
-    let metadata = NWProtocolWebSocket.Metadata(opcode: .ping)
-    metadata.setPongHandler(queue) { error in if error == nil { came() } }
-    connection.send(content: Data("worfy".utf8), contentContext: .init(identifier: "ping", metadata: [metadata]), completion: .idempotent)
+  /** The end of the opening. */
+  private func settle(_ opened: Opened) {
+    guard let opening else { return }
+    self.opening = nil
+    if case .open = opened {} else { letGo() }
+    opening(opened)
   }
 
-  func close(_ code: NWProtocolWebSocket.CloseCode = .protocolCode(.normalClosure), _ reason: String = "") {
-    let metadata = NWProtocolWebSocket.Metadata(opcode: .close)
-    metadata.closeCode = code
-    let connection = connection
-    connection.send(content: Data(reason.utf8), contentContext: .init(identifier: "close", metadata: [metadata]), completion: .contentProcessed { _ in connection.cancel() })
-    // A computer that is gone takes neither the frame nor the end of the connection.
-    queue.asyncAfter(deadline: .now() + 5) { connection.forceCancel() }
+  private func finish(_ code: UInt16?, _ why: String) {
+    if opening != nil { return settle(.unreachable(why, denied: false)) }
+    guard !over else { return }
+    letGo()
+    if upgraded { heard(.closed(code: code, why: why)) }
+  }
+
+  private func letGo() {
+    over = true
+    connection.stateUpdateHandler = nil
+    // Not at once: the last frame may still be on its way.
+    connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [connection] _ in connection.cancel() })
+    queue.asyncAfter(deadline: .now() + 2) { [connection] in connection.forceCancel() }
   }
 }

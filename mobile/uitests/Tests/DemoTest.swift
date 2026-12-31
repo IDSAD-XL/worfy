@@ -1,37 +1,124 @@
 import XCTest
 
-/** The app with the made-up computer of src/demo/: no worfy and no network. */
+/** The app with the made-up computers of src/demo/: no worfy and no network. Each scene is a state of the table in the spec. */
 final class DemoTest: Hands {
-  private func launchDemo() {
-    app.launchEnvironment["WORFY_DEMO"] = "1"
+  private func open(_ scene: String) {
+    app.terminate()
+    app.launchEnvironment["WORFY_DEMO"] = scene
     app.launch()
   }
 
-  func testTheComputerItsSheetAndTheFirstPage() throws {
-    launchDemo()
-    let row = app.buttons["Studio Mac, Connected"]
-    appears(row)
-    try shot("computer")
+  /** The row of a computer on the first page, by the beginning of its words. */
+  private func row(_ words: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch }
+  /** A text on the page, by the beginning of its words. */
+  private func text(_ words: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch }
 
-    row.tap()
-    let forget = app.buttons["Forget this computer"]
-    appears(forget)
-    appears(app.staticTexts["1.4.0+demo"], 5)
-    try shot("sheet")
+  func testEachStateOfTheLinkIsSaid() throws {
+    let states: [(scene: String, row: String, page: String)] = [
+      ("1", "Studio Mac, Connected", "Connected"),
+      ("off", "Studio Mac, Access is off", "Access is off. On Studio Mac: Settings \u{2192} Machines"),
+      ("read", "Studio Mac, Connected, read only", "Read only. Full access is set on Studio Mac"),
+      ("connecting", "Studio Mac, Connecting", "Connecting"),
+      ("away", "Studio Mac, Not reachable, last seen ", "Studio Mac is not reachable, last seen "),
+      ("sleeps", "Studio Mac, Sleeps", "Studio Mac sleeps"),
+      ("newer", "Studio Mac, Update the app", "Update the app: Studio Mac has a newer worfy than this app knows"),
+      ("older", "Studio Mac, Update worfy on Studio Mac", "Update worfy on Studio Mac: it is older than this app"),
+      ("stranger", "Studio Mac, Something else answers", "Something else answers at the address of Studio Mac"),
+    ]
+    for state in states {
+      open(state.scene)
+      appears(row(state.row))
+      try shot("\(state.scene)-list")
+      row(state.row).tap()
+      appears(text(state.page))
+      if ["away", "stranger"].contains(state.scene) { appears(app.buttons["Try again"]) }
+      try shot("\(state.scene)-page")
+    }
+  }
 
-    forget.tap()
+  func testTwoComputersAreAList() throws {
+    open("two")
+    appears(row("Attic PC, Not reachable, last seen "))
+    appears(row("Studio Mac, Connected, read only"))
+    try shot("two-list")
+    press("Link another computer")
     appears(app.textFields["address"])
-    try shot("link")
+    app.navigationBars.buttons["Computers"].tap()
+    appears(row("Studio Mac, Connected, read only"))
+  }
+
+  func testAComputerThatRemovedThePhoneIsNamedUntilItIsRead() throws {
+    open("removed")
+    appears(text("Studio Mac removed this phone"))
+    appears(app.textFields["address"])
+    try shot("removed")
+    press("OK")
+    XCTAssertTrue(text("Studio Mac removed this phone").waitForNonExistence(timeout: 20))
+  }
+
+  func testLinksThatOutlivedTheAppAreAsked() throws {
+    open("found")
+    appears(element("found"))
+    appears(text("Attic PC"))
+    try shot("found")
+    press("Go on with them")
+    appears(row("Studio Mac, Connected"))
+    open("found")
+    press("Delete them and link anew")
+    appears(app.textFields["address"])
+  }
+
+  func testAKeychainThatCannotBeReadIsNotAPhoneWithoutLinks() throws {
+    open("locked")
+    appears(element("unread"))
+    XCTAssertFalse(app.textFields["address"].exists)
+    try shot("locked")
+  }
+
+  func testForgetAsksFirst() throws {
+    open("1")
+    appears(row("Studio Mac, Connected"))
+    row("Studio Mac, Connected").tap()
+    press("Forget this computer")
+    appears(element("forget-words"))
+    try shot("forget")
+    press("Cancel")
+    press("Forget this computer")
+    press("Forget")
+    appears(app.textFields["address"])
+
+    // One that is not there cannot be told: the phone says what stays in its list.
+    open("away")
+    appears(row("Studio Mac, Not reachable"))
+    row("Studio Mac, Not reachable").tap()
+    press("Forget this computer")
+    appears(element("forget-words"))
+    try shot("forget-away")
+    press("Forget")
+    appears(element("forgotten"))
+    XCTAssertTrue(element("forgotten").label.contains("Studio Mac keeps this phone in its list until you remove it there"))
+    try shot("forgotten")
+    press("Done")
+    appears(app.textFields["address"])
+  }
+
+  func testAnAddressIsChangedByHand() throws {
+    open("away")
+    appears(row("Studio Mac, Not reachable"))
+    row("Studio Mac, Not reachable").tap()
+    press("Change address")
+    type("192.0.2.77:1", into: "new-address")
+    press("Save address")
+    appears(element("address-problem"))
+    XCTAssertEqual(element("address-problem").label, "Nothing answers at 192.0.2.77:1")
+    try shot("address")
   }
 
   func testAWrongCodeIsNamedAndTheRightOneLinks() throws {
-    launchDemo()
-    appears(app.buttons["Studio Mac, Connected"])
-    app.buttons["Studio Mac, Connected"].tap()
-    appears(app.buttons["Forget this computer"])
-    app.buttons["Forget this computer"].tap()
-
-    type("192.0.2.20:51234", into: "address")
+    open("new")
+    appears(row("Studio Mac, 192.0.2.20:51234"))
+    try shot("link")
+    row("Studio Mac, 192.0.2.20:51234").tap()
     type("000000", into: "code")
     press("Link")
     appears(element("problem"))
@@ -39,7 +126,12 @@ final class DemoTest: Hands {
     try shot("wrong-code")
 
     type("123456", into: "code")
+    let began = Date()
     press("Link")
-    appears(app.buttons["Studio Mac, Connected"])
+    appears(row("Studio Mac, Connected"))
+    // Both sides of the pairing run in this app, and the test itself looks about once in a second: a pairing with a computer is shorter.
+    let took = Date().timeIntervalSince(began)
+    print("PAIRING \(String(format: "%.1f", took)) s")
+    XCTAssertLessThan(took, 5)
   }
 }

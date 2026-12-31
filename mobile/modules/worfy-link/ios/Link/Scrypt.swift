@@ -1,62 +1,9 @@
-// Pairing by the 6-digit code: SPAKE2 of RFC 9382 for P-256, with SHA-256, HKDF and HMAC, as src/main/link/pairing.ts of
-// worfy does it. The phone is A.
+// scrypt of RFC 7914 with p = 1. It is here and not in JavaScript because the engine of the app has no compiler at run time:
+// there it takes about forty times as long (the numbers: the result of worfy-mobile ticket 03).
 import CommonCrypto
-import CryptoKit
 import Foundation
 
-enum Spake2 {
-  static let m = Point(Data(hex: "02886e2f97ace46e55ba9dd7242579f2993b64e16ef3dcab95afd497333d8fa12f"))!
-  static let n = Point(Data(hex: "03d8bbd6c639c62937b04d997f38c3770719c629d7014d49a24b4f98baa1292b49"))!
-
-  enum Role { case a, b }
-
-  struct Keys: Equatable {
-    let ke: Data
-    let kcA: Data
-    let kcB: Data
-    let confirmA: Data
-    let confirmB: Data
-  }
-
-  /** 1 up to the order, evenly. */
-  static func randomScalar() -> U256 {
-    while true {
-      let bytes = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-      let value = U256(bytes)
-      if !value.isZero, value < Point.order.m { return value }
-    }
-  }
-
-  static func scalar(ofCode code: String) -> U256 {
-    Point.order.reduce(scrypt(Data(code.utf8), salt: Data("worfy-link pairing code".utf8), n: 1 << 14, r: 8, length: 40))
-  }
-
-  static func share(_ role: Role, w: U256, secret: U256) -> Data {
-    (w * (role == .a ? m : n) + secret * Point.base).uncompressed
-  }
-
-  /** nil: the other side's share is no point of the curve, or gives no key. */
-  static func finish(_ role: Role, w: U256, secret: U256, ownShare: Data, peerShare: Data, idA: Data, idB: Data, aad: Data) -> Keys? {
-    guard peerShare.count == 65, let peer = Point(peerShare) else { return nil }
-    let shared = peer + (w * (role == .a ? n : m)).negated
-    let k = secret * shared
-    guard k != .identity else { return nil }
-    let (pA, pB) = role == .a ? (ownShare, peerShare) : (peerShare, ownShare)
-    var transcript = Data()
-    for field in [idA, idB, pA, pB, k.uncompressed, w.bytes] {
-      withUnsafeBytes(of: UInt64(field.count).littleEndian) { transcript.append(contentsOf: $0) }
-      transcript.append(field)
-    }
-    let digest = Data(SHA256.hash(data: transcript))
-    let confirmation = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: digest[16..<32]), info: Data("ConfirmationKeys".utf8) + aad, outputByteCount: 32).withUnsafeBytes { Data($0) }
-    let (kcA, kcB) = (Data(confirmation[0..<16]), Data(confirmation[16..<32]))
-    let mac = { (key: Data) in Data(HMAC<SHA256>.authenticationCode(for: transcript, using: SymmetricKey(data: key))) }
-    return Keys(ke: Data(digest[0..<16]), kcA: kcA, kcB: kcB, confirmA: mac(kcA), confirmB: mac(kcB))
-  }
-}
-
-/** scrypt of RFC 7914 with p = 1. */
-func scrypt(_ password: Data, salt: Data, n: Int, r: Int, length: Int) -> Data {
+public func scrypt(_ password: Data, salt: Data, n: Int, r: Int, length: Int) -> Data {
   let block = 128 * r
   let words = block / 4
   var x = pbkdf2(password, salt: salt, length: block).withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)).map(UInt32.init(littleEndian:)) }
