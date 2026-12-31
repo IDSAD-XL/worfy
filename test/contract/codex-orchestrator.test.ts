@@ -83,6 +83,7 @@ let scratch: string
 let repo: string
 const registries: SessionRegistry[] = []
 const autopilots: Autopilot[] = []
+const layouts: LayoutStore[] = []
 const children: ChildProcess[] = []
 
 beforeEach(() => {
@@ -103,6 +104,8 @@ afterEach(async () => {
     child.kill('SIGKILL')
     await exited
   }
+  // A layout is saved a moment later: left alone, that would fall into the folder of the next test.
+  for (const layout of layouts.splice(0)) layout.flushAll()
   removeTestTree(scratch)
 })
 
@@ -259,7 +262,9 @@ function harness(options: HarnessOptions) {
   registry.observe((_sessionId, event) => {
     if (event.type === 'prompt' && event.text === WAVE_1) writeTicket('done — 2026-11-04')
   })
-  const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
+  const dataDir = join(scratch, 'data')
+  const layout = new LayoutStore((projectId) => join(dataDir, projectId), { delayMs: 0 })
+  layouts.push(layout)
   const transcripts: [string, VendorId | undefined][] = []
   const picks = options.picks ?? new Map<string, SessionSettings>()
   const capabilities: Record<VendorId, Capabilities> = { claude: CLAUDE_CAPABILITIES, codex: CODEX_CAPABILITIES }
