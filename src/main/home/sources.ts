@@ -1,7 +1,10 @@
 // Where the facts of a Project in `home.watch` come from (worfy-mobile ticket 17): the hub of Asks, the Session Nodes and the
 // Orchestrators with the events of their Sessions, the workflow hub, Autopilot with its journals, the Schedules and the
-// Results. main holds all of them already, for its windows, but the Results. A source that cannot be read costs its own
-// fields alone; one that takes long (a first read of the Tickets) comes with a later answer.
+// Results. main holds all of them already, for its windows, but the Results.
+//
+// No source holds the answer up: all that an answer needs to wait for is waited for once, PATIENCE_MS from its start
+// (`within`). What takes longer comes with a later answer, and what cannot be read is read again for the next one. Until
+// then what was known last stands; a field is empty only while nothing was ever known of it.
 //
 // The Results are read without following them: once a phone subscribes and every RESULTS_AGAIN_MS after, one Project after
 // another, past the answer. To follow them costs a list of folders every 2 s and a watch of the Cards for each Project
@@ -28,16 +31,18 @@ import type { ScheduleStore } from '../schedules/store'
 import { followWorkflows, type WaitsHub } from '../workflow/waits-notify'
 import type { WorkflowHub } from '../workflow/watch'
 import type { HomeChanged, HomeListed, HomeSources } from './keeper'
-import type { ChatFacts, HomeFacts } from './project'
+import { knownTime, type ChatFacts, type HomeFacts } from './project'
 import { homeRunOf, showsRun } from './run'
-import { LastMoves } from './steps'
+import { LastMoves, type LastMove } from './steps'
 
 const SUBSCRIBER_ID = 'home'
 
 /** How long after a round of reads of the Results the next begins. */
 export const RESULTS_AGAIN_MS = 5 * 60_000
-/** How long an answer waits for a source; what comes later is of the next one. */
+/** How long an answer waits for its sources, from its start; what comes later is of the next one. */
 export const PATIENCE_MS = 2_000
+/** What a source has at least, however late in the answer it is asked: one that has its facts in memory is not passed over. */
+const LEAST_MS = 20
 /** How far ahead the runs of Schedules are shown. */
 const NEXT_MS = 24 * 60 * 60 * 1000
 
@@ -83,8 +88,8 @@ export interface HomeParts {
   /** The Results of a Project now, the newest first; nothing is followed for it. */
   results: (projectId: string) => Promise<Result[]>
   now: () => number
-  /** Shorter ones in tests. */
-  timing?: { resultsAgainMs?: number; patienceMs?: number }
+  /** Shorter ones in tests, and the clock of the keeper (MOTION_MS). */
+  timing?: { resultsAgainMs?: number; patienceMs?: number; clock?: () => number }
   log?: (message: string, error: unknown) => void
 }
 
@@ -92,26 +97,39 @@ export interface HomeParts {
 const TURNS_OF_A_RUN: ReadonlySet<string> = new Set(['run-started', 'run-continued', 'epic-started', 'wave-started', 'wave-finished', 'run-stopped'])
 
 /** The events of a Session after which its chat is another than before. */
-const TURNS_OF_A_CHAT: ReadonlySet<AgentEvent['type']> = new Set(['state', 'init', 'renamed', 'background_tasks_changed'])
+const TURNS_OF_A_CHAT: ReadonlySet<AgentEvent['type']> = new Set(['state', 'init', 'renamed', 'background_tasks', 'background_tasks_changed'])
+
+/** What is known of a source: its last value, the read of it under way, and one that came too late for the answer that asked. */
+interface Source {
+  known?: { readonly value: unknown }
+  reading: boolean
+  /** The changes of its Project (Heard.changes) when the read of the late value began; null when none came late. */
+  late: number | null
+}
 
 /** What a listening keeps; all of it goes with it. */
 interface Heard {
+  /** By what is read (within). */
+  sources: Map<string, Source>
+  /** How many times a Project's Asks, Tickets or run changed: what was being read meanwhile may be of before. */
+  changes: Map<string, number>
   asks: Map<string, readonly Ask[]>
+  /** The Session of each Project's Orchestrator in the last answer: one that closed is found by it alone. */
+  orchestrators: Map<string, string>
   /** The Project of each Session that has told of itself. */
   projectOf: Map<string, string>
   /** The last view of each Session Node (viewKey). */
   views: Map<string, string>
   runs: Map<string, Promise<JournalEvent[][]>>
-  runAt: Map<string, number>
-  plans: Map<string, { key: string; plan: Promise<WavePlan | null> }>
+  runAt: Map<string, number | null>
+  plans:Map<string, { key: string; plan: Promise<WavePlan | null> }>
+  /** The last Tickets of a Project that came without an error. */
+  models: Map<string, WorkflowModel>
   results: Map<string, HomeProject['results']>
   schedules: Schedule[] | null
 }
 
-const timeOf = (at: string | null | undefined): number | null => {
-  const time = at == null ? NaN : Date.parse(at)
-  return Number.isNaN(time) ? null : time
-}
+const timeOf = (at: string | null | undefined): number | null => (at == null ? null : knownTime(Date.parse(at)))
 
 /** The Tickets done last, the newest first; one without the time of its Status is of nobody knows when, and left out. */
 export function finishedOf(tickets: readonly Ticket[]): HomeProject['finished'] {
@@ -128,11 +146,11 @@ export function finishedOf(tickets: readonly Ticket[]): HomeProject['finished'] 
 export function homeSources(parts: HomeParts): HomeSources {
   const log = parts.log ?? ((message: string, error: unknown) => console.warn(message, error))
   const patienceMs = parts.timing?.patienceMs ?? PATIENCE_MS
-  const fresh = (): Heard => ({ asks: new Map(), projectOf: new Map(), views: new Map(), runs: new Map(), runAt: new Map(), plans: new Map(), results: new Map(), schedules: null })
+  const fresh = (): Heard => ({ sources: new Map(), changes: new Map(), asks: new Map(), orchestrators: new Map(), projectOf: new Map(), views: new Map(), runs: new Map(), runAt: new Map(), plans: new Map(), models: new Map(), results: new Map(), schedules: null })
   let heard = fresh()
   /** Null while nobody listens. */
   let tell: HomeChanged | null = null
-  const moves = new LastMoves(parts.transcript, parts.now, log)
+  const moves = new LastMoves(parts.transcript, parts.now)
   const titles = new SessionTitles({
     read: (projectId, session) => {
       const root = parts.projects().find(({ id }) => id === projectId)?.path
@@ -146,25 +164,59 @@ export function homeSources(parts: HomeParts): HomeSources {
 
   const projects = (): HomeListed[] => parts.projects().filter(({ localOnly }) => localOnly !== true).map(({ id, name, path }) => ({ id, name, path }))
 
-  /** What `read` answers; `otherwise` when it fails, and while it takes longer than an answer waits: then `late` once it is there. */
-  const within = async <T,>(what: string, read: () => Promise<T>, otherwise: T, late: () => void): Promise<T> => {
-    let timer: ReturnType<typeof setTimeout> | undefined
+  /** The answer a source is read for. */
+  interface Asking {
+    projectId: string
+    /** When it was asked for, by performance.now(). */
+    since: number
+    /** Nothing kept is trusted. */
+    fresh: boolean
+  }
+
+  /**
+   * What `read` answers of `what`; what was known last, else `empty`, when it fails and when it takes longer than the answer
+   * waits. A read that takes longer goes on: no other of the same begins beside it, and once it is there the Project is told
+   * of, and the next answer takes it without a read, unless something changed since it began.
+   */
+  const within = async <T>({ projectId, since, fresh: freshly }: Asking, what: string, read: () => Promise<T>, empty: T): Promise<T> => {
+    const { sources, changes } = heard
+    const source: Source = sources.get(what) ?? { reading: false, late: null }
+    sources.set(what, source)
+    const last = (): T => (source.known === undefined ? empty : (source.known.value as T))
+    const count = (): number => changes.get(projectId) ?? 0
+    if (source.reading) return last()
+    const { late } = source
+    source.late = null
+    const began = count()
+    if (late === began && !freshly) return last()
+    source.reading = true
     let over = false
-    const answer = read().then(
+    const answer = (async () => read())().then(
       (value) => {
-        if (over) late()
+        source.reading = false
+        if (began === count() || source.known === undefined) source.known = { value }
+        if (over) {
+          source.late = began
+          // Of a listening that ended nobody hears.
+          if (heard.sources === sources) tell?.(projectId)
+        }
         return value
       },
       (error: unknown) => {
+        source.reading = false
         log(`[home] ${what} could not be read`, error)
-        return otherwise
+        return last()
       },
     )
+    let timer: ReturnType<typeof setTimeout> | undefined
     const patience = new Promise<T>((resolve) => {
-      timer = setTimeout(() => {
-        over = true
-        resolve(otherwise)
-      }, patienceMs)
+      timer = setTimeout(
+        () => {
+          over = true
+          resolve(last())
+        },
+        Math.max(Math.min(LEAST_MS, patienceMs), patienceMs - (performance.now() - since)),
+      )
     })
     return Promise.race([answer, patience]).finally(() => clearTimeout(timer))
   }
@@ -193,64 +245,87 @@ export function homeSources(parts: HomeParts): HomeSources {
     const found = projects().find(({ id }) => parts.orchestrator(id)?.sessionId === sessionId || parts.chats(id).some((view) => view.sessionId === sessionId))?.id
     // One of no chat may be of one a moment later: it is looked for again at its next step.
     if (found !== undefined) heard.projectOf.set(sessionId, found)
-    return found ?? null
+    return found ?? [...heard.orchestrators].find(([, own]) => own === sessionId)?.[0] ?? null
   }
 
-  const chatsOf = async (project: HomeListed): Promise<Pick<HomeFacts, 'orchestrator' | 'chats'>> => {
-    const chats = await Promise.all(
-      liveChats(project.id).map(async (view): Promise<ChatFacts> => {
-        const { nodeId, sessionId, sdkSessionId, kind, state, cwd, backgroundTasks } = view
-        return { nodeId, sessionId, sdkSessionId, kind: kind ?? 'session', title: titleOf(project.id, sessionId), state, ...(await moves.of(sessionId)), tasks: backgroundTasks ?? 0, cwd }
-      }),
-    )
+  /** The last move of a chat: heard, or read from its transcript the first time. */
+  const moveOf = async (asking: Asking, sessionId: string): Promise<LastMove> => {
+    if (moves.known(sessionId) === undefined) await within<void>(asking, `the transcript of ${sessionId}`, () => moves.read(sessionId), undefined)
+    return moves.known(sessionId) ?? { at: null, step: null }
+  }
+
+  const chatsOf = async (project: HomeListed, asking: Asking): Promise<Pick<HomeFacts, 'orchestrator' | 'chats'>> => {
     const own = parts.orchestrator(project.id)
-    if (own === null) return { orchestrator: null, chats }
-    const { nodeId, sessionId, state, backgroundTasks } = own
-    const info = sessionId === null ? undefined : parts.sessions().find(sessionId)?.info()
-    const move = sessionId === null ? { at: null, step: null } : await moves.of(sessionId)
-    return { orchestrator: { nodeId, sessionId, sdkSessionId: info?.sdkSessionId ?? null, kind: 'orchestrator', title: ORCHESTRATOR_TITLE, state, ...move, tasks: backgroundTasks ?? 0, cwd: info?.cwd ?? project.path }, chats }
+    if (own?.sessionId == null) heard.orchestrators.delete(project.id)
+    else heard.orchestrators.set(project.id, own.sessionId)
+    const [orchestrator, ...chats] = await Promise.all([
+      own === null ? null : orchestratorOf(project, asking, own),
+      ...liveChats(project.id).map(async (view): Promise<ChatFacts> => {
+        const { nodeId, sessionId, sdkSessionId, kind, state, cwd, backgroundTasks } = view
+        return { nodeId, sessionId, sdkSessionId, kind: kind ?? 'session', title: titleOf(project.id, sessionId), state, ...(await moveOf(asking, sessionId)), tasks: backgroundTasks ?? 0, cwd }
+      }),
+    ])
+    return { orchestrator, chats }
   }
 
-  /** The Waves of the Epic's spec, read again when the commit it is of, or its file, is another one. */
+  const orchestratorOf = async (project: HomeListed, asking: Asking, { nodeId, sessionId, state, backgroundTasks }: OrchestratorNow): Promise<ChatFacts> => {
+    const info = sessionId === null ? undefined : parts.sessions().find(sessionId)?.info()
+    const move = sessionId === null ? { at: null, step: null } : await moveOf(asking, sessionId)
+    return { nodeId, sessionId, sdkSessionId: info?.sdkSessionId ?? null, kind: 'orchestrator', title: ORCHESTRATOR_TITLE, state, ...move, tasks: backgroundTasks ?? 0, cwd: info?.cwd ?? project.path }
+  }
+
+  /** The Waves of the Epic's spec, read again when the commit it is of, or its file, is another one, and when it could not be read. */
   const planOf = (project: HomeListed, epic: string, model: WorkflowModel): Promise<WavePlan | null> => {
     const key = JSON.stringify([epic, model.source?.ref != null ? model.source.sha : (model.epics.find((each) => each.epic === epic)?.specAt ?? null)])
-    const kept = heard.plans.get(project.id)
+    const { plans } = heard
+    const kept = plans.get(project.id)
     if (kept?.key === key) return kept.plan
     const plan = parts.spec(project.path, epic).then(
       (text) => (text === null ? null : parseWavePlan(text)),
       (error: unknown) => {
-        log(`[home] the spec of ${epic} could not be read`, error)
-        return null
+        if (plans.get(project.id)?.plan === plan) plans.delete(project.id)
+        throw error
       },
     )
-    heard.plans.set(project.id, { key, plan })
+    plans.set(project.id, { key, plan })
     return plan
   }
 
   /** The last runs of the Project, read again after a line that turns one (TURNS_OF_A_RUN): each read opens every journal. */
   const runsOf = (projectId: string): Promise<JournalEvent[][]> => {
-    const kept = heard.runs.get(projectId)
-    if (kept !== undefined) return kept
     const { runs: into } = heard
+    const kept = into.get(projectId)
+    if (kept !== undefined) return kept
     const runs = parts.journal.recent(projectId).catch((error: unknown) => {
-      log(`[home] the runs of ${projectId} could not be read`, error)
       if (into.get(projectId) === runs) into.delete(projectId)
-      return []
+      throw error
     })
     into.set(projectId, runs)
     return runs
   }
 
-  const runFacts = async (project: HomeListed, model: WorkflowModel | null, asks: readonly Ask[]): Promise<Pick<HomeFacts, 'run' | 'runAt'>> => {
-    const state = await parts.autopilot(project.id).catch((error: unknown) => {
-      log(`[home] Autopilot of ${project.id} could not be read`, error)
-      return null
-    })
+  /** The Tickets of the Project; a list that came with an error is empty, and leaves the one before it. */
+  const modelOf = async (project: HomeListed, asking: Asking): Promise<WorkflowModel | null> => {
+    const model = await within(asking, `the Tickets of ${project.id}`, () => parts.workflow.model(project.path), null)
+    if (model === null || model.error === null) {
+      if (model !== null) heard.models.set(project.id, model)
+      return model
+    }
+    return heard.models.get(project.id) ?? model
+  }
+
+  const runFacts = async (project: HomeListed, asking: Asking, model: WorkflowModel | null, asks: readonly Ask[]): Promise<Pick<HomeFacts, 'run' | 'runAt'>> => {
+    const { id } = project
+    const state = await within(asking, `Autopilot of ${id}`, () => parts.autopilot(id), null)
     const now = parts.now()
     const failureAsks = asks.some(({ kind }) => kind === 'run-failed')
     if (state === null || !showsRun({ state, failureAsks, now })) return { run: null, runAt: null }
-    const [runs, plan] = await Promise.all([runsOf(project.id), model === null || state.epic === null ? null : planOf(project, state.epic, model)])
-    return { run: homeRunOf({ state, runs, plan, tickets: model?.tickets ?? [], failureAsks, now }), runAt: heard.runAt.get(project.id) ?? timeOf(runs[0]?.at(-1)?.at) }
+    const { epic } = state
+    const [runs, plan] = await Promise.all([
+      within(asking, `the runs of ${id}`, () => runsOf(id), []),
+      model === null || epic === null ? null : within(asking, `the spec of ${epic} in ${id}`, () => planOf(project, epic, model), null),
+    ])
+    return { run: homeRunOf({ state, runs, plan, tickets: model?.tickets ?? [], failureAsks, now }), runAt: heard.runAt.get(id) ?? timeOf(runs[0]?.at(-1)?.at) }
   }
 
   const nextOf = (projectId: string): HomeProject['next'] => {
@@ -285,8 +360,13 @@ export function homeSources(parts: HomeParts): HomeSources {
       for (const { id } of projects()) {
         if (stopped) return
         try {
-          const results = (await parts.results(id)).slice(0, HOME_MAX.results).map(({ id: result, kind, title, at }) => ({ id: result, kind, title, at: Date.parse(at) }))
+          const all = await parts.results(id)
           if (stopped) return
+          // One whose time is not known is not among the newest.
+          const results = all.slice(0, HOME_MAX.results).flatMap(({ id: result, kind, title, at: text }) => {
+            const at = timeOf(text)
+            return at === null ? [] : [{ id: result, kind, title, at }]
+          })
           const same = JSON.stringify(into.get(id) ?? []) === JSON.stringify(results)
           into.set(id, results)
           if (!same) tell?.(id)
@@ -310,6 +390,11 @@ export function homeSources(parts: HomeParts): HomeSources {
     listen: (changed) => {
       heard = fresh()
       tell = changed
+      /** The Project's Asks, Tickets or run changed: what is being read of them now may be of before. */
+      const turned = (projectId: string): void => {
+        heard.changes.set(projectId, (heard.changes.get(projectId) ?? 0) + 1)
+        changed(projectId)
+      }
       const schedules = parts.schedules()
       const onSchedules = (projectId: string): void => {
         heard.schedules = null
@@ -321,7 +406,7 @@ export function homeSources(parts: HomeParts): HomeSources {
         SUBSCRIBER_ID,
         ({ projectId, asks }: AskList) => {
           heard.asks.set(projectId, asks)
-          changed(projectId)
+          turned(projectId)
         },
         words,
       )
@@ -350,12 +435,12 @@ export function homeSources(parts: HomeParts): HomeSources {
           else if (moved) tellOf('motion')
         }),
         parts.nodes.onChange((projectId) => changed(projectId)),
-        parts.onAutopilot((projectId) => changed(projectId)),
+        parts.onAutopilot(turned),
         parts.journal.onLine((event) => {
-          heard.runAt.set(event.project, Date.parse(event.at))
+          heard.runAt.set(event.project, timeOf(event.at))
           if (!TURNS_OF_A_RUN.has(event.kind)) return
           heard.runs.delete(event.project)
-          changed(event.project)
+          turned(event.project)
         }),
         followWorkflows(
           parts.workflow,
@@ -364,7 +449,7 @@ export function homeSources(parts: HomeParts): HomeSources {
           {
             read: (root) => {
               const projectId = roots().get(root)
-              if (projectId !== undefined) changed(projectId)
+              if (projectId !== undefined) turned(projectId)
             },
             forget: () => undefined,
           },
@@ -381,19 +466,19 @@ export function homeSources(parts: HomeParts): HomeSources {
         heard = fresh()
       }
     },
-    facts: async (project, freshly) => {
+    facts: async (project, freshly, since) => {
       const { id } = project
+      const asking: Asking = { projectId: id, since, fresh: freshly }
       if (freshly) {
         heard.asks.delete(id)
         heard.schedules = null
       }
-      const late = (): void => tell?.(id)
       const [asks, model, chats] = await Promise.all([
-        within<readonly Ask[]>(`the Asks of ${id}`, async () => heard.asks.get(id) ?? (await parts.asks().list(id, words)).asks, [], late),
-        within<WorkflowModel | null>(`the Tickets of ${id}`, () => parts.workflow.model(project.path), null, late),
-        chatsOf(project),
+        within<readonly Ask[]>(asking, `the Asks of ${id}`, async () => heard.asks.get(id) ?? (await parts.asks().list(id, words)).asks, []),
+        modelOf(project, asking),
+        chatsOf(project, asking),
       ])
-      const { run, runAt } = await runFacts(project, model, asks)
+      const { run, runAt } = await runFacts(project, asking, model, asks)
       return { paused: parts.paused(id), asks, run, runAt, ...chats, finished: finishedOf(model?.tickets ?? []), results: heard.results.get(id) ?? [], next: nextOf(id) }
     },
   }

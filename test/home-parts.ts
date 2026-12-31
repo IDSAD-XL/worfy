@@ -3,17 +3,21 @@
 // counted. And Projects of the three sizes the spec reckons with (.scratch/worfy-mobile/spec.md, `home`): a quiet one, a
 // usual one and a busy one.
 import { join } from 'node:path'
+import { expect, vi } from 'vitest'
 import { AsksHub, type AsksProject, type ProjectAskSources } from '../src/main/asks/hub'
-import type { HomeParts, OrchestratorNow, ChatView } from '../src/main/home/sources'
+import { HomeKeeper } from '../src/main/home/keeper'
+import { homeSources, type HomeParts, type OrchestratorNow, type ChatView } from '../src/main/home/sources'
 import type { MaskedSessions } from '../src/main/agent/client-events'
 import type { WorkflowSubscriber } from '../src/main/workflow/watch'
 import type { AgentEvent } from '../src/shared/agent/events'
 import type { JournalEvent } from '../src/shared/autopilot/journal'
 import type { AutopilotState } from '../src/shared/ipc/autopilot'
+import { homeSchema, type Home, type HomeProject } from '../src/shared/ipc/home'
 import type { Result } from '../src/shared/results/result'
 import { SCHEDULE_STATES, type Schedule } from '../src/shared/schedules/schedule'
 import type { Ticket, WorkflowModel } from '../src/shared/workflow/types'
 import { NO_MASKING } from './no-masking'
+import { ms } from './time-scale'
 
 export const HOUR = 3_600_000
 export type HomeSize = 'quiet' | 'usual' | 'busy'
@@ -338,6 +342,33 @@ export class HomeStandIn {
       }
     }
   }
+}
+
+/** A keeper over `stand` with a clock of the test. */
+export function keeping(stand: HomeStandIn) {
+  const state = { clock: 0, touches: 0 }
+  const parts = stand.parts()
+  const keeper = new HomeKeeper(homeSources(parts), parts.sessions, () => (state.touches += 1), () => state.clock)
+  const read = async (fresh = false): Promise<Home> => {
+    const home = await keeper.read(fresh)
+    // The very objects are what a patch is made by.
+    expect(homeSchema.parse(home)).toEqual(home)
+    return home
+  }
+  return { keeper, state, read }
+}
+
+export const named = (home: Home, id: string): HomeProject => home.projects.find((project) => project.id === id)!
+
+/** Reads until the Results have come: they do after the first answer. */
+export async function settled(stand: HomeStandIn, { read, state }: ReturnType<typeof keeping>): Promise<void> {
+  const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: ms(10_000), interval: 5 })
+  await read()
+  await until(() => expect(stand.reads.filter((what) => what.startsWith('results')).length).toBe(stand.projects.filter(({ localOnly }) => localOnly !== true).length))
+  await until(() => expect(state.touches).toBeGreaterThan(0))
+  await read()
+  stand.reads.length = 0
+  state.touches = 0
 }
 
 const uuid = (n: number, c: number): string => `0d6f4c9e-${String(n).padStart(4, '0')}-4222-8333-${String(c).padStart(12, '0')}`

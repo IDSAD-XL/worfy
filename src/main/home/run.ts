@@ -8,6 +8,7 @@ import type { HomeRun } from '../../shared/ipc/home'
 import type { Ticket } from '../../shared/workflow/types'
 import type { WavePlan } from '../../shared/workflow/wave-plan'
 import { isDone } from '../../shared/workflow/waves'
+import { knownTime } from './project'
 
 /** How long a run the person stopped is still shown: until then «Start again» is at hand; after it the Project is quiet. */
 export const STOPPED_SHOWN_MS = 24 * 60 * 60 * 1000
@@ -79,7 +80,8 @@ export function homeRunOf(sources: RunSources): HomeRun | null {
     waves: place?.waves ?? null,
     done: over.size,
     total: tickets.length,
-    endsBy: endsBy === null ? null : Math.round(endsBy),
+    // No time when the journal's own does not read.
+    endsBy: knownTime(endsBy === null ? null : Math.round(endsBy)),
     tickets: (wave?.tickets ?? []).flatMap((num) => {
       const ticket = tickets.find((each) => each.num === num)
       return ticket === undefined ? [] : [{ num, title: ticket.title, state: ticket.state }]

@@ -7,15 +7,14 @@ import { appendFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { HomeKeeper, MOTION_MS } from '../../src/main/home/keeper'
+import { MOTION_MS } from '../../src/main/home/keeper'
 import { homeProjectOf, NO_FACTS, type ChatFacts, type HomeFacts } from '../../src/main/home/project'
 import { homeRunOf, placeInPlan, STOPPED_SHOWN_MS, type RunSources } from '../../src/main/home/run'
-import { homeSources } from '../../src/main/home/sources'
 import { LastMoves, lastMoveIn, stepOf } from '../../src/main/home/steps'
-import { homePatchOf, homeSchema, HOME_MAX, HOME_NOW_MAX, HOME_TITLE_MAX, type Home } from '../../src/shared/ipc/home'
+import { homePatchOf, HOME_MAX, HOME_NOW_MAX, HOME_TITLE_MAX, type Home } from '../../src/shared/ipc/home'
 import type { Ask, AskVerb } from '../../src/shared/asks/asks'
 import { parseWavePlan } from '../../src/shared/workflow/wave-plan'
-import { autopilotState, doneTicket, HomeStandIn, HOUR, line, pastRun, said, schedule, ticket, toolUse } from '../home-parts'
+import { autopilotState, doneTicket, HomeStandIn, HOUR, keeping, line, named, pastRun, said, schedule, settled, ticket, toolUse } from '../home-parts'
 import { BY_HAND, leaks, maskedSessions, TOKEN } from '../masked-sessions'
 import { NO_MASKING } from '../no-masking'
 import { removeTestTree } from '../remove'
@@ -39,45 +38,46 @@ const projectOf = (facts: Partial<HomeFacts>, sessions = NO_MASKING) => homeProj
 describe('one Project of its facts', () => {
   const ask = (verb: AskVerb, over: Partial<Ask> = {}): Ask => ({ id: `ask-${verb}`, verb, kind: 'session-question', title: 'Fix the login', text: 'Which plan?', since: 3, target: { kind: 'session', sessionId: 's1', requestId: 'r1' }, answerHere: true, sent: null, ...over }) as Ask
 
-  it('has the Asks the phone answers whole; those of the computer are numbers, a pull request each', () => {
-    const { asks, asksMore, counts } = projectOf({
+  it('has the Asks the phone answers whole; those of the computer are numbers, a pull request each', async () => {
+    const { asks, asksMore, counts } = await projectOf({
       asks: [ask('Answer'), ask('Review', { kind: 'pull-requests', text: '3 pull requests wait for your review' }), ask('Allow'), ask('Review', { kind: 'schedule-accept' as Ask['kind'], text: 'A Schedule waits' }), ask('Accept', { kind: 'checks', text: '12 checks to accept' }), ask('Resume', { sent: { at: 1, state: 'sent' } })],
     })
     expect(asks.map(({ verb }) => verb)).toEqual(['Answer', 'Allow', 'Resume'])
     expect([asksMore, counts]).toEqual([0, { review: 4, accept: 12, waits: 5 }])
   })
 
-  it('counts the Asks past the longest list', () => {
-    const { asks, asksMore } = projectOf({ asks: Array.from({ length: HOME_MAX.asks + 3 }, (_, n) => ask('Answer', { id: `a${n}`, sent: n === HOME_MAX.asks ? { at: 1, state: 'sent' } : null })) })
+  it('counts the Asks past the longest list', async () => {
+    const { asks, asksMore } = await projectOf({ asks: Array.from({ length: HOME_MAX.asks + 3 }, (_, n) => ask('Answer', { id: `a${n}`, sent: n === HOME_MAX.asks ? { at: 1, state: 'sent' } : null })) })
     expect([asks.length, asksMore]).toEqual([HOME_MAX.asks, 2])
   })
 
   it.each([
-    ['a tool and its argument on one line', { tool: 'Bash', argument: 'pnpm test\n  --bail' }, 'Bash: pnpm test --bail'],
-    ['a tool without an argument', { tool: 'Artifact', argument: '' }, 'Artifact'],
+    ['a tool and its argument on one line', { tool: 'Bash', input: { command: 'pnpm test\n  --bail' } }, 'Bash: pnpm test --bail'],
+    ['a tool without an argument, or with one too long to keep', { tool: 'Artifact', input: undefined }, 'Artifact'],
     ['the last line of an answer that says something', { text: 'Done.\n\n**All 12** tests pass\n\n```\n' }, 'All 12 tests pass'],
+    ['an answer too long to keep', { text: '' }, null],
     ['nothing known', null, null],
-  ])('says what a chat does now: %s', (_what, step, now) => {
-    expect(projectOf({ chats: [chat({ step })] }).live[0]!.now).toBe(now)
+  ])('says what a chat does now: %s', async (_what, step, now) => {
+    expect((await projectOf({ chats: [chat({ step })] })).live[0]!.now).toBe(now)
   })
 
-  it('cuts a long title and a long step', () => {
-    const [live] = projectOf({ chats: [chat({ title: 'word '.repeat(80), step: { text: 'step '.repeat(80) } })] }).live
+  it('cuts a long title and a long step', async () => {
+    const { live: [live] } = await projectOf({ chats: [chat({ title: 'word '.repeat(80), step: { text: 'step '.repeat(80) } })] })
     expect([live!.title.length <= HOME_TITLE_MAX, live!.title.endsWith('…'), live!.now!.length <= HOME_NOW_MAX, live!.now!.endsWith('…')]).toEqual([true, true, true, true])
   })
 
-  it('has the chat that moved last first, and the time of what moved last as its own', () => {
-    const project = projectOf({ chats: [chat({ nodeId: 'a', at: null }), chat({ nodeId: 'b', at: 7 }), chat({ nodeId: 'c', at: 9 })], finished: [{ epic: 'returns', num: 1, title: 'One', at: 8, pr: null }] })
-    expect([project.live.map(({ nodeId }) => nodeId), project.at, projectOf({}).at]).toEqual([['c', 'b', 'a'], 9, null])
+  it('has the chat that moved last first, and the time of what moved last as its own', async () => {
+    const project = await projectOf({ chats: [chat({ nodeId: 'a', at: null }), chat({ nodeId: 'b', at: 7 }), chat({ nodeId: 'c', at: 9 })], finished: [{ epic: 'returns', num: 1, title: 'One', at: 8, pr: null }] })
+    expect([project.live.map(({ nodeId }) => nodeId), project.at, (await projectOf({})).at]).toEqual([['c', 'b', 'a'], 9, null])
   })
 
-  it('masks what others wrote: a chat by the table of its Session, a Ticket and a Result by the detectors', () => {
+  it('masks what others wrote: a chat by the table of its Session, a Ticket and a Result by the detectors', async () => {
     const stand = maskedSessions(dir)
     stand.add('s1', SHOP.path)
     const secret = `${BY_HAND} and ${TOKEN}`
-    const project = projectOf(
+    const project = await projectOf(
       {
-        chats: [chat({ title: secret, step: { tool: 'Bash', argument: `deploy ${secret}` } }), chat({ nodeId: 'n2', step: { text: `Read ${secret}` } })],
+        chats: [chat({ title: secret, step: { tool: 'Bash', input: { command: `deploy ${secret}` } } }), chat({ nodeId: 'n2', step: { text: `Read ${secret}` } })],
         orchestrator: chat({ kind: 'orchestrator', step: { text: secret } }),
         finished: [{ epic: 'returns', num: 1, title: `Rotate ${TOKEN}`, at: 8, pr: null }],
         results: [{ id: 'card:c1', kind: 'card', title: `Key ${TOKEN}`, at: 8 }],
@@ -149,7 +149,7 @@ describe('the run of Autopilot', () => {
 
 describe('the last step of a chat', () => {
   it.each([
-    [toolUse('Bash', { command: 'pnpm test', description: 'Run the tests' }, 1), { tool: 'Bash', argument: 'pnpm test' }],
+    [toolUse('Bash', { command: 'pnpm test', description: 'Run the tests' }, 1), { tool: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }],
     [said('Done', 1), { text: 'Done' }],
     [said('  \n', 1), null],
     // Of a Subagent, not of the chat.
@@ -164,61 +164,37 @@ describe('the last step of a chat', () => {
   it('is read from the end of the transcript, past records that are no step', async () => {
     const file = join(dir, 's1.jsonl')
     await writeFile(file, record({ type: 'text', text: 'Early' }, '2026-12-31T09:00:00.000Z') + record({ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'pnpm test' } }, '2026-12-31T09:01:00.000Z'))
-    expect(await lastMoveIn(file)).toEqual({ at: Date.parse('2026-12-31T09:01:00.000Z'), step: { tool: 'Bash', argument: 'pnpm test' } })
+    expect(await lastMoveIn(file)).toEqual({ at: Date.parse('2026-12-31T09:01:00.000Z'), step: { tool: 'Bash', input: { command: 'pnpm test' } } })
     await appendFile(file, record({ type: 'text', text: 'Of a Subagent' }, '2026-12-31T09:02:00.000Z', { isSidechain: true }) + record({ type: 'thinking', thinking: 'Hm', signature: 'x' }, '2026-12-31T09:03:00.000Z') + `${JSON.stringify({ type: 'file-history-snapshot', messageId: 'x' })}\n`)
-    expect(await lastMoveIn(file)).toEqual({ at: Date.parse('2026-12-31T09:03:00.000Z'), step: { tool: 'Bash', argument: 'pnpm test' } })
+    expect(await lastMoveIn(file)).toEqual({ at: Date.parse('2026-12-31T09:03:00.000Z'), step: { tool: 'Bash', input: { command: 'pnpm test' } } })
   })
 
-  it('of a chat that was heard is not read from its transcript; what is heard during the read is newer; a new id takes it along', async () => {
-    const asked: string[] = []
+  it('is known once heard; what is heard during the read of a transcript is newer; a new id takes it along; one that failed to read is not known', async () => {
     const moves: LastMoves = new LastMoves(
       async (sessionId) => {
-        asked.push(sessionId)
         if (sessionId === 's2') moves.heard('s2', said('Meanwhile', 8))
+        if (sessionId === 's5') throw new Error('no transcript')
         return null
       },
       () => 9,
-      () => undefined,
     )
     expect(moves.heard('s1', said('Done', 7))).toBe(true)
-    expect(await moves.of('s1')).toEqual({ at: 7, step: { text: 'Done' } })
-    expect(await moves.of('s2')).toEqual({ at: 8, step: { text: 'Meanwhile' } })
+    expect(moves.known('s1')).toEqual({ at: 7, step: { text: 'Done' } })
+    await moves.read('s2')
+    expect(moves.known('s2')).toEqual({ at: 8, step: { text: 'Meanwhile' } })
     // The end of a turn moves the chat and leaves its step.
     expect(moves.heard('s1', { type: 'result', isError: false } as never)).toBe(true)
     expect(moves.heard('s3', { type: 'renamed', from: 's1' } as never)).toBe(false)
-    expect(await moves.of('s3')).toEqual({ at: 9, step: { text: 'Done' } })
-    // Read once, though nothing was found.
-    await moves.of('s4')
-    await moves.of('s4')
-    expect(asked).toEqual(['s2', 's4'])
+    expect(moves.known('s3')).toEqual({ at: 9, step: { text: 'Done' } })
+    // Read, though nothing was found: it is not read again.
+    await moves.read('s4')
+    expect(moves.known('s4')).toEqual({ at: null, step: null })
+    await expect(moves.read('s5')).rejects.toThrow('no transcript')
+    expect(moves.known('s5')).toBeUndefined()
   })
 })
 
 describe('the answer for all Projects', () => {
-  /** A keeper over `stand` with a clock of the test. */
-  function keeping(stand: HomeStandIn) {
-    const state = { clock: 0, touches: 0 }
-    const parts = stand.parts()
-    const keeper = new HomeKeeper(homeSources(parts), parts.sessions, () => (state.touches += 1), () => state.clock)
-    const read = async (fresh = false): Promise<Home> => {
-      const home = await keeper.read(fresh)
-      // The very objects are what a patch is made by.
-      expect(homeSchema.parse(home)).toEqual(home)
-      return home
-    }
-    return { keeper, state, read }
-  }
-  const named = (home: Home, id: string) => home.projects.find((project) => project.id === id)!
-  /** Reads until the Results have come: they do after the first answer. */
-  async function settled(stand: HomeStandIn, { read, state }: ReturnType<typeof keeping>): Promise<void> {
-    await read()
-    await until(() => expect(stand.reads.filter((what) => what.startsWith('results')).length).toBe(stand.projects.filter(({ localOnly }) => localOnly !== true).length))
-    await until(() => expect(state.touches).toBeGreaterThan(0))
-    await read()
-    stand.reads.length = 0
-    state.touches = 0
-  }
-
   it('reads, listens to and times nothing before it is asked, and nothing after it ends', async () => {
     const stand = new HomeStandIn(dir, { timing: { resultsAgainMs: 1 } })
     stand.addSized('usual', 1)

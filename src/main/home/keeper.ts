@@ -6,8 +6,9 @@
 //   came out the same is the same object, so a phone is sent its place alone (homePatchOf).
 // - A chat that works moves all the time. A Project of which only that changed (`now` and the times of its chats) is sent at
 //   most once in MOTION_MS: until then the one sent last stands, and the scheduler is asked to read again when it is over.
+// - Each Project is held to its contract alone: the channel checks the answer as a whole, and one Project would refuse all.
 import { isDeepStrictEqual } from 'node:util'
-import type { Home, HomeProject } from '../../shared/ipc/home'
+import { homeProjectSchema, type Home, type HomeProject } from '../../shared/ipc/home'
 import type { MaskedSessions } from '../agent/client-events'
 import type { PushPace } from '../push/scheduler'
 import { homeProjectOf, NO_FACTS, withoutMotion, type HomeFacts } from './project'
@@ -32,8 +33,11 @@ export interface HomeSources {
   projects(): readonly HomeListed[]
   /** Starts following the sources; answers the function that ends it. */
   listen(changed: HomeChanged): () => void
-  /** What main has of a Project now; `fresh`: nothing kept on the word of events is trusted. */
-  facts(project: HomeListed, fresh: boolean): Promise<HomeFacts>
+  /**
+   * What main has of a Project now; `fresh`: nothing kept on the word of events is trusted. `since`: when the answer was
+   * asked for, by performance.now(): the sources of all its Projects are waited for together.
+   */
+  facts(project: HomeListed, fresh: boolean, since: number): Promise<HomeFacts>
 }
 
 interface Kept {
@@ -47,6 +51,8 @@ export class HomeKeeper {
   private readonly dirty = new Map<string, 'all' | 'motion'>()
   /** The Projects that came new in the read under way. */
   private readonly built: Kept[] = []
+  /** The Projects that did not fit their contract when they were built last: said once in the log. */
+  private readonly unfit = new Set<string>()
   private stop: (() => void) | null = null
   private ended = false
   private readAt = 0
@@ -66,19 +72,22 @@ export class HomeKeeper {
     this.againAt = Infinity
     this.built.length = 0
     this.stop ??= this.sources.listen((projectId, motion) => this.changed(projectId, motion))
-    const listed = this.sources.projects()
-    const ids = new Set(listed.map(({ id }) => id))
+    const since = performance.now()
+    const idsNow = (): Set<string> => new Set(this.sources.projects().map(({ id }) => id))
+    const [listed, ids] = [this.sources.projects(), idsNow()]
     for (const id of [...this.kept.keys()]) if (!ids.has(id)) this.kept.delete(id)
     const projects: HomeProject[] = []
     for (let from = 0; from < listed.length; from += AT_ONCE) {
-      projects.push(...(await Promise.all(listed.slice(from, from + AT_ONCE).map((project) => this.project(project, fresh)))))
+      projects.push(...(await Promise.all(listed.slice(from, from + AT_ONCE).map((project) => this.project(project, fresh, since)))))
       // A window waits no longer than for a few Projects.
       if (this.ended) break
       await new Promise((next) => setImmediate(next))
     }
     // The whole answer goes out now, not each Project as it was built.
     for (const kept of this.built) kept.since = this.now()
-    return { projects }
+    // One that left the list meanwhile, or is kept on this computer only since, does not go.
+    const still = idsNow()
+    return { projects: projects.filter(({ id }) => still.has(id)) }
   }
 
   /** When to read again: once a Project that waits out its MOTION_MS may be sent. */
@@ -102,7 +111,7 @@ export class HomeKeeper {
     this.touch()
   }
 
-  private async project(listed: HomeListed, fresh: boolean): Promise<HomeProject> {
+  private async project(listed: HomeListed, fresh: boolean, since: number): Promise<HomeProject> {
     const { id } = listed
     const before = this.kept.get(id)
     const why = fresh ? 'all' : this.dirty.get(id)
@@ -110,7 +119,7 @@ export class HomeKeeper {
     if (before !== undefined && why === 'motion' && this.waits(before)) return before.project
     // A change from here on is of the next read.
     this.dirty.delete(id)
-    const next = homeProjectOf(listed, await this.factsOf(listed, fresh), this.sessions())
+    const next = await this.build(listed, fresh, since)
     if (before !== undefined) {
       if (isDeepStrictEqual(before.project, next)) return before.project
       if (isDeepStrictEqual(withoutMotion(before.project), withoutMotion(next)) && this.waits(before)) {
@@ -133,13 +142,23 @@ export class HomeKeeper {
     return true
   }
 
-  /** A Project whose facts cannot be read is shown by its name alone: left out, it would look removed. */
-  private async factsOf(listed: HomeListed, fresh: boolean): Promise<HomeFacts> {
+  /** A Project whose facts cannot be read, or do not fit its contract, is shown by its name alone: left out, it would look removed. */
+  private async build(listed: HomeListed, fresh: boolean, since: number): Promise<HomeProject> {
+    const { id } = listed
+    const made = async (facts: HomeFacts): Promise<HomeProject> => homeProjectOf(listed, facts, this.sessions())
     try {
-      return await this.sources.facts(listed, fresh)
+      const project = await made(await this.sources.facts(listed, fresh, since))
+      const fits = homeProjectSchema.safeParse(project)
+      if (fits.success) {
+        this.unfit.delete(id)
+        return project
+      }
+      // The places alone: what stands there is the Project's.
+      if (!this.unfit.has(id)) console.warn(`[home] ${id} does not fit its contract: ${fits.error.issues.slice(0, 5).map(({ path, code }) => `${path.join('.')} (${code})`).join(', ')}`)
+      this.unfit.add(id)
     } catch (error) {
-      console.warn(`[home] ${listed.id} could not be read`, error)
-      return NO_FACTS
+      console.warn(`[home] ${id} could not be read`, error)
     }
+    return made(NO_FACTS)
   }
 }

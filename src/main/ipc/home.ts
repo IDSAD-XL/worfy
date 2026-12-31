@@ -26,7 +26,7 @@ export function homeHandlers(push: PushScheduler, parts: () => HomeParts): Handl
     channel: homeWatch.name,
     source: () => {
       const app = parts()
-      const keeper = new HomeKeeper(homeSources(app), app.sessions, () => push.touch(HOME_TOPIC))
+      const keeper = new HomeKeeper(homeSources(app), app.sessions, () => push.touch(HOME_TOPIC), app.timing?.clock)
       return { topics: [HOME_TOPIC], read: (fresh) => keeper.read(fresh), pace: () => keeper.pace(), closed: () => keeper.closed() }
     },
     send: (target, _input, update) => emit(target, homePushed, update),
