@@ -60,6 +60,7 @@ import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { newestFirst } from '../claude-home/newest-copy'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
+import { stepDone } from '../claude-home/steps'
 import { claudeHomes } from '../storage/vendor-homes'
 import { oneList, ResponseList, responseFields, type Responder } from '../usage/transcript-responses'
 import type { HistoryPart } from '../vendors/history'
@@ -305,6 +306,7 @@ async function streamed(file: string, take: (line: string) => string | null): Pr
   try {
     const stream = createReadStream(file, { encoding: 'utf8' })
     for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+      stepDone()
       const taken = line === '' ? null : take(line)
       if (taken !== null) lines.push(taken)
     }

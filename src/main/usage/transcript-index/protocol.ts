@@ -66,13 +66,18 @@ export type IndexRequest = { [M in IndexMethod]: { id: number; method: M; args: 
  */
 export type IndexReply = { id: number; ok: true; packed: Packed } | { id: number; ok: true; answer: unknown } | { id: number; ok: false; error: { message: string; code?: string } }
 
+/** A note of the worker (worker.ts) that it works on; it has no `id`, as its answers do. */
+export interface WorkingNote {
+  working: true
+}
+
 /** What answers the questions of the files: the index itself (TranscriptIndex, or the saving one of store.ts). */
 export interface IndexAnswers {
   projectTranscripts(...args: IndexQuestions['projectTranscripts']['args']): Promise<ClaudePart>
   otherProjects(...args: IndexQuestions['otherProjects']['args']): Promise<OtherProjectsAnswer>
   sessionFiles(root: string, sessions: readonly string[], platform: NodeJS.Platform): Promise<Record<string, string>>
-  /** Saves now what changed; none to save — nothing. */
-  flush?(): void
+  /** The app quits, and this thread ends with it: saves now what changed; none to save — nothing. */
+  quit?(): void
 }
 
 /** Every question answered: a method of each. */
@@ -192,7 +197,8 @@ export function serve(port: { on(event: 'message', listener: (request: IndexRequ
   port.on('message', (request) => {
     if (request.method === 'flush') {
       try {
-        index.flush?.()
+        // Asked only by the app's quit (WorkerIndex.flushSync).
+        index.quit?.()
       } finally {
         const flag = new Int32Array(request.done)
         Atomics.store(flag, 0, 1)

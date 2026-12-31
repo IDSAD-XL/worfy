@@ -17,6 +17,8 @@ export interface IndexStart {
   home?: string
   /** Where the index is kept on disk (`<WORFY_DATA_DIR>/usage-index`); null — in memory only. */
   folder: string | null
+  /** The main process stopped the worker before this one (WorkerIndex of client.ts): the file it was loading is not to blame. */
+  stopped?: boolean
 }
 
 /**
@@ -27,5 +29,5 @@ export function startIndex(start: IndexStart, told: (change: TranscriptChange) =
   const homes = start.homes ?? (start.home === undefined ? [] : [start.home])
   const watch = new SessionChanges(told).over(watchRecursive)
   if (start.folder === null) return new TranscriptIndex({ homes, watch })
-  return new SavedIndex({ homes, folder: start.folder, watch })
+  return new SavedIndex({ homes, folder: start.folder, stopped: start.stopped === true, watch })
 }

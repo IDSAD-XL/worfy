@@ -62,6 +62,7 @@ import { periodBounds } from '../../shared/work-track/lanes'
 import { beforePeriod } from '../../shared/usage/cache-loss'
 import type { UsageRecord } from '../../shared/usage/response.mjs'
 import { isInsidePath, projectDirName } from '../claude-home/project-dir'
+import { stepDone } from '../claude-home/steps'
 import { readNewLines, type TailChunk, type TailCursor } from '../claude-home/tail'
 import { claudeHomes } from '../storage/vendor-homes'
 import { agentGrowing, sessionGrowing, type AgentParse, type Growing, type SessionParse } from '../usage/transcript-index/parsers'
@@ -178,7 +179,9 @@ export async function* fileLines(file: string): AsyncIterable<string> {
 
 export async function listDir(dir: string): Promise<string[]> {
   try {
-    return await readdir(dir)
+    const names = await readdir(dir)
+    stepDone()
+    return names
   } catch (error) {
     if (missing(error)) return []
     throw error
@@ -221,6 +224,7 @@ export interface Stamp {
 export async function statOf(file: string): Promise<Stamp | null> {
   try {
     const info = await stat(file)
+    stepDone()
     return { mtimeMs: info.mtimeMs, size: info.size, isFile: info.isFile() }
   } catch (error) {
     if (missing(error)) return null
