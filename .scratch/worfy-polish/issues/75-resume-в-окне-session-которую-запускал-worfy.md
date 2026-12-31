@@ -63,9 +63,10 @@ desktop, она называет terminal, и внизу пишет «Read-only:
       кнопка Resume.
   - needs: mac
   - evidence: owner-check pass · 2026-12-28: Delegated by the owner 2026-12-09 (Q4: keep only what needs the owner); checked by an agent (worfy-guided-acceptance 01), not by the owner, on 17d054100: test/unit/show-archived-node.test.tsx:322 (with the Session view open, a click on the sidebar row opens the Session read-only there; from the Canvas a click goes to its Node); test/unit/session-read-only-resume.test.tsx:144; test/e2e/new-product-session.spec.ts:101 (after a restart: source, line, Resume) green in macos-e2e of run 52197535365 (71e350647); vitest of the cited files EXIT=0 · mac dev · 17d05410052bbe5f0bfd700a0b338d8c65f0fafe
-- [ ] (вручную) Сделай: нажми Resume → Должно быть: на кнопке «Resuming…», потом view стал живым: внизу поле ввода,
+- [x] (вручную) Сделай: нажми Resume → Должно быть: на кнопке «Resuming…», потом view стал живым: внизу поле ввода,
       строки «Not running…» нет. Если Resume отказан, причина видна рядом с кнопкой — тогда назови её.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-31: все 3 норм (the three windows of the copy, trial of worfy-guided-acceptance/01) · mac stable · 38fb544d4
 - [ ] (вручную) Сделай: напиши в Session «какое слово я просил запомнить?» → Должно быть: агент называет слово — это
       тот же разговор, и это всё ещё Product Session (Orchestrator сверит `kind: 'product'` у Node).
   - needs: mac stable
