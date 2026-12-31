@@ -300,6 +300,19 @@ describe('one check', () => {
     expect(groups()['Could not be prepared 1']).toHaveLength(1)
   })
 
+  it('a check passed or failed in the panes meanwhile says so instead of loading for ever', async () => {
+    const sentRow = row(3, 1, CARTS.item.text, undefined, { sent: { verdict: 'pass', at: '2026-12-31T08:00:00.000Z', state: 'sent' } as AcceptanceItemRow['sent'] })
+    const failedRow = row(3, 2, MAIL.item.text, undefined, { item: { ...MAIL.item, state: 'failed' } })
+    preload(queue([sentRow, failedRow]), {}, { version: 1, checks: fresh([CARTS, MAIL]) })
+    await show()
+    await click('sitting-continue')
+    expect((await screen.findByTestId('sitting-note')).textContent).toBe('This check has a Pass or a Fail already: skip it here')
+    expect(inactive('sitting-yes')).toBe(true)
+    await click('sitting-skip')
+    await waitFor(() => expect(title()).toBe('The mail reads well'))
+    expect(screen.getByTestId('sitting-note').textContent).toContain('skip it here')
+  })
+
   it('a read main refused is said with Retry, and answers wait', async () => {
     let refuse = true
     preload(queue([CARTS]), { 'epic.read': () => (refuse ? { ok: false, error: 'git did not answer' } : epicRead()) })

@@ -151,7 +151,7 @@ Code: `src/main/acceptance/sitting.ts:253-265` · key lines: 255, 258, 260
 
 ## 7. Ответить можно только на то, что показано
 
-Code: `src/renderer/acceptance/Sitting.tsx:221-224` · key lines: 221
+Code: `src/renderer/acceptance/Sitting.tsx:222-225` · key lines: 222
 
 ```tsx
   const reason = ready === null || shown === null ? NOT_SHOWN : busy ? 'Saving…' : null

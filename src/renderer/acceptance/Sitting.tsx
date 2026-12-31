@@ -19,6 +19,7 @@ import { useAutopilotRuns, useProjectMode } from './useAcceptance'
 import { ANSWER_TEXT, answerCheck, answered, askToFix, checksOf, goOn, openCheck, rowOfCheck, setDraft, showList, showSummary, startSitting, useSitting, type Draft } from './useSitting'
 
 const NOT_JUDGED = 'Nobody has judged the result yet: that is your answer.'
+const DECIDED = 'This check has a Pass or a Fail already: skip it here'
 const NOT_SHOWN = 'Wait until the place of the check is shown'
 
 // ── the list: the strip and the groups ──
@@ -226,6 +227,8 @@ function Check({ check, row, sitting }: { check: SittingCheck; row: AcceptanceIt
   let place: ReactNode
   if (row === undefined) place = <Note text={CHECK_GONE} />
   else if (stuck || fell !== null) place = <Note text={check.problem ?? fell ?? ''} />
+  // The person decided on it in the panes meanwhile: the queue gives its recipe no more.
+  else if (row.sent?.state === 'sent' || row.item.state === 'failed') place = <Note text={DECIDED} />
   else if (ready !== null) place = <CheckPlace check={check} recipe={ready} root={root} sitting={sitting} onShown={setShown} onBroken={broken} />
   else if (recipe === undefined && row.item.check !== undefined) place = <DocumentOutlines />
   else place = <Note text={recipe?.state === 'broken' ? recipe.error : CHECK_CHANGED} />
