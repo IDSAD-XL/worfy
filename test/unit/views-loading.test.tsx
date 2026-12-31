@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactElement } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import { DEFAULT_PIPELINE } from '../../src/shared/workflow/pipeline'
 import { summarize } from '../../src/shared/work-track/summary'
@@ -34,6 +34,11 @@ let asked: Asked[]
 let known: Record<string, unknown>
 /** What takes away each listener put on the window or the document during the test. */
 const listeners: (() => void)[] = []
+
+// The first load of a view transforms most of the renderer: not in the time of the first test.
+beforeAll(async () => {
+  await import('../../src/renderer/flight-recorder/RunHistoryView')
+}, ms(120_000))
 
 beforeEach(() => {
   // The stores of the views live in modules: fresh ones for each test.
@@ -182,7 +187,7 @@ const VIEWS: View[] = [
     name: 'Pull requests',
     file: 'pr-inbox/PrInboxView.tsx',
     projects: GIVEN,
-    inside: { value: unreadInbox, says: `The last read failed: ${REASON}`, retry: { projectId: PROJECT.id, again: true } },
+    inside: { value: unreadInbox, says: `The last read failed: ${REASON}`, retry: { projectId: PROJECT.id, opened: true, again: true } },
     later: { no: 'the rows stay under the status line that says it: pr-inbox-view.test.tsx' },
     channel: 'prInbox.get',
     draw: async () => {
@@ -313,7 +318,7 @@ const VIEWS: View[] = [
     name: 'the section Pull requests',
     file: 'shell/sidebar/PullRequestsSection.tsx',
     projects: { none: () => screen.queryByTestId('pr-inbox-section-empty') },
-    inside: { value: unreadInbox, says: `Pull requests could not be read: ${REASON}`, retry: { projectId: PROJECT.id, again: true } },
+    inside: { value: unreadInbox, says: `Pull requests could not be read: ${REASON}`, retry: { projectId: PROJECT.id, opened: true, again: true } },
     later: { no: 'the counts are of the last read; the view says that a later one failed' },
     channel: 'prInbox.get',
     draw: async () => {

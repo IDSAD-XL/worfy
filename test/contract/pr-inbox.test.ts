@@ -1666,6 +1666,28 @@ describe('the read a person asks for again (worfy-polish 622)', () => {
     expect(inbox.snapshot('p1').error).toContain(reset)
   })
 
+  it('presses that fail leave the time of the next search and the backoff of the timer as they were', async () => {
+    const { gh, inbox, state } = await failed('HTTP 500: Internal Server Error (https://api.github.com/graphql)')
+    const next = inbox.snapshot('p1').nextSearchAt
+    for (let press = 1; press <= 5; press += 1) {
+      clock = START + press * 1000
+      await inbox.readAgain('p1')
+      expect(inbox.snapshot('p1').nextSearchAt).toBe(next)
+    }
+    // The timer's own read fails once more: its pause doubles once, not once for each press.
+    const first = Date.parse(next!) - START
+    clock = Date.parse(next!)
+    await inbox.tick()
+    expect(Date.parse(inbox.snapshot('p1').nextSearchAt!) - clock).toBe(Math.min(first * 2, 30 * MINUTE))
+    // GitHub's own refusal for the rate limit is a pause it gave: that press puts the next search off.
+    const later = Date.parse(inbox.snapshot('p1').nextSearchAt!)
+    state.refused = 'API rate limit exceeded for user ID 1. (HTTP 403)'
+    clock = later - 1000
+    await inbox.readAgain('p1')
+    expect(Date.parse(inbox.snapshot('p1').nextSearchAt!)).toBeGreaterThan(later)
+    expect(searches(gh)).toEqual([])
+  })
+
   it('two at once give one read', async () => {
     const { gh, inbox, state } = await failed('error connecting to api.github.com')
     state.refused = null
@@ -1725,7 +1747,8 @@ describe('the prInbox IPC handlers', () => {
     await call({ projectId: 'p1', opened: true })
     expect(searches(gh)).toHaveLength(2)
     // Retry: a read all the same (worfy-polish 622).
-    await call({ projectId: 'p1', again: true })
+    // `opened` beside `again` is for a Machine that does not know `again`.
+    await call({ projectId: 'p1', opened: true, again: true })
     expect(searches(gh)).toHaveLength(3)
   })
 })

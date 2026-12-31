@@ -491,7 +491,7 @@ draft file then says `sent` and the comment's URL.
 Before the first read of GitHub the outlines of the list and of the pane stand in their places
 ([While a view is read](app-shell.md#view-buttons)); a read that failed says why, with **Retry**: in the status line, and in
 the sidebar section. Retry reads GitHub at once, whatever the wait after a failed read is; only a rate limit of GitHub is
-waited for, and the reason says so. A Project that reads no pull requests — the switch is off
+waited for, and the reason says so. A Retry that fails too leaves the time of the next search as it was. A Project that reads no pull requests — the switch is off
 in Project settings, or none of its repositories is on GitHub — shows one line saying so and no panes. A read without a
 single PR shows, instead of the panes, a calm note: "No open pull requests and no review requests."
 

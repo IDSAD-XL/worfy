@@ -57,12 +57,13 @@ function newest(projectId: string, request: number): boolean {
 
 /**
  * Asks main for the Project's inbox. Main reads GitHub first when the view was just shown (`opened`, worfy-polish 125) and
- * when the person asks for a read again (`again`, worfy-polish 622).
+ * when the person asks for a read again (`again`, worfy-polish 622); `opened` goes beside it for a Linked machine whose
+ * worfy does not know `again` yet: it then reads by the rules of the open.
  */
 function load(projectId: string, first?: 'opened' | 'again'): void {
   const request = ++requests
   if (first !== undefined) usePrInboxStore.setState(({ reading }) => ({ reading: { ...reading, [projectId]: request } }))
-  void invoke('prInbox.get', first === undefined ? { projectId } : { projectId, [first]: true }).then((result) => {
+  void invoke('prInbox.get', first === undefined ? { projectId } : { projectId, opened: true, ...(first === 'again' ? { again: true } : {}) }).then((result) => {
     // The reading line ends with its own answer, even when a later request's answer is the one kept.
     if (first !== undefined && usePrInboxStore.getState().reading[projectId] === request) {
       usePrInboxStore.setState(({ reading }) => {
