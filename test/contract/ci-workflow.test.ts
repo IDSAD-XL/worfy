@@ -1400,6 +1400,7 @@ describe('scripts/ci-scope.mjs', () => {
       'src/shared/transcript/parse.ts',
       'src/shared/polls/round.ts',
       'src/shared/agent-turn/model.ts',
+      'src/shared/markdown/visible-text.ts',
       'src/shared/exec-all.ts',
       'src/shared/vendors/claude/events.ts',
       'src/shared/agent/hook-calls.ts',

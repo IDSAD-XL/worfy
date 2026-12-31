@@ -103,7 +103,7 @@ const isMobilePath = (path) => isPhoneApp(path) || isMobileInput(path) || path.s
 // shared code whose answers mobile/hermes/check.mjs compares with those of Node. A pull request with any other
 // file of src/shared/ runs mobile alone, which checks its expressions: a runner with macOS is one of five.
 // A new import of mobile/hermes/both.ts belongs here: test/contract/ci-workflow.test.ts asks for it.
-const COMPARED = ['masking', 'terminal', 'terminal-ai', 'polls', 'transcript', 'agent-turn'].map((folder) => `src/shared/${folder}/`)
+const COMPARED = ['masking', 'terminal', 'terminal-ai', 'polls', 'transcript', 'agent-turn', 'markdown'].map((folder) => `src/shared/${folder}/`)
 // The contracts it reads, and the code the folders above lean on for what they find in a transcript.
 const COMPARED_FILES = ['exec-all.ts', 'ipc/asks.ts', 'ipc/claude-home.ts', 'ipc/link.ts', 'ipc/projects.ts', 'agent/hook-calls.ts', 'vendors/claude/events.ts', 'workflow/verdict.mjs'].map((file) => `src/shared/${file}`)
 const isMobileIosPath = (path) =>

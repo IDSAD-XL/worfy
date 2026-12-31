@@ -99,7 +99,7 @@ describe.runIf(COMPILER)('scripts/hermes-check.mjs', () => {
     ['groups in the body of a loop over matchAll', 'loop', 'export function all(text: string): void {\n  for (const match of text.matchAll(/(?<a>.)/g)) {\n    console.log(match.groups?.a)\n  }\n}\n', 'text.matchAll(/(?<a>.)/g)', 'no groups'],
     ['groups taken apart in the head of a loop', 'head', 'export function all(text: string): void {\n  for (const { groups } of text.matchAll(/(?<a>.)/g)) console.log(groups)\n}\n', 'text.matchAll(/(?<a>.)/g)', 'no groups'],
     ['groups read by its name as text', 'text-key', "export const all = (text: string) => [...text.matchAll(/(?<a>.)/g)].map((match) => match['groups'])\n", 'text.matchAll(/(?<a>.)/g)', 'no groups'],
-    ['groups in a function given the matches','mapped', 'export const all = (text: string) => [...text.matchAll(/(?<a>.)/g)].map((match) => match.indices?.groups)\n', 'text.matchAll(/(?<a>.)/g)', 'no groups'],
+    ['groups in a function given the matches', 'mapped', 'export const all = (text: string) => [...text.matchAll(/(?<a>.)/g)].map((match) => match.indices?.groups)\n', 'text.matchAll(/(?<a>.)/g)', 'no groups'],
   ])('refuses %s', { timeout: ms(30_000) }, (_what, name, text, shown, why) => {
     const result = checked(name, text)
     expect(result.status).toBe(1)

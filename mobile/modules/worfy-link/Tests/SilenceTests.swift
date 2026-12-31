@@ -11,14 +11,17 @@ private final class Stand: @unchecked Sendable {
   private let answer: @Sendable ([String: Any]) -> String?
   private var open: [NWConnection] = []
   private var ends: [String] = []
+  /** How many pings it still answers; nil for all of them. */
+  private var pongs: Int?
 
-  init(pongs: Bool = true, answer: @escaping @Sendable ([String: Any]) -> String? = { _ in nil }) throws {
+  init(pongs: Int? = nil, answer: @escaping @Sendable ([String: Any]) -> String? = { _ in nil }) throws {
     self.answer = answer
+    self.pongs = pongs
     let tls = NWProtocolTLS.Options()
     sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
     sec_protocol_options_set_local_identity(tls.securityProtocolOptions, try PhoneIdentity.fresh(id: "stand").identity())
     let web = NWProtocolWebSocket.Options()
-    web.autoReplyPing = pongs
+    web.autoReplyPing = pongs == nil
     let parameters = NWParameters(tls: tls)
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     parameters.defaultProtocolStack.applicationProtocols.insert(web, at: 0)
@@ -40,6 +43,8 @@ private final class Stand: @unchecked Sendable {
   /** How each connection ended: the code of its close frame, or "broken" without one. */
   var ended: [String] { queue.sync { ends } }
 
+  var pongsLeft: Int? { queue.sync { pongs } }
+
   func stop() {
     listener.cancel()
     queue.sync { open.forEach { $0.forceCancel() } }
@@ -51,6 +56,10 @@ private final class Stand: @unchecked Sendable {
       let metadata = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
       if let metadata, metadata.opcode == .close { return ends.append("\(metadata.closeCode)") }
       if error != nil || metadata == nil { return ends.append("broken") }
+      if metadata?.opcode == .ping, let left = pongs, left > 0 {
+        pongs = left - 1
+        connection.send(content: data, contentContext: .init(identifier: "pong", metadata: [NWProtocolWebSocket.Metadata(opcode: .pong)]), completion: .idempotent)
+      }
       if let data, let frame = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let text = answer(frame) {
         connection.send(content: Data(text.utf8), contentContext: .init(identifier: "text", metadata: [NWProtocolWebSocket.Metadata(opcode: .text)]), completion: .idempotent)
       }
@@ -155,12 +164,22 @@ final class SilenceTests: XCTestCase {
   }
 
   func testAComputerThatAnswersNoPingEndsTheLinkWithoutACall() async throws {
-    let stand = try Stand(pongs: false)
+    let stand = try Stand(pongs: 0)
     defer { stand.stop() }
     let said = Said()
     let link = try await link(stand, Waits(pause: 0.1, pong: 0.3), said)
     try await until("the end is said") { await said.words == ["The computer does not answer any more"] }
     try await until("the socket is closed") { stand.ended.count == 2 }
+    _ = link
+  }
+
+  func testAComputerThatFallsSilentLaterEndsTheLinkToo() async throws {
+    let stand = try Stand(pongs: 2)
+    defer { stand.stop() }
+    let said = Said()
+    let link = try await link(stand, Waits(pause: 0.1, pong: 1), said)
+    try await until("the end is said") { await said.words == ["The computer does not answer any more"] }
+    XCTAssertEqual(stand.pongsLeft, 0)
     _ = link
   }
 
