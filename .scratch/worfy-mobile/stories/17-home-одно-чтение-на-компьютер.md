@@ -18,7 +18,7 @@ export function homeHandlers(push: PushScheduler, parts: () => HomeParts): Handl
     channel: homeWatch.name,
     source: () => {
       const app = parts()
-      const keeper = new HomeKeeper(homeSources(app), app.sessions, () => push.touch(HOME_TOPIC))
+      const keeper = new HomeKeeper(homeSources(app), app.sessions, () => push.touch(HOME_TOPIC), app.timing?.clock)
       return { topics: [HOME_TOPIC], read: (fresh) => keeper.read(fresh), pace: () => keeper.pace(), closed: () => keeper.closed() }
     },
     send: (target, _input, update) => emit(target, homePushed, update),
@@ -37,10 +37,10 @@ export function homeHandlers(push: PushScheduler, parts: () => HomeParts): Handl
 
 ## 3. Что читается снова и что шлётся
 
-Code: `src/main/home/keeper.ts:105-126` · key lines: 109, 110, 115, 116
+Code: `src/main/home/keeper.ts:116-137` · key lines: 120, 121, 126, 127
 
 ```ts
-  private async project(listed: HomeListed, fresh: boolean): Promise<HomeProject> {
+  private async project(listed: HomeListed, fresh: boolean, since: number): Promise<HomeProject> {
     const { id } = listed
     const before = this.kept.get(id)
     const why = fresh ? 'all' : this.dirty.get(id)
@@ -48,7 +48,7 @@ Code: `src/main/home/keeper.ts:105-126` · key lines: 109, 110, 115, 116
     if (before !== undefined && why === 'motion' && this.waits(before)) return before.project
     // A change from here on is of the next read.
     this.dirty.delete(id)
-    const next = homeProjectOf(listed, await this.factsOf(listed, fresh), this.sessions())
+    const next = await this.build(listed, fresh, since)
     if (before !== undefined) {
       if (isDeepStrictEqual(before.project, next)) return before.project
       if (isDeepStrictEqual(withoutMotion(before.project), withoutMotion(next)) && this.waits(before)) {
@@ -68,40 +68,85 @@ Code: `src/main/home/keeper.ts:105-126` · key lines: 109, 110, 115, 116
 - Почему здесь: `patchOf` узнаёт неизменившееся по объекту, поэтому решать надо там, где объект делается.
 - Без него: один занятый чат посылал бы свой Project каждую секунду, а каждое изменение читало бы все 20.
 - Требование: [Готово, когда](../issues/17-home-одно-чтение-на-компьютер.md#готово-когда)
-- Риски и пробелы test-ов: 5 секунд проверены на подставных часах, не на настоящей связи.
+- Риски и пробелы test-ов: 5 секунд проверены на подставных часах, не на настоящей связи. `build` проверяет каждый Project по его схеме отдельно: негодный идёт с одним именем и не губит ответ об остальных.
 
 ## 4. Тексты сначала скрыты, потом обрезаны
 
-Code: `src/main/home/project.ts:66-73` · key lines: 67, 69, 71
+Code: `src/main/home/project.ts:95-105` · key lines: 98, 99, 100, 104
 
 ```ts
-export function homeProjectOf(project: { readonly id: string; readonly name: string; readonly path: string }, facts: HomeFacts, sessions: MaskedSessions): HomeProject {
-  return linkedAnswer(sessions, (textsOf) => {
-    const ofProject = textsOf({ id: null, cwd: project.path })
-    const title = (text: string, by: LinkedText = ofProject): string => cut(by((mask) => maskedQuote(mask, withoutCutWord(text))), HOME_TITLE_MAX)
-    const chat = ({ nodeId, sessionId, sdkSessionId, kind, title: named, state, at, tasks, step, cwd }: ChatFacts): HomeChat => {
-      const own = textsOf({ id: sessionId ?? sdkSessionId, cwd })
-      return { nodeId, sessionId, sdkSessionId, kind, title: title(named, own), state, at, now: nowLine(step, own), tasks }
-    }
+function nowLine(step: ChatStep | null, text: LinkedText): string | null {
+  if (step === null) return null
+  const masked = text((mask) => {
+    if ('text' in step) return mask(step.text)
+    const tool = mask(step.tool)
+    const argument = mainArgument(maskedData(step.input, mask)).replace(/\s+/g, ' ').trim()
+    return argument === '' ? tool : `${tool}: ${argument}`
+  })
+  const line = 'text' in step ? lastLine(masked) : masked
+  return line === null ? null : cut(line, HOME_NOW_MAX)
+}
 ```
 
-- Что делает: заголовок и `now` чата скрываются по таблице его Session-а, заголовки Ticket-ов и Results — по детекторам Project-а. Обрезка до 120 знаков — после.
-- Почему здесь: это общий Masking ответов для Linked machine; второго списка правил нет, как и требовал brief.
-- Без него: значение, разрезанное на 120-м знаке, Masking уже не узнал бы, и начало ушло бы на телефон.
+- Что делает: вход вызова скрывается как данные, вместе с ключами, и только потом из него берётся главный аргумент. Имя tool-а тоже скрыто. Ответ скрывается целиком, потом берётся его последняя строка.
+- Почему здесь: так же делает чат на Linked machine. Те же слова держит test, который сравнивает оба.
+- Без него: в `{"password":"два слова"}` без ключа значение не похоже на пароль, а строка таблицы без её заголовка — просто слово.
 - Требование: [Готово, когда](../issues/17-home-одно-чтение-на-компьютер.md#готово-когда)
-- Риски и пробелы test-ов: имена Project-а, Epic-а и Schedule-а идут как есть, как в других ответах. Ask-и скрывает их hub, здесь они уже готовы.
+- Риски и пробелы test-ов: целиком скрывается до 100 000 знаков, это около 10 ms. О более длинном видно только, что ответ был. Имена Project-а, Epic-а и Schedule-а идут как есть.
 
-## 5. Results читаются без слежения
+## 5. Медленный источник никого не держит
 
-Code: `src/main/home/sources.ts:284-300` · key lines: 286, 288, 292, 298
+Code: `src/main/home/sources.ts:187-210` · key lines: 187, 191, 197, 201
+
+```ts
+    if (source.reading) return last()
+    const { late } = source
+    source.late = null
+    const began = count()
+    if (late === began && !freshly) return last()
+    source.reading = true
+    let over = false
+    const answer = (async () => read())().then(
+      (value) => {
+        source.reading = false
+        if (began === count() || source.known === undefined) source.known = { value }
+        if (over) {
+          source.late = began
+          // Of a listening that ended nobody hears.
+          if (heard.sources === sources) tell?.(projectId)
+        }
+        return value
+      },
+      (error: unknown) => {
+        source.reading = false
+        log(`[home] ${what} could not be read`, error)
+        return last()
+      },
+    )
+```
+
+- Что делает: ответ ждёт все источники вместе 2 секунды. Кто не успел или упал, показан тем, что было известно последним. Опоздавший ответ сам просит собрать Project снова.
+- Почему здесь: через `within` идут Ask-и, Ticket-ы, Autopilot, журналы, spec и transcript, то есть всё, чего ждёт ответ.
+- Без него: один зависший transcript держал бы страницу со всеми Project-ами, а упавшее раз чтение не повторилось бы.
+- Требование: [Готово, когда](../issues/17-home-одно-чтение-на-компьютер.md#готово-когда)
+- Риски и пробелы test-ов: телефон не видит, что показанное — прошлое. Источник, который не отвечает никогда, занимает своё место до конца подписки.
+
+## 6. Results читаются без слежения
+
+Code: `src/main/home/sources.ts:359-380` · key lines: 361, 363, 368, 378
 
 ```ts
     const round = async (): Promise<void> => {
       for (const { id } of projects()) {
         if (stopped) return
         try {
-          const results = (await parts.results(id)).slice(0, HOME_MAX.results).map(({ id: result, kind, title, at }) => ({ id: result, kind, title, at: Date.parse(at) }))
+          const all = await parts.results(id)
           if (stopped) return
+          // One whose time is not known is not among the newest.
+          const results = all.slice(0, HOME_MAX.results).flatMap(({ id: result, kind, title, at: text }) => {
+            const at = timeOf(text)
+            return at === null ? [] : [{ id: result, kind, title, at }]
+          })
           const same = JSON.stringify(into.get(id) ?? []) === JSON.stringify(results)
           into.set(id, results)
           if (!same) tell?.(id)
@@ -121,9 +166,9 @@ Code: `src/main/home/sources.ts:284-300` · key lines: 286, 288, 292, 298
 - Требование: [Итог](../issues/17-home-одно-чтение-на-компьютер.md#итог)
 - Риски и пробелы test-ов: новый Result приходит с опозданием до 5 минут. Замер — на одном Mac, и test-а замера в репозитории нет.
 
-## 6. Какой run показан
+## 7. Какой run показан
 
-Code: `src/main/home/run.ts:31-38` · key lines: 34, 36, 37
+Code: `src/main/home/run.ts:32-39` · key lines: 35, 37, 38
 
 ```ts
 export function showsRun({ state, failureAsks, now }: Pick<RunSources, 'state' | 'failureAsks' | 'now'>): boolean {
@@ -142,7 +187,7 @@ export function showsRun({ state, failureAsks, now }: Pick<RunSources, 'state' |
 - Требование: [Что строить](../issues/17-home-одно-чтение-на-компьютер.md#что-строить)
 - Риски и пробелы test-ов: граница в 24 часа — выбор, а не измерение.
 
-## 7. Телефон читает ответ более нового worfy
+## 8. Телефон читает ответ более нового worfy
 
 Code: `src/shared/home/read.ts:27-32` · key lines: 29, 31
 
@@ -161,28 +206,28 @@ const asks = z.array(z.unknown()).catch([]).transform((all): HomeAsk[] => all.fl
 - Требование: [Готово, когда](../issues/17-home-одно-чтение-на-компьютер.md#готово-когда)
 - Риски и пробелы test-ов: Project без id, имени или папки отклоняет весь ответ, потому что patch называет Project-ы по месту. Экрана пока нет, его строит Ticket 04.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - Второй компьютер этот ответ не получает: у него есть каналы каждого Project-а.
 - Список Results в окне worfy работает как раньше: его части только вынесены в общую функцию.
 - Что телефон уже видел, worfy не хранит: это помнит сам телефон.
 
-## 9. Как проверено
+## 10. Как проверено
 
-- `test/unit/home-shared.test.ts`, `test/unit/home-read.test.ts`, `test/contract/link-home.test.ts`, `test/contract/home-app.test.ts`, каждый с `--repeats 9` — exit 0.
+- `test/unit/home-limits.test.ts`, `test/unit/home-shared.test.ts`, `test/unit/home-read.test.ts`, `test/contract/link-home.test.ts`, `test/contract/home-app.test.ts`, каждый с `--repeats 9` — exit 0.
 - Размер на 20 Project-ах: ответ 54 519 байт, patch с одним обычным Project-ом 3 423.
-- Сценарий `home` главного потока, 20 Project-ов: p99 2,4 ms, самая долгая остановка 49,8 ms, exit 0.
-- 14 mutant-ов, все красные; двое сначала выжили, и для них добавлены test-ы.
+- Сценарий `home` главного потока, 20 Project-ов и ответы по 100 000 знаков: p99 2,6–5,8 ms, самая долгая остановка 25–33 ms на свободном Mac, exit 0. Он краснеет, когда Project стоит вдесятеро дороже и когда при каждом чтении строятся все 20.
+- После review проверены ещё 25 mutant-ов, все красные; трое сначала выжили, и для них добавлены test-ы.
 - Не проверены: телефон, настоящая сеть, Windows, e2e.
 
 ## Проверить себя
 
 1. Агент в чате делает шаг каждую секунду. Через две секунды в том же Project-е появляется вопрос человеку. Когда телефон его увидит?
    - Ответ: при ближайшем чтении, не позже чем через секунду. Вопрос меняет не только движение, поэтому 5 секунд его не держат.
-   - Строки: `src/main/home/keeper.ts:110-116`
+   - Строки: `src/main/home/keeper.ts:121-127`
 2. Почему `project` возвращает прежний объект, хотя новый с теми же полями уже построен?
    - Ответ: patch узнаёт неизменившийся Project по самому объекту. Новый объект ушёл бы на телефон целиком.
-   - Строки: `src/main/home/keeper.ts:115-115`
+   - Строки: `src/main/home/keeper.ts:126-126`
 3. Последний телефон отключился посреди круга чтения Results. Что останется?
    - Ответ: ничего. Круг смотрит на `stopped` до и после каждого чтения и таймера больше не заводит.
-   - Строки: `src/main/home/sources.ts:286-298`
+   - Строки: `src/main/home/sources.ts:361-378`
