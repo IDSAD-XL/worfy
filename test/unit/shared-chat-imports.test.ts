@@ -1,5 +1,5 @@
 // The rules of the chat in src/shared/chat/ (worfy-mobile ticket 16): the window and the phone app both draw a Session by
-// them, so they, and all they import, stay in src/shared/ and take one package, zod. No React, no DOM, no Node and no
+// them, so they, and all they import, stay in src/shared/ and take the PACKAGES alone. No React, no DOM, no Node and no
 // Electron: the phone has none of them. A type counts as well, because the type check of the phone app reads it.
 //
 // Globals: the type check of tsconfig.node.json, whose `lib` has no DOM, refuses `document` or `window`, but the types of
@@ -15,8 +15,11 @@ import { removeTestTree } from '../remove'
 const REPO = join(__dirname, '..', '..')
 const CHAT = 'src/shared/chat'
 
-/** The packages the rules may take: the phone app has zod for the contract already. */
-const PACKAGES = ['zod']
+/**
+ * The packages the rules may take: plain JavaScript the phone app has too, in the same version (mobile/package.json,
+ * mobile/test/shared.test.ts). zod is for the contract; the others read Markdown (src/shared/markdown/visible-text.ts).
+ */
+const PACKAGES = ['remark-gfm', 'remark-parse', 'remark-rehype', 'unified', 'zod']
 
 /** Globals of the window and of Node that the types of Node let pass and the rules of the chat do without. By way of `globalThis` any other could come. */
 const GLOBALS = new Set(['localStorage', 'sessionStorage', 'navigator', 'WebSocket', 'process', 'Buffer', 'global', 'globalThis', '__dirname', '__filename'])
@@ -94,9 +97,9 @@ function foreignImports(root: string): string[] {
 
 describe('the rules of the chat in src/shared/chat/', () => {
   it('stand there, and nowhere in the window', () => {
-    const rules = ['agent-status.ts', 'approved-calls.ts', 'asking.ts', 'fold.ts', 'history.ts', 'line-ends.ts', 'quote-comments.ts']
+    const rules = ['agent-status.ts', 'approved-calls.ts', 'asking.ts', 'fold.ts', 'history.ts', 'line-ends.ts', 'quote-comments.ts', 'steps.ts', 'work-rows.ts']
     expect(readdirSync(join(REPO, CHAT))).toEqual(expect.arrayContaining([...rules, 'ticket-answer.ts']))
-    expect(readdirSync(join(REPO, 'src/renderer/session')).filter((file) => rules.includes(file))).toEqual([])
+    expect(['session', 'work-strip'].flatMap((folder) => readdirSync(join(REPO, 'src/renderer', folder))).filter((file) => rules.includes(file))).toEqual([])
   })
 
   it('import nothing of React, the DOM, Node, Electron or the window, also through another module', () => {

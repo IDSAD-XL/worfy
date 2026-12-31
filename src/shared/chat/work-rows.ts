@@ -1,16 +1,16 @@
 // The transcript as «Compact» draws it (worfy-polish ticket 559): what the agent did between two messages — its thinking,
-// its tool calls, the hooks and what Claude Code added — is one row, a line of icons (../work-strip/WorkStrip.tsx), in
+// its tool calls, the hooks and what Claude Code added — is one row, a line of icons (steps.ts), in
 // place of a row for each. Everything else keeps its row: messages, permission and question cards, the end of a turn, a
 // compaction, and the calls that started a Subagent.
 //
 // A row's key is the key of the first event it holds, and keys grow from row to row (fold.ts, rowOrder): the window of
 // rows, find and the jumps go by that. So a step never moves before a row older than itself but into one that is there
 // already, and the key of a line stays while steps are added at its end.
-import { hookSide } from '../../shared/agent/hook-calls'
-import { rowOrder, type ToolCall, type TranscriptItem } from '../../shared/chat/fold'
-import { hookOutput, toolSummary } from '../../shared/transcript/find'
-import { AGENT_TOOLS } from '../../shared/transcript/subagents'
-import { toolKind, type StepKind, type WorkStep } from '../work-strip/steps'
+import { hookSide } from '../agent/hook-calls'
+import { hookOutput, toolSummary } from '../transcript/find'
+import { AGENT_TOOLS } from '../transcript/subagents'
+import { rowOrder, type ToolCall, type TranscriptItem } from './fold'
+import { toolKind, type StepKind, type WorkStep } from './steps'
 
 type ItemOf<Kind extends TranscriptItem['kind']> = Extract<TranscriptItem, { kind: Kind }>
 
@@ -177,7 +177,7 @@ export function compactRows(items: readonly TranscriptItem[]): TranscriptRow[] {
   return rows
 }
 
-/** What a step of a line is and says (work-strip/steps.ts, WorkStep), all but how it is drawn. */
+/** What a step of a line is and says (steps.ts, WorkStep). */
 export interface PartFacts {
   kind: StepKind
   name: string
@@ -222,14 +222,14 @@ export function partRuns({ call, item }: WorkPart, turn: boolean): boolean {
 }
 
 /**
- * A part as the step of a line (../work-strip/WorkStrip.tsx), for every chat that draws one: the Session view and the chat
- * of the Assistant (../assistant/ChatSteps.tsx). `draw`: the step opened under the line.
+ * A part as the step of a line, for every chat that draws one: the Session view and the chat of the Assistant
+ * (src/renderer/assistant/ChatSteps.tsx). The step has the key of its part as its id.
  */
-export function workStepOf(part: WorkPart, running: boolean, draw: WorkStep['draw']): WorkStep {
+export function workStepOf(part: WorkPart, running: boolean): WorkStep {
   const { kind, name, detail, failed, error, approved } = partFacts(part)
   const { item } = part
   const hookOf = item?.kind === 'hook' && item.calls !== undefined ? { calls: item.calls, before: hookSide(item.event.hookEvent) === 'before' } : undefined
-  return { id: part.key, kind, name, detail, state: failed ? 'error' : running ? 'running' : 'done', ms: running ? null : partTime(part), error, note: approved ? 'auto-approved' : undefined, hookOf, draw }
+  return { id: part.key, kind, name, detail, state: failed ? 'error' : running ? 'running' : 'done', ms: running ? null : partTime(part), error, note: approved ? 'auto-approved' : undefined, hookOf }
 }
 
 /**

@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
 import { foldTranscript, rowOrder, type ToolCall } from '../../shared/chat/fold'
+import { compactRows, type TranscriptRow } from '../../shared/chat/work-rows'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import { TRANSCRIPT_FIND } from '../../shared/ipc/claude-home'
 import { clipText, findNeedle, hookOutput, promptShowsValues, textMatches, toolSummary, type FindText } from '../../shared/transcript/find'
@@ -32,7 +33,6 @@ import { useNavigation } from './navigation'
 import { shownInProductChat } from './product-session'
 import { rowTypes } from './rows/index'
 import { NO_VALUES, type MaskedValues, type MaskingView } from './transcript-view'
-import { compactRows, type TranscriptRow } from './work-rows'
 
 /** The event types drawn by a row file (rows/index.ts): the same set the Transcript folds with. */
 export const extensionTypes: ReadonlySet<string> = new Set(rowTypes.keys())

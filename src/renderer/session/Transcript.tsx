@@ -6,6 +6,8 @@ import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine
 import { askingKey, beforeQuestion, trailingQuestion } from '../../shared/chat/asking'
 import { copyText, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, subagentSteps, type SubagentRun, type SubagentStep, type ToolCall, type TranscriptItem } from '../../shared/chat/fold'
 import { parseQuoted } from '../../shared/chat/quote-comments'
+import type { StepKind } from '../../shared/chat/steps'
+import { compactRows, hookFailed, partRuns, sameWork, workStepOf, type TranscriptRow, type WorkPart, type WorkRow } from '../../shared/chat/work-rows'
 import { clipText as clip, hookOutput, toolSummary } from '../../shared/transcript/find'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { visible } from '../../shared/visible'
@@ -22,7 +24,6 @@ import { HealthHere } from '../settings/OpenHealthCheck'
 import { openHealthCheck } from '../settings/settings-window'
 import { showToast } from '../toast/toasts'
 import { useWorkflow } from '../workflow/useWorkflow'
-import type { StepKind } from '../work-strip/steps'
 import { WorkStrip, type OpenSteps } from '../work-strip/WorkStrip'
 import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
@@ -43,7 +44,6 @@ import { rowTypes } from './rows/index'
 import { useApprovedCalls, useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
-import { compactRows, hookFailed, partRuns, sameWork, workStepOf, type TranscriptRow, type WorkPart, type WorkRow } from './work-rows'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef, type MaskingView } from './transcript-view'
 
 // The transcript of one Session: the user's messages, the assistant's text as markdown, thinking
@@ -862,11 +862,8 @@ const Work = memo(
     const last = row.parts.at(-1)
     // «Thinking…» of the line is the step of thinking when that came, and an icon of its own until it does.
     const thinks = line?.key.startsWith('thinking') === true
-    const steps = row.parts.map((part) =>
-      workStepOf(part, partRuns(part, turn) || (part === last && thinks && part.item?.kind === 'thinking'), (alone) => (
-        <PartRow part={part} row={row.key} reveal={reveals.find((each) => each.part === part.key)?.by ?? null} alone={alone} />
-      )),
-    )
+    const byId = new Map(row.parts.map((part) => [part.key, part]))
+    const steps = row.parts.map((part) => workStepOf(part, partRuns(part, turn) || (part === last && thinks && part.item?.kind === 'thinking')))
     const coming: StepKind | undefined = thinks && last?.item?.kind !== 'thinking' ? 'thinking' : undefined
     const approved = steps.filter((step) => step.note !== undefined).length
     // Which of these can be moved the button itself knows: the first runs, those after it may wait for it.
@@ -875,6 +872,7 @@ const Work = memo(
       <Row at={row.at} testId="transcript-work">
         <WorkStrip
           steps={steps}
+          draw={({ id }, alone) => <PartRow part={byId.get(id)!} row={row.key} reveal={reveals.find((each) => each.part === id)?.by ?? null} alone={alone} />}
           ms={row.from === null || row.to === null ? null : row.to - row.from}
           open={open}
           onOpen={setOpen}
