@@ -3,7 +3,7 @@
 //
 //   node scripts/install.mjs                       the iPhone connected to this Mac
 //   node scripts/install.mjs --device <name or id> another one
-//   node scripts/install.mjs --simulator [<name>]  a Simulator; "iPhone 17" without a name
+//   node scripts/install.mjs --simulator [<name or id>]  a Simulator; "iPhone 17" without a name
 //   --build-only                                   builds and installs nothing
 //   --dry-run                                      prints the commands and runs none
 //
@@ -20,13 +20,16 @@ const mobile = resolve(import.meta.dirname, '..')
 const ios = join(mobile, 'ios')
 const built = join(mobile, 'build', 'xcode')
 
+/** How xcodebuild names a Simulator: by its id, or by its name, which several may have, one for each iOS. */
+export const simulatorDestination = (simulator) => `platform=iOS Simulator,${/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/i.test(simulator) ? 'id' : 'name'}=${simulator}`
+
 /**
  * The commands of one run, each with its folder. `target`: `{ simulator }` or `{ device }`; `bundleId`: what app.config.ts gives.
  */
 export function commandsFor({ simulator, device, buildOnly = false }, bundleId) {
   const kind = simulator === undefined ? 'iphoneos' : 'iphonesimulator'
   const app = join(built, 'Build', 'Products', `Release-${kind}`, 'worfy.app')
-  const destination = simulator === undefined ? 'generic/platform=iOS' : `platform=iOS Simulator,name=${simulator}`
+  const destination = simulator === undefined ? 'generic/platform=iOS' : simulatorDestination(simulator)
   // Xcode makes a profile for the bundle id by the Apple account it knows.
   const signing = simulator === undefined ? ['-allowProvisioningUpdates'] : []
   const commands = [

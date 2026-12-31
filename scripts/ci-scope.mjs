@@ -49,8 +49,12 @@
 //   cannot be read, no file changed — leaves `tests-base` empty: the whole suite.
 //   harness-standalone runs on a pull request only when it changes a path of isStandalonePath
 //   (harness/, package.json, ci.yml); a push runs it with every other job.
-//   mobile runs on a pull request only when it changes a path of isMobilePath (src/shared/,
-//   scripts/hermes-check.mjs, package.json, ci.yml), and on no push.
+//   mobile runs on a pull request only when it changes a path of isMobilePath (the phone app in mobile/,
+//   the code it shares with worfy, the link it talks to, the scripts of its checks, package.json, ci.yml),
+//   and on no push. mobile-ios, its macOS job, only for a path of isMobileIosPath: what the Simulator and
+//   the real Hermes check, or its own job of ci.yml. The app is no part of worfy: a pull request whose
+//   code is in mobile/ alone runs these two and lint-typecheck, and with other files beside it the jobs of
+//   the window are chosen by those files.
 // - workflow_dispatch: JOB=check runs lint-typecheck and linux-tests, as the batch run of a Wave did
 //   before CI ran on pull requests; JOB=full-macos runs lint-typecheck and the macOS jobs.
 //
@@ -67,11 +71,14 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { listSpecs, readTimings } from './e2e-shard.mjs'
 
-const JOBS = ['lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'harness-standalone', 'mobile']
+const JOBS = ['lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'harness-standalone', 'mobile', 'mobile-ios']
 const MACOS = ['macos-tests', 'macos-e2e', 'macos-package']
-// What a push to main runs: every job but mobile, which every pull request with such a change ran before
-// it; a push takes all the 20 Linux and Windows jobs the free plan runs at a time.
-const PUSH = JOBS.filter((name) => name !== 'mobile')
+// The jobs of the phone app (mobile/).
+const MOBILE = ['mobile', 'mobile-ios']
+// What a push to main runs: every job but those two, which every pull request with such a change ran before
+// it; a push takes all the 20 Linux and Windows jobs the free plan runs at a time, and its 8 macOS jobs wait
+// for the 5 places there are.
+const PUSH = JOBS.filter((name) => !MOBILE.includes(name))
 
 // The paths whose change makes a pull request run harness-standalone, the Harness installed without the
 // app on three systems (worfy-harness-standalone ticket 02): the Harness with its practice project
@@ -79,11 +86,25 @@ const PUSH = JOBS.filter((name) => name !== 'mobile')
 // workflow itself. Any other change leaves the job and its three runners, one of them macOS, alone.
 export const isStandalonePath = (path) => path.startsWith('harness/') || path === 'package.json' || path === '.github/workflows/ci.yml'
 
-// The paths whose change makes a pull request run mobile, the check that Hermes, the engine of the phone
-// app, takes the regular expressions of the shared code (worfy-mobile ticket 24): that code, the script,
-// package.json (the versions of the compiler and of the packages the shared code imports) and the workflow.
+// The phone app, a program of its own that no part of worfy is built from.
+const isPhoneApp = (path) => path.startsWith('mobile/')
+// What both jobs of the phone app take besides it: the list of expressions they check, and the link of worfy
+// their tests start.
+const isMobileInput = (path) => path === 'scripts/hermes-expressions.mjs' || path === 'test/contract/link-bench.ts' || path.startsWith('src/main/link/')
+
+// The paths whose change makes a pull request run mobile: the types, the tests in Node and the bundle of the
+// phone app, and the check that Hermes, its engine, takes the regular expressions of the shared code
+// (worfy-mobile tickets 01 and 24). Besides the app: that code, the script, package.json (the versions of the
+// compiler and of the packages the shared code imports) and the workflow.
 const MOBILE_FILES = ['scripts/hermes-check.mjs', 'package.json', '.github/workflows/ci.yml']
-const isMobilePath = (path) => path.startsWith('src/shared/') || MOBILE_FILES.includes(path)
+const isMobilePath = (path) => isPhoneApp(path) || isMobileInput(path) || path.startsWith('src/shared/') || MOBILE_FILES.includes(path)
+
+// The paths whose change makes a pull request run mobile-ios: the app but for its tests in Node, and the
+// shared code whose answers mobile/hermes/check.mjs compares with those of Node. A pull request with any other
+// file of src/shared/ runs mobile alone, which checks its expressions: a runner with macOS is one of five.
+const COMPARED = ['masking', 'terminal', 'terminal-ai', 'polls', 'transcript', 'agent-turn'].map((folder) => `src/shared/${folder}/`)
+const isMobileIosPath = (path) =>
+  (isPhoneApp(path) && !path.startsWith('mobile/test/')) || isMobileInput(path) || COMPARED.some((folder) => path.startsWith(folder)) || path === 'src/shared/exec-all.ts' || path === 'src/shared/ipc/link.ts'
 
 // Folders whose every file counts as code, Markdown included: the app, the tests, the Harness, the
 // scripts, the design spec and the push server. Tests read Markdown from them: test/contract/harness-evals-outcome.test.ts
@@ -648,15 +669,16 @@ function quarantinedSpecs(base, path) {
 
 /**
  * What a change of ci.yml between `base` and HEAD asks for: `packaging` — macos-package and every
- * e2e spec file, `macosTests` — macos-tests, and a `note` that names the parts. A ci.yml git cannot
- * show on either side (added, deleted, unreadable) asks for everything: when in doubt, test.
+ * e2e spec file, `macosTests` — macos-tests, `mobileIos` — mobile-ios, and a `note` that names the parts.
+ * A ci.yml git cannot show on either side (added, deleted, unreadable) asks for everything: when in doubt,
+ * test.
  */
 function ciPackaging(base) {
   const before = fileAt(base, CI_WORKFLOW)
   const after = fileAt('HEAD', CI_WORKFLOW)
-  if (before === null || after === null) return { packaging: true, macosTests: true, note: `${CI_WORKFLOW} changes what packages the app or runs the e2e tests (it is new, gone or unreadable)` }
+  const packaging = (why) => ({ packaging: true, macosTests: true, mobileIos: true, note: `${CI_WORKFLOW} changes what packages the app or runs the e2e tests (${why})` })
+  if (before === null || after === null) return packaging('it is new, gone or unreadable')
   const [old, now] = [workflowParts(before), workflowParts(after)]
-  const packaging = (why) => ({ packaging: true, macosTests: true, note: `${CI_WORKFLOW} changes what packages the app or runs the e2e tests (${why})` })
   if (old.anchored || now.anchored) return packaging('it uses YAML anchors or aliases, which tie its parts together')
   // A job this cannot find on one side: its lines went to another part, so no change of it shows.
   const missing = ['macos-tests', ...PACKAGING_PARTS].filter((name) => name !== '' && !(old.parts.has(name) && now.parts.has(name)))
@@ -664,11 +686,12 @@ function ciPackaging(base) {
   const same = (name) => JSON.stringify(old.parts.get(name)) === JSON.stringify(now.parts.get(name))
   const changed = PACKAGING_PARTS.filter((name) => !same(name))
   const macosTests = !same('macos-tests')
+  const mobileIos = !same('mobile-ios')
   if (changed.length > 0) {
     const named = changed.map((name) => (name === '' ? 'the keys before jobs:' : `the job ${name}`)).join(', ')
-    return { packaging: true, macosTests, note: `${CI_WORKFLOW} changes what packages the app or runs the e2e tests (${named})` }
+    return { packaging: true, macosTests, mobileIos, note: `${CI_WORKFLOW} changes what packages the app or runs the e2e tests (${named})` }
   }
-  return { packaging: false, macosTests, note: `${CI_WORKFLOW} changes nothing that packages the app or runs the e2e tests` }
+  return { packaging: false, macosTests, mobileIos, note: `${CI_WORKFLOW} changes nothing that packages the app or runs the e2e tests` }
 }
 
 /** The files changed between `base` and HEAD, or null when git cannot tell. */
@@ -707,14 +730,24 @@ function decide(env) {
   if (code.length === 0) return { expect: only(['lint-typecheck']), why: `documents only: ${files.join(' ')}` }
   const why = `code changed: ${code.slice(0, 20).join(' ')}${code.length > 20 ? ` and ${code.length - 20} more` : ''}`
   if (event === 'push') return { expect: every, why }
-  const decided = pullRequest(code, code.includes(CI_WORKFLOW) ? ciPackaging(env.BASE) : null, env.BASE)
+  const window = code.filter((file) => !isPhoneApp(file))
+  if (window.length === 0) {
+    const app = MOBILE.filter((name) => name === 'mobile' || code.some(isMobileIosPath))
+    return { expect: only(['lint-typecheck', ...app]), why: `${why}; only the phone app changed, so no job of the window` }
+  }
+  const ci = window.includes(CI_WORKFLOW) ? ciPackaging(env.BASE) : null
+  const decided = pullRequest(window, ci, env.BASE)
   if (!code.some(isStandalonePath)) {
     decided.expect['harness-standalone'] = false
     decided.notes.push('no path of harness/, package.json or ci.yml, so no harness-standalone')
   }
   if (!code.some(isMobilePath)) {
     decided.expect.mobile = false
-    decided.notes.push('no path that scripts/hermes-check.mjs checks, so no mobile')
+    decided.notes.push('no path of the phone app or of the code it shares, so no mobile')
+  }
+  if (!code.some(isMobileIosPath) && ci?.mobileIos !== true) {
+    decided.expect['mobile-ios'] = false
+    decided.notes.push('no path the Simulator or the real Hermes checks, so no mobile-ios')
   }
   const testsBase = commitOf(env.BASE)
   const tests = testsBase ? `linux-tests and windows run the test files the diff touches since ${testsBase}` : 'the base commit could not be named, so linux-tests and windows run every test file'

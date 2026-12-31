@@ -30,7 +30,7 @@ const UNITS = [
 /** What sets off a search: the runs stand behind each. */
 const TRIGGERS = [
   ...['', 'password=', 'PASSWORD="', "password: '", 'curl -u a:', 'curl "', 'curl -H "', "mysql -p'", 'sshpass -p ', 'redis-cli ', 'Authorization: ', 'Authorization: Bearer ', '"token":"', '\\"token\\":\\"', "TOKEN=$'", 'TOKEN=a\\&'],
-  ...['http://u:', 'http://', '--password ', '-----BEGIN PRIVATE KEY-----\n', '#define PASSWORD ', 'const password = ', 'INSERT INTO users (email, password) VALUES ', 'email,password\n', 'passport ', 'born ', '+', '4111 ', 'GB82', 'a@'],
+  ...['http://u:', 'http://', '--password ', `${'-'.repeat(5)}BEGIN PRIVATE KEY${'-'.repeat(5)}\n`, '#define PASSWORD ', 'const password = ', 'INSERT INTO users (email, password) VALUES ', 'email,password\n', 'passport ', 'born ', '+', '4111 ', 'GB82', 'a@'],
 ]
 
 /** The input of both.ts. */

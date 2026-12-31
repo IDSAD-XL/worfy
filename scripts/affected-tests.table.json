@@ -56,6 +56,12 @@
         ".scratch/**"
       ],
       "why": "documents, tickets and design mock-ups: no unit or contract test reads them"
+    },
+    {
+      "paths": [
+        "mobile/**"
+      ],
+      "why": "the phone app: no part of worfy is built from it, and the jobs mobile and mobile-ios of ci.yml run its own tests"
     }
   ],
   "links": [

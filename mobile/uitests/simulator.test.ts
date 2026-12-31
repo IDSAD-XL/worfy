@@ -1,13 +1,15 @@
 // The app in a Simulator, by XCUITest (uitests/Tests): with its made-up computer, and with the real Link of worfy, which runs in
 // this process on 127.0.0.1. macOS with Xcode only:
 //
-//   npm run uitest        (in mobile/; it builds the app and puts it into the Simulator first)
+//   npm run simulator     (in mobile/) builds the app and puts it into the Simulator
+//   npm run uitest        runs these tests on the app that is there
 //
-// SIMULATOR names the Simulator, SHOTS a folder for pictures.
+// SIMULATOR is the name or the id of the Simulator, SHOTS a folder for pictures.
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { afterEach, beforeAll, expect, it } from 'vitest'
 import { LinkBench } from '../../test/contract/link-bench'
+import { simulatorDestination } from '../scripts/install.mjs'
 
 const UITESTS = import.meta.dirname
 const SIMULATOR = process.env.SIMULATOR ?? 'iPhone 17'
@@ -15,7 +17,7 @@ const SIMULATOR = process.env.SIMULATOR ?? 'iPhone 17'
 /** Runs xcodebuild on uitests/; `given` reaches the tests in their environment, which it fills from TEST_RUNNER_<name>. */
 async function xcodebuild(action: string[], given: Record<string, string> = {}): Promise<{ status: number | null; output: string }> {
   const env = { ...process.env, ...Object.fromEntries(Object.entries(given).map(([name, value]) => [`TEST_RUNNER_${name}`, value])) }
-  const project = ['-project', join(UITESTS, 'Hands.xcodeproj'), '-scheme', 'Hands', '-destination', `platform=iOS Simulator,name=${SIMULATOR}`, '-derivedDataPath', join(UITESTS, '..', 'build', 'uitests')]
+  const project = ['-project', join(UITESTS, 'Hands.xcodeproj'), '-scheme', 'Hands', '-destination', simulatorDestination(SIMULATOR),'-derivedDataPath', join(UITESTS, '..', 'build', 'uitests')]
   const child = spawn('xcodebuild', [...action, ...project], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', (part) => (output += String(part)))

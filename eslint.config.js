@@ -31,10 +31,14 @@ const forbiddenLayers = {
   'insights-server': ['main', 'preload', 'renderer', 'card-runtime'],
   // The push server runs there too (worfy-mobile ticket 09).
   'push-server': ['main', 'preload', 'renderer', 'card-runtime'],
+  // The phone app runs in Hermes (worfy-mobile ticket 01, ADR-0135): of worfy only src/shared.
+  mobile: ['main', 'preload', 'renderer', 'card-runtime'],
 }
 
 /** The two that run at Cloudflare, each in a folder of its own beside src/. */
 const servers = ['insights-server', 'push-server']
+/** The code of the phone app that runs on the phone: not its tests, its scripts and its configuration, which run under Node. */
+const phoneCode = ['mobile/index.ts', 'mobile/src/**/*.{ts,tsx}', 'mobile/modules/*/index.ts', 'mobile/hermes/both.ts']
 
 const layerOf = (file) => {
   const server = servers.find((name) => {
@@ -42,6 +46,8 @@ const layerOf = (file) => {
     return !inServer.startsWith('..') && !isAbsolute(inServer)
   })
   if (server !== undefined) return server
+  const inPhone = relative(resolve(root, 'mobile'), file)
+  if (!inPhone.startsWith('..') && !isAbsolute(inPhone)) return 'mobile'
   const rel = relative(srcDir, file)
   if (rel.startsWith('..') || isAbsolute(rel)) return undefined
   return rel.split(sep)[0]
@@ -50,7 +56,7 @@ const layerOf = (file) => {
 const processBoundary = {
   meta: {
     type: 'problem',
-    docs: { description: 'Keep src/renderer, src/card-runtime, src/shared, insights-server/src and push-server/src off Electron, Node and the main process' },
+    docs: { description: 'Keep src/renderer, src/card-runtime, src/shared, insights-server/src, push-server/src and mobile off Electron, Node and the main process' },
     schema: [],
     messages: {
       electron:
@@ -63,7 +69,7 @@ const processBoundary = {
     const layer = layerOf(context.filename)
     const forbidden = forbiddenLayers[layer]
     if (!forbidden) return {}
-    const place = servers.includes(layer) ? `${layer}/src` : `src/${layer}`
+    const place = layer === 'mobile' ? layer : servers.includes(layer) ? `${layer}/src` : `src/${layer}`
 
     const check = (sourceNode) => {
       if (!sourceNode || sourceNode.type !== 'Literal' || typeof sourceNode.value !== 'string') return
@@ -106,7 +112,7 @@ export default defineConfig(
     // ZzVitestProbe* is a probe file an older discovery test left in src/ (ADR-0036).
     // evals-history/ holds records of eval runs: the published pilot results keep the code the agents
     // of the runs wrote, as they left it. .cloudflare/ is what `cf` generates in the two servers.
-    ignores: ['**/.cloudflare/**', 'node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*', 'evals-history/**'],
+    ignores: ['**/.cloudflare/**', 'node_modules/**', 'out/**', 'dist/**', 'test-results/**', 'playwright-report/**', '.claude/worktrees/**', '**/ZzVitestProbe*', 'evals-history/**', 'mobile/node_modules/**', 'mobile/ios/**', 'mobile/build/**', 'mobile/.expo/**'],
   },
   {
     // Every file has the plugin, also one no local rule checks: its version is part of the key of the lint cache.
@@ -142,6 +148,23 @@ export default defineConfig(
     languageOptions: { globals: globals.serviceworker },
     plugins: { worfy },
     rules: { 'worfy/process-boundary': 'error' },
+  },
+  {
+    files: phoneCode,
+    extends: [reactHooks.configs.flat.recommended],
+    plugins: { worfy },
+    rules: { 'worfy/process-boundary': 'error' },
+  },
+  {
+    // What stands around the phone app runs under Node; Metro takes its configuration as a CommonJS module.
+    files: ['mobile/*.{ts,js}', 'mobile/{hermes,scripts,test,uitests}/**/*.{ts,mts,mjs}'],
+    ignores: phoneCode,
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['mobile/metro.config.js'],
+    languageOptions: { sourceType: 'commonjs', globals: globals.commonjs },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}', 'test/**/*.tsx'],
@@ -222,7 +245,7 @@ export default defineConfig(
   {
     // No Cyrillic in code (scripts/check-cyrillic.mjs says where it is allowed); the same script
     // checks the shell, extensionless and Markdown files ESLint does not read.
-    files: ['src/**', 'scripts/**', 'test/**', 'harness/**', 'insights-server/**', 'push-server/**'],
+    files: ['src/**', 'scripts/**', 'test/**', 'harness/**', 'insights-server/**', 'push-server/**', 'mobile/**'],
     plugins: { worfy },
     rules: { 'worfy/no-cyrillic': 'error' },
   },
