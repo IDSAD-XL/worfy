@@ -15,7 +15,7 @@ final class LinkTest: Hands {
 
   /** A Simulator keeps the Keychain of the run before, also when the app was deleted meanwhile. */
   private func startEmpty() {
-    app.launch()
+    start()
     let first = app.textFields["address"]
     let found = app.buttons["Delete them and link anew"]
     let computers = app.buttons["Computers"]
@@ -42,8 +42,7 @@ final class LinkTest: Hands {
     try shot("real-worfy")
 
     // The link is kept: the app finds the computer again by itself, also after it was away from the front.
-    app.terminate()
-    app.launch()
+    start()
     try openComputers()
     XCUIDevice.shared.press(.home)
     app.activate()
@@ -52,7 +51,7 @@ final class LinkTest: Hands {
 
   /** The app was deleted and installed again since the test above. */
   func testTheLinkOutlivesTheApp() throws {
-    app.launch()
+    start()
     appears(element("found"), 40)
     appears(app.staticTexts[try given("NAME")])
     try shot("real-found")
@@ -62,14 +61,14 @@ final class LinkTest: Hands {
 
   /** The person at the computer changed what the phone may do. */
   func testTheComputerIsShownAsItIs() throws {
-    app.launch()
+    start()
     try openComputers()
     try shot("real-\(given("WORDS"))")
   }
 
   /** ROW: how the row of a Project begins. The app is started anew, so without its computer it shows what it wrote down. */
   func testAProjectIsListed() throws {
-    app.launch()
+    start()
     let words = try given("ROW")
     appears(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch, 40)
     try shot("real-\(words)")
@@ -80,7 +79,7 @@ final class LinkTest: Hands {
   }
 
   func testForgetEndsTheLink() throws {
-    app.launch()
+    start()
     try openComputers()
     try row().tap()
     press("Forget this computer")
@@ -91,7 +90,7 @@ final class LinkTest: Hands {
 
   /** The person at the computer pressed Remove. */
   func testTheComputerRemovedThePhone() throws {
-    app.launch()
+    start()
     appears(app.staticTexts["\(try given("NAME")) removed this phone"], 40)
     appears(app.textFields["address"])
   }

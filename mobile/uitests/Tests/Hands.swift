@@ -6,6 +6,24 @@ class Hands: XCTestCase {
 
   override func setUp() { continueAfterFailure = false }
 
+  /** Starts the app anew. Not by launch() alone: that ends an app that still runs in its own way, and fails where stop() waits. */
+  func start() {
+    stop()
+    app.launch()
+  }
+
+  /**
+   * Ends the app. A slow Simulator sometimes says after a minute that it "failed to terminate" an app that is gone by then
+   * (CI runs 52941163277 and 52952503570, 2026-12-31): that alone is no fault of the app. One that still runs is.
+   */
+  func stop() {
+    let slow = XCTExpectedFailure.Options()
+    slow.isStrict = false
+    slow.issueMatcher = { $0.compactDescription.contains("Failed to terminate") }
+    XCTExpectFailure("The Simulator was slow to say that the app has ended", options: slow) { app.terminate() }
+    XCTAssertTrue(app.wait(for: .notRunning, timeout: 20), "The app still runs")
+  }
+
   func given(_ name: String) throws -> String { try XCTUnwrap(ProcessInfo.processInfo.environment[name], "\(name) is not given") }
 
   /** A picture of the screen in the folder SHOTS; without the folder none is taken. */
