@@ -515,6 +515,13 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   `claudeHome.watchSubagents` в своём списке `patches` (worfy-polish ticket 248). Более ранняя сборка такого списка не шлёт и
   каждый раз получает весь ответ, поэтому версия протокола остаётся 3. Изменение, слишком большое для соединения, идёт как весь
   ответ, обрезанный до нужного размера. В обоих случаях текст сначала проходит masking.
+- **Linked machine может попросить события только некоторых Session-ов.** Каждое событие каждого живого Session-а идёт каждой
+  из них по `agent.event`. Телефон показывает один чат: с `agent.follow { sessions, brief }` он слышит названные Session-ы, пока
+  не кончится соединение или не изменится его уровень доступа. Запросы разрешений, вопросы и то, чем они кончились, по-прежнему
+  приходят от всех Session-ов, целиком. Окна worfy об этом не просят, а кто не попросил, слышит всё (worfy-mobile ticket 18).
+  `brief`, там же и в `claudeHome.transcript` и `claudeHome.subagentTranscript`, обрезает вывод tool-а и тексты его входа, все
+  вместе, до 2 000 знаков. Обрезка идёт после Masking. Обрезанное событие несёт `cut` — сколько знаков в нём не хватает, а
+  остальное читатель получает тем же чтением без `brief`, с места строки этого события.
 - **Ответ новой формы падает на старой сборке.** Вызывающая сторона проверяет ответ вызова по output schema канала
   (`src/main/link/remote-calls.ts`). Когда новая сборка расширяет ответ, окно старой сборки получает для этого вызова
   «answered outside the contract»; сам вызов выполнен. Версия протокола остаётся прежней: остальной link работает. Пример:
@@ -552,6 +559,7 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
 | Frame-ы, версия протокола, служебные сообщения | `src/main/link/messages.ts` |
 | Список Linked machine; переключатели и уровни | `src/main/link/store.ts`, `src/main/link/settings.ts` |
 | Вызовы с Linked machine, её два client | `src/main/link/ipc-adapter.ts` |
+| Какие Session-ы слышит Linked machine; обрезанные тексты tool-ов | `src/main/agent/follow.ts`, `src/main/agent/brief.ts` (тесты: `test/contract/agent-follow.test.ts`) |
 | Вызовы на Linked machine, epoch, выданный ею уровень | `src/main/link/remote-calls.ts` |
 | Пути внутри Project-ов; Project-ы, локальные для этой Machine | `src/main/link/caller.ts` |
 | Keep awake; сообщения о сне; journal | `src/main/link/keep-awake.ts`, `src/main/link/sleep-notice.ts`, `src/main/link/log-file.ts` |

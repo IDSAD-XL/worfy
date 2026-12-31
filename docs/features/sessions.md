@@ -1316,7 +1316,7 @@ The modules of the Modes menu, of Auto-continue and of the countdown are on the
 message to the Session, keeping the order of one Session's messages. The Session passes it to its Vendor's SessionHandle, or to
 the queue during a turn. The driver of the Vendor turns its agent's messages into `AgentEvent`s, the shared schema that
 transcript files are parsed into ([Vendors](vendors.md)). The
-events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. A Subagent's events
+events go to every client on `agent.event` (a Linked machine may ask for [some Sessions only](link.md)), and the renderer store keeps the newest 5000 per Session. A Subagent's events
 (its calls, their answers, its text) are not among them: each Subagent keeps its own newest 100, so Subagents push none of
 the 5000 out. A list goes when the Subagent's task finishes or its tree says it ended (a live Codex Session sends no end of
 a Subagent's own Subagent); an end in the tree older than the Subagent's last start is of a task before, and the list stays. Every list goes when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the

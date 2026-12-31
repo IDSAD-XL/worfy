@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EventSink, SessionRegistry } from '../../src/main/agent/session'
+import { followSessions, hears } from '../../src/main/agent/follow'
 import { SessionMasker } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry, projectDirName } from '../../src/main/claude-home/registry'
 import { ClientRegistry, type Client } from '../../src/main/clients'
@@ -332,6 +333,10 @@ describe('agent.follow', () => {
     b.send(ONE, says('another Session'))
     b.rename(ONE, 'not-running', false)
     expect(kinds(phone.heard)).toEqual(['not-running renamed'])
+    // Two ids that name no live Session are not one Session.
+    const client = {}
+    followSessions(client, ['not-running'], false)
+    expect(hears(client, 'closed-already', says('late'), () => undefined)).toBe('none')
   })
 
   it('a chat opened in the middle of an answer gets the text of it so far, masked', async () => {
