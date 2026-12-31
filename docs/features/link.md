@@ -198,7 +198,17 @@ worfy is open on it, and leaves when that is closed.
   been sent: check the chat", and the message is settled when the chat shows it, or when you say "It arrived" or "Put it back".
   These texts lie in a file of their own that iOS encrypts; Remove here and "Forget this computer" delete them, access Off does not. No
   line of a chat is written down on the iPhone.
-- **A thing that waits** has its page, which for now says how it is and where to open it: on the computer.
+- **A permission and a question are answered on their own page**, with Full access, without opening the chat. A permission shows
+  the command and what else it asks for, as the card in worfy does, and under it the buttons of the request in its order. A very
+  long text shows its beginning and opens the rest by a button; until all of it is open, it can only be refused, and the page
+  says why. "Always allow" says for how long: "for the rest of this Session", or, for a folder a Product Session wants to write
+  in, "from now on". A question is answered by a tap on an option or in your own words; several questions, or one that takes
+  several answers, are sent together. For four seconds Undo takes an answer back. Then the iPhone asks this computer whether the
+  request still waits, and only then sends the answer, once. Leaving the app sends it at once. When somebody was faster, the page
+  says "Already answered", and when the chat has ended meanwhile, "This chat is closed". When the connection was lost in the
+  middle, it says that nobody knows whether the answer arrived, sends nothing again by itself and asks this computer with each new
+  connection whether the request still waits, also when the page is closed; if it does, it can be answered again. With Read only
+  the request is there, and no button. A poll, and anything else that waits, is answered on the computer.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).

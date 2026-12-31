@@ -38,8 +38,9 @@
       "step1": "Каждая строка Evidence под пунктом говорит, что его доказало, на каком commit-е и, если называет, на какой платформе и в какой копии. Implementer пишет строки test-run, gate и commit до своего PR; Orchestrator пишет review и ci-check при закрытии. Пункт бывает Verified или Not verified, а Failed — когда его последняя строка говорит fail.",
       "step2": "Карточка Ticket-а показывает Evidence n/m: зелёный, когда доказан каждый пункт, красный, когда один упал. В Focus mode матрица Evidence показывает каждый пункт с его состоянием и строками; SHA открывает свой commit, PR #N — свой pull request.",
       "step3": "Ручной пункт без отметки и без доказательства ждёт в Acceptance — виде над всеми Project-ами Machine. Вы выбираете Pass или Fail; worfy отправляет Record owner check Orchestrator-у, и его skill owner-check пишет строку. Pass отмечает пункт, Fail заводит Ticket на доработку.",
-      "step4": "В Project-е собственного репозитория worfy пункт Ready to check говорит, есть ли его изменение в вашей Stable copy. Если ещё нет, пункт ждёт в Update first, с кнопкой Update worfy, когда изменение есть в Available update.",
-      "step5": "Пункту о том, как что-то выглядит, нужен снимок в обеих темах; пункту о движении — клип с contact sheet, оба из fixture-сборки worfy. Пиксели проверяют глазами и пишут дату в scrub:; privacy check читает метаданные, а не пиксели."
+      "step4": "Если рядом с пунктом лежит Check recipe, worfy сама открывает нужное место. Start checking ведёт до десяти проверок подряд: текст или снимки, куда смотреть, и ваш ответ — Yes или Something is wrong. До Send не уходит ничего, потом ответы Project-а уходят его Orchestrator-у одним сообщением. Для старых пунктов без recipe Prepare older checks просит агента их написать.",
+      "step5": "В Project-е собственного репозитория worfy пункт Ready to check говорит, есть ли его изменение в вашей Stable copy. Если ещё нет, пункт ждёт в Update first, с кнопкой Update worfy, когда изменение есть в Available update.",
+      "step6": "Пункту о том, как что-то выглядит, нужен снимок в обеих темах; пункту о движении — клип с contact sheet, оба из fixture-сборки worfy. Пиксели проверяют глазами и пишут дату в scrub:; privacy check читает метаданные, а не пиксели."
     }
   },
   "underTheHood": {

@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { z } from 'zod'
 import type { InvokeChannel } from '../../src/shared/ipc/channels'
-import { agentControls, agentEvent, agentFollow, agentRequests, agentSend } from '../../src/shared/ipc/agent'
+import { agentControls, agentEvent, agentFollow, agentSend } from '../../src/shared/ipc/agent'
 import { claudeHomeTranscript } from '../../src/shared/ipc/claude-home'
 import type { HomeProject } from '../../src/shared/ipc/home'
 import { sessionsResume } from '../../src/shared/ipc/sessions'
@@ -28,7 +28,6 @@ describe('the made-up chats', () => {
     const { call } = computer()
     call(agentFollow, { sessions: [session] })
     call(agentControls, { sessionId: session })
-    expect(call(agentRequests, { sessionId: session }).requests).toHaveLength(session === 'live-label' ? 1 : 0)
     const { events, cursor, earlier } = call(claudeHomeTranscript, { ...at(session.replace('live-', '00000000-')), back: { bytes: READ.end } })
     expect(events.length).toBeGreaterThan(3)
     expect(earlier).toBe(0)

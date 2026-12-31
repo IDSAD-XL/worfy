@@ -6,25 +6,26 @@
 //   It names the version it saw, so a window that lags behind changes nothing. An answer is on the item with its text
 //   (rowOf of src/shared/acceptance/sitting.ts), not on the number.
 // - Nothing takes a `yes` or `wrong` away but the person: a place that does not open any more leaves its reason beside it.
-// - Nothing goes before `send`. Then each `yes` and `wrong` goes as "Record owner check" (ActionLauncher.ownerCheck), one by one,
-//   to the Orchestrator of its Project. An answer that went is written out of the file at once, its words with it; one that
-//   was refused stays with the reason. `skip`, `broken` and what was not answered send nothing: the check waits in the list.
-//   A Yes on the Epic as a whole goes last, and only once no other check of the Epic waits (openOthers).
+// - Nothing goes before `send`. Then every `yes` and `wrong` of a Project goes to its Orchestrator as "Record owner check" in one
+//   message (ActionLauncher.ownerChecks, ticket 05). Those that went are written out of the file, their words with them; one
+//   that was refused stays with the reason and holds back no other. `skip`, `broken` and what was not answered send nothing:
+//   the check waits in the list. A Yes on the Epic as a whole goes last, and only once no other check of the Epic waits or
+//   is refused on the way (openOthers, PlacedOwnerCheck.after).
 // - Autopilot runs in a Project: its answers are held, and go by themselves once the Run has ended. Until then each can be
 //   taken back. Whether a Run a restart cut off goes on is known only after the start of the app (`release`).
-// - Exactly once: `sendingAt` is written before the answer goes. worfy that ended in between looks at its next start for the
-//   Sent mark ownerCheck leaves (./sent-store.ts); without one it says so and sends nothing by itself.
+// - Exactly once: `sendingAt` of every answer of the message is written before it goes. worfy that ended in between looks at
+//   its next start for the Sent mark of each (./sent-store.ts); without one it says so and sends nothing by itself.
 // - A Project that leaves the list takes its answers with it, and its file is deleted. The file of one that comes, or comes
 //   back, is read before anything is written for it. A file the disk does not let be read closes its own Project only.
 // The words of the owner stand in no log and in no error text.
 import { randomUUID } from 'node:crypto'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
 import { isEpicLine } from '../../shared/acceptance/epic-line'
-import { CHECK_CHANGED, CHECK_DECIDED, SITTING_MAX, checkKeyOf, isDecided, isWholeEpic, itemRows, openOthers, openOthersText, placeGone, refText, rowCheckKey, rowOf, rowsWith, sameCheck, shownText, twinsOf, whyNoRow, type CheckKey } from '../../shared/acceptance/sitting'
+import { CHECK_CHANGED, CHECK_DECIDED, SITTING_MAX, checkKeyOf, isDecided, isWholeEpic, itemRows, openOthers, openOthersText, placeGone, refText, rowCheckKey, rowOf, rowsWith, sameCheck, shownText, toPrepare, twinsOf, whyNoRow, type CheckKey } from '../../shared/acceptance/sitting'
 import type { AcceptanceItemRow, AcceptanceState, SittingState } from '../../shared/ipc/acceptance'
 import type { InvokeInput } from '../../shared/ipc/channels'
 import { OWNER_CHECK_COPIES, OWNER_CHECK_SHA, type OwnerCheckCopy, type OwnerCheckPlatform } from '../../shared/projects/action-templates'
-import type { ActionLauncher, SeenOwnerCheck } from '../actions/launch'
+import type { ActionLauncher, PlacedOwnerCheck } from '../actions/launch'
 import type { AcceptanceProject, AcceptanceService } from './service'
 import { itemTextHash } from './sent-store'
 import { readSitting, writeSitting, type KeptCheck, type SittingFile } from './sitting-store'
@@ -33,8 +34,16 @@ import { readSitting, writeSitting, type KeptCheck, type SittingFile } from './s
 export const RETRY_MS = 60_000
 
 const OLDER_VERSION = 'The answers changed in another window: look again'
+const ASKED_ALREADY = 'The Orchestrator was asked about this already'
 const ON_ITS_WAY = 'The answers are on their way to the Orchestrator: wait a moment'
 const MAY_HAVE_GONE = "worfy stopped while this answer was on its way: look in the Orchestrator's chat before you send it again"
+
+/** What the agent has to read as it is, Masking or not: a masked name or hash would match nothing. */
+export interface NamedInMessage {
+  epics: readonly string[]
+  /** The hashes of items (itemTextHash). */
+  hashes?: readonly string[]
+}
 
 export interface SittingSources {
   acceptance: Pick<AcceptanceService, 'get' | 'placeFailed'>
@@ -44,11 +53,11 @@ export interface SittingSources {
   onProjectsChange?: (listener: () => void) => () => void
   /** The data folder of a Project, also of one that has left the list. */
   dataDir: (projectId: string) => string
-  launcher: () => Promise<Pick<ActionLauncher, 'ownerCheck'>>
+  launcher: () => Promise<Pick<ActionLauncher, 'ownerChecks'>>
   /** Whether Autopilot has a Run in the Project, or one a restart cut off is about to go on. */
   autopilotRuns: (projectId: string) => boolean
-  /** Opens the Project's Orchestrator, which may take a while, and answers how to send it a message about the Epic. */
-  orchestrator: (projectId: string, epic: string) => Promise<(text: string) => void>
+  /** Opens the Project's Orchestrator, which may take a while, and answers how to send it a message that names `keep`. */
+  orchestrator: (projectId: string, keep: NamedInMessage) => Promise<(text: string) => void>
   /** This Machine's platform, as an `owner-check` line names it. */
   platform: OwnerCheckPlatform
   now?: () => number
@@ -69,6 +78,10 @@ interface Parts {
   checks: Kept[]
   held: Kept[]
 }
+/** What came of an answer on its way: it went, a Run began meanwhile, or it was refused. */
+type End = 'sent' | 'held' | { problem: string }
+type Went = Pick<SittingSent, 'sent' | 'held'>
+type Asked = NonNullable<SittingState['asked']>[number]
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const byOrder = (a: Kept, b: Kept): number => a.order - b.order
@@ -101,6 +114,8 @@ export class SittingService {
   private readonly behind = new Set<string>()
   /** The recipes the Orchestrator was already asked to mend, each with the text of its item and the fault it was asked about. */
   private readonly asked = new Set<string>()
+  /** The checks an Orchestrator was asked to prepare since worfy started. */
+  private prepare: readonly Asked[] = []
 
   constructor(
     private readonly sources: SittingSources,
@@ -165,28 +180,23 @@ export class SittingService {
     await this.load()
     if (this.sending) throw new Error(ON_ITS_WAY)
     if (version !== this.version) throw new Error(OLDER_VERSION)
-    const going = lineLast(this.parts.checks.filter(goes)).map((each) => ({ ...each, problem: null }))
+    const going = this.parts.checks.filter(goes).map((each) => ({ ...each, problem: null }))
     const held = going.filter(({ projectId }) => this.busy(projectId))
     const now = going.filter((each) => !held.includes(each))
     // The skipped, the broken and the rest leave the Sitting here: their checks wait in the list.
     this.keep({ checks: now, held: [...this.parts.held, ...held] })
-    let sent = 0
-    let later = held.length
+    let went: Went = { sent: 0, held: 0 }
     if (now.length > 0) {
       this.sending = true
       this.tellWindows()
       try {
-        for (const check of now) {
-          const how = await this.deliver('checks', check)
-          if (how === 'sent') sent += 1
-          else if (how === 'held') later += 1
-        }
+        went = await this.deliverAll('checks', now)
       } finally {
         this.sending = false
         this.tellWindows()
       }
     }
-    return { state: this.state(), sent, held: later, refused: now.length - sent - (later - held.length) }
+    return { state: this.state(), sent: went.sent, held: held.length + went.held, refused: now.length - went.sent - went.held }
   }
 
   async takeBack(id: string): Promise<SittingState> {
@@ -195,7 +205,7 @@ export class SittingService {
     const check = this.parts.held.find((each) => each.id === id)
     if (check === undefined) throw new Error('This answer has gone already')
     if (check.sendingAt !== null) throw new Error(ON_ITS_WAY)
-    this.move('held', check, check.problem)
+    this.keep({ checks: [...this.parts.checks, this.back(check, null)], held: without(this.parts.held, check) })
     return this.state()
   }
 
@@ -220,22 +230,41 @@ export class SittingService {
   async askToFix(key: CheckKey): Promise<void> {
     const row = itemRows(await this.sources.acceptance.get()).find((each) => sameCheck(rowCheckKey(each), key))
     if (row?.recipe?.state !== 'broken') throw new Error('This check has no fault to mend any more')
-    const noRun = (): void => {
-      if (this.busy(key.projectId)) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
-    }
-    noRun()
     const { file, step, error } = row.recipe
     const once = `${checkKeyOf(key)}\n${itemTextHash(row.item.text)}\n${step}\n${error}`
-    if (this.asked.has(once)) throw new Error('The Orchestrator was asked about this already')
+    this.noRun(key.projectId)
+    if (this.asked.has(once)) throw new Error(ASKED_ALREADY)
     this.asked.add(once)
     try {
-      const tell = await this.sources.orchestrator(key.projectId, key.epic)
-      // A Run may have begun while the Orchestrator opened: the message would be one of the Run's.
-      noRun()
-      tell(fixText(key, row, { file, step, error }))
+      await this.tell(key.projectId, { epics: [key.epic] }, fixText(key, row, { file, step, error }))
     } catch (failure) {
       this.asked.delete(once)
       throw failure
+    }
+  }
+
+  /** "Prepare older checks": asks the Project's Orchestrator to write the Check recipes of `items`, all or none, in one message. */
+  async askToPrepare({ projectId, items }: InvokeInput<'acceptance.askToPrepare'>): Promise<void> {
+    await this.load()
+    const queue = await this.sources.acceptance.get()
+    const waiting = toPrepare(queue).map(({ row }) => row)
+    const rows = new Set(items.flatMap(({ itemText, ...key }) => waiting.filter((row) => sameCheck(rowCheckKey(row), { projectId, ...key }) && row.item.text === itemText)))
+    if (rows.size !== items.length) throw new Error('These checks changed: look at the list again')
+    this.noRun(projectId)
+    const all = itemRows(queue)
+    if (this.prepare.some((each) => rows.has(rowOf(all, each)!))) throw new Error(ASKED_ALREADY)
+    const at = new Date(this.now()).toISOString()
+    const chosen: Asked[] = [...rows].map((row) => ({ ...rowCheckKey(row), text: row.item.text, twins: twinsOf(all, { ...rowCheckKey(row), text: row.item.text }), at }))
+    // Before the first await: of two windows that ask together one does.
+    this.prepare = [...this.prepare, ...chosen]
+    try {
+      const named = chosen.map((each) => ({ ...each, hash: itemTextHash(each.text) }))
+      await this.tell(projectId, { epics: [...new Set(named.map(({ epic }) => epic))], hashes: named.map(({ hash }) => hash) }, prepareText(named))
+    } catch (failure) {
+      this.prepare = this.prepare.filter((each) => !chosen.includes(each))
+      throw failure
+    } finally {
+      this.tellWindows()
     }
   }
 
@@ -253,6 +282,18 @@ export class SittingService {
     return !this.released || this.sources.autopilotRuns(projectId)
   }
 
+  private noRun(projectId: string): void {
+    if (this.busy(projectId)) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
+  }
+
+  /** Sends the Project's Orchestrator a message that is no decision of the owner. */
+  private async tell(projectId: string, keep: NamedInMessage, text: string): Promise<void> {
+    const send = await this.sources.orchestrator(projectId, keep)
+    // A Run may have begun while the Orchestrator opened: the message would be one of the Run's.
+    this.noRun(projectId)
+    send(text)
+  }
+
   private state(): SittingState {
     const names = new Map(this.sources.projects().map(({ id, name }) => [id, name]))
     // A Project that left the list takes its checks with it.
@@ -261,7 +302,8 @@ export class SittingService {
         names.has(projectId) ? [{ id, projectId, projectName: names.get(projectId)!, epic, num, item, text, twins, answer, words, step, shown: saw, commit, problem }] : [],
       )
     const unread = [...this.unread].flatMap(([projectId, reason]) => (names.has(projectId) ? [{ projectId, projectName: names.get(projectId)!, reason }] : []))
-    return { version: this.version, checks: shown(this.parts.checks), held: shown(this.parts.held), sending: this.sending, unread }
+    const asked = this.prepare.filter(({ projectId }) => names.has(projectId))
+    return { version: this.version, checks: shown(this.parts.checks), held: shown(this.parts.held), sending: this.sending, unread, ...(asked.length === 0 ? {} : { asked }) }
   }
 
   private tellWindows(): void {
@@ -437,71 +479,98 @@ export class SittingService {
     return true
   }
 
-  private stands(part: keyof Parts, { id }: Kept): boolean {
-    return this.parts[part].some((each) => each.id === id)
+  /** `check` as it stands in `checks` again, after everything there. */
+  private back(check: Kept, problem: string | null, after = 0): Kept {
+    return { ...check, problem, sendingAt: null, order: Math.max(-1, ...this.parts.checks.map(({ order }) => order)) + 1 + after }
   }
 
-  /** Takes `check` out of its part, or puts it into `checks` with the reason it did not go. */
-  private move(from: keyof Parts, check: Kept, problem: string | null): void {
-    // Its Project left the list meanwhile.
-    if (!this.stands(from, check)) return
-    const back: Kept = { ...check, problem, sendingAt: null }
-    const checks = from === 'checks' ? this.parts.checks.map((each) => (each.id === check.id ? back : each)) : [...this.parts.checks, { ...back, order: Math.max(-1, ...this.parts.checks.map(({ order }) => order)) + 1 }]
-    const next = { checks, held: from === 'held' ? without(this.parts.held, check) : this.parts.held }
-    // A person takes one back: they see that it could not be written. After a refusal there is no one to tell.
-    if (problem === null) this.keep(next)
-    else this.forget(next)
+  /** What came of answers of `part`: they go out of it, are held, or stay in `checks` with the reason. How many went and are held. */
+  private settle(part: keyof Parts, ends: ReadonlyMap<string, End>): Went {
+    // Those whose Project left the list meanwhile stand here no more.
+    const standing = this.parts[part].filter(({ id }) => ends.has(id))
+    const held = standing.filter(({ id }) => ends.get(id) === 'held').map((each) => ({ ...each, problem: null, sendingAt: null }))
+    const problemsOf = (kept: readonly Kept[]): [Kept, string][] =>
+      kept.flatMap((each): [Kept, string][] => {
+        const end = ends.get(each.id)
+        return typeof end === 'object' ? [[each, end.problem]] : []
+      })
+    const rest = this.parts[part].filter(({ id }) => !ends.has(id))
+    if (part === 'checks') {
+      const stay = problemsOf(standing).map(([each, problem]) => ({ ...each, problem, sendingAt: null }))
+      this.forget({ checks: [...rest, ...stay].sort(byOrder), held: [...this.parts.held, ...held] })
+    } else {
+      const stay = problemsOf(standing).map(([each, problem], at) => this.back(each, problem, at))
+      this.forget({ checks: [...this.parts.checks, ...stay], held: [...rest, ...held] }, stay.length > 0)
+    }
+    return { sent: [...ends.values()].filter((end) => end === 'sent').length, held: held.length }
   }
 
-  /** Sends one answer to the Orchestrator of its Project. `held`: a Run began meanwhile; `stays`: it was refused, or left its part. */
-  private async deliver(part: keyof Parts, check: Kept): Promise<'sent' | 'held' | 'stays'> {
-    const grows = part === 'checks'
+  /** Sends the answers of `kept`, for each Project in one message of ten at most, the Epic as a whole after its other checks. */
+  private async deliverAll(part: keyof Parts, kept: readonly Kept[]): Promise<Went> {
+    const all: Went = { sent: 0, held: 0 }
+    for (const projectId of new Set(kept.map((each) => each.projectId))) {
+      const own = lineLast(kept.filter((each) => each.projectId === projectId))
+      for (let at = 0; at < own.length; at += SITTING_MAX) {
+        // A held answer waits on where it is.
+        if (part === 'held' && this.busy(projectId)) break
+        const { sent, held } = await this.deliver(part, projectId, own.slice(at, at + SITTING_MAX))
+        all.sent += sent
+        all.held += held
+      }
+    }
+    return all
+  }
+
+  /** Sends answers of one Project to its Orchestrator at once. One that is refused holds back no other. */
+  private async deliver(part: keyof Parts, projectId: string, kept: readonly Kept[]): Promise<Went> {
+    const byHand = part === 'checks'
     const queue = await this.sources.acceptance.get()
     const launcher = await this.sources.launcher()
-    const now = this.parts[part].find((each) => each.id === check.id)
-    if (now === undefined || now.sendingAt !== null) return 'stays'
-    const hold = (): 'held' | 'stays' => {
-      if (!this.stands(part, now)) return 'stays'
-      const waits: Kept = { ...now, problem: null, sendingAt: null }
-      this.forget(grows ? { checks: without(this.parts.checks, now), held: [...this.parts.held, waits] } : { ...this.parts, held: this.parts.held.map((each) => (each.id === now.id ? waits : each)) }, grows)
-      return 'held'
-    }
-    const stay = (problem: string): 'stays' => {
-      this.move(part, now, problem)
-      return 'stays'
-    }
-    if (this.busy(now.projectId)) return hold()
-    const unread = (queue.unread ?? []).find(({ projectId }) => projectId === now.projectId)
+    const now = kept.flatMap(({ id }) => this.parts[part].filter((each) => each.id === id && each.sendingAt === null))
+    if (now.length === 0) return { sent: 0, held: 0 }
+    const allOf = (some: readonly Kept[], end: End): Went => this.settle(part, new Map(some.map(({ id }) => [id, end])))
+    if (this.busy(projectId)) return allOf(now, 'held')
+    const unread = (queue.unread ?? []).find((each) => each.projectId === projectId)
     // Not read now: a held answer waits for it, and one a person sends is refused with the reason.
-    if (unread !== undefined) return grows ? stay(`The Tickets of ${unread.projectName} could not be read: ${unread.reason}`) : 'held'
+    if (unread !== undefined) return byHand ? allOf(now, { problem: `The Tickets of ${unread.projectName} could not be read: ${unread.reason}` }) : { sent: 0, held: 0 }
     const rows = itemRows(queue)
-    const row = rowOf(rows, now)
-    if (row === undefined) return stay(whyNoRow(rows, now))
-    if (isDecided(row)) return stay(CHECK_DECIDED)
-    // The skill owner-check refuses this Pass too, but only in the Orchestrator's chat, where nobody looks for it.
-    const open = now.answer === 'yes' && isWholeEpic(row) ? openOthers(rows, row).length : 0
-    if (open > 0) return stay(openOthersText(open))
-    const going: Kept = { ...now, sendingAt: this.now() }
-    try {
-      this.keep({ ...this.parts, [part]: this.parts[part].map((each) => (each === now ? going : each)) }, false)
-    } catch (error) {
-      if (!grows) throw error
-      return stay(messageOf(error))
+    const going: { check: Kept; row: AcceptanceItemRow; decision: PlacedOwnerCheck }[] = []
+    const stay = new Map<string, End>()
+    for (const check of now) {
+      const row = rowOf(rows, check)
+      const whole = row !== undefined && check.answer === 'yes' && isWholeEpic(row)
+      // The skill owner-check refuses this Pass too, but only in the Orchestrator's chat, where nobody looks for it.
+      const open = whole ? openOthers(rows, row, going.filter((each) => each.check.answer === 'yes').map((each) => each.check)).length : 0
+      if (row === undefined) stay.set(check.id, { problem: whyNoRow(rows, check) })
+      else if (isDecided(row) || going.some((each) => each.row === row)) stay.set(check.id, { problem: CHECK_DECIDED })
+      else if (open > 0) stay.set(check.id, { problem: openOthersText(open) })
+      else going.push({ check, row, decision: { ...decisionOf(check, row, this.sources.platform, queue.stableCommit ?? null), ...(whole ? { after: openOthers(rows, row).map(rowCheckKey) } : {}) } })
     }
+    if (stay.size > 0) this.settle(part, stay)
+    if (going.length === 0) return { sent: 0, held: 0 }
+    const checks = going.map(({ check }) => check)
+    const sendingAt = this.now()
     try {
-      await launcher.ownerCheck(now.projectId, decisionOf(now, row, this.sources.platform, queue.stableCommit ?? null))
+      this.keep({ ...this.parts, [part]: this.parts[part].map((each) => (checks.includes(each) ? { ...each, sendingAt } : each)) }, false)
     } catch (error) {
-      return messageOf(error) === OWNER_CHECK_AUTOPILOT_HINT ? hold() : stay(messageOf(error))
+      if (!byHand) throw error
+      return allOf(checks, { problem: messageOf(error) })
     }
-    this.forget({ ...this.parts, [part]: without(this.parts[part], now) }, grows)
-    return 'sent'
+    const endOf = (reason: string): End => (reason === OWNER_CHECK_AUTOPILOT_HINT ? 'held' : { problem: reason })
+    try {
+      const { sent, refused } = await launcher.ownerChecks(projectId, going.map(({ decision }) => decision))
+      const on = (decision: PlacedOwnerCheck) => (each: Pick<CheckKey, 'epic' | 'num' | 'item'>) => each.epic === decision.epic && each.num === decision.num && each.item === decision.item
+      return this.settle(part, new Map(going.map(({ check, decision }) => [check.id, sent.some(on(decision)) ? 'sent' : endOf(refused.find(on(decision))?.reason ?? MAY_HAVE_GONE)])))
+    } catch (error) {
+      return allOf(checks, endOf(messageOf(error)))
+    }
   }
 
   private async flushHeld(): Promise<void> {
     await this.load()
     this.clearLeftovers()
     if (this.behind.size > 0) this.forget(this.parts, false)
-    for (const check of lineLast(this.parts.held)) if (!this.busy(check.projectId)) await this.deliver('held', check)
+    await this.deliverAll('held', this.parts.held)
   }
 
   /** Looks again after a while, as long as something is held or a file is behind. */
@@ -539,8 +608,11 @@ function oneLine(text: string): string {
   return line.length > FIELD_MAX ? `${line.slice(0, FIELD_MAX - 1)}…` : line
 }
 
-/** The decision as "Record owner check" takes it: what worfy showed goes with the owner's words. */
-function decisionOf(check: Kept, row: AcceptanceItemRow, platform: OwnerCheckPlatform, stableCommit: string | null): SeenOwnerCheck {
+/**
+ * The decision as "Record owner check" takes it: what worfy showed goes with the owner's words, and of a Fail also apart, for
+ * its rework Ticket. In the words it reaches an Orchestrator that takes one decision at a time too, which has no `state`.
+ */
+function decisionOf(check: Kept, row: AcceptanceItemRow, platform: OwnerCheckPlatform, stableCommit: string | null): PlacedOwnerCheck {
   const needed = OWNER_CHECK_COPIES.find((each) => each === row.item.needs?.copy)
   const copy: OwnerCheckCopy = row.stable?.state === 'in' ? 'stable' : (needed ?? 'installed')
   const shown = oneLine(check.shown)
@@ -555,7 +627,24 @@ function decisionOf(check: Kept, row: AcceptanceItemRow, platform: OwnerCheckPla
     copy,
     sha: copy === 'stable' && stableCommit !== null && OWNER_CHECK_SHA.test(stableCommit) ? stableCommit : '-',
     words: check.answer === 'yes' ? `yes (prepared data: ${shown})` : `${check.words}\n(worfy showed: ${where})`,
+    ...(check.answer === 'yes' ? {} : { state: { place: row.recipe?.state === 'ready' ? row.recipe.place : undefined, recipe: row.item.check, step: check.step ?? undefined, build: check.commit ?? undefined } }),
   }
+}
+
+/** The checks by number and hash alone: no word of a Ticket reads as one of worfy's own here. */
+function prepareText(items: readonly { epic: string; num: number; item: number; hash: string }[]): string {
+  return [
+    'The owner wants worfy to open these checks for them. Each waits for the owner and has no Check recipe yet:',
+    '',
+    ...items.map(({ epic, num, item, hash }) => `- ${epic} ${String(num).padStart(2, '0')} item ${item}, hash ${hash}`),
+    '',
+    'Write the Check recipes by "A Check recipe for a manual item" in skills/ship-ticket/step-6-manual-gui-checks.md of the worfy Harness, all in one docs PR (in Silent mode one commit of the Workflow folder).',
+    '',
+    'First, does the item need the eyes of the owner at all? One that a test proves gets no recipe: name the test, and close the item by a check the owner has delegated.',
+    'Where worfy cannot open the place, the recipe says `cannot` and why.',
+    'The hash is of the text of the item: never change the text, and leave out an item whose text has another hash by now.',
+    'Prove the recipes with check-recipe.',
+  ].join('\n')
 }
 
 function fixText(key: CheckKey, row: AcceptanceItemRow, { file, step, error }: { file: string; step: string; error: string }): string {

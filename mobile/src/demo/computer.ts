@@ -42,6 +42,8 @@ interface Scene {
   locked?: boolean
   /** The Projects of a computer; `usual` for the Studio Mac and `other` for the Attic PC when it is not named, `none`: its worfy knows no list. */
   home?: Record<string, MadeKind | 'none'>
+  /** How long an answer can be taken back, in ms; else as long as in the real app. */
+  hold?: number
 }
 
 /** By the value of WORFY_DEMO. */
@@ -75,7 +77,15 @@ export const SCENES: Record<string, Scene> = {
   talks: { linked: [STUDIO], home: { [STUDIO.id]: 'talks' } },
   long: { linked: [STUDIO], home: { [STUDIO.id]: 'long' } },
   leaves: { linked: [STUDIO], home: { [STUDIO.id]: 'leaves' } },
+  asks: { linked: [STUDIO], home: { [STUDIO.id]: 'asks' } },
+  // What a slow Simulator needs longer for than four seconds: Undo, and leaving the app before the answer goes by itself.
+  held: { linked: [STUDIO], home: { [STUDIO.id]: 'asks' }, hold: 600_000 },
+  taken: { linked: [STUDIO], home: { [STUDIO.id]: 'taken' } },
+  broken: { linked: [STUDIO], home: { [STUDIO.id]: 'broken' } },
+  refuses: { linked: [STUDIO], home: { [STUDIO.id]: 'refuses' } },
+  closed: { linked: [STUDIO], home: { [STUDIO.id]: 'closed' } },
 }
+export const holdOf = (name: string): number | undefined => SCENES[name]?.hold
 const homeOf = (scene: Scene, { id }: Made): MadeKind | 'none' => scene.home?.[id] ?? (id === ATTIC.id ? 'other' : 'usual')
 
 /** 14:05 of today, or of yesterday before that hour: the pictures of two days look the same. */
@@ -86,7 +96,8 @@ function lastSeen(): number {
   return at.getTime()
 }
 
-export function createDemo(name = '1', scrypt: (password: string, salt: string, bytes: number) => Promise<string> = async (password) => bytesToHex(ascii(password)).repeat(7).slice(0, 80)): Wire {
+/** `awake`: the one of the phone, for a test that leaves the app. */
+export function createDemo(name = '1', scrypt: (password: string, salt: string, bytes: number) => Promise<string> = async (password) => bytesToHex(ascii(password)).repeat(7).slice(0, 80), awake: Wire['awake'] = () => undefined): Wire {
   const scene = SCENES[name] ?? { linked: [STUDIO] }
   const heard = { message: new Set(), part: new Set(), pong: new Set(), closed: new Set(), nearby: new Set(), network: new Set() } as { [E in keyof WireEvents]: Set<WireEvents[E]> }
   const say = <E extends keyof WireEvents>(event: E, body: Parameters<WireEvents[E]>[0]): void => {
@@ -211,6 +222,7 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
       const computers = (scene.nearby ?? []).map(({ id, name, address }): Nearby => ({ id, name, address, protocol: PROTOCOL }))
       setTimeout(() => say('nearby', { computers }), 0)
     },
+    awake,
     addListener(event, listener) {
       heard[event].add(listener)
       return { remove: () => heard[event].delete(listener) }

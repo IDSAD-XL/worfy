@@ -53,6 +53,7 @@ diff есть `test/e2e/**` (`scripts/windows-verdict-scope.mjs:80`); иначе
       причина остановки в Autopilot; снимки в двух темах.
 - [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; e2e — только свои spec-и; условие merge — `ci-ok`.
 - [ ] (вручную) Одна ночь Autopilot с бюджетом: строки `budget-stop` / `resumed` в журнале — в «Итог».
+  - check: ../checks/41-8.json
 
 ## Где в коде
 

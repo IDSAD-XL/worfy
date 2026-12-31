@@ -26,8 +26,11 @@ const light = {
   track: '#e4e4e9',
   /** Under what the person wrote themselves. */
   selected: '#e1ecfb',
-  /** Under code. */
+  /** Under code and a command. */
   code: '#f2f2f5',
+  /** What was done, and its words. */
+  readyBg: '#e4f4ec',
+  readyText: '#146b4b',
   /** The Orchestrator. */
   orch: '#a0527f',
   orchTint: '#f6eaf1',
@@ -58,6 +61,8 @@ const dark: Theme = {
   track: '#35322e',
   selected: '#2a2825',
   code: '#0b0a09',
+  readyBg: '#23281a',
+  readyText: '#c8f25a',
   orch: '#cc79a7',
   orchTint: '#2d2028',
   orchText: '#e3a3c5',

@@ -5,8 +5,8 @@
 // never arrives. In the scene `talks` the agent of the first chat goes on speaking; in `long` the file of it has 1 MB; in `leaves` the
 // computer is gone a few seconds after a chat was read.
 import type { z } from 'zod'
-import type { AgentEvent, OpenRequestEvent, QueueSnapshot } from '../../../src/shared/agent/events'
-import type { agentControls, agentFollow, agentRequests, agentSend } from '../../../src/shared/ipc/agent'
+import type { AgentEvent, QueueSnapshot } from '../../../src/shared/agent/events'
+import type { agentControls, agentFollow, agentSend } from '../../../src/shared/ipc/agent'
 import type { claudeHomeTranscript } from '../../../src/shared/ipc/claude-home'
 import type { HomeChat, HomeProject } from '../../../src/shared/ipc/home'
 import type { SessionNodeView } from '../../../src/shared/ipc/sessions'
@@ -186,7 +186,6 @@ export function madeChats(kind: string, { push, drop, lose, list }: Around): Rec
       if (kind === 'talks' && first !== undefined) talk(first)
       return {}
     },
-    'agent.requests': ({ sessionId }): Answer<typeof agentRequests> => ({ requests: requestsOf(String(sessionId)) }),
     'agent.controls': ({ sessionId }): Answer<typeof agentControls> => {
       const { busy, queue } = chatOf(String(sessionId))
       return { settings: { model: null, effort: null, permissionMode: 'default' }, queue, turn: busy }
@@ -236,14 +235,3 @@ export function madeChats(kind: string, { push, drop, lose, list }: Around): Rec
     },
   }
 }
-
-const requestsOf = (session: string): OpenRequestEvent[] =>
-  session !== 'live-label'
-    ? []
-    : [
-        {
-          type: 'permission_request', requestId: 'r1', subject: 'Bash', toolName: 'Bash', toolUseId: 'label-install', input: { command: 'npm install label-printer@4' }, title: null, description: null, blockedPath: null, suggestions: [],
-          options: [{ id: 'allow', label: 'Allow', kind: 'allow' }, { id: 'deny', label: 'Deny', kind: 'deny' }],
-          at: NOW - 3 * MINUTE,
-        },
-      ]

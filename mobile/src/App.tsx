@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import type { Act } from './data/autopilot'
 import { useChatLife } from './data/use-chat'
 import { type Place, useHomeLife } from './data/use-home'
+import { useNeedsLife } from './data/use-needs'
 import { BarButton } from './kit/bar-button'
 import { sheetOptions } from './kit/sheet'
 import { useTheme } from './kit/theme'
@@ -40,6 +41,7 @@ export function App() {
   useLinkLife()
   useHomeLife()
   useChatLife()
+  useNeedsLife()
   const links = useLinks()
   const theme = useTheme()
   const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme

@@ -101,6 +101,7 @@ Live summary (термин в `CONTEXT.md`).
   - evidence: gate pass · `gate fast` exit 0 (round 2) · mac - · 91e2e02a692c884fc312471eb42d852c45aac087
 - [ ] (вручную) Владелец смотрит живую сводку в чате Product Session в Mac Stable (настоящий Haiku).
   - needs: mac stable
+  - check: ../checks/32-8.json
 
 Шаги приёмки владельца — из `.scratch/owner-acceptance-guides.md` (перенесены 2026-11-24, `worfy-acceptance` 08): подготовка Orchestrator-а — пункты без метки, шаги владельца — пункты с меткой, по одному на шаг.
 

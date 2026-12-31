@@ -58,11 +58,14 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 9; «Решения �
       Должно быть: в transcript-е агента нет ни одного настоящего значения (поиск по файлу); чат показывает настоящие
       значения; после перезапуска worfy — тоже.
   - needs: mac stable
+  - check: ../checks/09-5.json
 - [ ] (вручную) Сделай: то же в Session Codex → Должно быть: в rollout-е Codex нет ни одного настоящего значения; чат
       показывает настоящие значения; после перезапуска worfy — тоже.
   - needs: mac stable
+  - check: ../checks/09-6.json
 - [ ] (вручную) Владелец принял Epic.
   - needs: mac stable
+  - check: ../checks/09-7.json
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/47492869379/job/145593696180 · ci - · fee931824d473174207eb1cfa3a53539e99f549c
 

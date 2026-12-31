@@ -49,13 +49,14 @@ export function SittingSummary({ queue, sent }: { queue: AcceptanceState | null;
   const checks = state?.checks ?? []
   const held = state?.held ?? []
   const rows = itemRows(queue)
-  const stays = new Map(checks.map((check) => [check.id, whyStays(queue, { checks, held }, check)]))
+  const sending = busy || state?.sending === true
+  // On their way the queue marks them as decided one by one: that is no reason to stay.
+  const stays = new Map(checks.map((check) => [check.id, sending ? null : whyStays(queue, { checks, held }, check)]))
   const goes = (answer: SittingCheck['answer']): number => checks.filter((check) => check.answer === answer && stays.get(check.id) === null).length
   const yes = goes('yes')
   const wrong = goes('wrong')
   const count = yes + wrong
   const given = checks.filter(answered).length
-  const sending = busy || state?.sending === true
   const noSend = sending ? 'Sending…' : count === 0 && given > 0 ? NONE_GOES : null
   const heading = useRef<HTMLHeadingElement>(null)
   // The button that led here is gone, and one more Enter must send nothing.
