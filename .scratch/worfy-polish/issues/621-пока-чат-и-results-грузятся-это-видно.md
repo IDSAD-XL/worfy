@@ -1,7 +1,8 @@
 # 621: пока история чата и Results грузятся, это видно
 
 Type: task
-Status: open
+Status: done 2026-12-31T09:37Z
+PR: #3721
 Blocked by: None — can start immediately
 Source: владелец, 2026-12-31: «Непонятно, это баг или подгрузка идёт. … На все подобные места давай лоадер и скелетоны, чтобы юзер видел, что происходит загрузка»
 
@@ -37,15 +38,19 @@ Source: владелец, 2026-12-31: «Непонятно, это баг или
 - [ ] Test: история чата не прочитана — контуры и нет слов «No messages yet»; прочитана и пуста — слова есть; отказ — причина и Retry, который читает снова.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/chat-loading.test.tsx --repeats 9` exit 0 · mac - · 7119d2712435a1a15f7e0da43dda266354ba6d51
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/chat-loading.test.tsx --repeats 9` exit 0 · mac - · 146d07966985a8bda034874318a1927fc63d19c5
+  - evidence: review pass · PR #3711 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] Test: те же состояния у Results в Project panel и в библиотеке; отказ `results.get` виден.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx --repeats 9` exit 0 · mac - · 7119d2712435a1a15f7e0da43dda266354ba6d51
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/library-view.test.tsx --repeats 9` exit 0 · mac - · 7119d2712435a1a15f7e0da43dda266354ba6d51
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/project-panel-results.test.tsx --repeats 9` exit 0 · mac - · 146d07966985a8bda034874318a1927fc63d19c5
+  - evidence: review pass · PR #3711 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] Test: ответ быстрее 150 ms не показывает контуров; через 5 секунд есть слова, с именем компьютера для Linked machine.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/kit-skeleton.test.tsx --repeats 9` exit 0 · mac - · 7119d2712435a1a15f7e0da43dda266354ba6d51
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/kit-skeleton.test.tsx --repeats 9` exit 0 · mac - · 146d07966985a8bda034874318a1927fc63d19c5
+  - evidence: review pass · PR #3711 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] Test: появление строк не сдвигает конец чата; `prefers-reduced-motion` убирает движение.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/transcript-latest.test.tsx --repeats 9` exit 0 · mac - · 7119d2712435a1a15f7e0da43dda266354ba6d51
+  - evidence: review pass · PR #3711 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] Снимки в `.scratch/worfy-polish/evidence/`: чат, Results и библиотека во время загрузки, светлая и тёмная тема.
   - evidence: screenshot pass · `../evidence/621-chat-results-light.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/621-chat-results-dark.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
@@ -63,6 +68,7 @@ Source: владелец, 2026-12-31: «Непонятно, это баг или
   - evidence: screenshot pass · `../evidence/621-long-wait-dark.png` · mac dev · 146d07966985a8bda034874318a1927fc63d19c5 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/621-panel-narrow-light.png` · mac dev · 146d07966985a8bda034874318a1927fc63d19c5 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/621-panel-narrow-dark.png` · mac dev · 146d07966985a8bda034874318a1927fc63d19c5 · scrub: 2026-12-31
+  - evidence: review pass · PR #3711 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Где в коде

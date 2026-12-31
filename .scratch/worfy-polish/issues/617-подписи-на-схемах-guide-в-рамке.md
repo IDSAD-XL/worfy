@@ -1,7 +1,8 @@
 # 617: Подписи на схемах Guide не выходят за рамку своего блока
 
 Type: task
-Status: open
+Status: done 2026-12-31T09:37Z
+PR: #3721
 Blocked by: None — can start immediately
 Source: trial `worfy-guided-acceptance/01`, находки 3 и 6 раздела «Что нашлось»
 
@@ -20,11 +21,13 @@ Source: trial `worfy-guided-acceptance/01`, находки 3 и 6 раздела
 
 - [ ] Замер всех Topic-ов, оба языка: подписей шире своего блока 0; числа до и после — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-autopilot.test.tsx test/unit/guide-scene-model.test.tsx test/unit/guide-scene.test.tsx` exit 0; 16 red on the code before the change; headless Chrome: 11 texts past their block before, 0 after · mac - · 3587911f4e1b1152581a8343898db250d5ddce63
+  - evidence: review pass · PR #3710 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] Картинки Vendors и Workflow, обе темы, просмотрены.
   - evidence: screenshot pass · `../evidence/617-vendors-light.png` · mac dev · 3587911f4e1b1152581a8343898db250d5ddce63 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/617-vendors-dark.png` · mac dev · 3587911f4e1b1152581a8343898db250d5ddce63 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/617-workflow-light.png` · mac dev · 3587911f4e1b1152581a8343898db250d5ddce63 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/617-workflow-dark.png` · mac dev · 3587911f4e1b1152581a8343898db250d5ddce63 · scrub: 2026-12-31
+  - evidence: review pass · PR #3710 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Где в коде
