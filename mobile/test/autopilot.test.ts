@@ -8,7 +8,7 @@ import { autopilotStart, autopilotStateSchema } from '../../src/shared/ipc/autop
 import { claudeHomeSessions } from '../../src/shared/ipc/claude-home'
 import type { HomeRun } from '../../src/shared/ipc/home'
 import { autopilotState } from '../../test/home-parts'
-import { type Act, actsOf, createAutopilot } from '../src/data/autopilot'
+import { type Act, actsOf, askedOf, createAutopilot } from '../src/data/autopilot'
 import { createEarlier } from '../src/data/earlier'
 import type { Homes } from '../src/data/home'
 import { type Computers, NotConnected } from '../src/link/computers'
@@ -37,7 +37,7 @@ afterEach(() => void vi.useRealTimers())
 
 describe('Autopilot', () => {
   function stand(now: HomeRun | null) {
-    let homes: Homes = new Map([['s', { projects: [project('shop', now), project('other', run)], fresh: true, problem: '' }]])
+    let homes: Homes = new Map([['s', { projects: [project('shop', now), project('other', run)], fresh: true, at: null, problem: '' }]])
     const listeners = new Set<() => void>()
     const { transport, calls } = computers()
     const autopilot = createAutopilot({ transport, home: { get: () => homes, subscribe: (listener) => (listeners.add(listener), () => listeners.delete(listener)) } })
@@ -47,7 +47,7 @@ describe('Autopilot', () => {
       press: (act: Act) => void autopilot.press('s', 'Studio Mac', 'shop', act),
       doing: () => autopilot.get('s', 'shop'),
       shows(next: HomeRun | null): void {
-        homes = new Map([['s', { projects: [project('shop', next), project('other', run)], fresh: true, problem: '' }]])
+        homes = new Map([['s', { projects: [project('shop', next), project('other', run)], fresh: true, at: null, problem: '' }]])
         for (const listener of [...listeners]) listener()
       },
       listening: () => listeners.size,
@@ -66,6 +66,24 @@ describe('Autopilot', () => {
     expect(actsOf(now)).toEqual(acts)
   })
 
+  const asks = (act: Act, now: HomeRun) => {
+    const { words, buttons } = askedOf(act, now, 'shop', 'Studio Mac')
+    return [words, buttons.map((button) => [button.act, button.title])]
+  }
+  const HALF = ['stop', 'When the Tickets in work are ready']
+  it.each<[string, HomeRun, string, string[][]]>([
+    ['runs', run, 'It runs \u201creturns\u201d in shop. What is ready stays, and the next start takes up what was in work.', [HALF, ['stopNow', 'Stop now']]],
+    ['waits in the middle of a Wave', { ...run, status: 'waiting', waitingFor: 'retry' }, 'It runs \u201creturns\u201d in shop. What is ready stays, and the next start takes up what was in work.', [HALF, ['stopNow', 'Stop now']]],
+    ['waits for a busy Orchestrator', { ...run, status: 'waiting', waitingFor: 'orchestrator' }, 'It has not started yet: it waits for the Orchestrator of shop, which is busy with something else and goes on with that.', [['stop', 'Stop']]],
+    ['waits before a Wave', { ...run, status: 'waiting', waitingFor: 'start-window' }, 'It waits to start the next Wave of \u201creturns\u201d in shop. No Ticket is in work, and what is ready stays.', [['stop', 'Stop']]],
+  ])('Stop asks what is true of a run that %s', (_what, now, words, buttons) => {
+    expect(asks('stop', now)).toEqual([words, buttons])
+  })
+
+  it('Start again says what it starts, and how', () => {
+    expect(asks('start', STOPPED)).toEqual(['It runs all that is left of \u201creturns\u201d in shop and no other Epic, in the default run mode of Studio Mac: Settings \u2192 Autopilot.', [['start', 'Start again']]])
+  })
+
   it.each<[Act, HomeRun, string, object, HomeRun | null]>([
     ['stop', run, 'autopilot.stop', { projectId: 'shop' }, { ...run, stopping: true }],
     ['stopNow', run, 'autopilot.forceStop', { projectId: 'shop' }, STOPPED],
@@ -80,7 +98,9 @@ describe('Autopilot', () => {
     expect(calls.map((call) => [call.channel, call.input, call.repeats])).toEqual([[channel, input, false]])
     calls[0]!.done(state(act === 'stopNow' ? { status: 'stopped', reason: 'user-force-stop' } : {}))
     await settle()
-    // The computer has answered, and what stands on the page is still the run of before.
+    // The computer has answered, and what stands on the page is still the run of before, though a Ticket of it got ready.
+    if (before.status === 'running') shows({ ...before, done: before.done + 1, endsBy: 9 })
+    await settle()
     expect(doing()).toEqual({ act, problem: '' })
     shows(after)
     await settle()
@@ -112,6 +132,7 @@ describe('Autopilot', () => {
     ['a start that worfy refused by a reason', 'start', STOPPED, state({ status: 'stopped', reason: 'no-ready-wave' }), 'Autopilot did not start: No Wave was ready to start'],
     ['a start refused by a newer worfy', 'start', STOPPED, { ...state(), status: 'stopped', reason: 'too-late' }, 'Autopilot did not start: the computer does not say why'],
     ['a cut-off run that did not go on', 'resume', CUT, state({ status: 'stopped', cutOff: { at: 1, after: 'crash' }, message: 'The Project is paused' }), 'Autopilot did not resume: The Project is paused'],
+    ['a cut-off run that could not be discarded', 'discard', CUT, state({ status: 'stopped', cutOff: { at: 1, after: 'crash' }, message: 'Could not discard the Run: the disk is full' }), 'Autopilot did not discard the run: the disk is full'],
   ])('says it in words, until the run goes on or the page is left: %s', async (_what, act, before, answer, words) => {
     const one = stand(before)
     one.press(act)
@@ -151,10 +172,13 @@ describe('Autopilot', () => {
   })
 
   it('says the refusal of worfy, and the next press takes the words away', async () => {
-    const { press, doing, calls } = stand(run)
+    const { press, doing, calls, shows } = stand(run)
     press('stop')
     calls[0]!.refuse('autopilot.stop failed: the disk is full')
     await settle()
+    expect(doing().problem).toBe('the disk is full')
+    // The run goes on, and with it its numbers: that is no answer to the press.
+    shows({ ...run, done: 4, endsBy: 9, wave: 5 })
     expect(doing().problem).toBe('the disk is full')
     press('stop')
     expect(doing()).toMatchObject({ act: 'stop', problem: '' })
@@ -227,9 +251,12 @@ describe('the history of a Project', () => {
     await settle()
     expect(earlier.get('s', ROOT)).toMatchObject({ sessions: [{ id: 'one' }], problem: 'the folder is gone' })
     stop()
+    // Asked for again, it is not what could not be read until the answer says so.
+    earlier.read('s', ROOT)()
+    expect(earlier.get('s', ROOT)).toMatchObject({ sessions: [{ id: 'one' }], problem: '' })
     const second = earlier.read('s', ROOT)
     second()
-    calls[3]!.done(answer([]))
+    calls[4]!.done(answer([]))
     await settle()
     expect(earlier.get('s', ROOT)).toMatchObject({ sessions: [{ id: 'one' }] })
   })

@@ -125,7 +125,10 @@ describe('the made-up computers', () => {
     stopped: { computers: [{ state: 'on' }] },
     cut: { computers: [{ state: 'on' }] },
     elsewhere: { computers: [{ state: 'on' }] },
+    waits: { computers: [{ state: 'on' }] },
+    stuck: { computers: [{ state: 'on' }] },
     lost: { computers: [{ state: 'on' }] },
+    unread: { computers: [{ state: 'on' }] },
     many: { computers: [{ state: 'on' }] },
   }
   it.each(Object.keys(SCENES))('show the state of the scene "%s"', async (scene) => {
@@ -134,13 +137,23 @@ describe('the made-up computers', () => {
   })
 
   /** The app reads leniently, so a made-up answer that worfy would never send has to be found here. */
-  it.each(['usual', 'other', 'empty', 'stopped', 'cut', 'elsewhere', 'many'] as const)('answer about the Projects of "%s" as worfy does, and tell of what a press changed', async (kind) => {
+  it.each(['usual', 'other', 'empty', 'stopped', 'waits', 'cut', 'stuck', 'elsewhere', 'many'] as const)('answer about the Projects of "%s" as worfy does, and tell of what a press changed', async (kind) => {
     const told: unknown[] = []
     const answers = madeHome(kind, { push: (channel, payload) => told.push([channel, homePushed.payload.parse(payload)]), lose: () => undefined })
     const given = { projectId: 'returns-shop', projectRoot: '/Users/user/work/returns-shop' }
     for (const channel of [homeWatch, claudeHomeSessions, claudeHomeClose, autopilotStop, autopilotForceStop, autopilotStart, autopilotResume, autopilotDiscard]) expect(channel.output.safeParse(answers.get(channel.name)?.(given)).error?.message, channel.name).toBeUndefined()
     expect(homeShown.parse(keptHome(kind)).projects.map(({ id }) => id)).toEqual(keptHome(kind).projects.map(({ id }) => id))
-    await vi.waitFor(() => expect(told).toHaveLength(kind === 'elsewhere' ? 4 : 5), { timeout: ms(10_000) })
+    await vi.waitFor(() => expect(told).toHaveLength(kind === 'elsewhere' || kind === 'stuck' ? 4 : 5), { timeout: ms(10_000) })
+  })
+
+  it('read nothing in the scene "unread" until they are asked for a history the second time', async () => {
+    const told: { payload: unknown }[] = []
+    const answers = madeHome('unread', { push: (_, payload) => told.push({ payload: homePushed.payload.parse(payload) }), lose: () => undefined })
+    expect(homeWatch.output.parse(answers.get('home.watch')!({}))).toMatchObject({ result: { ok: false } })
+    const asked = (): unknown => answers.get('claudeHome.sessions')!({ projectRoot: '/Users/user/work/returns-shop' })
+    expect(asked).toThrow('its disk does not answer')
+    expect(claudeHomeSessions.output.parse(asked()).history).toHaveLength(9)
+    await vi.waitFor(() => expect(told).toMatchObject([{ payload: { result: { ok: true } } }]), { timeout: ms(10_000) })
   })
 
   it('end the connection in the middle of Stop in the scene "lost"', () => {

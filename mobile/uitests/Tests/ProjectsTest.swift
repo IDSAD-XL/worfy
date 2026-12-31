@@ -110,9 +110,45 @@ final class ProjectsTest: DemoHands {
     try shot("start")
     confirm("Start again")
     appears(strip("Autopilot runs \u{201C}returns\u{201D}"))
+
+    // No Ticket is in work yet, so there is nothing to choose.
+    openReturns("waits")
+    appears(strip("Autopilot waits"))
+    press("Stop")
+    appears(element("autopilot-words"))
+    XCTAssertFalse(app.buttons["Stop now"].exists)
+    try shot("stop-waits")
+    confirm("Stop")
+    appears(strip("You stopped Autopilot"))
+  }
+
+  func testAListThatIsNotTheNewestSaysWhyAndIsNotPressed() throws {
+    openReturns("unread")
+    appears(text("Studio Mac could not read its Projects: its disk does not answer. This list is from "))
+    appears(app.buttons["Stop"])
+    XCTAssertFalse(app.buttons["Stop"].isEnabled)
+    try shot("project-unread")
+    reach(text("The earlier chats could not be read: its disk does not answer"))
+    reach(app.buttons["Try again"])
+    try shot("project-unread-end")
+    press("Try again")
+    reach(row("The basket keeps its goods, "))
+    // The made-up computer has a list again too.
+    XCTAssertTrue(element("old-list").waitForNonExistence(timeout: 20))
+    XCTAssertTrue(app.buttons["Try again"].waitForNonExistence(timeout: 20))
+    openReturns("1")
+    appears(app.buttons["Stop"])
+    XCTAssertTrue(app.buttons["Stop"].isEnabled)
   }
 
   func testWhatDidNotWorkIsSaid() throws {
+    openReturns("stuck")
+    press("Discard")
+    confirm("Discard")
+    appears(element("autopilot-problem"))
+    XCTAssertEqual(element("autopilot-problem").label, "Autopilot did not discard the run: the disk is full")
+    try shot("stuck")
+
     openReturns("elsewhere")
     press("Start again")
     confirm("Start again")

@@ -9,7 +9,8 @@ import { homeState } from '../../../src/shared/home/state'
 import { ageOf, projectWord, runWords, waveWords } from '../../../src/shared/home/words'
 import type { Pages } from '../App'
 import { type Act, actsOf } from '../data/autopilot'
-import { awayWord, type ChatRow, chatsPage, type NeedRow, TONES } from '../data/projects'
+import type { ComputerHome } from '../data/home'
+import { awayWord, type ChatRow, chatsPage, isOld, type NeedRow, oldWords, TONES } from '../data/projects'
 import { autopilot, type Place, useDoing, useEarlier, useNow, useProject } from '../data/use-home'
 import { Button } from '../kit/button'
 import { Card } from '../kit/card'
@@ -35,7 +36,7 @@ export function useGone(navigation: Navigation, gone: boolean): void {
 export function ProjectScreen({ navigation, route }: NativeStackScreenProps<Pages, 'Project'>) {
   const { computer, project: id } = route.params
   const place = useMemo(() => ({ computer, project: id }), [computer, id])
-  const { view, project } = useProject(place)
+  const { view, home, project } = useProject(place)
   const history = useEarlier(view, project)
   const now = useNow()
   useGone(navigation, view === undefined || project === undefined)
@@ -47,12 +48,12 @@ export function ProjectScreen({ navigation, route }: NativeStackScreenProps<Page
     },
     [navigation, place],
   )
-  const away = view === undefined ? '' : awayWord(view)
-  const page = useMemo(() => (project === undefined ? null : chatsPage(project, history.sessions, away !== '')), [project, history.sessions, away])
+  const old = view === undefined || isOld(view, home)
+  const page = useMemo(() => (project === undefined ? null : chatsPage(project, history.sessions, old)), [project, history.sessions, old])
   if (view === undefined || project === undefined || page === null) return null
 
   const { orchestrator, needs, waits, there, working, earlier, older } = page
-  const reading = history.sessions === null && history.problem === '' && away === ''
+  const reading = history.sessions === null && history.problem === '' && awayWord(view) === ''
   const notes = [
     history.problem === '' ? '' : `The earlier chats could not be read: ${history.problem}`,
     reading ? 'Reading the earlier chats\u2026' : '',
@@ -72,30 +73,37 @@ export function ProjectScreen({ navigation, route }: NativeStackScreenProps<Page
       now={now}
       head={
         <View style={styles.head}>
-          <Gist view={view} project={project} away={away} />
-          {project.run !== null && <Strip place={place} view={view} run={project.run} navigation={navigation} />}
+          <Gist view={view} home={home} project={project} />
+          {project.run !== null && <Strip place={place} view={view} old={old} run={project.run} navigation={navigation} />}
           {orchestrator !== null && <Orchestrator {...orchestrator} run={project.run} now={now} onPress={open} />}
         </View>
+      }
+      foot={
+        history.problem !== '' && view.state === 'on' ? (
+          <View style={styles.foot}>
+            <Button title="Try again" look="plain" onPress={history.again} />
+          </View>
+        ) : undefined
       }
     />
   )
 }
 
-/** How the Project is, and where. What the phone may not do there, or since when it knows nothing new, stands under it. */
-function Gist({ view, project, away }: { view: ComputerView; project: HomeProjectShown; away: string }) {
+/** How the Project is, and where. What the phone may not do there, or since when it knows nothing new and why, stands under it. */
+function Gist({ view, home, project }: { view: ComputerView; home: ComputerHome; project: HomeProjectShown }) {
   const tone = TONES[homeState(project)]
-  const { long } = wordsFor(view)
   return (
     <View style={styles.gist}>
       <Words look="line" color="text2" testID="gist">
-        <Words look="gist" color={away === '' ? TONE_COLOR[tone] : 'muted'}>
+        <Words look="gist" color={isOld(view, home) ? 'muted' : TONE_COLOR[tone]}>
           {projectWord(project)}
         </Words>
         {`, on ${view.name}`}
       </Words>
-      {(away !== '' || view.access === 'read') && (
+      <OldList view={view} home={home} />
+      {awayWord(view) === '' && view.access === 'read' && (
         <Words look="small" color="muted" testID="gist-note">
-          {long}
+          {wordsFor(view).long}
         </Words>
       )}
     </View>
@@ -110,8 +118,11 @@ const LABELS: Readonly<Record<Act, { title: string; busy: string }>> = {
   discard: { title: 'Discard', busy: 'Discarding' },
 }
 
-/** The run of Autopilot and what can be done with it. With Read only there is no button: the words of the page say why. */
-function Strip({ place, view, run, navigation }: { place: Place; view: ComputerView; run: NonNullable<HomeProjectShown['run']>; navigation: Navigation }) {
+/**
+ * The run of Autopilot and what can be done with it. With Read only there is no button: the words of the page say why. By an `old`
+ * list nothing is pressed: the run may be another one by now.
+ */
+function Strip({ place, view, old, run, navigation }: { place: Place; view: ComputerView; old: boolean; run: NonNullable<HomeProjectShown['run']>; navigation: Navigation }) {
   const { act: pressed, problem } = useDoing(place)
   const theme = useTheme()
   const { title, note } = runWords(run, timeOf)
@@ -134,7 +145,7 @@ function Strip({ place, view, run, navigation }: { place: Place; view: ComputerV
             small
             title={pressed === null ? LABELS[act].title : LABELS[act].busy}
             look={act === 'start' || act === 'resume' ? 'plain' : 'critical'}
-            disabled={pressed !== null || view.state !== 'on'}
+            disabled={pressed !== null || old || view.state !== 'on'}
             onPress={() => navigation.navigate('Autopilot', { ...place, act })}
           />
         ))}
@@ -204,6 +215,17 @@ function Orchestrator({ chat, needs, run, now, onPress }: { chat: ChatRow; needs
   )
 }
 
+/** Why the page shows an old list, and of when it is. */
+export function OldList({ view, home }: { view: ComputerView; home: ComputerHome }) {
+  const words = oldWords(view, home)
+  if (words === '') return null
+  return (
+    <Words look="small" color="muted" testID="old-list">
+      {words}
+    </Words>
+  )
+}
+
 /** What a page the phone does not have yet says in its place, and where the thing itself is. */
 export const OnTheComputer = ({ view, project }: { view: ComputerView; project: HomeProjectShown }) => (
   <Card>
@@ -213,6 +235,7 @@ export const OnTheComputer = ({ view, project }: { view: ComputerView; project: 
 
 const styles = StyleSheet.create({
   head: { gap: 12 },
+  foot: { paddingTop: 12 },
   gap: { gap: 8 },
   gist: { gap: 2 },
   strip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 52, paddingVertical: 4, paddingRight: 4, paddingLeft: 14, borderRadius: size.card, borderCurve: 'continuous' },

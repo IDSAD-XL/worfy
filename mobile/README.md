@@ -62,16 +62,17 @@ const stop = transport.on(id, linkState, (state) => show(state))
 does not fit. A page only looks:
 
 ```ts
-const homes = useHomes()                            // by the id of the computer: { projects, fresh, problem }
-const { view, project } = useProject(route.params)  // the computer and the Project of a page
+const homes = useHomes()                                  // by the id of the computer: { projects, fresh, at, problem }
+const { view, home, project } = useProject(route.params)  // the computer of a page, its list, and the Project
 ```
 
 - **The words of a state** come from `src/shared/home/words.ts` and `state.ts`, where each has a test. A page makes none up.
-- **A computer that is not there** keeps its last list. `awayWord(view)` is empty while the computer is there; else a page shows its rows pale and
-  the words of the computer with its last time.
+- **The last list stays** when the computer is not there, and also when it is there and could not read a newer one. `isOld(view, home)` says whether
+  a page shows such a list: then its rows are pale. `<OldList />` says why, and of when the list is; its words, `oldWords(view, home)`, are empty in the
+  moment in which a new connection has not answered yet, so nothing flickers.
 - **A Project that is gone**, or whose computer took the access away, is `undefined` from one moment to the next: `useGone` takes the person back to the first page.
-- **A button that changes something** is there only with `view.access === 'all'`, and it can be pressed only with `view.state === 'on'`. What it did is
-  shown when the list of the computer shows it, never before.
+- **A button that changes something** is there only with `view.access === 'all'`, and it can be pressed only with `view.state === 'on'` and a list that
+  is not old. What it did is shown when the list of the computer shows it, never before.
 
 The pages and what each is opened with are `Pages` in `src/App.tsx`. A new one is a line there, a `Stack.Screen` below it, and
 `navigation.navigate('Need', { computer, project, ask })` where it is opened. `Chat` takes `{ computer, project, node, session, title }`: `node` of a chat worfy runs now,
@@ -83,7 +84,7 @@ The pages and what each is opened with are `Pages` in `src/App.tsx`. A new one i
 |---|---|---|
 | Keychain, only on this phone and only while it is unlocked | the phone's own key and id; of each computer its token, certificate, name and addresses | **stays**: iOS keeps it |
 | `seen.json` of the app, encrypted, in no backup | when each computer was last there, which ones removed this phone and what was left after "Forget" until the person has read it, when the app was last put away | goes |
-| `home.json` of the app, encrypted, readable only while the phone is unlocked, in no backup | the last list of the Projects of each computer: names, states, the words of what waits. No line of a chat. Forget, Remove at the computer and the access Off delete what is of that computer | goes |
+| `home.json` of the app, encrypted, readable only while the phone is unlocked, in no backup | the last list of the Projects of each computer and until when it was the newest: names, states, the words of what waits. No line of a chat. Forget, Remove at the computer and the access Off delete what is of that computer | goes |
 
 The app writes `home.json` 15 seconds after a change at most and when it leaves the front, so what changed right before iOS ended it may be missing. The
 history of a Project and everything else is in memory only.

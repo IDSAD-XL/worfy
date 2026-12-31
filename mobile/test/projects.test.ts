@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { HomeAsk, HomeProjectShown } from '../../src/shared/home/read'
 import type { HomeChat, HomeRun } from '../../src/shared/ipc/home'
 import type { ComputerHome } from '../src/data/home'
-import { chatsPage, EARLIER_MAX, emptyWords, isNamed, projectsPage } from '../src/data/projects'
+import { chatsPage, EARLIER_MAX, emptyWords, isNamed, isOld, oldWords, projectsPage, sameRow } from '../src/data/projects'
 import type { ComputerView } from '../src/link/computers'
 
 const computer = (id: string, name: string, over: Partial<ComputerView> = {}): ComputerView => ({ id, name, state: 'on', slow: false, justLost: false, why: '', access: 'all', sleeping: false, lastSeen: 1, address: '', build: '1', nearby: false, epoch: 1, ...over })
@@ -13,7 +13,7 @@ const chat = (nodeId: string, over: Partial<HomeChat> = {}): HomeChat => ({ node
 const run: HomeRun = { epic: 'returns', status: 'running', stopping: false, stoppedByYou: false, cutOff: false, waitingFor: null, resumesAt: null, wave: 4, waves: 6, done: 3, total: 8, endsBy: null, tickets: [] }
 const ask = (id: string, node: string | null, over: object = {}): HomeAsk => ({ known: true, id, verb: 'Answer', kind: 'session-question', title: `Asks ${id}`, text: 'Which plan?', since: 3, target: node === null ? { kind: 'run', runId: 'r', epic: 'returns' } : { kind: 'session', sessionId: `live-${node}` }, answerHere: true, sent: null, ...over }) as HomeAsk
 const waits = (count: number) => ({ counts: { review: 0, accept: 0, waits: count } })
-const home = (...projects: HomeProjectShown[]): ComputerHome => ({ projects, fresh: true, problem: '' })
+const home = (...projects: HomeProjectShown[]): ComputerHome => ({ projects, fresh: true, at: null, problem: '' })
 
 const STUDIO = computer('s', 'Studio Mac')
 const ATTIC = computer('a', 'Attic PC')
@@ -66,8 +66,24 @@ describe('the Projects', () => {
     expect(emptyWords(homes, computers, typed)).toBe(words)
   })
 
+  it.each<[string, Partial<ComputerView>, Partial<ComputerHome>, boolean, string]>([
+    ['the newest one', {}, {}, false, ''],
+    // Nothing is wrong yet, so nothing is said.
+    ['not answered yet over a new connection', {}, { fresh: false }, true, ''],
+    ['of a computer that cannot read a new one', {}, { fresh: false, at: new Date(2026, 0, 3, 14, 5).getTime(), problem: 'Studio Mac could not read its Projects: the disk is full' }, true, 'Studio Mac could not read its Projects: the disk is full. This list is from 3 January at 14:05'],
+    ['of nobody knows when', {}, { fresh: false, problem: 'worfy on Studio Mac is older than this app' }, true, 'worfy on Studio Mac is older than this app'],
+    ['of a moment ago, as most drops are over by then', { state: 'connecting', justLost: true }, { fresh: false }, false, ''],
+    ['of a computer that is looked for', { state: 'connecting' }, { fresh: false }, true, ''],
+    ['of a computer that is away', { state: 'away', lastSeen: new Date(2026, 0, 3, 14, 5).getTime() }, { fresh: false, problem: 'x' }, true, 'Studio Mac is not reachable, last seen 3 January at 14:05'],
+  ])('a list %s', (_what, view, over, old, words) => {
+    const now = new Date(2026, 11, 31, 10).getTime()
+    const [one, have] = [{ ...STUDIO, ...view }, { ...home(project('lantern', { run })), ...over }]
+    expect([isOld(one, have), oldWords(one, have, now)]).toEqual([old, words])
+    expect(projectsPage(new Map([['s', have]]), [one]).active[0]!.pale).toBe(old)
+  })
+
   it('a computer without a list has no rows, and rows of two computers have keys of their own', () => {
-    expect(projectsPage(new Map([['s', { projects: null, fresh: false, problem: 'x' }]]), [STUDIO, ATTIC])).toEqual({ active: [], quiet: [], chats: [] })
+    expect(projectsPage(new Map([['s', { projects: null, fresh: false, at: null, problem: 'x' }]]), [STUDIO, ATTIC])).toEqual({ active: [], quiet: [], chats: [] })
     const { quiet } = projectsPage(new Map([['s', home(project('lantern'))], ['a', home(project('lantern'))]]), [STUDIO, ATTIC])
     expect(new Set(quiet.map(({ key }) => key)).size).toBe(2)
   })
@@ -91,6 +107,12 @@ describe('the Projects', () => {
     const homes = new Map([['s', home(project('lantern', { live: [chat('1'), chat('2')], asks: [ask('q', '1')] }))]])
     expect(projectsPage(homes, [STUDIO], 'chat').chats.map(({ word, tone }) => [word, tone])).toEqual([['Question', 'waits'], ['Idle', 'quiet']])
   })
+})
+
+it('a row is drawn again for each value but its time, which stands on it as an age', () => {
+  const [row] = chatsPage(project('lantern', { live: [chat('1', { state: 'busy' })] }), null).working
+  expect(sameRow(row!, { ...row!, at: 99 })).toBe(true)
+  for (const other of [{ session: 'sdk-new' }, { node: 'n' }, { ask: 'q' }, { word: 'Idle' }, { pale: true }]) expect(sameRow(row!, { ...row!, ...other })).toBe(false)
 })
 
 describe('the chats of a Project', () => {

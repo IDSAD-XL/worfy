@@ -336,7 +336,7 @@ describe('answers and events', () => {
     const one = stand()
     one.calls[0]!.fail(new Error('not open to Linked machines'))
     await settle()
-    expect(one.of()).toEqual({ projects: null, fresh: false, problem: 'worfy on Studio Mac is older than this app. Update it to see its Projects here' })
+    expect(one.of()).toEqual({ projects: null, fresh: false, at: null, problem: 'worfy on Studio Mac is older than this app. Update it to see its Projects here' })
     one.links({}, {})
     await vi.advanceTimersByTimeAsync(600_000)
     expect(one.calls).toHaveLength(1)
@@ -393,6 +393,35 @@ describe('answers and events', () => {
     one.say(whole(2, 'lantern'))
     expect(one.of()).toMatchObject({ fresh: true, problem: '' })
   })
+
+  it('a list is of the time until which it was the newest: until the computer was last heard, or could not read a new one', async () => {
+    vi.setSystemTime(1_000)
+    const one = stand()
+    one.calls[0]!.done(whole(1, 'lantern'))
+    await settle()
+    // Nothing changed there for a while.
+    vi.setSystemTime(50_000)
+    one.links({}, { state: 'connecting', lastSeen: 40_000 })
+    expect(one.of()).toMatchObject({ fresh: false, at: 40_000 })
+    one.links({}, { state: 'on', lastSeen: 60_000, epoch: 2 })
+    expect(one.of()).toMatchObject({ fresh: false, at: 40_000 })
+    one.calls[1]!.done(whole(1, 'lantern'))
+    await settle()
+    vi.setSystemTime(70_000)
+    one.say({ version: 2, result: { ok: false, error: 'the disk is full' } })
+    expect(one.of()).toMatchObject({ fresh: false, at: 70_000 })
+    vi.setSystemTime(80_000)
+    one.say({ version: 3, result: { ok: false, error: 'the disk is full' } })
+    expect(one.of()).toMatchObject({ at: 70_000 })
+  })
+
+  it('a list read under the access of before is an old one until the next answer', async () => {
+    const one = stand()
+    one.calls[0]!.done(whole(1, 'lantern'))
+    await settle()
+    one.links({}, { access: 'all', epoch: 2 })
+    expect(one.of()).toMatchObject({ fresh: false, problem: '', projects: [{ name: 'lantern' }] })
+  })
 })
 
 describe('the file', () => {
@@ -404,7 +433,11 @@ describe('the file', () => {
     const files = new Map([['home.json', KEPT]])
     const away = stand({ state: 'away' }, files)
     await settle()
-    expect(away.of()).toMatchObject({ fresh: false, projects: [{ name: 'kept' }] })
+    // The app of before wrote no time.
+    expect(away.of()).toMatchObject({ fresh: false, at: null, projects: [{ name: 'kept' }] })
+    const timed = stand({ state: 'away' }, new Map([['home.json', JSON.stringify({ [ID]: { projects: [project('kept')], at: 9 } })]]))
+    await settle()
+    expect(timed.of()).toMatchObject({ at: 9, projects: [{ name: 'kept' }] })
     const on = stand({}, files)
     on.calls[0]!.done(whole(1, 'lantern'))
     await settle()
@@ -453,11 +486,15 @@ describe('the file', () => {
     full = false
     await vi.advanceTimersByTimeAsync(1_000)
     expect(texts).toHaveLength(1)
-    // Nothing new: nothing is written.
-    await one.home.save()
-    one.links({}, { state: 'away' })
+    // Nothing new there: only until when it was so is written, once the app leaves or the computer goes.
     await vi.advanceTimersByTimeAsync(60_000)
     expect(texts).toHaveLength(1)
+    await one.home.save()
+    one.links({}, { state: 'away', lastSeen: 7 })
+    await vi.advanceTimersByTimeAsync(60_000)
+    await one.home.save()
+    const at = Date.now() - 60_000
+    expect(texts.map((text) => (JSON.parse(text!) as Record<string, { at: number }>)[ID]!.at)).toEqual([at - 60_000, at, 7])
     one.links({}, { state: 'on', epoch: 2 })
     one.calls[1]!.done(whole(2, 'orchard'))
     await settle()

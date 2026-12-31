@@ -64,6 +64,7 @@ export function createEarlier(transport: Transport) {
           if (!over) set(key, { problem: error instanceof Error ? error.message : String(error) })
         }
       }
+      if ((read.get(key)?.problem ?? '') !== '') set(key, { problem: '' })
       void ask(TIMES)
       return () => {
         over = true

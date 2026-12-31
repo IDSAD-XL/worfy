@@ -6,10 +6,14 @@ import { type autopilotDiscard, type autopilotForceStop, type autopilotResume, t
 import type { claudeHomeClose, claudeHomeSessions, HistorySession } from '../../../src/shared/ipc/claude-home'
 import { type Home, type HomeChat, type homePushed, type HomeProject, type HomeRun, type homeWatch } from '../../../src/shared/ipc/home'
 
-/** `usual`, or what is special about it. `lost`: the connection ends in the middle of Stop. */
-export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'cut' | 'elsewhere' | 'lost' | 'many'
+/**
+ * `usual`, or what is special about it. `waits`: its run waits for a busy Orchestrator. `stuck`: its run was cut off and cannot be
+ * discarded. `lost`: the connection ends in the middle of Stop. `unread`: it cannot read its lists until it is asked for a history
+ * the second time.
+ */
+export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many'
 
-/** What the computer answers on a channel; `undefined`: it does not know the channel. */
+/** What the computer answers on a channel; `undefined`: it does not know the channel. An error it throws is its answer too. */
 export type Answers = Map<string, (input: Record<string, unknown>) => unknown>
 
 const MINUTE = 60_000
@@ -75,7 +79,10 @@ function made(kind: MadeKind): HomeProject[] {
     case 'stopped':
     case 'elsewhere':
       return [lantern, { ...quietly, run: { ...RUN, status: 'stopped', stoppedByYou: true, endsBy: null, tickets: [] } }, ...rest]
+    case 'waits':
+      return [lantern, { ...returns, run: { ...RUN, status: 'waiting', waitingFor: 'orchestrator', wave: null, waves: null, endsBy: null, tickets: [] } }, ...rest]
     case 'cut':
+    case 'stuck':
       return [lantern, { ...quietly, run: { ...RUN, status: 'stopped', cutOff: true, endsBy: null, tickets: [] } }, ...rest]
     case 'many':
       return Array.from({ length: 20 }, (_, n) => {
@@ -114,16 +121,30 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
     return answer
   }
   const stopped: HomeRun = { ...RUN, status: 'stopped', stoppedByYou: true, endsBy: null, tickets: [] }
+  let asked = 0
   const channels = {
-    'home.watch': (): Answer<typeof homeWatch> => ({ version, result: { ok: true, value: home } }),
-    'claudeHome.sessions': ({ projectRoot }: Record<string, unknown>): Answer<typeof claudeHomeSessions> => ({ live: [], history: history(kind === 'many' ? 200 : String(projectRoot).endsWith('returns-shop') ? 9 : 2) }),
+    'home.watch': (): Answer<typeof homeWatch> => ({ version, result: kind === 'unread' ? { ok: false, error: 'its disk does not answer' } : { ok: true, value: home } }),
+    'claudeHome.sessions': ({ projectRoot }: Record<string, unknown>): Answer<typeof claudeHomeSessions> => {
+      asked += 1
+      if (kind === 'unread' && asked === 1) throw new Error('its disk does not answer')
+      if (kind === 'unread') setTimeout(() => change(null, null), 700)
+      return { live: [], history: history(kind === 'many' ? 200 : String(projectRoot).endsWith('returns-shop') ? 9 : 2) }
+    },
     'claudeHome.close': (): Answer<typeof claudeHomeClose> => ({ closed: true }),
-    'autopilot.stop': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotStop> | undefined => (kind === 'lost' ? void lose() : told(projectId, { ...RUN, stopping: true }, state(projectId, { stopping: true, ticketsInWork: 2 }))),
+    'autopilot.stop': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotStop> | undefined => {
+      if (kind === 'lost') return void lose()
+      // Without a Ticket in work there is nothing to wait for.
+      if (kind === 'waits') return told(projectId, { ...stopped, wave: null, waves: null }, state(projectId, { status: 'stopped', wave: 0, reason: 'user-stop' }))
+      return told(projectId, { ...RUN, stopping: true }, state(projectId, { stopping: true, ticketsInWork: 2 }))
+    },
     'autopilot.forceStop': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotForceStop> => told(projectId, stopped, state(projectId, { status: 'stopped', reason: 'user-force-stop' })),
     'autopilot.start': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotStart> =>
       kind === 'elsewhere' ? { runningElsewhere: { epic: 'returns', machine: 'Attic PC', message: 'Autopilot is already running Epic returns of this repository on Attic PC' } } : told(projectId, RUN, state(projectId)),
     'autopilot.resume': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotResume> => told(projectId, RUN, state(projectId)),
-    'autopilot.discard': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotDiscard> => told(projectId, null, state(projectId, { status: 'stopped', reason: 'discarded' })),
+    'autopilot.discard': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotDiscard> =>
+      kind === 'stuck'
+        ? state(projectId, { status: 'stopped', message: 'Could not discard the Run: the disk is full', cutOff: { at: ago(9), after: 'crash' } })
+        : told(projectId, null, state(projectId, { status: 'stopped', reason: 'discarded' })),
   }
   return new Map<string, (input: Record<string, unknown>) => unknown>(Object.entries(channels))
 }

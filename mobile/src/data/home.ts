@@ -4,8 +4,8 @@
 //
 // An answer and the events after it are joined by their versions. An event may overtake the answer of the call, so all that comes
 // meanwhile is held and gone through after it; one that changes another answer than the phone has is not guessed at: the list is
-// asked for whole. A list that was read stays until a newer one is there, also over a lost connection: how old it is, the
-// words of its computer say (link/words.ts).
+// asked for whole. A list that was read stays until a newer one is there, also over a lost connection, but it is
+// not `fresh` then: a page shows it pale, with the reason and the time (isOld and oldWords of projects.ts).
 //
 // The file holds what the computers let through to this phone and no line of a chat: names, states and the words of what waits.
 // iOS encrypts it and opens it only while the phone is unlocked (Vault.swift, Files). What is of a computer goes from memory
@@ -26,11 +26,13 @@ export interface ComputerHome {
   projects: readonly HomeProjectShown[] | null
   /** Read over the connection that is there now. False: it is the last one that came, and may be old. */
   fresh: boolean
+  /** Until when `projects` was the newest one; while it is `fresh`, that is now. null: nobody knows. */
+  at: number | null
   /** Why a computer that is there gives no list, in words; else empty. */
   problem: string
 }
 export type Homes = ReadonlyMap<string, ComputerHome>
-export const NO_HOME: ComputerHome = { projects: null, fresh: false, problem: '' }
+export const NO_HOME: ComputerHome = { projects: null, fresh: false, at: null, problem: '' }
 
 export const projectOf = (homes: Homes, computer: string, project: string): HomeProjectShown | undefined => homes.get(computer)?.projects?.find(({ id }) => id === project)
 
@@ -54,6 +56,7 @@ interface Waits {
 }
 
 const saved = z.record(z.string(), z.unknown())
+const savedOne = homeShown.extend({ at: z.number().nullable().catch(null) })
 
 /** A Project as it is written down: `now` of a chat is a line of the chat itself. */
 const written = (project: HomeProjectShown): HomeProjectShown => ({
@@ -84,8 +87,10 @@ export function createHome({
   let writing = Promise.resolve()
 
   function set(id: string, next: Partial<ComputerHome>): void {
-    homes = new Map(homes).set(id, { ...(homes.get(id) ?? NO_HOME), ...next })
-    if (next.projects !== undefined) later()
+    const before = homes.get(id) ?? NO_HOME
+    const ends = before.fresh && next.fresh === false
+    homes = new Map(homes).set(id, { ...before, ...(ends ? { at: Date.now() } : {}), ...next })
+    if (next.projects !== undefined || ends) later()
     for (const listener of listeners) listener()
   }
 
@@ -101,7 +106,7 @@ export function createHome({
     saving = null
     if (!dirty || !loaded) return writing
     dirty = false
-    const lists = [...homes].flatMap(([id, { projects }]) => (projects === null ? [] : [[id, { projects: projects.map(written) }] as const]))
+    const lists = [...homes].flatMap(([id, { projects, fresh, at }]) => (projects === null ? [] : [[id, { projects: projects.map(written), at: fresh ? Date.now() : at }] as const]))
     const text = lists.length === 0 ? null : JSON.stringify(Object.fromEntries(lists))
     return (writing = writing.then(() => wire.write(FILE, text)).catch(later))
   }
@@ -111,9 +116,9 @@ export function createHome({
     const all = saved.safeParse(jsonOf(text ?? '{}'))
     const before = new Map(homes)
     for (const [id, one] of Object.entries(all.success ? all.data : {})) {
-      const list = homeShown.safeParse(one)
+      const list = savedOne.safeParse(one)
       // What came from the computer meanwhile is newer.
-      if (list.success && (before.get(id)?.projects ?? null) === null) before.set(id, { ...(before.get(id) ?? NO_HOME), projects: list.data.projects })
+      if (list.success && (before.get(id)?.projects ?? null) === null) before.set(id, { ...(before.get(id) ?? NO_HOME), ...list.data })
     }
     homes = before
     loaded = true
@@ -152,13 +157,14 @@ export function createHome({
     for (const view of links.computers) follow(view)
   }
 
-  function follow({ id, state, access, epoch, name }: ComputerView): void {
+  function follow({ id, state, access, epoch, name, lastSeen }: ComputerView): void {
     // The computer shows this phone nothing any more, so neither does the phone.
     if (access === 'off') return erase(id)
     const reading = readings.get(id)
     if (reading !== undefined && reading.epoch !== epoch) end(id)
     if (state !== 'on') {
-      if (homes.get(id)?.fresh === true) set(id, { fresh: false })
+      // The phone may have slept since it last heard the computer.
+      if (homes.get(id)?.fresh === true) set(id, { fresh: false, at: lastSeen ?? Date.now() })
       return
     }
     // It has said nothing of the access yet.
@@ -171,6 +177,8 @@ export function createHome({
   function ask(id: string, epoch: number, name: string): void {
     const reading: Reading = { epoch, version: null, held: [], stop: () => undefined }
     readings.set(id, reading)
+    // What was read by another subscription is an old list from now on.
+    if (homes.get(id)?.fresh === true) set(id, { fresh: false })
     reading.stop = transport.on(id, homePushedShown, (event) => {
       if (reading.held !== null) reading.held.push(event)
       else take(id, name, reading, event)
@@ -252,8 +260,11 @@ export function createHome({
         saving = null
       }
     },
-    /** The app leaves the front: iOS may end it any time from now on. */
-    save,
+    /** The app leaves the front: iOS may end it any time from now on. The time of a list that is the newest is written too. */
+    save(): Promise<void> {
+      if ([...homes.values()].some(({ fresh }) => fresh)) dirty = true
+      return save()
+    },
   }
 }
 export type HomeStore = ReturnType<typeof createHome>

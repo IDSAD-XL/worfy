@@ -67,7 +67,10 @@ export const SCENES: Record<string, Scene> = {
   stopped: { linked: [STUDIO], home: { [STUDIO.id]: 'stopped' } },
   cut: { linked: [STUDIO], home: { [STUDIO.id]: 'cut' } },
   elsewhere: { linked: [STUDIO], home: { [STUDIO.id]: 'elsewhere' } },
+  waits: { linked: [STUDIO], home: { [STUDIO.id]: 'waits' } },
+  stuck: { linked: [STUDIO], home: { [STUDIO.id]: 'stuck' } },
   lost: { linked: [STUDIO], home: { [STUDIO.id]: 'lost' } },
+  unread: { linked: [STUDIO], home: { [STUDIO.id]: 'unread' } },
   many: { linked: [STUDIO], home: { [STUDIO.id]: 'many' } },
 }
 const homeOf = (scene: Scene, { id }: Made): MadeKind | 'none' => scene.home?.[id] ?? (id === ATTIC.id ? 'other' : 'usual')
@@ -94,7 +97,7 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
   // What was read before the app was closed: the pages of a computer that is not there.
   const lists = scene.linked.flatMap((one) => {
     const kind = homeOf(scene, one)
-    return kind === 'none' ? [] : [[one.id, keptHome(kind, lastSeen())] as const]
+    return kind === 'none' ? [] : [[one.id, { ...keptHome(kind, lastSeen()), at: lastSeen() }] as const]
   })
   if (scene.fresh !== true && lists.length > 0) files.set('home.json', JSON.stringify(Object.fromEntries(lists)))
   /** Computers that went away while the app was open. */
@@ -152,8 +155,13 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
       if (frame.t !== 'call') return
       const channel = String(frame.channel)
       const given = answers.get(channel)
-      const value = given === undefined ? ANSWERS.get(channel) : given((frame.input ?? {}) as Record<string, unknown>)
-      const result = channel === 'link.continue' ? { ok: true, value: false } : value === undefined ? { ok: false, error: `${channel}: not open to Linked machines` } : { ok: true, value }
+      let result: object
+      try {
+        const value = given === undefined ? ANSWERS.get(channel) : given((frame.input ?? {}) as Record<string, unknown>)
+        result = channel === 'link.continue' ? { ok: true, value: false } : value === undefined ? { ok: false, error: `${channel}: not open to Linked machines` } : { ok: true, value }
+      } catch (error) {
+        result = { ok: false, error: (error as Error).message }
+      }
       tell(socket, { t: 'result', id: frame.id, result })
     }
   }

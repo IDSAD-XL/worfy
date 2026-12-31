@@ -52,7 +52,7 @@ it('says every state of the link with the made-up computers', async () => {
 it('shows the Projects of the made-up computers, their chats, and what can be done with Autopilot', async () => {
   const { status, output } = await hands('ProjectsTest')
   expect(status, output).toBe(0)
-  expect(output).toContain('Executed 7 tests, with 0 failures')
+  expect(output).toContain('Executed 8 tests, with 0 failures')
 })
 
 /** What `simctl` does to the app in the Simulator of these tests. */

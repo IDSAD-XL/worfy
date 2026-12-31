@@ -2,7 +2,7 @@
 // thousand rows scroll as ten do. It takes the place of kit/page.tsx, and the title bar shrinks over it in the same way.
 import { memo, type ReactElement } from 'react'
 import { Pressable, SectionList, StyleSheet, View } from 'react-native'
-import type { ListRow } from '../data/projects'
+import { type ListRow, sameRow } from '../data/projects'
 import { ageOf } from '../../../src/shared/home/words'
 import { Sign, TONE_COLOR } from './sign'
 import { size, useStacked, useTheme } from './theme'
@@ -78,7 +78,6 @@ interface ViewProps {
   large?: boolean
   onPress: (row: ListRow) => void
 }
-const VALUES = ['key', 'title', 'tone', 'word', 'line', 'count', 'pale'] as const satisfies readonly (keyof ListRow)[]
 
 /** One row. Drawn again only when a value of it changes: the lists are made anew with every change at a computer. */
 export const ListRowView = memo(
@@ -133,7 +132,7 @@ export const ListRowView = memo(
       </Pressable>
     )
   },
-  (a, b) => a.age === b.age && a.first === b.first && a.last === b.last && a.large === b.large && a.onPress === b.onPress && VALUES.every((value) => a.row[value] === b.row[value]),
+  (a, b) => a.age === b.age && a.first === b.first && a.last === b.last && a.large === b.large && a.onPress === b.onPress && sameRow(a.row, b.row),
 )
 
 const styles = StyleSheet.create({

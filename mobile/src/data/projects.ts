@@ -7,7 +7,7 @@ import { chatWorks, homeLine, homeState } from '../../../src/shared/home/state'
 import { askWord, atComputerWords, chatWord, projectWord, tasksWords } from '../../../src/shared/home/words'
 import type { HomeChat } from '../../../src/shared/ipc/home'
 import type { ComputerView } from '../link/computers'
-import { seemsOn } from '../link/words'
+import { seemsOn, timeOf, wordsFor } from '../link/words'
 import { type ComputerHome, type Homes, NO_HOME } from './home'
 
 /** How a row looks: the shape of its sign and the colour of its word go together (kit/sign.tsx). */
@@ -43,6 +43,9 @@ export interface NeedRow extends ChatRow {
   ask: string | null
 }
 
+/** Whether both are drawn and pressed alike. `at` is not looked at: it stands there as an age, which changes later. */
+export const sameRow = (a: ListRow, b: ListRow): boolean => ([...Object.keys(a), ...Object.keys(b)] as (keyof ListRow)[]).every((key) => key === 'at' || a[key] === b[key])
+
 export const TONES = { Waits: 'waits', Stopped: 'stopped', Works: 'works', Quiet: 'quiet' } as const
 const chatTone = (chat: HomeChat): Tone => (chat.state === 'needs_permission' ? 'waits' : chat.state === 'error' ? 'stopped' : chatWorks(chat) ? 'works' : 'quiet')
 const askTone = (ask: HomeAsk): Tone => (ask.known && ask.verb === 'Resume' ? 'stopped' : 'waits')
@@ -53,6 +56,19 @@ const sentence = (parts: readonly string[]): string => parts.filter((part) => pa
 const looks = ({ state, slow, sleeping }: ComputerView): boolean => state === 'connecting' && !slow && !sleeping
 /** Of a Project of a computer that is not there; empty when it is, or when that is not known yet. */
 export const awayWord = (computer: ComputerView): string => (seemsOn(computer) || looks(computer) ? '' : `${computer.name} is not connected`)
+
+/**
+ * Whether the list is not, or not yet, the newest one: its rows stand pale and nothing can be pressed by it. A new connection
+ * answers in a moment, and until then only the paleness says so.
+ */
+export const isOld = (computer: ComputerView, { fresh }: ComputerHome): boolean => !seemsOn(computer) || (computer.state === 'on' && !fresh)
+
+/** Why the phone shows an old list, and of when it is; empty when it is the newest, or while the answer is on its way. */
+export function oldWords(computer: ComputerView, { fresh, at, problem }: ComputerHome, now?: number): string {
+  if (awayWord(computer) !== '') return wordsFor(computer, now).long
+  if (fresh || problem === '') return ''
+  return at === null ? problem : `${problem}. This list is from ${timeOf(at, now)}`
+}
 
 /** Whether the first page says how the computer is, over the Projects: only when that explains what stands there. */
 export const isNamed = (computer: ComputerView, { problem }: ComputerHome): boolean => awayWord(computer) !== '' || computer.access === 'off' || problem !== ''
@@ -129,7 +145,7 @@ export function projectsPage(homes: Homes, computers: readonly ComputerView[], t
       line: homeLine(project),
       at: project.at,
       count: project.counts.waits,
-      pale: !seemsOn(computer),
+      pale: isOld(computer, homes.get(computer.id) ?? NO_HOME),
     }
     return { computer, project, row }
   })

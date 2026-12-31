@@ -3,20 +3,18 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { useEffect } from 'react'
 import type { Pages } from '../App'
-import { awayWord, chatsPage, TONES } from '../data/projects'
+import { chatsPage, TONES } from '../data/projects'
 import { useProject } from '../data/use-home'
 import { Card } from '../kit/card'
 import { Page } from '../kit/page'
 import { Row } from '../kit/row'
-import { Words } from '../kit/words'
-import { wordsFor } from '../link/words'
-import { OnTheComputer, useGone } from './project'
+import { OldList, OnTheComputer, useGone } from './project'
 
 const DOTS = { [TONES.Waits]: 'blocked', [TONES.Stopped]: 'critical', [TONES.Works]: 'working', [TONES.Quiet]: 'muted' } as const
 
 export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 'Chat'>) {
   const { computer, project: id, node, title } = route.params
-  const { view, project } = useProject(route.params)
+  const { view, home, project } = useProject(route.params)
   useGone(navigation, view === undefined || project === undefined)
   const page = project === undefined ? null : chatsPage(project, null)
   const all = page === null ? [] : [...(page.orchestrator === null ? [] : [page.orchestrator.chat, ...page.orchestrator.needs]), ...page.needs, ...page.working, ...page.earlier]
@@ -30,11 +28,7 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
   const words = [chat?.word ?? '', chat?.line ?? ''].filter((part) => part !== '')
   return (
     <Page>
-      {awayWord(view) !== '' && (
-        <Words look="small" color="muted">
-          {wordsFor(view).long}
-        </Words>
-      )}
+      <OldList view={view} home={home} />
       {(needs.length > 0 || (chat !== undefined && words.length > 0)) && (
         <Card>
           {chat !== undefined && words.length > 0 && <Row testID="chat-state" title={words[0]!} note={words[1]} dot={DOTS[chat.tone]} />}

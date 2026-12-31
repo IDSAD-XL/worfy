@@ -179,9 +179,12 @@ worfy is open on it, and leaves when that is closed.
   needs you, what works, what is earlier (the newest 200). A Project that is kept on this Machine only is not in the list.
 - **It stops and starts Autopilot**, with Full access: Stop, Stop now, Start again, Resume and Discard, each after a second question.
   A press waits until this computer has answered, and what did not work is said in words: that the Epic runs on another
-  Machine, or that the connection was lost and nobody knows whether the press arrived. "Start again" starts the Epic the run was
-  on, not the rest of a queue. With Read only the iPhone has no such buttons.
-- **Without a connection it shows the last list**, pale, with the time the computer was last there. The list is in a file that iOS
+  Machine, why a run could not be discarded, or that the connection was lost and nobody knows whether the press arrived.
+  "Start again" starts the Epic the run was on, not the rest of a queue: all that is left of it, in the default run mode set on
+  this computer. With Read only the iPhone has no such buttons.
+- **Without a connection it shows the last list**, pale, with the time the computer was last there. When this computer is there
+  and cannot read a newer one, the page of a Project says why and of when the list is, and Autopilot cannot be told anything
+  until there is a new list. Earlier chats that could not be read are read anew by "Try again". The list is in a file that iOS
   encrypts and opens only while the iPhone is unlocked. It holds the names and states and the words of what waits, masked as
   everything for a Linked machine, and no line of a chat. Off, Remove here and "Forget this computer" delete it, the first two as
   soon as the iPhone hears of them. An iPhone that never connects again keeps it.
