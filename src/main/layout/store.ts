@@ -109,6 +109,7 @@ export interface LayoutChange extends LayoutState {
 export interface LayoutStoreOptions {
   /** Writes a Layout to its file; tests pass a recorder. `rename` as in WriteOptions. */
   write?: (file: string, layout: Layout, rename?: WriteOptions['rename']) => void
+  /** The quiet period before a write; 0 writes before apply() returns, so nothing falls into a folder that is gone by then. */
   delayMs?: number
   maxDelayMs?: number
   /** The clock of `touchedAt` and of an archive's `at`: main's (appNow, src/main/clock.ts) by default; tests pass their own. */
@@ -569,6 +570,7 @@ export class LayoutStore {
   }
 
   private schedule(projectId: string, entry: Entry): void {
+    if (this.delayMs === 0) return void this.save(projectId)
     if (entry.timer !== undefined) clearTimeout(entry.timer)
     entry.timer = setTimeout(() => this.save(projectId), this.delayMs)
     entry.deadline ??= setTimeout(() => this.save(projectId), this.maxDelayMs)

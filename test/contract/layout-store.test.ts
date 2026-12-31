@@ -630,6 +630,18 @@ describe('layout store: saving', () => {
     expect(writes).toHaveLength(1)
   })
 
+  it('with no quiet period writes before the operation is answered, and once for each', async () => {
+    const { LayoutStore } = await import('../../src/main/layout/store')
+    const writes: Layout[] = []
+    const local = new LayoutStore(() => join(dataDir, PROJECT), { delayMs: 0, write: (_file, layout) => writes.push(layout) })
+    local.apply(PROJECT, note('n1'))
+    expect(writes).toHaveLength(1)
+    local.apply(PROJECT, { op: 'move', id: 'n1', x: 5, y: 5 })
+    expect(writes.map((each) => nodeOf(each, 'n1')?.x)).toEqual([expect.any(Number), 5])
+    local.flushAll()
+    expect(writes).toHaveLength(2)
+  })
+
   it('writes the pending Layout at once when the app quits', async () => {
     await applied(note('n1'))
     await applied({ op: 'move', id: 'n1', x: 77, y: 88 })
