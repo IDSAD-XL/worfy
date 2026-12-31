@@ -94,7 +94,7 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
   // What was read before the app was closed: the pages of a computer that is not there.
   const lists = scene.linked.flatMap((one) => {
     const kind = homeOf(scene, one)
-    return kind === 'none' ? [] : [[one.id, keptHome(kind)] as const]
+    return kind === 'none' ? [] : [[one.id, keptHome(kind, lastSeen())] as const]
   })
   if (scene.fresh !== true && lists.length > 0) files.set('home.json', JSON.stringify(Object.fromEntries(lists)))
   /** Computers that went away while the app was open. */

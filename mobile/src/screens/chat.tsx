@@ -39,7 +39,7 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
         <Card>
           {chat !== undefined && words.length > 0 && <Row testID="chat-state" title={words[0]!} note={words[1]} dot={DOTS[chat.tone]} />}
           {needs.map((need) => (
-            <Row key={need.key} testID="chat-need" title={need.word} note={need.line} dot={DOTS[need.tone]} onPress={() => navigation.navigate('Need', { computer, project: id, ask: need.ask })} />
+            <Row key={need.key} testID="chat-need" leads title={need.word} note={need.line} dot={DOTS[need.tone]} onPress={() => navigation.navigate('Need', { computer, project: id, ask: need.ask })} />
           ))}
         </Card>
       )}

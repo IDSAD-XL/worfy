@@ -128,7 +128,9 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
   return new Map<string, (input: Record<string, unknown>) => unknown>(Object.entries(channels))
 }
 
-/** The list the phone kept of a computer that is not there now. */
-export const keptHome = (kind: MadeKind): Home => ({
-  projects: made(kind).map((one) => ({ ...one, orchestrator: one.orchestrator && { ...one.orchestrator, now: null }, live: one.live.map((each) => ({ ...each, now: null })) })),
-})
+/** The list the phone kept of a computer that was last there at `seen`: it is as it was then, and has no line of a chat. */
+export function keptHome(kind: MadeKind, seen = NOW): Home {
+  const then = (at: number | null): number | null => at && at - (NOW - seen)
+  const kept = (one: HomeChat): HomeChat => ({ ...one, at: then(one.at), now: null })
+  return { projects: made(kind).map((one) => ({ ...one, at: then(one.at), asks: one.asks.map((each) => ({ ...each, since: then(each.since) })), orchestrator: one.orchestrator && kept(one.orchestrator), live: one.live.map(kept) })) }
+}

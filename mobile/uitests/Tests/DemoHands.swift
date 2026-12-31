@@ -15,10 +15,13 @@ class DemoHands: Hands {
 
   /** With large letters a thing may be below the edge: scrolls to it, as a person does. */
   func reach(_ thing: XCUIElement) {
-    // A long list makes only what is near the screen, so a thing far down may not be there at all yet.
+    // A long list makes only what is near the screen, so a thing far down may not be there at all yet: then a page that is
+    // still coming is waited for first.
+    if !thing.exists { _ = thing.waitForExistence(timeout: 5) }
     // From just under the middle: on the sheet, which begins there, and over the keyboard, which ends there; in the
     // margin, where no field takes the drag for its caret.
-    for _ in 0..<12 where !(thing.waitForExistence(timeout: 2) && thing.isHittable) {
+    for _ in 0..<12 {
+      if thing.exists && thing.isHittable { return }
       app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.57)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)))
     }
     appears(thing)

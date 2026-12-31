@@ -42,7 +42,7 @@ export function NeedScreen({ navigation, route }: NativeStackScreenProps<Pages, 
       )}
       {node !== null && (
         <Card>
-          <Row testID="open-chat" title="Open the chat" note={title} onPress={() => navigation.navigate('Chat', { computer, project: id, node, session, title })} />
+          <Row testID="open-chat" leads title="Open the chat" note={title} onPress={() => navigation.navigate('Chat', { computer, project: id, node, session, title })} />
         </Card>
       )}
       <OnTheComputer view={view} project={project} />

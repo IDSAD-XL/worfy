@@ -9,10 +9,15 @@ export interface RowProps {
   /** The colour of a state: its words stand in `note`, a colour alone says nothing to many people. */
   dot?: keyof Theme
   onPress?: () => void
+  /** A sign at the end that it opens a page, for a card where other rows do not. */
+  leads?: boolean
   testID?: string
 }
 
-export function Row({ title, note, dot, onPress, testID }: RowProps) {
+/** The sign of a thing that opens a page. */
+export const Leads = () => <View style={[styles.leads, { borderColor: useTheme().muted }]} />
+
+export function Row({ title, note, dot, onPress, leads = false, testID }: RowProps) {
   const theme = useTheme()
   const inside = (
     <>
@@ -27,6 +32,7 @@ export function Row({ title, note, dot, onPress, testID }: RowProps) {
           </Words>
         )}
       </View>
+      {leads && <Leads />}
     </>
   )
   if (onPress === undefined) return <View style={styles.row}>{inside}</View>
@@ -40,5 +46,6 @@ export function Row({ title, note, dot, onPress, testID }: RowProps) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: size.row, paddingVertical: 11, paddingHorizontal: 14 },
   words: { flex: 1, gap: 2 },
+  leads: { width: 9, height: 9, marginRight: 4, borderTopWidth: 2, borderRightWidth: 2, opacity: 0.6, transform: [{ rotate: '45deg' }] },
   dot: { width: 8, height: 8, borderRadius: 4 },
 })

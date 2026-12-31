@@ -144,9 +144,9 @@ const styles = StyleSheet.create({
   line: { height: StyleSheet.hairlineWidth, marginLeft: 43 },
   row: { flexDirection: 'row', gap: 11, minHeight: size.row, paddingVertical: 11, paddingHorizontal: 14 },
   large: { paddingTop: 13, paddingBottom: 14 },
-  pale: { opacity: 0.6 },
+  pale: { opacity: 0.75 },
   words: { flex: 1, gap: 2 },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  top: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
   title: { flex: 1 },
   badge: { minWidth: 22, minHeight: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
 })

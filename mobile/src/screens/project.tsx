@@ -15,7 +15,7 @@ import { Button } from '../kit/button'
 import { Card } from '../kit/card'
 import { List, type Section } from '../kit/list'
 import { Problem } from '../kit/problem'
-import { Row } from '../kit/row'
+import { Leads, Row } from '../kit/row'
 import { OrchestratorSign, TONE_COLOR } from '../kit/sign'
 import { size, useTheme } from '../kit/theme'
 import { Words } from '../kit/words'
@@ -188,12 +188,15 @@ function Orchestrator({ chat, needs, run, now, onPress }: { chat: ChatRow; needs
       </Pressable>
       {needs.map((need) => (
         <Pressable key={need.key} testID="orchestrator-asks" accessibilityRole="button" accessibilityLabel={`${need.word}, ${need.line}`} onPress={() => onPress(need)} style={({ pressed }) => [styles.inner, { backgroundColor: pressed ? theme.press : theme.orchInner }]}>
-          <Words look="state" color={TONE_COLOR[need.tone]}>
-            {need.word}
-          </Words>
-          <Words look="strong" lines={3}>
-            {need.line}
-          </Words>
+          <View style={styles.grow}>
+            <Words look="state" color={TONE_COLOR[need.tone]}>
+              {need.word}
+            </Words>
+            <Words look="strong" lines={3}>
+              {need.line}
+            </Words>
+          </View>
+          <Leads />
         </Pressable>
       ))}
     </View>
@@ -214,7 +217,7 @@ const styles = StyleSheet.create({
   strip: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, minHeight: 52, paddingVertical: 4, paddingRight: 4, paddingLeft: 14, borderRadius: size.card, borderCurve: 'continuous' },
   run: { flexGrow: 1, flexShrink: 1, flexBasis: 170, paddingVertical: 6 },
   orchestrator: { borderRadius: 18, borderCurve: 'continuous', overflow: 'hidden', paddingBottom: 4 },
-  pale: { opacity: 0.6 },
+  pale: { opacity: 0.75 },
   lead: { paddingTop: 14, paddingBottom: 10, paddingHorizontal: 16, gap: 6 },
   pressed: { opacity: 0.7 },
   name: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -222,5 +225,5 @@ const styles = StyleSheet.create({
   wave: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 6 },
   bar: { flexDirection: 'row', gap: 3, height: 8 },
   part: { flex: 1, borderRadius: 2.5 },
-  inner: { marginHorizontal: 10, marginBottom: 6, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 12, borderCurve: 'continuous', gap: 2, minHeight: size.touch },
+  inner: { marginHorizontal: 10, marginBottom: 6, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 12, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: size.touch },
 })

@@ -43,7 +43,8 @@ final class ProjectsTest: DemoHands {
     try shot("projects-away")
     tap("returns-shop, ")
     appears(text("Studio Mac is not reachable, last seen "))
-    XCTAssertFalse(app.buttons["Stop"].isEnabled)
+    // What this phone may do there it hears only with the connection.
+    XCTAssertFalse(app.buttons["Stop"].exists)
     try shot("project-away")
 
     open("off")

@@ -145,7 +145,7 @@ earlier link then ends on both sides too, because the new one had replaced it. A
 #### An iPhone
 
 An iPhone with the worfy app can be a Linked machine. It has the same code, the same certificate check, the same access
-levels, Off at first, and the same Remove as a computer. It is a screen without Projects: it connects by itself while
+levels, Off at first, and the same Remove as a computer. It is a screen without Projects of its own: it connects by itself while
 worfy is open on it, and leaves when that is closed.
 
 - **It is linked from the iPhone.** Open "Link a machine" here. In its own network the iPhone lists this computer by name;
@@ -172,6 +172,20 @@ worfy is open on it, and leaves when that is closed.
   is removed. Linked again, it is the same iPhone, not a second one.
 - **An app that was deleted** leaves its links on the iPhone, for iOS keeps them. Installed again, the app names the computers and asks: go on with
   them, or delete them and link anew.
+
+- **It shows the Projects of all its computers in one list**, from Read only on: first those where something waits for you,
+  then those that work, then the quiet ones. Each row says what goes on, how many things wait and when something last moved.
+  A search finds a Project or an open chat by its name. A Project opens with its Autopilot, its Orchestrator and its chats: what
+  needs you, what works, what is earlier (the newest 200). A Project that is kept on this Machine only is not in the list.
+- **It stops and starts Autopilot**, with Full access: Stop, Stop now, Start again, Resume and Discard, each after a second question.
+  A press waits until this computer has answered, and what did not work is said in words: that the Epic runs on another
+  Machine, or that the connection was lost and nobody knows whether the press arrived. "Start again" starts the Epic the run was
+  on, not the rest of a queue. With Read only the iPhone has no such buttons.
+- **Without a connection it shows the last list**, pale, with the time the computer was last there. The list is in a file that iOS
+  encrypts and opens only while the iPhone is unlocked. It holds the names and states and the words of what waits, masked as
+  everything for a Linked machine, and no line of a chat. Off, Remove here and "Forget this computer" delete it, the first two as
+  soon as the iPhone hears of them. An iPhone that never connects again keeps it.
+- **A chat and a thing that waits** have their pages, which for now say how it is and where to open it: on the computer.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
