@@ -219,7 +219,7 @@ export function recipePictureOf(epic: string, path: string): string | null {
 
 /** The folder `data` names, `<epic>/checks/…` below the Tickets root; null when it is not below the Epic's `checks/`. */
 export function recipeDataOf(epic: string, path: string): string | null {
-  if (NOT_ONE_LINE.test(path) || /^\/|[\\:\s]/u.test(path)) return null
+  if (NOT_ONE_LINE.test(path) || /^\/|[\\:\s`]/u.test(path)) return null
   const parts = [epic, 'checks']
   for (const part of path.split('/')) {
     if (part === '' || part === '.') continue

@@ -90,7 +90,7 @@ ask who runs it.
 | `review` | The Orchestrator | At the close: `pass` for `VERIFIED`, `fail` for `REJECTED`, ref `PR #N` |
 | `ci-check` | The Orchestrator | At the close: the URL of the final CI check's run on the PR head, platform `ci` |
 | `owner-check` | The skill `owner-check` of the Harness, run by the Orchestrator on the owner's word: worfy's action "Record owner check" or the owner's own message | Ref: the date and the owner's words, personal data in them replaced by a stand-in; platform and copy: where the owner looked; Pass ticks the item, Fail files a rework Ticket |
-| `screenshot` | Whoever took it | After a person has checked its pixels: the date of that check goes into `scrub:` |
+| `screenshot` | Whoever took it | After a person has checked its pixels: the date of that check goes into `scrub:`. A picture of a [Check recipe](#check-recipes) from the fixture build the agent may check itself; its line goes under an item that is not manual, so it never proves the manual one |
 | `video` | Whoever recorded it | After every frame of its contact sheet has been checked. For a clip of the fixture build that check may be the agent's own, and the owner looks at such clips by sample; any other clip waits for a person |
 
 A manual item gets no line from the implementer, except that `video` line of a clip of the fixture build. The skill
@@ -182,7 +182,8 @@ JSON file, `<epic>/checks/<NN>-<item>.json` in the Tickets root, named by a line
   - check: ../checks/11-2.json
 ```
 
-The implementer writes it with the Ticket and checks it before the PR. The [Acceptance](acceptance.md) view does not open recipes
+The implementer writes it with the Ticket and checks it before the PR, when worfy runs the Session: in a Project that is not
+opened in worfy nobody would read it. The [Acceptance](acceptance.md) view does not open recipes
 yet: today they are files, and a broken one is told to the implementer, not to the owner.
 
 | The recipe says | How |
@@ -205,10 +206,11 @@ a picture, a file of its data. In Silent mode there is no branch to compare, so 
 
 | Finding | When |
 |---|---|
-| `form` | A field that is not there, too long, of a wrong value or misspelt; a symbolic link; data over 50 files or 2 MB. One line for each |
+| `form` | A field that is not there, too long, of a wrong value or misspelt; a symbolic link, in place of the `checks/` folder or of a document too; data over 50 files or 2 MB. One line for each |
 | `not-supported` | The places `page` and `terminal` and any `version` but 1: names kept for later |
 | `hash` | The item has other words now, so the recipe may be about something else. Not told of a ticked item |
 | `missing` | No such picture, folder of data, Ticket or ADR. The letter case of a name counts on every system |
+| `not-in-git` | A picture or a file of the data is on this disk alone, untracked or ignored; the line names the `git add` that mends it. In Silent mode only when the Workflow folder is a repository itself |
 | `section` | The heading is not in the document, or stands there more than once |
 | `link` | A recipe no line names; a line without its file; the recipe of another item; a line at an item that is not manual. A rework Ticket may name the recipe of the item it reworks |
 
@@ -306,8 +308,8 @@ check could not run (no git, no base). In Silent mode the Tickets root is outsid
 `nothing to check` and exits 0.
 
 **How to fix a finding.** Replace the value by its stand-in form: `~` or `<home>` for a home folder, `<host>` for a
-machine, `<uuid>` for a UUID. For a new screenshot or clip, a person checks it and the line gets its `scrub:` date. Do not
-push until the check exits 0.
+machine, `<uuid>` for a UUID. For a new screenshot or clip, a person checks it (of a fixture build, for a clip and for
+a picture of a Check recipe, the agent may) and the line gets its `scrub:` date. Do not push until the check exits 0.
 
 #### What it cannot catch
 

@@ -70,7 +70,7 @@ Code: `src/shared/acceptance/recipe.ts:189-201` · key lines: 190, 191, 193, 194
 
 ## 4. Чей это recipe
 
-Code: `harness/bin/check-recipe:193-202` · key lines: 196, 197, 199
+Code: `harness/bin/check-recipe:221-230` · key lines: 224, 225, 227
 
 ```js
     const isRecipeOf = (named, ticket, index) => {
@@ -90,9 +90,41 @@ Code: `harness/bin/check-recipe:193-202` · key lines: 196, 197, 199
 - Без него: либо чужой recipe прошёл бы молча, либо каждая доработка требовала бы копию файла.
 - Требование: [3. `harness/bin/check-recipe`](../issues/02-формат-recipe.md#3-harnessbincheck-recipe)
 - Риски и пробелы test-ов: доработка узнаётся по строке `Source: owner-check fail …`. Написанная иначе, она получит находку.
-## 5. Что задела ветка
 
-Code: `harness/bin/check-recipe:341-348` · key lines: 341, 345, 348
+## 5. Снимок, который есть только на этом диске
+
+Code: `harness/bin/check-recipe:137-154` · key lines: 141, 145, 147, 152
+
+```js
+function gitHas(root) {
+    let known = null
+    return (files, folder) => {
+        if (known === null) {
+            const listed = git(root, ["ls-files", "-z"])
+            if (!listed.ok) die(`git ls-files failed: ${listed.err}`)
+            known = new Set(listed.out.split("\0").map((rel) => rel.normalize()))
+        }
+        const lacking = files.filter((rel) => !known.has(rel.normalize()))
+        if (!lacking.length) return null
+        const ignored = git(root, ["check-ignore", "-q", "--", ...lacking]).ok
+        const one = lacking.length === 1
+        const which = one ? `${lacking[0]} is` : `${folder} holds ${lacking.length} files that are`
+        const first = one ? "" : `, the first is ${lacking[0].slice(folder.length + 1)}`
+        const them = one ? "it" : "them"
+        return `${which} on this disk alone${first}${ignored ? ", git ignores it" : ""}: \`git add${ignored ? " -f" : ""}\` ${them} and commit ${them} with the recipe`
+    }
+}
+```
+
+- Что делает: спрашивает git, есть ли у него снимок или файлы данных recipe, и одной строкой говорит, что сделать. Добавленный, но ещё не сохранённый в commit файл считается своим.
+- Почему здесь: это нашёл review: recipe проходил проверку у автора, а в clone его снимка не было. Вопрос задаётся только репозиторию, который хранит Ticket-ы; в Silent mode — только если Workflow folder сам репозиторий.
+- Без него: владелец увидел бы пустое место вместо снимка, а проверка до PR была бы зелёной.
+- Требование: [После review](../issues/02-формат-recipe.md#после-review)
+- Риски и пробелы test-ов: сам файл recipe, который не добавлен в git, отдельно не назван. Файл, добавленный через `git add`, но забытый в commit-е, проверка не заметит.
+
+## 6. Что задела ветка
+
+Code: `harness/bin/check-recipe:380-387` · key lines: 380, 384, 387
 
 ```js
     if (changed && top === null) process.stderr.write("check-recipe: --changed: the tickets root is outside the repository, every recipe is checked\n")
@@ -111,19 +143,19 @@ Code: `harness/bin/check-recipe:341-348` · key lines: 341, 345, 348
 - Требование: [3. `harness/bin/check-recipe`](../issues/02-формат-recipe.md#3-harnessbincheck-recipe)
 - Риски и пробелы test-ов: на Windows сравнение путей идёт без регистра букв; это проверит только CI.
 
-## 6. Что сознательно не меняли
+## 7. Что сознательно не меняли
 
 - Вид Acceptance recipe-ы не открывает: это Ticket 03, а вид `app` — Ticket 06.
 - `check-recipe` не стоит в CI отдельным job: его запускает implementer.
 - `docs/features/acceptance.md` и skill `owner-check` не тронуты.
 - Папка `trial/` осталась как была; переписанные recipe-ы лежат в `test/fixtures/recipe-trial/`.
 
-## 7. Как проверено
+## 8. Как проверено
 
 - Test-ы обеих копий, десяти recipe-ов и старой формы пункта, по десять раз каждый — exit 0.
 - `bash harness/bin/tests/check-recipe.test.sh` — exit 0; `bash harness/bin/tests/plugin-neutral.test.sh` и `skill-blocks.test.sh` — exit 0.
 - Четыре проекта TypeScript и eslint изменённых файлов — exit 0.
-- 10 нарочных поломок, все красные; список — в «Итоге» Ticket-а.
+- 18 нарочных поломок, все красные; список — в «Итоге» Ticket-а.
 
 ## Проверить себя
 
@@ -137,4 +169,4 @@ Code: `harness/bin/check-recipe:341-348` · key lines: 341, 345, 348
 
 ### 3. Ветка переименовала раздел в spec-е и не тронула ни одного recipe. Почему `check-recipe --changed` всё же найдёт сломанный?
 Ответ: документ раздела входит в то, на чём стоит recipe, поэтому recipe проверяется вместе с ним.
-Строки: `harness/bin/check-recipe:343-348`
+Строки: `harness/bin/check-recipe:382-387`

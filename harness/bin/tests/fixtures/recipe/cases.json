@@ -218,6 +218,7 @@
     ["C:/data", null],
     ["data\\x", null],
     ["data/a b", null],
+    ["data/a`b", null],
     ["data/a\u0000b", null]
   ],
   "sections": [

@@ -162,6 +162,7 @@ finds "a check line that is no path, and a second one" "demo/issues/11-meter.md:
 # The data: 50 files and 2 MB are right, one more of either is not.
 i=1; while [ $i -le 49 ]; do : >"$C/data/half-full/$i"; i=$((i + 1)); done
 node -e 'require("fs").writeFileSync(process.argv[1], Buffer.alloc(2 * 1024 * 1024 - 2))' "$C/data/half-full/1"
+git -C "$R" add -A
 run "$R" demo
 [ "$rc" -eq 0 ] && ok "data of 50 files and 2 MB: exit 0" || bad "data at its limits: exit $rc $(cat "$T/out" "$T/err")"
 printf 'x' >"$C/data/half-full/2"
@@ -178,7 +179,34 @@ if ln -s "$D/spec.md" "$T/probe" 2>/dev/null && [ -L "$T/probe" ]; then
     finds "form: a symbolic link on the way to the data" "demo/checks/11-2.json: form: data: is a symbolic link"
     mv "$C/11-8.json" "$T/8.json"; ln -s "$T/8.json" "$C/11-8.json"
     finds "form: a recipe that is a symbolic link" "demo/checks/11-8.json: form: is a symbolic link"
+    # git keeps the link and not what lies behind it: the app would find neither the recipes nor the document.
+    mv "$C" "$T/checks-moved"; ln -s "$T/checks-moved" "$C"
+    finds "form: a checks folder that is a symbolic link: one line, not one for each item" "demo/checks: form: is a symbolic link"
+    mv "$D/spec.md" "$T/spec-moved.md"; ln -s "$T/spec-moved.md" "$D/spec.md"
+    finds "form: a spec that is a symbolic link" "demo/checks/11-4.json: form: open.from: spec.md is a symbolic link"
+    mv "$D/issues/05-rows.md" "$T/05-moved.md"; ln -s "$T/05-moved.md" "$D/issues/05-rows.md"
+    finds "form: a ticket that is a symbolic link" "demo/checks/11-5.json: form: open.ticket: 05-rows.md is a symbolic link"
 else echo "skip the symbolic links: none here"; fi
+# A file on this disk alone: the recipe is right here, and in every other copy of the branch its place is empty.
+git -C "$R" rm -q --cached .scratch/demo/evidence/x-dark.png
+finds "not-in-git: a picture nobody added" "demo/checks/11-3.json: not-in-git: open.files[1].path: demo/evidence/x-dark.png is on this disk alone: \`git add\` it and commit it with the recipe"
+printf '*.png\n' >"$R/.gitignore"; git -C "$R" rm -q --cached .scratch/demo/evidence/x-dark.png
+finds "not-in-git: a picture git ignores" "demo/checks/11-3.json: not-in-git: open.files[1].path: demo/evidence/x-dark.png is on this disk alone, git ignores it: \`git add -f\` it and commit it with the recipe"
+printf 'x' >"$C/data/half-full/new.txt"; printf 'x' >"$C/data/half-full/project/newer.txt"
+finds "not-in-git: files of the data, in one line" "demo/checks/11-2.json: not-in-git: data: demo/checks/data/half-full holds 2 files that are on this disk alone, the first is new.txt: \`git add\` them and commit them with the recipe"
+printf 'x' >"$D/evidence/new.png"; git -C "$R" add .scratch/demo/evidence/new.png
+recipe 11-3.json "$H_PICTURES" "\"place\":\"pictures\",\"open\":{\"files\":[{\"path\":\"../evidence/new.png\",\"theme\":\"light\"}]},\"not_real\":\"Pictures\",$LOOK"
+run "$R" demo
+[ "$rc" -eq 0 ] && ok "a picture that is added and not committed yet is in git" || bad "an added picture: exit $rc $(cat "$T/out" "$T/err")"
+fresh
+# The name of a field is the file's own text: what would move the cursor or turn the letters of the line around does not
+# come out. ESC, a direction mark, a line separator and a paragraph separator, as JSON escapes.
+recipe 11-2.json "$H_METER" "$APP,\"a\\u001b[2J\\u202eb\\u2028c\\u2029d\\u2066e\\u200ff\":1"
+finds "a field name with control characters and direction marks: one line without them" "demo/checks/11-2.json: form: a?[2J?b?c?d?e?f: no such field here"
+recipe 11-2.json "$H_METER" "$APP,\"a\\u202eb\":1"
+run "$R" demo --json
+[ "$rc" -eq 1 ] && grep -qF '"field":"a\u202eb"' "$T/out" && ok "--json: a direction mark comes out as its escape" || bad "--json, a direction mark: exit $rc $(cat "$T/out" "$T/err")"
+fresh
 
 # --- 3. a rework ticket names the recipe of the item it reworks ------------------------------------------------------------------
 printf '# 12: Rework\n\nSource: owner-check fail 2026-01-02 of demo 11, item 2\n\n## Acceptance\n\n- [ ] %s\n  - check: ../checks/11-2.json\n' "$METER" >"$D/issues/12-rework.md"
@@ -231,6 +259,10 @@ rm -f "$C/11-7.json"; changed "a recipe that is deleted: its line is left" 0 1
 git -C "$R" checkout -q -b branch; printf '\n' >>"$C/11-7.json"; git -C "$R" commit -q -a -m change; changed "a commit of the branch, by the base of the profile" 1
 git -C "$R" checkout -q -f branch; run "$R" --changed --base branch
 [ "$rc" -eq 0 ] && [ "$(cat "$T/out")" = "check-recipe: ok (0 recipes)" ] && ok "--base names another base" || bad "--base: exit $rc $(cat "$T/out" "$T/err")"
+# GitHub Actions checks out a merge commit: there the base is its first parent, not what the profile names.
+printf '\n' >>"$C/11-6.json"; git -C "$R" commit -q -a -m "a second change"
+export GITHUB_ACTIONS=true; run "$R" --changed --json; unset GITHUB_ACTIONS
+[ "$rc" -eq 0 ] && grep -q '^{"checked":1,' "$T/out" && ok "--changed in GitHub Actions: the base is HEAD^1" || bad "GitHub Actions: exit $rc $(cat "$T/out" "$T/err")"
 fresh
 run "$R" demo --json
 want='{"checked":7,"findings":[{"file":"demo/checks/11-8.json","line":null,"kind":"hash","field":"item","text":"the words of item 8 of ticket '"$N11"' have changed since: look whether the recipe still fits, its hash is '"$(hash_of "(by hand) A real pull request.")"' now"}]}'
@@ -262,6 +294,18 @@ mkdir -p "$T/plain" && cp -R "$W/.scratch" "$T/plain/.scratch"
 run "$T" --root "$T/plain/.scratch" --changed
 [ "$rc" -eq 1 ] && grep -qF "demo/checks/01-1.json: missing: open.adr: there is no decision record 7" "$T/out" && grep -qF "every recipe is checked" "$T/err" \
     && ok "a tickets root outside git with --changed: every recipe is checked" || bad "outside git: exit $rc $(cat "$T/out" "$T/err")"
+# A picture there: a Workflow folder that is a repository is asked for it, one that is none is not, nor the repository above it.
+picture_there() { # picture_there <what> <exit code>
+    run "$T/sil"
+    [ "$rc" -eq "$2" ] && [ "$(grep -c 'not-in-git: open.files\[0\].path' "$T/out")" -eq "$2" ] && [ ! -s "$T/err" ] && ok "Silent mode: $1" || bad "Silent mode: $1: exit $rc $(cat "$T/out" "$T/err")"
+}
+mkdir -p "$W/.scratch/demo/evidence"; printf 'PNG' >"$W/.scratch/demo/evidence/x.png"
+recipe 01-1.json "$(hash_of "(manual) One.")" "\"place\":\"pictures\",\"open\":{\"files\":[{\"path\":\"../evidence/x.png\",\"theme\":\"light\"}]},\"not_real\":\"A picture\",$LOOK"
+picture_there "a picture that is not in the repository of the Workflow folder" 1
+git -C "$W" add -A; picture_there "a picture that is in it" 0
+rm -rf "$W/.git"; picture_there "a Workflow folder that is no repository: git is not asked" 0
+git init -q -b main "$T"; picture_there "a Workflow folder inside another repository: that one is not asked" 0
+rm -rf "$T/.git"
 [ -z "$(git -C "$T/sil" status --porcelain)" ] && ok "Silent mode: nothing in the repository" || bad "Silent mode: $(git -C "$T/sil" status --porcelain)"
 
 home_after="$(real_home_snapshot "$REAL_HOME" "$T")"

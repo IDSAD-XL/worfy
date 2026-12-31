@@ -13,7 +13,8 @@
 // recipe that quotes it, though its own file is as it was.
 //
 // A name on the disk counts with its letter case: the app reads the files from git objects, where `A.png` and `a.png` are
-// two files on every system.
+// two files on every system. For the same reason a picture and a file of the data must be in git, at least added: a file on
+// this disk alone opens here and nowhere else. In Silent mode this is asked of a Workflow folder that is a repository.
 //
 // A rework ticket (its `Source:` line names the item that failed, skills/owner-check/record.cjs) may name the recipe of that
 // item: the item has the same words, so the same place is opened again.
@@ -44,6 +45,7 @@ Output: <file>[:<line>]: <kind>: [<field>: ]<what is wrong>, the file below the 
   not-supported  a place or a version kept for later
   hash           the words of the item have changed since the recipe was written (not at a ticked item)
   missing        no such picture, folder of data, ticket or decision record
+  not-in-git     a picture or a file of the data is on this disk alone: untracked, or ignored by git
   section        the heading is not in the document, or more than once
   link           a recipe no "- check:" line names, a line without its file, a recipe of another item, a line at an
                  item that is not manual
@@ -61,7 +63,9 @@ function die(message) {
     throw new Exit(2)
 }
 
-const firstLine = (text) => String(text || "").trim().split("\n")[0]
+// Control characters, the two separators that break a line, and the marks that set the direction of a text.
+const UNSEEN = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu
+const firstLine =(text) => String(text || "").trim().split("\n")[0]
 const slashes = (p) => p.split(path.sep).join("/")
 const sameCase = (p) => (process.platform === "win32" ? p.toLowerCase() : p)
 function real(p) {
@@ -126,6 +130,28 @@ function changedFiles(top, baseArg, profile) {
     if (!untracked.ok) die(`git ls-files failed: ${untracked.err}`)
     return [...diff.out.split("\0"), ...untracked.out.split("\0")].filter(Boolean).map((rel) => sameCase(path.join(top, rel)))
 }
+/**
+ * A function that takes files, by their paths below `root`, and gives null when git has them all, added or committed, and
+ * else what is wrong. The index is read once, at the first question.
+ */
+function gitHas(root) {
+    let known = null
+    return (files, folder) => {
+        if (known === null) {
+            const listed = git(root, ["ls-files", "-z"])
+            if (!listed.ok) die(`git ls-files failed: ${listed.err}`)
+            known = new Set(listed.out.split("\0").map((rel) => rel.normalize()))
+        }
+        const lacking = files.filter((rel) => !known.has(rel.normalize()))
+        if (!lacking.length) return null
+        const ignored = git(root, ["check-ignore", "-q", "--", ...lacking]).ok
+        const one = lacking.length === 1
+        const which = one ? `${lacking[0]} is` : `${folder} holds ${lacking.length} files that are`
+        const first = one ? "" : `, the first is ${lacking[0].slice(folder.length + 1)}`
+        const them = one ? "it" : "them"
+        return `${which} on this disk alone${first}${ignored ? ", git ignores it" : ""}: \`git add${ignored ? " -f" : ""}\` ${them} and commit ${them} with the recipe`
+    }
+}
 
 // --- the disk --------------------------------------------------------------------------------------------------------------
 /** What lies at `parts` below `from`: "missing", "link" (one on the way counts), "file" or "folder". */
@@ -141,27 +167,27 @@ function kindAt(from, parts) {
     }
     return kind
 }
-/** What is wrong with the folder of `data`: [kind, text], or null. */
-function dataProblem(folder) {
-    let files = 0
+/** The files of the folder of `data`, by their paths below it, or what is wrong with it: { files } | { wrong: [kind, text] }. */
+function dataFiles(folder) {
+    const files = []
     let bytes = 0
     const waiting = [folder]
     while (waiting.length) {
         const dir = waiting.pop()
         for (const entry of listOf(dir)) {
             const at = path.join(dir, entry.name)
-            if (entry.isSymbolicLink()) return ["form", "holds a symbolic link"]
+            if (entry.isSymbolicLink()) return { wrong: ["form", "holds a symbolic link"] }
             if (entry.isDirectory()) {
                 waiting.push(at)
                 continue
             }
-            files++
+            files.push(slashes(path.relative(folder, at)))
             bytes += onDisk(() => fs.lstatSync(at).size, 0)
-            if (files > RECIPE_DATA_FILES) return ["form", `holds more than ${RECIPE_DATA_FILES} files`]
-            if (bytes > RECIPE_DATA_BYTES) return ["form", `is larger than ${RECIPE_DATA_BYTES / 1024 / 1024} MB`]
+            if (files.length > RECIPE_DATA_FILES) return { wrong: ["form", `holds more than ${RECIPE_DATA_FILES} files`] }
+            if (bytes > RECIPE_DATA_BYTES) return { wrong: ["form", `is larger than ${RECIPE_DATA_BYTES / 1024 / 1024} MB`] }
         }
     }
-    return files ? null : ["missing", "holds no file"]
+    return files.length ? { files } : { wrong: ["missing", "holds no file"] }
 }
 
 // --- one epic ----------------------------------------------------------------------------------------------------------------
@@ -173,13 +199,15 @@ const two = (n) => String(n).padStart(2, "0")
  * --changed chooses it; `recipe` — it is a recipe, not the check lines of a ticket.
  */
 function epicParts(place, epic) {
-    const { root, adrs, headings } = place
+    const { root, adrs, headings, notInGit } = place
     const dir = path.join(root, epic)
     const parts = []
     const finding = (file, line, kind, field, text) => ({ file: `${epic}/${file}`, line, kind, field, text })
-    const checks = listOf(path.join(dir, "checks"))
-    const recipes = checks.filter((e) => e.name.endsWith(".json") && !e.isDirectory())
     const issues = path.join(dir, "issues")
+    // git keeps a link and not what lies behind it, so the app finds no recipe there: one line, not one for each item.
+    const linked = kindAt(dir, ["checks"]) === "link"
+    if (linked) parts.push({ recipe: false, uses: [path.join(dir, "checks"), issues], findings: [finding("checks", null, "form", "", "is a symbolic link")] })
+    const recipes = linked ? [] : listOf(path.join(dir, "checks")).filter((e) => e.name.endsWith(".json") && !e.isDirectory())
     const tickets = listOf(issues)
         .filter((e) => /^\d+-.*\.md$/.test(e.name))
         .map((e) => {
@@ -212,7 +240,7 @@ function epicParts(place, epic) {
                 const at = (text) => findings.push(finding(file, item.checkLine, "link", "", text))
                 uses.push(path.join(dir, "checks", name))
                 namedBy.set(name, [...(namedBy.get(name) ?? []), { ticket, item }])
-                if (!recipes.some((e) => e.name === name)) at(`there is no checks/${name}`)
+                if (!linked && !recipes.some((e) => e.name === name)) at(`there is no checks/${name}`)
                 if (!isRecipeOf(recipeNameOf(name), ticket, item.index)) at(`${name} is the recipe of another item: this one is ${two(ticket.num)}-${item.index}.json`)
                 if (!item.manual) at(`item ${item.index} is not a manual item`)
             }
@@ -265,6 +293,8 @@ function epicParts(place, epic) {
                 file = path.join(folder, found[0].name)
             }
             uses.push(file)
+            const name = path.basename(file)
+            if (kindAt(path.dirname(file), [name]) === "link") return at("form", `open.${open.from === "spec" ? "from" : open.from}`, `${name} is a symbolic link`)
             const text = textOf(file)
             if (text === null) return at("missing", "open.from", "the epic has no spec.md")
             const lines = findSection(text, open.section)
@@ -276,8 +306,10 @@ function epicParts(place, epic) {
             if (rel === null) return at("form", field, "leads to another epic")
             uses.push(path.join(root, rel))
             const kind = kindAt(dir, rel.split("/").slice(1))
-            if (kind === "link") at("form", field, "is a symbolic link")
-            else if (kind !== "file") at("missing", field, `there is no ${rel}`)
+            if (kind === "link") return at("form", field, "is a symbolic link")
+            if (kind !== "file") return at("missing", field, `there is no ${rel}`)
+            const lacking = notInGit([rel])
+            if (lacking) at("not-in-git", field, lacking)
         }
         function dataAt(written) {
             const rel = recipeDataOf(epic, written)
@@ -286,8 +318,10 @@ function epicParts(place, epic) {
             const kind = kindAt(dir, rel.split("/").slice(1))
             if (kind === "link") return at("form", "data", "is a symbolic link")
             if (kind !== "folder") return at("missing", "data", `there is no folder ${rel}`)
-            const wrong = dataProblem(path.join(root, rel))
-            if (wrong) at(wrong[0], "data", wrong[1])
+            const { files, wrong } = dataFiles(path.join(root, rel))
+            if (wrong) return at(wrong[0], "data", wrong[1])
+            const lacking = notInGit(files.map((name) => `${rel}/${name}`), rel)
+            if (lacking) at("not-in-git", "data", lacking)
         }
     }
     return parts
@@ -329,12 +363,17 @@ function main() {
     if (epic !== null && !epics.includes(epic)) die(`no epic ${epic} in ${slashes(root)}`)
 
     const silent = profile?._resolved?.mode === "silent"
-    const top = silent ? null : topOf(root)
+    const repository = topOf(root)
+    const top = silent ? null : repository
+    const workflow = silent && profile._resolved.workflow_folder ? real(profile._resolved.workflow_folder) : null
+    // The repository that keeps the files of the tickets. A Workflow folder may lie inside one that has nothing to do with it.
+    const keeps = repository !== null && (!silent || (workflow !== null && sameCase(repository) === sameCase(workflow)))
     const adrDir = typeof profile?.docs?.adr_dir === "string" && profile.docs.adr_dir.trim() ? profile.docs.adr_dir.trim() : "docs/adr"
     const place = {
         root,
         // Where the documents of the project are: beside the tickets, in Silent mode in the Workflow folder.
-        adrs: path.resolve(silent && profile._resolved.workflow_folder ? real(profile._resolved.workflow_folder) : (top ?? path.dirname(root)), adrDir),
+        adrs: path.resolve(workflow ?? top ?? path.dirname(root), adrDir),
+        notInGit: keeps ? gitHas(root) : () => null,
         headings: { doneSection: profile?.tickets?.done_section, manualMark: profile?.tickets?.manual_mark },
     }
     let touched = null
@@ -348,11 +387,12 @@ function main() {
     const parts = (epic === null ? epics : [epic]).flatMap((name) => epicParts(place, name)).filter((part) => touched === null || part.uses.some(uses))
     const checked = parts.filter((part) => part.recipe).length
     const findings = parts.flatMap((part) => part.findings)
-    if (json) process.stdout.write(`${JSON.stringify({ checked, findings })}\n`)
+    // The name of a field and of a file is not this script's own text: nothing in it that moves the cursor, breaks the line or
+    // turns its letters around reaches the terminal.
+    if (json) process.stdout.write(`${JSON.stringify({ checked, findings }).replace(UNSEEN, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)}\n`)
     else {
-        // The name of a field is the file's own text: no control character of it reaches the terminal.
         for (const f of findings)
-            process.stdout.write(`${f.file}${f.line === null ? "" : `:${f.line}`}: ${f.kind}: ${f.field === "" ? "" : `${f.field}: `}${f.text}`.replace(/\p{Cc}/gu, "?") + "\n")
+            process.stdout.write(`${f.file}${f.line === null ? "" : `:${f.line}`}: ${f.kind}: ${f.field === "" ? "" : `${f.field}: `}${f.text}`.replace(UNSEEN, "?") + "\n")
         process.stdout.write(findings.length ? `check-recipe: ${findings.length} findings\n` : `check-recipe: ok (${checked} recipes)\n`)
     }
     return findings.length ? 1 : 0

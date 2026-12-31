@@ -207,7 +207,8 @@ for one release. `lib/evidence.cjs` holds the grammar and the state rules; `bin/
   `dev`, `ci`, or `-` when no app was run. `commit` and `review` always have `- -`; `screenshot`, `video` and
   `owner-check` name the copy.
 - `sha`: 7 to 40 hex digits, the commit the fact is bound to. `scrub: <date>`: a person checked the pixels of a
-  screenshot, or every frame of the contact sheet of a video.
+  screenshot, or every frame of the contact sheet of a video. Of a build with fixture data the agent itself may check a
+  clip and a picture of a Check recipe (step 6 of `/worfy:ship-ticket`).
 - A `video` is a clip, `.scratch/<epic>/evidence/<NN>-<what>.webm` (or `.mp4`), its path in backticks in `ref`:
   no longer than 60 s, no bigger than 8 MB (8 × 1024 × 1024 bytes), without sound. Next to it lies its contact
   sheet `<NN>-<what>.sheet.png`: one PNG, a frame for every second, which is what is checked by eye before
@@ -325,7 +326,9 @@ relative, with `/`, and lead to a file or a folder, never through a symbolic lin
   of the section and the pictures too; without a branch (Silent mode, a tickets root outside git) all of them.
 - One line per finding, `<file>[:<line>]: <kind>: [<field>: ]<what is wrong>`. The kinds: `form`; `not-supported` — a place
   or a version kept for later; `hash` — the item has other words than the recipe was written for (not told of a ticked item);
-  `missing` — a picture, the data, a ticket, a decision record; `section` — no such heading, or more than one; `link` —
+  `missing` — a picture, the data, a ticket, a decision record; `not-in-git` — a picture or a file of the data that is on
+  this disk alone, untracked or ignored, with the `git add` that mends it (in Silent mode only when the Workflow folder is
+  a repository itself); `section` — no such heading, or more than one; `link` —
   a recipe without its line, a line without its file, the recipe of another item, a line at an item that is not manual.
   A rework ticket may name the recipe of the item it reworks.
 - Exit 0 — clean; 1 — findings; 2 — it could not check.
