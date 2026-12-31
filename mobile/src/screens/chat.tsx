@@ -19,7 +19,7 @@ import { Problem } from '../kit/problem'
 import { Row } from '../kit/row'
 import { OrchestratorSign, Sign, TONE_COLOR } from '../kit/sign'
 import { size, useTheme } from '../kit/theme'
-import { Words } from '../kit/words'
+import { Fixed, Words } from '../kit/words'
 import { ChatLineView, isStamped } from './chat-line'
 import { OldList, useGone } from './project'
 
@@ -60,22 +60,30 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
     list.current?.toEnd()
   }
   return (
-    <KeyboardPage foot={<Foot chat={chat} foot={footOf(view, old, page.live, chat, chat.draft)} orchestrator={orchestrator} onSend={send} />}>
-      <View style={[styles.head, { borderColor: theme.hair, backgroundColor: orchestrator ? theme.orchTint : theme.bg }]}>
-        <View style={styles.name}>
-          {orchestrator && <OrchestratorSign />}
-          <Words look="head" color={orchestrator ? 'orchText' : 'text'} testID="chat-title">
-            {name}
-          </Words>
+    <KeyboardPage
+      foot={
+        <Fixed>
+          <Foot chat={chat} foot={footOf(view, old, page.live, chat, chat.draft)} orchestrator={orchestrator} onSend={send} />
+        </Fixed>
+      }
+    >
+      <Fixed>
+        <View style={[styles.head, { borderColor: theme.hair, backgroundColor: orchestrator ? theme.orchTint : theme.bg }]}>
+          <View style={styles.name}>
+            {orchestrator && <OrchestratorSign />}
+            <Words look="head" color={orchestrator ? 'orchText' : 'text'} testID="chat-title">
+              {name}
+            </Words>
+          </View>
+          <State page={page} old={old} project={project.name} />
+          <OldList view={view} home={home} />
+          {measured !== '' && (
+            <Words look="tiny" color="muted" testID="measured">
+              {measured}
+            </Words>
+          )}
         </View>
-        <State page={page} old={old} project={project.name} />
-        <OldList view={view} home={home} />
-        {measured !== '' && (
-          <Words look="tiny" color="muted" testID="measured">
-            {measured}
-          </Words>
-        )}
-      </View>
+      </Fixed>
       <View style={[styles.grow, old && styles.pale]}>
         <EndList
           ref={list}

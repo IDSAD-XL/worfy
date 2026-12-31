@@ -1,7 +1,16 @@
 // Text in the sizes and colours of the prototype. It wraps and grows with the text size of the phone.
-import type { PropsWithChildren } from 'react'
+import { createContext, type PropsWithChildren, useContext } from 'react'
 import { PixelRatio, StyleSheet, Text } from 'react-native'
 import { size, type Theme, useTheme } from './theme'
+
+const Most = createContext<number | undefined>(undefined)
+/** How much the letters here may grow; undefined: as the phone says. */
+export const useMostScale = (): number | undefined => useContext(Most)
+/**
+ * What stands still over or under a list, in a page with a keyboard. Its words and buttons grow only so far, as those in the bars
+ * of iOS do: with the largest letters nothing would be left for the list itself.
+ */
+export const Fixed = ({ children }: PropsWithChildren) => <Most value={1.5}>{children}</Most>
 
 const LOOKS = {
   title: { fontSize: size.letter.title, fontWeight: '700', letterSpacing: -0.6 },
@@ -34,8 +43,9 @@ interface Props {
 
 export function Words({ look = 'body', color = 'text', lines, testID, children }: PropsWithChildren<Props>) {
   const theme = useTheme()
+  const most = useMostScale()
   return (
-    <Text testID={testID} accessibilityRole={look === 'title' || look === 'section' || look === 'head' ? 'header' : undefined} numberOfLines={lines === undefined ? undefined : Math.ceil(lines * PixelRatio.getFontScale())} style={[styles.words, LOOKS[look], { color: theme[color] }]}>
+    <Text testID={testID} maxFontSizeMultiplier={most} accessibilityRole={look === 'title' || look === 'section' || look === 'head' ? 'header' : undefined} numberOfLines={lines === undefined ? undefined : Math.ceil(lines * PixelRatio.getFontScale())} style={[styles.words, LOOKS[look], { color: theme[color] }]}>
       {children}
     </Text>
   )

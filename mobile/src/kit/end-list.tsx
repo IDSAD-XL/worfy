@@ -8,8 +8,10 @@ import { size } from './theme'
 
 /** So near its end the list counts as being there. */
 const NEAR = 60
-/** So long, in milliseconds, rows that were put before the others get their real heights. */
+/** So long, in milliseconds, the first rows and those that were put before the others get their real heights. */
 const SETTLES = 700
+/** So long after any other new row FlashList moves the list by itself, up too: that is no person who goes up. */
+const MOVES = 150
 
 export interface EndListRef {
   toEnd: () => void
@@ -31,6 +33,8 @@ export function EndList<T extends { key: string }>({ rows, draw, kindOf, extra, 
   const list = useRef<FlashListRef<T>>(null)
   /** Whether the end is in sight, where the list stays. `last`: the length of the list and the place in it at the last event. */
   const at = useRef({ end: true, finger: false, length: 0, y: 0 })
+  /** How many rows there are, and until when FlashList may move the list for the last ones that came. */
+  const came = useRef({ count: 0, until: 0 })
 
   const toEnd = useCallback(() => {
     // Of the scroll view itself, which counts the keyboard in. The types of FlashList do not know those of React Native 0.88.
@@ -63,18 +67,27 @@ export function EndList<T extends { key: string }>({ rows, draw, kindOf, extra, 
     if (row !== null && first !== undefined && first !== row.first && !at.current.end && rows.some(({ key }) => key === row.first)) {
       held.current = Date.now() + SETTLES
       row.first = first
+      const index = rows.findIndex(({ key }) => key === row.key)
+      // For a tenth of a second after new rows FlashList hears of no scrolling, so of `hold` neither: it would make the rows of
+      // another place, and this one would stay empty. This way it learns where the list is.
+      if (index >= 0) queueMicrotask(() => void list.current?.scrollToIndex({ index, viewOffset: -row.place, animated: false }))
+    }
+    if (rows.length !== came.current.count) {
+      const moves = came.current.count === 0 ? SETTLES : MOVES
+      came.current = { count: rows.length, until: Date.now() + moves }
+      setTimeout(toEnd, moves)
     }
     // After what FlashList itself moves, which it does in this same task.
     if (Date.now() <= held.current) queueMicrotask(hold)
     else look()
-  }, [rows, hold, look])
+  }, [rows, hold, look, toEnd])
 
   const onScroll = useCallback(
     ({ nativeEvent: { contentOffset, contentSize, contentInset, layoutMeasurement } }: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { length, y } = at.current
+      const { length, y, finger } = at.current
       if (contentSize.height + contentInset.bottom - contentOffset.y - layoutMeasurement.height < NEAR) at.current.end = true
       // The person went up: the list itself did not change. Something that was added below moves the end away, not them.
-      else if (contentSize.height === length && contentOffset.y < y) at.current.end = false
+      else if (contentSize.height === length && contentOffset.y < y && (finger || Date.now() > came.current.until)) at.current.end = false
       Object.assign(at.current, { length: contentSize.height, y: contentOffset.y })
       if (Date.now() > held.current) look()
     },

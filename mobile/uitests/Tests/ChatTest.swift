@@ -223,4 +223,16 @@ final class ChatTest: DemoHands {
     try shot("chat-earlier")
     XCTAssertEqual(text(words).frame.minY, place, accuracy: 25)
   }
+
+  /** The way of a person who hears the page: the button is reached in one jump, over rows that were never made. */
+  func testTheBeginningIsReachedInOneJump() throws {
+    openChat("The list of returns, ", scene: "long")
+    let answers = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Answer number '"))
+    appears(answers.firstMatch)
+    app.buttons["Load earlier"].tap()
+    sleep(4)
+    try shot("chat-jump")
+    let edge = element("chat-state").frame.maxY
+    XCTAssertNotNil(answers.allElementsBoundByIndex.first(where: { $0.frame.minY > edge && $0.frame.minY < field.frame.minY }), "No answer is in sight")
+  }
 }
