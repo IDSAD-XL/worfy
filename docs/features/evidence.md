@@ -190,13 +190,13 @@ JSON file, `<epic>/checks/<NN>-<item>.json` in the Tickets root, named by a line
 ```
 
 The implementer writes it with the Ticket and checks it before the PR, when worfy runs the Session: in a Project that is not
-opened in worfy nobody would read it. The [Acceptance](acceptance.md#a-sitting) view opens the texts and the pictures one check
-after another; `app` it does not open yet. For an item of an older Ticket without a recipe the owner asks the agent there:
+opened in worfy nobody would read it. The [Acceptance](acceptance.md#a-sitting) view opens the texts, the pictures and, in a
+second window, the screens of worfy, one check after another. For an item of an older Ticket without a recipe the owner asks the agent there:
 **Prepare older checks**.
 
 | The recipe says | How |
 |---|---|
-| What to open | `place` and `open`: `text` is a section of the Epic's spec, of a Ticket of the Epic or of an ADR; `pictures` is one to four pictures of the Epic's `evidence/` folder; `app` is a view of a copy of worfy on made-up data |
+| What to open | `place` and `open`: `text` is a section of the Epic's spec, of a Ticket of the Epic or of an ADR; `pictures` is one to four pictures of the Epic's `evidence/` folder; `app` is a view of a copy of worfy on made-up data, `data` the folder of that data in `checks/`: the files of its Project, its Sessions and what the stand-in agent answers |
 | Where to look | `look`: one to three pairs of what to do and what should be there |
 | What was made ready, and what is not real | `prepared` and `not_real`; the second is required with `pictures` and `app` |
 | That worfy cannot open it | `cannot` in place of all these, with the reason in `why`: another machine (`machine`), a real account (`account`), days of waiting (`time`), the system itself (`system`), live work (`live`) |

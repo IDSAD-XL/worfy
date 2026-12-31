@@ -135,7 +135,7 @@ function Check({ ask, folded, onFold }: { ask: CheckAsk; folded: boolean; onFold
     <>
       <div className="w-check-strip__head">
         <span className="w-check-strip__mark">Check copy</span>
-        <h2 ref={title} tabIndex={-1} className="w-check-strip__title" data-testid="check-title">
+        <h2 ref={title} tabIndex={-1} className="w-check-strip__title" title={ask.title} data-testid="check-title">
           {ask.title}
         </h2>
         <span className="w-acc-muted" data-testid="check-place">
@@ -155,8 +155,8 @@ function Check({ ask, folded, onFold }: { ask: CheckAsk; folded: boolean; onFold
         </div>
       )}
       <div className="w-check-strip__answers" role="group" aria-label="Your answer">
-        <p className="w-check-strip__state" role="status" data-testid="check-state" data-state={given === null ? view.state : 'sent'}>
-          {given !== null ? `${ANSWERED[given]}. worfy goes on\u2026` : (refused ?? (view.state === 'failed' ? `It did not open: ${view.why}` : view.state === 'opening' ? 'Opening the view\u2026' : 'Is it as the steps say?'))}
+        <p className="w-check-strip__state" role="status" data-testid="check-state" data-state={given === null ? view.state : 'sent'} data-fault={given === null && (refused !== null || view.state === 'failed') ? '' : undefined}>
+          {given !== null ? `${ANSWERED[given]}. worfy goes on\u2026` : (refused ?? (view.state === 'failed' ? `It did not open: ${view.why}` : view.state === 'opening' ? 'Opening the view\u2026' : wrong === null ? 'Is it as the steps say?' : null))}
         </p>
         {wrong === null ? (
           <>

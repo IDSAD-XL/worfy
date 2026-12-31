@@ -363,13 +363,12 @@ recipe — нет и полосы, вид такой, как описано вы
   не взял, всё, что его блокирует, done, и каждый его не ручной пункт отмечен. Поэтому Ticket приёмки Epic-а предлагается, когда
   Epic к ней готов. Сами группы очереди прежние;
 - **These need more than a screen**, с причиной: «Needs the PC» (или Mac, машина с Linux; «another machine», если нужна вторая рядом с этой), «Needs your sign-in», «Needs
-  time», «Needs macOS itself», «Needs a real Session». Здесь же стоят проверки экранов самой worfy, «A screen of worfy»: их worfy
-  пока не открывает; и recipe для более новой worfy;
+  time», «Needs macOS itself», «Needs a real Session». Здесь же стоит recipe для более новой worfy;
 - **Could not be prepared**: recipe сломан или написан для другого текста пункта, или его места нет. **Ask the agent to fix it**
   отправляет Orchestrator-у Project-а пункт, файл, шаг и ошибку. Пока в Project-е идёт Autopilot, кнопка неактивна, как и
   Pass.
 
-**В одном Sitting-е до десяти проверок**, со всех Project-ов, по Project-ам и Epic-ам; внутри Epic-а сначала тексты, потом снимки,
+**В одном Sitting-е до десяти проверок**, со всех Project-ов, по Project-ам и Epic-ам; внутри Epic-а сначала тексты, потом снимки, потом экраны worfy,
 последней — строка о том, что владелец принял Epic.
 
 **Одна проверка.** Слева её место:
@@ -377,6 +376,7 @@ recipe — нет и полосы, вид такой, как описано вы
 - раздел spec-а Epic-а, Ticket-а или ADR. Spec с правкой, которую сделали в worfy и ещё не влили, показан с этой правкой, и
   строка над ним говорит «with an edit that is not in main yet»;
 - от одного до четырёх снимков рядом, у каждого тема, под ними commit, на котором они сделаны. Щелчок открывает снимок поверх окна;
+- экран самой worfy — во второй worfy: **Open the check window** (ниже, «Окно проверки»);
 - Epic целиком: остальные проверки владельца в этом Epic-е, каждая принята или со словами, чего она ждёт. Пока открыта хоть одна,
   об этом говорит первая строка: «2 other checks of this Epic are still open». Проверка, у которой в этом Sitting-е есть Yes, не
   открыта: её Yes уйдёт раньше.
@@ -421,7 +421,30 @@ Autopilot stops». Они уходят сами, когда Run кончился
 возвращает ответ. Если worfy остановилась ровно тогда, когда ответ был в пути, и по нему не видно, дошёл ли он, ответ остаётся в
 итоге с этими словами, и сама worfy второй раз его не отправляет.
 
-**Чего worfy не готовит.** worfy открывает текст или снимок, который лежит в репозитории, и больше ничего. Она не входит в аккаунт, не
+**Окно проверки.** Проверка экрана worfy открывает вторую worfy, Check copy, на выдуманных данных: её Project и её Session — файлы, которые
+называет recipe, ничего своего владелец там не увидит. Первую такую проверку Sitting-а открывает кнопка; после ответа окно само
+идёт дальше к следующей проверке экрана и закрывается, когда следующая — не экран или Sitting закончен. Такое окно открыто
+одно.
+
+- Заголовок окна — «worfy — check copy», внизу стоит полоса «Check copy»: название проверки, шаги, что ненастоящее, и те же три
+  ответа. «Hide the steps» оставляет от неё одну строку и отдаёт место экрану, на который смотрят. Пока вид не показан, ответы
+  неактивны.
+- Ответ засчитывается один раз, где бы его ни дали — там или в виде Acceptance; дальше идут оба окна. Если worfy ответ не взяла,
+  потому что проверка тем временем изменилась, он остаётся в полосе с причиной и со словами.
+- **Something is wrong** снимает окно в этот момент, пока его ничто не закрыло. «Attach this picture» отмечена; без отметки
+  ничего не хранится. Разрешения у macOS worfy не спрашивает: она снимает своё окно, а не экран. В итоге стоит «With a picture of the
+  check window». Слова идут в Ticket, от снимка туда попадает только имя, а путь получает в сообщении агент, который будет чинить.
+- Окно закрыли руками — у проверки нет ответа, и вид Acceptance предлагает **Open it again**. Окно, которое за минуту не показало свой
+  вид, уходит в Could not be prepared с последними строками, которые написала вторая worfy.
+- Вместо агента там stand-in: он отвечает готовым текстом или говорит, что модель не отвечает. Update, уведомления, GitHub, Jira,
+  Slack, Linked machines, Schedules, Assistant, Autopilot, Codex и отчёт об ошибках выключены. Terminal открывает настоящий shell
+  пользователя, в папке копии.
+- Виды одного Epic-а (его story, его изменения, его обзор) там не открываются: у выдуманного Project-а Epic-ов нет.
+- Окно показывает ту сборку, которая запущена. Проверка, чьего изменения в ней ещё нет, до Update не предлагается.
+
+Yes на такую проверку записывается для той worfy, которая её открыла: `stable`, если это Stable copy.
+
+**Чего worfy не готовит.** worfy открывает текст или снимок, который лежит в репозитории, или свой экран на выдуманных данных, и больше ничего. Она не входит в аккаунт, не
 работает на другой машине, не ждёт неделю, не нажимает кнопок macOS и не судит работу настоящего агента: у такой проверки
 recipe говорит, что из этого ей нужно, и она стоит в These need more than a screen. Владелец делает её сам и отвечает в панелях.
 
@@ -456,6 +479,21 @@ Send отмечает в файле каждый ответ сообщения �
 вернулся. Поэтому worfy, которую остановили посередине, не отправит ни один из них дважды. О каких проверках Orchestrator-а уже попросили,
 помнит только main process, одинаково для всех окон; на диск об этом ничего не пишется.
 
+Check copy — та же программа, запущенная ещё раз в своей папке `check-copy/<id>/` в папке данных Project-а: там её папка данных, её
+Claude home, её домашняя папка, выдуманный Project с репозиторием, который worfy делает сама, и сценарии stand-in-а. Её окружение —
+перечень, написанный с нуля, поэтому ни token, ни proxy, ни настройка пользователя в неё не попадают. Отмечает её переменная
+`WORFY_CHECK_COPY`. С этим признаком worfy стартует, только если названы все папки и все stand-in-ы и среди них нет настоящей
+папки аккаунта; иначе она говорит почему и завершается. Признак только выключает службы: никому и ничего он не даёт. Каждая служба,
+которую worfy запускает, стоит в одной таблице, где сказано, есть ли она у копии; службы, которой там нет, не пропустит typecheck.
+
+Говорят обе worfy через два файла в этой папке, а не через порт. Копия завершается, когда ей это сказали, когда её папки больше нет
+и когда нет worfy, которая её запустила; после сбоя обеих следующий старт worfy завершает то, что осталось, и удаляет папку.
+Оставшейся копией процесс считается только по его командной строке, а не по номеру в файле.
+
+Снимок лежит в `acceptance-pictures/` в папке данных Project-а, читает его один пользователь. Он удаляется, когда его ответ сменили
+или пропустили, когда у пункта есть Pass, через 30 дней и вместе с Project-ом. Ни один канал не отдаёт его ни окну, ни Linked
+machine, ни телефону.
+
 ### Implementation
 
 - `src/shared/acceptance/queue.ts` (`canBeChecked`), `src/shared/acceptance/sitting.ts` (порядок и тексты обеих сторон),
@@ -465,12 +503,22 @@ Send отмечает в файле каждый ответ сообщения �
 - `src/renderer/acceptance/Sitting.tsx` (полоса, группы и одна проверка), `CheckPlace.tsx` (место), `SittingSummary.tsx`,
   `PrepareChecks.tsx` (кнопка и окно Prepare older checks), `useSitting.ts` (Sitting в окне), `sitting.css`.
 - `src/main/actions/launch.ts` (`ownerChecks`): сообщение с решениями одного Project-а.
-- Каналы `acceptance.sitting.*`, `acceptance.askToFix` и `acceptance.askToPrepare` (`src/shared/ipc/acceptance.ts`), все `local`.
+- Check copy: `src/main/check-copy-mode.ts` (признак, отказ, таблица служб), `src/main/acceptance/check-copy.ts` (процесс),
+  `check-copy-env.ts` (его окружение), `check-copy-folder.ts` и `recipe-data.ts` (его папка и выдуманные данные),
+  `check-copy-driver.ts` (между Sitting-ом и окном), `check-copy-side.ts` (сама копия), `pictures.ts`; `src/renderer/check-copy/`
+  (полоса), `src/renderer/acceptance/CheckWindow.tsx` (её место в виде).
+- Каналы `acceptance.sitting.*`, `acceptance.askToFix` и `acceptance.askToPrepare` (`src/shared/ipc/acceptance.ts`) и `checkCopy.*`
+  (`src/shared/ipc/check-copy.ts`), все `local`.
 - Test-ы: `test/unit/acceptance-queue.test.ts`, `test/unit/acceptance-sitting-rules.test.ts`,
   `test/contract/acceptance-recipes.test.ts` (commit, диск, символическая ссылка), `test/contract/acceptance-sitting.test.ts`
   (перезапуск, ровно один раз, одно сообщение на Project, Autopilot, просьба), `test/unit/acceptance-sitting.test.tsx` (экраны),
   `test/unit/acceptance-prepare.test.tsx` (Prepare older checks), `test/e2e/acceptance-sitting.spec.ts` (от Start checking до Send в
   собранной worfy, группы и Prepare older checks с клавиатуры, снимки при 1280 и 700 px в обеих темах).
+- Test-ы Check copy: `test/unit/check-copy-mode.test.ts`, `test/unit/check-copy-env.test.ts`,
+  `test/contract/check-copy-services.test.ts` (ничего из таблицы не стартует), `test/contract/check-copy-process.test.ts`,
+  `test/contract/check-copy-side.test.ts`, `test/contract/check-copy-driver.test.ts`, `test/contract/recipe-data.test.ts`,
+  `test/contract/acceptance-pictures.test.ts`, `test/unit/check-strip.test.tsx`, `test/e2e/check-copy.spec.ts` (два настоящих
+  процесса, собранная и упакованная worfy).
 
 ## Accept by use
 

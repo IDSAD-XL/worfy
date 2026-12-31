@@ -11,7 +11,8 @@ Harness. Terms are explained in [Concepts](concepts.md).
 **Where Update is on.** Only in the Stable copy: the packaged app that runs from the place `pnpm install:stable`
 installs to, `~/Applications/worfy-stable.app` on macOS and `%LOCALAPPDATA%\worfy-stable` on Windows. A development
 build, the copy of the installer and a packaged build anywhere else neither check for an Update nor show anything of
-it. So worfy never replaces a Stable copy other than the one that runs.
+it. So worfy never replaces a Stable copy other than the one that runs. The second worfy a check opens
+([Acceptance](acceptance.md#a-sitting), The check window) has Update off too, though it runs from the same place.
 
 **The check.** Ten seconds after the start and then once an hour, worfy asks GitHub about the head of `main` of the
 public repository `IDSAD-XL/worfy`, without sign-in. The head is an Available update when all of these hold:

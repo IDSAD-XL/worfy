@@ -374,13 +374,12 @@ the queue there is no strip, and the view is as described above; any item can st
   that is not manual is ticked. So the acceptance Ticket of an Epic is offered once the Epic is ready for it. The groups of the
   queue stay as they are;
 - **These need more than a screen**, with the reason: "Needs the PC" (or the Mac, the Linux machine; "another machine" when it is a second one beside this), "Needs your
-  sign-in", "Needs time", "Needs macOS itself", "Needs a real Session". A check of worfy's own screens stands here too, "A
-  screen of worfy": worfy cannot open those yet; so does a recipe for a newer worfy;
+  sign-in", "Needs time", "Needs macOS itself", "Needs a real Session". A recipe for a newer worfy stands here too;
 - **Could not be prepared**: the recipe is broken or was written for another text of the item, or its place is not there. **Ask
   the agent to fix it** sends the Orchestrator of the Project the item, the file, the step and the error. While Autopilot runs in
   the Project it is inactive, as Pass is.
 
-**A Sitting takes up to ten checks**, of every Project, by Project and Epic; inside an Epic texts first, then pictures, and
+**A Sitting takes up to ten checks**, of every Project, by Project and Epic; inside an Epic texts first, then pictures, then screens of worfy, and
 last the line that the owner accepted the Epic.
 
 **One check.** On the left its place:
@@ -389,6 +388,7 @@ last the line that the owner accepted the Epic.
   with the edit, and the line above it says "with an edit that is not in main yet";
 - one to four pictures side by side, with the theme of each and the commit they were made at. A click opens a picture over
   the window;
+- a screen of worfy itself, in a second worfy: **Open the check window** (below, The check window);
 - the Epic as a whole: the owner's other checks of the Epic, each accepted or with what it waits for. While one is open the
   first line says so: "2 other checks of this Epic are still open". A check with a Yes in this Sitting is not open: its
   Yes goes first.
@@ -434,7 +434,31 @@ the summary with the reason and is not counted as sent.
 in between; until then **Change** takes one back. When worfy stopped at the very moment an answer was on its way and nothing tells
 whether it arrived, the answer stays in the summary and says so, and worfy does not send it again by itself.
 
-**What worfy does not prepare.** worfy opens a text or a picture that lies in the repository, and nothing else. It does not sign in to an account,
+**The check window.** A check of a screen of worfy opens a second worfy, the Check copy, on made-up data: its Project and its Sessions
+are files the recipe names, and none of the owner's are in it. The first check of a Sitting that needs it opens it by the button; after an
+answer the window goes on by itself with the next check of a screen, and closes when the next one is no screen or the Sitting ends. One such
+window is open at a time.
+
+- Its title is "worfy — check copy", and a strip "Check copy" stands across its bottom: the title of the check, the steps, what
+  is not real, and the same three answers. "Hide the steps" makes it one row and gives the room back to the screen that is looked at.
+  The answers wait there until the view stands on the screen.
+- An answer counts once, given there or in the Acceptance view; both windows go on. One that worfy does not take, because
+  the check changed meanwhile, stays in the strip with the reason and the words.
+- **Something is wrong** takes a picture of the window at that moment, before the words cover anything. "Attach this
+  picture" is ticked; without the tick nothing is kept. worfy asks macOS for no permission: it takes its own window, not the
+  screen. The summary says "With a picture of the check window". The words go into the Ticket; of the picture only its name does, and the agent that
+  mends the check gets the path in the message.
+- The window closed by hand leaves the check without an answer: the Acceptance view offers **Open it again**. A window that does not
+  show its view within a minute goes into Could not be prepared, with the last lines the second worfy wrote.
+- The agent there is a stand-in: it answers with a prepared text or says that no model answers. Update, notifications, GitHub, Jira, Slack,
+  Linked machines, Schedules, the Assistant, Autopilot, Codex and the Report of errors are off. A Terminal opens the person's own shell, in the
+  folder of the copy.
+- The views of one Epic (its story, its changes, its overview) do not open there: the made-up Project has no Epic.
+- The window shows the build that runs. A check whose change is not in that build yet is not offered before the Update.
+
+A Yes given for such a check is recorded for the worfy that opened it: `stable` when that is the Stable copy.
+
+**What worfy does not prepare.** worfy opens a text or a picture that lies in the repository, or a screen of its own on made-up data, and nothing else. It does not sign in to an account,
 does not work on another machine, does not wait a week, does not press a button of macOS and does not judge work a real agent did: such a check
 has a recipe that says which of these it is, and stands under These need more than a screen. The owner does it and answers in the panes.
 
@@ -471,6 +495,20 @@ Send marks every answer of a message in the file before the message goes, and ta
 call has returned, with their words. So a worfy that stops in between sends none of them twice. Which checks an Orchestrator was asked to
 prepare lies in the memory of the main process alone, for every window; nothing of it is written to the disk.
 
+The Check copy is the same program, started once more over a folder of its own, `check-copy/<id>/` in the data folder of the Project:
+its data folder, its Claude home, its home folder, the made-up Project with a repository worfy makes itself, and the scripts of the
+stand-in agent. Its environment is a list written from nothing, so no token, no proxy and no setting of the person reaches it. The
+variable `WORFY_CHECK_COPY` marks it. With the mark worfy starts only when every folder and every stand-in is named and none
+of them is a real one of the account; otherwise it says why and ends. The mark only turns services off: it gives nobody anything. Every
+service worfy starts stands in one table that says whether the copy has it, and one that is not there does not compile.
+
+The two talk through two files in that folder, not through a port. The copy ends when it is told to, when its folder is gone, and
+when the worfy that started it is gone; after a crash of both the next start of worfy ends what is left and removes the
+folder. A process is taken for a left copy only by its command line, never by a number in a file.
+
+A picture lies in `acceptance-pictures/` of the Project's data folder, for its user alone. It goes when its answer is changed or
+skipped, when the item has its Pass, after 30 days, and with its Project. No channel gives it to a window, a Linked machine or a phone.
+
 ### Implementation
 
 - `src/shared/acceptance/queue.ts` (`canBeChecked`), `src/shared/acceptance/sitting.ts` (the order, the texts of both sides),
@@ -480,13 +518,23 @@ prepare lies in the memory of the main process alone, for every window; nothing 
 - `src/renderer/acceptance/Sitting.tsx` (the strip, the groups and one check), `CheckPlace.tsx` (the place),
   `SittingSummary.tsx`, `PrepareChecks.tsx` (the button and window of Prepare older checks), `useSitting.ts` (the Sitting in the window), `sitting.css`.
 - `src/main/actions/launch.ts` (`ownerChecks`): the message with the decisions of one Project.
-- Channels `acceptance.sitting.*`, `acceptance.askToFix` and `acceptance.askToPrepare` (`src/shared/ipc/acceptance.ts`), all `local`.
+- The Check copy: `src/main/check-copy-mode.ts` (the mark, the refusal, the table of services), `src/main/acceptance/check-copy.ts` (the
+  process), `check-copy-env.ts` (its environment), `check-copy-folder.ts` and `recipe-data.ts` (its folder and the made-up data),
+  `check-copy-driver.ts` (between the Sitting and the window), `check-copy-side.ts` (the copy itself), `pictures.ts`;
+  `src/renderer/check-copy/` (the strip), `src/renderer/acceptance/CheckWindow.tsx` (its place in the view).
+- Channels `acceptance.sitting.*`, `acceptance.askToFix` and `acceptance.askToPrepare` (`src/shared/ipc/acceptance.ts`) and
+  `checkCopy.*` (`src/shared/ipc/check-copy.ts`), all `local`.
 - Tests: `test/unit/acceptance-queue.test.ts`, `test/unit/acceptance-sitting-rules.test.ts`,
   `test/contract/acceptance-recipes.test.ts` (a commit, the disk, a symbolic link),
   `test/contract/acceptance-sitting.test.ts` (kept across a restart, exactly once, one message per Project, Autopilot, the request),
   `test/unit/acceptance-sitting.test.tsx` (the screens), `test/unit/acceptance-prepare.test.tsx` (Prepare older checks),
   `test/e2e/acceptance-sitting.spec.ts` (from Start checking to Send in the built app, the groups and Prepare older checks from the
   keyboard, screenshots at 1280 and 700 px in both themes).
+- Tests of the Check copy: `test/unit/check-copy-mode.test.ts`, `test/unit/check-copy-env.test.ts`,
+  `test/contract/check-copy-services.test.ts` (nothing of the table starts), `test/contract/check-copy-process.test.ts`,
+  `test/contract/check-copy-side.test.ts`, `test/contract/check-copy-driver.test.ts`, `test/contract/recipe-data.test.ts`,
+  `test/contract/acceptance-pictures.test.ts`, `test/unit/check-strip.test.tsx`, `test/e2e/check-copy.spec.ts` (two real processes,
+  over the built and the packaged app).
 
 ## Accept by use
 

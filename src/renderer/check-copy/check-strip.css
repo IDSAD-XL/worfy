@@ -99,3 +99,6 @@
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
+.w-check-strip__state[data-fault] {
+  color: var(--blocked-text);
+}

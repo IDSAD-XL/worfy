@@ -128,6 +128,7 @@ describe('the strip', () => {
     const words = await screen.findByTestId('check-words')
     expect(document.activeElement).toBe(words)
     expect(inactive('check-save')).toBe(true)
+    expect(screen.getByTestId('check-state').textContent).toBe('')
     fireEvent.change(words, { target: { value: 'The third row is cut' } })
     fireEvent.click(screen.getByRole('button', { name: 'Step 2' }))
     expect(screen.getByTestId('check-picture').getAttribute('aria-checked')).toBe('true')
@@ -136,6 +137,7 @@ describe('the strip', () => {
     // Refused by the Sitting: the words stand, with the reason, and can go once more.
     next(askOf(1, { refused: { seq: 2, text: 'The check changed: look at it again' } }))
     expect(screen.getByTestId('check-state').textContent).toBe('The check changed: look at it again')
+    expect(screen.getByTestId('check-state').hasAttribute('data-fault')).toBe(true)
     expect((screen.getByTestId('check-words') as HTMLTextAreaElement).value).toBe('The third row is cut')
     click('check-picture')
     click('check-save')
