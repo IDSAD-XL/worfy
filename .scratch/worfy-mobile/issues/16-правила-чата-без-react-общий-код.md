@@ -55,7 +55,9 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 - Комментарии в перенесённых файлах прежние. Имена `store.ts`, `session.css`, `product-session.ts` в них означают файлы окна.
 - `ROW_ESTIMATE`, высота строки окна в точках, осталась в `fold.ts`. Телефону она не нужна.
 
-**Test по import-ам** — `test/unit/shared-chat-imports.test.ts`. Он идёт от каждого файла `src/shared/chat/` по всем import-ам, в том числе типов и через другие модули. Разрешены файлы `.ts`, `.mjs` и `.json` из `src/shared/` и пакет `zod`. Имена DOM не пропускает проверка типов `tsconfig.node.json`: в ней нет библиотеки DOM.
+**Test по import-ам** — `test/unit/shared-chat-imports.test.ts`. Он идёт от каждого файла `src/shared/chat/` по всем import-ам, в том числе типов и через другие модули. Разрешены файлы `.ts`, `.mjs` и `.json` из `src/shared/` и пакет `zod`; строка `/// <reference …>` не разрешена никакая.
+Глобальные имена: `document` и `window` не пропускает проверка типов `tsconfig.node.json`, в ней нет библиотеки DOM. Но типы Node сами объявляют часть имён окна и свои. Поэтому test отказывает в самих правилах чата ещё десяти: `localStorage`, `sessionStorage`, `navigator`, `WebSocket`, `process`, `Buffer`, `global`, `globalThis`, `__dirname`, `__filename`.
+Предел: в модулях, которые правила import-ируют, эти имена не проверяются, а остальные имена из типов Node, например `URL`, не запрещает никто.
 
 **Hermes.** `node scripts/hermes-check.mjs` — exit code 0 на каждом из восьми файлов и на всём `src/shared/` (1054 выражения, 624 модуля).
 Два места проверить на телефоне: `agent-status.ts` берёт `new URL(url).host` внутри `try`, и если React Native не знает `host`, строка покажет адрес короче или целиком; `asking.ts` создаёт выражение при вызове, а такие script не видит.
@@ -77,5 +79,12 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 **Запущено.** 375 файлов test-ов: те, что называют изменённые файлы или обходят папки репозитория. Все зелёные, кроме одного test-а в `results-list.test.ts`: под нагрузкой он не уложился в 45 s, а сам файл отдельно прошёл с exit code 0 за 19 s. Ещё 9 файлов, которые проверяют репозиторий целиком, и test-ы `ci-scope` — exit code 0. Проверка типов и `pnpm lint` — exit code 0.
 Все изменённые test-ы с `--repeats 9`: зелёные, кроме четырёх, которые не выдерживают повтора и без этой правки (один в `chat-attachments.test.tsx`, три в `subagent-nodes.test.tsx`): им мешает состояние, оставшееся от прошлого повтора. На batch-е 70 те же четыре красные. По одному разу они зелёные, и CI их не повторяет: в этих файлах изменены только import-ы и комментарий. Здесь они не тронуты.
+
+**После review (раунд 1).** Дефектов уровня high и med нет, пять замечаний low исправлены:
+
+- test по import-ам читает файлы разбором TypeScript: прежний способ пропускал `export * as x from`, `/// <reference …>` и import после обратной кавычки в регулярном выражении; добавлена проверка глобальных имён;
+- `scripts/affected-tests.table.json`: на pull request этот test идёт при любой правке `src/shared/`, а не только `src/shared/chat/`;
+- `insights-server/scripts/source-index.mjs`: слова текстов из `src/shared/chat/` не попадают в индекс, как не попадали, пока файлы лежали в окне. По имени функции файл находится;
+- комментарий в `masking-link.test.ts` называет новое место `fold.ts`.
 
 **Не проверено:** весь `pnpm test`, `gate fast`, e2e, настоящий Hermes на телефоне.

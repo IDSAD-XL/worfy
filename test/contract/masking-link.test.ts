@@ -533,7 +533,7 @@ describe('what a live Session sends (audit-2026-12-21 ticket 11)', () => {
       quotingNotice(notStartedText(notStarted)),
     ]
     for (const event of events) b.sink()(SESSION.id, event)
-    // As the transcript of either Machine shows them (fold.ts of the renderer, test/unit/quoting-notices.test.tsx).
+    // As the transcript of either Machine shows them (src/shared/chat/fold.ts, test/unit/quoting-notices.test.tsx).
     const shown = (sent: readonly AgentEvent[]): string[] =>
       sent.flatMap((event) => (event.type === 'tool_result' ? [visibleLines(event.content)] : event.type === 'notice' ? [shownNotice(event).replace(/"?,? (?:asked|though).*/u, '')] : []))
     const lines = (word: string): string[] => [

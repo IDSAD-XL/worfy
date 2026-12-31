@@ -70,12 +70,21 @@ export function ticketAnswerMessage(ticket: AnsweredTicket, words: string, runni
 
 ## 5. Test по import-ам
 
-Code: `test/unit/shared-chat-imports.test.ts:34-47` · key lines: 36, 38
+Code: `test/unit/shared-chat-imports.test.ts:71-93` · key lines: 73, 74, 84
 
 ```ts
   for (let file = waiting.pop(); file !== undefined; file = waiting.pop()) {
-    // Every kind of import: a type, `export … from`, `import()` and `require` too.
-    for (const { fileName: name } of ts.preProcessFile(readFileSync(file, 'utf8'), true, true).importedFiles) {
+    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+    for (const { fileName } of [...source.referencedFiles, ...source.typeReferenceDirectives, ...source.libReferenceDirectives]) foreign.push(`${named(root, file)} references ${fileName}`)
+    if (rules.has(file)) for (const name of globalsOf(source)) foreign.push(`${named(root, file)} takes the global ${name}`)
+    const names: string[] = []
+    const visit = (node: ts.Node): void => {
+      const name = importOf(node)
+      if (name !== null) names.push(name)
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+    for (const name of names) {
       const target = name.startsWith('.') ? fileOf(file, name) : null
       const taken = target === null ? PACKAGES.includes(name) : /^src\/shared\/.*\.(?:ts|mjs|json)$/.test(named(root, target))
       if (!taken) foreign.push(`${named(root, file)} imports ${name}`)
@@ -89,11 +98,11 @@ Code: `test/unit/shared-chat-imports.test.ts:34-47` · key lines: 36, 38
 }
 ```
 
-- Что делает: идёт от каждого файла `src/shared/chat/` по всем import-ам и называет то, что ведёт за пределы `src/shared/` или в пакет, кроме `zod`.
+- Что делает: идёт от каждого файла `src/shared/chat/` по всем import-ам и называет то, что ведёт за пределы `src/shared/` или в пакет, кроме `zod`. Называет и строки `/// <reference …>`, а в самих правилах чата — десять глобальных имён окна и Node, например `localStorage` и `process`.
 - Почему здесь: ticket требует test по import-ам. Правило ESLint `worfy/process-boundary` уже запрещает общему коду Electron, Node и окно, но React и другие пакеты пропускает.
 - Без него: React мог бы попасть в правила чата через общий модуль, и заметила бы это только сборка приложения.
 - Требование: [Готово, когда](../issues/16-правила-чата-без-react-общий-код.md#готово-когда)
-- Риски и пробелы test-ов: что код берёт из глобальных имён, test не видит. Имена DOM не пропускает проверка типов `tsconfig.node.json`, а общие для Node и браузера, такие как `URL`, она пропускает.
+- Риски и пробелы test-ов: в модулях, которые правила import-ируют, глобальные имена test не проверяет. `document` и `window` не пропускает проверка типов `tsconfig.node.json`, а остальные имена из типов Node, например `URL`, не запрещает никто.
 
 ## 6. Что сознательно не меняли
 
@@ -109,7 +118,7 @@ Code: `test/unit/shared-chat-imports.test.ts:34-47` · key lines: 36, 38
 
 1. Почему повторный экспорт `row-window` нельзя было оставить в `fold.ts`?
    - Ответ: `row-window` остаётся в окне, и общий модуль import-ировал бы код из `src/renderer`. Test по import-ам назвал бы такую строку.
-   - Строки: `test/unit/shared-chat-imports.test.ts:36-39`
+   - Строки: `test/unit/shared-chat-imports.test.ts:82-85`
 2. Зачем test-у идти по import-ам дальше самих файлов `src/shared/chat/`?
    - Ответ: React может прийти не прямо, а через другой общий модуль, который правила берут. Проверка только восьми файлов этого не увидела бы.
-   - Строки: `test/unit/shared-chat-imports.test.ts:40-43`
+   - Строки: `test/unit/shared-chat-imports.test.ts:86-89`

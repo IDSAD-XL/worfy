@@ -49,8 +49,8 @@ function namesOf(path, code, stops) {
     functions: FUNCTIONS.flatMap(all),
     labels: [...all(LABEL), ...all(TASK)],
     stops: /autopilot/i.test(path) ? stops.filter((reason) => text.includes(`'${reason}'`)) : [],
-    // A window only shows what main says: its own texts would name files that have nothing to do with an error.
-    words: path.startsWith('src/renderer/') ? [] : wordsOf(code),
+    // A window only shows what main says: its own texts, those of the rules of its chat too, would name files that have nothing to do with an error.
+    words: /^src\/(?:renderer|shared\/chat)\//.test(path) ? [] : wordsOf(code),
   }
 }
 
