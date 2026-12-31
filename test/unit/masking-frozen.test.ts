@@ -1,11 +1,13 @@
 // The detectors of today against those main had before worfy-polish ticket 475, a frozen copy of which is in
 // test/fixtures/masking-detectors-frozen.ts. Three rounds of review found passwords main hid and the new code showed, so three
 // rules hold on some thousands of made-up texts, the same ones on every run: a character main hides is hidden, a masked text
-// is masked no further than main itself would mask it, and a value main finds is hidden in a later text of the Session.
+// is masked no further than main itself would mask it, and a value main finds is hidden in a later text of the Session. What runs
+// in a value of a command line is none of it since worfy-polish ticket 618, so it is cut off the finds of main first; which words
+// those are is tested in masking-value-end.test.ts.
 import { describe, expect, it } from 'vitest'
 import { HistoryMasker } from '../../src/main/agent/session/masking'
 import { enabledCategories, type MaskingCategory, VALUE_TYPES } from '../../src/shared/masking/categories'
-import type { Found } from '../../src/shared/masking/detectors'
+import { type Found, withoutCommands } from '../../src/shared/masking/detectors'
 import { maskText, replaced } from '../../src/shared/masking/engine'
 import { findAllValues } from '../../src/shared/masking/pairs'
 import { PLACEHOLDER, PlaceholderTable } from '../../src/shared/masking/placeholders'
@@ -17,9 +19,14 @@ const OWN_WORDS = ['Northwind', 'Acme', 'user1']
 const LEVEL = 'secretsContacts'
 const CATEGORIES: ReadonlySet<MaskingCategory> = enabledCategories(LEVEL)
 
-/** The values main hides in `text` and the detectors of today do not, whole or in part, but for a word secrets are called by (worfy-polish ticket 512). */
+/**
+ * The values main hides in `text` and the detectors of today do not, whole or in part, but for a word secrets are called by
+ * (worfy-polish ticket 512), and the `**` of Markdown, which main took for a value where it stands behind a placeholder.
+ */
 const lost = (text: string): string[] =>
-  notCovered(text, findFrozen(text, CATEGORIES, OWN_WORDS), findAllValues(text, CATEGORIES, OWN_WORDS)).filter((value) => !isNameOfSecret(withoutClosingMarks(value)))
+  notCovered(text, withoutCommands(text, findFrozen(text, CATEGORIES, OWN_WORDS)), findAllValues(text, CATEGORIES, OWN_WORDS)).filter(
+    (value) => !isNameOfSecret(withoutClosingMarks(value)) && value !== '**',
+  )
 
 /** `text` masked, what a second pass of main would hide in it and ours would not (`less`), and the other way round (`more`). */
 function secondPass(text: string): { masked: string; less: string[]; more: string[] } {
@@ -43,7 +50,7 @@ const isEndOfUrl = (text: string, { start, type }: Found): boolean => type === '
 
 /** The later texts that show more of a value main finds in `text` than after the finds of main. A `rest` is no value by itself: `{`. */
 function shownInNext(text: string): string[] {
-  const finds = findFrozen(text, CATEGORIES, OWN_WORDS)
+  const finds = withoutCommands(text, findFrozen(text, CATEGORIES, OWN_WORDS))
   const later = finds.filter((find) => find.rest !== true && !isEndOfUrl(text, find)).map(({ start, end }) => `then login with ${text.slice(start, end)} please`)
   const [before, now] = [shownLater(text, finds, later), shownLater(text, findAllValues(text, CATEGORIES, OWN_WORDS), later)]
   return later.filter((_, index) => (now[index] ?? '').length > (before[index] ?? '').length)

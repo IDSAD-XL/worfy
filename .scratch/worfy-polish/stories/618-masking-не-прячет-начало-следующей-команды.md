@@ -17,7 +17,7 @@ export function withoutCommands<T extends Found>(text: string, found: readonly T
   return found.flatMap((find): T[] => {
     const { start, end, type } = find
     if (VALUE_TYPES[type] !== 'secrets' || type === 'PRIVATE_KEY') return [find]
-    const parts = partsOf(text, start, end, quoteBefore(text, start))
+    const parts = valueParts(text, start, end)
     if (parts.length === 1 && parts[0]?.start === start && parts[0].end === end) return [find]
     return parts
       .filter((part) => !MARKS_ONLY.test(text.slice(part.start, part.end)))
@@ -95,19 +95,20 @@ Code: `src/shared/masking/value-end.ts:217-226` · key lines: 217, 224
 
 ## 6. В каких кавычках стоит значение
 
-Code: `src/shared/masking/value-end.ts:264-268` · key lines: 266, 267
+Code: `src/shared/masking/value-end.ts:270-275` · key lines: 272, 273, 274
 
 ```ts
-export function quoteBefore(text: string, start: number): Quote {
-  const before = (start <= 200 ? '\n' : '') + text.slice(Math.max(0, start - 200), start)
+function quoteBefore(text: string, start: number): Quote {
+  const before = text.slice(Math.max(0, start - 200), start)
   if (STRING_OF_DATA.test(before)) return "'"
-  return (QUOTE_BEFORE.exec(before)?.[1] ?? '') as Quote
+  const quote = QUOTE_BEFORE.exec(before)?.[1] as Quote | undefined
+  return quote ?? (PAIR_BEFORE.test(before) ? "'" : '')
 }
 ```
 
-- Что делает: смотрит на текст перед значением. Строка JSON или YAML считается одинарными кавычками: в ней ничего не запускается.
+- Что делает: смотрит на текст перед значением. Строка JSON и значение пары `name: value` считаются одинарными кавычками: в них ничего не запускается.
 - Почему здесь: detectors отдают только место значения, без кавычек вокруг него.
-- Без него: пароль `Kq9x7Wz2;rm` в одинарных кавычках показал бы `;rm`.
+- Без него: пароль `Kq9x7Wz2;rm` в одинарных кавычках показал бы `;rm`, а `password: X>sales` из YAML — `>sales`.
 - Требование: [Что делаем](../issues/618-masking-не-прячет-начало-следующей-команды.md#что-делаем)
 - Риски и пробелы test-ов: смотрит на 200 знаков назад.
 
@@ -120,7 +121,7 @@ export function quoteBefore(text: string, start: number): Quote {
 ## 8. Как проверено
 
 - Все названные в ticket-е формы — в `test/unit/masking-value-end.test.ts`: 36 окончаний на 18 форм секрета. Без `withoutCommands` они красные.
-- До и после сравнены на строках test-ов Masking, на 14 186 файлах репозитория и на 100 000 придуманных строк; числа и виды разницы — в «Итоге».
+- До и после сравнены на строках test-ов Masking, на 14 185 файлах репозитория и на 100 000 придуманных строк; числа и виды разницы — в «Итоге».
 - e2e и приложение на телефоне не запускались.
 
 - Требование: [Готово, когда](../issues/618-masking-не-прячет-начало-следующей-команды.md#готово-когда)
@@ -135,4 +136,4 @@ export function quoteBefore(text: string, start: number): Quote {
    - Строки: `src/shared/masking/value-end.ts:243-245`
 3. Что произойдёт с `"password": "X$(rm)Y"` в файле JSON?
    - Ответ: значение скрыто целиком: строку JSON shell не читает, и `$(rm)` в ней не запускается.
-   - Строки: `src/shared/masking/value-end.ts:266`
+   - Строки: `src/shared/masking/value-end.ts:272`

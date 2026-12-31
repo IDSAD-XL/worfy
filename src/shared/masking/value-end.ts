@@ -257,15 +257,26 @@ export function partsOf(text: string, start: number, end: number, quote: Quote):
 
 /** What may stand between a quote and a value it quotes: a user of curl, a header with its scheme, or the start of a URL. */
 const QUOTE_BEFORE = /(["'])(?:[^\s:'"]{0,128}:[ \t]{0,8}(?:[A-Za-z-]{1,32}[ \t]{1,8})?|[A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/[^\s'"/]{0,128}:)?$/
-/** A string behind the name of a field of JSON or YAML, whose quotes have no backslash, and a value alone on a line of YAML: no shell reads them. */
-const STRING_OF_DATA = /(?:(?:^|[^\\])["']:[ \t]{0,64}|:[ \t]{1,64})["']$|\n[ \t>#+*-]{0,64}[\w.-]{1,128}:[ \t]{1,64}$/
+/** A string behind the name of a field of JSON or YAML, whose quotes have no backslash: no shell reads it. */
+const STRING_OF_DATA = /(?:(?:^|[^\\])["']:[ \t]{0,64}|:[ \t]{1,64})["']$/
 
-/** The quote the value at `start` stands in; `'`, in which nothing runs, for a string of JSON or YAML. */
-export function quoteBefore(text: string, start: number): Quote {
-  const before = (start <= 200 ? '\n' : '') + text.slice(Math.max(0, start - 200), start)
+/**
+ * A name with a colon and a space before a value without quotes, maybe with tags of YAML between: `password: `, `"token": !!str `.
+ * Where it stands in a command line, `echo password: x1y2;rm`, the detectors of such pairs end the value at the mark themselves.
+ */
+const PAIR_BEFORE = /[\w"'`*.-][ \t]{0,8}:[ \t]{1,64}(?:[!&*]\S{0,64}[ \t]{1,64}){0,2}$/
+
+/** The quote the value at `start` stands in; `'`, in which nothing runs, for a value of JSON or YAML. */
+function quoteBefore(text: string, start: number): Quote {
+  const before = text.slice(Math.max(0, start - 200), start)
   if (STRING_OF_DATA.test(before)) return "'"
-  return (QUOTE_BEFORE.exec(before)?.[1] ?? '') as Quote
+  const quote = QUOTE_BEFORE.exec(before)?.[1] as Quote | undefined
+  return quote ?? (PAIR_BEFORE.test(before) ? "'" : '')
 }
 
+/** The parts of the value from `start` to `end` (partsOf), in the quote it stands in. */
+export const valueParts = (text: string, start: number, end: number): Span[] =>
+  HAS_MARK.test(text.slice(start, end)) ? partsOf(text, start, end, quoteBefore(text, start)) : [{ start, end }]
+
 /** Where the first command in the value from `start` to `end` begins; `end` when none runs there. */
-export const commandAfter = (text: string, start: number, end: number): number => partsOf(text, start, end, quoteBefore(text, start))[0]?.end ?? start
+export const commandAfter = (text: string, start: number, end: number): number => valueParts(text, start, end)[0]?.end ?? start

@@ -27,7 +27,7 @@ import {
 import { findDumpValues } from './dumps'
 import { decoded } from './encoded'
 import { PLACEHOLDER } from './placeholders'
-import { commandAfter, partsOf, quoteBefore } from './value-end'
+import { commandAfter, partsOf, valueParts } from './value-end'
 import { FILE_OR_VERSION_OR_TIME, isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, spellingPattern, withoutClosingMarks } from './words'
 
 /** A value found in a text: `text.slice(start, end)`. */
@@ -1297,7 +1297,7 @@ export function withoutCommands<T extends Found>(text: string, found: readonly T
   return found.flatMap((find): T[] => {
     const { start, end, type } = find
     if (VALUE_TYPES[type] !== 'secrets' || type === 'PRIVATE_KEY') return [find]
-    const parts = partsOf(text, start, end, quoteBefore(text, start))
+    const parts = valueParts(text, start, end)
     if (parts.length === 1 && parts[0]?.start === start && parts[0].end === end) return [find]
     return parts
       .filter((part) => !MARKS_ONLY.test(text.slice(part.start, part.end)))
@@ -1379,7 +1379,8 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
     ),
   )
   // `Kq9x@7Wz2@db.example.com` of a URL has no email in it: of `7Wz2@db.example.com` the part from the `@` on is left, a rest.
-  const closing = new Set(categories.has('secrets') ? urlPasswords(text).flatMap(({ first, end }) => (first < end ? [end] : [])) : [])
+  // The email behind a command in such a password (withoutCommands) stays one: `|x1|bob@example.com`.
+  const closing = new Set(categories.has('secrets') ? urlPasswords(text).flatMap(({ first, end }) => (first < end && commandAfter(text, first, end) === end ? [end] : [])) : [])
   for (const email of closing.size > 0 ? candidates.filter(({ type }) => type === 'EMAIL') : []) {
     const at = text.indexOf('@', email.start)
     if (closing.has(at)) Object.assign(email, { start: at, rest: true })

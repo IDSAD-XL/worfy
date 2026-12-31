@@ -76,8 +76,8 @@ is one rule for all forms of a secret (`src/shared/masking/value-end.ts`):
 - A substitution is shown and the value on both sides of it is hidden, in double quotes too: `"X$(rm -rf .)Y"`. The same
   holds for `` `…` `` and `<(…)`. The secrets inside a substitution are hidden as anywhere.
 - In single quotes nothing runs, so the value is hidden whole, and in double quotes all but a substitution is. A mark
-  behind a backslash is a part of the password, but in `set NAME=…` of cmd, which has no such escape. A string of JSON or
-  YAML is read by no shell and is hidden whole.
+  behind a backslash is a part of the password, but in `set NAME=…` of cmd, which has no such escape. A string of JSON and
+  the value of a pair `name: value` are read by no shell: only the rules below hold for them.
 - In doubt the value goes on: `X;7Wz2`, `X;correcthorsebattery`, `X;DB_HOST=db` and `X&amp;Y` are hidden whole.
 
 So a password with such a mark, pasted without quotes, shows its end when that end reads as a command: `X&user`. In
