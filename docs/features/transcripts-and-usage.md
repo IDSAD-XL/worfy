@@ -240,7 +240,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 | Fold, rows, drawn window | `src/shared/chat/fold.ts`, `src/renderer/session/row-window.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Tables | `src/renderer/markdown/DataTable.tsx`, `src/renderer/markdown/data-tables.ts`, `src/renderer/markdown/data-table.css`, `src/shared/markdown/table-number.ts` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
-| Compact and Detailed | `src/renderer/session/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
+| Compact and Detailed | `src/shared/chat/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/shared/chat/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/masking/shown.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Project search | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
@@ -250,7 +250,7 @@ The find bar opens with Ctrl+F, and back is Ctrl+[.
 
 **Data flow.** The renderer asks `claudeHome.transcript` for the last window. Main reads the lines, parses them and answers events
 and a cursor. Later reads continue from the cursor, and "Load earlier" reads back from the start of what is loaded.
-`joinPastAndLive` joins the file's events with the live ones, and `foldTranscript` turns them into rows.
+`joinPastAndLive` (`src/shared/chat/past-and-live.ts`) joins the file's events with the live ones, and `foldTranscript` turns them into rows.
 
 **Main tests.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
 `test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (the big turn), `test/e2e/frame-budget.spec.ts` (the parts `sequence` and `live-turn`, report-only: printed, not judged), `test/unit/session-find.test.tsx`, `test/unit/data-table.test.tsx`, `test/unit/table-number.test.ts`, `test/unit/session-find-masked.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,

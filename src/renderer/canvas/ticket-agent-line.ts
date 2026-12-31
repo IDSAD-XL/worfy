@@ -13,11 +13,12 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { create } from 'zustand'
 import { EMPTY_AGENT_STATUS, statusTracker, type AgentStatus, type AgentStatusLine } from '../../shared/chat/agent-status'
+import type { SessionLog } from '../../shared/chat/session-log'
 import type { SessionNodeView } from '../../shared/ipc/sessions'
 import { subagentLinesOf } from '../claude-home/subagents'
 import { advisorLine } from '../session/advisor-status'
 import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
-import { useSessionLogs, useSessions, type SessionLog, type SessionLogs } from '../session/store'
+import { useSessionLogs, useSessions, type SessionLogs } from '../session/store'
 
 /** An agent bound to a Ticket: a Session (`agentId` null) or one of its Subagents. */
 export interface BoundAgent {

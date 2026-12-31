@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FRAME_WIDTH, firstShown, frameSteps, groupSteps, groupWidth, iconWidth, moreWidth, MOST_ICONS, toolKind, workTime, type StepFrame, type StepKind, type WorkStep } from '../../src/renderer/work-strip/steps'
+import { FRAME_WIDTH, firstShown, frameSteps, groupSteps, groupWidth, iconWidth, moreWidth, MOST_ICONS, toolKind, workTime, type StepFrame, type StepKind, type WorkStep } from '../../src/shared/chat/steps'
 import { WorkStrip, type OpenSteps, type WorkStripProps } from '../../src/renderer/work-strip/WorkStrip'
 
 afterEach(() => {
@@ -11,7 +11,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const step = (id: string, kind: StepKind, more: Partial<WorkStep> = {}): WorkStep => ({ id, kind, name: `name ${id}`, detail: `argument ${id}`, state: 'done', ms: 2000, draw: (alone) => <p>{`${alone ? 'whole' : 'row'} ${id}`}</p>, ...more })
+const step = (id: string, kind: StepKind, more: Partial<WorkStep> = {}): WorkStep => ({ id, kind, name: `name ${id}`, detail: `argument ${id}`, state: 'done', ms: 2000, ...more })
 const failed = (id: string, kind: StepKind, error: string): WorkStep => step(id, kind, { state: 'error', error })
 /** A hook that ran for the calls `of`: before them (`pre`) or after. */
 const pre = (id: string, ...of: string[]): WorkStep => step(id, 'hook', { hookOf: { calls: of, before: true } })
@@ -19,7 +19,7 @@ const post = (id: string, ...of: string[]): WorkStep => step(id, 'hook', { hookO
 
 function Strip({ steps, ms = null, ...more }: Partial<WorkStripProps> & { steps: readonly WorkStep[] }) {
   const [open, setOpen] = useState<OpenSteps>(null)
-  return <WorkStrip steps={steps} ms={ms} open={open} onOpen={setOpen} {...more} />
+  return <WorkStrip steps={steps} draw={({ id }, alone) => <p>{`${alone ? 'whole' : 'row'} ${id}`}</p>} ms={ms} open={open} onOpen={setOpen} {...more} />
 }
 /** The line has `width` px: jsdom lays nothing out. */
 const wide = (width: number) => vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width)

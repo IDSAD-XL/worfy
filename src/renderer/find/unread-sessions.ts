@@ -4,11 +4,12 @@
 // main reads and parses up to all of each file, and there may be dozens.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
+import type { SessionLog } from '../../shared/chat/session-log'
 import { TRANSCRIPT_WINDOW_BYTES, type HistorySession } from '../../shared/ipc/claude-home'
 import { shownOnCanvas } from '../../shared/layout/derived'
 import { claudeHomeNow, refreshClaudeHome, useClaudeHome } from '../claude-home/useClaudeHome'
 import { invoke, windowMachine } from '../ipc'
-import { useSessionLogs, type SessionLog, type SessionLogs } from '../session/store'
+import { useSessionLogs, type SessionLogs } from '../session/store'
 import { transcriptParts, type FindNode, type FindSources } from './search-index'
 
 /** What a press read of one Session. */

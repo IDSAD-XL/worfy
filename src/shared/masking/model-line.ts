@@ -2,7 +2,7 @@
 // src/main/agent/session/masking.ts), and its cut on the way back (worfy-habits ticket 04). The agent's transcript or
 // thread holds the text the model got, the line with it; every reader that makes a `notice` of kind `user` of it — a
 // Claude Code transcript (src/shared/transcript/parse.ts), a Codex thread (src/main/vendors/codex/history.ts), the
-// live echo in the chat's store (src/renderer/session/store.ts) — gives the person their own text. Here, in shared code,
+// live echo in the chat's log (src/shared/chat/session-log.ts) — gives the person their own text. Here, in shared code,
 // because main and the renderer both cut.
 import { attachmentLines } from '../agent/attachments'
 import { PLACEHOLDER } from './placeholders'
