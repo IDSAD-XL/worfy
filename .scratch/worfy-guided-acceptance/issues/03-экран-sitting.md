@@ -130,6 +130,9 @@ Source: [spec.md](../spec.md), «Как это выглядит для чело�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] e2e: от Start checking до Send на трёх пунктах; снимки в обеих темах, 1280 и 700 px, сравнены с прототипом.
+  - evidence: test-run pass · `node_modules/.bin/playwright test test/e2e/acceptance-sitting.spec.ts --workers=1` exit 0 · mac dev · 63da6903426e6c9a387b55a288b30e699e5c55af
+  - evidence: screenshot pass · `../evidence/03-decision-700-light.png` · mac dev · 63da6903426e6c9a387b55a288b30e699e5c55af · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/03-summary-1280-dark.png` · mac dev · 63da6903426e6c9a387b55a288b30e699e5c55af · scrub: 2026-12-31
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6ac43f991ab2eaf8eba54649386808393261f0f1
 - [ ] `ci-ok` зелёный на head PR.
@@ -227,3 +230,4 @@ Source: [spec.md](../spec.md), «Как это выглядит для чело�
 - Gate fast после правок review не запускался: только test-ы изменённых модулей, types и eslint.
 - Windows: права 0600 там ничего не значат, остальное проверит CI.
 - Живой Orchestrator ответов Sitting-а не получал.
+- **После последнего круга, Orchestrator.** Снимки в собранной worfy посмотрены в обеих темах. В окне 700 px слова «Something is wrong» выходили за край кнопки: теперь кнопка не уже своих слов, а e2e проверяет это на каждом экране (без правки красный).
