@@ -27,6 +27,7 @@ import { Socket } from 'node:net'
 import { win32 } from 'node:path'
 import { z } from 'zod'
 import { isWindowsAbsolutePath } from '../../shared/paths'
+import { isCheckCopy } from '../check-copy-mode'
 
 export type Env = Record<string, string>
 type SourceEnv = Readonly<Record<string, string | undefined>>
@@ -553,9 +554,12 @@ export function fileRegRead(file: string): RegRead {
 
 /**
  * The registry reader of `source`: the stand-in file of REGISTRY_STAND_IN_VAR when it is set and not
- * empty, otherwise Windows PowerShell of %SystemRoot% (`powershell`, powershellRegRead by default).
+ * empty, otherwise Windows PowerShell of %SystemRoot% (`powershell`, powershellRegRead by default). A Check copy reads
+ * neither: the registry holds the variables of the person, tokens among them, and the copy has an environment of its own
+ * (src/main/acceptance/check-copy-env.ts), whose Path answers for the user's key.
  */
 export function registryReader(source: SourceEnv, powershell: (systemRoot: string | undefined) => RegRead = powershellRegRead): RegRead {
+  if (isCheckCopy(source)) return async (key) => (key === PERSISTENT_ENV_KEYS[0] ? [{ name: 'Path', type: 'REG_SZ', value: getVar(source, 'Path') ?? '' }] : [])
   const file = getVar(source, REGISTRY_STAND_IN_VAR)
   return file ? fileRegRead(file) : powershell(getVar(source, 'SystemRoot'))
 }

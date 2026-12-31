@@ -1,0 +1,333 @@
+// The process of a Check copy (worfy-guided-acceptance ticket 06): the same program started once more, over a folder of its
+// own (check-copy-folder.ts) and in an environment written from nothing (check-copy-env.ts). Here it is started, talked to,
+// and ended with everything it left.
+//
+// The copy leads a process group of its own outside Windows, so killTree (src/main/workflow/profile.ts) ends it with its
+// helpers. Three things end one: this worfy, when it needs it no more; the copy itself, when the person closes its window or
+// when it sees that this worfy is gone (check-copy-side.ts); and, after a crash of both, the next start of worfy
+// (sweepCheckCopies). A process is taken for a left copy only when its command line is this program with the mark of the
+// folder: a pid in a file could belong to another program by then.
+import { randomBytes } from 'node:crypto'
+import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import { mkdirSync, readdirSync, realpathSync } from 'node:fs'
+import { homedir, tmpdir, userInfo } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+import { app } from 'electron'
+import { checkAnswerFileSchema, checkAskFileSchema, type CheckAnswer, type CheckAsk } from '../../shared/ipc/check-copy'
+import { findOnPath, powershellScriptCommand } from '../agent/env'
+import { readJsonFile, writeJsonFile } from '../storage/json-file'
+import { removeTree, removeTreeAsync } from '../storage/remove'
+import { killTree, type KilledChild } from '../workflow/profile'
+import { checkCopyEnv, type CopyEnvInput } from './check-copy-env'
+import { CHECK_COPIES, copyFolder, copyGit, layOut, makeRepository, type CopyData, type CopyFolder, type CopyGit, type LaidOut } from './check-copy-folder'
+
+/** The argument that names the folder of a copy in its command line; the program itself reads it nowhere. */
+export const copyArgument = (id: string): string => `--worfy-check-copy=${id}`
+
+/** How long the copy has to show a check, from the moment it was asked. */
+export const SHOWN_WITHIN_MS = 60_000
+/** How often each side looks at the file of the other. */
+export const TALK_POLL_MS = 250
+/** How long a copy has to leave by itself, and then its killed processes to go. */
+const LEAVES_WITHIN_MS = 3_000
+const GONE_WITHIN_MS = 5_000
+
+/** What the copy is started with, and what the system says of its processes; tests hand their own. */
+export interface CopySystem {
+  platform: NodeJS.Platform
+  execPath: string
+  /** What stands before the mark in the arguments: the app's folder for a worfy that is not packaged. */
+  args: readonly string[]
+  packaged: boolean
+  env: CopyEnvInput['parent']
+  user: string
+  home: string
+  tmp: string
+  git: CopyGit
+  spawn: (file: string, args: readonly string[], options: SpawnOptions) => ChildProcess
+  kill: (child: KilledChild) => void
+  /** The command lines of the running processes, `<pid> <command line>` in a line. */
+  processes: () => Promise<string>
+  /** Whether the process is still there. */
+  alive: (pid: number) => boolean
+  now: () => number
+}
+
+const run = (file: string, args: readonly string[]): Promise<string> =>
+  new Promise((resolve, reject) => {
+    // The command lines of a whole computer: more than the megabyte execFile takes by itself.
+    execFile(file, [...args], { timeout: 30_000, windowsHide: true, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => (error === null ? resolve(stdout) : reject(error)))
+  })
+
+export const PROCESS_LINES_SCRIPT = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }'
+
+/** Each process with its command line: `ps` on macOS and Linux, Win32_Process through Windows PowerShell on Windows. */
+export function processLines(platform: NodeJS.Platform, systemRoot: string | undefined, start = run): Promise<string> {
+  // ww: whole command lines, whatever the width of a terminal.
+  if (platform !== 'win32') return start('ps', ['-axwwo', 'pid=,command='])
+  const { file, args } = powershellScriptCommand(systemRoot, PROCESS_LINES_SCRIPT)
+  return start(file, args)
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    // EPERM: it is there, and somebody else's.
+    return error instanceof Error && 'code' in error && error.code === 'EPERM'
+  }
+}
+
+export const appSystem = (): CopySystem => ({
+  platform: process.platform,
+  execPath: process.execPath,
+  args: app.isPackaged ? [] : [app.getAppPath()],
+  packaged: app.isPackaged,
+  env: process.env,
+  user: userInfo().username,
+  home: homedir(),
+  tmp: tmpdir(),
+  git: copyGit,
+  spawn: (file, args, options) => spawn(file, args, options),
+  kill: (child) => killTree(child),
+  processes: () => processLines(process.platform, process.env['SystemRoot']),
+  alive: isAlive,
+  now: Date.now,
+})
+
+const waitFor = async (done: () => boolean, within: number): Promise<boolean> => {
+  for (let waited = 0; !done(); waited += 50) {
+    if (waited >= within) return false
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  return true
+}
+
+/** The folder of a copy with everything in it; one the system holds on to stays for the next sweep. */
+async function removeFolder(root: string): Promise<void> {
+  for (let i = 0; i < 10; i += 1) {
+    try {
+      await removeTreeAsync(root)
+      return
+    } catch {
+      // A helper of the copy writes its last file, or Windows still holds one open.
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+  }
+  console.warn('worfy: the folder of a check copy could not be removed; the next start removes it')
+}
+
+/** The last lines a copy wrote to stderr, without the paths of this computer: what the person reads when it did not start. */
+export function lastLines(stderr: string, homes: readonly string[]): string {
+  let text = stderr
+  for (const home of homes.filter((each) => each.length > 3)) {
+    for (const form of new Set([home, home.replaceAll('\\', '/'), encodeURI(home.replaceAll('\\', '/'))])) text = text.replace(new RegExp(form.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&'), 'giu'), '~')
+  }
+  const lines = text.split(/\r?\n/u).map((line) => line.trimEnd()).filter((line) => line !== '')
+  return lines.slice(-20).join('\n').slice(-900)
+}
+
+export interface CopyEvents {
+  /** The copy said something of the ask `n`. Each `seq` comes once. */
+  onSaid: (said: { seq: number; n: number; answer: CheckAnswer }) => void
+  /** The process ended without being asked to. `closed`: the person closed its window. */
+  onGone: (how: { closed: boolean; stderr: string }) => void
+  /** The ask `n` was not shown in time. */
+  onLate: (n: number, stderr: string) => void
+}
+
+export interface StartInput extends CopyEvents {
+  /** The data folder of the Project whose check it is. */
+  projectDataDir: string
+  data: CopyData
+}
+
+const STDERR_KEPT = 64 * 1024
+
+/** One copy that runs. */
+export class CheckCopy {
+  private seq = 0
+  private stderr = ''
+  private asked: { n: number; until: number } | null = null
+  private ending: Promise<void> | null = null
+  private gone = false
+  private readonly timer: NodeJS.Timeout
+
+  private constructor(
+    readonly folder: CopyFolder,
+    readonly laid: LaidOut,
+    private readonly child: ChildProcess,
+    private readonly events: CopyEvents,
+    private readonly system: CopySystem,
+  ) {
+    child.stderr?.setEncoding('utf8').on('data', (text: string) => (this.stderr = (this.stderr + text).slice(-STDERR_KEPT)))
+    child.on('error', () => this.left(false))
+    // `close`, not `exit`: the last lines of stderr are read by then.
+    child.on('close', (code) => this.left(code === 0))
+    this.timer = setInterval(() => this.look(), TALK_POLL_MS)
+  }
+
+  /** Lays the folder out and starts the copy in it, with `first` to show. A failure leaves no folder. */
+  static async start(input: StartInput, first: (laid: LaidOut) => CheckAsk, system: CopySystem = appSystem()): Promise<CheckCopy> {
+    const id = randomBytes(6).toString('hex')
+    const root = join(input.projectDataDir, CHECK_COPIES, id)
+    mkdirSync(root, { recursive: true, mode: 0o700 })
+    try {
+      const folder = copyFolder(realpathSync(root))
+      const laid = await layOut(folder, input.data, system.now())
+      const git = findOnPath('git', system.env)
+      const env = checkCopyEnv({ platform: system.platform, parent: system.env, user: system.user, tmp: system.tmp, folder, gitDir: git === null ? null : dirname(git), packaged: system.packaged, script: laid.script })
+      await makeRepository(folder, env, system.git)
+      const ask = first(laid)
+      writeAsk(folder, ask)
+      const child = system.spawn(system.execPath, [...system.args, copyArgument(id)], {
+        cwd: folder.root,
+        env,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        // The leader of a group killTree ends; on Windows it would open a console, and there killTree walks the tree.
+        detached: system.platform !== 'win32',
+        // Hidden, Windows would hide the window of the check too.
+        windowsHide: false,
+      })
+      const copy = new CheckCopy(folder, laid, child, input, system)
+      copy.expect(ask.n)
+      return copy
+    } catch (error) {
+      await removeFolder(root)
+      throw error
+    }
+  }
+
+  /** Shows another check, or the same one with a reason why its answer was not taken. */
+  ask(ask: CheckAsk): void {
+    if (this.gone || this.ending !== null) return
+    writeAsk(this.folder, ask)
+    if (ask.refused === null) this.expect(ask.n)
+  }
+
+  /** Ends the copy: it leaves by itself, or is killed; then its folder goes. */
+  end(): Promise<void> {
+    this.ending ??= this.leave()
+    return this.ending
+  }
+
+  /** For the quit of this worfy, which waits for nothing: what is left then, the next start removes. */
+  endNow(): void {
+    this.ending ??= Promise.resolve()
+    clearInterval(this.timer)
+    if (!this.gone) this.system.kill(this.child)
+    try {
+      removeTree(this.folder.root)
+    } catch {
+      // The killed process still holds a file of it.
+    }
+  }
+
+  private expect(n: number): void {
+    this.asked = { n, until: this.system.now() + SHOWN_WITHIN_MS }
+  }
+
+  private async leave(): Promise<void> {
+    if (!this.gone) {
+      try {
+        writeJsonFile(this.folder.ask, checkAskFileSchema, { version: 1, parent: process.pid, ask: null })
+        await waitFor(() => this.gone, LEAVES_WITHIN_MS)
+      } catch {
+        // Without its folder the copy leaves too, and is killed when it does not.
+      }
+    }
+    if (!this.gone) {
+      this.system.kill(this.child)
+      await waitFor(() => this.gone, GONE_WITHIN_MS)
+    }
+    clearInterval(this.timer)
+    await removeFolder(this.folder.root)
+  }
+
+  private left(closed: boolean): void {
+    if (this.gone) return
+    this.gone = true
+    if (this.ending !== null) return
+    // The last thing it said may lie in the file still.
+    this.look()
+    clearInterval(this.timer)
+    if (this.ending !== null) return
+    this.events.onGone({ closed, stderr: this.lines() })
+  }
+
+  private look(): void {
+    if (this.ending !== null) return
+    // A file the copy could not have written is set aside, and the check then ends by its time.
+    const said = readJsonFile(this.folder.answer, checkAnswerFileSchema)
+    if (said !== undefined && said.seq > this.seq) {
+      this.seq = said.seq
+      if (this.asked?.n === said.n && (said.answer.kind === 'shown' || said.answer.kind === 'failed')) this.asked = null
+      this.events.onSaid(said)
+      return
+    }
+    if (this.asked === null || this.gone || this.system.now() < this.asked.until) return
+    const { n } = this.asked
+    this.asked = null
+    this.events.onLate(n, this.lines())
+  }
+
+  private lines(): string {
+    return lastLines(this.stderr, [this.folder.root, this.system.home])
+  }
+}
+
+function writeAsk(folder: CopyFolder, ask: CheckAsk): void {
+  writeJsonFile(folder.ask, checkAskFileSchema, { version: 1, parent: process.pid, ask })
+}
+
+/** The pids in `listing` that are the program `execPath` with the mark of one of `ids`. */
+export function leftCopies(listing: string, execPath: string, ids: readonly string[]): number[] {
+  return listing.split(/\r?\n/u).flatMap((line) => {
+    const [, pid, command = ''] = /^\s*(\d+)\s+(.*)$/u.exec(line) ?? []
+    const program = command.replace(/^"/u, '')
+    const ours = program.toLowerCase().startsWith(execPath.toLowerCase()) && /^"?(?:\s|$)/u.test(program.slice(execPath.length))
+    const words = command.split(/[\s"]+/u)
+    return ours && ids.some((id) => words.includes(copyArgument(id))) ? [Number(pid)] : []
+  })
+}
+
+const childOf = (pid: number): KilledChild => ({
+  pid,
+  exitCode: null,
+  signalCode: null,
+  kill: (signal) => {
+    try {
+      return process.kill(pid, signal)
+    } catch {
+      return false
+    }
+  },
+})
+
+/**
+ * Ends the copies an earlier worfy left in these data folders of Projects, and removes their folders. `running`: the folders
+ * of the copies of this worfy. Without a listing of the processes the folders stay: one could still be in use.
+ */
+export async function sweepCheckCopies(projectDataDirs: readonly string[], running: readonly string[] = [], system: CopySystem = appSystem()): Promise<void> {
+  const left = projectDataDirs.flatMap((dir) => {
+    try {
+      return readdirSync(join(dir, CHECK_COPIES)).map((id) => ({ id, root: join(dir, CHECK_COPIES, id) }))
+    } catch {
+      return []
+    }
+  })
+  const own = new Set(running.map((root) => basename(root)))
+  const swept = left.filter(({ id }) => !own.has(id))
+  if (swept.length === 0) return
+  let pids: number[]
+  try {
+    pids = leftCopies(await system.processes(), system.execPath, swept.map(({ id }) => id))
+  } catch {
+    console.warn('worfy: a check copy of an earlier start is left, and the running processes could not be listed; the next start looks again')
+    return
+  }
+  for (const pid of pids) system.kill(childOf(pid))
+  if (!(await waitFor(() => !pids.some((pid) => system.alive(pid)), GONE_WITHIN_MS))) return
+  for (const { root } of swept) await removeFolder(root)
+}

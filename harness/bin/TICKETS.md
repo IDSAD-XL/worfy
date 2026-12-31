@@ -324,7 +324,8 @@ The folder of `data` is what the copy shows; every part is optional, and nothing
 - `project/` — the files of its one project. The app makes a git repository of them itself.
 - `sessions.json` — `{"version": 1, "sessions": [{"title": "Orchestrator", "kind": "orchestrator", "talk": "talks/long.jsonl"}]}`: up to 12
   sessions, of the kind `orchestrator` (one at most), `session` or `product`. `open.session` is one of these titles.
-  `minutes_ago`: when the talk began, 10 without it; `repeat`: how many times over the talk is said, 1 without it. `script`
+  `minutes_ago`: how long ago the talk ended, 10 without it; `repeat`: how many times over the talk is said, 1 without it, and
+  `{{n}}` in a text is the number of the person's message. `script`
   beside `sessions` names the script of the stand-in agent, `agent/<script>.jsonl`; without it the stand-in says that no model answers.
 - `talks/<name>.jsonl` — one message in a line: `{"type": "user", "at": 0, "content": "Hello"}`. `type` is `user` or `assistant`, `at`
   the seconds from the start of the talk, `content` the text or the blocks as Claude Code keeps them; `result` is the

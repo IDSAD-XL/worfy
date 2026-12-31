@@ -148,6 +148,8 @@ const anyRecipe = z.looseObject({ ...common, look: look.optional(), prepared })
 
 /** A recipe worfy opens, by `place`. */
 export type OpenRecipe = z.infer<typeof textRecipe> | z.infer<typeof picturesRecipe> | z.infer<typeof appRecipe>
+/** A recipe that opens a second worfy on made-up data. */
+export type AppRecipe = z.infer<typeof appRecipe>
 /** A recipe that says why worfy cannot open the check. */
 export type CannotRecipe = z.infer<typeof cannotRecipe>
 export type Recipe = OpenRecipe | CannotRecipe
@@ -221,7 +223,7 @@ const sessionsFile = object({
       talk: by<string>(matching(TALK_FILE, 'a file of talks/: "talks/<name>.jsonl"')).optional(),
       /** The talk is said this many times over, one after the other. */
       repeat: by<number>(whole(500)).optional(),
-      /** How long ago the talk began. worfy takes a Session idle for a day off the Canvas (ADR-0076). */
+      /** How long ago the talk ended. worfy takes a Session idle for a day off the Canvas (ADR-0076). */
       minutes_ago: by<number>(whole(23 * 60)).optional(),
     }),
     0,
