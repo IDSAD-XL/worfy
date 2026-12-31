@@ -349,8 +349,9 @@ Stable copy есть только у Project-а, чей репозиторий �
 
 ## Sitting
 
-Sitting — один подход владельца к своим проверкам: worfy открывает то, на что смотреть, говорит, куда смотреть, берёт ответ и
-открывает следующее. Он работает с пунктами, у которых есть [Check recipe](evidence.md#check-recipes). Нет в очереди ни одного
+Sitting — проверка по одной, один подход владельца к своим проверкам: worfy открывает то, на что смотреть, говорит, куда смотреть,
+берёт ответ и открывает следующее. Он работает с пунктами, у которых есть [Check recipe](evidence.md#check-recipes); для старых
+пунктов без recipe владелец может попросить агента (**Prepare older checks**, ниже). Нет в очереди ни одного
 recipe — нет и полосы, вид такой, как описано выше; любому пункту по-прежнему можно поставить Pass или Fail в панелях.
 
 ### Behaviour
@@ -407,18 +408,33 @@ judged the result yet: that is your answer». worfy никогда не гово
 другого места — уведомлением или через Command palette, — открывает список на своей строке, а набранные слова остаются.
 
 **Итог** перечисляет ответы, у каждого **Change**, и говорит, что они сделают: «After you send: 4 checks are closed, 1 rework
-Ticket is made from your words, 1 check stays in the list.» До **Send 5 answers** не уходит ничего. Потом каждый ответ уходит Orchestrator-у
-своего Project-а отдельным «Record owner check»: Yes — как Pass со словами `yes (prepared data: <что показано>)`, «Something is
-wrong» — как Fail со словами владельца и местом. Ответ, у пункта которого уже другие слова, не уходит: «This check changed: look
-again»; не уходит и ответ на пункт, который тем временем получил Pass или Fail в панелях. Yes на Epic целиком уходит последним и не уходит, пока открыта другая проверка Epic-а. Неушедший ответ остаётся в итоге с
+Ticket is made from your words, 1 check stays in the list.» До **Send 5 answers** не уходит ничего. Потом ответы каждого Project-а уходят
+его Orchestrator-у как «Record owner check», все одним сообщением: Yes — как Pass со словами `yes (prepared data: <что показано>)`, «Something is
+wrong» — как Fail со словами владельца и местом, которое получает Ticket на доработку. Orchestrator на Codex, более старый Harness и
+собственный шаблон владельца берут по одному решению: там это отдельное сообщение на каждое. Ответ, у пункта которого уже другие слова, не уходит: «This check changed: look
+again»; не уходит и ответ на пункт, который тем временем получил Pass или Fail в панелях. Yes на Epic целиком уходит последним и не уходит, пока открыта другая
+проверка Epic-а или в ней по дороге отказали. Неушедший ответ не задерживает остальные: он остаётся в итоге с
 причиной и отправленным не считается.
 
 **Пока идёт Autopilot** в Project-е, отвечать и нажимать Send можно. Ответы этого Project-а ждут: «3 answers of <Project> go when
-Autopilot stops». Они уходят сами, когда Run кончился, каждый один раз, в том числе если worfy между этим перезапустили; до того **Change**
+Autopilot stops». Они уходят сами, когда Run кончился, одним сообщением и каждый один раз, в том числе если worfy между этим перезапустили; до того **Change**
 возвращает ответ. Если worfy остановилась ровно тогда, когда ответ был в пути, и по нему не видно, дошёл ли он, ответ остаётся в
 итоге с этими словами, и сама worfy второй раз его не отправляет.
 
-В окне на Linked machine нет ни полосы, ни трёх групп: Sitting и его слова принадлежат той Machine, за которой сидит владелец.
+**Чего worfy не готовит.** worfy открывает текст или снимок, который лежит в репозитории, и больше ничего. Она не входит в аккаунт, не
+работает на другой машине, не ждёт неделю, не нажимает кнопок macOS и не судит работу настоящего агента: у такой проверки
+recipe говорит, что из этого ей нужно, и она стоит в These need more than a screen. Владелец делает её сам и отвечает в панелях.
+
+**Prepare older checks** стоит под группами, пока хотя бы у одной проверки, которую уже можно смотреть, нет recipe вообще; рядом — их
+число. Проверка, чей Ticket ещё не готов, не считается. Окно перечисляет их по одному Project-у, сначала приёмка Epic-а, уже отмеченная, ниже
+остальные; отметить можно до двадцати. Объём виден рядом с кнопкой до нажатия: «The agent reads 12 Tickets. This spends Limits.»
+**Ask the agent** отправляет Orchestrator-у Project-а одно сообщение: какие это проверки — Epic, Ticket, номер и hash текста каждой — и просьбу
+написать их recipe-ы одним docs PR. Проверке, которую доказывает test, recipe не нужен: агент закрывает её через Delegated check. В
+сообщении нет ни текста проверок, ни слов владельца. Пока в Project-е идёт Autopilot, кнопка неактивна и говорит почему. Проверка, о которой уже
+попросили, помечена «Asked today», и отметить её снова нельзя, пока не появится recipe или worfy не перезапустят; если одна из
+отмеченных проверок тем временем изменилась, не уходит ничего, и worfy об этом говорит.
+
+В окне на Linked machine нет ни полосы, ни трёх групп, ни этой кнопки: Sitting и его слова принадлежат той Machine, за которой сидит владелец.
 
 ### How it works
 
@@ -436,6 +452,10 @@ Sitting — собственное состояние worfy: `acceptance-sitting
 чем окно узнаёт, что он принят. У каждого изменения есть номер, и ответ называет номер, который видел. Слов нет ни в логе, ни в
 тексте ошибки, а вызовы Sitting-а закрыты для Assistant-а и для Linked machine.
 
+Send отмечает в файле каждый ответ сообщения до того, как сообщение ушло, а ушедшие убирает оттуда вместе со словами, когда вызов
+вернулся. Поэтому worfy, которую остановили посередине, не отправит ни один из них дважды. О каких проверках Orchestrator-а уже попросили,
+помнит только main process, одинаково для всех окон; на диск об этом ничего не пишется.
+
 ### Implementation
 
 - `src/shared/acceptance/queue.ts` (`canBeChecked`), `src/shared/acceptance/sitting.ts` (порядок и тексты обеих сторон),
@@ -443,12 +463,14 @@ Sitting — собственное состояние worfy: `acceptance-sitting
 - `src/main/acceptance/recipes.ts` (чтение recipe-ов), `src/main/acceptance/sitting.ts` (ответы и их путь наружу),
   `src/main/acceptance/sitting-store.ts` (файл).
 - `src/renderer/acceptance/Sitting.tsx` (полоса, группы и одна проверка), `CheckPlace.tsx` (место), `SittingSummary.tsx`,
-  `useSitting.ts` (Sitting в окне), `sitting.css`.
-- Каналы `acceptance.sitting.*` и `acceptance.askToFix` (`src/shared/ipc/acceptance.ts`), все `local`.
+  `PrepareChecks.tsx` (кнопка и окно Prepare older checks), `useSitting.ts` (Sitting в окне), `sitting.css`.
+- `src/main/actions/launch.ts` (`ownerChecks`): сообщение с решениями одного Project-а.
+- Каналы `acceptance.sitting.*`, `acceptance.askToFix` и `acceptance.askToPrepare` (`src/shared/ipc/acceptance.ts`), все `local`.
 - Test-ы: `test/unit/acceptance-queue.test.ts`, `test/unit/acceptance-sitting-rules.test.ts`,
   `test/contract/acceptance-recipes.test.ts` (commit, диск, символическая ссылка), `test/contract/acceptance-sitting.test.ts`
-  (перезапуск, ровно один раз, Autopilot), `test/unit/acceptance-sitting.test.tsx` (экраны), `test/e2e/acceptance-sitting.spec.ts` (от Start
-  checking до Send в собранной worfy, снимки при 1280 и 700 px в обеих темах).
+  (перезапуск, ровно один раз, одно сообщение на Project, Autopilot, просьба), `test/unit/acceptance-sitting.test.tsx` (экраны),
+  `test/unit/acceptance-prepare.test.tsx` (Prepare older checks), `test/e2e/acceptance-sitting.spec.ts` (от Start checking до Send в
+  собранной worfy, группы и Prepare older checks с клавиатуры, снимки при 1280 и 700 px в обеих темах).
 
 ## Accept by use
 

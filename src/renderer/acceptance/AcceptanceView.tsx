@@ -16,7 +16,8 @@
 // Above the panes stand the cards of "Accept by use" (ByUse.tsx, worfy-guided-acceptance ticket 08); with one, the whole
 // view scrolls and the panes keep a height of their own. So stands the strip of the Sitting with its groups (Sitting.tsx, ticket 03)
 // when an item has a Check recipe; a check it opens, and its summary, take the place of the whole view. Never in a window
-// on a Linked machine: the answers are this Machine's own.
+// on a Linked machine: the answers are this Machine's own. Under it stands "Prepare older checks" (PrepareChecks.tsx, ticket 05)
+// while a check that waits has no recipe.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { linkedBuildLine, linkedCommit, olderWorfyText, type BuildMachine } from '../../shared/acceptance/linked-build'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
@@ -46,6 +47,7 @@ import { useWorkflow } from '../workflow/useWorkflow'
 import { ByUseCards } from './ByUse'
 import { WORDS_GO_PUBLIC, plainText, shownText } from './item-text'
 import { openAcceptanceOrchestrator, openAcceptanceTicket } from './open'
+import { PrepareChecks } from './PrepareChecks'
 import { SittingCheckScreen, SittingStrip } from './Sitting'
 import { SittingSummary } from './SittingSummary'
 import { GROUP_TITLES, jumped, moveSelection, rowKey, selectRow, keptWords, refusalOf, sendDecision, sentOf, toggleGroup, typedFor, typeWords, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
@@ -440,6 +442,7 @@ export function AcceptanceView() {
       </h1>
       {error !== null ? <p className="w-acc-error">{error}</p> : null}
       {withSitting ? <SittingStrip queue={state} /> : null}
+      {windowMachine() === null ? <PrepareChecks queue={state} /> : null}
       <ByUseCards
         cards={cards}
         focusWords={() => frame.current?.querySelector<HTMLElement>('.w-acc-decision__words')?.focus()}

@@ -41,12 +41,20 @@ let now: number
 let items: Record<string, string[]>
 /** The words of the items with a Fail in their Evidence. */
 let failed: Set<string>
+/** The words of the items without a Check recipe. */
+let noRecipe: Set<string>
 /** Projects whose model cannot be read. */
 let unread: Set<string>
 let running: Set<string>
 /** What each Orchestrator was sent, by Project. */
 let texts: { projectId: string; text: string }[]
+/** What the Orchestrator is to read as it is, Masking or not, for each text that is no decision. */
+let unmasked: { epics: readonly string[]; hashes?: readonly string[] }[]
 let beforeSend: () => void
+/** Called with the number of the item before the queue is asked whether it takes the decision. */
+let beforeCheck: (item: number) => void
+/** The Harness of the Orchestrators reads several decisions in one message; false: Codex, or an older one. */
+let readsList: boolean
 let changed: Map<string, () => void>
 let acceptance: AcceptanceService
 let sittings: SittingService[]
@@ -86,7 +94,7 @@ function writeRecipes(): void {
 
 function model(root: string): WorkflowModel {
   const { id } = everyProject().find(({ path }) => path === root)!
-  const lines = items[id]!.flatMap((words, at) => [`- [ ] ${textOf(words)}`, `  - check: ../checks/01-${at + 1}.json`, ...(failed.has(words) ? ['  - evidence: owner-check fail · 2026-12-31: not so · mac stable · 94d475ba'] : [])])
+  const lines = items[id]!.flatMap((words, at) => [`- [ ] ${textOf(words)}`, ...(noRecipe.has(words) ? [] : [`  - check: ../checks/01-${at + 1}.json`]), ...(failed.has(words) ? ['  - evidence: owner-check fail · 2026-12-31: not so · mac stable · 94d475ba'] : [])])
   const ticket = {
     epic: 'demo',
     num: 1,
@@ -141,7 +149,8 @@ const launcher = (): ActionLauncher => {
     settings: () => ({ actionTemplates: defaultActionTemplates('plugin') }),
     orchestrators: { open: async (projectId: string) => ({ sessionId: projectId }) },
     registry: { get: (projectId: string) => ({ send: (text: string) => (beforeSend(), texts.push({ projectId, text }), 'queued' as const) }) },
-    acceptance: { check: acceptance.checkDecision.bind(acceptance), markSent: acceptance.markSent.bind(acceptance) },
+    acceptance: { check: (...given: Parameters<AcceptanceService['checkDecision']>) => (beforeCheck(given[1].item), acceptance.checkDecision(...given)), markSent: acceptance.markSent.bind(acceptance) },
+    readsOwnerChecks: () => readsList,
   } as unknown as ConstructorParameters<typeof ActionLauncher>[0])
   made.attachAutopilot({ running: (projectId) => running.has(projectId) })
   return made
@@ -156,7 +165,7 @@ async function worfy({ released = true, over = {} }: { released?: boolean; over?
     dataDir,
     launcher: async () => launcher(),
     autopilotRuns: (projectId) => running.has(projectId),
-    orchestrator: async (projectId) => (text) => void texts.push({ projectId, text }),
+    orchestrator: async (projectId, keep) => (text) => (unmasked.push(keep), void texts.push({ projectId, text })),
     platform: 'mac',
     now: () => now,
     ...over,
@@ -199,10 +208,14 @@ beforeEach(async () => {
   now = Date.parse('2026-12-31T12:00:00Z')
   items = { [SHOP]: ['first', 'second', 'third'], [NOTES]: ['fourth'] }
   failed = new Set()
+  noRecipe = new Set()
   unread = new Set()
   running = new Set()
   texts = []
+  unmasked = []
   beforeSend = () => undefined
+  beforeCheck = () => undefined
+  readsList = false
   changed = new Map()
   sittings = []
   writeRecipes()
@@ -454,13 +467,11 @@ describe('sending', () => {
     const service = await worfy()
     await service.start()
     await say(service, 0, 'wrong')
-    // Refused by the Session: the second answer stays, and the first is out of the file already.
+    // Refused by the Session: the second answer stays, and the first is out of the file.
     let count = 0
     beforeSend = () => {
       count += 1
-      if (count === 1) return
-      expect(readFileSync(sittingPath(dataDir(SHOP)), 'utf8')).not.toContain(WORDS)
-      throw new Error('the Session is closed')
+      if (count > 1) throw new Error('the Session is closed')
     }
     await say(service, 1, 'yes')
     const result = await send(service)
@@ -587,6 +598,141 @@ describe('sending', () => {
   })
 })
 
+describe('one message per Project (worfy-guided-acceptance ticket 05)', () => {
+  /** The decisions of each message to the Orchestrator of the Project. */
+  const listsTo = (projectId: string) =>
+    sentTo(projectId).map((text) => {
+      expect(text).toMatch(/^\/worfy:owner-check list \d+\n/u)
+      return (JSON.parse(/\n(\{.*\})\n/u.exec(text)![1]!) as { decisions: { num: number; item: number; verdict: string; words: string; state?: unknown }[] }).decisions
+    })
+
+  beforeEach(async () => {
+    readsList = true
+    items[NOTES] = ['fourth', 'fifth']
+    writeRecipes()
+    await publish()
+    await vi.waitFor(async () => expect(await readyRows()).toHaveLength(5), { timeout: ms(10_000) })
+  })
+
+  it('five answers of two Projects are two messages; a Fail says where the person looked, a Pass does not', async () => {
+    const service = await worfy()
+    await service.start()
+    for (const [at, kind] of (['yes', 'wrong', 'yes', 'yes', 'wrong'] as const).entries()) await say(service, at, kind)
+    expect(await send(service)).toMatchObject({ sent: 5, held: 0, refused: 0, state: { checks: [], held: [] } })
+    expect(texts).toHaveLength(2)
+    const [shop] = listsTo(SHOP)
+    const [notes] = listsTo(NOTES)
+    expect(shop!.map(({ item, verdict }) => [item, verdict])).toEqual([[1, 'pass'], [2, 'fail'], [3, 'pass']])
+    expect(notes!.map(({ item, verdict }) => [item, verdict])).toEqual([[1, 'pass'], [2, 'fail']])
+    expect(shop![1]).toMatchObject({ words: `${WORDS}\n(worfy showed: spec.md, "second", step 2, commit abcdef1)`, state: { place: 'text', recipe: '../checks/01-2.json', step: 2, build: 'abcdef1' } })
+    expect([shop![0], shop![2], notes![0]].filter((each) => 'state' in each!)).toEqual([])
+    expect([kept(SHOP), kept(NOTES)]).toEqual([null, null])
+  })
+
+  it('an answer the queue refuses on the way stays with its reason, and the others are out of the file', async () => {
+    const service = await worfy()
+    await service.start()
+    await say(service, 0, 'wrong')
+    await say(service, 1, 'yes')
+    await say(service, 2, 'yes')
+    beforeCheck = (item) => {
+      if (item === 2) throw new Error('no longer waits')
+    }
+    const result = await send(service)
+    expect(result).toMatchObject({ sent: 2, held: 0, refused: 1, state: { checks: [{ item: 2, answer: 'yes', problem: 'no longer waits' }] } })
+    expect(listsTo(SHOP).map((each) => each.map(({ item }) => item))).toEqual([[1, 3]])
+    expect(kept(SHOP)!.checks).toMatchObject([{ item: 2, answer: 'yes', problem: 'no longer waits', sendingAt: null }])
+    expect(readFileSync(sittingPath(dataDir(SHOP)), 'utf8')).not.toContain(WORDS)
+  })
+
+  it('every answer of the message is marked on the disk before it goes: worfy that ends then sends none of them again', async () => {
+    const service = await worfy()
+    await service.start()
+    await say(service, 0, 'yes')
+    await say(service, 1, 'wrong')
+    let atSend = ''
+    beforeSend = () => {
+      atSend = readFileSync(sittingPath(dataDir(SHOP)), 'utf8')
+      throw new Error('never reached the Session')
+    }
+    expect(await send(service)).toMatchObject({ sent: 0, refused: 2, state: { checks: [{ problem: 'never reached the Session' }, { problem: 'never reached the Session' }] } })
+    expect((JSON.parse(atSend) as SittingFile).checks.map(({ sendingAt }) => sendingAt)).toEqual([now, now])
+    service.stop()
+    writeFileSync(sittingPath(dataDir(SHOP)), atSend)
+    beforeSend = () => undefined
+    const next = await worfy()
+    await next.flush()
+    expect(texts).toEqual([])
+    expect((await next.get()).checks).toMatchObject([{ item: 1, problem: expect.stringContaining('on its way') as unknown }, { item: 2, words: WORDS, problem: expect.stringContaining('on its way') as unknown }])
+  })
+
+  it('held answers go in one message once the Run ends', async () => {
+    const service = await worfy()
+    await service.start()
+    for (const at of [0, 1, 2]) await say(service, at, 'yes')
+    running.add(SHOP)
+    expect(await send(service)).toMatchObject({ sent: 0, held: 3 })
+    running.clear()
+    await Promise.all([service.flush(), service.flush()])
+    expect(listsTo(SHOP).map((each) => each.map(({ item }) => item))).toEqual([[1, 2, 3]])
+    expect(await service.get()).toMatchObject({ checks: [], held: [] })
+  })
+
+  it('a Run that begins while the answers are on their way holds those that did not go', async () => {
+    readsList = false
+    items = { [SHOP]: ['first', 'second', WHOLE], [NOTES]: [] }
+    writeRecipes()
+    await publish()
+    await vi.waitFor(async () => expect(await readyRows()).toHaveLength(3), { timeout: ms(10_000) })
+    const service = await worfy()
+    await service.start()
+    for (const at of [0, 1, 2]) await say(service, at, 'yes')
+    beforeCheck = (item) => void (item === 2 && running.add(SHOP))
+    expect(await send(service)).toMatchObject({ sent: 1, held: 2, refused: 0, state: { checks: [], held: [{ item: 2, problem: null }, { item: 3, problem: null }] } })
+    beforeCheck = () => undefined
+    running.clear()
+    await service.flush()
+    expect(sentTo(SHOP).map((text) => text.split(' ')[3])).toEqual(['1', '2', '3'])
+  })
+
+  it('two answers on one item do not hold back the rest: the first goes, the second hears that it is decided', async () => {
+    const service = await worfy()
+    await service.start()
+    await say(service, 0, 'yes')
+    await say(service, 1, 'yes')
+    running.add(SHOP)
+    await send(service)
+    // Another worfy file: the same item answered again while its first answer waits.
+    const file = kept(SHOP)!
+    writeFileSync(sittingPath(dataDir(SHOP)), JSON.stringify({ ...file, held: [...file.held, { ...file.held[0]!, id: 'again', order: 9 }] }))
+    service.stop()
+    running.clear()
+    const next = await worfy()
+    await next.flush()
+    expect(listsTo(SHOP).map((each) => each.map(({ item }) => item))).toEqual([[1, 2]])
+    expect(await next.get()).toMatchObject({ held: [], checks: [{ item: 1, problem: CHECK_DECIDED }] })
+  })
+
+  for (const reads of [true, false])
+    it(`the Epic as a whole stays when one of its other checks is refused on the way (${reads ? 'one message' : 'a message each'})`, async () => {
+      readsList = reads
+      items = { [SHOP]: ['first', 'second', WHOLE], [NOTES]: [] }
+      writeRecipes()
+      await publish()
+      await vi.waitFor(async () => expect(await readyRows()).toHaveLength(3), { timeout: ms(10_000) })
+      const service = await worfy()
+      await service.start()
+      for (const at of [0, 1, 2]) await say(service, at, 'yes')
+      beforeCheck = (item) => {
+        if (item === 2) throw new Error('no longer waits')
+      }
+      expect(await send(service)).toMatchObject({ sent: 1, refused: 2, state: { checks: [{ item: 2, problem: 'no longer waits' }, { item: 3, problem: '1 other check of this Epic is still open' }] } })
+      beforeCheck = () => undefined
+      expect(await send(service)).toMatchObject({ sent: 2, refused: 0, state: { checks: [] } })
+      expect(texts).toHaveLength(reads ? 2 : 3)
+    })
+})
+
 describe('while Autopilot runs', () => {
   it('the answers of its Project are held, go once each when the Run ends, and leave no file', async () => {
     const service = await worfy()
@@ -644,7 +790,7 @@ describe('while Autopilot runs', () => {
 
   it('a held answer refused after its Project left the list does not come back with the Project', async () => {
     const refusing = async () => ({
-      ownerCheck: async () => {
+      ownerChecks: async () => {
         list(NOTES)
         await vi.waitFor(() => expect(kept(SHOP)).toBeNull(), { timeout: ms(10_000) })
         throw new Error('the Session is closed')
@@ -760,6 +906,64 @@ describe('a place that did not open', () => {
     const service = await worfy()
     const [check] = (await service.start()).checks
     await expect(service.askToFix(keyOf(check!))).rejects.toThrow('no fault to mend')
+  })
+})
+
+describe('"Prepare older checks" (worfy-guided-acceptance ticket 05)', () => {
+  const ask = (service: SittingService, words: readonly string[], projectId = SHOP) => service.askToPrepare({ projectId, items: words.map((each) => ({ epic: 'demo', num: 1, item: items[projectId]!.indexOf(each) + 1, itemText: textOf(each) })) })
+  const askedOf = async (service: SittingService): Promise<number[]> => ((await service.get()).asked ?? []).map(({ item }) => item)
+
+  beforeEach(async () => {
+    noRecipe = new Set(['first', 'third', 'fourth'])
+    await publish()
+    await vi.waitFor(async () => expect(await readyRows()).toHaveLength(1), { timeout: ms(10_000) })
+  })
+
+  it('the chosen checks go in one message: which they are, the hash of each, and that a proven one gets no recipe', async () => {
+    const service = await worfy()
+    await ask(service, ['first', 'third'])
+    expect(texts).toHaveLength(1)
+    expect(texts[0]!.projectId).toBe(SHOP)
+    const lines = texts[0]!.text.split('\n')
+    expect(lines.filter((line) => line.startsWith('- '))).toEqual([`- demo 01 item 1, hash ${itemTextHash(textOf('first'))}`, `- demo 01 item 3, hash ${itemTextHash(textOf('third'))}`])
+    for (const part of ['step-6-manual-gui-checks.md', 'one docs PR', 'a check the owner has delegated', '`cannot`', 'check-recipe']) expect(texts[0]!.text).toContain(part)
+    expect(unmasked).toEqual([{ epics: ['demo'], hashes: [itemTextHash(textOf('first')), itemTextHash(textOf('third'))] }])
+    // Known until worfy ends, to every window; nothing of it is on the disk.
+    expect(await askedOf(service)).toEqual([1, 3])
+    expect(kept(SHOP)).toBeNull()
+    expect(await askedOf(await worfy())).toEqual([])
+    await expect(ask(service, ['first'])).rejects.toThrow('was asked about this already')
+    expect(texts).toHaveLength(1)
+  })
+
+  it('while Autopilot runs nothing goes, also when the Run begins as the Orchestrator opens; after it the same checks can be asked for', async () => {
+    const opening = vi.fn((): void => void running.add(SHOP))
+    const service = await worfy({ over: { orchestrator: async (projectId) => (opening(), (text) => void texts.push({ projectId, text })) } })
+    await expect(ask(service, ['first'])).rejects.toThrow('Autopilot is running')
+    await expect(ask(service, ['first'])).rejects.toThrow('Autopilot is running')
+    expect([texts, await askedOf(service)]).toEqual([[], []])
+    expect(opening, 'with the Run on, the Orchestrator is not even opened').toHaveBeenCalledTimes(1)
+    opening.mockImplementation(() => undefined)
+    running.clear()
+    await ask(service, ['first'])
+    expect(texts).toHaveLength(1)
+  })
+
+  it('an Orchestrator without a Session is the reason, and nothing is marked as asked', async () => {
+    const service = await worfy({ over: { orchestrator: async () => Promise.reject(new Error('The Orchestrator has no Session')) } })
+    await expect(ask(service, ['first'])).rejects.toThrow('has no Session')
+    expect(await askedOf(service)).toEqual([])
+  })
+
+  it('a check with a recipe, one with other words by now and one named twice are refused, all of them', async () => {
+    const service = await worfy()
+    await expect(ask(service, ['first', 'second'])).rejects.toThrow('changed')
+    await expect(ask(service, ['first', 'first'])).rejects.toThrow('changed')
+    items[SHOP]![0] = 'other words'
+    noRecipe.add('other words')
+    await publish()
+    await expect(service.askToPrepare({ projectId: SHOP, items: [{ epic: 'demo', num: 1, item: 1, itemText: textOf('first') }] })).rejects.toThrow('changed')
+    expect(texts).toEqual([])
   })
 })
 

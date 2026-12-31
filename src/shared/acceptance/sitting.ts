@@ -140,6 +140,19 @@ export function rowsWith<R extends AcceptanceRecipe['state']>(state: AcceptanceS
     .sort((a, b) => at(a) - at(b) || (a.ticket.epic < b.ticket.epic ? -1 : a.ticket.epic > b.ticket.epic ? 1 : 0) || rank(a) - rank(b) || a.ticket.num - b.ticket.num || a.item.index - b.item.index)
 }
 
+/**
+ * The checks an agent can be asked to prepare: they wait for the owner, can be looked at now and have no Check recipe. Those of an
+ * acceptance Ticket (it holds the line that the owner accepted the Epic) come first, and `acceptance` says which they are.
+ */
+export function toPrepare(state: AcceptanceState | null): { row: AcceptanceItemRow; acceptance: boolean }[] {
+  const rows = itemRows(state)
+  const lines = rows.filter(({ item }) => isEpicLine(item.text)).map(rowCheckKey)
+  const all = rows
+    .filter((row) => row.item.check === undefined && row.recipe === undefined && !isDecided(row))
+    .map((row) => ({ row, acceptance: lines.some((line) => sameTicket(line, rowCheckKey(row))) }))
+  return [...all.filter(({ acceptance }) => acceptance), ...all.filter(({ acceptance }) => !acceptance)]
+}
+
 const nn = (num: number): string => String(num).padStart(2, '0')
 export const refText = ({ epic, num, item }: CheckKey): string => `${epic} ${nn(num)} · ${item}`
 
