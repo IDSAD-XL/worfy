@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { HomeAsk } from '../../../src/shared/home/read'
 import type { ComputerView } from '../link/computers'
-import { nameOf, transport, useLinks } from '../link/use-computers'
+import { transport, useLinks } from '../link/use-computers'
 import { createWays, readTicket, type TicketShown } from './asks'
 import { askPlace, waitsOn } from './needs'
 import { type Queue, queueOf } from './queue'
 import { home, useHomes } from './use-home'
-import { needs, useReplies } from './use-needs'
+import { nameOf, needs, useReplies } from './use-needs'
 
 export const ways = createWays({ transport, home, nameOf })
 

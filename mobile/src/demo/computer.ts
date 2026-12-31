@@ -81,6 +81,13 @@ export const SCENES: Record<string, Scene> = {
   broken: { linked: [STUDIO], home: { [STUDIO.id]: 'broken' } },
   refuses: { linked: [STUDIO], home: { [STUDIO.id]: 'refuses' } },
   closed: { linked: [STUDIO], home: { [STUDIO.id]: 'closed' } },
+  queue: { linked: [STUDIO, ATTIC], nearby: [STUDIO, ATTIC], home: { [STUDIO.id]: 'tickets', [ATTIC.id]: 'folded' } },
+  'queue-away': { linked: [STUDIO, ATTIC], nearby: [STUDIO], how: { [ATTIC.id]: 'gone' }, home: { [STUDIO.id]: 'tickets', [ATTIC.id]: 'folded' } },
+  'queue-read': { linked: [STUDIO], access: { [STUDIO.id]: 'read' }, home: { [STUDIO.id]: 'tickets' } },
+  markless: { linked: [STUDIO], home: { [STUDIO.id]: 'markless' } },
+  dropped: { linked: [STUDIO], home: { [STUDIO.id]: 'dropped' } },
+  vanishes: { linked: [STUDIO], home: { [STUDIO.id]: 'vanishes' } },
+  still: { linked: [STUDIO], home: { [STUDIO.id]: 'still' } },
 }
 export const holdOf = (name: string): number | undefined => SCENES[name]?.hold
 const homeOf = (scene: Scene, { id }: Made): MadeKind | 'none' => scene.home?.[id] ?? (id === ATTIC.id ? 'other' : 'usual')
@@ -169,7 +176,8 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
       let result: object
       try {
         const value = given === undefined ? ANSWERS.get(channel) : given((frame.input ?? {}) as Record<string, unknown>)
-        result = channel === 'link.continue' ? { ok: true, value: false } : value === undefined ? { ok: false, error: `${channel}: not open to Linked machines` } : { ok: true, value }
+        // Some channels answer nothing, as `agent.send`.
+        result = channel === 'link.continue' ? { ok: true, value: false } : given === undefined && !ANSWERS.has(channel) ? { ok: false, error: `${channel}: not open to Linked machines` } : { ok: true, value }
       } catch (error) {
         result = { ok: false, error: (error as Error).message }
       }

@@ -4,18 +4,23 @@ import { isMcpCallTitle, isStdin } from '../../../src/shared/agent/codex-request
 import type { OpenRequestEvent, PermissionOption } from '../../../src/shared/agent/events'
 import { accessNotes, commandOf, filesOf, jsonValue, permissionInputText, proposalOf, reasonLine } from '../../../src/shared/agent/permission-view'
 import { formatAnswers, pickAnswers, type Question, type QuestionPick } from '../../../src/shared/agent/questions'
-import type { HomeProjectShown } from '../../../src/shared/home/read'
+import type { HomeAsk, HomeProjectShown } from '../../../src/shared/home/read'
 import { ALREADY_ANSWERED } from '../../../src/shared/ipc/assistant-home-view'
 import { visible, visibleLines } from '../../../src/shared/visible'
 import { placeOf, type Replies, type Reply, replyIn, shownOf, waitsOn } from './needs'
 import { chatsPage, type ChatsPage, type NeedRow, type Tone } from './projects'
 
+export interface NeedFound {
+  ask: HomeAsk
+  row: NeedRow
+  waits: ReturnType<typeof waitsOn>
+}
 /** One thing that waits in a Project: its row, and where it is answered. */
-export function needIn(project: HomeProjectShown, id: string): { row: NeedRow; waits: ReturnType<typeof waitsOn> } | undefined {
+export function needIn(project: HomeProjectShown, id: string): NeedFound | undefined {
   const { orchestrator, needs } = chatsPage(project, null)
   const ask = project.asks.find((one) => one.id === id)
   const row = [...(orchestrator?.needs ?? []), ...needs].find((one) => one.ask === id)
-  return ask === undefined || row === undefined ? undefined : { row, waits: waitsOn(ask) }
+  return ask === undefined || row === undefined ? undefined : { ask, row, waits: waitsOn(ask) }
 }
 
 const REPLY_WORDS: Readonly<Record<Reply['state'], string>> = { held: 'Sending', sending: 'Sending', sent: 'Answered', already: ALREADY_ANSWERED, failed: 'Not sent', unknown: 'Not known if your answer arrived' }

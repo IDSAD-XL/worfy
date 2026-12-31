@@ -33,12 +33,13 @@ export type TicketAnswer = { kind: 'choice' | 'words'; text: string } | { kind: 
 // Of a newer worfy too: a Ticket is found by its two names, and a field that does not read is as if there were none.
 const words = z.string().nullable().catch(null).default(null)
 const ticketRead = z.object({ epic: z.string(), num: z.number(), title: z.string().catch(''), blockedReason: words, question: words, action: words, options: z.array(z.string()).catch([]).default([]) })
-const workflowRead = { ...workflowOpen, output: z.object({ tickets: z.array(z.unknown()) }) }
+const workflowRead = { ...workflowOpen, output: z.object({ tickets: z.array(z.unknown()), error: z.object({ message: z.string() }).nullable().catch(null) }) }
 
 /** Reads one Ticket. No channel gives one alone, so all of the Project come, and the phone hears no more of them. null: it is not there. */
 export async function readTicket(transport: Transport, computer: string, root: string, epic: string, num: number): Promise<TicketShown | null> {
-  const { tickets } = await transport.call(computer, workflowRead, { root })
+  const { tickets, error } = await transport.call(computer, workflowRead, { root })
   transport.call(computer, workflowClose, { root }).catch(() => undefined)
+  if (error !== null) throw new Error(error.message)
   for (const each of tickets) {
     const read = ticketRead.safeParse(each)
     if (!read.success || read.data.epic !== epic || read.data.num !== num) continue

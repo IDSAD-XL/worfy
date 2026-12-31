@@ -266,6 +266,9 @@ describe('the answer to a Ticket', () => {
     const none = readTicket(transport, 's', '/home/user/shop', 'returns', 8)
     calls[2]!.done(model(ticket()))
     expect(await none).toBeNull()
+    const failed = expect(readTicket(transport, 's', '/home/user/shop', 'returns', 7)).rejects.toThrow('epic-status was not found')
+    calls[4]!.done({ ...model(), error: { code: 'not-found', message: 'epic-status was not found' } })
+    await failed
   })
 })
 

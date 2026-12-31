@@ -1,26 +1,35 @@
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native'
-import { createNativeStackNavigator } from '@react-navigation/native-stack'
+import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack'
+import type { ComponentType } from 'react'
 import { useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import type { Act } from './data/autopilot'
 import { type Place, useHomeLife } from './data/use-home'
 import { useNeedsLife } from './data/use-needs'
+import { useQueue } from './data/use-queue'
 import { BarButton } from './kit/bar-button'
 import { sheetOptions } from './kit/sheet'
+import { OverviewSign, ProjectsSign } from './kit/tab-sign'
 import { useTheme } from './kit/theme'
 import { computers, useLinkLife, useLinks } from './link/use-computers'
 import { AutopilotScreen } from './screens/autopilot'
 import { ChatScreen } from './screens/chat'
 import { ComputerScreen, ForgetScreen } from './screens/computer'
 import { ComputersScreen } from './screens/computers'
-import { HomeScreen, homeTitle, PROJECTS } from './screens/home'
+import { HomeScreen, homeTitle } from './screens/home'
 import { LinkScreen } from './screens/link'
 import { NeedScreen } from './screens/need'
+import { OverviewScreen } from './screens/overview'
 import { ProjectScreen } from './screens/project'
+import { ProjectsScreen } from './screens/projects'
 
 /** The pages and what each is opened with. */
 export type Pages = {
+  /** The tabs, or the page of a phone without a computer. Every page but the first of a tab and that of a Project stands over them. */
   Home: undefined
+  Overview: undefined
+  Projects: undefined
   Computers: undefined
   Link: undefined
   Computer: { id: string }
@@ -34,6 +43,33 @@ export type Pages = {
   Need: Place & { ask: string }
 }
 const Stack = createNativeStackNavigator<Pages>()
+const Tab = createBottomTabNavigator<{ OverviewTab: undefined; ProjectsTab: undefined }>()
+
+/** The pages of a tab: its first one, and that of a Project, which keeps the tabs in sight. Both have the way to the computers. */
+const tabOf = (name: 'Overview' | 'Projects', first: ComponentType<NativeStackScreenProps<Pages, 'Overview'>> | ComponentType<NativeStackScreenProps<Pages, 'Projects'>>) => () => (
+  <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
+    <Stack.Screen name={name} component={first as ComponentType} options={({ navigation }) => ({ headerRight: () => <BarButton title="Computers" onPress={() => navigation.navigate('Computers')} /> })} />
+    <Stack.Screen name="Project" component={ProjectScreen} options={({ route }) => ({ title: route.params.name })} />
+  </Stack.Navigator>
+)
+const OverviewTab = tabOf('Overview', OverviewScreen)
+const ProjectsTab = tabOf('Projects', ProjectsScreen)
+
+function TabsScreen() {
+  const theme = useTheme()
+  const { waits } = useQueue()
+  return (
+    // The bar has one height, as every bar of iOS, so its letters do not grow; VoiceOver reads what the number is of.
+    <Tab.Navigator screenOptions={{ headerShown: false, tabBarAllowFontScaling: false, tabBarLabelStyle: { fontSize: 12 }, tabBarActiveTintColor: theme.accent, tabBarInactiveTintColor: theme.muted, tabBarBadgeStyle: { backgroundColor: theme.blockedText, color: theme.onBadge } }}>
+      <Tab.Screen
+        name="OverviewTab"
+        component={OverviewTab}
+        options={{ title: 'Overview', tabBarIcon: OverviewSign, tabBarBadge: waits === 0 ? undefined : waits, tabBarAccessibilityLabel: waits === 0 ? 'Overview' : `Overview, ${waits} wait for you`, tabBarButtonTestID: 'tab-overview' }}
+      />
+      <Tab.Screen name="ProjectsTab" component={ProjectsTab} options={{ title: 'Projects', tabBarIcon: ProjectsSign, tabBarAccessibilityLabel: 'Projects', tabBarButtonTestID: 'tab-projects' }} />
+    </Tab.Navigator>
+  )
+}
 
 export function App() {
   useLinkLife()
@@ -44,15 +80,15 @@ export function App() {
   const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme
   // Not known yet: the Keychain is read in a moment.
   if (!links.loaded) return null
+  const title = homeTitle(links)
   const colors = { ...base.colors, primary: theme.accent, background: theme.bg, card: theme.bg, text: theme.text, border: theme.hair }
   return (
     <SafeAreaProvider>
       <NavigationContainer theme={{ ...base, colors }}>
         <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
-          <Stack.Screen name="Home" component={HomeScreen} options={({ navigation }) => ({ title: homeTitle(links), headerRight: homeTitle(links) === PROJECTS ? () => <BarButton title="Computers" onPress={() => navigation.navigate('Computers')} /> : undefined })} />
-          <Stack.Screen name="Project" component={ProjectScreen} options={({ route }) => ({ title: route.params.name })} />
+          {title === '' ? <Stack.Screen name="Home" component={TabsScreen} options={{ headerShown: false, title: 'Back' }} /> : <Stack.Screen name="Home" component={HomeScreen} options={{ title }} />}
           <Stack.Screen name="Chat" component={ChatScreen} options={({ route }) => ({ title: route.params.title })} />
-          <Stack.Screen name="Need" component={NeedScreen} options={{ title: 'Waits for you' }} />
+          <Stack.Screen name="Need" component={NeedScreen} options={{ title: 'Waits for you', headerLargeTitleEnabled: false }} />
           <Stack.Screen name="Autopilot" component={AutopilotScreen} options={sheetOptions(theme)} />
           <Stack.Screen name="Computers" component={ComputersScreen} />
           <Stack.Screen name="Link" component={LinkScreen} options={{ title: 'Link a computer' }} />

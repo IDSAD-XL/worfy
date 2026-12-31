@@ -28,16 +28,31 @@ function Said({ title, note, good = false, children }: PropsWithChildren<{ title
   )
 }
 
-/** Somebody else was first; `words`: what the person had answered here. */
-export const AlreadyAnswered = ({ words = '' }: { words?: string }) => (
-  <Said title={ALREADY_ANSWERED} note={`${words === '' ? '' : `Your answer did not count: ${words}. `}It was answered somewhere else, or the agent does not wait for it any more. The chat shows which.`} />
+const GONE = 'It was answered somewhere else, or the agent does not wait for it any more. The chat shows which.'
+/** Somebody else was first; `words`: what the person had answered here. `note`: what may have become of a thing no agent waits for. */
+export const AlreadyAnswered = ({ words = '', note = GONE }: { words?: string; note?: string }) => (
+  <Said title={ALREADY_ANSWERED} note={`${words === '' ? '' : `Your answer did not count: ${words}. `}${note}`} />
 )
+
+/** The answer to a Ticket went, from here or from the computer, and the Ticket does not show it yet. */
+export const TicketSent = () => <Said title="Sent" note="The Orchestrator records it in the Ticket." good />
 
 /** The Session ended, and its request with it. */
 export const ChatClosed = ({ words = '' }: { words?: string }) => <Said title="This chat is closed" note={`${words === '' ? '' : `Your answer did not count: ${words}. `}Nothing waits in it any more.`} />
 
-/** `name`: the computer. A reply that failed is not here: its words stand over the buttons, which are there again. */
-export function ReplyShown({ reply, name, onUndo }: { reply: Exclude<Reply, { state: 'failed' }>; name: string; onUndo: () => void }) {
+interface ShownProps {
+  reply: Exclude<Reply, { state: 'failed' }>
+  /** The computer. */
+  name: string
+  onUndo: () => void
+  /** What was pressed is no answer but a thing to do: Resume, Dismiss. */
+  act?: boolean
+  /** Of one that somebody else answered. */
+  gone?: string
+}
+
+/** A reply that failed is not here: its words stand over the buttons, which are there again. */
+export function ReplyShown({ reply, name, onUndo, act = false, gone }: ShownProps) {
   switch (reply.state) {
     case 'held':
       return (
@@ -51,11 +66,11 @@ export function ReplyShown({ reply, name, onUndo }: { reply: Exclude<Reply, { st
     case 'sending':
       return <Said title={`Sending: ${reply.words}`} note="" good />
     case 'sent':
-      return <Said title={`You answered: ${reply.words}`} note="" good />
+      return <Said title={`${act ? 'Done' : 'You answered'}: ${reply.words}`} note={reply.note ?? ''} good />
     case 'already':
-      return <AlreadyAnswered words={reply.words} />
+      return <AlreadyAnswered words={reply.words} note={gone} />
     case 'unknown':
-      return <Said title={`Your answer: ${reply.words}`} note={reply.problem} />
+      return <Said title={`${act ? 'You pressed' : 'Your answer'}: ${reply.words}`} note={reply.problem} />
   }
 }
 
