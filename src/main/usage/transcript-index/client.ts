@@ -11,8 +11,9 @@
 // watchdog could only write it as `unknown`.
 import type { Worker } from 'node:worker_threads'
 import { runLabelled } from '../../perf/watchdog'
+import type { ChangeNote } from './changes'
 import { unpacking, type Packed } from './pack'
-import { answersOf, errorFrom, type IndexAnswers, type IndexMethod, type IndexQuestions, type IndexReply, type IndexRequest, type PortAnswers } from './protocol'
+import { answersOf, errorFrom, type IndexAnswers, type IndexMethod, type IndexQuestions, type IndexReply, type IndexRequest, type PortAnswers, type WorkingNote } from './protocol'
 
 /** How long a question waits with nothing heard from its worker before that is stopped: a bound of the app, not of a test. */
 export const QUESTION_DEADLINE_MS = 30_000
@@ -22,6 +23,18 @@ export const QUESTION_DEADLINE_MS = 30_000
  * deadline: the first read of a history of gigabytes takes a part of it on a busy Machine.
  */
 export const LONGEST_QUESTION_MS = 10 * QUESTION_DEADLINE_MS
+
+/**
+ * A timer that comes later than this slept, or this thread did: the worker is given as long to be heard before it is judged.
+ * After a sleep of the computer both wake together, and the worker says that it works within a second (worker.ts).
+ */
+export const GRACE_MS = 3_000
+
+/** Marks the error of a question a working worker did not answer within LONGEST_QUESTION_MS. */
+const TOO_LONG = Symbol('question took too long')
+
+/** Whether the question failed because it took too long, not on a file: the worker works on, and it may be asked again. */
+export const tookTooLong = (error: unknown): boolean => typeof error === 'object' && error !== null && TOO_LONG in error
 
 /** Marks the error of a question whose worker stopped (not one the index answered with). */
 const STOPPED = Symbol('worker stopped')
@@ -72,7 +85,7 @@ function portOf(go: <M extends IndexMethod>(method: M, args: IndexQuestions[M]['
   return Object.fromEntries(METHODS.map((method) => [method, (...args: unknown[]) => go(method, args as never)])) as unknown as TranscriptIndexPort
 }
 
-/** A question on its way: when it was asked, and the timer that looks after it (WorkerIndex.look). */
+/** A question on its way: when it was asked, a sleep since left out, and the timer that looks after it (WorkerIndex.look). */
 interface Asked {
   worker: Worker
   method: IndexMethod
@@ -91,16 +104,17 @@ export class WorkerIndex {
   private stopped = false
   private next = 0
   private readonly waiting = new Map<number, Asked>()
-  /** When the last message of each worker came: an answer, or a word that it works on (worker.ts). */
+  /** When each worker was heard last: an answer, or a word that it works on (worker.ts). A note of changed Sessions is neither: its watch goes on while a read hangs. */
   private readonly heardAt = new WeakMap<Worker, number>()
   /** Its questions as a port. */
   readonly port: TranscriptIndexPort = portOf((method, args) => this.ask(method, args))
 
-  /** `deadlineMs`: QUESTION_DEADLINE_MS; `longestMs`: LONGEST_QUESTION_MS. */
+  /** `deadlineMs`: QUESTION_DEADLINE_MS; `longestMs`: LONGEST_QUESTION_MS; `graceMs`: GRACE_MS. */
   constructor(
     private readonly start: (stopped: boolean) => Worker,
     private readonly deadlineMs: number = QUESTION_DEADLINE_MS,
     private readonly longestMs: number = LONGEST_QUESTION_MS,
+    private readonly graceMs: number = GRACE_MS,
   ) {}
 
   /**
@@ -137,7 +151,7 @@ export class WorkerIndex {
     }
     const id = this.next++
     return new Promise((resolve, reject) => {
-      this.waiting.set(id, { worker, method, at: performance.now(), timer: this.look(id, this.deadlineMs), resolve: resolve as (answer: unknown) => void, reject })
+      this.waiting.set(id, { worker, method, at: performance.now(), timer: this.look(id, Math.min(this.deadlineMs, this.longestMs)), resolve: resolve as (answer: unknown) => void, reject })
       worker.postMessage({ id, method, args } as IndexRequest)
     })
   }
@@ -147,13 +161,23 @@ export class WorkerIndex {
    * that waited meanwhile: they are taken first (setImmediate runs after them in the same turn of the event loop).
    */
   private look(id: number, ms: number): NodeJS.Timeout {
-    return setTimeout(() => setImmediate(() => this.judge(id)), Math.max(1, Math.ceil(ms))).unref()
+    const due = performance.now() + ms
+    return setTimeout(() => setImmediate(() => this.judge(id, performance.now() - due)), Math.max(1, Math.ceil(ms))).unref()
   }
 
-  /** Whether the worker of a question that still waits hangs, or the question alone takes too long; else it waits on. */
-  private judge(id: number): void {
+  /**
+   * Whether the worker of a question that still waits hangs, or the question alone takes too long; else it waits on. `late`:
+   * how much later than asked the look comes. Past graceMs the computer slept, and the worker with it: the sleep is no
+   * wait of the question, and the worker has graceMs to be heard.
+   */
+  private judge(id: number, late: number): void {
     const asked = this.waiting.get(id)
     if (asked === undefined) return
+    if (late > this.graceMs) {
+      asked.at += late
+      asked.timer = this.look(id, this.graceMs)
+      return
+    }
     const { worker, method, at, reject } = asked
     const now = performance.now()
     const silence = this.deadlineMs - (now - Math.max(at, this.heardAt.get(worker) ?? -Infinity))
@@ -166,7 +190,7 @@ export class WorkerIndex {
     const left = this.longestMs - (now - at)
     if (left <= 0) {
       this.waiting.delete(id)
-      reject(new Error(`The transcript index did not answer ${method} within ${this.longestMs} ms, though it works on`))
+      reject(Object.assign(new Error(`The transcript index did not answer ${method} within ${this.longestMs} ms, though it works on`), { [TOO_LONG]: true }))
       return
     }
     asked.timer = this.look(id, Math.min(silence, left))
@@ -204,10 +228,10 @@ export class WorkerIndex {
     worker.unref()
     // Its first message says that it loaded (worker.ts); any message does.
     let loaded = false
-    worker.on('message', (reply: IndexReply) => {
+    worker.on('message', (message: IndexReply | WorkingNote | ChangeNote) => {
       loaded = true
-      this.heardAt.set(worker, performance.now())
-      this.settle(reply)
+      if ('id' in message || 'working' in message) this.heardAt.set(worker, performance.now())
+      if ('id' in message) this.settle(message)
     })
     let cause: Error | null = null
     worker.on('error', (error: Error) => {

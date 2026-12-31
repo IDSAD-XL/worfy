@@ -437,6 +437,14 @@ describe('the round and the Binding of a response', () => {
     expect(looks).toBeLessThanOrEqual(AGENTS * 4)
   })
 
+  it('says now and then that it goes on, also over responses it leaves out', () => {
+    let steps = 0
+    const responses = Array.from({ length: 10_000 }, (_, n) => ({ ...response('S', null, '10:00', 1), ts: n < 5000 ? 0 : at('10:00') }))
+    expect(ledger({ responses, onStep: () => void steps++ }).total.responses).toBe(5000)
+    expect(steps).toBeGreaterThanOrEqual(5)
+    expect(steps).toBeLessThan(100)
+  })
+
   it('takes the first of two Bindings of one agent, and a Session apart from its Subagents', () => {
     const built = ledger({ bindings: [bound('S', 'a', 1), bound('S', 'a', 2), bound('S', null, 3)], responses: [response('S', 'a', '10:00', 1), response('S', null, '10:00', 10), response('S', 'b', '10:00', 100)] })
     expect(tokensBy(built.tickets)).toEqual({ 'e/01': 1, 'e/03': 10, [NO_TICKET.key]: 100 })

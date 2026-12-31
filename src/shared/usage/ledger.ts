@@ -61,7 +61,12 @@ export interface LedgerInput {
    * other folders and the Orchestrator are no Ticket's, so none of them is in it.
    */
   ticket?: string
+  /** Called now and then while the responses are placed (STEP_RESPONSES), for a caller that says it works on. */
+  onStep?: () => void
 }
+
+/** After how many responses onStep is called: the call costs nothing beside them, and a step lasts a few ms. */
+const STEP_RESPONSES = 1024
 
 /** Where a response belongs: its role, its Epic and its Ticket (`<epic>/<NN>`; null for «No Ticket» and the Orchestrator). */
 export interface LedgerPlace {
@@ -510,7 +515,9 @@ export function buildLedger(input: LedgerInput): Ledger {
     for (const name of Object.keys(slices) as (keyof typeof slices)[]) slices[name].add(keys[name], counts)
   }
 
+  let placed = 0
   for (const response of input.responses) {
+    if (++placed % STEP_RESPONSES === 0) input.onStep?.()
     if (!inPeriod(response.ts)) continue
     const place = placeOfResponse(response)
     if (ticketOnly !== undefined && place.ticket !== ticketOnly) continue

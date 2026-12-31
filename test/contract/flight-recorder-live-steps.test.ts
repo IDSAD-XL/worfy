@@ -416,6 +416,29 @@ describe('the view the steps of a live Run make', () => {
     live.dispose()
   })
 
+  it('goes on after a question a working worker took too long for: the next step asks it again', async () => {
+    await writeFile(journalFile, entry('run-started', 0, { vendor: 'codex' }) + wave(1, 1, { session: 'thr_1' }))
+    const over = { history: (): HistoryPart => ({ list: () => Promise.resolve([]), read: () => Promise.resolve([]) }) }
+    const timelines = new RunTimelines(new RunReads({ env: { WORFY_CLAUDE_HOME: home } }))
+    // The error such a question fails with, as the index gives it (test/contract/transcript-index-worker.test.ts).
+    const busy = new WorkerIndex(() => new Worker("const { parentPort } = require('node:worker_threads'); setInterval(() => parentPort.postMessage({ working: true }), 20)", { eval: true }), ms(10_000), 50)
+    indexes.push(busy)
+    const asks = { slow: false }
+    const index = { runGrew: timelines.runGrew.bind(timelines), runClose: timelines.runClose.bind(timelines), runTimeline: (...each: Parameters<RunTimelines['runTimeline']>) => (asks.slow ? busy.port.runTimeline(...each) : timelines.runTimeline(...each)) }
+    const live = recorder({ ...over, index })
+    const window = patched(1)
+    window.view = await live.open(PROJECT, run, window)
+    asks.slow = true
+    await appendFile(journalFile, entry('run-stopped', 20, { reason: 'tickets-done' }))
+    await live.tick()
+    await live.tick()
+    expect([window.patches.length, window.wholes, window.view.timeline.live]).toEqual([0, 0, true])
+    asks.slow = false
+    await live.tick()
+    expect([window.patches.length + window.wholes, window.view.timeline.live, window.view.error]).toEqual([1, false, null])
+    live.dispose()
+  })
+
   it('takes the last line of the Journal although a second window\'s open read it and failed', async () => {
     await writeFile(journalFile, entry('run-started', 0, { vendor: 'codex' }) + wave(1, 1, { session: 'thr_1' }))
     const over = { history: (): HistoryPart => ({ list: () => Promise.resolve([]), read: () => Promise.resolve([]) }) }

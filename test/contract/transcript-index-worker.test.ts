@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { LedgerQuestion } from '../../src/main/usage/ledger-view'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
-import { inThread, QUESTION_DEADLINE_MS, WorkerIndex, withFallback, workerStopped } from '../../src/main/usage/transcript-index/client'
+import { inThread, QUESTION_DEADLINE_MS, tookTooLong, WorkerIndex, withFallback, workerStopped } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
 import { SavedIndex, savedName } from '../../src/main/usage/transcript-index/store'
 import { readNewLines } from '../../src/main/claude-home/tail'
@@ -359,9 +359,62 @@ describe('the worker thread of the transcript index, when it stops or hangs', ()
       const lost: unknown = await index.port.otherProjects(OTHERS, 'linux').catch((caught: unknown) => caught)
       expect(lost).toBeInstanceOf(Error)
       expect((lost as Error).message).toMatch(/did not answer otherProjects within/u)
-      expect(workerStopped(lost)).toBe(false)
+      expect([workerStopped(lost), tookTooLong(lost)]).toEqual([false, true])
       expect(await index.port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 8 })
       expect(started).toBe(1)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that this thread did not hear for a sleep of the computer is given a moment to speak before it is judged', async () => {
+    // Both threads stand still, as in a sleep, past every limit of the question. The worker says that it works soon after they
+    // wake, and answers past the grace: the sleep is no wait of the question, or it would have taken too long.
+    const GRACE = ms(400)
+    const LONGEST = ms(2_000)
+    let started = 0
+    const woken = new Int32Array(new SharedArrayBuffer(4))
+    const index = new WorkerIndex(
+      () => {
+        started++
+        return new Worker(
+          `const { parentPort, workerData } = require('node:worker_threads'); parentPort.on('message', (m) => { Atomics.wait(workerData, 0, 0); setInterval(() => parentPort.postMessage({ working: true }), 50); setTimeout(() => parentPort.postMessage({ id: m.id, ok: true, answer: { usage: [], unreadable: 9 } }), ${GRACE * 1.5}) })`,
+          { eval: true, workerData: woken },
+        )
+      },
+      ms(700),
+      LONGEST,
+      GRACE,
+    )
+    try {
+      const asked = index.port.otherProjects(OTHERS, 'linux')
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LONGEST * 1.1)
+      Atomics.store(woken, 0, 1)
+      Atomics.notify(woken, 0)
+      expect(await asked).toEqual({ usage: [], unreadable: 9 })
+      expect(started).toBe(1)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that says nothing after a sleep of the computer either is stopped', async () => {
+    const GRACE = 200
+    const index = new WorkerIndex(() => fake('mute'), 300, ms(60_000), GRACE)
+    try {
+      const asked = index.port.otherProjects(OTHERS, 'linux').catch((caught: unknown) => caught)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300 + GRACE + 200)
+      expect(workerStopped(await asked)).toBe(true)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that only tells of changed Sessions is not heard: it hangs all the same, and is stopped', async () => {
+    const index = new WorkerIndex(() => running("port.on('message', () => setInterval(() => port.postMessage({ changed: null }), 20))"), 300, ms(20_000))
+    try {
+      const lost: unknown = await index.port.otherProjects(OTHERS, 'linux').catch((caught: unknown) => caught)
+      expect(workerStopped(lost)).toBe(true)
     } finally {
       await index.close()
     }
