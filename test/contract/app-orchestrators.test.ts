@@ -24,7 +24,7 @@ import type { OpenRequestEvent } from '../../src/shared/agent/events'
 import type { PipelineSnapshot, PipelineTicket } from '../../src/shared/ipc/pipeline'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
-import { removeTestTree } from '../remove'
+import { removeTestTree, saveLayoutNow } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
@@ -124,6 +124,7 @@ afterEach(async () => {
     child.kill('SIGKILL')
     await exited
   }
+  await saveLayoutNow()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
 })

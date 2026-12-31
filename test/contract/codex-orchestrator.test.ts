@@ -49,7 +49,7 @@ import { DEFAULT_SETTINGS, type SessionSettings } from '../../src/shared/agent/s
 import type { JournalEvent } from '../../src/shared/autopilot/journal'
 import { RECHECK_MS, RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import { ORCHESTRATOR_HEIGHT, ORCHESTRATOR_KIND, ORCHESTRATOR_WIDTH, readOrchestratorData } from '../../src/shared/ipc/orchestrator'
-import { ownerCheckListText } from '../../src/shared/actions/render-template'
+import { ownerCheckListText, ownerChecksMessages } from '../../src/shared/actions/render-template'
 import { DEFAULT_ACTION_TEMPLATES, PLUGIN_HARNESS_TEMPLATES } from '../../src/shared/projects/action-templates'
 import { CLAUDE_CAPABILITIES, type Capabilities } from '../../src/shared/vendors/capabilities'
 import type { VendorId } from '../../src/shared/vendors/vendor'
@@ -486,13 +486,16 @@ describe('Autopilot on a Codex Orchestrator (worfy-multi-vendor ticket 37)', () 
   })
 
   // worfy-polish ticket 613: only Claude Code of this build surely reads a list of checks ("Accept by use", ticket 602).
-  it.each<[string, VendorId, number]>([
-    ['Codex', 'codex', 1],
-    ['Claude Code', 'claude', 0],
-  ])('New Orchestrator Session on %s: a list of checks that waits in the queue is named in the chat', async (_name, next, told) => {
+  const template = PLUGIN_HARNESS_TEMPLATES.ownerCheck
+  const checks = ownerCheckListText({ template, file: '/data/owner-checks/list.json', items: [{ epic: EPIC, num: 1, item: 1 }, { epic: EPIC, num: 1, item: 2 }], words: 'accepted by use' })!
+  const decisions = ownerChecksMessages({ template, date: '2026-12-31', decisions: [{ epic: EPIC, num: 1, item: 1, verdict: 'fail', platform: 'mac', copy: 'stable', sha: '3f2a1b9', words: 'No.', itemHash: '0123456789abcdef' }] })![0]!.text
+  it.each<[string, string, VendorId, number, string]>([
+    ['checks', 'Codex', 'codex', 1, checks],
+    ['checks', 'Claude Code', 'claude', 0, checks],
+    ['decisions', 'Codex', 'codex', 1, decisions],
+  ])('a list of %s that waits in the queue at a New Orchestrator Session on %s is named in the chat', async (_what, _name, next, told, list) => {
     let vendor: VendorId = 'claude'
     const h = harness({ vendor: () => vendor, scripts: ['turn'] })
-    const list = ownerCheckListText({ template: PLUGIN_HARNESS_TEMPLATES.ownerCheck, file: '/data/owner-checks/list.json', items: [{ epic: EPIC, num: 1, item: 1 }, { epic: EPIC, num: 1, item: 2 }], words: 'accepted by use' })!
     h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!).adoptQueue({ items: [{ id: 'q-1', text: list, attachments: [] }], paused: true })
     vendor = next
     const view = await h.orchestrators.newConversation(PROJECT)

@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runTool, type Tool } from '../../src/main/harness/install'
 import { followCopyCommands } from '../../src/main/update/left-commands'
 import { readUpdateState } from '../../src/main/update/state'
-import { killRunningHarnessScripts } from '../../src/main/workflow/profile'
+import { killRunningHarnessScripts, noteCopyCommands } from '../../src/main/workflow/profile'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
@@ -27,6 +27,8 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-commands-end-')))
 })
 afterEach(() => {
+  // Else the commands of the next test are written into the state of Update of this one, in its folder made again.
+  noteCopyCommands(null)
   removeTestTree(root)
 })
 

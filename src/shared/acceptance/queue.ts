@@ -10,10 +10,10 @@
 //   (ADR-0107), so a Ticket `done` there, and not done only in its worktree branch, has its change merged. A Ticket
 //   done without a PR (Silent mode, `local-green`) reads the same.
 import { whoWaits } from '../asks/who-waits'
-import type { AcceptanceGroup, AcceptanceGroupName, AcceptanceRow, AcceptanceSent, AcceptanceStable, AcceptanceTicket } from '../ipc/acceptance'
+import type { AcceptanceGroup, AcceptanceGroupName, AcceptanceRecipe, AcceptanceRow, AcceptanceSent, AcceptanceStable, AcceptanceTicket } from '../ipc/acceptance'
 import { ACCEPTANCE_GROUPS } from '../ipc/acceptance'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../workflow/types'
-import { doneOnlyInBranch } from '../workflow/waves'
+import { doneOnlyInBranch, inWork } from '../workflow/waves'
 
 /** Items of Tickets closed more than this many days ago go to Older (spec Q1). */
 export const OLDER_AFTER_DAYS = 14
@@ -38,6 +38,11 @@ export interface QueueOptions {
   stable?: (projectId: string, ticket: Ticket) => AcceptanceStable | null
   /** The decision sent for an item and not recorded yet (src/main/acceptance/sent-store.ts); none by default. */
   sent?: (projectId: string, ticket: Ticket, item: EvidenceItem) => AcceptanceSent | null
+  /**
+   * What the Check recipe of an item says (src/main/acceptance/recipes.ts), asked only for an item with one that can be looked
+   * at now, did not fail and has no decision on its way; undefined while it is read.
+   */
+  recipe?: (projectId: string, ticket: Ticket, item: EvidenceItem) => AcceptanceRecipe | undefined
 }
 
 /** A manual item without `[x]` that is not verified: a check that waits for the owner. A failed one waits too. */
@@ -74,6 +79,22 @@ export const waitsForYou = (ticket: Ticket): boolean => asksQuestion(ticket) || 
 /** A Ticket done in the checkout: its change is merged. */
 const merged = (ticket: Ticket): boolean => ticket.state === 'done' && !doneOnlyInBranch(ticket)
 
+/**
+ * Why what a Ticket made cannot be looked at now (worfy-guided-acceptance ticket 03); null when it can: it is merged, or it
+ * waits for the owner, or it is an acceptance Ticket nobody has blocked on the owner: open, not claimed, every blocker done and
+ * nothing left in it but the owner's own checks. The groups do not ask this: such an item stays in In work there. `tickets`:
+ * the Project's.
+ */
+export function whyNotChecked(ticket: Ticket, tickets: readonly Ticket[]): string | null {
+  if (merged(ticket) || blockedOnOwner(ticket)) return null
+  const name = `Ticket ${String(ticket.num).padStart(2, '0')}`
+  if (inWork(ticket)) return `${name} is in work`
+  if (ticket.state !== 'open') return `${name} is not done yet`
+  if (!ticket.blockedParsed || !ticket.blockedNums.every((num) => tickets.some((each) => each.epic === ticket.epic && each.num === num && merged(each)))) return `${name} waits for other Tickets`
+  return (ticket.evidence ?? []).every((item) => item.manual || item.checked) ? null : `${name} has an item of the agents that is not ticked yet`
+}
+export const canBeChecked = (ticket: Ticket, tickets: readonly Ticket[]): boolean => whyNotChecked(ticket, tickets) === null
+
 /** The group of an item that waits; `stable` gives its Ticket's Stable copy line, asked only for the last choice. */
 function groupOf(ticket: Ticket, item: EvidenceItem, now: number, stable: () => AcceptanceStable | null): AcceptanceGroupName {
   if (item.state === 'failed') return 'failed'
@@ -104,6 +125,10 @@ const ticketOf = (project: QueueProject, ticket: Ticket): AcceptanceTicket => ({
 export function acceptanceQueue(projects: readonly QueueProject[], options: QueueOptions): AcceptanceGroup[] {
   const rows = new Map<AcceptanceGroupName, { order: [number, string, number, number]; row: AcceptanceRow }[]>(ACCEPTANCE_GROUPS.map((group) => [group, []]))
   projects.forEach((project, at) => {
+    const recipeOf = (ticket: Ticket, item: EvidenceItem, ask: NonNullable<QueueOptions['recipe']>): AcceptanceRecipe | undefined => {
+      const why = whyNotChecked(ticket, project.model.tickets)
+      return why === null ? ask(project.projectId, ticket, item) : { state: 'later', why }
+    }
     for (const ticket of project.model.tickets) {
       const items = ticket.evidence ?? []
       const waiting = items.filter(itemWaitsForOwner)
@@ -117,13 +142,16 @@ export function acceptanceQueue(projects: readonly QueueProject[], options: Queu
       const stable = (): AcceptanceStable | null => (line === undefined ? (line = options.stable?.(project.projectId, ticket) ?? null) : line)
       for (const item of waiting) {
         const group = groupOf(ticket, item, options.now, stable)
+        const sent = options.sent?.(project.projectId, ticket, item) ?? null
+        const recipe = item.check !== undefined && group !== 'failed' && sent?.state !== 'sent' && options.recipe !== undefined ? recipeOf(ticket, item, options.recipe) : undefined
         const row: AcceptanceRow = {
           kind: 'item',
           ticket: ticketOf(project, ticket),
           item,
           prepared,
-          sent: options.sent?.(project.projectId, ticket, item) ?? null,
+          sent,
           stable: group === 'ready' || group === 'update' ? stable() : null,
+          ...(recipe === undefined ? {} : { recipe }),
         }
         rows.get(group)!.push({ order: [at, ticket.epic, ticket.num, item.index], row })
       }

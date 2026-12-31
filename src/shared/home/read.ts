@@ -56,7 +56,8 @@ export type HomeProjectShown = z.output<typeof homeProjectShown>
 export type HomeFinished = z.output<typeof homeFinishedSchema>
 export type HomeResultShown = z.output<typeof homeResultSchema>
 
-const homeShown = z.object({ projects: z.array(homeProjectShown) })
+/** Reads the answer, and also what the phone has written down of one: an app that was updated reads that of the app before it. */
+export const homeShown = z.object({ projects: z.array(homeProjectShown) })
 /** The answer as the phone has it. */
 export type HomeShown = z.output<typeof homeShown>
 

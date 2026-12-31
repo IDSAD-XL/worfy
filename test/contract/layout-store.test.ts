@@ -126,6 +126,9 @@ afterEach(async () => {
   // Before the folder goes: the Layout store saves a moment after the last change, and a save
   // that came after the removal made the folder again.
   await saveLayoutNow()
+  // A test that ends with a write that cannot succeed leaves the store trying again: its next try
+  // finds the folder gone, makes it again and succeeds.
+  for (const { projectId } of store.unsaved()) store.forget(projectId)
   delete process.env.WORFY_DATA_DIR
   removeTestTree(scratch)
 })
@@ -625,6 +628,18 @@ describe('layout store: saving', () => {
     // Nothing pending: no second write.
     vi.advanceTimersByTime(LAYOUT_SAVE_DELAY_MS * 10)
     expect(writes).toHaveLength(1)
+  })
+
+  it('with no quiet period writes before the operation is answered, and once for each', async () => {
+    const { LayoutStore } = await import('../../src/main/layout/store')
+    const writes: Layout[] = []
+    const local = new LayoutStore(() => join(dataDir, PROJECT), { delayMs: 0, write: (_file, layout) => writes.push(layout) })
+    local.apply(PROJECT, note('n1'))
+    expect(writes).toHaveLength(1)
+    local.apply(PROJECT, { op: 'move', id: 'n1', x: 5, y: 5 })
+    expect(writes.map((each) => nodeOf(each, 'n1')?.x)).toEqual([expect.any(Number), 5])
+    local.flushAll()
+    expect(writes).toHaveLength(2)
   })
 
   it('writes the pending Layout at once when the app quits', async () => {

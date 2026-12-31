@@ -37,6 +37,7 @@ const RESUMED = 'f0000000-0000-4000-8000-0000000000c3'
 let scratch: string
 let scripts: string
 let registries: SessionRegistry[] = []
+const lives: LiveSessions[] = []
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-live-sessions-')))
@@ -56,9 +57,12 @@ beforeEach(() => {
   writeFileSync(join(scripts, 'permission.jsonl'), asks.replaceAll('mkdir -p build/one', 'git push origin main').replaceAll('ls -la build', 'gh pr merge 7'))
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // In the app's order at a quit; a write still under way would make the folder again after the removal.
+  for (const live of lives) live.stop()
   for (const registry of registries) registry.closeAll()
   registries = []
+  for (const live of lives.splice(0)) await live.settled()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
 })
@@ -72,6 +76,7 @@ function harness(script: string, releases?: FakeReleases, record?: (call: FakeCa
   const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: scripts, script, ...(releases === undefined ? {} : { releases }), ...(record === undefined ? {} : { record }) }))
   registries.push(registry)
   const live = liveSessionsOf(registry, () => dataDir())
+  lives.push(live)
   return { registry, live }
 }
 
@@ -229,6 +234,7 @@ describe('live-sessions.json on the fake agent', () => {
       dirOf: () => dataDir(),
       fs,
     })
+    lives.push(live)
     const session = registry.start(join(scratch, 'repo'), undefined, () => undefined)
     live.node(nodeView(session.id))
     await vi.waitFor(() => expect(session.state).toBe('idle'))
@@ -323,6 +329,7 @@ describe('live-sessions.json on the fake agent', () => {
           rm: (file) => (locked && file === fileOf() ? Promise.reject(new Error('EBUSY: the file is held')) : rm(file, { force: true })),
         },
       })
+      lives.push(live)
       registry.holdYes((toolUseId, over) => live.beforeYes(toolUseId, over))
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
       try {

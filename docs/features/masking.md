@@ -65,13 +65,46 @@ without quotes ends at the backtick that closes its inline code, and before a `|
 the mark stays in the text, and the table holds the password alone. A mark in the middle, inside quotes or inside the
 inline code is a part of the password, and so is one at the end when the password has a `{` or `<` of its own.
 
+**The next command stays in sight.** A value of a secret in a command line ends where a shell runs something else, so a
+permission request shows it: `DB_PASSWORD=X;rm -rf .` goes as `DB_PASSWORD=‹PASSWORD_1›;rm -rf .`. Masking does not know
+whether a shell reads the text, and an `.env` file has passwords with the same marks, so only a sure sign ends a value.
+This is one rule for all forms of a secret (`src/shared/masking/value-end.ts`):
+
+- Without quotes a value ends before `;`, `&` or `|`, in PowerShell and cmd too, when one of these stands behind the mark:
+  the name of a known command (`rm`, `python3`, `Remove-Item`, `del`; the list is in
+  `src/shared/masking/command-names.ts`), a path to a program or a script (`./run`, `/usr/bin/x`, `C:\x`, `bin/x`,
+  `node_modules/.bin/x`, `tools/x.py`) or a variable (`$CMD`). A name that is a word of the language too (`find`, `date`,
+  `go`) counts with a space and more of the line behind it. Before `<` and `>` a value ends when a path or a file with an
+  extension follows (`>out.txt`).
+- An option behind an unknown name is no sign: in `curl -u bob:X&rain -X POST` it is one of `curl`.
+- The value ends at the mark the command stands behind: of `X;Kq8;rm -rf .` only `;rm -rf .` is shown.
+- A substitution with such a command in it is shown and the value on both sides of it is hidden, in double quotes too:
+  `"X$(rm -rf .)Y"`. The same holds for `` `…` `` and `<(…)`. The secrets inside a substitution are hidden as anywhere.
+- In single quotes the value is hidden whole. In double quotes all but such a substitution is, whatever file the quotes
+  stand in: `password = "X$(rm)Y"` of a TOML file shows `$(rm)`. A mark behind a backslash is a part of the password, but
+  in `set NAME=…` of cmd, which has no such escape. A string of JSON, the value of a pair `name: value` and the password
+  of a URL before its `@host` are never cut.
+- A password the Session's table has whole, from a text with quotes for one, has no command in it for this rule.
+- In doubt the value goes on: `X;7Wz2`, `X&rain&2024`, `X;DB_HOST=db` and `X&amp;Y` are hidden whole.
+- Four forms read a password without quotes up to its first mark, whatever follows, and show the rest: `mysql -pX`,
+  `$env:NAME=X`, `set NAME=X` and a `NAME=X` in the middle of a line (`docker run -e NAME=X`).
+
+So a command in no list is hidden though it runs, with arguments too: `X;deploy`, `X;deploy --all`, `X;tools/deploy x`; the
+arguments are shown. And a password without quotes shows its end when a piece of it reads as a command by chance
+(`X&rm&Y`). A test holds the share: of random passwords with letters, digits and marks, 20 to 64 characters long, at most
+2 of 1000 show six characters or more by this rule. It holds for an `.env` file, `curl -u`, `mysql -p`, `--password`,
+`NAME=X` before a command and in `docker run -e`, and the password of a URL, also with an option, a path or a variable
+behind the password. A password that has a path or a variable in it, `X;/ab/Y` or `X&$ABCD`, always shows its end. In
+single quotes none does.
+
 **A line `NAME=value`.** Where a secret name starts a line, as in an `.env` file, with no space around `=`, the value
-goes up to a space or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its start and in the
-middle. At its end they stay in the text, as `]`, a quote, a backtick and `…` do: `X;` and `X` get one placeholder, and a
-password that really ends with such a mark shows the mark. `export`, spaces and the mark of a diff, a list, a comment or a
-quotation may stand before the name. A value with a mark in the middle is two values of the table, each with its own
-placeholder: the part before the first mark, when it has 4 characters or more, and the rest from the mark on. So the
-history a Linked machine reads hides the first part alone too: after `DB_PASSWORD=X;./run` it hides `login with X`.
+goes up to a space, the next command or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its
+start and in the middle when no command stands behind them. At its end they stay in the text, as `]`, a quote, a backtick
+and `…` do: `X;` and `X` get one placeholder, and a password that really ends with such a mark shows the mark.
+`export`, spaces and the mark of a diff, a list, a comment or a quotation may stand before the name. A value with a mark
+in the middle is two values of the table, each with its own placeholder: the part before the first mark, when it has 4
+characters or more, and the rest from the mark on. So the history a Linked machine reads hides the first part alone
+too: after `DB_PASSWORD=X;7Wz2` it hides `login with X`.
 `A_TOKEN=1234;B=2` is hidden whole in the same way, and so is a value that starts inside it and goes on after a space,
 such as `A_TOKEN=1234;CARD=4111 1111 …`. For a name in lower case, as in a form body, `password=…&user=bob` ends before
 `&user=`; and as such a line may be code, the value is not hidden when it has letters only before the first mark
@@ -452,13 +485,14 @@ value of a line `NAME=value` with a mark in the middle goes as two placeholders 
 password beside one the table knows is hidden: `DB_PASSWORD=X;API_TOKEN=Y` shows neither when only `X` is known. When a
 new password gets one placeholder together with what stands beside it, the table holds the password alone too, so a later
 text that repeats it is masked, and so is a password found inside a value the table knows whole. The rest of such a line,
-and of a pair `password: value`, is in the table to be put back in place of its placeholder. When it reads as the next command or setting (`|production`,
-`;restart`, `,enabled`, `;Uid=sa;Pwd=`, `;PORT=5432`), it is hidden only right behind the value it followed or behind
+and of a pair `password: value`, is in the table to be put back in place of its placeholder. When it reads as a word or the
+next setting (`|production`, `;restart`, `,enabled`, `;Uid=sa;Pwd=`, `;PORT=5432`), it is hidden only right behind the value it followed or behind
 another secret, and `the job |production is up` stays as it is; a value of the table inside it is hidden all the same. Any
 other may be the second half of a password and is hidden wherever it stands: with a digit in it, with capitals and small
 letters mixed, 16 characters long without a mark, behind another mark (`)battery`), or with a value under the name of a
-secret (`;Pwd=hunter`). In a table saved by an earlier version each rest is hidden everywhere. Two values of the table
-that overlap in a text are hidden as one.
+secret (`;Pwd=hunter`). In a table saved by an earlier version each rest is hidden everywhere. A Session masked by an earlier
+version may hold a command as such a rest (`;reboot`): there it stays hidden right behind the same password. Two values
+of the table that overlap in a text are hidden as one.
 A value in the input of a tool, or in another object an agent wrote, is read with the key it stands under: the
 `password` of an MCP call `{"user": "app", "password": "…"}` is hidden, with one placeholder whatever marks it has, in a
 nested object or a list too, and a number under such a key. Under any other key, and in a list that is the whole input, a

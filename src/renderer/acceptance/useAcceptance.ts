@@ -9,6 +9,7 @@ import type { AcceptanceGroupName, AcceptanceItemRow, AcceptanceRow, AcceptanceS
 import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import type { OwnerCheckCopy, OwnerCheckPlatform, OwnerCheckVerdict } from '../../shared/projects/action-templates'
 import { invoke, readableReason, subscribe } from '../ipc'
+import { leaveForRow } from './useSitting'
 
 /** Something this window keeps for one item: the item is its text; `index` is the number it had then. */
 interface Kept {
@@ -303,7 +304,7 @@ export function toggleGroup(group: AcceptanceGroupName): void {
 
 /**
  * Selects the row of `target` and opens its group: its item; without one, the Ticket's own row in Waits for you, else its
- * first item. False when the queue has none.
+ * first item. A check of a Sitting or its summary on the screen gives way to the list. False when the queue has none.
  */
 export function focusAcceptance(target: { projectId: string; epic: string; num: number; item?: number }): boolean {
   const { state } = useAcceptanceStore.getState()
@@ -312,6 +313,7 @@ export function focusAcceptance(target: { projectId: string; epic: string; num: 
   )
   const found = target.item === undefined ? (rows.find(({ row }) => row.kind === 'ticket') ?? rows[0]) : rows.find(({ row }) => row.kind === 'item' && row.item.index === target.item)
   if (found === undefined) return false
+  leaveForRow()
   useAcceptanceStore.setState((store) => ({ open: { ...store.open, [found.group]: true }, selected: rowKey(found.row), jump: true }))
   return true
 }

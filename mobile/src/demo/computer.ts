@@ -8,6 +8,7 @@ import { AAD, CODE_SALT, fromBase64, toBase64 } from '../link/pairing'
 import { PAIR_PATH, PROTOCOL } from '../link/sockets'
 import { ascii, bytesToHex, hexToBytes, type Keys, keysOf, same, scalarOf, secretOf, shareOf } from '../link/spake2'
 import type { Nearby, Opened, Wire, WireEvents } from '../link/wire'
+import { type Answers, keptHome, madeHome, type MadeKind } from './home'
 
 interface Made {
   id: string
@@ -21,7 +22,7 @@ const ATTIC: Made = { id: '22222222-2222-4222-8222-222222222222', name: 'Attic P
 /** An answer beside its channel: the type check holds it to the contract. */
 const answer = <N extends string, I extends z.ZodType, O extends z.ZodType>(channel: InvokeChannel<N, I, O>, value: z.input<O>): [string, unknown] => [channel.name, value]
 
-/** Every ticket that adds a screen adds here what the screen reads. */
+/** Every ticket that adds a screen adds what the screen reads: here, or in home.ts when it belongs to a Project. */
 const ANSWERS = new Map<string, unknown>([answer(linkPing, { id: STUDIO.id, name: STUDIO.name, protocol: PROTOCOL, build: '1.4.0+demo' })])
 
 /** The code a made-up computer shows; every other one is wrong. */
@@ -39,6 +40,8 @@ interface Scene {
   fresh?: boolean
   /** The Keychain cannot be read. */
   locked?: boolean
+  /** The Projects of a computer; `usual` for the Studio Mac and `other` for the Attic PC when it is not named, `none`: its worfy knows no list. */
+  home?: Record<string, MadeKind | 'none'>
 }
 
 /** By the value of WORFY_DEMO. */
@@ -58,7 +61,19 @@ export const SCENES: Record<string, Scene> = {
   stranger: { linked: [STUDIO], how: { [STUDIO.id]: 'stranger' } },
   found: { linked: [STUDIO, ATTIC], fresh: true },
   locked: { linked: [], locked: true },
+  both: { linked: [STUDIO, ATTIC], nearby: [STUDIO, ATTIC] },
+  empty: { linked: [STUDIO], home: { [STUDIO.id]: 'empty' } },
+  old: { linked: [STUDIO], home: { [STUDIO.id]: 'none' } },
+  stopped: { linked: [STUDIO], home: { [STUDIO.id]: 'stopped' } },
+  cut: { linked: [STUDIO], home: { [STUDIO.id]: 'cut' } },
+  elsewhere: { linked: [STUDIO], home: { [STUDIO.id]: 'elsewhere' } },
+  waits: { linked: [STUDIO], home: { [STUDIO.id]: 'waits' } },
+  stuck: { linked: [STUDIO], home: { [STUDIO.id]: 'stuck' } },
+  lost: { linked: [STUDIO], home: { [STUDIO.id]: 'lost' } },
+  unread: { linked: [STUDIO], home: { [STUDIO.id]: 'unread' } },
+  many: { linked: [STUDIO], home: { [STUDIO.id]: 'many' } },
 }
+const homeOf = (scene: Scene, { id }: Made): MadeKind | 'none' => scene.home?.[id] ?? (id === ATTIC.id ? 'other' : 'usual')
 
 /** 14:05 of today, or of yesterday before that hour: the pictures of two days look the same. */
 function lastSeen(): number {
@@ -79,6 +94,14 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
   )
   const files = new Map<string, string>()
   if (scene.fresh !== true && kept.size > 0) files.set('seen.json', JSON.stringify({ lastSeen: Object.fromEntries(scene.linked.map(({ id }) => [id, lastSeen()])), removed: [], leftAt: null }))
+  // What was read before the app was closed: the pages of a computer that is not there.
+  const lists = scene.linked.flatMap((one) => {
+    const kind = homeOf(scene, one)
+    return kind === 'none' ? [] : [[one.id, { ...keptHome(kind, lastSeen()), at: lastSeen() }] as const]
+  })
+  if (scene.fresh !== true && lists.length > 0) files.set('home.json', JSON.stringify(Object.fromEntries(lists)))
+  /** Computers that went away while the app was open. */
+  const lost = new Set<string>()
   const phone = { id: '99999999-9999-4999-8999-999999999999', name: 'iPhone', fingerprint: '99'.repeat(32) }
   const random = (bytes: number): string => Array.from({ length: bytes }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join('')
   const sockets = new Map<number, (frame: { t: string } & Record<string, unknown>) => void>()
@@ -110,6 +133,17 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
 
   function connection(socket: number, made: Made): (frame: { t: string } & Record<string, unknown>) => void {
     const access = scene.access?.[made.id] ?? 'all'
+    const kind = homeOf(scene, made)
+    const answers: Answers =
+      kind === 'none'
+        ? new Map()
+        : madeHome(kind, {
+            push: (channel, payload) => tell(socket, { t: 'event', channel, payload }),
+            lose: () => {
+              lost.add(made.id)
+              end(socket, 1006)
+            },
+          })
     tell(socket, { t: 'msg', name: 'hello', payload: { id: made.id, name: made.name, protocol: PROTOCOL, build: '1.4.0+demo', port: 51234, stream: random(9), addresses: ['100.64.0.20:51234', made.address] } })
     tell(socket, { t: 'msg', name: 'projects-access', payload: { on: access !== 'off', level: access } })
     if (scene.how?.[made.id] === 'sleeps') {
@@ -120,7 +154,14 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
       if (frame.t === 'msg' && frame.name === 'revoked') end(socket, 4004)
       if (frame.t !== 'call') return
       const channel = String(frame.channel)
-      const result = channel === 'link.continue' ? { ok: true, value: false } : ANSWERS.has(channel) ? { ok: true, value: ANSWERS.get(channel) } : { ok: false, error: `the made-up computer does not know ${channel}` }
+      const given = answers.get(channel)
+      let result: object
+      try {
+        const value = given === undefined ? ANSWERS.get(channel) : given((frame.input ?? {}) as Record<string, unknown>)
+        result = channel === 'link.continue' ? { ok: true, value: false } : value === undefined ? { ok: false, error: `${channel}: not open to Linked machines` } : { ok: true, value }
+      } catch (error) {
+        result = { ok: false, error: (error as Error).message }
+      }
       tell(socket, { t: 'result', id: frame.id, result })
     }
   }
@@ -131,7 +172,7 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
     const made = to.address.startsWith('100.64.') ? undefined : [STUDIO, ATTIC].find(({ address }) => address === to.address)
     const how = made === undefined ? 'gone' : scene.how?.[made.id]
     if (how === 'silent') return new Promise(() => undefined)
-    if (made === undefined || how === 'gone' || (how === 'sleeps' && slept)) return { how: 'unreachable', why: 'refused' }
+    if (made === undefined || lost.has(made.id) || how === 'gone' || (how === 'sleeps' && slept)) return { how: 'unreachable', why: 'refused' }
     if (how === 'stranger') return { how: 'stranger' }
     if (how === 'removed') return { how: 'refused', status: 401, body: 'unauthorized' }
     if (how === 'newer' || how === 'older') return { how: 'refused', status: 400, body: `worfy link protocol mismatch: this Machine (worfy 9.9.9) speaks link protocol ${how === 'newer' ? PROTOCOL + 1 : PROTOCOL - 1}` }

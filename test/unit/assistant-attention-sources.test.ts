@@ -2,7 +2,7 @@
 // fields, the waits are counted for every Project of the Machine with no window open, and what came while worfy was
 // closed becomes an item after the start. Fixture events take the shape the events measurement saw
 // (the events measurement of the proactive-runtime map, docs/product/proactive-runtime/): rules (d), (e) and (f).
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -918,6 +918,17 @@ describe('catching up after the start', () => {
     await settle()
     expect(two.core.items(ALPHA.id).map((item) => [item.kind, item.startedAt])).toEqual([['run-stopped', Date.parse('2026-11-20T09:00:00.000Z')]])
     two.stop()
+  })
+
+  it('a journal read to its end after the stop is taken no more: nothing is written into the data folder (worfy-polish ticket 620)', async () => {
+    const root = join(temp, `stopped-in-the-read-${roots++}`)
+    const h = harness({}, { root, journal: [[runStopped('2026-11-13T12:30:00.000Z')]] })
+    const { core, stop } = installAttentionCore(h.sources)
+    stop()
+    removeTree(root)
+    await settle()
+    expect(core.items(ALPHA.id)).toEqual([])
+    expect(existsSync(root)).toBe(false)
   })
 })
 

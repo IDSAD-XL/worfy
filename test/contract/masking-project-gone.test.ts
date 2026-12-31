@@ -112,6 +112,8 @@ afterEach(async () => {
     session.close()
     await session.exited()
   }
+  // The journal of their states makes its folder again when it is written after the removal.
+  await app.sessionStatesWritten()
   vi.doUnmock('../../src/shared/projects/action-templates')
   vi.unstubAllEnvs()
   removeTestTree(root)

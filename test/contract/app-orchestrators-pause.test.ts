@@ -24,7 +24,7 @@ import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexSessions } from '../../src/main/vendors/codex/session'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, type LiveSession } from '../../src/shared/agent/live-sessions'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
-import { removeTestTree } from '../remove'
+import { removeTestTree, saveLayoutNow } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 import { ghWorld } from './gh-world'
@@ -189,6 +189,7 @@ afterEach(async () => {
     child.kill('SIGKILL')
     await exited
   }
+  await saveLayoutNow()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
@@ -200,6 +201,9 @@ const CONTINUE = expect.stringMatching(CUT)
 
 /** The Orchestrator cut off in a turn a minute ago, its Project paused or not, and the continuation of this start run; `prompts` are its messages. */
 async function startAfterRestart(paused: boolean, options: { queue?: LiveSession['queue']; kind?: LiveSession['kind']; state?: LiveSession['state']; vendor?: Agent; beforeRun?: () => void | Promise<void> } = {}) {
+  // As worfy at its quit. afterEach reaches the store of the last start alone: a change this one still held was written
+  // after the folder was gone, and made it again.
+  await saveLayoutNow()
   vi.resetModules()
   const { continueAfterRestart, sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
   const { sharedNodeSessions } = await import('../../src/main/agent/app-node-sessions')

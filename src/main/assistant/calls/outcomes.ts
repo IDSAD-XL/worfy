@@ -155,8 +155,14 @@ const NO_BROWSER_DRIVER = 'No Session drives this Browser.'
 export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'acceptance.byUseAccept': ({ sent, total, refused: why }) => (why === null ? done() : text(why) === null ? null : refused(`${String(sent)} of ${String(total)} checks went to the Orchestrator, the rest did not: ${String(why)}`)),
   'acceptance.byUseNotYet': DONE,
+  'acceptance.askToFix': DONE,
   'actions.gateQueue': DONE,
   'actions.ownerCheck': DONE,
+  'actions.ownerChecks': ({ sent, refused: left }) => {
+    if (!Array.isArray(sent) || !Array.isArray(left)) return null
+    const why = list(left).map(fields).map(({ epic, num, item, reason }) => `item ${String(item)} of ${String(epic)} ${String(num)}: ${String(reason)}`)
+    return why.length === 0 ? done() : refused(`${sent.length} of ${sent.length + why.length} decisions went to the Orchestrator, the rest did not: ${why.join('; ')}`)
+  },
   'actions.prFollow': DONE,
   'actions.prReply': DONE,
   'actions.runWave': DONE,

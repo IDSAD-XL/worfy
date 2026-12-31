@@ -68,7 +68,7 @@
     "mobile/src/link/transport.ts",
     "mobile/src/link/wire.ts",
     "mobile/src/link/words.ts",
-    "mobile/src/demo/computer.ts",
+    "mobile/src/demo/*.ts",
     "mobile/test/**/*.ts",
     "mobile/uitests/*.ts",
     "mobile/vitest.config.ts",
@@ -101,7 +101,9 @@
     "test/script-node.ts",
     "test/session-variables.ts",
     "test/setup-contract.ts",
+    "test/setup-temp-folders.ts",
     "test/setup-waits.ts",
+    "test/temp-folders.ts",
     "test/scaled-waits.ts",
     "test/shell-stub.ts",
     "test/stale-leftovers.ts",
@@ -126,5 +128,5 @@
     "test/acceptance/**/*.ts",
     "playwright.acceptance.config.ts"
   ],
-  "exclude": ["node_modules", "out", ".claude/worktrees/**", "**/*.tsx", "insights-server/src/worker.ts"]
+  "exclude": ["node_modules", "out", ".claude/worktrees/**", "**/*.tsx", "insights-server/src/worker.ts", "mobile/src/data/use-*.ts"]
 }

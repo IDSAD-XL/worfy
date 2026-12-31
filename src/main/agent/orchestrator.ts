@@ -368,12 +368,12 @@ export const ORCHESTRATOR_HAS_QUEUE = 'Messages wait in the Orchestrator\'s queu
 export const ORCHESTRATOR_HAS_TASKS = 'The Orchestrator\'s background tasks are still running: wait for them to end before starting Autopilot'
 
 /**
- * What the chat says when a list of checks ("Accept by use") waits in the queue of an Orchestrator that is not on Claude Code
- * any more (worfy-polish ticket 613): only the Harness of this build surely reads one, and worfy does not know which version
+ * What the chat says when a list of checks ("Accept by use") or of the owner's decisions waits in the queue of an Orchestrator
+ * that is not on Claude Code any more (worfy-polish ticket 613): only the Harness of this build surely reads one, and worfy does not know which version
  * another Vendor runs. An older one records nothing.
  */
 export const OWNER_CHECK_LIST_WAITS =
-  'worfy: a message with a list of accepted checks waits in the queue. An older Harness in Codex does not understand it, and none of the checks would be recorded: if the version popover shows "Update Harness in Codex" or "Install in Codex", use it before "Send queued".'
+  'worfy: a message with a list of your decisions waits in the queue. An older Harness in Codex does not understand it, and none of the decisions would be recorded: if the version popover shows "Update Harness in Codex" or "Install in Codex", use it before "Send queued".'
 
 /** Why the Orchestrator's Session cannot be started again now: a turn is running. */
 const inTurn = (state: string): boolean => state === 'busy' || state === 'needs_permission'

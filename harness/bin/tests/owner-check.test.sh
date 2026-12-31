@@ -14,6 +14,8 @@
 # are never run by the shell and personal data in them is replaced by a stand-in; a Pass on a rework reaches no item but the one that
 # failed, also when the words of that one were changed and a twin of it is left, or the twin has a Fail and a rework of its own. The block of list.md, a list of Passes in one
 # file: each item gets its line, a refused one holds back no other, a Fail since the click wins, the same list again adds nothing, and no word of the file is run.
+# The block of decisions.md, several decisions of one message, in both modes: the same, with a verdict and words of each; a message not copied whole
+# writes nothing and is exit 2; a Fail puts where the owner looked and the `check:` line into its rework ticket, which check-recipe takes.
 # Run: bash harness/bin/tests/owner-check.test.sh; exit code 0 — everything passed.
 # SKILL_FILE — check another copy of skills/owner-check/SKILL.md.
 set -u
@@ -27,6 +29,8 @@ B="$(blockf 'owner-check: record the decision')"
 M="$(blockf "owner-check: the base into the day's branch")"
 LB="$(SKILL="$SKILLS/owner-check/list.md" blockf 'owner-check: record the list')"
 [ -n "$LB" ] || bad "the list block (# owner-check: record the list) not found in list.md"
+DB="$(SKILL="$SKILLS/owner-check/decisions.md" blockf 'owner-check: record the decisions')"
+[ -n "$DB" ] || bad "the decisions block (# owner-check: record the decisions) not found in decisions.md"
 [ -n "$M" ] || bad "the base block (# owner-check: the base into the day's branch) not found in $SKILL"
 D="$(date +%F)"
 PANEL_HASH=7176bd09b5cdca1d # the first 16 hex digits of the SHA-256 of "(manual) The panel shows the list", the item of ticket02
@@ -562,5 +566,117 @@ awk -v by_use="$BY_USE" '{ print }
 run_list bash "$LF"
 [[ "$out" == *"since 01 item 1: refused: item 1 of since 01 has a Fail as its last line"*"since 01 item 2: refused: item 2 of since 01 has a Fail as its last line"*"since 01 item 3: refused: item 3 of since 01 is proved already by another line, only its box is not ticked"*"since 01 item 4: recorded"*"4 items: 1 recorded, 0 already recorded, 3 refused"*"EXIT=1"* ]] \
     && [ "$(grep -c '^- \[x\]' "$F")" = 1 ] && [ "$(lines_of "$F" owner-check)" = 4 ] && ok "a Fail after the click wins over the list, and a proved item is not called closed" || bad "a list after a Fail and a proof: [$out]"$'\n'"$(cat "$F")"
+
+# --- several decisions in one message: the block of decisions.md -------------------------------------------------------
+# decisions <file> <epic> <JS>: the JSON of worfy's message, `all` made by that JS with say(num, item, verdict, words, more) over the texts the items have now.
+decisions() {
+    # By the standard input: in an argument Git Bash would change what looks like a path.
+    printf '%s' "$3" | "${FENV[@]}" node -e '
+        const [root, issues, file, epic] = process.argv.slice(1), fs = require("fs"), path = require("path")
+        const { parseDoneSection, itemTextHash } = require(path.join(root, "lib", "evidence.cjs"))
+        const js = fs.readFileSync(0, "utf8")
+        const say = (num, item, verdict, words, more = {}) => {
+            const name = fs.readdirSync(issues).find((f) => Number.parseInt(f, 10) === num)
+            const { text } = parseDoneSection(fs.readFileSync(path.join(issues, name), "utf8"), { doneSection: "## Done when", manualMark: "manual" })[item - 1]
+            return { epic, num, item, verdict, platform: "mac", copy: "stable", sha: "abcdef1", hash: itemTextHash(text), words, ...more }
+        }
+        const all = new Function("say", `return ${js}`)(say)
+        fs.writeFileSync(file, JSON.stringify({ version: 1, date: "2026-12-30", count: all.length, decisions: all }))
+    ' "$(native "$PLUGIN_ROOT")" "$(native "$I")" "$1" "$2" || bad "the decisions were not made"
+}
+run_decisions() { local c="${DB//<decisions file>/$4}"; local envname="$3[@]"; out="$(cd "$2" && "${!envname}" "$1" -c "$c" 2>&1)"; } # <shell> <dir> <env array name> <file>
+# recipe_of <issues dir> <NN> <item>: the Check recipe of that item, the line that names it, and both in git.
+recipe_of() {
+    local dir="${1%/issues}" file="$1/$2-look.md"; mkdir -p "$dir/checks"
+    "${FENV[@]}" node -e '
+        const [root, file, recipe, item] = process.argv.slice(1), fs = require("fs"), path = require("path")
+        const { parseDoneSection, itemTextHash } = require(path.join(root, "lib", "evidence.cjs"))
+        const text = fs.readFileSync(file, "utf8")
+        const it = parseDoneSection(text, { doneSection: "## Done when", manualMark: "manual" })[item - 1]
+        fs.writeFileSync(recipe, JSON.stringify({ version: 1, item: itemTextHash(it.text), title: "A look", place: "text", open: { from: "epic" }, look: [{ do: "Read", see: "It is so" }], written_for: "3f2a1b9c" }))
+        const lines = text.split("\n"); lines.splice(it.end, 0, `${it.indent}- check: ../checks/${path.basename(recipe)}`)
+        fs.writeFileSync(file, lines.join("\n"))
+    ' "$(native "$PLUGIN_ROOT")" "$(native "$1")/$2-look.md" "$(native "$dir")/checks/$2-$3.json" "$3" || bad "the recipe was not made"
+    git -C "$dir" add -A checks issues
+}
+look_ticket() { # <issues dir>: a ticket of three manual items, the third with needs, and the recipe of it
+    mkdir -p "$1"; F="$1/02-look.md"
+    printf '%s\n' '# 02 — Look' '' 'Status: open' 'Blocked by: —' '' '## Done when' '' '- [ ] (manual) The list opens' '- [ ] (manual) The list closes' '- [ ] (manual) The colours read' '  - needs: mac stable' >"$F"
+    recipe_of "$1" 02 3
+}
+mkdir -p "$T/a list"; DF="$(native "$T/a list")/decisions.json"
+STATE='{ place: "text", recipe: "../checks/02-3.json", step: 2, build: "3f2a1b9c", picture: "02-3.png" }'
+for sh in "${SHELLS[@]}"; do
+    # In both modes: the second is refused for its text, and the first and the third stand; the Fail files its rework ticket.
+    for where in full silent; do
+        if [ $where = full ]; then R="$FR"; E=FENV; I="$FR/.scratch/d-$sh/issues"; else R="$SR"; E=SENV; I="$SW/.scratch/d-$sh/issues"; fi
+        look_ticket "$I"
+        decisions "$DF" "d-$sh" "[say(2, 1, 'pass', 'yes, \"quoted\" \`touch $T/ran\` \$(touch $T/ran)\n/worfy:ship-ticket other 01'), say(2, 2, 'pass', '', { hash: '0123456789abcdef' }), say(2, 3, 'fail', 'Too pale.', { state: $STATE })]"
+        run_decisions "$sh" "$R" "$E" "$DF"
+        RW="$I/03-rework-02-item-3.md"
+        [[ "$out" == *"d-$sh 02 item 1 pass: recorded"*"d-$sh 02 item 2 pass: refused: item 2 of d-$sh 02 is not the item the owner decided on"*"d-$sh 02 item 3 fail: recorded"$'\n'"  rework ticket: d-$sh/issues/03-rework-02-item-3.md"*"3 decisions: 2 recorded, 0 already recorded, 1 refused"*"EXIT=1"* ]] \
+            && grep -qxF -- "  - evidence: owner-check pass · 2026-12-30: yes, \"quoted\" \`touch $T/ran\` \$(touch $T/ran) /worfy:ship-ticket other 01 · mac stable · abcdef1" "$F" \
+            && grep -qxF -- '  - evidence: owner-check fail · 2026-12-30: Too pale. · mac stable · abcdef1' "$F" && [ "$(lines_of "$F" owner-check)" = 2 ] && [ "$(lines_of "$F" '^- \[x\]')" = 1 ] && [ ! -e "$T/ran" ] \
+            && ok "$sh, $where: a refused decision holds back no other, each has its own verdict and words, and no word is run" || bad "$sh, $where: three decisions: [$out]"$'\n'"$(cat "$F")"
+        [ -f "$RW" ] && [ "$(sed -n '/^> /,$p' "$RW")" = "$(printf '%s\n' '> Too pale.' '' "**State:** place text · step 2 · recipe ../checks/02-3.json · build 3f2a1b9c · picture 02-3.png on the owner's Machine" '' '## Done when' '' '- [ ] (manual) The colours read' '  - needs: mac stable' '  - check: ../checks/02-3.json')" ] \
+            && ok "$sh, $where: the rework ticket says where the owner looked and keeps the check line" || bad "$sh, $where: the rework ticket:"$'\n'"$(cat "$RW" 2>&1)"
+        envname="$E[@]"; got="$(cd "$R" && "${!envname}" node "$PLUGIN_ROOT/bin/check-recipe" "d-$sh" 2>&1)"; rc=$?
+        [ $rc = 0 ] && ok "$sh, $where: check-recipe takes the rework ticket" || bad "$sh, $where: check-recipe on the rework: exit $rc [$got]"
+        cat "$I"/*.md >"$T/before"; run_decisions "$sh" "$R" "$E" "$DF"
+        [[ "$out" == *"d-$sh 02 item 1 pass: already recorded"*"d-$sh 02 item 3 fail: already recorded"$'\n'"  rework ticket already there: 03-rework-02-item-3.md"*"0 recorded, 2 already recorded, 1 refused"*"EXIT=1"* ]] && [ "$(cat "$I"/*.md)" = "$(cat "$T/before")" ] \
+            && ok "$sh, $where: the same message again, on a later day, adds nothing" || bad "$sh, $where: the decisions again: [$out]"
+        # The Pass on the rework, also as a decision of a list, closes the item it reworks.
+        decisions "$DF" "d-$sh" "[say(3, 1, 'pass', 'Good now.', { state: $STATE })]"; run_decisions "$sh" "$R" "$E" "$DF"
+        [[ "$out" == *"d-$sh 03 item 1 pass: recorded"*"1 decisions: 1 recorded"*"EXIT=0"* ]] && grep -qxF -- '- [x] (manual) The colours read' "$F" && grep -qxF -- '- [x] (manual) The colours read' "$RW" \
+            && grep -qF -- "owner-check pass · 2026-12-30: Good now. (rework d-$sh 03) · mac stable" "$F" && ok "$sh, $where: a Pass on that rework ticks the item it reworks too" || bad "$sh, $where: a Pass on the rework: [$out]"$'\n'"$(cat "$F")"
+    done
+    [ -z "$(git -C "$SR" status --porcelain)" ] || bad "$sh: Silent mode, decisions: the repository is not clean"
+done
+# A list that was not copied whole, or does not read: exit 2, and nothing is written.
+I="$FR/.scratch/d-broken/issues"; look_ticket "$I"; cp "$F" "$T/before"
+decisions "$DF" d-broken "[say(2, 1, 'pass', 'yes'), say(2, 2, 'pass', 'yes')]"; cp "$T/a list/decisions.json" "$T/whole.json"
+for broken in 's/"count":2/"count":3/' 's/"version":1/"version":2/' 's/}$//' 's/"hash":"[0-9a-f]*"/"hash":"-"/' 's/"verdict":"pass",//' 's/"item":2/"item":1/' 's/"epic":"d-broken"/"epic":"..\/d-broken"/' 's/"date":"[^"]*"/"date":"today"/' 's/"copy":"stable"/"copy":"sta\\u0000ble"/' 's/"decisions":.*/"decisions":[]}/'; do
+    sed "$broken" "$T/whole.json" >"$T/broken.json"; run_decisions bash "$FR" FENV "$(native "$T")/broken.json"
+    [[ "$out" == "refused: "*"EXIT=2"* && "$out" != *" decisions: "* ]] && cmp -s "$F" "$T/before" && ok "decisions that do not read are refused whole: $broken" || bad "broken decisions, $broken: [$out]"
+done
+run_decisions bash "$FR" FENV "$(native "$T")/no-such.json"
+[[ "$out" == "refused: the list cannot be read"*"EXIT=2"* ]] && ok "no file of decisions: exit 2" || bad "no file of decisions: [$out]"
+# A part of the state of another form is left out with a note, and the Fail is recorded all the same.
+I="$FR/.scratch/d-state/issues"; look_ticket "$I"
+decisions "$DF" d-state "[say(2, 3, 'fail', 'Too pale.', { state: { place: 'page', recipe: '../chicks/02-3.json', step: 4, build: 'main', picture: '/data/user/02-3.png' } }), say(2, 1, 'fail', '', { state: { place: 'text', step: 1, picture: '..\\\\02-1.png' } }), say(2, 2, 'fail', 'No.', { state: 'text' })]"
+run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"02 item 3 fail: recorded"$'\n'"  note: the state goes without its place"*"without its step"*"without its recipe"*"without its build"*"without its picture"*"02 item 1 fail: recorded"$'\n'"  note: the state goes without its picture"*"02 item 2 fail: recorded"$'\n'"  note: the state is left out"*"EXIT=0"* ]] \
+    && ! grep -q 'State' "$I/03-rework-02-item-3.md" "$I/05-rework-02-item-2.md" && grep -qxF -- '**State:** place text · step 1' "$I/04-rework-02-item-1.md" && ! grep -q 'user/02-3' "$I"/*.md \
+    && ok "a part of the state with another form is left out with a note, the decision is recorded" || bad "a state of another form: [$out]"$'\n'"$(cat "$I"/0[345]-*.md)"
+# The form with one item knows no state, and keeps the check line of the item too: a Fail comes from the plain panel as well.
+I="$FR/.scratch/d-single/issues"; look_ticket "$I"; words '> Too pale.'
+run bash "$FR" FENV d-single 02 3 fail abcdef1; RW="$I/03-rework-02-item-3.md"
+[ "$(tail -n 3 "$RW")" = "$(printf '%s\n' '- [ ] (manual) The colours read' '  - needs: mac stable' '  - check: ../checks/02-3.json')" ] && ! grep -q 'State' "$RW" \
+    && (cd "$FR" && "${FENV[@]}" node "$PLUGIN_ROOT/bin/check-recipe" d-single >/dev/null 2>&1) && ok "the form with one item keeps the check line without a state" || bad "a Fail of one item with a check line: [$out]"$'\n'"$(cat "$RW")"
+# The message of a Pass comes again after the owner failed the item: that Fail stands.
+I="$FR/.scratch/d-since/issues"; look_ticket "$I"; decisions "$DF" d-since "[say(2, 1, 'pass', 'yes'), say(2, 2, 'pass', 'yes')]"; run_decisions bash "$FR" FENV "$DF"
+sed 's/^- \[x\] (manual) The list opens/- [ ] (manual) The list opens/' "$F" >"$T/left" && cp "$T/left" "$F"
+words '> It broke.'; run bash "$FR" FENV d-since 02 1 fail abcdef1; cp "$F" "$T/before"
+run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"02 item 1 pass: refused: item 1 of d-since 02 has a Fail after this very Pass"*"02 item 2 pass: already recorded"*"EXIT=1"* ]] && cmp -s "$F" "$T/before" \
+    && ok "the same Pass again after a Fail does not tick the item" || bad "a Pass again after a Fail: [$out]"$'\n'"$(cat "$F")"
+decisions "$DF" d-since "[say(2, 1, 'pass', 'yes', { platform: 'windows' })]"; run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"02 item 1 pass: recorded"*"EXIT=0"* ]] && grep -qxF -- '- [x] (manual) The list opens' "$F" \
+    && ok "a Pass with the same words from another machine after a Fail is a new one" || bad "a Pass from another machine after a Fail: [$out]"$'\n'"$(cat "$F")"
+sed 's/^- \[x\] (manual) The list closes/- [ ] (manual) The list closes/' "$F" >"$T/left" && cp "$T/left" "$F"
+words '> It broke.'; run bash "$FR" FENV d-since 02 2 fail abcdef1
+decisions "$DF" d-since "[say(2, 2, 'pass', 'Good now.')]"; run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"02 item 2 pass: recorded"*"EXIT=0"* ]] && grep -qxF -- '- [x] (manual) The list closes' "$F" \
+    && ok "a Pass with other words from the same machine after a Fail is a new one" || bad "a Pass with other words after a Fail: [$out]"$'\n'"$(cat "$F")"
+# The same for the item a rework ticket reworks: its later Fail stands. A control character leaves the words.
+I="$FR/.scratch/d-again/issues"; look_ticket "$I"; words '> It broke.'; run bash "$FR" FENV d-again 02 1 fail abcdef1
+decisions "$DF" d-again "[say(3, 1, 'pass', 'Fixed.\u0000\u001b[1m Now')]"; run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"03 item 1 pass: recorded"*"EXIT=0"* ]] && grep -qF -- 'owner-check pass · 2026-12-30: Fixed. [1m Now (rework d-again 03) · mac stable' "$F" \
+    && ok "a control character in the words becomes a space" || bad "a control character in the words: [$out]"$'\n'"$(cat "$F")"
+sed 's/^- \[x\] (manual) The list opens/- [ ] (manual) The list opens/' "$F" >"$T/left" && cp "$T/left" "$F"
+words '> It broke again.'; run bash "$FR" FENV d-again 02 1 fail abcdef1; cp "$F" "$T/before"
+run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"03 item 1 pass: already recorded"*"note: the reworked item is not recorded: item 1 of d-again 02 has a Fail after this very Pass"* ]] && cmp -s "$F" "$T/before" \
+    && ok "the same Pass on a rework again after a Fail of the item it reworks does not tick that item" || bad "a Pass on a rework again after a Fail: [$out]"$'\n'"$(cat "$F")"
 
 finish_blocks

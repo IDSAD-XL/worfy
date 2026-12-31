@@ -1,0 +1,443 @@
+/* The Sitting in the Acceptance view (Sitting.tsx, CheckPlace.tsx, SittingSummary.tsx): the strip and the groups, one check with its place and its
+   answers, and the summary. Values come from tokens.css only, so both themes come for free. A narrow view puts the check
+   under its place. */
+
+.w-sitting,
+.w-sitting-strip {
+  container: w-sitting / inline-size;
+}
+.w-sitting {
+  gap: var(--space-4);
+}
+.w-sitting-strip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-bottom: var(--space-2);
+}
+/* The strip draws its parts itself: they keep one measure with the summary. */
+.w-sitting-hero,
+.w-sitting-group,
+.w-sitting-rows {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 860px;
+}
+
+/* ── the strip ── */
+.w-sitting-hero {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+  box-shadow: var(--shadow-node);
+}
+.w-sitting-hero__what {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.w-sitting-hero__title {
+  margin: 0;
+  font-size: var(--text-20);
+  line-height: 26px;
+  font-weight: 600;
+  color: var(--text);
+}
+.w-sitting-big.w-button {
+  --button-height: 40px;
+  font-size: var(--text-15);
+}
+.w-sitting-group__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-13);
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--text);
+}
+.w-sitting-group__title .w-acc-muted {
+  margin-left: 4px;
+  font-weight: 400;
+}
+.w-sitting-rows {
+  flex: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-13);
+}
+.w-sitting-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 9px 14px;
+}
+.w-sitting-row + .w-sitting-row {
+  border-top: 1px solid var(--border);
+}
+.w-sitting-row__what {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.w-sitting-row__title {
+  line-height: 18px;
+  font-weight: 500;
+}
+.w-sitting-row__words {
+  font-size: var(--text-12);
+  line-height: 17px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+}
+.w-sitting-row__side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.w-sitting-answer {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-chip);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: var(--text-12);
+  line-height: 20px;
+  white-space: nowrap;
+}
+.w-sitting-answer[data-answer='yes'] {
+  background: var(--ready-bg);
+  color: var(--ready-text);
+}
+.w-sitting-answer[data-answer='wrong'] {
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+}
+
+/* ── the bar over a check and over the summary ── */
+.w-sitting-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.w-sitting-bar__space {
+  flex: 1;
+}
+.w-sitting-segs {
+  display: flex;
+  gap: 4px;
+}
+.w-sitting-seg {
+  width: 26px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-chip);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-11);
+  line-height: 18px;
+  text-align: center;
+}
+.w-sitting-seg[data-answer='yes'] {
+  border-color: var(--ready-dot);
+  background: var(--ready-bg);
+  color: var(--ready-text);
+}
+.w-sitting-seg[data-answer='wrong'] {
+  border-color: var(--blocked-ring);
+  background: var(--blocked-bg);
+  color: var(--blocked-text);
+}
+.w-sitting-seg[aria-current='step'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ── one check ── */
+.w-sitting--check {
+  gap: 0;
+  padding: 0;
+}
+.w-sitting--check > .w-sitting-bar {
+  padding: 10px var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.w-sitting-check {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-rows: minmax(0, 1fr);
+}
+.w-sitting-stage {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  background: var(--sidebar);
+}
+.w-sitting-side {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+.w-sitting-side__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+.w-sitting-side__title {
+  margin: 2px 0 0;
+  font-size: var(--text-15);
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* The focus stands here after each change, moved by worfy: a ring would shout at each check. */
+.w-sitting-side__title:focus,
+.w-sitting-hero__title:focus {
+  outline: none;
+}
+.w-sitting-side__answer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 14px var(--space-4) var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.w-sitting-look {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.w-sitting-look li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.w-sitting-look__num {
+  height: 22px;
+  border-radius: 50%;
+  background: var(--selected);
+  color: var(--text);
+  font-size: var(--text-12);
+  line-height: 22px;
+  font-weight: 600;
+  text-align: center;
+}
+.w-sitting-look b {
+  display: block;
+  font-weight: 600;
+}
+.w-sitting-look__see {
+  color: var(--text-secondary);
+}
+.w-sitting-prep {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-node);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+.w-sitting-prep ul {
+  margin: 0;
+  padding: 0 0 0 14px;
+}
+.w-sitting-prep p {
+  margin: 0;
+}
+.w-sitting-prep ul + p,
+.w-sitting-prep p + p {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.w-sitting-words {
+  display: flex;
+  flex-direction: column;
+}
+.w-sitting-steps {
+  width: fit-content;
+}
+.w-sitting-note {
+  margin: auto;
+  max-width: 420px;
+  color: var(--text-secondary);
+  font-size: var(--text-13);
+  line-height: 18px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* ── the place of a check ── */
+.w-sitting-doc {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+}
+.w-sitting-doc__page {
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 28px 24px;
+  color: var(--text);
+  font-size: var(--text-13);
+}
+.w-sitting-doc__outlines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.w-sitting-doc__title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-15);
+  line-height: 20px;
+  font-weight: 600;
+}
+.w-sitting-epic {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.w-sitting-epic li {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, max-content);
+  gap: 10px;
+  align-items: start;
+  padding: 7px 0;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.w-sitting-epic li + li {
+  border-top: 1px solid var(--border);
+}
+.w-sitting-epic__ref {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.w-sitting-epic__why {
+  max-width: 190px;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+  text-align: right;
+}
+.w-sitting-pictures {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.w-sitting-pictures__grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.w-sitting-pictures[data-count='1'] .w-sitting-pictures__grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.w-sitting-picture {
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.w-sitting-picture figcaption {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+  line-height: 16px;
+}
+.w-sitting-picture__open {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-node);
+  background: var(--surface);
+}
+.w-sitting-picture__open img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+@container w-sitting (max-width: 760px) {
+  .w-sitting-check {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1.05fr);
+  }
+  .w-sitting-stage {
+    padding: 10px;
+  }
+  .w-sitting-side {
+    border-top: 1px solid var(--border);
+    border-left: 0;
+  }
+  .w-sitting-side__scroll {
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+  }
+  .w-sitting-side__answer {
+    flex-flow: row wrap;
+    padding: 10px var(--space-4) var(--space-3);
+  }
+  /* Why the Epic takes no Yes: over the buttons, not beside them. */
+  .w-sitting-side__answer > p {
+    flex: 1 0 100%;
+  }
+  /* As wide as its words at least: one without room goes to the next line. */
+  .w-sitting-side__answer > .w-button {
+    flex: 1 0 auto;
+  }
+  .w-sitting-doc__page {
+    padding: var(--space-4);
+  }
+}

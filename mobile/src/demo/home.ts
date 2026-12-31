@@ -1,0 +1,157 @@
+// The Projects of a made-up computer (computer.ts), with invented names: what waits, works, is stopped and is quiet, an Autopilot
+// that can be told things, and a history. A press changes the list and tells the phone, as worfy does; never the other way.
+import type { z } from 'zod'
+import type { Ask } from '../../../src/shared/asks/asks'
+import { type autopilotDiscard, type autopilotForceStop, type autopilotResume, type autopilotStart, type autopilotStop } from '../../../src/shared/ipc/autopilot'
+import type { claudeHomeClose, claudeHomeSessions, HistorySession } from '../../../src/shared/ipc/claude-home'
+import { type Home, type HomeChat, type homePushed, type HomeProject, type HomeRun, type homeWatch } from '../../../src/shared/ipc/home'
+
+/**
+ * `usual`, or what is special about it. `waits`: its run waits for a busy Orchestrator. `stuck`: its run was cut off and cannot be
+ * discarded. `lost`: the connection ends in the middle of Stop. `unread`: it cannot read its lists until it is asked for a history
+ * the second time.
+ */
+export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many'
+
+/** What the computer answers on a channel; `undefined`: it does not know the channel. An error it throws is its answer too. */
+export type Answers = Map<string, (input: Record<string, unknown>) => unknown>
+
+const MINUTE = 60_000
+const NOW = Date.now()
+const ago = (minutes: number): number => NOW - minutes * MINUTE
+
+const chat = (nodeId: string, title: string, over: Partial<HomeChat> = {}): HomeChat => ({ nodeId, sessionId: `live-${nodeId}`, sdkSessionId: `00000000-${nodeId}`, kind: 'session', title, state: 'idle', at: ago(12), now: null, tasks: 0, ...over })
+const lead = (id: string, over: Partial<HomeChat>): HomeChat => chat(`${id}-orchestrator`, '', { kind: 'orchestrator', ...over })
+const ask = (id: string, over: Partial<Ask> & Pick<Ask, 'title' | 'text' | 'target'>): Ask => ({ id, verb: 'Answer', kind: 'session-question', since: ago(5), answerHere: true, sent: null, ...over })
+const project = (name: string, over: Partial<HomeProject> = {}): HomeProject => ({
+  id: name, name, path: `/Users/user/work/${name}`, paused: false, at: ago(60 * 26), asks: [], asksMore: 0, counts: { review: 0, accept: 0, waits: 0 },
+  run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over,
+})
+
+const RUN: HomeRun = {
+  epic: 'returns', status: 'running', stopping: false, stoppedByYou: false, cutOff: false, waitingFor: null, resumesAt: null, wave: 4, waves: 6, done: 14, total: 22, endsBy: NOW + 95 * MINUTE,
+  tickets: [
+    { num: 15, title: 'The form takes a photo', state: 'done' },
+    { num: 16, title: 'The mail names the parcel', state: 'done' },
+    { num: 17, title: 'A refund goes to the card', state: 'done' },
+    { num: 18, title: 'The list of returns', state: 'work' },
+    { num: 19, title: 'A return is undone', state: 'work' },
+    { num: 20, title: 'The label is printed', state: 'open' },
+  ],
+}
+
+const RETURNS = project('returns-shop', {
+  at: ago(0),
+  asks: [
+    ask('o1', { title: 'Orchestrator', text: 'A return after 30 days: refuse it, or let the shop decide each time?', target: { kind: 'session', sessionId: 'live-returns-orchestrator' } }),
+    ask('a1', { verb: 'Allow', kind: 'permission', title: 'Print the return label', text: 'Bash: npm install label-printer@4', since: ago(3), target: { kind: 'session', sessionId: 'live-label', requestId: 'r1' } }),
+    ask('q1', { title: 'Words of the refund mail', text: 'Two texts are ready, a short one and one that names the day the money comes. Which one goes out?', since: ago(47), target: { kind: 'session', sessionId: 'live-mail' } }),
+  ],
+  counts: { review: 2, accept: 1, waits: 5 },
+  run: RUN,
+  orchestrator: lead('returns', { state: 'busy', at: ago(0), now: 'Two Tickets are in work. The label waits for the printer, so it goes last.', tasks: 2 }),
+  live: [
+    chat('label', 'Print the return label', { state: 'needs_permission', at: ago(3), now: 'npm install label-printer@4' }),
+    chat('list', 'The list of returns', { state: 'busy', at: ago(0), now: 'Reading how the orders are sorted before the list gets a filter of its own.', tasks: 2 }),
+    chat('undo', 'A return is undone by the customer', { state: 'busy', at: ago(1), now: 'npm test -- returns/undo' }),
+    chat('mail', 'Words of the refund mail', { at: ago(47), now: 'Two texts are ready.' }),
+    chat('photo', 'The form takes a photo', { at: ago(74), now: 'Done: a photo up to 10 MB is taken, a larger one is made smaller first.' }),
+  ],
+  finished: [{ epic: 'returns', num: 17, title: 'A refund goes to the card', at: ago(33), pr: 212 }],
+})
+
+const QUIET = ['orchard', 'tide-table', 'paper-boat', 'kite-club', 'night-train', 'salt-map']
+const usual = (): HomeProject[] => [
+  project('lantern', { at: ago(4), live: [chat('wick', 'The light follows the sunset', { state: 'busy', at: ago(4), now: 'Measuring how long the lamp takes to go dim.' }), chat('glass', 'A second colour', { at: ago(190) })] }),
+  RETURNS,
+  project('orchard', { at: ago(60 * 3), finished: [{ epic: 'harvest', num: 8, title: 'The harvest is counted by tree', at: ago(60 * 3), pr: null }] }),
+  project('tide-table', { paused: true, results: [{ id: 'card:1', kind: 'card', title: 'Three ways to show a spring tide', at: ago(60 * 27) }] }),
+]
+
+function made(kind: MadeKind): HomeProject[] {
+  const [lantern, returns, ...rest] = usual() as [HomeProject, HomeProject, ...HomeProject[]]
+  const quietly = { ...returns, asks: [], counts: { review: 0, accept: 0, waits: 0 }, live: returns.live.slice(3), orchestrator: { ...returns.orchestrator!, state: 'idle' as const, tasks: 0, now: 'Wave 4 is stopped: 3 of its 6 Tickets are ready.', at: ago(20) } }
+  switch (kind) {
+    case 'empty':
+      return []
+    case 'other':
+      return [project('paper-boat', { at: ago(60 * 5), live: [chat('fold', 'Fold it from one sheet', { at: ago(60 * 5), now: 'Done: the drawing has nine steps.' })] }), project('kite-club', { at: ago(60 * 50) })]
+    case 'stopped':
+    case 'elsewhere':
+      return [lantern, { ...quietly, run: { ...RUN, status: 'stopped', stoppedByYou: true, endsBy: null, tickets: [] } }, ...rest]
+    case 'waits':
+      return [lantern, { ...returns, run: { ...RUN, status: 'waiting', waitingFor: 'orchestrator', wave: null, waves: null, endsBy: null, tickets: [] } }, ...rest]
+    case 'cut':
+    case 'stuck':
+      return [lantern, { ...quietly, run: { ...RUN, status: 'stopped', cutOff: true, endsBy: null, tickets: [] } }, ...rest]
+    case 'many':
+      return Array.from({ length: 20 }, (_, n) => {
+        const one = n % 4 === 0 ? returns : n % 4 === 1 ? lantern : project(QUIET[n % QUIET.length]!, { at: ago(60 * n), finished: rest[0]!.finished })
+        return { ...one, id: `${one.id}-${n + 1}`, name: `${one.name}-${n + 1}`, path: `${one.path}-${n + 1}` }
+      })
+    default:
+      return [lantern, returns, ...rest]
+  }
+}
+
+const TITLES = ['The basket keeps its goods', 'Prices with a discount are rounded as the bank does it', 'Search finds an order by its number', 'The delivery date in the mail', 'An address is checked before the parcel is made, also one in another country']
+const history = (count: number): HistorySession[] =>
+  Array.from({ length: count }, (_, n) => ({ sessionId: `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`, title: TITLES[n % TITLES.length]!, size: 1_000, modifiedAt: ago(60 * 5 * (n + 1)), live: false, ...(n % 7 === 3 ? { vendor: 'codex' } : {}) }))
+
+type Answer<C extends { output: z.ZodType }> = z.input<C['output']>
+
+/**
+ * The answers of a computer of `kind`. `push`: what it tells the phone by itself. `lose`: the connection ends, and the computer is
+ * not there any more.
+ */
+export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: string, payload: unknown) => void; lose: () => void }): Answers {
+  let home: Home = { projects: made(kind) }
+  let version = 1
+  const change = (id: unknown, run: HomeRun | null): void => {
+    home = { projects: home.projects.map((one) => (one.id === id ? { ...one, run, orchestrator: run?.status === 'running' ? one.orchestrator : (one.orchestrator && { ...one.orchestrator, state: 'idle', tasks: 0 }) } : one)) }
+    version += 1
+    push('home.pushed', { version, result: { ok: true, value: home } } satisfies z.input<(typeof homePushed)['payload']>)
+  }
+  /** The state of the run as worfy answers it; what the list shows comes after it. */
+  const state = (projectId: unknown, over: object = {}): Answer<typeof autopilotStop> => ({
+    projectId: String(projectId), epic: 'returns', status: 'running', wave: 4, backgroundTasks: 0, resumesAt: null, reason: null, message: null, resumable: [], stopping: false, ticketsInWork: 0, harnessBehind: null, revision: version, ...over,
+  })
+  const told = (projectId: unknown, run: HomeRun | null, answer: Answer<typeof autopilotStop>): Answer<typeof autopilotStop> => {
+    setTimeout(() => change(projectId, run), 700)
+    return answer
+  }
+  const stopped: HomeRun = { ...RUN, status: 'stopped', stoppedByYou: true, endsBy: null, tickets: [] }
+  let asked = 0
+  const channels = {
+    'home.watch': (): Answer<typeof homeWatch> => ({ version, result: kind === 'unread' ? { ok: false, error: 'its disk does not answer' } : { ok: true, value: home } }),
+    'claudeHome.sessions': ({ projectRoot }: Record<string, unknown>): Answer<typeof claudeHomeSessions> => {
+      asked += 1
+      if (kind === 'unread' && asked === 1) throw new Error('its disk does not answer')
+      if (kind === 'unread') setTimeout(() => change(null, null), 700)
+      return { live: [], history: history(kind === 'many' ? 200 : String(projectRoot).endsWith('returns-shop') ? 9 : 2) }
+    },
+    'claudeHome.close': (): Answer<typeof claudeHomeClose> => ({ closed: true }),
+    'autopilot.stop': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotStop> | undefined => {
+      if (kind === 'lost') return void lose()
+      // Without a Ticket in work there is nothing to wait for.
+      if (kind === 'waits') return told(projectId, { ...stopped, wave: null, waves: null }, state(projectId, { status: 'stopped', wave: 0, reason: 'user-stop' }))
+      return told(projectId, { ...RUN, stopping: true }, state(projectId, { stopping: true, ticketsInWork: 2 }))
+    },
+    'autopilot.forceStop': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotForceStop> => told(projectId, stopped, state(projectId, { status: 'stopped', reason: 'user-force-stop' })),
+    'autopilot.start': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotStart> =>
+      kind === 'elsewhere' ? { runningElsewhere: { epic: 'returns', machine: 'Attic PC', message: 'Autopilot is already running Epic returns of this repository on Attic PC' } } : told(projectId, RUN, state(projectId)),
+    'autopilot.resume': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotResume> => told(projectId, RUN, state(projectId)),
+    'autopilot.discard': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotDiscard> =>
+      kind === 'stuck'
+        ? state(projectId, { status: 'stopped', message: 'Could not discard the Run: the disk is full', cutOff: { at: ago(9), after: 'crash' } })
+        : told(projectId, null, state(projectId, { status: 'stopped', reason: 'discarded' })),
+  }
+  return new Map<string, (input: Record<string, unknown>) => unknown>(Object.entries(channels))
+}
+
+/** The list the phone kept of a computer that was last there at `seen`: it is as it was then, and has no line of a chat. */
+export function keptHome(kind: MadeKind, seen = NOW): Home {
+  const then = (at: number | null): number | null => at && at - (NOW - seen)
+  const kept = (one: HomeChat): HomeChat => ({ ...one, at: then(one.at), now: null })
+  return { projects: made(kind).map((one) => ({ ...one, at: then(one.at), asks: one.asks.map((each) => ({ ...each, since: then(each.since) })), orchestrator: one.orchestrator && kept(one.orchestrator), live: one.live.map(kept) })) }
+}

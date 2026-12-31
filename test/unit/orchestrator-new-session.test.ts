@@ -29,7 +29,10 @@ beforeEach(() => {
   )
 })
 
+const layouts: LayoutStore[] = []
 afterEach(async () => {
+  // A layout.json written after the removal would make the folder again.
+  for (const layout of layouts.splice(0)) layout.flushAll()
   await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
@@ -50,6 +53,7 @@ const TASK = { taskId: 'task-1', taskType: 'local_agent', description: 'Implemen
 function setup() {
   const sessions: FakeSession[] = []
   const layout = new LayoutStore((projectId) => join(scratch, projectId), { delayMs: 0 })
+  layouts.push(layout)
   const registry = {
     start: (_path: string, resume: string | undefined, sink: (sessionId: string, event: AgentEvent) => void, _settings: unknown, launch: SessionLaunch) => {
       const fake: FakeSession = {

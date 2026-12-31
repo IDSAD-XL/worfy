@@ -28,7 +28,9 @@ beforeEach(() => {
   vi.stubEnv('WORFY_DATA_DIR', dataDir)
 })
 
-afterEach(() => {
+afterEach(async () => {
+  // The journal of the Sessions closed last makes its folder again when it is written after the removal.
+  await (await import('../../src/main/agent/app-registry')).sessionStatesWritten()
   vi.unstubAllEnvs()
   removeTestTree(root)
 })

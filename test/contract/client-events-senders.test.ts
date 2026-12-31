@@ -16,7 +16,7 @@ import { claudeSessions } from '../../src/main/vendors/claude/session'
 import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
 import { IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
-import { removeTestTree } from '../remove'
+import { removeTestTree, saveLayoutNow } from '../remove'
 
 const stand = vi.hoisted(() => ({ registry: null as unknown, windowEvents: [] as { channel: string; payload: unknown }[] }))
 vi.mock('electron', () => ({
@@ -74,8 +74,9 @@ beforeEach(() => {
   stand.windowEvents.length = 0
 })
 
-afterEach(() => {
+afterEach(async () => {
   registry.closeAll()
+  await saveLayoutNow()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   removeTestTree(scratch)

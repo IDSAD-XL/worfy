@@ -68,6 +68,11 @@ describe('a value main hid', () => {
     'password: !!str Kq9xWm4z',
     'DB2_PASSWORD="db2.password"',
     'DB_PASSWORD="Kq9x(‹WORD_1›)"',
+    // Passwords with marks of the shell and no quotes, where no shell reads them (worfy-polish ticket 618).
+    'DEBUG=1\nSECRET_KEY=5a+)8&u=37x$f-t4&r&=)5c=cb^3(#aze43%w6d_0gi8a=8jl*\nPORT=1',
+    'DB_PASSWORD=summer&rain&2024',
+    'curl -u app:summer&rain&2024 https://example.com',
+    'DATABASE_URL=mysql://app:Kq9x7Wz2&rm&77@db.example.com/x',
   ])('is hidden in %j', (text) => {
     expect(findFrozen(text, CATEGORIES, OWN_WORDS)).not.toEqual([])
     expect(lost(text)).toEqual([])
