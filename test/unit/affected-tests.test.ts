@@ -677,4 +677,11 @@ describe('scripts/affected-tests.table.json of this repository, the rows written
       expect(rows.flatMap((entry) => entry.files), path).toContain('test/unit/map-of-worfy-svg.test.tsx')
     }
   })
+
+  it('runs no test of the window for the phone app, whose own jobs check it (worfy-mobile ticket 01)', () => {
+    const { none } = JSON.parse(readFileSync(join(REPO, 'scripts', 'affected-tests.table.json'), 'utf8')) as { none: { paths: string[] }[] }
+    const covered = (path: string): boolean => none.some((entry) => entry.paths.some((pattern) => posix.matchesGlob(path, pattern)))
+    for (const path of ['mobile/package.json', 'mobile/package-lock.json', 'mobile/src/App.tsx', 'mobile/modules/worfy-link/ios/Link/Link.swift', 'mobile/hermes/host.cpp']) expect(covered(path), path).toBe(true)
+    expect(covered('src/shared/ipc/link.ts')).toBe(false)
+  })
 })

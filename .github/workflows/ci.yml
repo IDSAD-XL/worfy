@@ -6,7 +6,7 @@ name: CI
 # cost nothing.
 #
 # - changes: which jobs this run needs (scripts/ci-scope.mjs). A change of documents only runs
-#   lint-typecheck and skips the rest. A push to main runs every job but mobile. A pull request runs only the
+#   lint-typecheck and skips the rest. A push to main runs every job but mobile and mobile-ios. A pull request runs only the
 #   macOS jobs its diff asks for: macos-e2e when it changes the app (harness/ included, which the app
 #   carries), with the smoke list, the spec files of its layout list that windows-e2e runs and the spec
 #   files of its macOS paths, macos-tests when it touches a macOS path (a macOS-only test file, a path
@@ -99,10 +99,15 @@ name: CI
 #   green and epic-status (worfy-harness-standalone ticket 02). A pull request runs it only when it
 #   changes harness/, package.json or this file (isStandalonePath of scripts/ci-scope.mjs); a push to
 #   main always.
-# - mobile: whether Hermes, the JavaScript engine of the phone app, takes the regular expressions of the
-#   code the app shares with worfy (scripts/hermes-check.mjs, worfy-mobile ticket 24), on Linux. Only on a
-#   pull request that changes src/shared/, that script, package.json or this file (isMobilePath of
+# - mobile: the phone app (mobile/) on Linux: its types, its tests in Node, its bundle, and whether Hermes,
+#   its JavaScript engine, takes the regular expressions of the code it shares with worfy
+#   (scripts/hermes-check.mjs, worfy-mobile tickets 01 and 24). Only on a pull request that changes the app,
+#   src/shared/, src/main/link/, the scripts of these checks, package.json or this file (isMobilePath of
 #   scripts/ci-scope.mjs), never on a push.
+# - mobile-ios: the same app on macOS with Xcode 27: the answers of the shared code in the real Hermes against
+#   those of Node, the tests of the Swift module, the app in a Simulator. Only on a pull request that changes
+#   the app, the shared code whose answers are compared, src/main/link/ or this job (isMobileIosPath), never
+#   on a push. A pull request that changes the app alone runs these two jobs and lint-typecheck.
 # - ci-ok: green when every job the run needs succeeded (scripts/ci-ok.mjs). A merge reads this check.
 #
 # The Electron binary. Electron 44 downloads it on the first require('electron'), not at install, and
@@ -869,13 +874,14 @@ jobs:
           cat "$QMD_WORK/mcp.err"
           [ "$code" = 3 ] && grep -qF 'qmd.fallback_grep' "$QMD_WORK/mcp.err" || { echo "qmd-mcp without the models: exit $code, not 3 with the grep fallback"; exit 1; }
 
-  # The regular expressions of src/shared/ given to the compiler of Hermes (scripts/hermes-check.mjs). The
-  # install runs no script: the check needs neither Electron nor node-pty.
+  # The phone app (mobile/) without a Mac, and the regular expressions of src/shared/ given to the compiler of
+  # Hermes (scripts/hermes-check.mjs). The installs run no script: nothing here needs Electron or node-pty. ESLint reads mobile/ in
+  # lint-typecheck, with the rest of the repository.
   mobile:
     needs: changes
     if: fromJSON(needs.changes.outputs.expect)['mobile']
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -886,7 +892,42 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: npm ci --ignore-scripts --prefix mobile
       - run: node scripts/hermes-check.mjs
+      - run: npm run check --prefix mobile
+      # The vitest of the root, in plain Node.
+      - run: node node_modules/vitest/vitest.mjs run --config mobile/vitest.config.ts
+      - run: npm run bundle --prefix mobile
+
+  # The phone app on a Mac: the shared code in the real Hermes against Node (mobile/hermes/check.mjs), the
+  # Swift module, and the app in a Simulator, with its made-up computer and with the real link of worfy.
+  # Nothing is signed and nothing is secret.
+  mobile-ios:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.expect)['mobile-ios']
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      # The newest release of Xcode on the runner that has a Simulator with its own iOS; the default one there, 27.1, has
+      # none for an iPhone 17. The runner keeps every minor version of Xcode 27.
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: npm ci --ignore-scripts --prefix mobile
+      - run: node mobile/hermes/check.mjs
+      - run: swift test --package-path mobile/modules/worfy-link
+      # A Simulator of its own: the runner has several by the name iPhone 17, one for each iOS.
+      - run: echo "SIMULATOR=$(xcrun simctl create worfy "iPhone 17")" >>"$GITHUB_ENV"
+      - run: node mobile/scripts/install.mjs --simulator "$SIMULATOR"
+      - run: node node_modules/vitest/vitest.mjs run --config mobile/uitests/vitest.config.ts
 
   # Runs whatever happened before it (always()), so the check reports on every run; a cancelled run
   # reads as red, never as a skipped check.
@@ -902,6 +943,7 @@ jobs:
       - windows-e2e
       - harness-standalone
       - mobile
+      - mobile-ios
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5
