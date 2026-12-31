@@ -31,7 +31,9 @@ function readDecisions() {
     if (!DAY.test(list.date)) stop("the list lacks its day")
     if (!Array.isArray(all) || !all.length) stop("the list has no decisions")
     if (list.count !== all.length) stop(`the list says ${JSON.stringify(list.count)} decisions and has ${all.length}: it was not copied whole`)
-    const whole = (x) => names(x) && [x.verdict, x.platform, x.copy, x.sha, x.words, x.hash].every(text) && /^[0-9a-f]{16}$/.test(x.hash)
+    // Only the words may hold a control character: record.cjs takes it out. In an argument a NUL starts no process.
+    const plain = (x) => text(x) && !/\p{Cc}/u.test(x)
+    const whole = (x) => names(x) && [x.epic, x.verdict, x.platform, x.copy, x.sha].every(plain) && text(x.words) && /^[0-9a-f]{16}$/.test(x.hash)
     const broken = all.findIndex((x) => !whole(x))
     if (broken >= 0) stop(`decision ${broken + 1} of the list lacks its epic, ticket, item, verdict, machine, copy, commit, hash or words`)
     if (new Set(all.map((x) => `${x.epic}/${x.num}/${x.item}`)).size !== all.length) stop("two decisions of the list are on one item")

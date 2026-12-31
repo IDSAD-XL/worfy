@@ -635,7 +635,7 @@ done
 # A list that was not copied whole, or does not read: exit 2, and nothing is written.
 I="$FR/.scratch/d-broken/issues"; look_ticket "$I"; cp "$F" "$T/before"
 decisions "$DF" d-broken "[say(2, 1, 'pass', 'yes'), say(2, 2, 'pass', 'yes')]"; cp "$T/a list/decisions.json" "$T/whole.json"
-for broken in 's/"count":2/"count":3/' 's/"version":1/"version":2/' 's/}$//' 's/"hash":"[0-9a-f]*"/"hash":"-"/' 's/"verdict":"pass",//' 's/"item":2/"item":1/' 's/"epic":"d-broken"/"epic":"..\/d-broken"/' 's/"date":"[^"]*"/"date":"today"/' 's/"decisions":.*/"decisions":[]}/'; do
+for broken in 's/"count":2/"count":3/' 's/"version":1/"version":2/' 's/}$//' 's/"hash":"[0-9a-f]*"/"hash":"-"/' 's/"verdict":"pass",//' 's/"item":2/"item":1/' 's/"epic":"d-broken"/"epic":"..\/d-broken"/' 's/"date":"[^"]*"/"date":"today"/' 's/"copy":"stable"/"copy":"sta\\u0000ble"/' 's/"decisions":.*/"decisions":[]}/'; do
     sed "$broken" "$T/whole.json" >"$T/broken.json"; run_decisions bash "$FR" FENV "$(native "$T")/broken.json"
     [[ "$out" == "refused: "*"EXIT=2"* && "$out" != *" decisions: "* ]] && cmp -s "$F" "$T/before" && ok "decisions that do not read are refused whole: $broken" || bad "broken decisions, $broken: [$out]"
 done
@@ -663,5 +663,20 @@ run_decisions bash "$FR" FENV "$DF"
 decisions "$DF" d-since "[say(2, 1, 'pass', 'yes', { platform: 'windows' })]"; run_decisions bash "$FR" FENV "$DF"
 [[ "$out" == *"02 item 1 pass: recorded"*"EXIT=0"* ]] && grep -qxF -- '- [x] (manual) The list opens' "$F" \
     && ok "a Pass with the same words from another machine after a Fail is a new one" || bad "a Pass from another machine after a Fail: [$out]"$'\n'"$(cat "$F")"
+sed 's/^- \[x\] (manual) The list closes/- [ ] (manual) The list closes/' "$F" >"$T/left" && cp "$T/left" "$F"
+words '> It broke.'; run bash "$FR" FENV d-since 02 2 fail abcdef1
+decisions "$DF" d-since "[say(2, 2, 'pass', 'Good now.')]"; run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"02 item 2 pass: recorded"*"EXIT=0"* ]] && grep -qxF -- '- [x] (manual) The list closes' "$F" \
+    && ok "a Pass with other words from the same machine after a Fail is a new one" || bad "a Pass with other words after a Fail: [$out]"$'\n'"$(cat "$F")"
+# The same for the item a rework ticket reworks: its later Fail stands. A control character leaves the words.
+I="$FR/.scratch/d-again/issues"; look_ticket "$I"; words '> It broke.'; run bash "$FR" FENV d-again 02 1 fail abcdef1
+decisions "$DF" d-again "[say(3, 1, 'pass', 'Fixed.\u0000\u001b[1m Now')]"; run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"03 item 1 pass: recorded"*"EXIT=0"* ]] && grep -qF -- 'owner-check pass · 2026-12-30: Fixed. [1m Now (rework d-again 03) · mac stable' "$F" \
+    && ok "a control character in the words becomes a space" || bad "a control character in the words: [$out]"$'\n'"$(cat "$F")"
+sed 's/^- \[x\] (manual) The list opens/- [ ] (manual) The list opens/' "$F" >"$T/left" && cp "$T/left" "$F"
+words '> It broke again.'; run bash "$FR" FENV d-again 02 1 fail abcdef1; cp "$F" "$T/before"
+run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"03 item 1 pass: already recorded"*"note: the reworked item is not recorded: item 1 of d-again 02 has a Fail after this very Pass"* ]] && cmp -s "$F" "$T/before" \
+    && ok "the same Pass on a rework again after a Fail of the item it reworks does not tick that item" || bad "a Pass on a rework again after a Fail: [$out]"$'\n'"$(cat "$F")"
 
 finish_blocks

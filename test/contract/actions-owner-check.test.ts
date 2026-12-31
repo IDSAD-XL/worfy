@@ -25,6 +25,7 @@ import { createLinkIpc, LinkPeer, readOnlyRefusal } from '../../src/main/link/ip
 import { MaskingStore } from '../../src/main/masking/store'
 import { failureReason, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
+import { NOT_MASKED } from '../../src/shared/masking/unreadable'
 import { defaultActionTemplates } from '../../src/shared/projects/action-templates'
 import type { EvidenceItem, Ticket, WorkflowDelta, WorkflowModel } from '../../src/shared/workflow/types'
 import type { WorkflowSubscriber } from '../../src/main/workflow/watch'
@@ -122,9 +123,9 @@ interface AfterOpen {
 /**
  * The app's chain behind `actions.ownerCheck`, with the Project's "Record owner check" template `template`. `afterOpen`
  * runs between the Orchestrator's open and the rest of the click, `afterCheck` between the service's check of the item
- * and the send: a Session closing, a Run of Autopilot starting.
+ * and the send: a Session closing, a Run of Autopilot starting. `afterRefusal`: as `afterCheck`, for an item the check refuses.
  */
-async function harness(options: { template?: string; autopilot?: boolean; afterOpen?: (at: AfterOpen) => void; afterCheck?: (at: AfterOpen) => void; ownWords?: string[]; lists?: boolean | (() => boolean); decisions?: boolean | (() => boolean) } = {}) {
+async function harness(options: { template?: string; autopilot?: boolean; afterOpen?: (at: AfterOpen) => void; afterCheck?: (at: AfterOpen) => void; afterRefusal?: (at: AfterOpen) => void; ownWords?: string[]; lists?: boolean | (() => boolean); decisions?: boolean | (() => boolean) } = {}) {
   const calls: FakeCall[] = []
   const releases = new FakeReleases()
   // `ownWords`: Masking on in the Project (worfy-prompt-privacy ticket 03), with that own word list.
@@ -173,7 +174,12 @@ async function harness(options: { template?: string; autopilot?: boolean; afterO
     bindings: { setLaunch: () => undefined },
     acceptance: {
       check: (projectId, decision) => {
-        acceptance.checkDecision(projectId, decision)
+        try {
+          acceptance.checkDecision(projectId, decision)
+        } catch (error) {
+          options.afterRefusal?.({ sessionId: opened, registry, autopilot })
+          throw error
+        }
         options.afterCheck?.({ sessionId: opened, registry, autopilot })
       },
       markSent: (projectId, decision) => acceptance.markSent(projectId, decision),
@@ -359,6 +365,14 @@ describe('actions.ownerChecks: several decisions in one message (worfy-guided-ac
     expect(sentItems()).toEqual([])
   })
 
+  it('one message each: a Run that starts as the first decision is refused for its text is the reason, not that text', async () => {
+    const h = await harness({ decisions: false, afterRefusal: ({ autopilot }) => (autopilot.now = true) })
+    await five(h)
+    const result = await h.invokeAll(FIVE.map((each) => (each.item === 2 ? { ...each, itemText: 'item 2 as it was' } : each)))
+    expect(!result.ok && failureReason('actions.ownerChecks', result.error)).toBe(OWNER_CHECK_AUTOPILOT_HINT)
+    expect([h.messages(), sentItems()]).toEqual([[], []])
+  })
+
   it.each<[string, Parameters<typeof harness>[0], unknown[], string]>([
     ['two decisions on one item', { decisions: true }, [decision(2), decision(3), decision(2, { verdict: 'fail' })], 'Two decisions are on item 2 of demo 03: nothing was sent'],
     ['an empty template', { decisions: true, template: '' }, FIVE, 'Set the Record owner check template in Project settings'],
@@ -432,6 +446,44 @@ describe('actions.ownerChecks: several decisions in one message (worfy-guided-ac
     ])
     expect(block.decisions[4]).toEqual(listed(given[4]!))
     h.releases.release('turn')
+  })
+
+  it('Masking takes the words for words, never for the command of a message: an own word behind a slash is hidden too', async () => {
+    const h = await harness({ decisions: true, ownWords: ['acme'] })
+    await five(h)
+    expect(await h.invokeAll([decision(2, { words: '/acme shows the wrong logo' }), decision(3, { words: '  /acme' })])).toMatchObject({ ok: true, value: { refused: [] } })
+    await vi.waitFor(() => expect(h.messages()).toHaveLength(1), { timeout: ms(10_000) })
+    expect(h.messages()[0]).not.toContain('acme')
+    expect(blockOf(h.messages()[0]!).decisions.map((each) => each.words)).toEqual([expect.stringMatching(/^\/‹\w+› shows the wrong logo$/u), expect.stringMatching(/^ {2}\/‹\w+›$/u)])
+    h.releases.release('turn')
+  })
+
+  it('Masking does not look for an own word in the JSON, where the n of a line break would begin one', async () => {
+    const h = await harness({ decisions: true, ownWords: ['nacme'] })
+    await five(h)
+    const given = [decision(2, { words: 'The logo of\nacme is cut' })]
+    expect(await h.invokeAll(given)).toMatchObject({ ok: true, value: { refused: [] } })
+    await vi.waitFor(() => expect(h.messages()).toHaveLength(1), { timeout: ms(10_000) })
+    expect(blockOf(h.messages()[0]!).decisions).toEqual(given.map(listed))
+    h.releases.release('turn')
+  })
+
+  it('a table of Masking that cannot be written: the whole list is refused with the reason, and nothing stands in for the words', async () => {
+    const h = await harness({ decisions: true, ownWords: ['acme'] })
+    await five(h)
+    const session = h.registry.get((await h.orchestrators.open(PROJECT)).sessionId!)
+    const save = vi.spyOn(MaskingStore.prototype, 'saveTable').mockImplementation(() => {
+      throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' })
+    })
+    try {
+      const result = await h.invokeAll([decision(2), decision(3, { verdict: 'fail', words: 'the acme logo is cut' })])
+      expect(save).toHaveBeenCalled()
+      expect(!result.ok && result.error).toContain(NOT_MASKED)
+      await new Promise((done) => setTimeout(done, 20))
+      expect([h.messages(), session.queued().items, sentItems()]).toEqual([[], [], []])
+    } finally {
+      save.mockRestore()
+    }
   })
 
   it('a list longer than 40,000 characters goes as two messages, each whole, in order', async () => {

@@ -109,10 +109,10 @@ import { errorForLinked } from '../link/caller'
 import { GATE_QUEUE, SentWaves, type WaveDeps, type WaveNow } from './sent-waves'
 
 /**
- * The live Session an action talks to, as far as it needs it. `keepUnmasked` and `agentText` (worfy-prompt-privacy ticket
+ * The live Session an action talks to, as far as it needs it. `keepUnmasked` and `maskedAnswer` (worfy-prompt-privacy ticket
  * 03): absent, the Session masks nothing.
  */
-export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'> & Partial<Pick<Session, 'keepUnmasked' | 'agentText'>>
+export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'> & Partial<Pick<Session, 'keepUnmasked' | 'maskedAnswer'>>
 
 export interface LaunchDeps {
   /** The Project's repository root; throws for a Project that is not in the list. */
@@ -749,7 +749,7 @@ export class ActionLauncher {
           sent.push(at(each))
         } catch (error) {
           // Nothing has gone, and nothing can while the Run goes on: refused as a whole, as one message is.
-          if (sent.length === 0 && this.autopilot?.running(projectId) === true) throw error
+          if (sent.length === 0 && this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT, { cause: error })
           refused.push({ ...at(each), reason: reasonOf(error) })
         }
       }
@@ -770,9 +770,13 @@ export class ActionLauncher {
       if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
       const root = this.deps.projectRoot(projectId)
       session.keepUnmasked?.(taken.flatMap(({ epic, num }) => workflowIdentifiers(epic, root, [{ epic, num, slug: '' }])))
-      // The words are masked as they were typed. In JSON a line break is `\n`, whose `n` hides the start of a key or an
-      // address from Masking, and a value cut there leaves no JSON; so the line itself, all worfy's own but the words, stays as it is.
-      const messages = messagesOf(taken.map((each) => ({ ...each, itemHash: itemTextHash(each.itemText), words: session.agentText?.(each.words) ?? each.words })))!
+      // The words are masked as they were typed, before they stand in JSON, where a line break is `\n` and its `n` hides the start
+      // of a key or an address. As an answer is, not as a message: a slash at their start names no command. Throws
+      // MaskingUnreadable, and then nothing goes: no other text ever stands in for the owner's words.
+      const messages = messagesOf(taken.map((each) => ({ ...each, itemHash: itemTextHash(each.itemText), words: session.maskedAnswer?.(each.words) ?? each.words })))!
+      // The whole line stays as it is in send, the words in it too. A second look there would read them as JSON: the own word
+      // `nacme` found in `\nacme` leaves a lone backslash, and no decision of the message is read. A second look at the words
+      // alone would find what this one has.
       session.keepUnmasked?.(messages.map(({ json }) => json))
       const sent: PlacedOwnerCheck[] = []
       // One after the other with no await between them: no Run starts and no Session closes in the middle.

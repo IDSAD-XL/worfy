@@ -110,9 +110,9 @@ if (verdict === "pass" && isEpicLine(first.it)) {
     })
     if (waits.length) stop(`the owner accepts ${epic} as a whole after its other manual items, and these still wait: ${waits.join(", ")}`)
 }
-// The words: one line, no " · " (it splits the fields), personal data replaced by a stand-in.
+// The words: one line with no control character (a NUL cannot go on to `ticket`), no " · " (it splits the fields), personal data replaced by a stand-in.
 let words = wordsFile === "-" ? "" : fs.readFileSync(wordsFile, "utf8")
-words = words.split(/\r?\n/).map((l) => l.replace(/^\s*>\s?/, "")).join(" ").replace(/·/g, "-").replace(/\s+/g, " ").trim()
+words = words.split(/\r?\n/).map((l) => l.replace(/^\s*>\s?/, "")).join(" ").replace(/·/g, "-").replace(/[\s\p{Cc}]+/gu, " ").trim()
 const STAND_IN = { "home-path": "<home>", host: "<host>", "tailscale-ip": "<ip>", uuid: "<uuid>", email: "<email>", token: "<token>", deny: "<private>" }
 const personalWords = () => { try { return privacy.personal(harnessHome()).deny } catch (e) { stop(e.message) } }
 const privacyOptions = { hostname: os.hostname(), deny: personalWords() }
@@ -138,9 +138,12 @@ if (mode === "list") {
         if (state === "verified") stop(`${at} is proved already by another line, only its box is not ticked`)
     }
 }
-// The message sent again after its Pass was recorded and the owner failed the item: that Pass must not tick it. The same line is the one `record` below calls recorded.
-if (mode === "decisions" && verdict === "pass" && itemState(first.it).state === "failed" && first.it.evidence.some((x) => x.kind === "owner-check" && x.verdict === "pass" && x.ref === ref && x.platform === platform && x.copy === copy))
-    stop(`item ${itemArg} of ${epic} ${nn} has a Fail after this very Pass: it waits for its rework`)
+// One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing.
+const sameLine = (it, lineRef) => it.evidence.some((x) => x.kind === "owner-check" && x.verdict === verdict && x.ref === lineRef && x.platform === platform && x.copy === copy)
+// A message of decisions sent again after its Pass was recorded and the owner failed the item: that Pass must not tick it,
+// nor the item it reworks.
+const failedSince = (it, lineRef) => mode === "decisions" && verdict === "pass" && itemState(it).state === "failed" && sameLine(it, lineRef)
+if (failedSince(first.it, ref)) stop(`item ${itemArg} of ${epic} ${nn} has a Fail after this very Pass: it waits for its rework`)
 // Where the owner looked, as the line of a rework ticket: "" without it. Each part has a form of its own; one that has another
 // is left out with a note, for the decision counts more. A picture is named without a folder: it lies in worfy's data folder.
 const stateLine = (given) => {
@@ -189,8 +192,7 @@ const closeWhole = (e, n) => {
     console.log(`closed: ${e} ${n}: every item is ticked and no PR closes it`)
 }
 const done = new Set()
-// One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing. `read`: the item
-// as itemOf answered it.
+// Writes the line of the decision, once (sameLine), and on a Pass ticks the item. `read`: the item as itemOf answered it.
 const record = (e, n, read, lineRef) => {
     const k = read.it.index
     const want = itemTextHash(read.it.text)
@@ -200,7 +202,8 @@ const record = (e, n, read, lineRef) => {
     const { file, it, why } = itemOf(e, n, k, want, read.count)
     if (why && lineRef === ref) stop(why)
     if (why) return console.log(`note: not recorded: ${why}`)
-    if (it.evidence.some((x) => x.kind === "owner-check" && x.verdict === verdict && x.ref === lineRef && x.platform === platform && x.copy === copy))
+    if (lineRef !== ref && failedSince(it, lineRef)) return console.log(`note: the reworked item is not recorded: item ${k} of ${e} ${n} has a Fail after this very Pass`)
+    if (sameLine(it, lineRef))
         console.log(`already recorded: ${e} ${n} item ${k}, owner-check ${verdict}, nothing added`)
     else {
         const args = ["evidence", e, n, String(k), "owner-check", verdict, "--ref", lineRef, "--platform", platform, "--copy", copy]

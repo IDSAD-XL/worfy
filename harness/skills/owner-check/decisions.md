@@ -27,8 +27,10 @@ message came again and the owner has failed the item since: that Fail stands; `n
 where the owner looked is not in the rework ticket: say so, do not add it by hand.
 
 - `EXIT=0`: every decision is recorded.
-- `EXIT=1`: some were refused, and the others stand: go on with step 4. Never record a refused one with
-  another number, without its hash or by hand.
+- `EXIT=1` with a count: some were refused, and the others stand: go on with step 4. Never record a refused
+  one with another number, without its hash or by hand.
+- `EXIT=1` without a count: the script itself broke off. The decisions it printed a line for stand, the rest are
+  not recorded: check the plugin root and the path in the block, and run it once more. Again: say so and stop.
 - `EXIT=2`: the list does not read, and nothing was written. `it was not copied whole` or a JSON error: compare
   the file with the message, write it again and run the block once more. Refused again: say so and stop.
 
@@ -42,4 +44,4 @@ first run has ended: wait for it, or stop it, and see that it is gone before you
    In Silent mode one `workflow-commit` with that message.
 5. Report, one line per decision: the ticket, the item, the verdict and what came of it: the line written or
    already there, the ticket it closed, the rework ticket, the stand-ins on replaced words, or the reason of the
-   refusal. A path of a picture in the owner's message goes to whoever takes the rework ticket, never into the ticket.
+   refusal.
