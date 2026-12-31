@@ -1,5 +1,7 @@
 # ship-ticket, step 6: manual GUI checks
 
+Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one that holds `bin/` and `skills/`: the path you read this file from, without `/skills/ship-ticket/<this file>`. Claude Code spells it out only in SKILL.md and the agent definitions, and Bash may have it empty: in every command below put that folder in its place, or start the command with `export CLAUDE_PLUGIN_ROOT=<that folder>;`.
+
 **Manual GUI checks.** An acceptance item that can only be checked by hand in the GUI is checked
 by the agent itself if the OS has granted screen recording and control (macOS: Screen Recording and
 Accessibility). Strictly one such agent at a time (in a wave — the brief's "GUI checks" line);
@@ -49,8 +51,9 @@ A picture comes only from your own build with fixture data (a temporary project,
 data of this machine), taken through the project's e2e test runner; never from an installed or stable
 copy of the app. `scrub:` goes on its line only after every frame of the contact sheet has been
 checked (for a screenshot, the screenshot itself): no Machine, host or user names and no terminal text
-that must not be public. For a clip of such a fixture build that check may be the agent's own; a
-screenshot, and a clip of anything else, waits for a person, as below.
+that must not be public. For a clip of such a fixture build that check may be the agent's own, and so it
+may for a picture of such a build that a Check recipe shows ("A picture of a Check recipe" below); any
+other screenshot, and a clip of anything else, waits for a person, as below.
 
 **A manual item is written for the owner.** One step per item:
 `Do: <what the owner does> → Expect: <what the owner should see>`, the two labels in the language of
@@ -61,6 +64,34 @@ copy) is not a manual item: it goes into the same ticket as items without the ma
 step it serves. The owner reads the steps in the ticket itself, in the order of its items; worfy's
 Acceptance view shows each manual item with the prepared items of its ticket, and a separate file of
 steps is not kept once the owner has accepted the Acceptance view.
+
+**A Check recipe for a manual item.** A small file beside the ticket from which worfy's Acceptance view opens the right
+place and shows the owner where to look. Only worfy reads it, so write one only when worfy runs this session:
+`printenv WORFY_STATUS_BY_APP` prints `1`. Otherwise no recipe, and nothing of this paragraph. Write it in the same PR,
+while you still have the state in your hands:
+- First, does the item need the owner's eyes at all? An item a test proves gets **no** recipe: name the test in the
+  report, and the orchestrator closes the item by a check the owner has delegated.
+- Every other manual item, a decision to confirm and the line that the owner accepted the epic too, gets `<tickets root>/<epic>/checks/<NN>-<item>.json` and under it the line
+  `- check: ../checks/<NN>-<item>.json`. The format is `${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md`, "Check recipe". `place` is
+  `text` for a decision, `pictures` for a look that pictures of your own build show, `app` only for a screen of
+  worfy itself.
+- worfy cannot open it — it needs a live model, a real account, another computer, a week — then say so: `cannot` and
+  `why`, one phrase for the owner without codes. An honest `cannot` is a right answer; a recipe that only looks like the
+  check is not.
+- The owner presses one button and the place is on the screen, with no agent beside them. So `do` starts at what is
+  already there ("Press Resume at the bottom"), never with "open", "ask the agent" or "a window will open"; `see` is what
+  must be there, not that something opened. `not_real` names what is made up.
+- **A picture of a Check recipe** goes into git with the recipe, or the owner gets an empty place. You may check it yourself
+  when it is from your own build with fixture data and nothing else, and you have looked at every pixel of it: no Machine,
+  host or user name, no path of a home folder, no terminal text that must not be public. Then commit it and write its line
+  `ticket evidence <epic> <NN> <item> screenshot pass --ref '`<path of the picture>`' --copy dev --scrub <YYYY-MM-DD>`, where
+  `<item>` is an item **without** the manual mark, the one the picture or the recipe serves. Never under the manual item
+  itself: that line would prove it, and the owner would not be asked. No such item in the ticket, or a picture of anything
+  else: the picture waits for a person ("Evidence of a manual item" below), the manual item gets no recipe yet, and the
+  report says so.
+- Before the PR, with the pictures and the data added to git:
+  `"${CLAUDE_PLUGIN_ROOT}/bin/check-recipe" --changed; echo "EXIT=$?"`. `EXIT=1` lists what is wrong, one
+  line each: fix the recipe, not the item, whose words the owner's decision is tied to.
 
 **Evidence of a manual item.** A manual item (`F tickets.manual_mark`) is proved only by a person:
 the owner's word or a screenshot a person has checked. An agent's own look is no such proof, with one
@@ -81,4 +112,5 @@ is the script of `F tickets.status_tool`; its line goes under the item of `F tic
   Put the file in its place first: the path comes first in `--ref`, and with no file there, or a
   symbolic link, `ticket` refuses the line (`EXIT=2`).
 - A screenshot no person has checked yet gets no line and is not committed: name it in the report,
-  for the person who checks it.
+  for the person who checks it. The one exception is a picture of a Check recipe from your own build with
+  fixture data, which you may check yourself; its line goes under an item without the manual mark (above).

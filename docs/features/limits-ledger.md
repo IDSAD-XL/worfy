@@ -203,8 +203,11 @@ Codex's history in the main process, its facts sent once. A finished run with a 
 once Codex gives that thread: a read of the ledger asks for one thread, and for the next run's only when that one came;
 after one that did not come it asks for none for a minute.
 With Bindings on the Canvas the main process first asks which Sessions the scope's responses are of and where their transcripts are, asks the same worker for the Binding signals of
-those, then asks for the view. Work track gets the facts with no responses. A question the worker
-does not answer within 30 seconds fails, the worker is stopped, and the next question starts a new one; a worker that
+those, then asks for the view. Work track gets the facts with no responses. A worker that works says so once a second. One that
+says nothing for 30 seconds while a question waits hangs: the question fails, the worker is stopped, and the next question starts a new
+one. A question may take longer while the worker works, 5 minutes at most: then it fails alone and the worker goes on. The main
+process first reads the answers that came, so its own pause makes no answer late. After a pause of more than 3 seconds, such as a
+sleep of the computer, the worker gets 3 seconds to be heard, and the pause does not count for the question. A worker that
 never started leaves the index to the main process, with one warning. The index keeps the names of each folder, the stamp of each file and the parse of each
 file. One recursive watch of `<Claude home>/projects` (`fs.watch`: FSEvents on macOS, ReadDirectoryChangesW on Windows,
 inotify on Linux) tells it which files changed; only those, and one whose last stat or listing failed, are stated and
@@ -215,9 +218,10 @@ is read again from its start. A file last written before the period or the windo
 
 The index keeps what it read in `<WORFY_DATA_DIR>/usage-index/` (one file per transcript, with the cut-down records and
 no text), so the first read after a start reads only what changed while the app was closed. It is saved 5 seconds after
-the changes stop, at least every 10 seconds while they go on, and when the app quits: a worker stopped by the 30-second
-limit in a long first read leaves what it read to the next one, so the read is finished over a few questions. The file `usage-index/loading` names the saved file being loaded;
-if a worker dies in that load, the next one sets the file aside instead of dying on it too. A saved file is trusted only while
+the changes stop, at least every 10 seconds while they go on, and when the app quits: a worker that is stopped or dies in a
+long first read leaves what it read to the next one. The file `usage-index/loading` names the saved file being loaded;
+if a worker dies in that load, the next one sets the file aside instead of dying on it too. A load that worfy itself stopped, or that the app's
+quit cut off, says nothing against the file: it stays, and is set aside only when the next load is stopped in it as well. A saved file is trusted only while
 its transcript is the same file (`dev:ino`); one that does not parse is moved to `usage-index/set-aside/` and built
 again. Files last written more than 35 days ago are not kept; files set aside, and temporary files a write left behind,
 are removed at a start once older than 3 days. A file that cannot be removed (no permission, or open in another program on

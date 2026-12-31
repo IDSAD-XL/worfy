@@ -21,10 +21,12 @@
 // of a diff read from GitHub has «View file on GitHub» in its header (no context past the hunks GitHub sent).
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { ChangesScope, ChangesSubjectRef, DiffHunk, DiffLine, FileDiff } from '../../shared/changes/types'
-import { failureReason } from '../../shared/ipc/channels'
+import { readableReason } from '../../shared/ipc/channels'
 import type { PrInboxThread } from '../../shared/ipc/pr-inbox'
 import { invoke } from '../ipc'
 import { FILE_GAP, FILE_HEADER_HEIGHT, NOTE_HEIGHT, count, lineNumber, hunkHeight, offsetsOf, sideBySideRows, sizeLabel, unreadHeight, windowOf, type DiffLayout, type FileEntry } from './diff-window'
+import { SpinnerWords } from '../theme/kit/Spinner'
+import { DiffLoading, type Unread } from './DiffLoading'
 import { FileStats, StatusLetter } from './FileTree'
 import { peekHunkTokens, requestHunkTokens, type HunkTokens, type LineTokens } from './highlight'
 import './highlight.css'
@@ -80,6 +82,8 @@ export interface DiffPaneProps {
   onReply?: (thread: ChangesThread) => void
   /** What stands at the end of a file's header: Viewed of Review mode (worfy-pr-review ticket 09); nothing by default. */
   renderHeadEnd?: (entry: FileEntry) => ReactNode
+  /** `entries` is not read yet, or was not read: none of them does not mean that there are no files. */
+  unread?: Unread | undefined
   ref?: Ref<DiffPaneHandle>
 }
 
@@ -389,7 +393,11 @@ function HunkRows({ hunk, entry, layout, renderGutter, renderBelow, isPicked, th
 function NoteView({ note, onShow }: { note: Note; onShow: () => void }) {
   switch (note.kind) {
     case 'loading':
-      return <p className="w-changes__note-text w-changes__muted">Loading…</p>
+      return (
+        <p className="w-changes__note-text w-changes__muted">
+          <SpinnerWords>Loading…</SpinnerWords>
+        </p>
+      )
     case 'error':
       return <p className="w-changes__note-text">{note.message}</p>
     case 'folded':
@@ -477,7 +485,7 @@ function ThreadView({ thread, onReply, where }: { thread: ChangesThread; onReply
 const EMPTY_FILES: ReadonlyMap<string, FileState> = new Map()
 const EMPTY_HEIGHTS: ReadonlyMap<string, number> = new Map()
 
-export function DiffPane({ projectId, subject, scope, hideWhitespace, layout, wrap, entries, several, selected, generation, renderGutter, renderBelow, isPicked, lineEvents, onFileRead, threads, onReply, renderHeadEnd, ref }: DiffPaneProps) {
+export function DiffPane({ projectId, subject, scope, hideWhitespace, layout, wrap, entries, several, selected, generation, renderGutter, renderBelow, isPicked, lineEvents, onFileRead, threads, onReply, renderHeadEnd, unread, ref }: DiffPaneProps) {
   const scroller = useRef<HTMLDivElement>(null)
   const [top, setTop] = useState(0)
   const [viewport, setViewport] = useState(0)
@@ -542,7 +550,7 @@ export function DiffPane({ projectId, subject, scope, hideWhitespace, layout, wr
           // An answer for a `readFor` gone by is dropped: it would replace the patches of the current one, which are
           // already asked for and so not asked again.
           if (asked.current.of !== of) return
-          const state: FileState = result.ok ? { kind: 'ready', diff: result.value.file } : { kind: 'error', message: failureReason('changes.file', result.error) }
+          const state: FileState = result.ok ? { kind: 'ready', diff: result.value.file } : { kind: 'error', message: readableReason(result.error) }
           setFiles((previous) => ({ of, map: new Map(previous.of === of ? previous.map : []).set(key, state) }))
           if (result.ok) readListener.current?.(entry, result.value.file, { scope, hideWhitespace, generation })
           startReads.current()
@@ -799,7 +807,8 @@ export function DiffPane({ projectId, subject, scope, hideWhitespace, layout, wr
         )
       })}
       <div style={{ height: slice.after }} aria-hidden="true" />
-      {entries.length === 0 ? <p className="w-changes__empty">No files to show</p> : null}
+      {unread === 'reading' ? <DiffLoading /> : null}
+      {entries.length === 0 && unread === undefined ? <p className="w-changes__empty">No files to show</p> : null}
     </div>
   )
 }

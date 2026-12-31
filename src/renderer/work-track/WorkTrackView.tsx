@@ -16,9 +16,12 @@
 // in the width of the track (positions are percents, no side scroll), so the line never leaves the frame. The same timer
 // has the store read the period again once «today» is another day (catchUpPeriod).
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { readableReason } from '../../shared/ipc/channels'
 import type { WorkTrackSlowSource } from '../../shared/ipc/work-track'
 import type { PeriodKind } from '../../shared/work-track/facts'
 import { buildSpans } from '../../shared/work-track/lanes'
+import { Skeleton, SkeletonBlock, SkeletonLine } from '../theme/kit/Skeleton'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { SegmentedControl, type SegmentOption } from '../theme/primitives'
 import { Lanes } from './Lanes'
 import { SpanPanel } from './SpanPanel'
@@ -93,6 +96,41 @@ function Legend() {
   )
 }
 
+/** Where the bar of each lane begins and how long it is, in percent of the track: the outlines of a period. */
+const BARS = [
+  [6, 22],
+  [30, 14],
+  [18, 40],
+  [52, 26],
+  [8, 12],
+  [64, 20],
+  [38, 34],
+  [74, 16],
+] as const
+
+/** The outlines of the summary and of the lanes: the period is not read yet (worfy-polish ticket 622). */
+function LanesLoading() {
+  return (
+    <Skeleton what="the Work track" testId="work-track-reading">
+      <div className="w-wt-summary">
+        <SkeletonBlock style={{ width: 320, height: 32 }} />
+        <SkeletonBlock style={{ width: 240, height: 32 }} />
+      </div>
+      {BARS.map(([left, width]) => (
+        <div key={left} className="w-wt-lane">
+          {/* Where a lane's title begins: after its toggle and its colour. */}
+          <span className="w-wt-name" style={{ paddingLeft: 30 }}>
+            <SkeletonLine width={60} />
+          </span>
+          <span className="w-wt-track">
+            <SkeletonBlock className="w-wt-bar" style={{ left: `${left}%`, width: `${width}%` }} />
+          </span>
+        </div>
+      ))}
+    </Skeleton>
+  )
+}
+
 /**
  * The Work track of `projectId`. `active` — the window shows the Runs tab: the view reads the Project's
  * Work track each time it becomes active. `switcher` — the switch of the Runs tab, first in the row.
@@ -152,7 +190,7 @@ export function WorkTrackView({ projectId, active, switcher }: { projectId: stri
         {span !== undefined ? <SpanPanel key={span.id} projectId={projectId} span={span} view={view} onClose={close} /> : null}
       </div>
     )
-  else if (error === null) body = <p className="w-wt-empty">Reading the Work track…</p>
+  else if (error === null) body = <LanesLoading />
   else body = null
 
   return (
@@ -181,13 +219,13 @@ export function WorkTrackView({ projectId, active, switcher }: { projectId: stri
         </Group>
         {view !== undefined && view.loading.length > 0 ? (
           <span className="w-wt-loading" role="status" data-testid="work-track-loading">
-            Reading {view.loading.map((source) => SLOW_WORDS[source]).join(', ')}…
+            <SpinnerWords>Reading {view.loading.map((source) => SLOW_WORDS[source]).join(', ')}…</SpinnerWords>
           </span>
         ) : null}
       </div>
       {error !== null ? (
         <div className="w-wt-notice" role="alert" data-testid="work-track-error">
-          The Work track could not be read: {error}
+          The Work track could not be read: {readableReason(error)}
           <button type="button" className="w-wt-retry" onClick={() => void readWorkTrack()}>
             Retry
           </button>

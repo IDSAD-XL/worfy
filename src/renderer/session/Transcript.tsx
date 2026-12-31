@@ -12,6 +12,7 @@ import { compactRows, hookFailed, partRuns, sameWork, workStepOf, type Transcrip
 import { clipText as clip, hookOutput, toolSummary } from '../../shared/transcript/find'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { visible } from '../../shared/visible'
+import type { HistoryRead } from '../claude-home/useClaudeHome'
 import { CopyIcons } from '../markdown/CodeBlock'
 import { copyAction, ICON } from '../markdown/copy-action'
 import { openEpicOverview } from '../epic-overview/open'
@@ -23,11 +24,14 @@ import { NodeChips } from '../product/NodeChips'
 import { useProjects } from '../projects/useProjects'
 import { HealthHere } from '../settings/OpenHealthCheck'
 import { openHealthCheck } from '../settings/settings-window'
+import { LoadFailed } from '../theme/kit/Skeleton'
+import { Spinner } from '../theme/kit/Spinner'
 import { showToast } from '../toast/toasts'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { WorkStrip, type OpenSteps } from '../work-strip/WorkStrip'
 import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
+import { ChatRead, EarlierRead } from './ChatRead'
 import { Narration } from './Narration'
 import { formatDuration } from './format'
 import { MessageAttachments } from './MessageAttachments'
@@ -86,6 +90,8 @@ export interface TranscriptProps {
    * without it, or once the events start at the beginning of the file.
    */
   earlier?: EarlierControl | undefined
+  /** The history is read now, or was not read (ChatRead.tsx); without it, a transcript with no rows has no messages. */
+  read?: HistoryRead | undefined
   /**
    * The work between two messages — thinking, tool calls, hooks, what Claude Code added — as one line of icons
    * (work-rows.ts, compactRows) in place of a row for each. Every other row is drawn the same either way.
@@ -263,15 +269,6 @@ function Cross() {
   )
 }
 
-function Spinner() {
-  return (
-    <svg className="w-session__spin" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.5" strokeOpacity="0.3" />
-      <path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" />
-    </svg>
-  )
-}
-
 function Chevron({ open }: { open: boolean }) {
   return (
     <svg className="w-tr__chevron" data-open={open} width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -443,14 +440,14 @@ function SubagentStatus({ run, callId }: { run: SubagentRun; callId?: string | u
     if (step !== undefined) {
       return (
         <span className="w-tr__status w-tr__status--working" style={STEP_STATUS}>
-          <Spinner />
+          <Spinner inText />
           <SubagentStatusLine line={step} testId="transcript-subagent-line" />
         </span>
       )
     }
     return (
       <span className="w-tr__status w-tr__status--working">
-        <Spinner />
+        <Spinner inText />
         running
       </span>
     )
@@ -488,7 +485,7 @@ function StepOutcome({ outcome }: { outcome: SubagentStep['outcome'] }) {
   if (outcome === 'running') {
     return (
       <span className="w-tr__status w-tr__status--working" role="img" aria-label="running">
-        <Spinner />
+        <Spinner inText />
       </span>
     )
   }
@@ -586,7 +583,7 @@ function ToolStatus({ call }: { call: ToolCall }) {
   if (call.result === null) {
     return (
       <span className="w-tr__status w-tr__status--working" data-testid="tool-running">
-        <Spinner />
+        <Spinner inText />
         running
       </span>
     )
@@ -764,7 +761,7 @@ function HookRow({ item, find, reveal }: { item: Extract<TranscriptItem, { kind:
     <span className="w-tr__hook-line">
       {running ? (
         <span className="w-tr__status w-tr__status--working" data-testid="hook-running">
-          <Spinner />
+          <Spinner inText />
         </span>
       ) : (
         <span className={failed ? 'w-tr__status--blocked' : 'w-tr__status--ready'}>{failed ? <Cross /> : <Check />}</span>
@@ -1132,7 +1129,7 @@ const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMe
 const aboveBottom = (log: HTMLElement): number => log.scrollHeight - log.scrollTop - log.clientHeight
 
 export function Transcript(props: TranscriptProps) {
-  const { events, firstIndex = 0, earlier, compact = false, find, logRef, sessionId = null, working = false, queued = null, narration = null, jump = null, onJump } = props
+  const { events, firstIndex = 0, earlier, read, compact = false, find, logRef, sessionId = null, working = false, queued = null, narration = null, jump = null, onJump } = props
   const inProduct = useContext(ProductSessionContext)
   // «Move to background» on the rows of running calls (worfy-polish ticket 205).
   const background = useContext(MoveToBackgroundContext)
@@ -1700,6 +1697,7 @@ export function Transcript(props: TranscriptProps) {
           </button>
         </div>
       ) : null}
+      {read?.state === 'reading' && rows.length > 0 ? <EarlierRead since={read.since} /> : null}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- one listener for the icons of every row inside, which are buttons: a key on them comes up as a click. */}
       <div
         ref={(element) => {
@@ -1716,9 +1714,12 @@ export function Transcript(props: TranscriptProps) {
           place()
         }}
       >
-        {earlier !== undefined && items.length > 0 ? (
+        {read?.state === 'failed' && rows.length > 0 ? <LoadFailed text="Earlier messages were not read" reason={read.reason} onRetry={read.retry} /> : null}
+        {/* The part read last may hold no message (one record of a few megabytes): what is before it is offered then too. */}
+        {earlier !== undefined && (items.length > 0 || read === undefined) ? (
           <div className="w-tr__earlier" data-transcript-earlier="">
             <button type="button" className="w-tr__earlier-button" data-testid="transcript-load-earlier" disabled={earlier.loading} aria-busy={earlier.loading} onClick={loadEarlier}>
+              {earlier.loading ? <Spinner /> : null}
               {earlier.loading ? 'Loading earlier…' : 'Load earlier'}
             </button>
           </div>
@@ -1728,7 +1729,7 @@ export function Transcript(props: TranscriptProps) {
             <SubagentLines.Provider value={subagentLines}>
               <SubagentStepsOf.Provider value={live ? steps : null}>
                 <MaskingContext.Provider value={masking}>
-                  <EpicLinksContext.Provider value={epicLinks}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</EpicLinksContext.Provider>
+                  <EpicLinksContext.Provider value={epicLinks}>{rows.length > 0 ? rows : read !== undefined ? <ChatRead read={read} /> : earlier !== undefined ? null : <div className="w-tr__empty">No messages yet</div>}</EpicLinksContext.Provider>
                 </MaskingContext.Provider>
               </SubagentStepsOf.Provider>
             </SubagentLines.Provider>

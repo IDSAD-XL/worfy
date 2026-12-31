@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { activeProject, useProjects } from '../projects/useProjects'
 import { ALL_PROJECTS, useSidebarScope } from './sidebar-scope'
+import { SectionOfProjects } from './sidebar/SectionLoading'
 import './sidebar-section.css'
 
 export interface SidebarSectionProps {
@@ -78,14 +79,17 @@ export function SidebarSection({ id, title, scope, meta, trailing, actions, noti
 
 /**
  * A section of the open Project while no Project is open (worfy-polish ticket 94): its header and a
- * line that says what brings its list, as every section of the prototype has, not a blank panel.
+ * line that says what brings its list, as every section of the prototype has, not a blank panel. The line comes only
+ * when the list of the Projects is read (ticket 622): until then nobody knows that none is open.
  */
 export function NoProjectSection({ id, title, what }: { id: string; title: string; what: string }) {
   return (
     <SidebarSection id={id} title={title}>
-      <p className="w-sidebar-section__empty" data-testid="sidebar-no-project">
-        Open a Project to see its {what}.
-      </p>
+      <SectionOfProjects what={`the ${what}`}>
+        <p className="w-sidebar-section__empty" data-testid="sidebar-no-project">
+          Open a Project to see its {what}.
+        </p>
+      </SectionOfProjects>
     </SidebarSection>
   )
 }

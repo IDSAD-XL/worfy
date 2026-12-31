@@ -29,6 +29,7 @@ import { activeProject, openProject, useProjects } from '../projects/useProjects
 import { setView } from '../session/navigation'
 import { openAccountSignInTerminal, signInTerminalRefusal } from '../settings/sign-in-terminal'
 import { Chip, type Status } from '../theme/Chip'
+import { Spinner } from '../theme/kit/Spinner'
 import { showToast } from '../toast/toasts'
 import { elapsedText, useTicking } from '../update/store'
 import { checkAgain, useFirstRun } from './first-run-store'
@@ -140,11 +141,11 @@ const progressText = (action: Check['actions'][number]): string | undefined =>
  */
 const BUSY_REASON = 'Another check is running'
 
-/** The ring that turns before the words of a busy button; it stands still with reduced motion (shell.css). */
+/** The ring that turns before the words of a busy button. */
 function BusyLabel({ text }: { text: string }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-      <span className="w-update-spinner" aria-hidden="true" />
+      <Spinner size={8} />
       {text}
     </span>
   )

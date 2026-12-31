@@ -175,7 +175,7 @@ beforeEach(() => {
       events[id - 1] = { channel: '', handler: () => undefined }
     },
   } as unknown as WorfyBridge
-  useResultLists.setState({ byProject: {} })
+  useResultLists.setState({ byProject: {}, failed: {} })
   useAskLists.setState({ byProject: {} })
   shownTabs.setState({ byProject: {} })
   useNavigation.setState({ view: 'session', opened: {}, offCanvas: {} })
@@ -302,6 +302,9 @@ describe('Results in the Project panel', () => {
     const video = within(tiles()[0]!).getByTestId('result-clip').querySelector('video')!
     expect(video.getAttribute('src')).toBe(src('worfy-memory/evidence/09-typing.webm'))
     expect(video.getAttribute('preload')).toBe('metadata')
+    // Until its first frame is there, the outline and the words of a long wait have the middle of the tile.
+    expect(within(tiles()[0]!).queryByTestId('result-play')).toBeNull()
+    fireEvent.loadedMetadata(video)
     expect(within(tiles()[0]!).getByTestId('result-play').textContent).toBe('▶')
   })
 
@@ -427,6 +430,92 @@ describe('Results in the Project panel', () => {
     cleanup()
     await settle()
     expect(asked.filter((each) => each.channel === 'results.close').map((each) => each.input)).toEqual([{ projectId: PROJECT }])
+  })
+})
+
+// worfy-polish ticket 621.
+describe('Results: while the list is read', () => {
+  /** The panel while main has not answered `results.get`; `answer` gives each read its answer, the oldest first. */
+  async function mountReading(owed: Ask[] = []) {
+    const reads: ((reply: unknown) => void)[] = []
+    asks = owed
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const { invoke } = bridge
+    bridge.invoke = (channel, input) => (channel === 'results.get' ? new Promise((done) => reads.push(done)) : invoke(channel, input))
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    render(<ProjectPanel blocks={[]} projectId={PROJECT} nodeId="orch" sessionId={null} workSections={[{ id: 'results', Component: Results }]} />)
+    await settle()
+    return async (reply: unknown) => {
+      reads.shift()!(reply)
+      await settle()
+    }
+  }
+  const outlines = () => screen.queryByTestId('results-loading')
+  const shapes = () => outlines()!.querySelector<HTMLElement>('[aria-hidden="true"]')!
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
+
+  it('the heading and the outlines of the tiles, seen after 150 ms, until the list is there', async () => {
+    const answer = await mountReading()
+    expect(within(section()!).getByRole('heading', { name: 'Results' })).toBeTruthy()
+    // Nobody knows yet whether there will be a tile: no room is held before the outlines are seen, then that of one row.
+    expect([section()!.querySelector('.w-results__frame'), outlines()!.style.position]).toEqual([null, 'absolute'])
+    wait(150)
+    expect(shapes().querySelectorAll('.w-results__frame')).toHaveLength(2)
+    expect(outlines()!.style.position).toBe('')
+    expect(within(outlines()!).getByRole('status').textContent).toBe('Loading the Results\u2026')
+    expect(tiles()).toEqual([])
+    await answer({ ok: true, value: { projectId: PROJECT, results: [card('c1', HOUR)] } })
+    expect([outlines(), tiles().length]).toEqual([null, 1])
+  })
+
+  it('a quick answer with nothing to show moves nothing: no outline had a room', async () => {
+    const answer = await mountReading()
+    const before = section()!.querySelectorAll('.w-results__frame').length
+    await answer({ ok: true, value: { projectId: PROJECT, results: [] } })
+    expect([before, outlines(), tiles().length]).toEqual([0, null, 0])
+  })
+
+  it('a refusal is said with its reason, and Retry reads the list again', async () => {
+    const answer = await mountReading()
+    await answer({ ok: false, error: 'the disk is full' })
+    expect(outlines()).toBeNull()
+    expect(within(section()!).getByRole('alert').textContent).toContain('The Results were not read: the disk is full')
+    fireEvent.click(within(section()!).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect([screen.queryByRole('alert'), outlines() !== null]).toEqual([null, true])
+    await answer({ ok: true, value: { projectId: PROJECT, results: [card('c1', HOUR)] } })
+    expect(tiles()).toHaveLength(1)
+  })
+
+  it('a list main sends by itself after a refusal takes its place', async () => {
+    const answer = await mountReading()
+    await answer({ ok: false, error: 'the disk is full' })
+    // The listener of `results.changed`, which the store sets once for the window: an earlier test may have done so.
+    act(() => acceptResults({ projectId: PROJECT, results: [card('c1', HOUR)] }))
+    expect([screen.queryByRole('alert'), tiles().length]).toEqual([null, 1])
+  })
+
+  it('a refusal that comes after a list main sent by itself does not hide that list', async () => {
+    const answer = await mountReading()
+    act(() => acceptResults({ projectId: PROJECT, results: [card('c1', HOUR)] }))
+    await answer({ ok: false, error: 'the disk is full' })
+    expect([screen.queryByRole('alert'), tiles().length]).toEqual([null, 1])
+  })
+
+  it('a tile whose picture is on its way shows an outline in its place, after 150 ms; the picture or a failure ends it', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    await mount([screenshot('m/evidence/a.png', HOUR), clip('m/evidence/v.webm', 2 * HOUR), screenshot('m/evidence/b.png', 3 * HOUR, { ticket: 5 }), card('c1', 4 * HOUR)])
+    const loading = () => tiles().map((each) => within(each).queryByTestId('picture-loading') !== null)
+    expect(loading()).toEqual([false, false, false, false])
+    wait(150)
+    // The Card has no picture yet: its drawn tile waits for nothing.
+    expect(loading()).toEqual([true, true, true, false])
+    fireEvent.load(tiles()[0]!.querySelector('img')!)
+    fireEvent.loadedMetadata(tiles()[1]!.querySelector('video')!)
+    fireEvent.error(tiles()[2]!.querySelector('img')!)
+    expect(loading()).toEqual([false, false, false, false])
   })
 })
 

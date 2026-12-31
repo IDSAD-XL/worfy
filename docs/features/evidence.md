@@ -1,12 +1,14 @@
 # Evidence
 
-Three close Features. **Evidence** is a line under an item of a Ticket's done section that says what proved the item and
-where it was checked; worfy shows the state of each item on the card and in Focus mode. The **privacy check** keeps
-personal data out of what a branch adds to the Tickets root of a public repository. **Screenshots and clips** are the
-pictures that can stand as Evidence: when an item needs one, and how a test of worfy takes it. Terms are explained in
-[Concepts](concepts.md); the Ticket card and Focus mode are on [Workflow](workflow.md). The Code story of a Ticket's PR lies
-next to its Evidence, in the same Epic folder: [Code stories](code-stories.md). The plan and the reasons are in the
-spec of the Epic, [worfy-evidence](../../.scratch/worfy-evidence/spec.md).
+Four close Features. **Evidence** is a line under an item of a Ticket's done section that says what proved the item and
+where it was checked; worfy shows the state of each item on the card and in Focus mode. A **Check recipe** is a file
+beside the Ticket that says what to open for a manual item and where to look. The **privacy check** keeps personal data out
+of what a branch adds to the Tickets root of a public repository. **Screenshots and clips** are the pictures that can stand
+as Evidence: when an item needs one, and how a test of worfy takes it. Terms are explained in [Concepts](concepts.md); the
+Ticket card and Focus mode are on [Workflow](workflow.md). The Code story of a Ticket's PR lies next to its Evidence, in the
+same Epic folder: [Code stories](code-stories.md). The plan and the reasons are in the specs of the Epics
+[worfy-evidence](../../.scratch/worfy-evidence/spec.md) and, for recipes,
+[worfy-guided-acceptance](../../.scratch/worfy-guided-acceptance/spec.md).
 
 ## Evidence
 
@@ -39,10 +41,11 @@ by ` · `:
 | `scrub:` | The date a person checked the pixels of a screenshot, or every frame of a clip's contact sheet. Required on a `video` line, and on a `screenshot` line whose ref is a path |
 
 `- needs: <platform> [<copy>]` is the item's requirement, written by the Ticket's author: the item is proved only on that
-platform, and in that copy when one is named.
+platform, and in that copy when one is named. `- check: ../checks/<NN>-<item>.json` names the [Check recipe](#check-recipes) of
+a manual item.
 
-Every checkbox item of the section, at any depth, gets a number in file order from 1. An Evidence or needs line belongs to
-the nearest checkbox item above it, and it does not join the item's text. Lines inside a code block are not read. The
+Every checkbox item of the section, at any depth, gets a number in file order from 1. An Evidence, needs or check line belongs
+to the nearest checkbox item above it, and it does not join the item's text. Lines inside a code block are not read. The
 section is the Profile's `tickets.done_section` (`## Done when` without a Profile) and the manual mark is
 `tickets.manual_mark` (`manual`); the old Russian heading and mark are read too, for one release.
 
@@ -87,7 +90,7 @@ ask who runs it.
 | `review` | The Orchestrator | At the close: `pass` for `VERIFIED`, `fail` for `REJECTED`, ref `PR #N` |
 | `ci-check` | The Orchestrator | At the close: the URL of the final CI check's run on the PR head, platform `ci` |
 | `owner-check` | The skill `owner-check` of the Harness, run by the Orchestrator on the owner's word: worfy's action "Record owner check" or the owner's own message | Ref: the date and the owner's words, personal data in them replaced by a stand-in; platform and copy: where the owner looked; Pass ticks the item, Fail files a rework Ticket |
-| `screenshot` | Whoever took it | After a person has checked its pixels: the date of that check goes into `scrub:` |
+| `screenshot` | Whoever took it | After a person has checked its pixels: the date of that check goes into `scrub:`. A picture of a [Check recipe](#check-recipes) from the fixture build the agent may check itself; its line goes under an item that is not manual, so it never proves the manual one |
 | `video` | Whoever recorded it | After every frame of its contact sheet has been checked. For a clip of the fixture build that check may be the agent's own, and the owner looks at such clips by sample; any other clip waits for a person |
 
 A manual item gets no line from the implementer, except that `video` line of a clip of the fixture build. The skill
@@ -166,6 +169,81 @@ line.
   `harness/bin/tests/fixtures/evidence/grammar.json`: worfy's copy, and that it agrees with the Harness's.
 - `test/unit/evidence-matrix.test.tsx`, `test/e2e/ticket-evidence.spec.ts`: the chip, the matrix and where its links lead.
 
+## Check recipes
+
+### Behaviour
+
+A manual item says what the owner does and what they should see, but not where to find it. A Check recipe does: a small
+JSON file, `<epic>/checks/<NN>-<item>.json` in the Tickets root, named by a line under the item:
+
+```markdown
+- [ ] (manual) The context meter reads well in both themes
+  - needs: mac stable
+  - check: ../checks/11-2.json
+```
+
+The implementer writes it with the Ticket and checks it before the PR, when worfy runs the Session: in a Project that is not
+opened in worfy nobody would read it. The [Acceptance](acceptance.md) view does not open recipes
+yet: today they are files, and a broken one is told to the implementer, not to the owner.
+
+| The recipe says | How |
+|---|---|
+| What to open | `place` and `open`: `text` is a section of the Epic's spec, of a Ticket of the Epic or of an ADR; `pictures` is one to four pictures of the Epic's `evidence/` folder; `app` is a view of a copy of worfy on made-up data |
+| Where to look | `look`: one to three pairs of what to do and what should be there |
+| What was made ready, and what is not real | `prepared` and `not_real`; the second is required with `pictures` and `app` |
+| That worfy cannot open it | `cannot` in place of all these, with the reason in `why`: another machine (`machine`), a real account (`account`), days of waiting (`time`), the system itself (`system`), live work (`live`) |
+| Which item it is for | `item`, a hash of the item's text, and `written_for`, the commit it was written at |
+
+An item that a test proves gets no recipe: the Orchestrator closes it by a Delegated check. All fields and their limits are in
+`harness/bin/TICKETS.md`, "Check recipe".
+
+The `check:` line changes neither the text of the item nor its state. A line that names no recipe, or a second one, does not
+make the item "unreadable": `check-recipe` tells of it.
+
+**`check-recipe [<epic>] [--changed]`** of the Harness checks the recipes and their lines, without a model and without the
+network. With `--changed` it takes those the branch touches: the recipe, a Ticket that names it, the document of its section,
+a picture, a file of its data. In Silent mode there is no branch to compare, so it takes all.
+
+| Finding | When |
+|---|---|
+| `form` | A field that is not there, too long, of a wrong value or misspelt; a symbolic link, in place of the `checks/` folder or of a document too; data over 50 files or 2 MB. One line for each |
+| `not-supported` | The places `page` and `terminal` and any `version` but 1: names kept for later |
+| `hash` | The item has other words now, so the recipe may be about something else. Not told of a ticked item |
+| `missing` | No such picture, folder of data, Ticket or ADR. The letter case of a name counts on every system |
+| `not-in-git` | A recipe, a picture or a file of the data is on this disk alone, untracked or ignored; the line names the `git add` that mends it. In Silent mode only when the Workflow folder is a repository itself |
+| `section` | The heading is not in the document, or stands there more than once |
+| `link` | A recipe no line names; a line without its file; the recipe of another item; a line at an item that is not manual. A rework Ticket may name the recipe of the item it reworks |
+
+It exits 0 when all is right (`check-recipe: ok (7 recipes)`), 1 with findings and 2 when it could not check.
+
+### How it works
+
+- **No command in a recipe.** worfy only opens what is named, so a file of a repository cannot make it run anything. All paths
+  are relative and stay inside the Epic's `evidence/` and `checks/`.
+- **The hash ties the recipe to the words.** It is the hash worfy sends with the owner's decision, so a recipe written for
+  other words is found before the owner answers a question nobody asked.
+- **A misspelt field is an error.** Otherwise a slip in `not_real` would hide what the owner does not see for real.
+- **Two copies of the rules**, as for the Evidence lines: the Harness tells the implementer what worfy will say, word for
+  word. A contract test reads the same cases with both.
+
+### Implementation
+
+| What | Where |
+|---|---|
+| The rules of a recipe, Harness copy | `harness/lib/recipe.cjs` |
+| The rules of a recipe, worfy copy | `src/shared/acceptance/recipe.ts` |
+| The `check:` line | `harness/lib/evidence.cjs`, `src/shared/workflow/evidence.ts`; the field `check` of an item in `src/shared/workflow/types.ts` |
+| The check before the PR | `harness/bin/check-recipe` |
+| Who writes a recipe, and when | `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/to-tickets/SKILL.md` |
+
+**Main tests.**
+
+- `test/contract/recipe-rules-agree.test.ts` on the shared cases `harness/bin/tests/fixtures/recipe/cases.json`: every rule, in
+  both copies.
+- `harness/bin/tests/check-recipe.test.sh`: every finding, the exit codes, `--changed`, Silent mode, and `ticket evidence`
+  writing after a `check:` line.
+- `test/contract/recipe-trial.test.ts`: ten checks of real Tickets in this format, `test/fixtures/recipe-trial/`.
+
 ## Privacy check
 
 ### Behaviour
@@ -230,8 +308,8 @@ check could not run (no git, no base). In Silent mode the Tickets root is outsid
 `nothing to check` and exits 0.
 
 **How to fix a finding.** Replace the value by its stand-in form: `~` or `<home>` for a home folder, `<host>` for a
-machine, `<uuid>` for a UUID. For a new screenshot or clip, a person checks it and the line gets its `scrub:` date. Do not
-push until the check exits 0.
+machine, `<uuid>` for a UUID. For a new screenshot or clip, a person checks it (of a fixture build, for a clip and for
+a picture of a Check recipe, the agent may) and the line gets its `scrub:` date. Do not push until the check exits 0.
 
 #### What it cannot catch
 

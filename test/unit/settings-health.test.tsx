@@ -1103,7 +1103,7 @@ describe('Settings → Health: the move form of the old Harness', () => {
 // worfy-polish ticket 77: a pressed button shows that its check or action is running, the row says
 // so, the other buttons say why they are off, and a long action names its step and its time.
 describe('Settings → Health: a pressed button shows the work under way', () => {
-  const spinnerOf = (button: HTMLElement): Element | null => button.querySelector('.w-update-spinner[aria-hidden="true"]')
+  const spinnerOf = (button: HTMLElement): Element | null => button.querySelector('.w-spinner[aria-hidden="true"]')
   const chipOf = (row: HTMLElement): string | null | undefined => row.querySelector('.w-chip')?.textContent
   /** Every button of the section except Copy and the window's own, with its words and whether it is off. */
   const buttonsOf = (health: HTMLElement): { name: string | null; off: boolean; title: string | null }[] =>

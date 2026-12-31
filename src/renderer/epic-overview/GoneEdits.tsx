@@ -8,6 +8,7 @@ import type { EpicRead } from '../../shared/ipc/epic'
 import { invoke } from '../ipc'
 import { useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { EditContext, fileName, forgetEdited, isStale, useEpicFile } from './edits-store'
 import './section-editor.css'
 
@@ -70,7 +71,7 @@ function GoneEdit({ path, shown, version, focus, onDiscarded }: { path: string; 
       </p>
       {file === undefined ? (
         <p className="w-eo-ed__note" role="status">
-          Reading your edit…
+          <SpinnerWords>Reading your edit…</SpinnerWords>
         </p>
       ) : file === null ? (
         <p className="w-eo-ed__error" role="alert">

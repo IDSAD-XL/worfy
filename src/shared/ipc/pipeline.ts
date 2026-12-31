@@ -33,7 +33,7 @@ export const pipelineSnapshotSchema = z.object({
   /**
    * Why the Stages may be short of facts: the Profile could not be read (the default Pipeline
    * stands in), its Pipeline did not read, the workflow model failed, or gh is unavailable. Null
-   * when nothing is missing.
+   * when nothing is missing, as in a folder that has no Profile.
    */
   error: z.string().nullable(),
 })

@@ -12,6 +12,7 @@ import type { JiraEpic } from '../../shared/jira/types'
 import { invoke, readableReason, subscribe } from '../ipc'
 import { ageText } from '../pr-inbox/usePrInbox'
 import { Button } from '../theme/Button'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { ScopingPart } from './ScopingPart'
 import { StoryChoice } from './StoryChoice'
 
@@ -307,7 +308,9 @@ function Run({ run, refused, off, goes, what, label = what, sent, begin, choice,
       return (
         <div className="w-jira-triage__line">
           <div className="w-jira-triage__text">
-            <p role="status">{runningText(run)}</p>
+            <p role="status">
+              <SpinnerWords>{runningText(run)}</SpinnerWords>
+            </p>
             {run.activity === null ? null : <p className="w-jira-triage__activity w-mono">{run.activity}</p>}
           </div>
           <Button variant="danger" quiet onClick={onStop}>

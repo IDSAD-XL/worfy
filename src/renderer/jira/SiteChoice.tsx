@@ -7,6 +7,7 @@ import type { JiraScreen, JiraSitePlace } from '../../shared/ipc/jira'
 import { invoke, readableReason, subscribe } from '../ipc'
 import { Button } from '../theme/Button'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import './site-choice.css'
 
 type Site = NonNullable<JiraScreen['site']>
@@ -73,7 +74,7 @@ export function SiteChoice({ projectId, chosen, call = invoke, onChosen, onCance
       <p className="w-jira-site__text">A Project works with one Jira site, and worfy reads the epics of that one alone. You can change it in Project settings → Integrations while no epic is In work.</p>
       {places === undefined ? (
         <p className="w-jira-site__text" role="status">
-          Asking Jira for your sites…
+          <SpinnerWords>Asking Jira for your sites…</SpinnerWords>
         </p>
       ) : null}
       {places?.ok === false ? (

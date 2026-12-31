@@ -74,7 +74,8 @@ const specOf = async (epic: string): Promise<string | null> =>
   (await import('../../src/main/ipc/epic')).epicSpec(repo, epic, { layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(scratch, 'home') })
 
 function git(args: string[]): string {
-  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' })
+  // No maintenance after a commit: it packs the objects in the background, under the snapshots of the folder below.
+  return execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' })
 }
 
 function write(path: string, text: string): void {

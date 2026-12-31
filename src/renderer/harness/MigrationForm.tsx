@@ -13,6 +13,7 @@ import type {
 import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { SegmentedControl } from '../theme/primitives'
 import { Select } from '../theme/Select'
 
@@ -314,7 +315,7 @@ function MigrationWindow({ plan, failure, busy, result, onMove, onClose }: Omit<
     >
       {plan === undefined ? (
         <>
-          <p style={failure === undefined ? styles.hint : styles.warning}>{failure ?? 'Reading ~/.claude…'}</p>
+          <p style={failure === undefined ? styles.hint : styles.warning}>{failure ?? <SpinnerWords>Reading ~/.claude…</SpinnerWords>}</p>
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <Button onClick={onClose} data-testid="migration-close">
               Cancel

@@ -3,7 +3,7 @@
 //
 //   pnpm build && npm run simulator --prefix mobile && npx playwright test --config mobile/uitests/window.config.ts
 import { expect, test } from '@playwright/test'
-import { canvasReady, chooseLevel, closeSettings, launchApp, openLinkDialog, openMachinesSettings, PROJECTS_ACCESS_LABEL, shownCode } from '../../test/e2e/helpers'
+import { chooseLevel, closeSettings, launchApp, openLinkDialog, openMachinesSettings, PROJECTS_ACCESS_LABEL, shownCode } from '../../test/e2e/helpers'
 import { buildHands, hands } from './hands'
 
 /** Runs one test of the phone, which has to pass. */
@@ -19,7 +19,8 @@ test('a phone is linked by the window, follows the access set there, forgets the
   const worfy = await launchApp()
   const { window } = worfy
   try {
-    await canvasReady(worfy)
+    // No Project is open, so there is no Canvas to wait for.
+    await expect(window.getByText('Add a project to see its canvas.')).toBeVisible({ timeout: 60_000 })
     const row = window.getByTestId('machine-row')
 
     /** "Link a machine" in the window, and the address and code it shows typed on the phone. */

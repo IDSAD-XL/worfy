@@ -27,6 +27,7 @@
 // nothing), never «not enough data» and never «≈0%».
 import { useEffect, useRef, useState } from 'react'
 import { agentSubkind } from '../../shared/flight-recorder/spans'
+import { readableReason } from '../../shared/ipc/channels'
 import type { LedgerScope, LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
 import { WORK_SOURCE_LABELS, type WorkFact, type WorkFactKind } from '../../shared/work-track/facts'
@@ -40,6 +41,7 @@ import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { nodeSession, openSession, openSessionTurn, type OpenedSession } from '../session/navigation'
 import { sessionNodeViewOf } from '../session/node-sessions'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { isShown, openLayers } from '../theme/open-layers'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { cachedText, NO_WEIGHT, notEnoughText, percentText, readLimits, spreadText, startOfDay, tokensText, unweighed } from './store'
@@ -159,8 +161,13 @@ function SpanLimits({ projectId, kind, epic, ticket, run, session, periodKind, p
 
   let body
   if (scope === null) body = 'No tokens: this work is of no Session, Ticket or Run'
-  else if (answer === null) body = <p className="w-wt-panel__limits-what">Reading the Limits…</p>
-  else if ('error' in answer) body = <p className="w-wt-panel__limits-what">The Limits could not be read: {answer.error}</p>
+  else if (answer === null)
+    body = (
+      <p className="w-wt-panel__limits-what">
+        <SpinnerWords>Reading the Limits…</SpinnerWords>
+      </p>
+    )
+  else if ('error' in answer) body = <p className="w-wt-panel__limits-what">The Limits could not be read: {readableReason(answer.error)}</p>
   else {
     const { total } = answer.view.ledger
     body = (
@@ -304,7 +311,7 @@ export function SpanPanel({ projectId, span, view, onClose }: SpanPanelProps) {
             if (prUrl === null) return
             setProblem(null)
             void invoke('shell.openExternal', { url: prUrl }).then((result) => {
-              if (!result.ok) setProblem(`The page could not be opened: ${result.error}`)
+              if (!result.ok) setProblem(`The page could not be opened: ${readableReason(result.error)}`)
             })
           }}
         >

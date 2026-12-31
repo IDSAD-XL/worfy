@@ -19,6 +19,7 @@ import { draftKey, setMemoryDraft, useMemoryDrafts, type MemoryDraft } from './d
 import { EntryActions, EntryEditor, type DeleteNotice } from './EntryActions'
 import { READ_ONLY } from './locks'
 import { Button } from '../theme/Button'
+import { LoadFailed, SkeletonRows } from '../theme/kit/Skeleton'
 import './claude-memory.css'
 
 /** What a window on a Project of a Linked machine shows in place of the panel: the memory is the machine's worfy runs on. */
@@ -265,11 +266,16 @@ export function ClaudeMemoryPanel({ projectId, onSessionOpened }: ClaudeMemoryPa
           Reload
         </button>
       </div>
-      {load.state === 'loading' ? <p className="w-cmem__note">Reading…</p> : null}
+      {load.state === 'loading' ? <SkeletonRows what="Claude memory" testId="claude-memory-reading" count={5} lines={[64, 88]} row="w-cmem__entry" /> : null}
       {load.state === 'failed' ? (
-        <p role="alert" className="w-cmem__problem">
-          Not read: {load.reason}
-        </p>
+        <LoadFailed
+          text="Claude memory was not read"
+          reason={load.reason}
+          onRetry={() => {
+            setLoad({ state: 'loading' })
+            read()
+          }}
+        />
       ) : null}
       {shown.map(({ repo, entries }) => (
         <Repo key={repo.root} repo={repo} entries={entries} projectId={projectId} readAgain={read} onSessionOpened={onSessionOpened} drafts={drafts} />

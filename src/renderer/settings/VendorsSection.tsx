@@ -23,6 +23,7 @@ import { invoke, readableReason, windowMachine } from '../ipc'
 import { VendorBadge } from '../session/VendorBadge'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
 import { useUnsavedEdits } from './settings-window'
@@ -561,7 +562,9 @@ export function VendorRow({ entry, accounts = [], onAccountsChanged = () => unde
           {label} is not part of this build of worfy.
         </p>
       ) : state.kind === 'checking' ? (
-        <p style={styles.note}>Checking the sign-in…</p>
+        <p style={styles.note}>
+          <SpinnerWords>Checking the sign-in…</SpinnerWords>
+        </p>
       ) : state.kind === 'signing-in' ? (
         <div style={styles.actions}>
           <span style={styles.note} role="status" data-testid="vendor-signing-in">
@@ -667,7 +670,9 @@ export default function VendorsSection() {
         <AddAccountFlow vendor={adding} accounts={accounts} onChanged={readAccounts} onClose={() => setAdding(null)} />
       ) : null}
       {entries === undefined ? (
-        <p style={styles.note}>Reading the Vendors…</p>
+        <p style={styles.note}>
+          <SpinnerWords>Reading the Vendors…</SpinnerWords>
+        </p>
       ) : 'error' in entries ? (
         <p style={styles.problem} data-testid="vendors-failed">
           Could not read the Vendors: {entries.error}

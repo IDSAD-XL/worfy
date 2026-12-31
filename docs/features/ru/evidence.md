@@ -2,12 +2,14 @@
 
 > Перевод [английской версии](../evidence.md), commit `41e0de09`.
 
-Три близких Feature. **Evidence** — строка под пунктом раздела «готово» Ticket-а: чем пункт доказан и где проверен; worfy
-показывает состояние каждого пункта на карточке и в Focus mode. **Privacy check** не пускает личные данные в то, что ветка
-добавляет в Tickets root публичного репозитория. **Снимки и клипы** — картинки, которые могут быть Evidence: когда пункту
-нужна картинка и как её снимает test worfy. Термины объяснены в [Concepts](concepts.md); карточка Ticket-а и Focus mode — на
-странице [Workflow](workflow.md). Code story PR Ticket-а лежит рядом с его Evidence, в той же папке Epic-а:
-[Code stories](code-stories.md). План и причины — в spec Epic-а [worfy-evidence](../../../.scratch/worfy-evidence/spec.md).
+Четыре близких Feature. **Evidence** — строка под пунктом раздела «готово» Ticket-а: чем пункт доказан и где проверен; worfy
+показывает состояние каждого пункта на карточке и в Focus mode. **Check recipe** — файл рядом с Ticket-ом: что открыть для
+ручного пункта и куда смотреть. **Privacy check** не пускает личные данные в то, что ветка добавляет в Tickets root
+публичного репозитория. **Снимки и клипы** — картинки, которые могут быть Evidence: когда пункту нужна картинка и как её
+снимает test worfy. Термины объяснены в [Concepts](concepts.md); карточка Ticket-а и Focus mode — на странице
+[Workflow](workflow.md). Code story PR Ticket-а лежит рядом с его Evidence, в той же папке Epic-а:
+[Code stories](code-stories.md). План и причины — в spec-ах Epic-ов [worfy-evidence](../../../.scratch/worfy-evidence/spec.md)
+и, о recipe-ах, [worfy-guided-acceptance](../../../.scratch/worfy-guided-acceptance/spec.md).
 
 ## Evidence
 
@@ -39,9 +41,9 @@
 | `scrub:` | Дата, когда человек проверил пиксели снимка или каждый кадр contact sheet клипа. Обязателен у строки `video` и у строки `screenshot`, чей ref — путь |
 
 `- needs: <platform> [<copy>]` — требование пункта, его пишет автор Ticket-а: пункт доказан только на этой платформе и, если
-копия названа, в этой копии.
+копия названа, в этой копии. `- check: ../checks/<NN>-<пункт>.json` называет [Check recipe](#check-recipes) ручного пункта.
 
-Каждый checkbox-пункт раздела на любой глубине получает номер по порядку файла, с 1. Строка Evidence или needs относится к
+Каждый checkbox-пункт раздела на любой глубине получает номер по порядку файла, с 1. Строка Evidence, needs или check относится к
 ближайшему checkbox-пункту над ней и не входит в текст пункта. Строки внутри блока кода не читаются. Раздел — `tickets.done_section`
 Profile-а (`## Done when` без Profile-а), ручная пометка — `tickets.manual_mark` (`manual`); старые русские заголовок и пометка
 тоже читаются, один релиз.
@@ -86,7 +88,7 @@ Profile-а (`## Done when` без Profile-а), ручная пометка — `
 | `review` | Orchestrator | При закрытии: `pass` при `VERIFIED`, `fail` при `REJECTED`, ref `PR #N` |
 | `ci-check` | Orchestrator | При закрытии: URL run-а итоговой проверки CI на head PR, платформа `ci` |
 | `owner-check` | Skill `owner-check` Harness-а, который Orchestrator запускает по слову владельца: действие worfy «Record owner check» или собственное сообщение владельца | Ref — дата и слова владельца, личные данные в них заменены подстановкой; платформа и копия — где смотрел владелец; Pass отмечает пункт, Fail заводит Ticket доработки |
-| `screenshot` | Тот, кто снимал | После того как человек проверил пиксели: дата этой проверки идёт в `scrub:` |
+| `screenshot` | Тот, кто снимал | После того как человек проверил пиксели: дата этой проверки идёт в `scrub:`. Снимок fixture-сборки для [Check recipe](#check-recipes) агент может проверить сам; его строка идёт под пункт, который не ручной, поэтому ручной она не доказывает |
 | `video` | Тот, кто записал | После проверки каждого кадра contact sheet. У клипа fixture-сборки эту проверку может сделать сам агент, а владелец смотрит такие клипы выборочно; любой другой клип ждёт человека |
 
 Implementer не пишет строк под ручным пунктом, кроме той строки `video` клипа fixture-сборки. Skill `owner-check`
@@ -163,6 +165,81 @@ worfy не сверяет строку с источником. Он не спр
   `harness/bin/tests/fixtures/evidence/grammar.json`): копия worfy и её согласие с копией Harness.
 - `test/unit/evidence-matrix.test.tsx`, `test/e2e/ticket-evidence.spec.ts`: chip, матрица и куда ведут её ссылки.
 
+## Check recipes
+
+### Behaviour
+
+Ручной пункт говорит, что владельцу сделать и что он должен увидеть, но не говорит, где это найти. Это говорит Check recipe:
+небольшой JSON-файл `<epic>/checks/<NN>-<пункт>.json` в Tickets root, который называет строка под пунктом:
+
+```markdown
+- [ ] (manual) The context meter reads well in both themes
+  - needs: mac stable
+  - check: ../checks/11-2.json
+```
+
+Его пишет implementer вместе с Ticket-ом и проверяет до PR, если Session запустила worfy: в Project-е, который в worfy не
+открыт, читать его некому. Вид [Acceptance](acceptance.md) recipe-ы пока не открывает: сегодня
+это файлы, и о сломанном узнаёт implementer, а не владелец.
+
+| Что говорит recipe | Как |
+|---|---|
+| Что открыть | `place` и `open`: `text` — раздел spec-а Epic-а, Ticket-а того же Epic-а или ADR; `pictures` — от одного до четырёх снимков из папки `evidence/` Epic-а; `app` — вид копии worfy на выдуманных данных |
+| Куда смотреть | `look`: от одной до трёх пар «что сделать» и «что должно быть» |
+| Что подготовлено и что ненастоящее | `prepared` и `not_real`; второе обязательно у `pictures` и `app` |
+| Что worfy этого не откроет | `cannot` вместо всего этого, причина — в `why`: другая машина (`machine`), настоящий аккаунт (`account`), дни ожидания (`time`), сама система (`system`), живая работа (`live`) |
+| Для какого он пункта | `item` — hash текста пункта, и `written_for` — commit, на котором он написан |
+
+Пункт, который доказан test-ом, recipe не получает: его закрывает Orchestrator через Delegated check. Все поля и пределы — в
+`harness/bin/TICKETS.md`, «Check recipe».
+
+Строка `check:` не меняет ни текст пункта, ни его состояние. Строка, которая не называет recipe, или вторая такая строка не
+делает пункт «нечитаемым»: о ней говорит `check-recipe`.
+
+**`check-recipe [<epic>] [--changed]`** Harness-а проверяет recipe-ы и их строки, без модели и без сети. С `--changed` — те,
+которых касается ветка: сам recipe, Ticket, который его называет, документ его раздела, снимок, файл его данных. В Silent
+mode сравнивать не с чем, поэтому проверяются все.
+
+| Находка | Когда |
+|---|---|
+| `form` | Поля нет, оно слишком длинное, с неверным значением или с опечаткой в имени; символическая ссылка, в том числе вместо папки `checks/` или документа; данных больше 50 файлов или 2 МБ. По строке на каждую |
+| `not-supported` | Места `page` и `terminal` и любая `version`, кроме 1: имена заняты на будущее |
+| `hash` | У пункта теперь другие слова, и recipe может быть о другом. О пункте с отметкой `[x]` не говорится |
+| `missing` | Нет снимка, папки данных, Ticket-а или ADR. Регистр букв в имени важен на любой системе |
+| `not-in-git` | Recipe, снимок или файл данных есть только на этом диске: не добавлен в git или игнорируется; строка называет нужный `git add`. В Silent mode — только если Workflow folder сам репозиторий |
+| `section` | Заголовка в документе нет, или он там не один |
+| `link` | Recipe, который не называет ни одна строка; строка без файла; recipe другого пункта; строка у пункта, который не ручной. Ticket доработки может назвать recipe пункта, который он дорабатывает |
+
+Exit 0 — всё верно (`check-recipe: ok (7 recipes)`), 1 — есть находки, 2 — проверить не удалось.
+
+### How it works
+
+- **Команд в recipe нет.** worfy только открывает названное, поэтому файл репозитория не может ничего запустить. Все пути
+  относительные и не выходят из `evidence/` и `checks/` Epic-а.
+- **Hash связывает recipe со словами пункта.** Это тот же hash, который worfy отправляет с решением владельца: recipe,
+  написанный для других слов, находится раньше, чем владелец ответит на вопрос, которого никто не задавал.
+- **Опечатка в поле — ошибка.** Иначе промах в `not_real` скрыл бы, что владелец видит не настоящее.
+- **Две копии правил**, как у строк Evidence: Harness говорит implementer-у то же, слово в слово, что скажет worfy. Contract
+  test читает одни и те же случаи обеими.
+
+### Implementation
+
+| Что | Где |
+|---|---|
+| Правила recipe, копия Harness | `harness/lib/recipe.cjs` |
+| Правила recipe, копия worfy | `src/shared/acceptance/recipe.ts` |
+| Строка `check:` | `harness/lib/evidence.cjs`, `src/shared/workflow/evidence.ts`; поле `check` пункта — в `src/shared/workflow/types.ts` |
+| Проверка до PR | `harness/bin/check-recipe` |
+| Кто и когда пишет recipe | `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/to-tickets/SKILL.md` |
+
+**Main tests.**
+
+- `test/contract/recipe-rules-agree.test.ts` на общих случаях `harness/bin/tests/fixtures/recipe/cases.json`: каждое правило в
+  обеих копиях.
+- `harness/bin/tests/check-recipe.test.sh`: каждая находка, коды выхода, `--changed`, Silent mode и `ticket evidence`,
+  который пишет после строки `check:`.
+- `test/contract/recipe-trial.test.ts`: десять проверок настоящих Ticket-ов в этом формате, `test/fixtures/recipe-trial/`.
+
 ## Privacy check
 
 ### Behaviour
@@ -224,8 +301,8 @@ metadata sheet проверяется как у снимка. Символиче
 root вне репозитория: проверка печатает `nothing to check` и выходит с 0.
 
 **Как исправить находку.** Заменить значение формой-заглушкой: `~` или `<home>` для домашней папки, `<host>` для машины,
-`<uuid>` для UUID. Новый снимок или клип проверяет человек, и строка получает дату `scrub:`. Не push-ить, пока проверка не
-выйдет с 0.
+`<uuid>` для UUID. Новый снимок или клип проверяет человек (клип fixture-сборки и её снимок для Check recipe может проверить
+агент), и строка получает дату `scrub:`. Не push-ить, пока проверка не выйдет с 0.
 
 #### What it cannot catch
 

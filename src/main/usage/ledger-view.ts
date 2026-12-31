@@ -20,6 +20,7 @@ import { estimateShare, REASONS, shareOf, type NoShareEstimate, type ShareEstima
 import { UNNAMED_VENDOR } from '../../shared/vendors/vendor'
 import type { Period, WorkFact } from '../../shared/work-track/facts'
 import { periodBounds } from '../../shared/work-track/lanes'
+import { stepDone } from '../claude-home/steps'
 import type { RunTranscripts, TranscriptRun } from '../flight-recorder/transcripts'
 import { withCodexPart, type CanvasSession, type ClaudePart, type ProjectTranscripts, type ProjectTranscriptsInput } from '../work-track/transcripts'
 import { withWaveParents, type JournalWave } from '../work-track/wave-parents'
@@ -153,7 +154,10 @@ function lossesOf(records: readonly UsageRecord[], marksOf: (session: string) =>
     if (list === undefined) conversations.set(key, [record])
     else list.push(record)
   }
-  return [...conversations.values()].flatMap((list) => cacheLosses(list, { journal: marksOf(list[0]!.session) }))
+  return [...conversations.values()].flatMap((list) => {
+    stepDone()
+    return cacheLosses(list, { journal: marksOf(list[0]!.session) })
+  })
 }
 
 function lossSummary(losses: readonly CacheLoss[]): LedgerView['cacheLosses'] {
@@ -274,9 +278,11 @@ export async function ledgerView(question: LedgerQuestion, transcripts: LedgerTr
   const { projectId, scope, now, canvas, assistant } = question
   const runs = await runsOf(question, transcripts)
   const { bounds, responses, earlier, workTrack, run } = await responsesOf({ ...question, runs }, transcripts)
+  stepDone()
 
   // The period's row «Other Projects on this Machine» has what of the period falls in the window.
   const { estimate, unreadable, others } = await calibrate(question, transcripts)
+  stepDone()
   const calls = assistant?.calls ?? []
 
   // The ledger. A Limits refusal is no model call: the slices leave it out, the cache losses read it.
@@ -295,6 +301,7 @@ export async function ledgerView(question: LedgerQuestion, transcripts: LedgerTr
     assistant: assistantCalls,
     otherProjects: scope.kind === 'period' ? others : [],
     ...(scope.kind === 'ticket' ? { ticket: scope.ticket } : {}),
+    onStep: stepDone,
   })
 
   // The cache losses of the scope's conversations; a Ticket keeps those of its responses.

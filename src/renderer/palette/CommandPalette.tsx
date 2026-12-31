@@ -45,6 +45,7 @@ import { openSession, useNavigation } from '../session/navigation'
 import { VendorBadge } from '../session/VendorBadge'
 import { label, matches } from '../shortcuts/match'
 import { Dialog } from '../theme/kit/Dialog'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { showToast } from '../toast/toasts'
 import { useUpdate } from '../update/store'
 import { useWorkflow } from '../workflow/useWorkflow'
@@ -391,6 +392,8 @@ function rowKeys(rows: readonly PaletteCommand[]): string[] {
 interface BodyProps {
   commands: readonly PaletteCommand[]
   empty: string
+  /** The Tickets or the documents of the Project are not read yet: their commands may still come, and `empty` waits. */
+  reading?: boolean
   onClose: () => void
   /** The Project of the commands: the same command of another Project is another one (running.ts). */
   projectId?: string | undefined
@@ -409,9 +412,10 @@ function ProjectPalette({ project, projects, onClose }: PanelProps) {
   const view = useNavigation((state) => state.view)
   const tagFilter = useCanvasRequests((state) => state.tagFilter)
   const createItems = useCanvasRequests((state) => state.createItems)
-  const { model } = useWorkflow(project.path)
+  const { model, error: workflowError } = useWorkflow(project.path)
   const { history } = useClaudeHome(project.path)
-  const { state: docs } = useDocs(project.id)
+  const { state: docs, error: docsError } = useDocs(project.id)
+  const reading = (model === undefined && workflowError === undefined) || (docs === undefined && docsError === undefined)
   const layout = useLayout(project.id).state
   const waits = useTicketsWait(project.path)
   const readOnly = useReadOnly() ?? waits
@@ -443,7 +447,7 @@ function ProjectPalette({ project, projects, onClose }: PanelProps) {
     [project, projects, view, model, layout, history, docs, tagFilter, createItems, readOnly, gateQueue, prInbox, update, week],
   )
   const transcripts = useMemo(() => ({ projectId: project.id, projectRoot: project.path }), [project.id, project.path])
-  return <PaletteBody commands={commands} empty="Nothing matches" onClose={onClose} projectId={project.id} transcripts={transcripts} />
+  return <PaletteBody commands={commands} empty="Nothing matches" reading={reading} onClose={onClose} projectId={project.id} transcripts={transcripts} />
 }
 
 /** Without a Project only the view commands are left. */
@@ -459,7 +463,7 @@ function EmptyPalette({ projects, onClose }: Omit<PanelProps, 'project'>) {
 }
 
 /** The field and the grouped list over `commands`; exported for the tests of the list. */
-export function PaletteBody({ commands, empty, onClose, projectId, transcripts }: BodyProps) {
+export function PaletteBody({ commands, empty, reading = false, onClose, projectId, transcripts }: BodyProps) {
   const listId = useId()
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
@@ -609,7 +613,7 @@ export function PaletteBody({ commands, empty, onClose, projectId, transcripts }
         </kbd>
       </div>
       {listed.length === 0 ? (
-        <p style={styles.message}>{empty}</p>
+        <p style={styles.message}>{reading ? <SpinnerWords>Reading the Project…</SpinnerWords> : empty}</p>
       ) : (
         // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the click of a row that moved under the pointer; the keys are the field's (onKeyDown).
         <ul ref={list} id={listId} role="listbox" aria-label="Commands" style={styles.list} onMouseDown={onListMouseDown} onClick={onListClick}>
@@ -647,7 +651,7 @@ export function PaletteBody({ commands, empty, onClose, projectId, transcripts }
                   })}
                   {group.name === TRANSCRIPTS_GROUP && note !== null ? (
                     <li role="presentation" style={styles.status} data-testid="palette-transcripts-note">
-                      {note}
+                      {found.status === 'searching' ? <SpinnerWords>{note}</SpinnerWords> : note}
                     </li>
                   ) : null}
                 </ul>

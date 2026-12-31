@@ -38,7 +38,8 @@
 //   view reads its Project out of turn too (`readOnOpen`, worfy-polish 125): at most once per 30 seconds, never during
 //   a rate-limit pause or the backoff after a failed read; the next search then comes 5 minutes after it. A read that
 //   failed for want of any answer from GitHub (isConnectionFailure, worfy-polish 233: no network, DNS, a connection
-//   timeout) keeps the timer's backoff but not the open's: the open reads at once, still once per 30 seconds.
+//   timeout) keeps the timer's backoff but not the open's: the open reads at once, still once per 30 seconds. Retry of
+//   the person (`readAgain`, worfy-polish 622) waits only for a pause GitHub gave.
 // - Notifications (ticket 08, src/main/github/inbox-notifications.ts): with the `notifications` option, each tick
 //   also asks GitHub's notifications of every account whose Projects were read, and refreshes the PRs they name.
 //   Its 403 leaves a notice in the snapshot; the search goes on either way.
@@ -64,6 +65,7 @@ import { withNames } from './in-project'
 import { bearsOnAnswer, commentsOf, decisionOf, groupPulls, lastActivityOf, mayHideMention, same, timeOf, type InboxComment, type InboxMember, type InboxPull, type InboxThread } from './inbox-groups'
 import { NO_GITHUB_HEALTH, isConnectionFailure, isSignInFailure, type GithubHealth } from './github-health'
 import { NotificationsTrigger, type NotificationsAccount } from './inbox-notifications'
+import { RATE_LIMIT } from './own-pull'
 import { accountAuth, type GhEnv, type GhRunner } from './prs'
 import { remoteOnGithub, type SshHost } from './ssh-host'
 
@@ -579,6 +581,8 @@ export class PrInbox {
   private ticking = false
   /** The reads of Projects, one after another: a tick and the first `prInbox.get` of a Project wait for each other. */
   private queue: Promise<unknown> = Promise.resolve()
+  /** The read a Retry asked for, by Project id, until it ends (`readAgain`). */
+  private readonly again = new Map<string, Promise<void>>()
   private readonly trigger: NotificationsTrigger | null
   private readonly health: GithubHealth
 
@@ -639,13 +643,44 @@ export class PrInbox {
    * whose switch is off. A read already under way is not started again: the open waits for it. In the queue of the
    * ticks, as ensureRead.
    */
-  async readOnOpen(projectId: string): Promise<void> {
+  readOnOpen(projectId: string): Promise<void> {
+    return this.readOutOfTurn(projectId, (project) => this.openReadDue(project))
+  }
+
+  /**
+   * Reads the Project now because the person pressed Retry after a failed first read (worfy-polish 622). Neither the 30
+   * seconds of the open nor worfy's own backoff holds it: a person presses, not a timer. A pause GitHub gave does, by the
+   * rate limit of an answer or by a refusal for it, and so does the Project's switch. In the queue of the ticks, as
+   * ensureRead; presses while one waits or reads share its read. One that fails leaves the timer's next search as it was.
+   */
+  readAgain(projectId: string): Promise<void> {
+    const pressed = this.again.get(projectId)
+    if (pressed !== undefined) return pressed
+    const read = this.readOutOfTurn(projectId, (project) => this.againDue(project), true).finally(() => {
+      this.again.delete(projectId)
+    })
+    this.again.set(projectId, read)
+    return read
+  }
+
+  /** Whether Retry may read the Project now: the rules of readAgain. */
+  private againDue(project: PrInboxProject): boolean {
+    if (!this.options.enabled(project)) return false
+    const state = this.states.get(project.id)
+    if (state === undefined) return true
+    if (state.running) return false
+    if (state.error !== null && RATE_LIMIT.test(state.error) && this.now() < state.nextAt) return false
+    return this.accountPause(state.account) === null
+  }
+
+  /** Reads the Project out of turn of the timer while `due` says so; a read already under way is waited for. */
+  private async readOutOfTurn(projectId: string, due: (project: PrInboxProject) => boolean, pressed = false): Promise<void> {
     const project = this.projectOf(projectId)
     const running = this.states.get(projectId)?.running
     if (running) return running
-    if (!this.openReadDue(project)) return
+    if (!due(project)) return
     // A read queued in front of this one, by a tick or another open, may have read the Project already.
-    await this.serial(() => (this.openReadDue(project) ? this.pollIfDue(project, true) : (this.states.get(projectId)?.running ?? Promise.resolve())))
+    await this.serial(() => (due(project) ? this.pollIfDue(project, true, pressed) : (this.states.get(projectId)?.running ?? Promise.resolve())))
   }
 
   /** Whether an open of the view may read the Project now: the rules of readOnOpen. */
@@ -831,7 +866,7 @@ export class PrInbox {
   }
 
   /** Reads the Project when its search is due, or now with `now` (the read on opening); a Project turned off is only marked off. */
-  private async pollIfDue(project: PrInboxProject, now = false): Promise<void> {
+  private async pollIfDue(project: PrInboxProject, now = false, pressed = false): Promise<void> {
     const state = this.stateOf(project.id)
     if (!this.options.enabled(project)) {
       const was = state.enabled
@@ -846,7 +881,7 @@ export class PrInbox {
     }
     if (state.running) return state.running
     if (!now && this.now() < state.nextAt) return
-    state.running = this.poll(project, state).finally(() => {
+    state.running = this.poll(project, state, pressed).finally(() => {
       state.running = null
     })
     return state.running
@@ -887,8 +922,10 @@ export class PrInbox {
     return accountAuth({ account: () => Promise.resolve(account), run: this.options.run })(root)
   }
 
-  private async poll(project: PrInboxProject, state: ProjectState): Promise<void> {
+  /** `pressed`: Retry asked for the read (readAgain). */
+  private async poll(project: PrInboxProject, state: ProjectState, pressed: boolean): Promise<void> {
     const now = this.now()
+    const due = state.nextAt
     state.startedAt = now
     try {
       state.repos = [...new Set(await this.options.repos(project.root))]
@@ -908,6 +945,7 @@ export class PrInbox {
     state.enabled = true
     state.switchedOff = false
     let cache: AccountCache | undefined
+    let kept = false
     try {
       state.account = await this.options.account(project.root)
       cache = this.cacheOf(state.account ?? '')
@@ -946,10 +984,13 @@ export class PrInbox {
       }
     } catch (error) {
       this.failed(project, state, error)
+      // A press that failed before the timer's time is none of its failures, whatever the number of presses: the timer
+      // keeps its time and its interval. A refusal for the rate limit is a pause of GitHub's and puts it off.
+      kept = pressed && now < due && !RATE_LIMIT.test(messageOf(error))
       // Without a cache the account did not read, and GitHub was not asked: no backoff towards it.
-      if (cache !== undefined) state.intervalMs = Math.min(state.intervalMs * 2, this.max)
+      if (cache !== undefined && !kept) state.intervalMs = Math.min(state.intervalMs * 2, this.max)
     }
-    state.nextAt = Math.max(now + state.intervalMs, cache?.pausedUntil ?? -Infinity)
+    state.nextAt = Math.max(kept ? due : now + state.intervalMs, cache?.pausedUntil ?? -Infinity)
     this.prune()
     this.options.onChange?.(project.id)
   }

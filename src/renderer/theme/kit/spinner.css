@@ -1,0 +1,45 @@
+/* The ring of a short action under way (Spinner.tsx): its size comes from the place. */
+.w-spinner {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: w-spinner-turn 0.9s linear infinite;
+}
+/* A letter of its line: as high as the text with a pixel around it, and in the colour of the text. */
+.w-spinner--in-text {
+  width: calc(1em - 2px);
+  height: calc(1em - 2px);
+  margin: 1px;
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+}
+@keyframes w-spinner-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.w-spinner[data-still] {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .w-spinner {
+    animation: none;
+  }
+}
+/* The words of a short read with the ring before them. The delay is in SpinnerWords: a quick answer comes before they are
+   seen. Nothing moves: they appear. */
+.w-spinner-words {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  animation: w-spinner-words-seen 1ms linear backwards;
+}
+@keyframes w-spinner-words-seen {
+  from {
+    opacity: 0;
+  }
+}

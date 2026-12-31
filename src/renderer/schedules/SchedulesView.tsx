@@ -8,13 +8,14 @@ import type { ProjectsState } from '../../shared/ipc/projects'
 import type { ScheduledRun } from '../../shared/schedules/schedule'
 import { windowMachine } from '../ipc'
 import { useMachineName } from '../machines/useMachines'
-import { useProjects } from '../projects/useProjects'
+import { readProjectsAgain, useProjects, useProjectsFailure } from '../projects/useProjects'
 import { useNavigation } from '../session/navigation'
 import { Button } from '../theme/Button'
+import { LoadFailed, SkeletonRows } from '../theme/kit/Skeleton'
 import { leaveAsked, useAskedSchedule } from './open'
 import { ScheduleCard } from './ScheduleCard'
 import './schedules.css'
-import { useSchedules } from './useSchedules'
+import { readSchedulesAgain, useSchedules } from './useSchedules'
 
 export interface SchedulesViewProps {
   onNew?: (() => void) | undefined
@@ -44,6 +45,7 @@ function byProject(schedules: readonly ScheduleView[], { projects, activeId }: P
 export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesViewProps) {
   const { schedules, timeZone, error } = useSchedules()
   const projects = useProjects()
+  const unread = useProjectsFailure()
   const machine = windowMachine()
   const machineName = useMachineName(machine)
   const read = schedules !== null && timeZone !== null && projects !== undefined
@@ -87,12 +89,15 @@ export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesView
           </Button>
         ) : null}
       </header>
-      {error !== null ? (
+      {error !== null && schedules !== null ? (
         <p className="w-sch-error" role="alert">
           {error}
         </p>
       ) : null}
-      {!read && error === null ? <p className="w-sch-muted">Reading the Schedules…</p> : null}
+      {error !== null && schedules === null ? <LoadFailed text="The Schedules were not read" reason={error} onRetry={readSchedulesAgain} /> : null}
+      {/* The Schedules stand under the names of their Projects. */}
+      {unread !== undefined ? <LoadFailed text="The Projects could not be read" reason={unread} onRetry={readProjectsAgain} /> : null}
+      {!read && unread === undefined && (error === null || schedules !== null) ? <SkeletonRows what="the Schedules" testId="schedules-reading" count={3} lines={[40, 66, 34]} row="w-sch-card" list="w-sch__project" /> : null}
       {read && schedules.length === 0 ? <p className="w-sch-muted">No Schedules yet</p> : null}
       {read
         ? byProject(schedules, projects).map((group) => (

@@ -57,6 +57,7 @@ import { useLinked } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { Select, SelectChevron, type SelectOption } from '../theme/Select'
 import { AddIntegrationDialog } from './AddIntegrationDialog'
 import { ClaudeServers } from './ClaudeServers'
@@ -507,7 +508,9 @@ export function IntegrationsSection({ project, machine, readOnly }: Integrations
             Integrations could not be read: {failure}
           </p>
         ) : items === undefined ? (
-          <p className="w-int__note">Loading…</p>
+          <p className="w-int__note">
+            <SpinnerWords>Loading…</SpinnerWords>
+          </p>
         ) : rows.length === 0 ? (
           <div className="w-int__empty" data-testid="integrations-empty">
             <b>No Integrations in {project.name} yet</b>

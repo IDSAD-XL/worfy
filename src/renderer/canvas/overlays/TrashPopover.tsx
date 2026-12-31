@@ -12,6 +12,7 @@ import { writeAction } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { timeAgo } from '../../session/format'
 import { Popover } from '../../theme/kit/Popover'
+import { SpinnerWords } from '../../theme/kit/Spinner'
 import { trashReason } from '../history'
 import './trash.css'
 
@@ -109,7 +110,7 @@ export default function TrashPopover() {
           </div>
         ) : read === null ? (
           <div className="w-trash__empty" role="status">
-            Reading…
+            <SpinnerWords>Reading…</SpinnerWords>
           </div>
         ) : read.length === 0 ? (
           <div className="w-trash__empty">Nothing deleted in the last 3 days</div>

@@ -53,6 +53,7 @@ import { DEFAULT_MCP_SERVERS } from '../../shared/workflow/mcp-servers'
 import { invoke, invokeOn, windowMachine } from '../ipc'
 import { McpProfileStatus } from '../session/McpChip'
 import { Dialog } from '../theme/kit/Dialog'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { DiscardQuestion } from './DiscardQuestion'
 import { GithubAccount } from './GithubAccount'
 import { MoveWorkflow } from './MoveWorkflow'
@@ -378,7 +379,7 @@ export function EditProfile({ project, machine, readOnly, onClose, onSaved }: Ed
   )
 
   let body: ReactNode
-  if (load.kind === 'loading') body = <p style={styles.subtitle}>Loading…</p>
+  if (load.kind === 'loading') body = <p style={styles.subtitle}><SpinnerWords>Loading…</SpinnerWords></p>
   else if (load.kind === 'failed')
     body = (
       <p role="alert" style={fieldStyles.fieldError} data-testid="edit-profile-failed">

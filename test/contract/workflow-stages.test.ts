@@ -632,8 +632,8 @@ describe('where gh and git run', () => {
     return { root, epics: [{ epic: 'demo', hasSpec: true, hasMap: false, title: 'Demo' }], tickets: [claimed], error: null, branchErrors: [] }
   }
 
-  /** A reader whose Profile could not be read; the folders the PR reads go to are recorded. */
-  const readerWithoutProfile = (asked: string[]): StageReader =>
+  /** A reader whose Profile could not be read, or that `profile` answers for; the folders the PR reads go to are recorded. */
+  const readerWithoutProfile = (asked: string[], profile: StageSources['profile'] = () => Promise.resolve({ ok: false, reason: 'profile exit code 1', miss: 'failed' })): StageReader =>
     new StageReader({
       workflow: { open: () => Promise.reject(new Error('unused')), close: () => Promise.resolve(false), model: () => Promise.resolve(null) },
       prs: {
@@ -642,7 +642,7 @@ describe('where gh and git run', () => {
           return Promise.resolve({ gh: { available: true, error: null }, pulls: [] } as unknown as Awaited<ReturnType<StageSources['prs']['read']>>)
         },
       },
-      profile: () => Promise.resolve({ ok: false, reason: 'profile exit code 1' }),
+      profile,
       deployments: { environment: () => Promise.resolve([]), deployMarks: () => Promise.resolve([]) } as unknown as StageSources['deployments'],
       harnessHome: join(dir, 'harness-home'),
     })
@@ -660,6 +660,19 @@ describe('where gh and git run', () => {
     expect(snapshot.pipeline.map((column) => column.kind)).toEqual(DEFAULT_PIPELINE.map((stage) => stage.kind))
     expect(snapshot.tickets).toMatchObject([{ epic: 'demo', num: 3, stage: 'implementing' }])
     expect(snapshot.error).toContain('the Profile could not be read')
+  })
+
+  it.each([
+    ['a folder without a Profile is short of nothing: the default Pipeline and no reason', 3, null],
+    ['a Profile that is there and was not read gives the reason', 1, 'the Profile could not be read, the default Pipeline stands in: '],
+  ])('%s (worfy-polish 622)', async (_, code, reason) => {
+    const root = join(dir, 'plain')
+    mkdirSync(root)
+    const run = () => Promise.resolve({ code, signal: null, stdout: '', stderr: '' })
+    const snapshot = await readerWithoutProfile([], () => readPipelineProfile({ root, claudeHome: '/nowhere', env: {}, run })).read(root, claimedModel(root))
+    expect(snapshot.pipeline.map((column) => column.kind)).toEqual(DEFAULT_PIPELINE.map((stage) => stage.kind))
+    if (reason === null) expect(snapshot.error).toBeNull()
+    else expect(snapshot.error).toContain(reason)
   })
 
   it('names each worktree branch that could not be read among the problems (worfy-polish 67)', async () => {
@@ -802,7 +815,7 @@ describe('one computation per Project root, however it is spelled (worfy-pipelin
         model: async () => null,
       },
       prs: { read: async () => ({ pulls: [], gh: { state: 'ok' } }) as never },
-      profile: async () => ({ ok: false, reason: 'no Profile in this test' }),
+      profile: async () => ({ ok: false, reason: 'no Profile in this test', miss: 'none' }),
       deployments: { environment: async () => [], deployMarks: async () => [] },
       harnessHome: dir,
       paths: win32,
@@ -839,7 +852,7 @@ describe('the Stages read without a subscription', () => {
         model: async () => null,
       },
       prs: { read: async () => ({ pulls: [], gh: { state: 'ok' } }) as never },
-      profile: async () => ({ ok: false, reason: 'no Profile in this test' }),
+      profile: async () => ({ ok: false, reason: 'no Profile in this test', miss: 'none' }),
       deployments: { environment: async () => [], deployMarks: async () => [] },
       harnessHome: dir,
     }
@@ -878,7 +891,7 @@ describe('the Stages and an edit of a Ticket\'s text alone', () => {
         model: async () => null,
       },
       prs: { read: async () => ({ pulls: [], gh: { state: 'ok' } }) as never },
-      profile: async () => ({ ok: false, reason: 'no Profile in this test' }),
+      profile: async () => ({ ok: false, reason: 'no Profile in this test', miss: 'none' }),
       deployments: { environment: async () => [], deployMarks: async () => [] },
       harnessHome: dir,
     }

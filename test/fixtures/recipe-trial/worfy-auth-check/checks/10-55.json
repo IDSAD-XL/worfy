@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "item": "4abdffccfc0b0dd0",
+  "title": "Строки Health check упорядочены внутри своей группы",
+  "place": "text",
+  "open": {
+    "from": "spec",
+    "section": "### 2. Иконка, palette и вид строк (Ticket 04)"
+  },
+  "look": [
+    {
+      "do": "Прочитай раздел",
+      "see": "Сначала critical, потом non-critical, потом ok — но внутри группы, а не по всему списку."
+    }
+  ],
+  "prepared": [
+    "Нашёл раздел, где записано решение"
+  ],
+  "written_for": "17d05410"
+}

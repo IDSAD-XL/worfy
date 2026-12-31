@@ -414,7 +414,8 @@ Implementing, CI, Agent review, Gate & merge, Closing, Done.
 - **The Pipeline section of the sidebar:** the Tickets of every Project of the window's Machine that are neither on Queued
   nor on Done; of the active Project alone while the sidebar's Project switcher is on one Project. Its rail icon has a dot
   while one of them is blocked or waits for a person (the owner, the team, a named one), not while it waits for an agent.
-  A click opens the board of that Project. With no such Ticket it says "Nothing in work".
+  A click opens the board of that Project. With no such Ticket it says "Nothing in work";
+  when facts are missing, it has the notice of the board instead.
 
 **The rule.** The Stages go in Pipeline order, and a Ticket stands on the first one not passed. Status `done` passes every
 Stage but Done, and a merged PR passes every Stage up to and including the merge. A Ticket that is `open` or has no status
@@ -608,7 +609,8 @@ list, because it notified of it itself. A click on a Linked machine's note opens
   request within the interval. Paths are kept in memory while worfy runs and nothing is written to disk
   ([ADR-0092](../adr/0092-run-history.md) holds: computed when opened). A Project over several repositories reads only the `Status:` history, and a Tickets root outside git only the current `Status:` line; the
   path says so.
-- **A Profile that cannot be read** gives the default Pipeline and a reason in the snapshot.
+- **A Profile that cannot be read** gives the default Pipeline and a reason in the snapshot. A folder that has no Profile
+  gives the default Pipeline and no reason: nothing is missing there.
 - **The editor never writes the Profile itself.** It goes through the Harness's `bin/profile-set` with the fingerprint of what
   it read ([ADR-0073](../adr/0073-profile-set-writes-the-pipeline.md)). The rules of a Pipeline exist in the Harness and in
   worfy, and a contract test gives both the same cases.

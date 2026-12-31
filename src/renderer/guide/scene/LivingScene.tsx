@@ -72,13 +72,13 @@ interface BlockProps {
 }
 
 /** A Node: the header tinted by its group, the title, and the note in one line or two. */
-function NodeShape({ title, note }: { title: string; note: string }) {
-  const lines = noteLines(note, NODE_WIDTH)
+function NodeShape({ title, note, width }: { title: string; note: string; width: number }) {
+  const lines = noteLines(note, width)
   return (
     <>
-      <rect className="w-guide-scene__node" width={NODE_WIDTH} height={NODE_HEIGHT} rx="8" />
-      <path className="w-guide-scene__header" d={`M 0 8 a 8 8 0 0 1 8 -8 h ${NODE_WIDTH - 16} a 8 8 0 0 1 8 8 v ${HEADER_HEIGHT - 8} h ${-NODE_WIDTH} z`} />
-      <line className="w-guide-scene__rule" x1="0" y1={HEADER_HEIGHT} x2={NODE_WIDTH} y2={HEADER_HEIGHT} />
+      <rect className="w-guide-scene__node" width={width} height={NODE_HEIGHT} rx="8" />
+      <path className="w-guide-scene__header" d={`M 0 8 a 8 8 0 0 1 8 -8 h ${width - 16} a 8 8 0 0 1 8 8 v ${HEADER_HEIGHT - 8} h ${-width} z`} />
+      <line className="w-guide-scene__rule" x1="0" y1={HEADER_HEIGHT} x2={width} y2={HEADER_HEIGHT} />
       <circle className="w-guide-scene__group" cx="14" cy={HEADER_HEIGHT / 2} r="4" />
       <text className="w-guide-scene__title" x="26" y={HEADER_HEIGHT / 2 + 4.5}>
         {title}
@@ -167,7 +167,7 @@ function Block({ block, labels, hot, near, target, pageHint, onLight, onOpen }: 
       }
     >
       {target?.kind === 'page' ? <title>{pageHint}</title> : null}
-      {shape === 'tab' ? <TabShape title={title} note={note} width={width} /> : shape === 'chip' ? <ChipShape title={title} width={width} /> : <NodeShape title={title} note={note} />}
+      {shape === 'tab' ? <TabShape title={title} note={note} width={width} /> : shape === 'chip' ? <ChipShape title={title} width={width} /> : <NodeShape title={title} note={note} width={width} />}
     </g>
   )
 }

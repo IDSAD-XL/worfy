@@ -26,13 +26,14 @@ export const RUNNER_REFERENCE_START = {
 export const RUNNER_PROBE = {
   /**
    * Windows: the median over the 8 windows-e2e runners of one run (450, 530, 554, 561, 672, 676, 697 and
-   * 735 ms, each the median of 7 starts). No macOS number: two runners were measured, and there the probe
-   * swung by a factor of two from start to start, so macOS keeps the plain limits until its logs give one.
+   * 735 ms, each the median of 7 starts). macOS: the median over 21 macos-e2e jobs that ended green (665 to 1589 ms,
+   * each the median of 3 starts; test/unit/e2e-start-budget.test.ts has them all). One start there may take
+   * twice as long as the next; the median of three goes with the one-Ticket start of the same job, 1.36 to 1.95 of it.
    */
-  usualMs: { win32: 616 } as Readonly<Record<string, number>>,
-  source: 'the 8 windows-e2e jobs of run 51634986195, 2026-12-24, worfy-polish ticket 399',
+  usualMs: { win32: 616, darwin: 976 } as Readonly<Record<string, number>>,
+  source: 'win32: the 8 windows-e2e jobs of run 51634986195, 2026-12-24, worfy-polish ticket 399; darwin: 21 macos-e2e jobs of main and of batches, 2026-12-29..31, worfy-polish ticket 624',
   /** The major version of Electron it was measured on; test/unit/e2e-start-budget.test.ts holds it against package.json. */
   electronMajor: 44,
-  /** From this many times the usual on, the runner is slow. The slowest of 11 normal Windows jobs 2026-12-05..24 was at 1.4, the slow one of 2026-12-24 at 2. */
+  /** From this many times the usual on, the runner is slow. The slowest of 11 normal Windows jobs 2026-12-05..24 was at 1.4, the slow one of 2026-12-24 at 2; on macOS 2 of the 21 were over it, at 1.6, and the slow one of 2026-12-31 at 1.9. */
   slowFrom: 1.5,
 } as const

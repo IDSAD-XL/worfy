@@ -18,6 +18,7 @@ The quotes around `<ref>` are single: in double quotes the shell runs what stand
 - Only `pass`: a red check is your work (step 5), not a line. A manual item (`tickets.manual_mark`) gets no line from you,
   except the `video` line of a clip of the fixture build whose every contact sheet frame you have checked (step 6 of `/worfy:ship-ticket`).
   An item no check of yours proved gets no line and goes into `not_verified`.
+- The ticket has an item with the manual mark, a decision too: before the PR read "A Check recipe for a manual item" in `step-6-manual-gui-checks.md` next to this file.
 - `EXIT=2` — the line was refused (its grammar, the item number, or no file where a `screenshot` or `video` ref points), and nothing was written: fix the arguments.
   `EXIT=1` — an argument error (an unknown flag, or a flag without its value), and nothing was written either.
 - Commit the ticket file with its lines on your branch, after the checked commit: the lines go into the PR diff and the review.

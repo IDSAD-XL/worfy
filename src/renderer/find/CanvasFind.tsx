@@ -13,7 +13,7 @@
 // nothing is saved, and nothing reaches the Project (ADR-0002, ADR-0005). A new Node from the
 // palette goes through the Canvas's LayoutOps like a click in the Canvas menu; the palette's "Tidy
 // up", "Arrange by Epic" and "Re-pack" are carried out by the Canvas menu (overlays/CanvasMenu.tsx).
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { Panel, useReactFlow, useStore, useStoreApi, type ReactFlowInstance } from '@xyflow/react'
 import { isSourceNodeId, shownOnCanvas } from '../../shared/layout/derived'
 import { ZOOM_MAX, ZOOM_MIN, type LayoutNode } from '../../shared/layout/types'
@@ -31,6 +31,7 @@ import { focusModeActive } from '../focus/focus-state'
 import { activeProject, useProjects } from '../projects/useProjects'
 import { useSessionLogsOf } from '../session/store'
 import { label, matches as matchesShortcut } from '../shortcuts/match'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { closeFind, drawnUnderTagFilter, openFind, useCanvasRequests } from './canvas-requests'
 import { rectOf, type Rect } from './node-rect'
@@ -242,7 +243,7 @@ function UnreadLine({ unread: { count, failed, reading, read } }: { unread: Unre
   return (
     <div style={{ ...barStyles.where, ...barStyles.unread }} data-testid="find-unread">
       <span role="status" title={reading !== null || lost ? undefined : 'This window does not have their whole text now'}>
-        {said}
+        {reading !== null ? <SpinnerWords>{said}</SpinnerWords> : said}
       </span>
       {reading !== null ? null : (
         <button type="button" style={filterStyles.button} onClick={read}>
@@ -330,7 +331,7 @@ function FindBar({ projectId, root }: FindBarProps) {
   const { scope } = scoped
 
   const layoutNodes = useLayout(projectId).state?.layout.nodes ?? EMPTY_NODES
-  const { model } = useWorkflow(root)
+  const { model, error: workflowError } = useWorkflow(root)
   // The Sessions on the Canvas only: an event of another one starts no search.
   const sessionIds = useMemo(() => layoutNodes.flatMap(({ data }) => (typeof data.sessionId === 'string' ? [data.sessionId] : [])), [layoutNodes])
   const logs = useSessionLogsOf(sessionIds)
@@ -410,8 +411,10 @@ function FindBar({ projectId, root }: FindBarProps) {
   ].join('\n')
 
   const q = query.trim()
-  let count: string
+  let count: ReactNode
   if (q.length < MIN_FIND_QUERY) count = ''
+  // The Tickets are not read yet: they may match.
+  else if (matches.length === 0 && model === undefined && workflowError === undefined) count = <SpinnerWords>Searching…</SpinnerWords>
   else if (matches.length === 0) count = 'No matches'
   else {
     const total = result.capped ? `${FIND_LIMIT}+` : String(matches.length)

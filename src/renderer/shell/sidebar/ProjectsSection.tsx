@@ -25,7 +25,7 @@ import { AddProjectAccounts } from '../../projects/ProjectAccount'
 import { useGateQueue } from '../../projects/useGateQueue'
 import { pulseOf, pulseParts, useProjectPulse, type PulsePart } from '../../projects/useProjectPulse'
 import { useComingProject } from '../../projects/switch-hold'
-import { acceptMachineProjects, machinesWithProjects, openProject, useProjectGroups, useProjects, type ProjectGroup } from '../../projects/useProjects'
+import { acceptMachineProjects, machinesWithProjects, openProject, readProjectsAgain, useProjectGroups, useProjects, useProjectsFailure, type ProjectGroup } from '../../projects/useProjects'
 import { useAsks } from '../../project-panel/asks-store'
 import { chooseTab } from '../../project-panel/tab'
 import { openOrchestrator } from '../../session/navigation'
@@ -42,6 +42,7 @@ import { showSidebarSection } from '../sidebar-scope'
 import { useFocusAfterWindow } from '../sidebar-visibility'
 import { SidebarSection } from '../SidebarSection'
 import { MachineName } from './MachinesSection'
+import { SectionFailed, SectionLoading } from './SectionLoading'
 
 /**
  * First section of the sidebar (design F): every Project, by Machine. The Project switcher does not
@@ -764,6 +765,7 @@ export function ProjectWindows() {
  */
 export default function ProjectsSection() {
   const state = useProjects()
+  const unreadWhy = useProjectsFailure()
   const link = useMachines()
   const groups = useProjectGroups(link)
   const message = useProjectWindows((store) => store.message)
@@ -834,6 +836,10 @@ export default function ProjectsSection() {
     />
   )
 
+  // The list of the window's Machine is not here: it is read, or it was not read.
+  const unread =
+    unreadWhy === undefined ? <SectionLoading what="the Projects" /> : <SectionFailed text="The Projects could not be read" reason={readableReason(unreadWhy)} onRetry={readProjectsAgain} />
+
   return (
     <SidebarSection
       id="ProjectsSection"
@@ -895,7 +901,7 @@ export default function ProjectsSection() {
     >
       {groups === null ? (
         <>
-          {state && state.projects.length === 0 ? <p style={styles.empty}>No projects yet</p> : null}
+          {state === undefined ? unread : state.projects.length === 0 ? <p style={styles.empty}>No projects yet</p> : null}
           {rowsOf({ machine: null, projects: state?.projects ?? [], selectedId: state?.activeId ?? null })}
         </>
       ) : (
@@ -922,6 +928,12 @@ export default function ProjectsSection() {
               <p role="alert" style={{ ...styles.message, color: 'var(--blocked-text)' }}>
                 {group.error}
               </p>
+            ) : group.unread === true ? (
+              group.machine === windowMachine() ? (
+                unread
+              ) : (
+                <SectionLoading what={`the Projects of ${group.name}`} count={2} />
+              )
             ) : group.state !== 'unavailable' && group.projects.length === 0 ? (
               <p style={styles.empty}>No projects yet</p>
             ) : null}

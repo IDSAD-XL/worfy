@@ -30,14 +30,16 @@ import { useFileElsewhere } from '../machines/useFileElsewhere'
 import { Markdown } from '../markdown/Markdown'
 import { openResult, type ResultOverlay } from '../project-panel/open-result'
 import { ResultOverlayView } from '../project-panel/ResultOverlay'
-import { ResultTileButton } from '../project-panel/Results'
+import { ResultTileButton, ResultTilesLoading } from '../project-panel/Results'
 import { resultsActions } from '../project-panel/results-actions'
-import { useResults } from '../project-panel/results-store'
+import { readResultsAgain, useResults, useResultsFailure } from '../project-panel/results-store'
 import { epicTiles } from '../project-panel/results-tiles'
 import type { WorkDetail } from '../project-panel/work-sections'
 import { openLibrary } from '../results/library-store'
 import { PrototypeViewer } from '../results/PrototypeViewer'
 import { SplitDivider } from '../session/SplitDivider'
+import { LoadFailed } from '../theme/kit/Skeleton'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { Select } from '../theme/Select'
 import { askAboutFile } from './ask-about'
 import { fenced, materialFileLink, materialGroups, materialKey, materialView, namedIn, notFoundReason, type MaterialView } from './materials'
@@ -121,10 +123,19 @@ function usePicture(projectId: string, read: EpicRead, path: string): { url?: st
   return answer !== null && answer.key === key ? answer : null
 }
 
+/** A file of the materials on its way. */
+function Reads({ children }: { children: ReactNode }) {
+  return (
+    <p className="w-eo__muted" role="status">
+      <SpinnerWords>{children}</SpinnerWords>
+    </p>
+  )
+}
+
 /** A picture of the materials: an <img> of its bytes, which runs no script of the file (an SVG's included). */
 function Picture({ projectId, read, material }: { projectId: string; read: EpicRead; material: EpicMaterial & { path: string } }) {
   const answer = usePicture(projectId, read, material.path)
-  if (answer === null) return <p className="w-eo__muted" role="status">Reading {material.shown}…</p>
+  if (answer === null) return <Reads>Reading {material.shown}…</Reads>
   if (answer.error !== undefined) {
     return (
       <p className="w-eo__error" role="alert">
@@ -225,11 +236,7 @@ function MaterialBody({ projectId, read, material, view, onOpenOutside }: { proj
   if (view.as === 'outside') return <p className="w-eo__muted">This picture opens in the default app: worfy does not draw its kind here.</p>
   if (view.as === 'prototype') return <PrototypeView key={material.path} projectId={projectId} read={read} material={material} onOpenOutside={onOpenOutside} />
   if (answer === null) {
-    return (
-      <p className="w-eo__muted" role="status">
-        Reading {material.shown}…
-      </p>
-    )
+    return <Reads>Reading {material.shown}…</Reads>
   }
   if (answer.error !== undefined) {
     return (
@@ -328,7 +335,7 @@ function TicketText({ projectId, read, ticket }: { projectId: string; read: Epic
     }
   }, [projectId, epic, ticket.num, ticket.slug, read])
   const fileLink = useMemo(() => fileLinkOf(read.materials, epic, `issues/${nn(ticket.num)}-${ticket.slug}.md`), [read.materials, epic, ticket.num, ticket.slug])
-  if (answer === null || answer.num !== ticket.num) return <p className="w-eo__muted" role="status">Reading Ticket {nn(ticket.num)}…</p>
+  if (answer === null || answer.num !== ticket.num) return <Reads>Reading Ticket {nn(ticket.num)}…</Reads>
   if (answer.error !== undefined) return <p className="w-eo__error" role="alert">Ticket {nn(ticket.num)} could not be read: {answer.error}</p>
   return <Markdown text={answer.text ?? ''} projectId={projectId} fileLink={fileLink} />
 }
@@ -405,6 +412,7 @@ function MaterialList({ materials, onOpen }: { materials: readonly EpicMaterial[
 /** The Results of the Epic as a row of tiles, and «View all in Library» on the Epic. */
 function EpicResults({ projectId, epic, onDetail }: { projectId: string; epic: string; onDetail: (detail: WorkDetail) => void }) {
   const results = useResults(projectId)
+  const failure = useResultsFailure(projectId)
   const now = useNow()
   const elsewhere = useFileElsewhere()
   const actions = useMemo(() => resultsActions(projectId), [projectId])
@@ -420,8 +428,10 @@ function EpicResults({ projectId, epic, onDetail }: { projectId: string; epic: s
           View all in Library
         </button>
       </div>
-      {results === null ? (
-        <p className="w-eo__muted">Reading the Results…</p>
+      {results === null && failure !== null ? (
+        <LoadFailed text="The Results were not read" reason={failure} onRetry={() => readResultsAgain(projectId)} />
+      ) : results === null ? (
+        <ResultTilesLoading count={3} className="w-eo-mat__tiles" testId="epic-results-loading" />
       ) : tiles.length === 0 ? (
         <p className="w-eo__muted">No Results of this Epic yet.</p>
       ) : (

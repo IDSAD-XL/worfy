@@ -477,6 +477,18 @@ describe('the Work track view', () => {
     await settle()
     expect(main.reads).toHaveLength(2)
   })
+
+  it('a later read of the same period that is refused leaves the lanes under the reason (worfy-polish 622)', async () => {
+    const options: { fail?: string } = {}
+    fakeMain(options)
+    render(<RunsView activeProjectId="p-1" />)
+    await openWorkTrack()
+    fireEvent.click(screen.getByRole('button', { name: 'Run history' }))
+    options.fail = 'workTrack.watch failed: the service is down'
+    await openWorkTrack()
+    expect(screen.getByTestId('work-track-error').textContent).toContain('The Work track could not be read: the service is down')
+    expect(laneTitles()).toContain('Autopilot Runs')
+  })
 })
 
 // worfy-agent-turn ticket 10: the view of a Day or a Week that holds now follows it — main pushes each recomputed view

@@ -17,6 +17,7 @@ import { sessionNodeViewOf } from '../session/node-sessions'
 import { openSessionInProject } from '../session/open-in-project'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
+import { LoadFailed, SkeletonRows } from '../theme/kit/Skeleton'
 import { showToast } from '../toast/toasts'
 import { readSchedules, reasonOf } from './useSchedules'
 import { dateWords, kindWords, outcomeWords, prWords, repositoryWords, reviewsWords, reviewWords } from './words'
@@ -33,6 +34,8 @@ export interface ScheduleHistoryProps {
 export function ScheduleHistory({ schedule, timeZone, onRemoveWorktree }: ScheduleHistoryProps) {
   const [runs, setRuns] = useState<readonly ScheduledRun[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Retry asks again.
+  const [asked, setAsked] = useState(0)
   const projects = useProjects()
   useEffect(() => {
     let current = true
@@ -44,14 +47,20 @@ export function ScheduleHistory({ schedule, timeZone, onRemoveWorktree }: Schedu
     return () => {
       current = false
     }
-  }, [schedule])
+  }, [schedule, asked])
+  const retry = (): void => {
+    setError(null)
+    setAsked((times) => times + 1)
+  }
   return (
     <div className="w-sch-history">
-      {error !== null ? (
+      {error !== null && runs !== null ? (
         <p className="w-sch-error" role="alert">
           {error}
         </p>
       ) : null}
+      {error !== null && runs === null ? <LoadFailed text="The history was not read" reason={error} onRetry={retry} /> : null}
+      {error === null && runs === null ? <SkeletonRows what="the history" testId="schedule-history-reading" count={3} lines={[46, 30]} row="w-sch-run" /> : null}
       {runs?.length === 0 ? <p className="w-sch-muted">No runs yet</p> : null}
       {runs !== null && runs.length > 0 ? (
         <ul className="w-sch-runs" aria-label={`History of ${schedule.name}`}>

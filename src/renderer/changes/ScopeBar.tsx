@@ -151,7 +151,9 @@ export function ScopeBar({ scopes, commits, lists, scope, onScope, onRefresh, la
             </div>
           ))}
         </Menu>
-        {lists === undefined ? <span className="w-changes__meta w-changes__muted">Reading…</span> : lists.map((list) => <Meta key={list.repo} list={list} several={several} />)}
+        {(lists ?? []).map((list) => (
+          <Meta key={list.repo} list={list} several={several} />
+        ))}
         <span className="w-changes__spacer" />
         <button type="button" className="w-changes__button nodrag" data-testid="changes-refresh" title="Read the diff again" onClick={onRefresh}>
           ↻ Refresh

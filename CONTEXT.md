@@ -192,6 +192,14 @@ _Avoid_: автоприёмка, auto-accept, принято по умолчан
 Строка `owner-check` под ручным пунктом Ticket-а, которую Orchestrator пишет по поручению владельца после своей проверки; в самой строке сказано, что проверку поручил владелец, на какой копии и что именно проверено. Отличает её от проверки владельца только этот текст: вид Acceptance показывает её так же.
 _Avoid_: автоприёмка, самоприёмка, auto-accept
 
+**Check recipe**:
+Файл рядом с Ticket-ом (`checks/<NN>-<пункт>.json` в папке Epic-а): что открыть для одного ручного пункта, на каких данных и куда смотреть — или честная причина, почему worfy этого не откроет. Пишет его implementer вместе с Ticket-ом, форму проверяет `check-recipe` Harness-а, команд в нём нет ([страница Feature](docs/features/evidence.md#check-recipes)).
+_Avoid_: script, test, guide, сценарий проверки
+
+**Check place**:
+Что worfy открывает по Check recipe: `text` — раздел spec-а, Ticket-а или ADR, `pictures` — снимки из Evidence, `app` — копия самой worfy на выдуманных данных.
+_Avoid_: screen, target, страница
+
 **Flight Recorder**:
 Часть worfy, которая собирает факты Run-а из журнала Autopilot-а, транскриптов, GitHub и логов gate (у Project-а без PR — из файла отметок и git) и строит Run history; своего хранилища нет.
 _Avoid_: бортовой самописец, logger

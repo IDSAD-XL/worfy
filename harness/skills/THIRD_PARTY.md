@@ -62,7 +62,7 @@ pointers to the profile, the Agent review section of `code-review` and one sente
 - `to-tickets` says how a manual item is written: one step for the owner, `Do: … → Expect: …`, with its
   `needs:` line, and what the orchestrator prepares as items of the same ticket without the manual
   mark; its local ticket template shows such an item. The Acceptance view of worfy reads the steps
-  from the ticket itself.
+  from the ticket itself. A step that will get a Check recipe is an item of its own.
 - The spec template of `to-spec` has a section `## Waves`, a table `| Wave | Tickets | Why |`, and step 4 of its
   process says how to fill it: ticket numbers joined by a comma and a space, no `Blocked by:` edge and no shared file
   of the trail section inside one wave, waves in the order of dependencies; step 3 publishes the spec after step 4.
@@ -126,10 +126,10 @@ pointers to the profile, the Agent review section of `code-review` and one sente
 | `skills/to-tickets/SKILL.md` | 60 | the tracker `/worfy:connect-project` configured |
 | `skills/to-tickets/SKILL.md` | 62 | the ticket files under the tickets root; the `Blocked by:` line of the header; the `## Done when` heading; the `## Waves` table of the spec |
 | `skills/to-tickets/SKILL.md` | 63 | no triage label |
-| `skills/to-tickets/SKILL.md` | 65-73 | the rule for a manual item: one owner step, `needs:`, preparation without the mark |
-| `skills/to-tickets/SKILL.md` | 83-87 | ticket header: `Type: task`, `Status: open`, `Blocked by:` |
-| `skills/to-tickets/SKILL.md` | 89 | `## Done when` above the acceptance criteria |
-| `skills/to-tickets/SKILL.md` | 93-94 | a manual item with its `needs:` line in the template |
+| `skills/to-tickets/SKILL.md` | 65-76 | the rule for a manual item: one owner step, `needs:`, preparation without the mark, a step that gets a Check recipe in an item of its own |
+| `skills/to-tickets/SKILL.md` | 86-90 | ticket header: `Type: task`, `Status: open`, `Blocked by:` |
+| `skills/to-tickets/SKILL.md` | 92 | `## Done when` above the acceptance criteria |
+| `skills/to-tickets/SKILL.md` | 96-97 | a manual item with its `needs:` line in the template |
 | `skills/wayfinder/SKILL.md` | 25 | tracker sentence |
 | `skills/wayfinder/SKILL.md` | 77, 115 | Skill tool: `"worfy:research"` |
 | `skills/wayfinder/SKILL.md` | 78 | Skill tool: `"worfy:prototype"` |

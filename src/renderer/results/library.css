@@ -124,6 +124,11 @@
   color: var(--text-secondary);
 }
 
+/* Its outline, as far from the outlines of the tiles as the title is from the tiles (.w-library__day). */
+.w-library__day-title--loading {
+  margin-bottom: var(--space-2);
+}
+
 /* The tiles take their room back from the margin (.w-hover-block--flush); the gap is that room on both sides. */
 .w-library__tiles {
   display: grid;

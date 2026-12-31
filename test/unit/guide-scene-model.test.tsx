@@ -95,8 +95,9 @@ describe('where the label of an Edge stands', () => {
 })
 
 describe('a tab, a chip and a route of an Edge (worfy-guide ticket 05)', () => {
-  it('a tab and a chip take the width they are given and their own height; a Node is always NODE_WIDTH × NODE_HEIGHT', () => {
-    expect(boxOf({ ...block('a', 1, 2), width: 300 })).toEqual({ x: 1, y: 2, width: NODE_WIDTH, height: NODE_HEIGHT })
+  it('a block takes the width it is given and the height of its shape; a Node without one is NODE_WIDTH wide', () => {
+    expect(boxOf(block('a', 1, 2))).toEqual({ x: 1, y: 2, width: NODE_WIDTH, height: NODE_HEIGHT })
+    expect(boxOf({ ...block('a', 1, 2), width: 182 })).toEqual({ x: 1, y: 2, width: 182, height: NODE_HEIGHT })
     expect(boxOf({ ...block('a', 1, 2), shape: 'tab', width: 90 })).toEqual({ x: 1, y: 2, width: 90, height: TAB_HEIGHT })
     expect(boxOf({ ...block('a', 1, 2), shape: 'chip', width: 128 })).toEqual({ x: 1, y: 2, width: 128, height: CHIP_HEIGHT })
   })

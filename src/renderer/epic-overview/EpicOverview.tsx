@@ -15,13 +15,14 @@
 // The spec and the Tickets are edited in place by section (ticket 12, SectionEditor.tsx): «Edit» on each `##` section,
 // «Save» in the header in Full mode, and under it the edits whose file main no longer has (GoneEdits.tsx). The view reads again after each edit, Undo and Save.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react'
-import { failureReason } from '../../shared/ipc/channels'
+import { readableReason } from '../../shared/ipc/channels'
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
 import { KindIcon } from '../canvas/kind-icons'
 import { invoke, subscribe } from '../ipc'
 import { Markdown } from '../markdown/Markdown'
 import { localDate } from '../session/format'
 import { leaveReturnable, setView, useNavigation } from '../session/navigation'
+import { LoadFailed, Skeleton, SkeletonLine } from '../theme/kit/Skeleton'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { layerOf, openLayers } from '../theme/open-layers'
 import { MaterialsTab } from './MaterialsTab'
@@ -464,7 +465,7 @@ interface ReadState {
  * Reads the Epic while the view shows it, and again on each `epic.changed` of it: main watches its files (and in Full
  * mode the main branch) from `epic.watch` until `epic.unwatch`, which goes when the view is left.
  */
-function useEpicRead(projectId: string | null, epic: string | null, active: boolean, opened: number): { state: ReadState | null; again: () => void } {
+function useEpicRead(projectId: string | null, epic: string | null, active: boolean, opened: number): { state: ReadState | null; again: () => void; retry: () => void } {
   const key = `${opened}\0${projectId}\0${epic}`
   const [state, setState] = useState<ReadState | null>(null)
   // Reads the open Epic again: after an edit, an Undo or a Save (ticket 12), which no watch of the Epic folder sees in Full mode.
@@ -478,7 +479,7 @@ function useEpicRead(projectId: string | null, epic: string | null, active: bool
       void invoke('epic.read', { projectId, epic }).then((result) => {
         if (!live || ask !== asked) return
         if (result.ok) setState({ key, read: result.value })
-        else setState((before) => ({ key, ...(before?.key === key && before.read !== undefined ? { read: before.read } : {}), error: failureReason('epic.read', result.error) }))
+        else setState((before) => ({ key, ...(before?.key === key && before.read !== undefined ? { read: before.read } : {}), error: readableReason(result.error) }))
       })
     }
     const unsubscribe = subscribe('epic.changed', (payload) => {
@@ -499,7 +500,32 @@ function useEpicRead(projectId: string | null, epic: string | null, active: bool
     }
   }, [active, projectId, epic, key])
   const readAgain = useCallback(() => again.current(), [])
-  return { state: state !== null && state.key === key ? state : null, again: readAgain }
+  /** Of a read that failed: the screen shows again that it reads. */
+  const retry = useCallback(() => {
+    setState(null)
+    again.current()
+  }, [])
+  return { state: state !== null && state.key === key ? state : null, again: readAgain, retry }
+}
+
+/** The outlines of the overview: its text on the left, its lists on the right. */
+function OverviewLoading({ epic }: { epic: string }) {
+  return (
+    <Skeleton what={epic} testId="epic-overview-reading">
+      <div className="w-eo__overview">
+        <div>
+          {[38, 92, 86, 90, 54, 30, 88, 71].map((width) => (
+            <SkeletonLine key={width} width={width} />
+          ))}
+        </div>
+        <div>
+          {[52, 84, 76, 80, 62].map((width) => (
+            <SkeletonLine key={width} width={width} />
+          ))}
+        </div>
+      </div>
+    </Skeleton>
+  )
 }
 
 /** The view in the shell's main area (AppShell.tsx): openEpicOverview (open.ts) opens it, Esc and «Back» leave it. */
@@ -509,7 +535,7 @@ export function EpicOverviewScreen({ activeProjectId }: { activeProjectId?: stri
   const epic = useEpicOverview((state) => state.epic)
   const opened = useEpicOverview((state) => state.opened)
   const ticket = useEpicOverview((state) => state.ticket ?? null)
-  const { state: read, again } = useEpicRead(projectId, epic, active, opened)
+  const { state: read, again, retry } = useEpicRead(projectId, epic, active, opened)
   const heading = useRef<HTMLHeadingElement>(null)
   const focused = useRef(0)
   const lastProject = useRef(activeProjectId)
@@ -566,13 +592,11 @@ export function EpicOverviewScreen({ activeProjectId }: { activeProjectId?: stri
             </div>
           </div>
           {read?.error !== undefined ? (
-            <p className="w-eo__pad w-eo__error" role="alert">
-              The overview of {epic} could not be read: {read.error}
-            </p>
+            <div className="w-eo__pad">
+              <LoadFailed text={`The overview of ${epic} could not be read`} reason={read.error} onRetry={retry} />
+            </div>
           ) : (
-            <p className="w-eo__pad w-eo__muted" role="status">
-              Reading {epic}…
-            </p>
+            <OverviewLoading epic={epic} />
           )}
         </div>
       )}

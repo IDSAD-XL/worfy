@@ -52,7 +52,7 @@ import type { GithubHealth } from '../github/github-health'
 import { remotePageUrl, type SshHost } from '../github/ssh-host'
 import type { ClientId } from '../clients'
 import type { readNewLines } from '../claude-home/tail'
-import { workerStopped } from '../usage/transcript-index/client'
+import { tookTooLong, workerStopped } from '../usage/transcript-index/client'
 import { marksInFile, gitRunner, type GitRunner } from '../workflow/stages'
 import { readGateLogs } from './gate-logs'
 import { GITHUB_READ_INTERVAL_MS, GithubReader, type NamingTicket } from './github'
@@ -350,8 +350,9 @@ export class FlightRecorder {
       try {
         made = await this.recompute(entry, false)
       } catch (error) {
-        // The worker that reads the transcripts stopped, and stopped again: the next step asks it.
-        if (workerStopped(error)) continue
+        // The worker that reads the transcripts stopped, and stopped again, or works on longer than a question waits: the
+        // next step asks it.
+        if (workerStopped(error) || tookTooLong(error)) continue
         // The live timeline ends here: the subscribers get the last one, not live, with the reason; the
         // timer stops looking at this Run (the window may open it again).
         const reason = messageOf(error)

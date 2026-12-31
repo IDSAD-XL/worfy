@@ -7,6 +7,7 @@
 //
 // The file is opened read-only; nothing here writes anywhere.
 import { open, type FileHandle } from 'node:fs/promises'
+import { stepDone } from './steps'
 
 /** Where the next read starts. `fileId` tells a replaced file from the one we were reading. */
 export interface TailCursor {
@@ -49,6 +50,7 @@ async function readAt(handle: FileHandle, position: number, length: number): Pro
     const { bytesRead } = await handle.read(buffer, filled, length - filled, position + filled)
     if (bytesRead === 0) break
     filled += bytesRead
+    stepDone()
   }
   return buffer.subarray(0, filled)
 }

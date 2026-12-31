@@ -9,11 +9,13 @@ import { applyLayoutOp, currentLayout, useLayout } from '../canvas/useLayout'
 import { focusSessionNode } from '../claude-home/focus'
 import { isCodexSession, showSessionNodeOp } from '../claude-home/session-nodes'
 import { refreshClaudeHome, useClaudeHome } from '../claude-home/useClaudeHome'
+import { useRetry } from '../claude-home/useRetry'
 import { invoke } from '../ipc'
 import { useSessionsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
 import { Popover } from '../theme/kit/Popover'
+import { LoadFailed, SkeletonRows } from '../theme/kit/Skeleton'
 import { openSession, setView, useNavigation } from './navigation'
 import { sessionSource, useKnownSessions, type KnownSessions } from './session-source'
 import './session.css'
@@ -119,7 +121,9 @@ export interface HistoryPopoverProps {
 
 /** What the popover holds: the heading with Close, and the rows. */
 export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
-  const { live, history, error } = useClaudeHome(project.path)
+  const home = useClaudeHome(project.path)
+  const { live, history } = home
+  const { historyError, retry } = useRetry(project.path, home)
   const layout = useLayout(project.id).state
   const known = useKnownSessions(project.id, layout?.layout.nodes, history, live)
   const rows = useMemo(() => history.slice(0, HISTORY_ROWS), [history])
@@ -206,10 +210,12 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
     onClose()
   }
 
-  let body
-  if (error !== undefined) body = <p style={styles.message}>The history could not be read: {shownReason('claudeHome.sessions', error)}</p>
-  else if (rows.length === 0) body = <p style={styles.message}>No Sessions in this Project yet</p>
-  else
+  let body = null
+  if (rows.length === 0) {
+    // Not read yet on this visit, or read again after a refusal: main's live list may be here already.
+    if (historyError === undefined && home.historyAnswer?.refused !== null) body = <SkeletonRows what="the history" testId="history-reading" count={6} lines={[72, 46]} />
+    else if (historyError === undefined) body = <p style={styles.message}>No Sessions in this Project yet</p>
+  } else
     body = (
       <ul style={styles.list}>
         {rows.map((session) => {
@@ -278,6 +284,8 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
           Close
         </button>
       </div>
+      {/* Above the rows read before: they stay, and the reason until the history is read. */}
+      {historyError !== undefined ? <LoadFailed text="The history could not be read" reason={shownReason('claudeHome.sessions', historyError)} onRetry={retry} /> : null}
       {body}
     </>
   )

@@ -1,7 +1,8 @@
 # 17: `home` — одно чтение на компьютер
 
 Type: task
-Status: open
+Status: done 2026-12-31T09:37Z
+PR: #3721
 Blocked by: 02, 16
 Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
@@ -20,25 +21,32 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 - [ ] contract test по Link-у: полный ответ, потом patch с одним изменившимся Project-ом; `patched` даёт то же, что новый полный ответ;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-home.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-home.test.ts --repeats 9` exit 0 · mac - · 102e3b797f78693aa907be8a5b5cf1d9bbcef97f
+  - evidence: review pass · PR #3712 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] 20 Project-ов из fixture-ов: размер полного ответа и patch-а записан; обычный набор не больше 100 KB, иначе поля урезаны;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-read.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-read.test.ts --repeats 9` exit 0 · mac - · 102e3b797f78693aa907be8a5b5cf1d9bbcef97f
+  - evidence: review pass · PR #3712 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] смена только `now` шлёт Project не чаще раза в 5 секунд;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-read.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-read.test.ts --repeats 9` exit 0 · mac - · 102e3b797f78693aa907be8a5b5cf1d9bbcef97f
+  - evidence: review pass · PR #3712 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] тексты после Masking; Project-а «только на этом компьютере» нет; доступ забрали — подписка кончилась;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-home.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-home.test.ts --repeats 9` exit 0 · mac - · 102e3b797f78693aa907be8a5b5cf1d9bbcef97f
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-limits.test.ts --repeats 9` exit 0 · mac - · 102e3b797f78693aa907be8a5b5cf1d9bbcef97f
+  - evidence: review pass · PR #3712 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] никто не подписан — ни одного чтения; test главного потока зелёный с 20 Project-ами;
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full CI=true node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t home` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full CI=true node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t home` exit 0 · mac - · 102e3b797f78693aa907be8a5b5cf1d9bbcef97f
+  - evidence: review pass · PR #3712 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] цена источников Results измерена отдельно: сегодня их держит только открытое окно (`src/main/results/hub.ts`), а `home` держал бы для всех Project-ов. Дорого — `results` читается без слежения, при подписке и по таймеру;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-read.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-read.test.ts --repeats 9` exit 0 · mac - · 102e3b797f78693aa907be8a5b5cf1d9bbcef97f
+  - evidence: review pass · PR #3712 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] незнакомый вид Ask-а и лишние поля не роняют чтение на телефоне.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-shared.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-shared.test.ts --repeats 9` exit 0 · mac - · 102e3b797f78693aa907be8a5b5cf1d9bbcef97f
+  - evidence: review pass · PR #3712 · - - · 48b65e5d0eeb642c3a2636f09e6a4f61e47f4083
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
 
 ## Итог
