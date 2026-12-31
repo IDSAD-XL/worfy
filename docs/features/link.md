@@ -148,7 +148,8 @@ An iPhone with the worfy app can be a Linked machine. It has the same code, the 
 levels, Off at first, and the same Remove as a computer. It is a screen without Projects: it connects by itself while
 worfy is open on it, and leaves when that is closed.
 
-- **It is linked from the iPhone.** Type there the address and the code that "Link a machine" shows here. The iPhone
+- **It is linked from the iPhone.** Open "Link a machine" here. In its own network the iPhone lists this computer by name;
+  elsewhere type the address shown here. Then type the code. The iPhone
   shows no code and needs no port. The window then says `Linked with <name>. Choose what this iPhone may do in Settings →
   Machines.`
 - **worfy does not call it.** No dial, no Bonjour search, no question about its Autopilot runs or about what waits on
@@ -160,9 +161,17 @@ worfy is open on it, and leaves when that is closed.
 - **It learns the addresses of this computer.** Once connected it gets the local-network addresses and the Tailscale
   ones, and gets them again when they change, so an iPhone linked at home finds the computer on the road too. No other
   Linked machine gets that list, and no log has it. "Link through Tailscale" has to be on here for a connection over
-  Tailscale; the iPhone has no such setting. Known limit: when the port of worfy was taken at its start and the system
-  picked another, an iPhone that was away does not know it. It stays Offline until the new address is typed on it, for
-  worfy does not call it.
+  Tailscale; the iPhone has no such setting. When the port of worfy was taken at its start and the system
+  picked another, the iPhone finds the new one by itself in the network of this computer. Known limit: on the road it does not.
+  It stays Offline until it is back in this network, or until the new address is typed on it ("Change address"): worfy does not call it.
+- **A drop of less than ten seconds goes unnoticed**, as between two computers: the iPhone goes on where it was. After a longer one it reads
+  again. While worfy is in front on it, it keeps trying, and it says which it is: not reachable and when it was last there, asleep, access off, read
+  only, or one of the two needs an Update.
+- **Forgetting works from both sides.** Remove here deletes the key on the iPhone the next time it connects. "Forget this computer" on the
+  iPhone asks first and takes it off the list here. When this computer cannot be reached then, the iPhone says that it stays in the list here until it
+  is removed. Linked again, it is the same iPhone, not a second one.
+- **An app that was deleted** leaves its links on the iPhone, for iOS keeps them. Installed again, the app names the computers and asks: go on with
+  them, or delete them and link anew.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).

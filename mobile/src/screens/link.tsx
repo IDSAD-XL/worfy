@@ -45,7 +45,7 @@ export function LinkForm({ linked }: { linked?: () => void }) {
 
   return (
     <>
-      <Words color="text2">On the computer, open Settings, then Machines, and press Link a machine. It shows an address and a code.</Words>
+      <Words color="text2">Open worfy on the computer. Under Machines in its sidebar press Link a machine: it shows an address and a code.</Words>
       {nearby.length > 0 && (
         <>
           <Words look="strong">In this network</Words>

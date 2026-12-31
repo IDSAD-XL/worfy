@@ -95,7 +95,7 @@ private final class Sockets: @unchecked Sendable {
         case .pong: tell("pong", ["socket": number])
         case .closed(let code, let why):
           self[number] = nil
-          tell("closed", ["socket": number, "code": code.map(Int.init) as Any? ?? NSNull(), "why": why])
+          tell("closed", ["socket": number, "code": code.map { Int($0) } as Any? ?? NSNull(), "why": why])
         }
       }
     }

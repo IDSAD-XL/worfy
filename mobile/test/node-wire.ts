@@ -2,7 +2,6 @@
 // LinkService. The Swift module does the same on a phone. What a phone keeps is in `kept` and `files`: a test looks there, and a
 // second app over the same ones is the app after a restart.
 import { randomBytes, randomUUID, scryptSync } from 'node:crypto'
-import type WebSocket from 'ws'
 import { generateCertificate, fingerprintOf } from '../../src/main/link/identity'
 import { LinkConnectError, openLinkSocket } from '../../src/main/link/client'
 import { parseLinkAddress } from '../../src/shared/ipc/link'
@@ -34,7 +33,7 @@ export async function nodeWire(before?: NodeWire): Promise<NodeWire> {
   const kept = before?.keychain ?? new Map<string, { about: string; secrets: Secrets }>()
   const files = before?.files ?? new Map<string, string>()
   const heard = { message: new Set(), part: new Set(), pong: new Set(), closed: new Set(), nearby: new Set(), network: new Set() } as { [E in keyof WireEvents]: Set<WireEvents[E]> }
-  const sockets = new Map<number, WebSocket>()
+  const sockets = new Map<number, Awaited<ReturnType<typeof openLinkSocket>>['ws']>()
   const opening = new Map<number, AbortController>()
   let visible: Nearby[] = []
   let browsing = false

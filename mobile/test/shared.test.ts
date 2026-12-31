@@ -78,7 +78,8 @@ describe('the versions', () => {
     // Without the app: a package the shared code names, and react, whose rules both follow.
     const { packages } = walk([...walk(APP).seen].filter((file) => named(file).startsWith('src/shared/')))
     expect(packages).toContain('zod')
-    for (const name of [...packages, 'react']) expect({ name, version: ours.dependencies[name] }).toEqual({ name, version: theirs.dependencies[name] })
+    // And the arithmetic of the pairing, which both sides of the Link do.
+    for (const name of [...packages, 'react', '@noble/curves', '@noble/hashes']) expect({ name, version: ours.dependencies[name] }).toEqual({ name, version: theirs.dependencies[name] })
   })
 
   it('of the Hermes compiler is that of React Native in the app', () => {

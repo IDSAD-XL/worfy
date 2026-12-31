@@ -1,10 +1,10 @@
 // How a linked computer is, in words: the table of states of the spec (.scratch/worfy-mobile/spec.md). Every screen takes them
 // from here, so that a computer is called the same everywhere.
-import type { Theme } from '../kit/theme'
 import type { ComputerView } from './computers'
 
 export interface ComputerWords {
-  dot: keyof Theme
+  /** A colour of kit/theme.ts. */
+  dot: 'ready' | 'working' | 'blocked' | 'muted'
   /** For a row that already has the name. */
   short: string
   /** A sentence of its own. */
@@ -41,5 +41,5 @@ export function adviceFor({ state, sleeping, why, nearby }: ComputerView): strin
   if (state !== 'away' || sleeping || why.startsWith('Update')) return ''
   return nearby
     ? 'The phone sees it in this network. Is worfy open there?'
-    : 'Is Tailscale on? Away from home the phone finds the computer through it. When worfy is opened again it may have another port: the computer shows its address in Settings \u2192 Machines.'
+    : 'Is Tailscale on? Away from home the phone finds the computer through it. When worfy is opened again it may have another port: Link a machine on the computer shows the address, and Change address below takes it.'
 }

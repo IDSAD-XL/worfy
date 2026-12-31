@@ -106,6 +106,8 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
     for (const listener of listeners) listener()
   }
 
+  const seenBut = (id: string): Record<string, number> => Object.fromEntries(Object.entries(seen.get().lastSeen).filter(([other]) => other !== id))
+
   /** One linked computer. */
   class Desk {
     view: ComputerView
@@ -360,8 +362,7 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       if (this.gone) return
       const { id, view } = this
       this.leave()
-      const { [id]: _, ...lastSeen } = seen.get().lastSeen
-      void seen.change({ lastSeen, removed: [...seen.get().removed.filter((one) => one.id !== id), { id, name: view.name }] })
+      void seen.change({ lastSeen: seenBut(id), removed: [...seen.get().removed.filter((one) => one.id !== id), { id, name: view.name }] })
       change()
       await wire.drop(id).catch(() => undefined)
     }
@@ -536,8 +537,7 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
         })
       }
       desk.leave()
-      const { [id]: _, ...lastSeen } = seen.get().lastSeen
-      void seen.change({ lastSeen })
+      void seen.change({ lastSeen: seenBut(id) })
       change()
       await wire.drop(id)
       return { told }

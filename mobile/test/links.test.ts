@@ -23,10 +23,19 @@ import { CONNECT_PATH, PAIR_PATH, PROTOCOL } from '../src/link/sockets'
 import { createTransport, MaybeDone } from '../src/link/transport'
 import { type NodeWire, nodeWire } from './node-wire'
 
-const watch = invokeChannel('phone.watch', z.void(), z.void(), 'project', 'read')
-const slowRead = invokeChannel('phone.slowRead', z.void(), z.number(), 'project', 'read')
-const slowWrite = invokeChannel('phone.slowWrite', z.void(), z.number(), 'project', 'write')
-const ticked = eventChannel('phone.ticked', z.object({ n: z.number() }), 'project', 'read')
+export const watch = invokeChannel('phone.watch', z.void(), z.void(), 'project', 'read')
+export const slowRead = invokeChannel('phone.slowRead', z.void(), z.number(), 'project', 'read')
+export const slowWrite = invokeChannel('phone.slowWrite', z.void(), z.number(), 'project', 'write')
+export const ticked = eventChannel('phone.ticked', z.object({ n: z.number() }), 'project', 'read')
+
+declare module '../../src/shared/ipc/channels' {
+  interface IpcContract {
+    'phone.watch': typeof watch
+    'phone.slowRead': typeof slowRead
+    'phone.slowWrite': typeof slowWrite
+    'phone.ticked': typeof ticked
+  }
+}
 
 let watching: Map<string, Client>
 let holders: ClientHolders
