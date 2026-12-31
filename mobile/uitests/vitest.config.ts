@@ -8,8 +8,9 @@ export default defineConfig({
     name: 'uitest',
     environment: 'node',
     include: ['mobile/uitests/simulator.test.ts'],
-    // xcodebuild starts a Simulator, which alone takes minutes on a cold machine.
-    testTimeout: 10 * 60_000,
+    // xcodebuild starts a Simulator, which alone takes minutes on a cold machine. A test that ran out of its time would leave its
+    // xcodebuild behind, and the next one would press in the same Simulator.
+    testTimeout: 20 * 60_000,
     hookTimeout: 10 * 60_000,
     globalSetup: ['test/global-setup-contract.ts'],
     setupFiles: ['test/setup-contract.ts'],

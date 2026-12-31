@@ -8,6 +8,7 @@
 // on after the last event that came (src/main/link/event-stream.ts of worfy): what was subscribed stays, and no event is lost or
 // comes twice. Otherwise `epoch` grows, and a screen reads and subscribes again.
 import { z } from 'zod'
+import { homeWatch } from '../../../src/shared/ipc/home'
 import { accessLevelSchema, type AccessLevel, parseLinkAddress } from '../../../src/shared/ipc/link'
 import { createSeen, type Forgotten, type Seen } from '../data/seen'
 import { Connection, type Result, type Told, Unanswered, type Waits, WAITS } from './connection'
@@ -86,6 +87,8 @@ const REVOKED = 4003
 const UNLINKED = 4004
 /** The service messages the phone hears; a computer sends a newer one only to who names it. */
 const ACCEPTS = ['hello', 'revoked', 'projects-access', 'sleeping', 'awake']
+/** The subscriptions whose changes the phone joins to what it has (data/home.ts): of any other it is sent the whole answer each time. */
+const PATCHES = [homeWatch.name]
 
 const unique = (addresses: (string | undefined)[]): string[] => [...new Set(addresses.filter((address) => address !== undefined && address !== ''))] as string[]
 
@@ -353,7 +356,7 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       const stop = alarm(waits.open, () => link.end(1002, 'The computer did not say who it is'))
       this.link = link
       // `stream`: the computer keeps the side of a phone that names one, for a short drop.
-      link.say('hello', { ...helloOf(phone as Phone, build), stream: wire.random(9), accepts: ACCEPTS })
+      link.say('hello', { ...helloOf(phone as Phone, build), stream: wire.random(9), accepts: ACCEPTS, patches: PATCHES })
       link.listen()
     }
 

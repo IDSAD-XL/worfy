@@ -1,27 +1,11 @@
 import XCTest
 
-/** The app with the made-up computers of src/demo/: no worfy and no network. Each scene is a state of the table in the spec. */
-final class DemoTest: Hands {
-  private func open(_ scene: String) {
-    app.launchEnvironment["WORFY_DEMO"] = scene
-    start()
-  }
-
-  /** The row of a computer on the first page, by the beginning of its words. */
-  private func row(_ words: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch }
-  /** A text on the page, by the beginning of its words. */
-  private func text(_ words: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch }
-
-  /** With large letters a button may be below the edge: scrolls to it, as a person does. */
-  override func press(_ title: String) {
-    let button = app.buttons[title]
-    appears(button)
-    // From just under the middle: on the sheet, which begins there, and over the keyboard, which ends there; in the
-    // margin, where no field takes the drag for its caret.
-    for _ in 0..<8 where !button.isHittable {
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.57)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)))
-    }
-    super.press(title)
+/** The states of the link, each a scene of src/demo/ and a row of the table in the spec. */
+final class DemoTest: DemoHands {
+  /** The linked computers, one page behind the Projects. */
+  private func openComputers(_ scene: String) {
+    open(scene)
+    press("Computers")
   }
 
   func testEachStateOfTheLinkIsSaid() throws {
@@ -37,7 +21,7 @@ final class DemoTest: Hands {
       ("stranger", "Studio Mac, Something else answers", "Something else answers at the address of Studio Mac"),
     ]
     for state in states {
-      open(state.scene)
+      openComputers(state.scene)
       appears(row(state.row))
       try shot("\(state.scene)-list")
       row(state.row).tap()
@@ -48,7 +32,7 @@ final class DemoTest: Hands {
   }
 
   func testTwoComputersAreAList() throws {
-    open("two")
+    openComputers("two")
     appears(row("Attic PC, Not reachable, last seen "))
     appears(row("Studio Mac, Connected, read only"))
     try shot("two-list")
@@ -73,6 +57,7 @@ final class DemoTest: Hands {
     appears(text("Attic PC"))
     try shot("found")
     press("Go on with them")
+    press("Computers")
     appears(row("Studio Mac, Connected"))
     open("found")
     press("Delete them and link anew")
@@ -87,7 +72,7 @@ final class DemoTest: Hands {
   }
 
   func testForgetAsksFirst() throws {
-    open("1")
+    openComputers("1")
     appears(row("Studio Mac, Connected"))
     row("Studio Mac, Connected").tap()
     press("Forget this computer")
@@ -101,7 +86,7 @@ final class DemoTest: Hands {
     XCTAssertFalse(element("forgotten-title").exists)
 
     // One that is not there cannot be told: the phone says what stays in its list, until that has been read.
-    open("away")
+    openComputers("away")
     appears(row("Studio Mac, Not reachable"))
     row("Studio Mac, Not reachable").tap()
     press("Forget this computer")
@@ -118,7 +103,7 @@ final class DemoTest: Hands {
   }
 
   func testAnAddressIsChangedByHand() throws {
-    open("away")
+    openComputers("away")
     appears(row("Studio Mac, Not reachable"))
     row("Studio Mac, Not reachable").tap()
     press("Change address")
@@ -158,9 +143,11 @@ final class DemoTest: Hands {
     type("123456", into: "code")
     let began = Date()
     press("Link")
-    appears(row("Studio Mac, Connected"))
+    appears(app.buttons["Computers"])
     // Both sides of the pairing run in this app, and the test itself looks about once in a second: a pairing with a computer is shorter.
     // Printed and not required: on a busy Mac it is the time of the Mac.
     print("PAIRING \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
+    press("Computers")
+    appears(row("Studio Mac, Connected"))
   }
 }

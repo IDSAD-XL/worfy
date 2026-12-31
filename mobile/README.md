@@ -12,9 +12,9 @@ new Update and starts none of the jobs that test the window.
 | Folder | What it holds |
 |---|---|
 | `src/screens/` | one file for each page; `src/App.tsx` puts them together |
-| `src/kit/` | colours and sizes (`theme.ts`), text, row, card, button, field, page, sheet, and `Problem`: an error that VoiceOver reads aloud. A screen takes its parts from here |
+| `src/kit/` | colours and sizes (`theme.ts`), text, row, card, button, field, page, sheet, and `Problem`: an error that VoiceOver reads aloud. `List` is a page of many rows, of which only those near the screen are made; `Sign` the signs of a state; `Search` the field over a list. A screen takes its parts from here |
 | `src/link/` | the link, without React Native: `computers.ts` holds the linked computers, finds each and keeps its connection; `transport.ts` calls a channel of worfy and checks both sides of it; `words.ts` says how a computer is; `pairing.ts`, `connection.ts` and `sockets.ts` are what the two sides say to each other. `wire.ts` is all they need from the phone, and `use-computers.ts` gives them to a screen |
-| `src/data/` | what the phone remembers in a file: `seen.ts` |
+| `src/data/` | what the phone knows of its computers, without React Native: `home.ts` the Projects of all of them, `autopilot.ts` what a press on Autopilot did, `earlier.ts` the history of a Project, `projects.ts` which row goes where; `use-home.ts` gives them to a screen. And `seen.ts`: when a computer was last there |
 | `src/demo/` | made-up computers inside the app, for the UI tests and the pictures |
 | `modules/worfy-link/` | the Swift module behind `wire.ts`: the encrypted connection and its certificate check, the keys in the Keychain, Bonjour, scrypt; `Tests/` are its own tests |
 | `hermes/` | runs the shared code in the engine of the app and compares its answers with those of Node |
@@ -56,12 +56,38 @@ const stop = transport.on(id, linkState, (state) => show(state))
 - A listener that throws takes nothing from the others: the log of the app names its channel and the kind of the error, and no word of what came.
 - A call without an answer ends alone after 30 seconds. The connection ends only when the computer gives no sign of life at all.
 
+## How a page reads the Projects
+
+`home.ts` holds one subscription to `home.watch` for each computer that is there, joins the changes to what it has and asks for the list whole when one
+does not fit. A page only looks:
+
+```ts
+const homes = useHomes()                                  // by the id of the computer: { projects, fresh, at, problem }
+const { view, home, project } = useProject(route.params)  // the computer of a page, its list, and the Project
+```
+
+- **The words of a state** come from `src/shared/home/words.ts` and `state.ts`, where each has a test. A page makes none up.
+- **The last list stays** when the computer is not there, and also when it is there and could not read a newer one. `isOld(view, home)` says whether
+  a page shows such a list: then its rows are pale. `<OldList />` says why, and of when the list is; its words, `oldWords(view, home)`, are empty in the
+  moment in which a new connection has not answered yet, so nothing flickers.
+- **A Project that is gone**, or whose computer took the access away, is `undefined` from one moment to the next: `useGone` takes the person back to the first page.
+- **A button that changes something** is there only with `view.access === 'all'`, and it can be pressed only with `view.state === 'on'` and a list that
+  is not old. What it did is shown when the list of the computer shows it, never before.
+
+The pages and what each is opened with are `Pages` in `src/App.tsx`. A new one is a line there, a `Stack.Screen` below it, and
+`navigation.navigate('Need', { computer, project, ask })` where it is opened. `Chat` takes `{ computer, project, node, session, title }`: `node` of a chat worfy runs now,
+`session` the id its history is read by.
+
 ## What stays on the phone
 
 | Where | What | When the app is deleted |
 |---|---|---|
 | Keychain, only on this phone and only while it is unlocked | the phone's own key and id; of each computer its token, certificate, name and addresses | **stays**: iOS keeps it |
 | `seen.json` of the app, encrypted, in no backup | when each computer was last there, which ones removed this phone and what was left after "Forget" until the person has read it, when the app was last put away | goes |
+| `home.json` of the app, encrypted, readable only while the phone is unlocked, in no backup | the last list of the Projects of each computer and until when it was the newest: names, states, the words of what waits. No line of a chat. Forget, Remove at the computer and the access Off delete what is of that computer | goes |
+
+The app writes `home.json` 15 seconds after a change at most and when it leaves the front, so what changed right before iOS ended it may be missing. The
+history of a Project and everything else is in memory only.
 
 So an app that finds links and no `seen.json` was deleted and is back. It names the computers and connects to none until the person says "Go on with
 them" or "Delete them and link anew". The phone's own key stays in both cases: linked again, it is the same phone to the computer and not a second one.
@@ -92,15 +118,17 @@ Once: `pnpm install` in the root, then `npm ci` here. The iPhone part needs a Ma
 
 Xcode has to know your Apple account (Xcode, Settings, Accounts). Neither value belongs into the repository.
 
-**A new screen.** Add its answers to `src/demo/computer.ts`, a test of it to `uitests/Tests/`, and look at it in both themes and with large text:
+**A new screen.** Add its answers to `src/demo/home.ts`, or to `computer.ts` beside it when they belong to no Project, a test of it to `uitests/Tests/`, and look at it in both themes and with large text:
 
 ```sh
 xcrun simctl ui "iPhone 17" appearance dark
 xcrun simctl ui "iPhone 17" content_size accessibility-extra-large
 ```
 
+With those letters two texts have no room beside each other: `useStacked` of `src/kit/theme.ts` says when the second goes under the first.
+
 The app opens with a made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456. Other values show other states: `off`, `read`,
-`away`, `two`, `found` and the rest of `SCENES` in `src/demo/computer.ts`.
+`away`, `two`, `found`, `stopped`, `cut`, `many` (20 Projects and 200 earlier chats) and the rest of `SCENES` in `src/demo/computer.ts`.
 
 With `WORFY_HITCH=1` beside it the app stands still for half a second after the first letter in a field, as a slow phone does: a UI test types into
 it so. React Native 0.88.2 loses letters there by itself; `modules/worfy-link/ios/TypedText.swift` mends it for every field of the app. A new version
@@ -108,6 +136,9 @@ of React Native needs a look at that file.
 
 ## What it does not do yet
 
-- It links computers and shows how each is. The other pages come with their own tickets.
+- It shows the Projects and their chats and stops and starts Autopilot. A chat and a thing that waits are opened on the computer: their pages come with
+  their own tickets.
+- "Start again" starts the one Epic the run was on. The phone does not see the rest of a queue, and offers no "Start anyway" when the Epic runs elsewhere.
+- The history of a Project comes whole, with its title and time only shown for the newest 200: worfy has no channel for a part of it.
 - On the road it does not learn a new port of worfy, which worfy takes only when its own was taken at its start: the person types the address once.
 - It was never signed or put on a phone from this folder: only a Simulator ran it.
