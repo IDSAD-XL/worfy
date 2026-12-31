@@ -3,7 +3,7 @@
 // Node: it loads nothing of Electron, and its answers, cloned across the thread, are those of the readers reading every
 // file from its start. The app's own wiring (`?modulePath`) is checked by `pnpm build`.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { copyFile, mkdir, mkdtemp, readdir, realpath, stat, utimes } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readdir, realpath, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once } from 'node:events'
@@ -11,12 +11,13 @@ import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { LedgerQuestion } from '../../src/main/usage/ledger-view'
 import { readOtherProjectsUsage } from '../../src/main/usage/other-projects'
-import { inThread, QUESTION_DEADLINE_MS, WorkerIndex, withFallback, workerStopped } from '../../src/main/usage/transcript-index/client'
+import { inThread, QUESTION_DEADLINE_MS, tookTooLong, WorkerIndex, withFallback, workerStopped } from '../../src/main/usage/transcript-index/client'
 import { TranscriptIndex } from '../../src/main/usage/transcript-index/index'
 import { SavedIndex, savedName } from '../../src/main/usage/transcript-index/store'
 import { readNewLines } from '../../src/main/claude-home/tail'
 import { fileLines, readProjectTranscripts, TranscriptCache, type ProjectTranscriptsInput } from '../../src/main/work-track/transcripts'
 import { removeTestTree } from '../remove'
+import { ms } from '../time-scale'
 import { limitsStateSchema } from '../../src/shared/agent/limits'
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
@@ -300,6 +301,162 @@ describe('the worker thread of the transcript index, when it stops or hangs', ()
 
   /** A worker that runs `code`, where `port` is its port to this thread. */
   const running = (code: string) => new Worker(`const port = require('node:worker_threads').parentPort; ${code}`, { eval: true })
+
+  // worfy-polish ticket 619: the main thread stood still, and its timer came before the answer that was there already.
+  it('whose answer came while this thread stood still answered in time: it is not stopped', async () => {
+    const DEADLINE = 1_000
+    let started = 0
+    const answered = new Int32Array(new SharedArrayBuffer(4))
+    const index = new WorkerIndex(() => {
+      started++
+      return new Worker(
+        "const { parentPort, workerData } = require('node:worker_threads'); parentPort.on('message', (m) => { parentPort.postMessage({ id: m.id, ok: true, answer: { usage: [], unreadable: 5 } }); Atomics.store(workerData, 0, 1); Atomics.notify(workerData, 0) })",
+        { eval: true, workerData: answered },
+      )
+    }, DEADLINE)
+    try {
+      const asked = index.port.otherProjects(OTHERS, 'linux')
+      // The thread stands still until the answer is there, and then past the deadline of the question.
+      const from = performance.now()
+      Atomics.wait(answered, 0, 0, ms(10_000))
+      expect(Atomics.load(answered, 0)).toBe(1)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, DEADLINE * 1.2 - (performance.now() - from)))
+      expect(await asked).toEqual({ usage: [], unreadable: 5 })
+      expect(await index.port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 5 })
+      expect(started).toBe(1)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that says it works on is not stopped for a question longer than the deadline', async () => {
+    let started = 0
+    const DEADLINE = ms(700)
+    const index = new WorkerIndex(() => {
+      started++
+      return running(`port.on('message', (m) => { let left = 30; const timer = setInterval(() => { if (left-- > 0) return port.postMessage({ working: true }); clearInterval(timer); port.postMessage({ id: m.id, ok: true, answer: { usage: [], unreadable: 6 } }) }, ${DEADLINE / 10}) })`)
+    }, DEADLINE)
+    try {
+      expect(await index.port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 6 })
+      expect(started).toBe(1)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that works on and never answers one question loses that question alone', async () => {
+    let started = 0
+    // The first question is never answered; every later one is, at once.
+    const index = new WorkerIndex(
+      () => {
+        started++
+        return running("setInterval(() => port.postMessage({ working: true }), 20); let first = true; port.on('message', (m) => { if (first) { first = false; return } port.postMessage({ id: m.id, ok: true, answer: { usage: [], unreadable: 8 } }) })")
+      },
+      ms(700),
+      ms(900),
+    )
+    try {
+      const lost: unknown = await index.port.otherProjects(OTHERS, 'linux').catch((caught: unknown) => caught)
+      expect(lost).toBeInstanceOf(Error)
+      expect((lost as Error).message).toMatch(/did not answer otherProjects within/u)
+      expect([workerStopped(lost), tookTooLong(lost)]).toEqual([false, true])
+      expect(await index.port.otherProjects(OTHERS, 'linux')).toEqual({ usage: [], unreadable: 8 })
+      expect(started).toBe(1)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that this thread did not hear for a sleep of the computer is given a moment to speak before it is judged', async () => {
+    // Both threads stand still, as in a sleep, past every limit of the question. The worker says that it works soon after they
+    // wake, and answers past the grace: the sleep is no wait of the question, or it would have taken too long.
+    const GRACE = ms(400)
+    const LONGEST = ms(2_000)
+    let started = 0
+    const woken = new Int32Array(new SharedArrayBuffer(4))
+    const index = new WorkerIndex(
+      () => {
+        started++
+        return new Worker(
+          `const { parentPort, workerData } = require('node:worker_threads'); parentPort.on('message', (m) => { Atomics.wait(workerData, 0, 0); setInterval(() => parentPort.postMessage({ working: true }), 50); setTimeout(() => parentPort.postMessage({ id: m.id, ok: true, answer: { usage: [], unreadable: 9 } }), ${GRACE * 1.5}) })`,
+          { eval: true, workerData: woken },
+        )
+      },
+      ms(700),
+      LONGEST,
+      GRACE,
+    )
+    try {
+      const asked = index.port.otherProjects(OTHERS, 'linux')
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LONGEST * 1.1)
+      Atomics.store(woken, 0, 1)
+      Atomics.notify(woken, 0)
+      expect(await asked).toEqual({ usage: [], unreadable: 9 })
+      expect(started).toBe(1)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that says nothing after a sleep of the computer either is stopped', async () => {
+    const GRACE = 200
+    const index = new WorkerIndex(() => fake('mute'), 300, ms(60_000), GRACE)
+    try {
+      const asked = index.port.otherProjects(OTHERS, 'linux').catch((caught: unknown) => caught)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300 + GRACE + 200)
+      expect(workerStopped(await asked)).toBe(true)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that only tells of changed Sessions is not heard: it hangs all the same, and is stopped', async () => {
+    const index = new WorkerIndex(() => running("port.on('message', () => setInterval(() => port.postMessage({ changed: null }), 20))"), 300, ms(20_000))
+    try {
+      const lost: unknown = await index.port.otherProjects(OTHERS, 'linux').catch((caught: unknown) => caught)
+      expect(workerStopped(lost)).toBe(true)
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('says itself that it works while it reads', async () => {
+    const worker = start()()
+    const notes: unknown[] = []
+    worker.on('message', (message: Record<string, unknown>) => notes.push(message))
+    const index = new WorkerIndex(() => worker)
+    try {
+      await index.port.otherProjects(OTHERS, 'linux')
+      const answer = notes.findIndex((note) => (note as { ok?: boolean }).ok === true)
+      expect(notes.slice(0, answer)).toContainEqual({ working: true })
+    } finally {
+      await index.close()
+    }
+  })
+
+  it('that this side stopped is told to the next one; one that died itself is not', async () => {
+    const told: boolean[] = []
+    const modes = ['mute', 'dies', 'mute', 'once'] as const
+    const stoppedNow: Promise<unknown>[] = []
+    const index = new WorkerIndex((stopped) => {
+      const mode = modes[told.length]!
+      told.push(stopped)
+      const worker = mode === 'dies' ? running("port.postMessage({ ready: true }); port.on('message', () => process.exit(3))") : fake(mode)
+      stoppedNow.push(once(worker, 'exit'))
+      return worker
+    }, ms(300))
+    try {
+      for (let n = 0; n < 2; n++) expect(workerStopped(await index.port.otherProjects(OTHERS, 'linux').catch((caught: unknown) => caught))).toBe(true)
+      await stoppedNow[1]
+      const last = index.port.otherProjects(OTHERS, 'linux').catch((caught: unknown) => caught)
+      await index.close()
+      expect(workerStopped(await last)).toBe(true)
+      await index.port.otherProjects(OTHERS, 'linux')
+      expect(told).toEqual([false, true, false, true])
+    } finally {
+      await index.close()
+    }
+  })
   /** `starts` in turn behind the fallback, with what it did. */
   const fallingBack = (starts: readonly (() => Worker)[], deadlineMs: number) => {
     const seen = { started: 0, locals: 0, warnings: [] as string[] }
@@ -467,5 +624,95 @@ describe('the index on disk, when a worker is stopped in its work', () => {
     await after.otherProjects(OTHERS, 'linux')
     after.close()
     expect(warnings).toHaveLength(1)
+  })
+
+  // worfy-polish ticket 619: 269 whole files were set aside in three days, each for a load the main process had stopped.
+  /** An index saved over a home of its own; `load` runs a worker's load of it, cut off in the middle of its first file or whole. */
+  const savedHome = async (name: string) => {
+    const home = await ledgerHome(base, fresh(`claude-${name}`))
+    const folder = join(base, fresh(`index-${name}`))
+    const first = new SavedIndex({ home, folder, now: () => NOW, warn: () => undefined })
+    const expected = await first.otherProjects(OTHERS, 'linux')
+    first.flush()
+    first.close()
+    const files = (await readdir(join(folder, 'files'))).sort()
+    expect(files.length).toBeGreaterThan(1)
+    const load = async (stopped: boolean, cut: boolean) => {
+      const warnings: string[] = []
+      const read: string[] = []
+      const now = cut
+        ? () => {
+            throw new Error('cut off')
+          }
+        : () => NOW
+      const tail: typeof readNewLines = (file, cursor, options) => {
+        read.push(savedName(file, process.platform))
+        return readNewLines(file, cursor, options)
+      }
+      const index = new SavedIndex({ home, folder, now, stopped, tail, warn: (message) => warnings.push(message) })
+      const answer = await index.otherProjects(OTHERS, 'linux').catch(() => null)
+      if (!cut) index.flush()
+      index.close()
+      const aside = await readdir(join(folder, 'set-aside')).catch(() => [])
+      return { answer, warnings, read, aside: aside.length, files: (await readdir(join(folder, 'files'))).sort() }
+    }
+    return { home, folder, expected, files, load }
+  }
+
+  it('keeps every saved file when the main process stopped the worker in its load', async () => {
+    const { expected, files, load } = await savedHome('stopped')
+    expect((await load(false, true)).answer).toBeNull()
+    // The files are read from the disk, none of the transcripts again.
+    expect(await load(true, false)).toEqual({ answer: expected, warnings: [], read: [], aside: 0, files })
+  })
+
+  it('sets aside the file two workers in a row were stopped in: it holds the load itself', async () => {
+    const { expected, files, load } = await savedHome('twice')
+    await load(false, true)
+    expect(await load(true, true)).toMatchObject({ answer: null, warnings: [], aside: 0 })
+    const third = await load(true, false)
+    expect(third).toMatchObject({ answer: expected, warnings: [expect.stringMatching(/set aside \(its last two loads did not end\)/u)], aside: 1, files })
+    expect(third.read).toHaveLength(1)
+  })
+
+  it('sets aside nothing when the app quit in the load', async () => {
+    const { home, folder, expected, files, load } = await savedHome('quit')
+    let asked = 0
+    // The clock is asked in the middle of a file's load: there the app quits, as flushSync has the worker told.
+    const index: SavedIndex = new SavedIndex({
+      home,
+      folder,
+      now: () => {
+        if (asked++ === 0) index.quit()
+        if (asked > 2) throw new Error('its thread is gone')
+        return NOW
+      },
+    })
+    await index.otherProjects(OTHERS, 'linux').catch(() => null)
+    index.close()
+    expect(await load(false, false)).toEqual({ answer: expected, warnings: [], read: [], aside: 0, files })
+  })
+
+  it('goes by what the worker is started with: the file of a stopped load stays, that of a dead worker does not', async () => {
+    const home = await ledgerHome(base, fresh('claude-told'))
+    const folder = join(base, fresh('index-told'))
+    const today = new Date()
+    for (const entry of await readdir(home, { recursive: true, withFileTypes: true })) if (entry.isFile()) await utimes(join(entry.parentPath, entry.name), today, today)
+    const ask = async (stopped: boolean) => {
+      const index = new WorkerIndex(() => new Worker(bundle, { workerData: { home, folder, stopped } }))
+      try {
+        await index.port.otherProjects(OTHERS, 'linux')
+        expect(index.flushSync(ms(5_000))).toBe(true)
+      } finally {
+        await index.close()
+      }
+      return (await readdir(join(folder, 'set-aside')).catch(() => [])).length
+    }
+    await ask(false)
+    const [cut] = await readdir(join(folder, 'files'))
+    await writeFile(join(folder, 'loading'), `${cut}\n`)
+    expect(await ask(true)).toBe(0)
+    await writeFile(join(folder, 'loading'), `${cut}\n`)
+    expect(await ask(false)).toBe(1)
   })
 })

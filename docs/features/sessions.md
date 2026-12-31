@@ -1532,12 +1532,15 @@ thread of the transcript index, which keeps a cursor in each file and reads only
 the file system's events say changed; it notes when each Subagent file last changed. An answer with nothing changed comes back
 as the one the main process already has, so the main process lists, states and reads no Subagent file. An answer nobody asked
 about for 15 minutes is let go, and the next question reads it whole. `SubagentReader` adds
-`session-closed` when the Session's process is gone, and `buildSubagentTree` makes the tree.
+`session-closed` when the Session's process is gone, and `buildSubagentTree` makes the tree. For a Linked machine, a computer or a
+phone, the texts are masked first ([Masking](masking.md)), a few milliseconds of work at a time, so the windows of this Machine go on
+while a Session of thousands of Subagents is masked. The answer leaves when all of it is masked.
 
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
 `test/unit/subagent-tree-places.test.tsx` (their places on the Canvas), `test/unit/push-scheduler.test.ts`,
-`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/e2e/subagent-tree.spec.ts`. The status
+`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/contract/main-thread-budget.test.ts` (a long
+Session for a window and for a Linked machine), `test/e2e/subagent-tree.spec.ts`. The status
 line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
 (its Node, the rail, its row of the transcript), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` and
 `test/contract/codex-session.test.ts` (the steps of a Codex Subagent's thread).

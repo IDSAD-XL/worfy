@@ -25,8 +25,8 @@ export function appTranscriptIndex(): TranscriptIndexPort {
   const start: IndexStart = { homes: [], folder: join(dataRoot(), 'usage-index') }
   /** The worker that runs, for what is said to it beside the questions. */
   let running: Worker | null = null
-  const worker = new WorkerIndex(() => {
-    const thread = new Worker(workerPath, { workerData: start, name: 'worfy transcript index' })
+  const worker = new WorkerIndex((stopped) => {
+    const thread = new Worker(workerPath, { workerData: { ...start, stopped } satisfies IndexStart, name: 'worfy transcript index' })
     thread.on('message', (message: Partial<ChangeNote>) => {
       if (message.changed !== undefined) tellTranscriptChange(message.changed)
     })
@@ -41,7 +41,7 @@ export function appTranscriptIndex(): TranscriptIndexPort {
   let local: IndexAnswers | null = null
   app.on('will-quit', () => {
     worker.flushSync(FLUSH_ON_QUIT_MS)
-    local?.flush?.()
+    local?.quit?.()
   })
   onRefreshTranscript((path) => {
     running?.postMessage({ id: -1, method: 'refresh', path } satisfies IndexRequest)

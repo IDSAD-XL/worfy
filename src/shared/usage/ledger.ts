@@ -61,7 +61,12 @@ export interface LedgerInput {
    * other folders and the Orchestrator are no Ticket's, so none of them is in it.
    */
   ticket?: string
+  /** Called now and then while the responses are placed (STEP_RESPONSES), for a caller that says it works on. */
+  onStep?: () => void
 }
+
+/** After how many responses onStep is called: the call costs nothing beside them, and a step lasts a few ms. */
+const STEP_RESPONSES = 1024
 
 /** Where a response belongs: its role, its Epic and its Ticket (`<epic>/<NN>`; null for «No Ticket» and the Orchestrator). */
 export interface LedgerPlace {
@@ -183,8 +188,8 @@ interface RunIndex {
   until: number
   orchestrators: ReadonlySet<string>
   waves: readonly { start: number; until: number; epic: string | null }[]
-  /** The agent work spans with their facts. */
-  agents: readonly { session: string; agent: string; role: LedgerRole; span: Span }[]
+  /** The agent work spans by agentKeyOf, each list in the order of the facts. */
+  agents: ReadonlyMap<string, readonly { role: LedgerRole; span: Span }[]>
   spans: ReadonlyMap<string, Span>
 }
 
@@ -192,11 +197,12 @@ function indexRun(facts: RunFacts): RunIndex {
   const timeline = buildTimeline(facts)
   const spans = new Map(timeline.spans.map((span) => [span.id, span]))
   const runSpan = timeline.spans[0]!
-  const agents = facts.work.flatMap((fact) => {
+  const agents = new Map<string, { role: LedgerRole; span: Span }[]>()
+  for (const fact of facts.work) {
     const span = spans.get(`${fact.kind}:${fact.id}`)
-    if (fact.kind !== 'agent' || span === undefined || fact.session === undefined || fact.agent === undefined) return []
-    return [{ session: fact.session, agent: fact.agent, role: roleOf(fact.name, fact.agentType), span }]
-  })
+    if (fact.kind !== 'agent' || span === undefined || fact.session === undefined || fact.agent === undefined) continue
+    push(agents, agentKeyOf(fact.session, fact.agent), { role: roleOf(fact.name, fact.agentType), span })
+  }
   const orchestrators = new Set([...facts.waves.flatMap((wave) => (wave.session === undefined ? [] : [wave.session])), ...facts.turns.flatMap((turn) => (turn.session === undefined ? [] : [turn.session]))])
   const waves = facts.waves.map((wave) => {
     const ticket = wave.tickets[0]
@@ -218,7 +224,7 @@ function placeInRun(run: RunIndex, response: LedgerResponse): Place | null {
   if (response.subagent === null) {
     return run.orchestrators.has(response.session) ? { role: 'orchestrator', epic: runEpicAt(run, ts), ticket: null, round: NONE } : null
   }
-  const found = run.agents.find((item) => item.session === response.session && item.agent === response.subagent && item.span.start <= ts && ts <= item.span.until)
+  const found = run.agents.get(agentKeyOf(response.session, response.subagent))?.find((item) => item.span.start <= ts && ts <= item.span.until)
   if (found === undefined) return null
   const ticket = found.span.links.ticket ?? null
   return { role: found.role, epic: ticket === null ? runEpicAt(run, ts) : epicOf(ticket), ticket, round: roundOfSpan(found.span, run.spans) }
@@ -226,16 +232,20 @@ function placeInRun(run: RunIndex, response: LedgerResponse): Place | null {
 
 interface TrackIndex {
   byId: ReadonlyMap<string, TrackFact>
-  /** Subagent facts by `<session>\0<agent id>`. */
+  /** Subagent facts by agentKeyOf. */
   subagents: ReadonlyMap<string, readonly TrackFact[]>
   /** The turn of a Session that holds a time (turnLookup), by Session. */
   turns: ReadonlyMap<string, (ts: number) => TrackFact | undefined>
   /** The Sessions of Waves: Orchestrators. */
   orchestrators: ReadonlySet<string>
-  /** The Subagents that ended with a REJECTED verdict (the reader's outcome `rejected`). */
-  rejected: readonly TrackFact[]
-  bindings: readonly SessionBinding[]
+  /** By Ticket, when the first Subagent of it ended with a REJECTED verdict (the reader's outcome `rejected`), ms. */
+  rejectedAt: ReadonlyMap<string, number>
+  /** The Bindings by agentKeyOf; the first of two of one agent. */
+  bindings: ReadonlyMap<string, SessionBinding>
 }
+
+/** The key of a Session (`agent` null) or of one of its Subagents. */
+const agentKeyOf = (session: string, agent: string | null): string => (agent === null ? session : `${session}\0${agent}`)
 
 /**
  * The agent id of a Work track Subagent: its id is `subagent:<session>:<agent id>#<round>` (rawAgent of
@@ -301,6 +311,11 @@ export function turnLookup(turns: readonly TrackFact[]): (ts: number) => TrackFa
   }
 }
 
+/**
+ * The facts and the Bindings by what a response is placed by. A response makes no pass over them: with the REJECTED
+ * Subagents and the Bindings searched one by one, a Session of 3000 Subagents held the transcript index's worker for
+ * more than ten minutes (worfy-polish ticket 619).
+ */
 function indexTrack(facts: readonly TrackFact[], bindings: readonly SessionBinding[]): TrackIndex {
   const subagents = new Map<string, TrackFact[]>()
   const turns = new Map<string, TrackFact[]>()
@@ -310,11 +325,24 @@ function indexTrack(facts: readonly TrackFact[], bindings: readonly SessionBindi
     if (fact.kind === 'wave') orchestrators.add(fact.session)
     if (fact.kind === 'turn') push(turns, fact.session, fact)
     const agent = fact.kind === 'subagent' ? trackAgentOf(fact) : null
-    if (agent !== null) push(subagents, `${fact.session}\0${agent}`, fact)
+    if (agent !== null) push(subagents, agentKeyOf(fact.session, agent), fact)
   }
-  const rejected = facts.filter((fact) => fact.kind === 'subagent' && fact.outcome === 'rejected' && fact.end !== null)
   const lookups = new Map([...turns].map(([session, list]) => [session, turnLookup(list)]))
-  return { byId: new Map(facts.map((fact) => [fact.id, fact])), subagents, turns: lookups, orchestrators, rejected, bindings }
+  const bound = new Map<string, SessionBinding>()
+  for (const binding of bindings) {
+    const key = agentKeyOf(binding.session, binding.subagent)
+    if (!bound.has(key)) bound.set(key, binding)
+  }
+  const rejectedAt = new Map<string, number>()
+  const track: TrackIndex = { byId: new Map(facts.map((fact) => [fact.id, fact])), subagents, turns: lookups, orchestrators, rejectedAt, bindings: bound }
+  for (const fact of facts) {
+    if (fact.kind !== 'subagent' || fact.outcome !== 'rejected' || fact.end === null) continue
+    const ticket = rejectedTicket(track, fact)
+    const end = ms(fact.end)
+    // An end that does not parse is before no response.
+    if (ticket !== null && end < (rejectedAt.get(ticket) ?? Infinity)) rejectedAt.set(ticket, end)
+  }
+  return track
 }
 
 const holds = (fact: TrackFact, ts: number): boolean => ms(fact.start) <= ts && (fact.end === null || ts <= ms(fact.end))
@@ -347,7 +375,7 @@ function trackTicket(track: TrackIndex, fact: TrackFact): string | null {
 }
 
 const bindingOf = (track: TrackIndex, session: string, subagent: string | null): SessionBinding | undefined =>
-  track.bindings.find((item) => item.session === session && item.subagent === subagent)
+  track.bindings.get(agentKeyOf(session, subagent))
 
 const bindingTicket = (binding: SessionBinding | undefined): string | null => (binding?.target.kind === 'ticket' ? bindingTargetLabel(binding.target) : null)
 
@@ -358,7 +386,7 @@ const rejectedTicket = (track: TrackIndex, fact: TrackFact): string | null =>
 /** Outside a Run only the implementer's rounds are known: a rework once a Subagent of its Ticket ended REJECTED before it began. */
 function trackRound(track: TrackIndex, role: LedgerRole, ticket: string | null, start: number): Round {
   if (role !== 'implementer' || ticket === null) return NONE
-  return track.rejected.some((other) => ms(other.end!) <= start && rejectedTicket(track, other) === ticket) ? REWORK_REJECTED : FIRST
+  return (track.rejectedAt.get(ticket) ?? Infinity) <= start ? REWORK_REJECTED : FIRST
 }
 
 function placeInTrack(track: TrackIndex, response: LedgerResponse, orchestrator: boolean): Place | null {
@@ -370,7 +398,7 @@ function placeInTrack(track: TrackIndex, response: LedgerResponse, orchestrator:
     if (orchestrator) return { role: 'orchestrator', epic, ticket: null, round: NONE }
     return { role: 'session', epic, ticket: trackTicket(track, fact), round: NONE }
   }
-  const stretches = track.subagents.get(`${response.session}\0${response.subagent}`) ?? []
+  const stretches = track.subagents.get(agentKeyOf(response.session, response.subagent)) ?? []
   const fact = stretches.find((item) => holds(item, ts))
   if (fact === undefined) return null
   const role = roleOf(fact.title)
@@ -487,7 +515,9 @@ export function buildLedger(input: LedgerInput): Ledger {
     for (const name of Object.keys(slices) as (keyof typeof slices)[]) slices[name].add(keys[name], counts)
   }
 
+  let placed = 0
   for (const response of input.responses) {
+    if (++placed % STEP_RESPONSES === 0) input.onStep?.()
     if (!inPeriod(response.ts)) continue
     const place = placeOfResponse(response)
     if (ticketOnly !== undefined && place.ticket !== ticketOnly) continue

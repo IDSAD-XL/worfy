@@ -10,9 +10,12 @@
 //   HORIZON_MS is not saved: the widest window the ledger reads is a month.
 // - At a start each file is read back and trusted only as far as the transcript still is that file: one whose `dev:ino`
 //   changed is parsed anew; one that changed otherwise is read on, or parsed anew, by the rules of TranscriptCache.grow
-//   (the stamp, the first bytes). A file that does not parse, does not load, or is of another version is set aside (`set-aside/`) and the
-//   index builds its part again. What is set aside, and a temporary file a write left behind (the app stopped in it), is
-//   removed at a start once older than KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
+//   (the stamp, the first bytes). A file that does not parse, does not load, or is of another version is set aside
+//   (`set-aside/`) and the index builds its part again. One a worker died in while it loaded it is set aside too, so the
+//   next worker does not die there; one whose load the main process stopped, or the app's quit, is whole and stays, unless
+//   the next load is stopped in it as well (worfy-polish ticket 619: 269 whole files were set aside in three days). What is
+//   set aside, and a temporary file a write left behind (the app stopped in it), is removed at a start once older than
+//   KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
 // - A file that cannot be removed (no permission; on Windows, open in another program) stops nothing: a warning, the
 //   other files are read, and the next start judges it again by the same rules and tries again.
 // - A file that cannot be saved (no space; on Windows, open in another program) does not stop the save of the others: it
@@ -22,6 +25,7 @@ import { createHash } from 'node:crypto'
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync, writeSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { stepDone } from '../../claude-home/steps'
 import { moveWhenFree, sharedWait } from '../../storage/move'
 import { removeFile } from '../../storage/remove'
 import { AGENT_FILE, SESSION_FILE, statOf, type Kept, type Rest, type TranscriptCache } from '../../work-track/transcripts'
@@ -42,6 +46,9 @@ export const SAVE_AT_LEAST_MS = 10_000
 export const HORIZON_MS = 35 * 24 * 60 * 60_000
 /** A file set aside, or a temporary file left behind, is removed at a start once it is older than this. */
 export const KEEP_ASIDE_MS = 3 * 24 * 60 * 60_000
+
+/** In the file `loading`, after the name of the saved file: the load before this one was stopped in it too. */
+const AGAIN = 'again'
 
 type Json = Record<string, unknown>
 type CacheName = 'sessions' | 'responses' | 'responsesCwd'
@@ -115,6 +122,8 @@ async function fileIdOf(file: string): Promise<string | null> {
 export interface SavedIndexOptions extends Omit<TranscriptIndexOptions, 'saves' | 'onChange'> {
   /** The folder of the index on disk: `<WORFY_DATA_DIR>/usage-index`. */
   folder: string
+  /** The main process stopped the worker before this one: the file it was loading stays (IndexStart). */
+  stopped?: boolean
   /** A warning (a file set aside); console.warn by default. */
   warn?: (message: string) => void
 }
@@ -132,8 +141,11 @@ export class SavedIndex implements IndexAnswers {
   /** Those of them whose last save failed: each was warned of, and is not again until it is saved. */
   private readonly refused = new Set<string>()
   private firstUnsaved: number | null = null
-  /** Names the saved file being loaded; there at a start — the last load ended in that file (its worker died). */
+  /** Names the saved file being loaded; there at a start — the last load ended in that file (its worker died, or was stopped). */
   private readonly loading: string
+  private readonly stopped: boolean
+  /** The app quits: a load that goes on names its files no more, as it ends with the app. */
+  private quitting = false
   private timer: ReturnType<typeof setTimeout> | null = null
   private loaded: Promise<void> | null = null
   /** The wait for the files another program holds, one for each save and for the load. */
@@ -143,6 +155,7 @@ export class SavedIndex implements IndexAnswers {
     this.folder = options.folder
     this.files = join(options.folder, 'files')
     this.loading = join(options.folder, 'loading')
+    this.stopped = options.stopped === true
     this.platform = options.platform ?? process.platform
     this.now = options.now ?? Date.now
     this.warn = options.warn ?? console.warn
@@ -188,6 +201,17 @@ export class SavedIndex implements IndexAnswers {
     }
     if (failed.length === 0) return
     this.warn(`worfy: ${failed.length === 1 ? 'a file of the transcript index was' : `${failed.length} files of the transcript index were`} not saved, the next save tries again: ${why}`)
+  }
+
+  /** The app quits: saves what changed, and a load the quit cuts off leaves no name behind. */
+  quit(): void {
+    this.flush()
+    this.quitting = true
+    try {
+      removeFile(this.loading, { wait: this.wait })
+    } catch {
+      // Not to be removed now: at worst the next start sets one file aside and builds it again.
+    }
   }
 
   /** Saves the parses of one transcript file: written whole, then renamed over their old state; none left — removed. */
@@ -265,14 +289,17 @@ export class SavedIndex implements IndexAnswers {
       return
     }
     const cutOff = this.cutOff()
+    // Loaded again after one stop only: a file that holds the load itself would have every worker after it stopped.
+    const spared = this.stopped && cutOff?.again === false ? cutOff.file : null
     const loading = this.markLoading()
     for (const file of names) {
       const path = join(this.files, file)
-      if (file === cutOff) {
-        this.setAside(path, 'its last load did not end')
+      stepDone()
+      if (file === cutOff?.file && file !== spared) {
+        this.setAside(path, cutOff.again ? 'its last two loads did not end' : 'its last load did not end')
         continue
       }
-      loading.at(file)
+      loading.at(file, file === spared)
       let saved: unknown
       try {
         saved = JSON.parse(readFileSync(path, 'utf8'))
@@ -325,17 +352,21 @@ export class SavedIndex implements IndexAnswers {
     loading.done()
   }
 
-  /** The saved file the last load ended in, never to be caught there: its worker ran out of memory or was stopped. */
-  private cutOff(): string | null {
+  /**
+   * The saved file the last load ended in, never to be caught there: its worker ran out of memory or was stopped;
+   * `again` — the load before it was stopped in the same file.
+   */
+  private cutOff(): { file: string; again: boolean } | null {
     try {
-      return readFileSync(this.loading, 'utf8').split('\n')[0]!
+      const [file, mark] = readFileSync(this.loading, 'utf8').split('\n')
+      return { file: file!, again: mark === AGAIN }
     } catch {
       return null
     }
   }
 
   /** Writes down which saved file is being loaded (cutOff), in one open file. A disk that refuses it fails no load. */
-  private markLoading(): { at(file: string): void; done(): void } {
+  private markLoading(): { at(file: string, again: boolean): void; done(): void } {
     const quietly = <T>(act: () => T): T | null => {
       try {
         return act()
@@ -346,10 +377,13 @@ export class SavedIndex implements IndexAnswers {
     const fd = quietly(() => openSync(this.loading, 'w'))
     if (fd === null) return { at: () => undefined, done: () => undefined }
     return {
-      at: (file) => void quietly(() => writeSync(fd, `${file}\n`, 0)),
+      // The names are of one length (savedName), and so are the marks: each writes over the whole of the one before.
+      at: (file, again) => {
+        if (!this.quitting) quietly(() => writeSync(fd, `${file}\n${again ? AGAIN : ' '.repeat(AGAIN.length)}\n`, 0))
+      },
       done: () => {
         quietly(() => closeSync(fd))
-        quietly(() => removeFile(this.loading, { wait: this.wait }))
+        if (!this.quitting) quietly(() => removeFile(this.loading, { wait: this.wait }))
       },
     }
   }

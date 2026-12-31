@@ -1,6 +1,6 @@
 // One update of a Session's Subagents after one of its files changed costs that file, not all of them (worfy-polish
 // ticket 247): the read for a Linked machine reads that Subagent's transcript alone and masks that Subagent's texts
-// alone; every other one is what it masked before, while the masker's table and settings are the same. The answer is
+// alone; every other one is what it masked before, while the settings are the same and it holds no new value of the table. The answer is
 // the one a read from scratch gives, also when the detectors add to the table in the middle of it. Everything runs on a
 // generated long Session (test/contract/perf/long-session.ts) in the test's own folder; its Claude home is only read.
 import { appendFile, mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises'
@@ -134,7 +134,7 @@ describe('an update of the Subagents for a Linked machine after one Subagent fil
     expect(second.value).toEqual(await linkedCall(session, masking).call())
   })
 
-  it('masks everything again once the detectors added to the table, and answers what a read from scratch answers', async () => {
+  it('masks again what holds a value the detectors added to the table, and answers what a read from scratch answers', async () => {
     const session = longSession()
     const masking = maskingOf()
     const { call } = linkedCall(session, masking)
@@ -151,9 +151,12 @@ describe('an update of the Subagents for a Linked machine after one Subagent fil
     expect(second.value.files.find((file) => file.agentId === writer)?.finalText).toBe('Deploy with ‹API_KEY_1› now')
     expect(second.value).toEqual(await linkedCall(session, masking).call())
 
-    // The next read masks under the grown table: nothing kept from before it grew.
+    // The next read masks under the grown table: that Subagent again, and no other, for none holds the key (worfy-polish ticket 619).
     const third = await maskedBy(call)
-    expect(third.texts.length).toBeGreaterThan(first.texts.length / 2)
+    const ofWriter = textsOf(await rawFile(session, writer))
+    expect(third.texts.length).toBeGreaterThan(0)
+    expect(third.texts.filter((text) => !ofWriter.has(text))).toEqual([])
+    expect(third.texts.length).toBeLessThan(first.texts.length / 20)
     expect(third.value).toEqual(await linkedCall(session, masking).call())
   })
 })
@@ -212,7 +215,7 @@ describe('what a Linked machine was given masked under other settings or another
     table.placeholderFor('NAME', 'Working')
     masking.store.saveTable({ vendor: 'claude', id: session.sessionId }, table)
     const named = await maskedBy(call)
-    expect(named.texts.length).toBeGreaterThan(first.texts.length / 2)
+    expect(named.texts.length).toBeGreaterThan(0)
     expect(named.value.files.find((file) => file.agentId === writer)?.finalText).toBe('‹NAME_1› 3')
     expect(named.value).toEqual(await linkedCall(session, masking).call())
   })
