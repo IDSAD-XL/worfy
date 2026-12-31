@@ -506,8 +506,9 @@ The two talk through two files in that folder, not through a port. The copy ends
 when the worfy that started it is gone; after a crash of both the next start of worfy ends what is left and removes the
 folder. A process is taken for a left copy only by its command line, never by a number in a file.
 
-A picture lies in `acceptance-pictures/` of the Project's data folder, for its user alone. It goes when its answer is changed or
-skipped, when the item has its Pass, after 30 days, and with its Project. No channel gives it to a window, a Linked machine or a phone.
+A picture lies in `acceptance-pictures/` of the Project's data folder, for its user alone. It goes when its answer
+becomes a Yes or a Skip, when a newer picture takes its place, when the item has its Pass, after 30 days, and with its Project; other words
+for the same item keep it. No channel gives it to a window, a Linked machine or a phone.
 
 ### Implementation
 

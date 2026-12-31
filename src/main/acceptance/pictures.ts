@@ -4,8 +4,8 @@
 // with the decision and nowhere else; a Ticket gets the name, and no channel answers a picture to a window, a Linked
 // machine or a phone. No name and no path of one stands in a log.
 //
-// One goes when its answer is changed or skipped, when its item has its Pass — a Pass of the rework Ticket is recorded on the item it
-// reworks too (harness/skills/owner-check/record.cjs) — after PICTURE_DAYS, and with its Project.
+// One goes when its answer becomes a Yes or a Skip or gets a newer picture, when its item has its Pass — a Pass of the rework
+// Ticket is recorded on the item it reworks too (harness/skills/owner-check/record.cjs) — after PICTURE_DAYS, and with its Project.
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
