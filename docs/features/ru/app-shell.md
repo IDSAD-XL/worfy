@@ -308,7 +308,8 @@ toolbar-а после тонкой линии, и там их закрывает
 снова. Контуры и кольцо стоят неподвижно в скрытом окне и когда система просит меньше движения; screen reader слышит одно
 сообщение, например «Loading the Pipeline…». У чата и Results правила те же (см.
 [Transcripts and usage](transcripts-and-usage.md) и [Results](results.md)). Вид Acceptance говорит о чтении словами.
-Acceptance, и вид, и секция в sidebar, даёт причину без «Retry».
+Acceptance (и вид, и секция в sidebar), текст одного ADR и поиск pull request-ов дают причину без «Retry», а в виде Jira кнопка
+называется «Try again».
 
 #### Windows
 

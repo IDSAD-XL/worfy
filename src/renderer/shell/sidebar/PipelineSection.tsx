@@ -6,7 +6,7 @@ import { useNow } from '../../limits/useLimits'
 import { inWork, stuckLine, ticketKeyOf, ticketRef, titlesOf, waitsText } from '../../pipeline/board'
 import { openPipelineOf } from '../../pipeline/open'
 import { readPipelineAgain, usePipeline } from '../../pipeline/usePipeline'
-import { activeProject, useProjects } from '../../projects/useProjects'
+import { activeProject, readProjectsAgain, useProjects, useProjectsFailure } from '../../projects/useProjects'
 import { StatusChip } from '../../theme/primitives'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { projectsInScope, setRailBadge, useSidebarScope } from '../sidebar-scope'
@@ -140,7 +140,8 @@ export default function PipelineSection() {
 
   const nothing = state !== undefined && projects.every((project) => shown[project.id] === false)
   // The rows of the Projects read first are not kept back; the outlines stand while there is none.
-  const reading = state === undefined || (projects.some((project) => shown[project.id] === undefined) && !projects.some((project) => shown[project.id] === true))
+  const unread = useProjectsFailure()
+  const reading = unread === undefined && (state === undefined || (projects.some((project) => shown[project.id] === undefined) && !projects.some((project) => shown[project.id] === true)))
   return (
     <SidebarSection
       id="PipelineSection"
@@ -153,6 +154,7 @@ export default function PipelineSection() {
           <ProjectInWork key={project.id} project={project} onShown={onShown} onOpen={onOpen} />
         ))}
       </ul>
+      {unread !== undefined ? <SectionFailed text="The Projects could not be read" reason={readableReason(unread)} onRetry={readProjectsAgain} /> : null}
       {reading ? <SectionLoading what="the Pipeline" two /> : null}
       {nothing ? <p className="w-pipeline-section__message">Nothing in work</p> : null}
     </SidebarSection>

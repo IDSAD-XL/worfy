@@ -309,7 +309,8 @@ not read says why, with "Retry", which reads it again and shows the outlines mea
 screen while it is read again. The outlines and the ring stand still in a hidden window and when the system asks for less
 motion; a screen reader hears one message, for example "Loading the Pipeline…". The chat and Results follow the same rules
 (see [Transcripts and usage](transcripts-and-usage.md) and [Results](results.md)). The Acceptance view says with words
-that it is reading. Acceptance, the view and the section of the sidebar, gives the reason without "Retry".
+that it is reading. Acceptance, the view and the section of the sidebar, the text of
+one ADR and a search for pull requests give the reason without "Retry"; the button of the Jira view is "Try again".
 
 #### Windows
 

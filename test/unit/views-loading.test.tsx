@@ -290,6 +290,23 @@ describe.each(VIEWS.filter((view) => view.refused !== null))('$name', (view) => 
   })
 })
 
+describe.each(['PipelineSection', 'PullRequestsSection'])('%s without the list of Projects', (name) => {
+  it('the list refused: the reason and Retry, not outlines for ever', async () => {
+    delete known['projects.list']
+    const { default: Section } = (await import(`../../src/renderer/shell/sidebar/${name}.tsx`)) as { default: () => ReactElement }
+    render(<Section />)
+    await screen.findByTestId('section-reading')
+    await answer('projects.list', () => ({ ok: false, error: REASON }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(`The Projects could not be read: ${REASON}`)
+    expect(screen.queryByTestId('section-reading')).toBeNull()
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    await screen.findByTestId('section-reading')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(questions('projects.list')).toHaveLength(1)
+  })
+})
+
 describe('the Command palette', () => {
   it('says that nothing matches only when the Project is read', async () => {
     const { CommandPalette } = await import('../../src/renderer/palette/CommandPalette')

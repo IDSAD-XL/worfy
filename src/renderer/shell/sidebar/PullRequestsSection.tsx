@@ -4,7 +4,7 @@ import type { ProjectView } from '../../../shared/ipc/projects'
 import { readableReason } from '../../ipc'
 import { openPrInboxOf } from '../../pr-inbox/open'
 import { groupCounts, readPrInboxAgain, usePrInbox } from '../../pr-inbox/usePrInbox'
-import { activeProject, useProjects } from '../../projects/useProjects'
+import { activeProject, readProjectsAgain, useProjects, useProjectsFailure } from '../../projects/useProjects'
 import { projectsInScope, setRailBadge, useSidebarScope } from '../sidebar-scope'
 import { SidebarSection } from '../SidebarSection'
 import { SectionFailed, SectionLoading } from './SectionLoading'
@@ -113,7 +113,8 @@ export default function PullRequestsSection() {
 
   const nothing = state !== undefined && projects.every((project) => shown[project.id] === false)
   // The rows of the Projects read first are not kept back; the outlines stand while there is none.
-  const reading = state === undefined || (projects.some((project) => shown[project.id] === undefined) && !projects.some((project) => shown[project.id] === true))
+  const unread = useProjectsFailure()
+  const reading = unread === undefined && (state === undefined || (projects.some((project) => shown[project.id] === undefined) && !projects.some((project) => shown[project.id] === true)))
   return (
     <SidebarSection
       id="PullRequestsSection"
@@ -126,6 +127,7 @@ export default function PullRequestsSection() {
           <ProjectPulls key={project.id} project={project} onShown={onShown} onOpen={onOpen} />
         ))}
       </ul>
+      {unread !== undefined ? <SectionFailed text="The Projects could not be read" reason={readableReason(unread)} onRetry={readProjectsAgain} /> : null}
       {reading ? <SectionLoading what="the pull requests" /> : null}
       {nothing ? (
         <p className="w-pr-inbox-section__message" data-testid="pr-inbox-section-empty">
