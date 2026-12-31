@@ -23,6 +23,9 @@
 // the list. The tiles far from the view are not laid out or painted (library.css,
 // content-visibility).
 //
+// Until the list is read, the outlines of tiles stand in its place, or why it was not read with Retry (worfy-polish
+// ticket 621).
+//
 // A Result opens as from Results (project-panel/open-result.tsx): a screenshot, a clip or a prototype's viewer
 // (PrototypeViewer.tsx) over Library; a Card's details inside Library, «← Library» back; a Code story in its Story view and a Card's
 // Open on Canvas leave Library, so they close it. Read-only: nothing here writes.
@@ -36,10 +39,13 @@ import { ResultOverlayView } from '../project-panel/ResultOverlay'
 import '../project-panel/project-panel.css'
 import { ResultPicture } from '../project-panel/ResultPicture'
 import { resultsActions, type ResultsActions } from '../project-panel/results-actions'
-import { useResults } from '../project-panel/results-store'
+import { ResultTilesLoading } from '../project-panel/Results'
+import { readResultsAgain, useResults, useResultsFailure } from '../project-panel/results-store'
 import { KIND_LABELS, pictureKey, resultAge, tileLabel } from '../project-panel/results-tiles'
 import type { WorkDetail } from '../project-panel/work-sections'
+import { useKeptFocus } from '../theme/kept-focus'
 import { Dialog } from '../theme/kit/Dialog'
+import { LoadFailed, SkeletonBlock } from '../theme/kit/Skeleton'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { Select } from '../theme/Select'
 import { closeLibrary, useLibrary } from './library-store'
@@ -53,6 +59,9 @@ function originOf(result: Result): string {
     .filter((part) => part !== null)
     .join(' · ')
 }
+
+/** The outlines of tiles until the list is read: two rows. */
+const LOADING_TILES = 8
 
 /** How near the view a tile mounts its picture: a tile just below the fold starts loading before it is scrolled to. */
 const LOAD_MARGIN = '200px'
@@ -338,6 +347,8 @@ export interface LibraryViewProps {
   projectId: string
   /** The Project's Results, newest first; null until main's list is read. */
   results: readonly Result[] | null
+  /** Why the list was not read (useResultsFailure); absent or null while it is read. */
+  failure?: string | null
   /** The filter pressed on opening. */
   initialFilter: LibraryFilter
   /** The Epic chosen on opening; null or absent — every Epic. */
@@ -348,7 +359,7 @@ export interface LibraryViewProps {
 }
 
 /** The layer for a list; exported for tests, which pass their own. */
-export function LibraryView({ projectId, results, initialFilter, initialEpic = null, actions, elsewhere, onClose }: LibraryViewProps) {
+export function LibraryView({ projectId, results, failure = null, initialFilter, initialEpic = null, actions, elsewhere, onClose }: LibraryViewProps) {
   const titleId = useId()
   const dayIds = useId()
   const search = useRef<HTMLInputElement>(null)
@@ -360,6 +371,9 @@ export function LibraryView({ projectId, results, initialFilter, initialEpic = n
   const [overlay, setOverlay] = useState<ResultOverlay | null>(null)
   const view = useMemo(() => (results === null ? null : libraryView(results, { filter, query, limit, epic })), [results, filter, query, limit, epic])
   const epics = useMemo(() => libraryEpics(results ?? [], epic), [results, epic])
+
+  // Retry goes away with its press.
+  useKeptFocus({ in: '.w-library .w-load-failed', or: () => search.current, afterClick: true })
 
   // A Code story and a Card's Open on Canvas leave Library for another view: it closes behind them.
   const leaving: ResultsActions = useMemo(
@@ -457,7 +471,21 @@ export function LibraryView({ projectId, results, initialFilter, initialEpic = n
           <div ref={watchList} className="w-library__body">
             <NearContext.Provider value={watch}>
               {view === null ? (
-                <p className="w-library__empty">Reading the Results…</p>
+                failure === null ? (
+                  <ResultTilesLoading
+                    count={LOADING_TILES}
+                    className="w-library__tiles"
+                    testId="library-loading"
+                    head={
+                      <p className="w-library__day-title w-library__day-title--loading">
+                        <SkeletonBlock className="w-skeleton__block--line" style={{ width: 48 }} />
+                        {'\u00a0'}
+                      </p>
+                    }
+                  />
+                ) : (
+                  <LoadFailed text="The Results were not read" reason={failure} onRetry={() => readResultsAgain(projectId)} />
+                )
               ) : view.days.length === 0 ? (
                 <p className="w-library__empty">{results?.length === 0 ? 'No Results yet.' : 'Nothing matches.'}</p>
               ) : (
@@ -504,9 +532,10 @@ export function LibraryView({ projectId, results, initialFilter, initialEpic = n
 /** Library of the Project it was opened on, with main's list of that Project. */
 function LibraryOfProject({ projectId, filter, epic }: { projectId: string; filter: LibraryFilter; epic: string | null }) {
   const results = useResults(projectId)
+  const failure = useResultsFailure(projectId)
   const elsewhere = useFileElsewhere()
   const actions = useMemo(() => resultsActions(projectId), [projectId])
-  return <LibraryView projectId={projectId} results={results} initialFilter={filter} initialEpic={epic} actions={actions} elsewhere={elsewhere} onClose={closeLibrary} />
+  return <LibraryView projectId={projectId} results={results} failure={failure} initialFilter={filter} initialEpic={epic} actions={actions} elsewhere={elsewhere} onClose={closeLibrary} />
 }
 
 /** The layer of the app: mounted once by the shell (AppShell.tsx), on screen while Library is open. */

@@ -13,7 +13,7 @@ import { ViewSwitch } from '../agent-turn/ViewSwitch'
 import { limitsWords, refreshLimits, useSessionLimits } from '../canvas/badges/limits-share'
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
-import { earlierControl, loadEarlierTranscript, loadEarlierUntil, sessionTranscriptNow, useSessionTranscript } from '../claude-home/useClaudeHome'
+import { earlierControl, historyRead, loadEarlierTranscript, loadEarlierUntil, sessionTranscriptNow, useSessionTranscript, type HistoryRead } from '../claude-home/useClaudeHome'
 import { invoke, readableReason } from '../ipc'
 import { WithMachineNotice } from '../machines/WithMachineNotice'
 import { ProjectPanel } from '../project-panel/ProjectPanel'
@@ -24,6 +24,8 @@ import { usePollJump } from '../polls/poll-jump'
 import { PollsContext, usePolls } from '../polls/polls'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
+import { useWaitSince } from '../theme/kit/loading'
+import { LoadFailed, SkeletonMessages } from '../theme/kit/Skeleton'
 import { showToast } from '../toast/toasts'
 import { apiDollars, shareHeading } from './format'
 import { ExternalSessionPanel } from './ExternalSessionPanel'
@@ -46,7 +48,7 @@ import { SideQuestions } from './SideQuestions'
 import { SnippetRuns } from './SnippetTerminal'
 import { SessionStateChip } from './SessionStateChip'
 import { SessionTabs } from './SessionTabs'
-import { useSessionNodeView } from './node-sessions'
+import { useSessionNodeView, useViewsAnswered } from './node-sessions'
 import { railBlocks, type RailBlock } from './rail/index'
 import { SessionRail } from './SessionRail'
 import { useShowSession } from './shown-session'
@@ -180,16 +182,26 @@ function NotStarted({ reason, onRetry }: { reason: string; onRetry: () => Promis
  * has it, shown as it runs there; nothing is started. Without one, the empty view says why.
  */
 function ReadOnlyOrchestrator({ projectId, projectName, hint }: { projectId: string; projectName: string | undefined; hint: string }) {
-  const { state } = useLayout(projectId)
+  const { state, error, readAgain } = useLayout(projectId)
   const node = state?.layout.nodes.find((each) => each.kind === ORCHESTRATOR_KIND)
-  if (node === undefined) {
+  const reading = state === undefined && error === undefined
+  // One wait: the Layout, and then the history in the SessionPanel.
+  const since = useWaitSince(reading || node !== undefined ? projectId : null)
+  if (reading) {
     return (
-      <div className="w-session__empty" data-testid="session-view-empty">
-        {state === undefined ? 'Loading…' : `No Orchestrator yet. ${hint}`}
+      <div className="w-session__reading" data-testid="session-view-empty">
+        <SkeletonMessages what="the messages" since={since} testId="chat-loading" />
       </div>
     )
   }
-  return <SessionPanel projectId={projectId} projectName={projectName} nodeId={node.id} blocks={railBlocks} />
+  if (node === undefined) {
+    return (
+      <div className="w-session__empty" data-testid="session-view-empty">
+        {state === undefined ? <LoadFailed text="The messages were not read" reason={error ?? ''} onRetry={readAgain} /> : `No Orchestrator yet. ${hint}`}
+      </div>
+    )
+  }
+  return <SessionPanel projectId={projectId} projectName={projectName} nodeId={node.id} blocks={railBlocks} since={since} />
 }
 
 interface SessionPanelProps {
@@ -201,6 +213,8 @@ interface SessionPanelProps {
   workSections?: readonly WorkSection[] | undefined
   /** Opened on a turn (worfy-agent-turn ticket 08): its Sequence view on it, with «Back» where it was opened from. */
   turn?: OpenedTurn | undefined
+  /** When the wait for its messages began, if that was before this panel (useWaitSince). */
+  since?: number
 }
 
 function Interrupt({ onClick, disabled, testId }: { onClick: () => void; disabled: boolean; testId: string }) {
@@ -245,7 +259,7 @@ function SessionShare({ projectId, sessionId, vendor, cost }: { projectId: strin
 }
 
 /** One Session in full; exported for tests, which pass their own rail blocks. */
-export function SessionPanel({ projectId, projectName, nodeId, blocks, workSections, turn }: SessionPanelProps) {
+export function SessionPanel({ projectId, projectName, nodeId, blocks, workSections, turn, since }: SessionPanelProps) {
   // The Orchestrator's view, or that of a Session worfy runs on a Session Node (ticket 18).
   const orchestrator = useOrchestratorView(nodeId)
   const nodeSession = useSessionNodeView(projectId, nodeId)
@@ -254,14 +268,26 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   useShowSession(sessionId)
   const log = useSessionLog(sessionId)
   const live = log.events
-  const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
-  const savedNode = useLayout(projectId).state?.layout.nodes.find((node) => node.id === nodeId)
+  const projects = useProjects()
+  const root = projects?.projects.find((project) => project.id === projectId)?.path
+  const { state: savedLayout, error: layoutError, readAgain: readLayoutAgain } = useLayout(projectId)
+  const savedNode = savedLayout?.layout.nodes.find((node) => node.id === nodeId)
   // The SDK session whose transcript holds the turns before the live events: the one a Session
   // Node resumed, or the one the Orchestrator's Node saved.
   // The Orchestrator's is known before main has a view of it, while its Session starts.
   const transcriptId = (orchestrator !== undefined || savedNode?.kind === ORCHESTRATOR_KIND ? (savedNode ? readOrchestratorData(savedNode.data).sessionId : null) : nodeSession?.sdkSessionId) ?? undefined
   // The transcript opens on its last window; «Load earlier» puts older windows in front (ticket 21).
   const past = useSessionTranscript(root, transcriptId, undefined, live.length > 0)
+  // Which past Session this is, if any, the Layout and main's view of the Node say: before that nobody knows of no messages.
+  const viewsAnswered = useViewsAnswered(projectId)
+  const told = projects !== undefined && savedLayout !== undefined && (view !== undefined || savedNode === undefined || savedNode.kind === ORCHESTRATOR_KIND || viewsAnswered)
+  let read: HistoryRead | undefined
+  if (root !== undefined && transcriptId !== undefined) read = historyRead(past, root, transcriptId)
+  else if (savedLayout === undefined && layoutError !== undefined) read = { state: 'failed', reason: layoutError, retry: readLayoutAgain }
+  else if (!told) read = { state: 'reading' }
+  // Held here: the Transcript is a new one as the Session's id comes, and the wait for its messages goes on.
+  const waitSince = useWaitSince(read?.state === 'reading' ? nodeId : null, since)
+  if (read?.state === 'reading') read = { ...read, since: waitSince }
   // The file names the record of each message, for «Fork from here» (fork.ts): its live events get it from there.
   const records = useMemo(() => transcriptRecords(past.events), [past.events])
   const events = useMemo(() => withRecords(joinPastAndLive(past.events, live), records), [past.events, live, records])
@@ -499,6 +525,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         projectId={projectId}
         assistantLabel={assistantLabel}
         earlier={earlier}
+        read={read}
         compact={!detailed}
         find={find.transcript}
         logRef={logRef}

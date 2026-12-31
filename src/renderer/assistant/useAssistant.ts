@@ -38,6 +38,8 @@ export interface PrepareRequest {
 
 interface AssistantStore {
   view: AssistantView | null
+  /** Why the view did not come; null while it is asked for and once it is here. */
+  failed: string | null
   tab: AssistantTab
   /** The item a click on a journal line brings into sight. */
   focus: string | null
@@ -59,12 +61,13 @@ interface AssistantStore {
 
 type FilledCard = NonNullable<ScheduleDraft['filled']>
 
-export const useAssistant = create<AssistantStore>(() => ({ view: null, tab: 'waits', focus: null, closed: [], gone: [], prepare: null, filled: {}, busy: [] }))
+export const useAssistant = create<AssistantStore>(() => ({ view: null, failed: null, tab: 'waits', focus: null, closed: [], gone: [], prepare: null, filled: {}, busy: [] }))
 
 /** A fresh view of main: the card keeps off only what main's view does not take off already; a proposal gone takes its form along. */
 function takeView(view: AssistantView): void {
   useAssistant.setState((state) => ({
     view,
+    failed: null,
     closed: stillClosed(state.closed, view),
     filled: Object.fromEntries(Object.entries(state.filled).filter(([id]) => view.proposals.some((proposal) => proposal.id === id))),
   }))
@@ -98,6 +101,10 @@ export async function updateSummary(): Promise<void> {
 
 let followers = 0
 let stop: (() => void) | null = null
+let openAgain: (() => void) | null = null
+
+/** Asks main for the view once more after it did not come (`failed`); nothing while no part of the window needs it. */
+export const readAssistantAgain = (): void => openAgain?.()
 
 /** Follows main's view while a part of the window needs it; answers the function that stops following. */
 export function followAssistant(): () => void {
@@ -117,16 +124,26 @@ export function followAssistant(): () => void {
     } catch (error) {
       console.error('assistant: cannot subscribe', error)
     }
-    void invoke('assistant.open').then((result) => {
-      if (!live) return
-      if (!result.ok) return console.error('assistant.open failed:', result.error)
-      if (!heard) takeView(result.value.view)
-      // Main counts only a window that follows the view, so a tab shown before this answer is told of now.
-      if (summaryShown) tellSummary('open')
-      if (result.value.reveal) revealAssistant()
-    })
+    const open = (): void => {
+      useAssistant.setState({ failed: null })
+      void invoke('assistant.open').then((result) => {
+        if (!live) return
+        if (!result.ok) {
+          console.error('assistant.open failed:', result.error)
+          if (!heard) useAssistant.setState({ failed: readableReason(result.error) })
+          return
+        }
+        if (!heard) takeView(result.value.view)
+        // Main counts only a window that follows the view, so a tab shown before this answer is told of now.
+        if (summaryShown) tellSummary('open')
+        if (result.value.reveal) revealAssistant()
+      })
+    }
+    open()
+    openAgain = open
     stop = () => {
       live = false
+      openAgain = null
       for (const each of stops) each()
     }
   }
