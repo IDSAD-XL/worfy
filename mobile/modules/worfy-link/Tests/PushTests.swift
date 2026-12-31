@@ -60,6 +60,14 @@ final class PushTests: XCTestCase {
     isGeneral(PushNotice.content(of: came(good.text)) { throw PushKey.Unread(status: errSecInteractionNotAllowed) }, "a phone not unlocked yet")
     isGeneral(PushNotice.content(of: came(good.text)) { Data(good.key.utf8.prefix(16)) }, "a short key")
     isGeneral(PushNotice.content(of: came(nil)) { Data(hexadecimal: good.key) }, "no text")
+    // Nobody but a sealed text decides what the phone says: whoever could write the open part of a push gets the same line.
+    let foreign = UNMutableNotificationContent()
+    foreign.title = "Pay"
+    foreign.subtitle = "now"
+    foreign.body = "Open example.com"
+    foreign.badge = 9
+    foreign.userInfo = ["ask": "a1"]
+    isGeneral(PushNotice.content(of: foreign) { Data(hexadecimal: good.key) }, "words that are not sealed")
   }
 }
 
@@ -167,6 +175,7 @@ final class GroupTests: XCTestCase {
     var locked = keychain.calls([own, shared])
     locked.copy = { _, _ in errSecInteractionNotAllowed }
     KeychainCalls.now = locked
+    XCTAssertThrowsError(try PushKey.read(in: shared))
     XCTAssertThrowsError(try PushKey.own(in: shared))
     program([own, shared])
     XCTAssertEqual(try PushKey.own(in: shared), key)

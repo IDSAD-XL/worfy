@@ -1172,8 +1172,9 @@ describe('scripts/ci-scope.mjs', () => {
   let repo = ''
   let base = ''
 
+  // One repository for all cases: repeated, they make thousands of objects, and git would clean up while the next case commits.
   const git = (...args: string[]): string =>
-    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd: repo, encoding: 'utf8' }).trim()
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', '-c', 'maintenance.auto=false', ...args], { cwd: repo, encoding: 'utf8' }).trim()
 
   /** A commit on top of `base` that changes the given files (to `texts[file]`, if given); HEAD is left on it. */
   function commitOnBase(files: string[], texts: Record<string, string> = {}): void {

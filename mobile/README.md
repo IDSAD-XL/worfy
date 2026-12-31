@@ -181,4 +181,5 @@ of React Native needs a look at that file.
 - The history of a Project comes whole, with its title and time only shown for the newest 200: worfy has no channel for a part of it.
 - On the road it does not learn a new port of worfy, which worfy takes only when its own was taken at its start: the person types the address once.
 - worfy sends it no push yet, so after "Allow notifications" nothing comes but the pushes of `npm run push-check`. While the app is open a push shows nothing.
+  The number on the icon stays as the last push set it: the app does not take it down yet.
 - It was never signed or put on a phone from this folder: only a Simulator ran it.
