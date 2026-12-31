@@ -847,7 +847,11 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
  */
 const RUNS_SCENARIOS = budgetMode(process.env) === 'full' || (process.env.CI === 'true' && process.platform === 'linux')
 
+/** The whole file runs: the first test below did. CI runs a new test of it again by its name (-t), and the scenarios are skipped then. */
+let wholeFile = false
+
 it('has a scenario for every file in test/perf/known/', async () => {
+  wholeFile = true
   const names = new Set(SCENARIOS.map(([name]) => name))
   expect([...(await readKnown()).keys()].filter((name) => !names.has(name))).toEqual([])
 })
@@ -856,7 +860,7 @@ if (!RUNS_SCENARIOS) console.info('[perf] the budget scenarios are skipped: they
 
 // On Linux in CI every scenario must have run: a wrong RUNS_SCENARIOS would skip them all, the ADR 0005 check with them, and stay green.
 afterAll(() => {
-  if (process.env.CI === 'true' && process.platform === 'linux' && results.size < SCENARIOS.length) {
+  if (wholeFile && process.env.CI === 'true' && process.platform === 'linux' && results.size < SCENARIOS.length) {
     throw new Error(`[perf] ${results.size} of ${SCENARIOS.length} budget scenarios ran on Linux in CI`)
   }
 })
