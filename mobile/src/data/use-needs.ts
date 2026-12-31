@@ -44,7 +44,7 @@ export interface RequestShown {
 
 /**
  * One request, read when the page opens, with each new connection, when the list of the computer has it no more, and by `again`.
- * `listed`: that list has it. `old`: the list is not the newest one.
+ * `listed`: that list has it. `old`: the list is not the newest one, or not whole.
  */
 export function useRequest(view: ComputerView, { computer, session, request }: NeedPlace, listed: boolean, old: boolean): RequestShown {
   const on = view.state === 'on'

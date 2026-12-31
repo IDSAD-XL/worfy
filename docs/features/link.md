@@ -190,7 +190,7 @@ worfy is open on it, and leaves when that is closed.
   soon as the iPhone hears of them. An iPhone that never connects again keeps it.
 - **A permission and a question are answered on their own page**, with Full access, without opening the chat. A permission shows
   the command and what else it asks for, as the card in worfy does, and under it the buttons of the request in its order. A very
-  long text shows its beginning and opens the rest by a button; until all of it is open, only Deny can be pressed, and the page
+  long text shows its beginning and opens the rest by a button; until all of it is open, it can only be refused, and the page
   says why. "Always allow" says for how long: "for the rest of this Session", or, for a folder a Product Session wants to write
   in, "from now on". A question is answered by a tap on an option or in your own words; several questions, or one that takes
   several answers, are sent together. For four seconds Undo takes an answer back. Then the iPhone asks this computer whether the

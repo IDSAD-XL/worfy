@@ -78,8 +78,11 @@ export async function needsOf(transport: Transport, computer: string, session: s
   })
 }
 
-/** The computer does not run the Session any more, so nothing waits in it. It says so with the id of the Session, which no person knows: these words are never shown. */
-const isClosed = (error: unknown, session: string): boolean => error instanceof Refused && error.message.includes(session)
+/**
+ * The computer does not run the Session any more, so nothing waits in it. It says so with an id of the Session, which no person knows
+ * and which may be a newer one than the phone has: these words are never shown.
+ */
+const isClosed = (error: unknown, session: string): boolean => error instanceof Refused && (error.message.includes(session) || /\bSession \S+ is closed$/.test(error.message))
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 /** One request as the computer says now. `refused`: it did not say, and why; `unread`: the same, for want of a connection or of words this app knows. */
@@ -99,7 +102,7 @@ export async function readRequest(transport: Transport, { computer, session, req
   }
 }
 
-/** Why a request can be answered no more; null while it can. `listed`: the list of the computer has it. `old`: that list is not the newest one. */
+/** Why a request can be answered no more; null while it can. `listed`: the list of the computer has it. `old`: that list is not the newest one, or not whole. */
 export function endOf(read: RequestRead | null, listed: boolean, old: boolean): 'over' | 'closed' | null {
   if (read?.is === 'over' || read?.is === 'closed') return read.is
   return read?.is === 'refused' && !listed && !old ? 'over' : null

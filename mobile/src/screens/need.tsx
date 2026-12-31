@@ -86,7 +86,9 @@ interface RequestProps {
 function Request({ place, view, home, project, row, listed, chat }: RequestProps) {
   const { computer, session, request: id } = place
   const old = isOld(view, home)
-  const { end, request, problem, again } = useRequest(view, place, listed, old)
+  // The computer sends only the first of many things that wait: what is not among them may wait all the same.
+  const cut = project.counts.waits > project.asks.length
+  const { end, request, problem, again } = useRequest(view, place, listed, old || cut)
   /** The long texts of the request that are open: while one is not, nobody can allow it. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const reply = useReply(place)

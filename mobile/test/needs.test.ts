@@ -546,6 +546,13 @@ describe('the four seconds and after', () => {
     expect(needs.reply(at)).toEqual({ state: 'already', words: 'Allow' })
   })
 
+  it('a Session that closes right now says so with another id of its own: the chat is closed all the same', async () => {
+    const { calls, transport } = stand()
+    const read = readRequest(transport, at)
+    calls[0]!.refuse('agent.requests: Session 7c1f is closed')
+    expect(await read).toEqual({ is: 'closed' })
+  })
+
   it('a request is over when the newest list has it no more and the computer refuses to read it', async () => {
     const { calls, transport } = stand()
     const read = readRequest(transport, at)
