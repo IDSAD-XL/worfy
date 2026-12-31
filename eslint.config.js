@@ -164,7 +164,7 @@ export default defineConfig(
   },
   {
     // What stands around the phone app runs under Node; Metro takes its configuration as a CommonJS module.
-    files: ['mobile/*.{ts,js}', 'mobile/{hermes,scripts,test,uitests}/**/*.{ts,mts,mjs}'],
+    files: ['mobile/*.{ts,js}', 'mobile/{hermes,plugins,scripts,test,uitests}/**/*.{ts,mts,mjs}'],
     ignores: phoneCode,
     languageOptions: { globals: globals.node },
   },

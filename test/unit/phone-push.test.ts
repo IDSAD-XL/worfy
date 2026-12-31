@@ -1,8 +1,6 @@
-// What a push to an iPhone holds and how it is sealed (src/shared/phone-push.ts, worfy-mobile ticket 23). The samples are the ones
-// the tests of the Swift module open: mobile/modules/worfy-link/Tests/PushTests.swift.
+// What a push to an iPhone holds and how it is sealed (src/shared/phone-push.ts, worfy-mobile ticket 23). That the phone reads the
+// same format: mobile/test/sealed-pushes.test.ts and the tests of the Swift module.
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { pushSchema } from '../../push-server/src/body'
 import { type PushInside, sealPush } from '../../src/shared/phone-push'
@@ -55,26 +53,5 @@ describe('a sealed push', () => {
     await expect(sealPush(inside, key.subarray(0, 16))).rejects.toThrow('32 bytes')
     await expect(sealPush({ ...inside, computer: '' }, key)).rejects.toThrow()
     await expect(sealPush({ ...inside, project: '\u0436'.repeat(200), ask: '\u0436'.repeat(200), computer: '\u0436'.repeat(200) }, key)).rejects.toThrow('does not fit')
-  })
-})
-
-interface Sample {
-  name: string
-  key: string
-  text: string
-  inside?: PushInside
-}
-const { samples } = JSON.parse(readFileSync(join(__dirname, '../../mobile/modules/worfy-link/Tests/sealed-pushes.json'), 'utf8')) as { samples: Sample[] }
-
-describe('the samples the Swift module reads', () => {
-  it('are there, those that open and those that do not', () => {
-    expect(samples.filter(({ inside }) => inside !== undefined).length).toBeGreaterThanOrEqual(3)
-    expect(samples.filter(({ inside }) => inside === undefined).map(({ name }) => name)).toEqual(expect.arrayContaining(['a changed byte', 'a cut text', 'another key', 'an unknown version', 'the version changed after it was sealed']))
-  })
-
-  it.each(samples)('$name', ({ key, text, inside }) => {
-    const open = (): unknown => JSON.parse(openPush(text, Buffer.from(key, 'hex')))
-    if (inside === undefined) expect(open).toThrow()
-    else expect(open()).toEqual(inside)
   })
 })
