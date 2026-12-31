@@ -189,13 +189,16 @@ worfy is open on it, and leaves when that is closed.
   everything for a Linked machine, and no line of a chat. Off, Remove here and "Forget this computer" delete it, the first two as
   soon as the iPhone hears of them. An iPhone that never connects again keeps it.
 - **A permission and a question are answered on their own page**, with Full access, without opening the chat. A permission shows
-  the whole command and what else it asks for, as the card in worfy does, and under it the buttons of the request in its order;
-  "Always allow" says "for the rest of this Session". A question is answered by a tap on an option or in your own words; several
-  questions, or one that takes several answers, are sent together. For four seconds Undo takes an answer back. Then the iPhone
-  asks this computer whether the request still waits, and only then sends the answer, once. Leaving the app sends it at once.
-  When somebody was faster, the page says "Already answered". When the connection was lost in the middle, it says that nobody
-  knows whether the answer arrived, sends nothing again by itself and asks this computer once it is there. With Read only the
-  request is there, and no button. A poll is answered in its chat, and anything else that waits on the computer.
+  the command and what else it asks for, as the card in worfy does, and under it the buttons of the request in its order. A very
+  long text shows its beginning and opens the rest by a button; until all of it is open, only Deny can be pressed, and the page
+  says why. "Always allow" says for how long: "for the rest of this Session", or, for a folder a Product Session wants to write
+  in, "from now on". A question is answered by a tap on an option or in your own words; several questions, or one that takes
+  several answers, are sent together. For four seconds Undo takes an answer back. Then the iPhone asks this computer whether the
+  request still waits, and only then sends the answer, once. Leaving the app sends it at once. When somebody was faster, the page
+  says "Already answered", and when the chat has ended meanwhile, "This chat is closed". When the connection was lost in the
+  middle, it says that nobody knows whether the answer arrived, sends nothing again by itself and asks this computer with each new
+  connection whether the request still waits, also when the page is closed; if it does, it can be answered again. With Read only
+  the request is there, and no button. A poll is answered in its chat, and anything else that waits on the computer.
 - **A chat** has a page, which for now says how it is and where to open it: on the computer.
 
 - **It can show the Assistant of this computer**, with Full access alone
