@@ -170,7 +170,7 @@ describe('the Evidence rules of the Harness and of worfy agree', () => {
     expect(without).not.toContain('- check:')
     // The lines of the file move up, so the numbers of the lines are left out.
     const plain = (text: string): unknown[] =>
-      evidenceItems(text).map(({ check: _check, line: _line, evidence, ...item }) => ({ ...item, hash: itemTextHash(item.text), evidence: evidence.map(({ line: _at, ...fact }) => fact) }))
+      evidenceItems(text).map((item) => ({ ...item, check: undefined, line: 0, hash: itemTextHash(item.text), evidence: item.evidence.map((fact) => ({ ...fact, line: 0 })) }))
     expect(plain(markdown)).toEqual(plain(without))
     expect(evidenceItems(markdown)[0]!.text).toBe('(manual) The page reads well in both themes, its text goes on on a continuation line.')
   })

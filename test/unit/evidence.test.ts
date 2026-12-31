@@ -126,7 +126,8 @@ describe('evidence: what is read', () => {
     const [named] = evidenceItems(ticket('(manual) A card moves.', '  - check: ../checks/05-1.json'))
     expect(evidenceItemSchema.parse(named)).toEqual(named)
     expect(named!.check).toBe('../checks/05-1.json')
-    const { check: _check, ...old } = named!
+    const old: unknown = JSON.parse(JSON.stringify({ ...named, check: undefined }))
+    expect(old).not.toHaveProperty('check')
     expect(evidenceItemSchema.parse(old)).toStrictEqual(old)
     expect(evidenceItemSchema.omit({ check: true }).parse(named)).toStrictEqual(old)
   })
