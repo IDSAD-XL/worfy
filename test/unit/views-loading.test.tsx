@@ -32,10 +32,21 @@ interface Asked {
 let asked: Asked[]
 /** The channels main answers at once. */
 let known: Record<string, unknown>
+/** What takes away each listener put on the window or the document during the test. */
+const listeners: (() => void)[] = []
 
 beforeEach(() => {
   // The stores of the views live in modules: fresh ones for each test.
   vi.resetModules()
+  // What the modules put on the window and the document goes with the test: a listener left there keeps all of its
+  // modules, 8 MB a test, and the repeats of CI then run out of memory.
+  for (const target of [window, document]) {
+    const add = target.addEventListener.bind(target) as Window['addEventListener']
+    vi.spyOn(target as Window, 'addEventListener').mockImplementation((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
+      listeners.push(() => target.removeEventListener(type, listener, options))
+      add(type, listener, options)
+    })
+  }
   localStorage.clear()
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   asked = []
@@ -53,6 +64,7 @@ afterEach(() => {
   cleanup()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
   vi.restoreAllMocks()
+  for (const remove of listeners.splice(0)) remove()
 })
 
 const questions = (channel: string): Asked[] => asked.filter((each) => each.channel === channel)
@@ -381,30 +393,27 @@ describe.each(VIEWS)('$name', (view) => {
     expect(outlines(view)).toBeNull()
   })
 
-  // As main words them: a handler that threw, and a Linked machine that is away.
-  it.each([
-    [`${view.channel} failed: ${REASON}`, REASON],
-    [`${view.channel}: Mini is unreachable`, 'Mini is unreachable'],
-  ])('refused by «%s»: the reason without the name of the channel, and no word of an empty place', async (error, reason) => {
+  it('refused: the reason without the name of the channel, no word of an empty place, and Retry reads again: the outlines, then the answer', async () => {
     await open(view)
-    await answer(view.channel, () => ({ ok: false, error }))
-    await waitFor(() => expect(outlines(view)).toBeNull(), { timeout: ms(10_000) })
-    expect(document.body.textContent).toContain(reason)
-    expect(document.body.textContent).not.toContain(view.channel)
-    expect(view.words()).toBeNull()
-  })
-})
-
-describe.each(VIEWS.filter((view) => view.refused !== null))('$name', (view) => {
-  it('Retry reads again: the outlines, then the answer', async () => {
-    await open(view)
-    await answer(view.channel, () => ({ ok: false, error: REASON }))
-    const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain(`${view.refused}: `)
-    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(questions(view.channel).length).toBeGreaterThan(0), { timeout: ms(10_000) })
-    await waitFor(() => expect(outlines(view)).not.toBeNull(), { timeout: ms(10_000) })
-    expect(screen.queryByRole('alert')).toBeNull()
+    // A Linked machine that is away, then a handler that threw.
+    for (const [error, reason] of [
+      [`${view.channel}: Mini is unreachable`, 'Mini is unreachable'],
+      [`${view.channel} failed: ${REASON}`, REASON],
+    ] as const) {
+      await answer(view.channel, () => ({ ok: false, error }))
+      await waitFor(() => expect(outlines(view)).toBeNull(), { timeout: ms(10_000) })
+      expect(document.body.textContent).toContain(reason)
+      expect(document.body.textContent).not.toContain(view.channel)
+      expect(view.words()).toBeNull()
+      // No Retry of the kit: one wording is all it can be given.
+      if (view.refused === null) return
+      const alert = screen.getByRole('alert')
+      expect(alert.textContent).toContain(`${view.refused}: ${reason}`)
+      fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+      await waitFor(() => expect(questions(view.channel).length).toBeGreaterThan(0), { timeout: ms(10_000) })
+      await waitFor(() => expect(outlines(view)).not.toBeNull(), { timeout: ms(10_000) })
+      expect(screen.queryByRole('alert')).toBeNull()
+    }
     await answer(view.channel, (input) => ({ ok: true, value: view.empty(input) }))
     await waitFor(() => expect(view.words()).not.toBeNull(), { timeout: ms(10_000) })
   })
