@@ -52,7 +52,8 @@ GitHub, Figma или свой MCP server). worfy входит в него и д�
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · e684199134483d11c8e73ff7e6e2284f28c9a692
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
-- [ ] (вручную) Снимки Topic-а Integrations: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Integrations.
+- [x] (вручную) Снимки Topic-а Integrations: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Integrations.
+  - evidence: owner-check pass · 2026-12-31: Yes, in the trial Card of worfy-guided-acceptance/01 · mac dev · 17d054100
 
 ## Тесты
 

@@ -58,7 +58,8 @@ Source: [spec.md](../spec.md), раздел «Аудит», секция `harnes
 - [ ] Строка реестра стоит перед `skeleton`; блок Map открывает Topic (`test/unit/guide-map.test.tsx` зелёный).
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/guide-map.test.tsx test/unit/guide-content.test.tsx` exit 0 · mac - · 9ee79b320352f013044734fe1cf778fa6d310744
 - [ ] Guide unit test-ы, `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
-- [ ] (вручную) Снимки Topic-а Vendors: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Vendors.
+- [x] (вручную) Снимки Topic-а Vendors: обе темы, оба языка, reduced motion, Under the hood развёрнут. Как проверить: окно приложения, Help ▸ worfy Guide ▸ Vendors.
+  - evidence: owner-check pass · 2026-12-31: Yes, in the trial Card of worfy-guided-acceptance/01 · mac dev · 17d054100
 
 ## Тесты
 
