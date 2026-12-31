@@ -18,8 +18,34 @@ tab Overview, пока с одним разделом Needs you; на стран
 ## Готово, когда
 
 - [ ] каждый из 13 видов Ask-а показан: test по списку `ASK_KINDS`, новый вид без экрана — красный;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/queue.test.ts` exit 0 · mac - · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
 - [ ] до ответа на первый пункт не больше двух нажатий;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
 - [ ] пункт исчез, пока открыт, — «Already answered» и следующий;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
 - [ ] ответ на Ticket и отметка о нём: второе не прошло — это сказано, первое не повторяется;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/asks.test.ts` exit 0 · mac - · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
 - [ ] два компьютера: порядок и имена верны.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/queue.test.ts` exit 0 · mac - · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+
+## Итог
+
+- **До кода.** Один запрос qmd («what waits, one after another, on the phone»): решений против этого Ticket-а нет. Нашлись строка «Needs you, один пункт» в `spec.md`, ADR-0119 (ответ на Ticket — обычное сообщение Orchestrator-у) и три вида Question/Action/Waiting из worfy-polish 220.
+- **Что получил человек.** Приложение открывается на tab-е Overview: всё, что ждёт, со всех компьютеров одним списком. Нажал на первый пункт, нажал на вариант — ответ ушёл. Сверху «1 of 6», Next ведёт к следующему. На tab-е стоит число.
+  На Ticket отвечают вариантом, своими словами или кнопкой Done; старый вид без вопроса — своими словами. То, что стоит, продолжается одним нажатием: Resume, Discard, Start again, Dismiss, Continue, сообщение чату после ошибки, Checked, include. У всего есть четыре секунды Undo.
+- **Порядок.** Первым стоит то, что ждёт дольше всех; то, у чего времени нет, — после; Ticket-ы с уже отправленным ответом — в конце, и в «1 of 6» они не считаются. Пока человек внутри, порядок держится: новое встаёт в конец, а пункт, который исчез, остаётся на странице с «Already answered». Сама страница не меняется никогда.
+- **Число на tab-е** — `counts.waits`, как считает worfy, поэтому оно бывает больше числа в «1 of 6»: в нём есть pull request-ы, проверки и пункты после первых двадцати. Их показывает раздел «On the computer».
+- **Ответ на Ticket** — два вызова (`mobile/src/data/asks.ts`): `agent.send` Orchestrator-у и `asks.answerSent`. Второй не прошёл — страница говорит, что ответ ушёл, а отметка не сохранилась, и ничего не повторяет. Связь пропала в первом — «неизвестно, дошёл ли», и только человек может нажать «Answer again».
+- **Нажатие на то, что стоит,** считается сделанным, когда пункта больше нет в списке компьютера. Через 15 секунд страница говорит, что компьютер принял нажатие, но пункт ещё показывает.
+- **Решения.**
+  Continue идёт через `sessions.start`, а не через `sessions.resume`, как в `spec.md`: второй теряет сообщение, которое worfy сохранил на время перезапуска (`src/main/agent/node-sessions.ts`).
+  `schedules.resume` закрыт для Linked machine, поэтому Schedule на паузе говорит «Open on the computer». Канал не открывали: это отдельное решение о правах.
+  Вопрос Ticket-а в списке обрезан до 300 знаков, а канала одного Ticket-а нет. Страница открывает `workflow.open` со всеми Ticket-ами Project-а и сразу закрывает подписку.
+  «Start again» здесь без второго вопроса, который есть на странице Project-а: его заменяет Undo.
+  Имя компьютера стоит на каждой странице пункта, если их больше одного: после Next человек видит, чей это запрос.
+- **Tab-ы** — `@react-navigation/bottom-tabs` 7.24.0, соседний package того же `native-stack`. При запуске он не ходит в сеть, таймеров не ставит и своего native-кода не несёт. Таблица package-ей стоит в ADR-0135, её дополняет Orchestrator. Tab Assistant придёт с Ticket-ом 08.
+- **Test-ы на ошибку.** Шесть нарочных ошибок делают test-ы красными: в порядке, в раунде, в отметке, в повторе неизвестного ответа, в следующем вопросе того же Ticket-а и в пункте, который вернулся.
+- **Крупный текст.** С размером accessibility-extra-large вариант ответа стоит ниже края экрана: нажатий по-прежнему два, но между ними нужно прокрутить.
+- **Не проверено.** Настоящий iPhone; VoiceOver вслух, проверены только подписи; сколько весит `workflow.open` большого Project-а по мобильной сети; окно worfy рядом с телефоном (нужен Electron).
+- **Следующим Ticket-ам.** Новый раздел Overview — ещё один элемент `sections` в `mobile/src/screens/overview.tsx`. Новый вид Ask-а не компилируется без строки в `PAGES` (`mobile/src/data/needs.ts`). Подробнее — `mobile/README.md`, «What waits, one after another».
