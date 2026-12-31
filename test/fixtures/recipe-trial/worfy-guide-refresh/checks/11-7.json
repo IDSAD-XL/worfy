@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "item": "4c1edcc212610f52",
+  "title": "Topic Vendors в Guide выглядит правильно",
+  "place": "pictures",
+  "open": {
+    "files": [
+      {
+        "path": "../evidence/guide-vendors-ru-light.png",
+        "theme": "light"
+      },
+      {
+        "path": "../evidence/guide-vendors-ru-dark.png",
+        "theme": "dark"
+      },
+      {
+        "path": "../evidence/guide-vendors-en-light.png",
+        "theme": "light"
+      },
+      {
+        "path": "../evidence/guide-vendors-en-dark.png",
+        "theme": "dark"
+      }
+    ]
+  },
+  "look": [
+    {
+      "do": "Сравни снимки light и dark",
+      "see": "Текст и подписи на схемах читаются в обеих темах."
+    },
+    {
+      "do": "Прочитай подписи на схемах",
+      "see": "Каждая подпись целая и не выходит за свой блок."
+    },
+    {
+      "do": "Посмотри на снимки с английским текстом",
+      "see": "На них то же самое."
+    }
+  ],
+  "prepared": [
+    "Собрал Guide из кода этого main",
+    "Снял Topic целиком: обе темы, оба языка, reduced motion, Under the hood развёрнут"
+  ],
+  "not_real": "Это картинки из Chromium, не окно приложения.",
+  "written_for": "17d05410"
+}

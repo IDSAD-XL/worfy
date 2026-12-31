@@ -1,7 +1,8 @@
 # Evidence
 
-Three close Features. **Evidence** is a line under an item of a Ticket's done section that says what proved the item and
-where it was checked; worfy shows the state of each item on the card and in Focus mode. The **privacy check** keeps
+Four close Features. **Evidence** is a line under an item of a Ticket's done section that says what proved the item and
+where it was checked; worfy shows the state of each item on the card and in Focus mode. A **Check recipe** is a file beside the Ticket that says what to
+open for a manual item and where to look. The **privacy check** keeps
 personal data out of what a branch adds to the Tickets root of a public repository. **Screenshots and clips** are the
 pictures that can stand as Evidence: when an item needs one, and how a test of worfy takes it. Terms are explained in
 [Concepts](concepts.md); the Ticket card and Focus mode are on [Workflow](workflow.md). The Code story of a Ticket's PR lies
@@ -165,6 +166,79 @@ line.
 - `test/unit/evidence.test.ts` and `test/contract/evidence-rules-agree.test.ts`, the latter on the shared cases
   `harness/bin/tests/fixtures/evidence/grammar.json`: worfy's copy, and that it agrees with the Harness's.
 - `test/unit/evidence-matrix.test.tsx`, `test/e2e/ticket-evidence.spec.ts`: the chip, the matrix and where its links lead.
+
+## Check recipes
+
+### Behaviour
+
+A manual item says what the owner does and what they should see, but not where to find it. A Check recipe does: a small
+JSON file, `<epic>/checks/<NN>-<item>.json` in the Tickets root, named by a line under the item:
+
+```markdown
+- [ ] (manual) The context meter reads well in both themes
+  - needs: mac stable
+  - check: ../checks/11-2.json
+```
+
+The implementer writes it with the Ticket and checks it before the PR. The [Acceptance](acceptance.md) view does not open recipes
+yet: today they are files, and a broken one is told to the implementer, not to the owner.
+
+| The recipe says | How |
+|---|---|
+| What to open | `place` and `open`: `text` is a section of the Epic's spec, of a Ticket of the Epic or of an ADR; `pictures` is one to four pictures of the Epic's `evidence/` folder; `app` is a view of a copy of worfy on made-up data |
+| Where to look | `look`: one to three pairs of what to do and what should be there |
+| What was made ready, and what is not real | `prepared` and `not_real`; the second is required with `pictures` and `app` |
+| That worfy cannot open it | `cannot` in place of all these, with the reason in `why`: another machine (`machine`), a real account (`account`), days of waiting (`time`), the system itself (`system`), live work (`live`) |
+| Which item it is for | `item`, a hash of the item's text, and `written_for`, the commit it was written at |
+
+An item that a test proves gets no recipe: the Orchestrator closes it by a Delegated check. All fields and their limits are in
+`harness/bin/TICKETS.md`, "Check recipe".
+
+The `check:` line changes neither the text of the item nor its state. A line that names no recipe, or a second one, does not
+make the item "unreadable": `check-recipe` tells of it.
+
+**`check-recipe [<epic>] [--changed]`** of the Harness checks the recipes and their lines, without a model and without the
+network. With `--changed` it takes those the branch touches: the recipe, a Ticket that names it, the document of its section,
+a picture, a file of its data. In Silent mode there is no branch to compare, so it takes all.
+
+| Finding | When |
+|---|---|
+| `form` | A field that is not there, too long, of a wrong value or misspelt; a symbolic link; data over 50 files or 2 MB. One line for each |
+| `not-supported` | The places `page` and `terminal` and any `version` but 1: names kept for later |
+| `hash` | The item has other words now, so the recipe may be about something else. Not told of a ticked item |
+| `missing` | No such picture, folder of data, Ticket or ADR. The letter case of a name counts on every system |
+| `section` | The heading is not in the document, or stands there more than once |
+| `link` | A recipe no line names; a line without its file; the recipe of another item; a line at an item that is not manual. A rework Ticket may name the recipe of the item it reworks |
+
+It exits 0 when all is right (`check-recipe: ok (7 recipes)`), 1 with findings and 2 when it could not check.
+
+### How it works
+
+- **No command in a recipe.** worfy only opens what is named, so a file of a repository cannot make it run anything. All paths
+  are relative and stay inside the Epic's `evidence/` and `checks/`.
+- **The hash ties the recipe to the words.** It is the hash worfy sends with the owner's decision, so a recipe written for
+  other words is found before the owner answers a question nobody asked.
+- **A misspelt field is an error.** Otherwise a slip in `not_real` would hide what the owner does not see for real.
+- **Two copies of the rules**, as for the Evidence lines: the Harness tells the implementer what worfy will say, word for
+  word. A contract test reads the same cases with both.
+
+### Implementation
+
+| What | Where |
+|---|---|
+| The rules of a recipe, Harness copy | `harness/lib/recipe.cjs` |
+| The rules of a recipe, worfy copy | `src/shared/acceptance/recipe.ts` |
+| The `check:` line | `harness/lib/evidence.cjs`, `src/shared/workflow/evidence.ts`; the field `check` of an item in `src/shared/workflow/types.ts` |
+| The check before the PR | `harness/bin/check-recipe` |
+| Who writes a recipe, and when | `harness/skills/ship-ticket/step-6-manual-gui-checks.md`, `harness/skills/to-tickets/SKILL.md` |
+
+**Main tests.**
+
+- `test/contract/recipe-rules-agree.test.ts` on the shared cases `harness/bin/tests/fixtures/recipe/cases.json`: every rule, in
+  both copies.
+- `harness/bin/tests/check-recipe.test.sh`: every finding, the exit codes, `--changed`, Silent mode, and `ticket evidence`
+  writing after a `check:` line.
+- `test/contract/recipe-trial.test.ts`: ten checks of real Tickets in this format, `test/fixtures/recipe-trial/`.
 
 ## Privacy check
 

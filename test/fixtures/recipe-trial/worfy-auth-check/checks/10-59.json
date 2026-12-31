@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "item": "90661e9d74cab00b",
+  "title": "Сама перепроверяется только строка GitHub access",
+  "place": "text",
+  "open": {
+    "from": "ticket",
+    "ticket": 9,
+    "section": "## Итог"
+  },
+  "look": [
+    {
+      "do": "Прочитай раздел",
+      "see": "После сбоя и когда окно получает фокус worfy сама проверяет только GitHub access. Остальные строки ждут «Check again»."
+    }
+  ],
+  "prepared": [
+    "Нашёл раздел, где записано решение"
+  ],
+  "written_for": "17d05410"
+}

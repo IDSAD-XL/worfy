@@ -68,7 +68,9 @@ the project's documents. Under it goes a `needs: <platform> [<copy>]` line that 
 checks it. A longer check is several such items, one per step, never one item with a list of steps.
 What the orchestrator prepares before the owner's steps (a sandbox, a fixture, an update of the stable
 copy) is not a manual item: it goes into the same ticket as items without the manual mark, before the
-step it serves. A manual item is one the owner checks by hand; its mark is `tickets.manual_mark` of the
+step it serves. A step that can be seen without a live model, an account or a second machine gets a
+Check recipe with the implementation, from which worfy opens the place for the owner: keep such a step
+in an item of its own, apart from a step that needs one of these. A manual item is one the owner checks by hand; its mark is `tickets.manual_mark` of the
 profile (`"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field tickets.manual_mark`), in parentheses after the
 checkbox. The format of `needs:` is in `${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md`, "Evidence".
 

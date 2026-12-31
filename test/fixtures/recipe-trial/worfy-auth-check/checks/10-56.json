@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "item": "c4de214b77cc8b7a",
+  "title": "Кто не запускал Codex, не видит жёлтой точки",
+  "place": "text",
+  "open": {
+    "from": "spec",
+    "section": "### 5. Codex, Browser, Link (Ticket 08)"
+  },
+  "look": [
+    {
+      "do": "Прочитай раздел",
+      "see": "Сборка без Codex или Codex на Machine не запускали — строки о его входе нет. Папка ~/.codex есть, а входа нет — точка жёлтая."
+    }
+  ],
+  "prepared": [
+    "Нашёл раздел, где записано решение"
+  ],
+  "written_for": "17d05410"
+}

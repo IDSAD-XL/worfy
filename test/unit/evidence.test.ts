@@ -3,6 +3,7 @@
 // agreement with the Harness's copy of the rules is test/contract/evidence-rules-agree.test.ts.
 import { describe, expect, it } from 'vitest'
 import { evidenceItems, evidenceSummary } from '../../src/shared/workflow/evidence'
+import { evidenceItemSchema } from '../../src/shared/workflow/types'
 
 const SHA = 'abcdef1'
 const line = (kind: string, verdict: string, where: string, extra = ''): string => {
@@ -118,6 +119,16 @@ describe('evidence: what is read', () => {
     expect(manual({ doneSection: '## Готово, когда', manualMark: 'by hand' })).toEqual([true, true, true, true])
     const proved = evidenceItems(ticket('(manual) A card moves.', line('test-run', 'pass', 'mac dev')), { doneSection: '## Done when', manualMark: 'вручную' })
     expect(proved.map((item) => [item.state, item.reason])).toEqual([['not-verified', 'manual item needs owner-check, screenshot or video']])
+  })
+
+  // A Linked machine may run a worfy from before the check line (worfy-guided-acceptance ticket 02), or one after it.
+  it('an item passes the schema without `check`, as an older worfy sends it, and that worfy reads an item with one', () => {
+    const [named] = evidenceItems(ticket('(manual) A card moves.', '  - check: ../checks/05-1.json'))
+    expect(evidenceItemSchema.parse(named)).toEqual(named)
+    expect(named!.check).toBe('../checks/05-1.json')
+    const { check: _check, ...old } = named!
+    expect(evidenceItemSchema.parse(old)).toStrictEqual(old)
+    expect(evidenceItemSchema.omit({ check: true }).parse(named)).toStrictEqual(old)
   })
 
   it('a Ticket without the section has no items', () => {

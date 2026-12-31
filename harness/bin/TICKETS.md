@@ -193,6 +193,7 @@ for one release. `lib/evidence.cjs` holds the grammar and the state rules; `bin/
   - evidence: review pass · PR #1190 · - - · 3f2a1b9c
 - [ ] (manual) The canvas on the PC
   - needs: windows stable
+  - check: ../checks/16-2.json
   - evidence: screenshot pass · `../evidence/16-canvas.webp` · windows installed · bacbbcef · scrub: 2026-11-04
 ```
 
@@ -219,8 +220,11 @@ for one release. `lib/evidence.cjs` holds the grammar and the state rules; `bin/
   case). A symbolic link is checked as its text, the way git publishes it; one that points outside the
   repository is a finding.
 - `- needs: <platform> [<copy>]` — optional, the item's requirement, written by the ticket's author.
+- `- check: ../checks/<NN>-<item>.json` — optional, the Check recipe of a manual item (the next section), written by the
+  implementer. It changes neither the item's text nor its state: a line of another form, or a second one, is no
+  "unreadable evidence line"; `bin/check-recipe` tells of it.
 
-Every checkbox item of the section, at any depth, gets a number in file order from 1; an Evidence or needs line
+Every checkbox item of the section, at any depth, gets a number in file order from 1; an Evidence, needs or check line
 belongs to the nearest checkbox item above it. Code blocks are not read. The state of an item:
 `failed` — its last Evidence line says `fail`; `verified` — a `pass` line of any kind but `review` (for a
 manual item only `owner-check`, `screenshot` or `video`) that matches `needs`, if there is one, by platform and
@@ -271,6 +275,60 @@ copy; `not-verified` — the rest, with the reason: `no evidence`, `review only`
   the Status line); `--json` gives `{"items":[{epic, num, item, needs: {platform, copy} | null, text, doneAt}]}`.
   It reads the working tree; with `--ref` or an epic name it is exit 2. Skill epic-wave builds the owner's weekly
   Card from it.
+
+**Check recipe**
+What the worfy app opens for one manual item, and where the owner looks. A recipe names no command, and nothing in it is
+run. It lies in `<tickets root>/<epic>/checks/<NN>-<item>.json`, the number of the ticket and of its item (in Silent mode
+in the Workflow folder, as the tickets do), and the item names it by its line `- check:`. Who gets a recipe and who
+writes it: step 6 of `/worfy:ship-ticket` (`skills/ship-ticket/step-6-manual-gui-checks.md`). `lib/recipe.cjs` holds the rules, the worfy app a copy of them; the
+shared cases are `bin/tests/fixtures/recipe/cases.json`.
+
+```json
+{
+  "version": 1,
+  "item": "3f0c9a1be27d4410",
+  "title": "The context meter reads well in both themes",
+  "place": "pictures",
+  "open": { "files": [{ "path": "../evidence/11-meter-light.png", "theme": "light" }, { "path": "../evidence/11-meter-dark.png", "theme": "dark" }] },
+  "look": [{ "do": "Compare the two pictures", "see": "The number and the ring read in both" }],
+  "prepared": ["Took both pictures from a build with made-up data"],
+  "not_real": "Pictures, not a window: nothing in them can be pressed",
+  "written_for": "3f2a1b9c"
+}
+```
+
+| Field | Rule |
+|---|---|
+| `version` | `1` |
+| `item` | the first 16 hex digits of the SHA-256 of the item's text, the hash of `ticket evidence --hash`; `check-recipe` prints it when it is another |
+| `title` | one line, up to 120 characters |
+| `place` | `text` — a section of a document; `pictures`; `app` — a copy of the worfy app itself with made-up data, so only for the items about worfy. `page` and `terminal` are kept for later |
+| `open` | what to open there, the next table |
+| `look` | 1 to 3 pairs `do` and `see`, each one line up to 200 characters |
+| `prepared` | optional: up to 5 lines of up to 200 characters, what was made ready |
+| `not_real` | one line up to 200 characters: what the owner does not see for real. Required with `pictures` and `app` |
+| `data` | only with `app`, optional: a folder inside `checks/` (`data/half-full`), up to 50 files and 2 MB |
+| `written_for` | the commit the recipe was written at, 7 to 40 hex digits |
+| `cannot`, `why` | in place of `place`, `open`, `look`, `prepared`, `not_real` and `data`: the app cannot open this check. `cannot` is `machine` (another computer), `account` (a real account or server), `time` (hours or days), `system` (the operating system itself) or `live` (live work of a model, or real data); `why` is one line for the owner, up to 200 characters |
+
+| `place` | `open` |
+|---|---|
+| `text` | `{"from": "spec", "section": "## Levels"}`, `{"from": "ticket", "ticket": 5, "section": …}` — both of the same epic — or `{"from": "adr", "adr": 127, "section": …}`. `section` is the whole heading line as it stands, with its `#` marks, and stands in the document once. For the line that the owner accepted the epic: `{"from": "epic"}` |
+| `pictures` | `{"files": [{"path": "../evidence/x-light.png", "theme": "light"}]}`, 1 to 4 pictures (png, jpg, webp, gif) of the `evidence/` folder of the epic; `theme` is `light` or `dark` |
+| `app` | `{"view": "canvas"}`, a view of the window (`session`, `pipeline`, `history`, `pull-requests`, `jira`, `acceptance`, `schedules`, `story`, `changes`, `epic-overview`, `week`) or `settings`; with `session` also `"session"`, its title |
+
+A field that is not of the table is an error, so a misspelt one does not pass in silence. The file is JSON up to 64 KB. Paths are
+relative, with `/`, and lead to a file or a folder, never through a symbolic link.
+
+- `check-recipe [<epic>] [--changed] [--base <ref>] [--root <dir>] [--json]` checks the recipes and the `- check:` lines, of
+  one epic or of all; no model, no network. `--changed`: those that stand on a file the branch touches, the document
+  of the section and the pictures too; without a branch (Silent mode, a tickets root outside git) all of them.
+- One line per finding, `<file>[:<line>]: <kind>: [<field>: ]<what is wrong>`. The kinds: `form`; `not-supported` — a place
+  or a version kept for later; `hash` — the item has other words than the recipe was written for (not told of a ticked item);
+  `missing` — a picture, the data, a ticket, a decision record; `section` — no such heading, or more than one; `link` —
+  a recipe without its line, a line without its file, the recipe of another item, a line at an item that is not manual.
+  A rework ticket may name the recipe of the item it reworks.
+- Exit 0 — clean; 1 — findings; 2 — it could not check.
 
 **Code story**
 A short step-by-step account of a finished change for the person responsible for the code: the key fragments

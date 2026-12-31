@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "item": "0735b1de01cb4493",
+  "title": "Graph в Mind map: взгляд владельца",
+  "place": "app",
+  "data": "data/product-map",
+  "open": {
+    "view": "session",
+    "session": "Product Session"
+  },
+  "look": [
+    {
+      "do": "Нажми Resume внизу",
+      "see": "Слева Mind map, справа разговор."
+    },
+    {
+      "do": "Нажми Graph",
+      "see": "Тема в центре, ветки вокруг, узлы не накрывают друг друга."
+    }
+  ],
+  "prepared": [
+    "Запускает вторую копию worfy с отдельными данными",
+    "Кладёт в неё Product Session и карту из 14 узлов"
+  ],
+  "not_real": "Агент в этой копии — stub: модель не отвечает. Твоих Project-ов в ней нет.",
+  "written_for": "17d05410"
+}
