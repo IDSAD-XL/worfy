@@ -6,11 +6,13 @@ import type { ComputerView } from '../link/computers'
 import { computers, transport, useComputer, wire } from '../link/use-computers'
 import { createAutopilot, type Doing } from './autopilot'
 import { createEarlier, type EarlierRead } from './earlier'
+import { createFolders } from './folders'
 import { type ComputerHome, createHome, type Homes, NO_HOME, projectOf } from './home'
 
 export const home = createHome({ computers, transport, wire })
 export const autopilot = createAutopilot({ transport, home })
-const earlier = createEarlier(transport)
+export const folders = createFolders(transport)
+const earlier = createEarlier(folders)
 home.subscribe(() => earlier.keep(new Set(home.get().keys())))
 
 export const useHomes = (): Homes => useSyncExternalStore(home.subscribe, home.get)

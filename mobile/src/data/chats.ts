@@ -1,0 +1,630 @@
+// The chats that are open on the phone: read from the file of the Session at the computer and heard live, joined by
+// src/shared/chat/followed-chat.ts, and written to. No React Native here: use-chat.ts gives it to the page.
+//
+// A chat that worfy runs is followed by the steps of `agent.follow` (src/shared/ipc/agent.ts): follow, read the end of the file
+// with what waits and what is queued, read on once more, and again when a turn ends. The call names every chat that is open, so
+// a second one starts the steps of the first again. Without one it names none: else the phone would be sent every word of every
+// agent. A chat that worfy does not run is read from its file, and read on when the computer says that the file grew.
+//
+// After a new connection the file is read on from where the phone had it. When more than one read holds came meanwhile, or the
+// file is another one, the chat begins anew with its end: a chat that begins later is right, one with a hole is not.
+//
+// Nothing of a chat is ever written to a file of the app. A page that is left keeps its chat in memory, so that coming back shows it
+// at once; what is of a computer goes with its list (home.ts).
+import { z } from 'zod'
+import { type AgentEvent, agentEvent, type OpenRequestEvent, openRequestEvent, queueSnapshotSchema, type QueuedMessage } from '../../../src/shared/agent/events'
+import { chatEvents, chatFollowed, chatHeard, chatRead, EMPTY_CHAT, type FollowedChat } from '../../../src/shared/chat/followed-chat'
+import type { Keep } from '../../../src/shared/chat/session-log'
+import { agentControls, agentEvent as agentHeard, agentFollow, agentRequests } from '../../../src/shared/ipc/agent'
+import { claudeHomeTranscript } from '../../../src/shared/ipc/claude-home'
+import type { HomeChat } from '../../../src/shared/ipc/home'
+import { sessionsResume } from '../../../src/shared/ipc/sessions'
+import type { Computers, ComputerView } from '../link/computers'
+import type { Transport } from '../link/transport'
+import { type ChatLine, chatLines, type NowLine } from './chat-lines'
+import { type Drafts, markOf } from './drafts'
+import { CODEX, type Folders } from './folders'
+import { type HomeStore, projectOf } from './home'
+
+/** Where a chat is: the computer, the Project there, its Node on the Canvas while worfy runs it, and the id of its history. */
+export interface ChatPlace {
+  computer: string
+  project: string
+  node: string | null
+  session: string | null
+}
+
+export interface ChatView {
+  lines: readonly ChatLine[]
+  /** Something was read: a chat without lines is empty then. */
+  read: boolean
+  /** Read over the connection that is there now, to its end. */
+  fresh: boolean
+  /** What is above the first line. `cut`: more than the phone keeps. */
+  above: 'nothing' | 'more' | 'reading' | 'cut'
+  /** worfy runs it, so it can be written to; false: it is closed. null: not known yet. */
+  runs: boolean | null
+  now: NowLine | null
+  /** Why it could not be read, in words of the computer; else empty. */
+  problem: string
+  /** Its ids now: `/clear` gives it another history. */
+  node: string | null
+  session: string | null
+}
+export const NO_CHAT: ChatView = { lines: [], read: false, fresh: false, above: 'nothing', runs: null, now: null, problem: '', node: null, session: null }
+
+/** What a phone keeps of a chat. */
+const KEEP: Keep = { events: 5_000, steps: 40, lists: 20, allSteps: 400, ended: false }
+/** The first read of a chat, and one of «Load earlier»: bytes of its file. */
+export const READ = { end: 512 * 1024, page: 512 * 1024, on: 1024 * 1024 }
+/** A page of tools alone holds no line to read: so many are read at once, at the most. */
+const PAGES = 3
+const LINES = 8
+/** So many chats stay in memory after their page was left. */
+const LEFT = 4
+const NOT_THERE = 'This chat is not on the computer any more'
+
+/** Item by item, as src/shared/home/read.ts: one event of a newer worfy must not take the chat from the phone. */
+const each = <T extends z.ZodType>(one: T) => z.array(z.unknown()).transform((all) => all.flatMap((item): z.output<T>[] => {
+  const read = one.safeParse(item)
+  return read.success ? [read.data] : []
+}))
+const cursorSchema = claudeHomeTranscript.output.shape.cursor
+type Cursor = z.output<typeof cursorSchema>
+const transcript = { ...claudeHomeTranscript, output: z.object({ found: z.boolean(), events: each(agentEvent), cursor: cursorSchema, reset: z.boolean(), more: z.boolean(), earlier: z.number().optional().catch(undefined) }) }
+const requests = { ...agentRequests, output: z.object({ requests: each(openRequestEvent) }) }
+const controls = { ...agentControls, output: z.object({ queue: queueSnapshotSchema, turn: z.boolean().optional().catch(undefined) }) }
+
+interface Open {
+  place: ChatPlace
+  /** The pages it is on. */
+  users: number
+  root: string | null
+  /** The live Session, by the id of the `agent.*` channels; null: worfy does not run it. */
+  live: string | null
+  known: boolean
+  /** Ids it had: the list of the Project may still hold one of them. */
+  was: Set<string>
+  /** Until the list of the Project holds the Session that was just started again. */
+  ahead: boolean
+  chat: FollowedChat
+  /** What was read above the end, by «Load earlier», and the place in the file where that begins. */
+  older: readonly AgentEvent[]
+  earlier: number | null
+  cut: boolean
+  cursor: Cursor | null
+  requests: readonly OpenRequestEvent[]
+  queue: { items: readonly QueuedMessage[]; paused: boolean }
+  turn: boolean
+  /** What the reads now are for: the connection with its access, and the id of the Session or of the history. */
+  over: string | null
+  /** The newest steps: an answer to older ones is not looked at. */
+  run: object
+  /** One read of the file at a time. */
+  reading: Promise<void>
+  read: boolean
+  fresh: boolean
+  paging: boolean
+  problem: string
+  folder: (() => void) | null
+  timer: ReturnType<typeof setTimeout> | undefined
+  lines: ReturnType<typeof chatLines>
+  view: ChatView
+  stale: boolean
+}
+
+/** One `agent.follow`, over one connection. */
+interface Follow {
+  /** The connection and the ids. */
+  key: string
+  done: boolean
+  timer?: ReturnType<typeof setTimeout>
+}
+
+const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+/** The connection the computer keeps subscriptions for; null: none, or it shows this phone nothing. A change of the access ends them too. */
+const linkOf = ({ state, access, epoch }: ComputerView): string | null => (state === 'on' && access !== null && access !== 'off' ? `${epoch} ${access}` : null)
+
+export function createChats({
+  computers,
+  transport,
+  home,
+  folders,
+  drafts,
+  pace = 50,
+  retry = 5_000,
+}: {
+  computers: Pick<Computers, 'get' | 'subscribe'>
+  transport: Transport
+  home: Pick<HomeStore, 'get' | 'subscribe'>
+  folders: Folders
+  drafts: Pick<Drafts, 'get' | 'send' | 'look' | 'subscribe'>
+  /** The least time between two looks at the events, ms: an agent sends dozens a second. */
+  pace?: number
+  /** After a call that failed over a connection that holds. */
+  retry?: number
+}) {
+  let opens: Open[] = []
+  const listeners = new Set<() => void>()
+  const follows = new Map<string, Follow>()
+  const hearing = new Map<string, () => void>()
+  let drawing: ReturnType<typeof setTimeout> | null = null
+  /** How long the last look at the events took, and when it ended. */
+  let last = { took: 0, at: 0 }
+
+  const find = ({ computer, project, node, session }: ChatPlace): Open | undefined =>
+    opens.find(({ place }) => place.computer === computer && place.project === project && ((node !== null && place.node === node) || (session !== null && place.session === session)))
+  const viewOf = (id: string): ComputerView | undefined => computers.get().computers.find((view) => view.id === id)
+
+  // ---- What the page sees
+
+  /** Joining and folding a long chat costs some milliseconds, so it is done once for all that came meanwhile, and never for more than a quarter of the time. */
+  function changed(open: Open): void {
+    open.stale = true
+    drawing ??= setTimeout(draw, Math.max(0, last.at + Math.max(pace, last.took * 3) - Date.now()))
+  }
+  function draw(): void {
+    if (drawing !== null) clearTimeout(drawing)
+    drawing = null
+    const from = Date.now()
+    for (const open of opens) if (open.stale && open.users > 0) look(open)
+    last = { took: Date.now() - from, at: Date.now() }
+    for (const listener of listeners) listener()
+  }
+  function eventsOf({ chat, older }: Open): { events: readonly AgentEvent[]; first: number } {
+    const { events, first } = chatEvents(chat)
+    return older.length === 0 ? { events, first } : { events: [...older, ...events], first: first - older.length }
+  }
+  function look(open: Open): void {
+    open.stale = false
+    const { place, chat, queue, requests: asked, turn, live } = open
+    const { events, first } = eventsOf(open)
+    const whole = open.earlier === 0
+    const { sent } = drafts.get(place)
+    if (sent !== null && open.fresh && (sent.mark?.after !== null || whole)) drafts.look(place, events, queue.items)
+    const asking = new Set(asked.flatMap(({ toolUseId }) => (toolUseId === null ? [] : [toolUseId])))
+    const now = drafts.get(place).sent
+    const { lines, now: doing } = open.lines({ events, first, whole, approved: chat.log.approved, subagents: chat.log.steps, turn: turn && live !== null, asking, queue, sent: now && { text: now.text, at: now.at, state: now.state } })
+    open.view = {
+      lines,
+      read: open.read,
+      fresh: open.fresh,
+      above: open.paging ? 'reading' : open.cut ? 'cut' : open.earlier === null || open.earlier === 0 ? 'nothing' : 'more',
+      runs: open.known ? live !== null : null,
+      now: asked.length > 0 ? null : doing,
+      problem: open.problem,
+      node: place.node,
+      session: place.session,
+    }
+  }
+
+  // ---- Which Session it is
+
+  /** What the list of the Project says of the chat. An old list says nothing. */
+  function place(open: Open): void {
+    const { computer, project: id } = open.place
+    const project = projectOf(home.get(), computer, id)
+    if (project === undefined) return
+    open.root = project.path
+    if (home.get().get(computer)?.fresh !== true) return
+    const all = [...(project.orchestrator === null ? [] : [project.orchestrator]), ...project.live]
+    const isIt = ({ nodeId, sdkSessionId }: HomeChat): boolean => nodeId === open.place.node || (sdkSessionId !== null && sdkSessionId === open.place.session)
+    const chat = all.find(isIt)
+    const live = chat === undefined || chat.state === 'closed' ? null : chat.sessionId
+    open.known = true
+    if (chat !== undefined) {
+      if (live !== null && open.was.has(live)) return
+      open.place = { ...open.place, node: chat.nodeId }
+      if (chat.sdkSessionId !== null && chat.sdkSessionId !== open.place.session) {
+        const same = open.place.session === null
+        another(open, chat.sdkSessionId, same)
+        // Another conversation, and nobody told of its beginning.
+        if (!same) open.chat = EMPTY_CHAT
+        if (open.fresh) void next(open, open.run).catch(() => undefined)
+      }
+    } else if (open.ahead) return
+    open.ahead = false
+    if (live === open.live) return
+    if (open.live !== null) open.was.add(open.live)
+    if (live !== null) open.was.delete(live)
+    open.live = live
+    if (live === null) Object.assign(open, { requests: [], queue: { items: [], paused: false }, turn: false })
+    changed(open)
+  }
+
+  /** The chat goes on in the file `session`. `same`: with the same conversation, whose file was not known yet. */
+  function another(open: Open, session: string, same: boolean): void {
+    open.place = { ...open.place, session }
+    open.cursor = null
+    if (same) return
+    Object.assign(open, { older: [], earlier: null, cut: false })
+  }
+
+  // ---- The steps
+
+  function update(): void {
+    const { computers: links, loaded, error, found } = computers.get()
+    if (!loaded || error !== '' || found) return
+    for (const id of new Set([...follows.keys(), ...hearing.keys(), ...opens.map(({ place: { computer } }) => computer)])) {
+      const view = links.find((one) => one.id === id)
+      if (view === undefined || view.access === 'off') forget(id)
+    }
+    for (const view of links) {
+      const mine = opens.filter(({ place: { computer }, users }) => computer === view.id && users > 0)
+      for (const open of mine) place(open)
+      follow(view, mine)
+      const link = linkOf(view)
+      for (const open of mine) {
+        if (link === null) {
+          if (open.fresh) changed(open)
+          open.fresh = false
+        }
+        const over = link === null || !open.known || open.live !== null ? null : `${link} ${open.place.session}`
+        if (open.live === null && open.over !== over) {
+          open.over = over
+          if (over !== null) void begin(open)
+        }
+      }
+    }
+  }
+
+  /** Nothing of the computer stays. */
+  function forget(id: string): void {
+    hearing.get(id)?.()
+    hearing.delete(id)
+    clearTimeout(follows.get(id)?.timer)
+    follows.delete(id)
+    const gone = opens.filter(({ place: { computer } }) => computer === id)
+    if (gone.length === 0) return
+    for (const open of gone) stop(open)
+    opens = opens.filter((open) => !gone.includes(open))
+    for (const listener of listeners) listener()
+  }
+  function stop(open: Open): void {
+    open.run = {}
+    open.over = null
+    clearTimeout(open.timer)
+    open.folder?.()
+    open.folder = null
+  }
+
+  /** Names the open chats to the computer, and begins their steps once it hears them. */
+  function follow(view: ComputerView, mine: readonly Open[]): void {
+    const { id } = view
+    const link = linkOf(view)
+    const old = follows.get(id)
+    if (link === null) {
+      clearTimeout(old?.timer)
+      follows.delete(id)
+      return
+    }
+    const sessions = [...new Set(mine.flatMap(({ live }) => (live === null ? [] : [live])))].slice(0, 20)
+    const key = [link, ...sessions].join(' ')
+    if (old?.key === key) return
+    clearTimeout(old?.timer)
+    const now: Follow = { key, done: false }
+    follows.set(id, now)
+    if (!hearing.has(id)) hearing.set(id, transport.on(id, agentHeard, ({ sessionId, event }) => follows.get(id)?.done === true && heard(id, sessionId, event)))
+    void ask(id, now, sessions)
+  }
+  async function ask(id: string, now: Follow, sessions: string[]): Promise<void> {
+    try {
+      await transport.call(id, agentFollow, { sessions, brief: true })
+    } catch (error) {
+      if (follows.get(id) !== now) return
+      // An older worfy knows no such call, and sends every event of every Session: those of others are left out here.
+      if (!/not open to Linked machines$/.test(wordsOf(error))) {
+        now.timer = setTimeout(() => {
+          if (follows.get(id) !== now) return
+          follows.delete(id)
+          update()
+        }, retry)
+        return
+      }
+    }
+    if (follows.get(id) !== now) return
+    now.done = true
+    for (const open of opens) {
+      if (open.place.computer !== id || open.users === 0 || open.live === null) continue
+      open.over = now.key
+      void begin(open)
+    }
+  }
+
+  /** What waits, what is queued and the file: all that the phone has not heard. */
+  async function begin(open: Open): Promise<void> {
+    const run = {}
+    open.run = run
+    clearTimeout(open.timer)
+    // What was not heard from here back to the last event is looked for in the file, and a text begun is told from its start.
+    open.chat = chatFollowed(open.chat)
+    const { live, root, place: { computer, session } } = open
+    if (root === null) return
+    if (open.problem !== '') {
+      open.problem = ''
+      changed(open)
+    }
+    try {
+      if (live !== null) {
+        open.folder?.()
+        open.folder = null
+        await Promise.all([asks(open, live, run), next(open, run)])
+      } else {
+        if (session === null) throw new Error(NOT_THERE)
+        open.folder ??= folders.hear(computer, root, (chats) => void (open.place.session !== null && chats.includes(open.place.session) && readOn(open)))
+        // The chat first, and once more when the folder was read: its changes are told from then on, and a chat of Codex is only
+        // found by the id the computer has listed.
+        const listed = folders.read(computer, root)
+        listed.catch(() => undefined)
+        const found = await next(open, run)
+        let { loading } = await listed
+        let there = await next(open, run)
+        for (let times = 1; !found && !there && loading && times < CODEX.times && open.run === run; times += 1) {
+          await new Promise((resolve) => setTimeout(resolve, CODEX.after))
+          ;({ loading } = await folders.read(computer, root))
+          there = await next(open, run)
+        }
+        if (!there) throw new Error(NOT_THERE)
+      }
+      if (open.run !== run) return
+      open.fresh = true
+      changed(open)
+    } catch (error) {
+      if (open.run !== run) return
+      // Without a connection its words say enough, and the next one begins again.
+      const view = viewOf(computer)
+      if (view === undefined || linkOf(view) === null) return
+      open.problem = wordsOf(error)
+      changed(open)
+      if (open.problem !== NOT_THERE) open.timer = setTimeout(() => open.run === run && void begin(open), retry)
+    }
+  }
+
+  async function asks(open: Open, live: string, run: object): Promise<void> {
+    const { computer } = open.place
+    // What is told while the question is on its way is newer than the answer.
+    const before = open.requests
+    const newer = new Set<string>()
+    const listen = transport.on(computer, agentHeard, ({ sessionId, event }) => {
+      if (event.type === 'permission_resolved' || event.type === 'question_resolved') newer.add(event.requestId)
+      else if (sessionId === open.live) newer.add(event.type)
+    })
+    try {
+      const [asked, { queue, turn }] = await Promise.all([transport.call(computer, requests, { sessionId: live }), transport.call(computer, controls, { sessionId: live })])
+      if (open.run !== run) return
+      const came = open.requests.filter((one) => !before.includes(one))
+      open.requests = [...asked.requests.filter(({ requestId }) => !newer.has(requestId) && !came.some((one) => one.requestId === requestId)), ...came]
+      if (!newer.has('queue')) open.queue = queue
+      if (!newer.has('state') && turn !== undefined) open.turn = turn
+      changed(open)
+    } finally {
+      listen()
+    }
+  }
+
+  // ---- The file
+
+  /** One read after another, for one chat. */
+  function next(open: Open, run: object): Promise<boolean> {
+    const read = open.reading.then(() => (open.run === run ? readFile(open, run) : false))
+    open.reading = read.then(() => undefined, () => undefined)
+    return read
+  }
+  /** Reads what came to the file since. */
+  function readOn(open: Open): void {
+    const { run } = open
+    // What fails here is read by the next connection, or by the next turn.
+    if (open.cursor !== null) void next(open, run).catch(() => undefined)
+  }
+
+  /** False: the computer has no such file. */
+  async function readFile(open: Open, run: object): Promise<boolean> {
+    const { root, place: { computer, session } } = open
+    if (root === null || session === null) return true
+    const call = (input: object): Promise<z.output<typeof transcript.output>> => transport.call(computer, transcript, { projectRoot: root, sessionId: session, brief: true, ...input })
+    const isIt = (): boolean => open.run === run && open.place.session === session
+    if (open.cursor !== null) {
+      const { cursor } = open
+      const answer = await call({ cursor, maxBytes: READ.on })
+      if (!isIt()) return true
+      if (answer.found && !answer.reset && !answer.more) {
+        took(open, answer.events, 'cursor')
+        open.cursor = answer.cursor
+        return true
+      }
+    }
+    const end = await call({ back: { bytes: READ.end } })
+    if (!isIt()) return true
+    if (!end.found) return false
+    Object.assign(open, { older: [], cut: false, earlier: end.earlier ?? 0, cursor: end.cursor, read: true })
+    took(open, end.events, 'end')
+    // The file is written a little after the events, so what came right before the phone heard the chat may be in it only now.
+    const more = await call({ cursor: end.cursor, maxBytes: READ.on })
+    if (!isIt() || !more.found || more.reset || more.more) return true
+    took(open, more.events, 'cursor')
+    open.cursor = more.cursor
+    draw()
+    if (open.view.lines.length < LINES) await page(open, 1)
+    return true
+  }
+  function took(open: Open, events: readonly AgentEvent[], from: 'end' | 'cursor'): void {
+    const held = from === 'end' ? 0 : open.chat.file.length
+    open.chat = chatRead(open.chat, events, from, KEEP)
+    // The file is one piece with what is above it only while nothing of its beginning goes.
+    if (open.chat.file.length < held + events.length) Object.assign(open, { older: [], earlier: null, cut: true })
+    changed(open)
+  }
+
+  /** The part of the file above the first line; while it holds nothing to read, the one above that. */
+  async function page(open: Open, pages = PAGES): Promise<void> {
+    const { root, place: { computer, session }, cursor } = open
+    if (open.paging || root === null || session === null || cursor === null || open.earlier === null || open.earlier === 0) return
+    open.paging = true
+    open.problem = ''
+    changed(open)
+    draw()
+    const lines = open.view.lines.length
+    try {
+      for (let read = 0; read < pages; read += 1) {
+        const from: number = open.earlier
+        const answer = await transport.call(computer, transcript, { projectRoot: root, sessionId: session, brief: true, back: { bytes: READ.page, before: { offset: from, fileId: cursor.fileId } } })
+        // Meanwhile the chat was begun anew.
+        if (open.place.session !== session || open.earlier !== from) return
+        if (!answer.found || answer.reset) return void Object.assign(open, { earlier: null, cut: true })
+        open.older = [...answer.events, ...open.older]
+        open.earlier = answer.earlier ?? 0
+        look(open)
+        if (open.earlier === 0 || open.view.lines.length > lines) return
+      }
+    } catch (error) {
+      const view = viewOf(computer)
+      if (view !== undefined && linkOf(view) !== null) open.problem = wordsOf(error)
+    } finally {
+      open.paging = false
+      changed(open)
+      draw()
+    }
+  }
+
+  // ---- What is told
+
+  function heard(computer: string, id: string, event: AgentEvent): void {
+    for (const open of opens) {
+      if (open.place.computer !== computer || open.users === 0 || open.live === null) continue
+      // The list of the Project may have told the new id first.
+      if (event.type === 'renamed' && (event.from === open.live || id === open.live)) renamed(open, id, event)
+      else if (id === open.live) hear(open, event)
+    }
+  }
+  const timed = (event: AgentEvent): AgentEvent & { at: number } => ({ ...event, at: event.at ?? Date.now() })
+
+  function renamed(open: Open, id: string, event: Extract<AgentEvent, { type: 'renamed' }>): void {
+    open.was.add(event.from)
+    open.was.delete(id)
+    open.live = id
+    const begins = event.newConversation === true
+    open.chat = chatHeard(open.chat, timed(event), KEEP)
+    if (begins || open.place.session === null) another(open, id, !begins)
+    changed(open)
+    // The computer goes on telling of the Session under its new id. Its own list names it so later.
+    const follow = follows.get(open.place.computer)
+    if (follow !== undefined) follow.key = follow.key.split(' ').map((one) => (one === event.from ? id : one)).join(' ')
+    void next(open, open.run).catch(() => undefined)
+  }
+
+  function hear(open: Open, event: AgentEvent): void {
+    switch (event.type) {
+      case 'permission_request':
+      case 'question_request':
+        if (!open.requests.some(({ requestId }) => requestId === event.requestId)) open.requests = [...open.requests, event]
+        return changed(open)
+      case 'permission_resolved':
+      case 'question_resolved':
+        open.requests = open.requests.filter(({ requestId }) => requestId !== event.requestId)
+        return changed(open)
+      case 'queue':
+        open.queue = { items: event.items, paused: event.paused }
+        return changed(open)
+      case 'state':
+        open.turn = event.state === 'busy' || event.state === 'needs_permission'
+        // No turn, nothing to answer.
+        if (event.state === 'closed' || event.state === 'error') open.requests = []
+        break
+      default:
+    }
+    open.chat = chatHeard(open.chat, timed(event), KEEP)
+    changed(open)
+    // A message the phone missed may be written only now.
+    if (event.type === 'result') readOn(open)
+  }
+
+  return {
+    get: (at: ChatPlace): ChatView => find(at)?.view ?? NO_CHAT,
+    /** The requests that wait in the chat, whole. */
+    requests: (at: ChatPlace): readonly OpenRequestEvent[] => find(at)?.requests ?? [],
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    /** A page of the chat is there: it is read and followed until the last one is gone. Returns what says so. */
+    open(at: ChatPlace): () => void {
+      let open = find(at)
+      if (open === undefined) {
+        open = {
+          place: at, users: 0, root: null, live: null, known: false, was: new Set(), ahead: false, chat: EMPTY_CHAT, older: [], earlier: null, cut: false, cursor: null, requests: [],
+          queue: { items: [], paused: false }, turn: false, over: null, run: {}, reading: Promise.resolve(), read: false, fresh: false, paging: false, problem: '', folder: null, timer: undefined,
+          lines: chatLines(), view: NO_CHAT, stale: false,
+        }
+      }
+      const mine = open
+      // The one that was open last is the last to go.
+      opens = [...opens.filter((one) => one !== mine), mine]
+      mine.users += 1
+      if (mine.users === 1) {
+        mine.over = null
+        // It was not heard while nobody looked.
+        mine.fresh = false
+        mine.live = null
+        mine.known = false
+        update()
+        changed(mine)
+      }
+      let over = false
+      return () => {
+        if (over) return
+        over = true
+        mine.users -= 1
+        if (mine.users > 0) return
+        stop(mine)
+        const left = opens.filter(({ users }) => users === 0)
+        for (const old of left.slice(0, Math.max(0, left.length - LEFT))) opens = opens.filter((one) => one !== old)
+        update()
+      }
+    },
+    /** «Load earlier». */
+    async earlier(at: ChatPlace): Promise<void> {
+      const open = find(at)
+      if (open !== undefined) await page(open)
+    },
+    /** Sends what stands in the field. Does nothing when worfy does not run the chat. */
+    async send(at: ChatPlace): Promise<void> {
+      const open = find(at)
+      if (open === undefined || open.live === null) return
+      const { events } = eventsOf(open)
+      const mark = open.fresh ? markOf(events, open.queue.items, drafts.get(open.place).text) : null
+      await drafts.send(open.place, open.live, mark?.after === null && open.earlier !== 0 ? null : mark)
+    },
+    /** Continue of a closed chat: worfy starts its Session again. Answers where the chat is from now on. */
+    async resume(at: ChatPlace): Promise<ChatPlace> {
+      const session = find(at)?.place.session ?? at.session
+      if (session === null) throw new Error(NOT_THERE)
+      const { nodeId, sessionId, sdkSessionId } = await transport.call(at.computer, sessionsResume, { projectId: at.project, sessionId: session })
+      const to: ChatPlace = { ...at, node: nodeId, session: sdkSessionId ?? session }
+      const open = find(at)
+      if (open !== undefined) {
+        open.place = to
+        open.was.delete(sessionId)
+        Object.assign(open, { live: sessionId, known: true, ahead: true })
+        update()
+        changed(open)
+      }
+      return to
+    },
+    /** Follows the links and the lists; returns what stops it. */
+    start(): () => void {
+      const stops = [computers.subscribe(update), home.subscribe(update), drafts.subscribe(() => opens.forEach((open) => open.users > 0 && changed(open)))]
+      update()
+      return () => {
+        for (const end of stops) end()
+        for (const open of opens) stop(open)
+        for (const end of hearing.values()) end()
+        for (const { timer } of follows.values()) clearTimeout(timer)
+        hearing.clear()
+        follows.clear()
+        if (drawing !== null) clearTimeout(drawing)
+        drawing = null
+      }
+    },
+  }
+}
+export type Chats = ReturnType<typeof createChats>
