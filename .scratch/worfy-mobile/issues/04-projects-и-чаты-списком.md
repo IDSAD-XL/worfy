@@ -19,10 +19,17 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 ## Готово, когда
 
 - [ ] в Node с настоящим `LinkService`: два компьютера, один пропал и вернулся, patch пришёл не по порядку — список верен;
+  - evidence: test-run pass · `npm test --prefix mobile` exit 0 (home.test.ts) · mac - · 6baa3543230947856fbab74aa6c99c8c0030291c
 - [ ] каждое слово состояния и каждая строка о Project-е — из общей функции, на каждую есть test;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-words.test.ts test/unit/home-shared.test.ts` exit 0 · mac - · 6baa3543230947856fbab74aa6c99c8c0030291c
 - [ ] Read only: кнопок нет;
+  - evidence: test-run pass · `npm run uitest --prefix mobile` exit 0 (testAPhoneThatMayOnlyReadHasNoButtons) · mac - · 6baa3543230947856fbab74aa6c99c8c0030291c
+  - evidence: screenshot pass · ../evidence/04-read-only-light.png · mac dev · 6baa3543230947856fbab74aa6c99c8c0030291c
 - [ ] Stop и Stop now спрашивают второй раз; ответ «runs elsewhere» показан словами;
+  - evidence: test-run pass · `npm run uitest --prefix mobile` exit 0 (testStopAsksASecondTime, testWhatDidNotWorkIsSaid) · mac - · 6baa3543230947856fbab74aa6c99c8c0030291c
+  - evidence: screenshot pass · ../evidence/04-stop-dark.png · mac dev · 6baa3543230947856fbab74aa6c99c8c0030291c
 - [ ] 20 Project-ов и 200 чатов в Earlier листаются в Simulator без поздних кадров.
+  - evidence: test-run pass · temporary FrameTest in the Simulator, `xcodebuild test-without-building` exit 0: 0 late frames of 489 and of 2175 · mac - · 0dfd8d325
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
 
 ## Сборка A
