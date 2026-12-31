@@ -99,6 +99,7 @@ const reply = useReply(place)                                                  /
   not go within 15 seconds, because iOS stopped the app, is not sent later: the person has gone on since.
 - **What a request shows** is read out of it by `src/shared/agent/permission-view.ts` and `questions.ts`, for the window of worfy and for the phone.
 - A request of a kind this app does not know is `request: null`: the page leads to the computer and takes none of the others along.
+- **Undo comes into sight by itself:** `InSight` (`src/kit/page.tsx`) scrolls the page down to it. With large text it would be under the edge of the screen.
 - The four seconds are longer in the scene `held`: a UI test of Undo, or of leaving the app, is then no race.
 
 ## What stays on the phone

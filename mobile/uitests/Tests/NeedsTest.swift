@@ -32,6 +32,12 @@ final class NeedsTest: DemoHands {
     if XCTWaiter().wait(for: [said], timeout: 30) != .completed { XCTFail("It says \(element("reply").exists ? element("reply").label : "nothing") and not \(words)") }
     reach(element("reply"))
   }
+  /** Nobody finds a button in four seconds that they have to scroll to. */
+  private func undoIsInSight() {
+    let seen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isHittable == true"), object: app.buttons["Undo"])
+    if XCTWaiter().wait(for: [seen], timeout: 20) != .completed { XCTFail("Undo is not in sight") }
+    XCTAssertLessThan(app.buttons["Undo"].frame.maxY, app.frame.maxY)
+  }
   /** What can be pressed on the page, without the way back and the one to the chat. */
   private var answers: [String] {
     app.scrollViews.firstMatch.buttons.allElementsBoundByIndex.map(\.label).filter { !$0.hasPrefix("Open the chat") }
@@ -71,6 +77,7 @@ final class NeedsTest: DemoHands {
   func testUndoTakesAnAnswerBackAndLeavingTheAppSendsItOnce() throws {
     openLabel("held")
     press("Allow")
+    undoIsInSight()
     replies("Sending: Allow")
     try shot("undo")
     press("Undo")
@@ -95,6 +102,8 @@ final class NeedsTest: DemoHands {
     // The same with the page in front: it says how it ended.
     openNeed("held", "Words of the refund mail, Question, ")
     choose("The short one")
+    undoIsInSight()
+    try shot("question-undo")
     replies("Sending: The short one")
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)

@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native'
 import { ALREADY_ANSWERED } from '../../../../../src/shared/ipc/assistant-home-view'
 import type { Reply } from '../../../data/needs'
 import { Button } from '../../../kit/button'
+import { InSight } from '../../../kit/page'
 import { useAnnounce } from '../../../kit/problem'
 import { size, useTheme } from '../../../kit/theme'
 import { Words } from '../../../kit/words'
@@ -37,9 +38,12 @@ export function ReplyShown({ reply, name, onUndo }: { reply: Exclude<Reply, { st
   switch (reply.state) {
     case 'held':
       return (
-        <Said title={`Sending: ${reply.words}`} note={`It goes to ${name} in a moment, also when you leave the app.`} good>
-          <Button title="Undo" look="plain" onPress={onUndo} />
-        </Said>
+        // Large text or a long question would leave Undo under the edge of the screen until it is too late.
+        <InSight>
+          <Said title={`Sending: ${reply.words}`} note={`It goes to ${name} in a moment, also when you leave the app.`} good>
+            <Button title="Undo" look="plain" onPress={onUndo} />
+          </Said>
+        </InSight>
       )
     case 'sending':
       return <Said title={`Sending: ${reply.words}`} note="" good />

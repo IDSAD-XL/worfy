@@ -333,10 +333,42 @@ describe('the four seconds and after', () => {
     calls[2]!.fail(new NotConnected('away'))
     await settle()
     expect(needs.reply(at)).toMatchObject({ state: 'unknown', problem: words })
+    // Another Session of the same computer says nothing about this one.
+    needs.learned({ computer: 's', session: 'live-2' }, [{ id: 'r1', request: REQUEST }])
+    expect(needs.reply(at)).toMatchObject({ state: 'unknown', problem: words })
     // The page has read what waits, over the next connection.
     needs.learned({ computer: 's', session: SESSION }, [{ id: 'r1', request: REQUEST }])
     expect(needs.reply(at)).toMatchObject({ state: 'failed' })
     expect(calls).toHaveLength(3)
+  })
+
+  it('an answer of the computer in a form this app does not know leaves it unknown too', async () => {
+    const { needs, calls, allow } = stand()
+    allow()
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done({ requests: [REQUEST] })
+    await settle()
+    calls[1]!.done({ taken: 'yes' })
+    await settle()
+    expect(needs.reply(at)?.state).toBe('unknown')
+  })
+
+  it('a page that reads what waits, or is left, changes nothing of an answer that is held, on its way or there', async () => {
+    const { needs, calls, allow } = stand()
+    const looks = (): string | undefined => {
+      needs.learned(at, [{ id: 'r1', request: REQUEST }])
+      needs.read(at)
+      return needs.reply(at)?.state
+    }
+    allow()
+    expect(looks()).toBe('held')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    expect(looks()).toBe('sending')
+    calls[0]!.done({ requests: [REQUEST] })
+    await settle()
+    calls[1]!.done({ answered: true })
+    await settle()
+    expect(looks()).toBe('sent')
   })
 
   it('one the computer refuses says why', async () => {
