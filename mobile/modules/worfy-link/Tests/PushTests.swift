@@ -181,6 +181,24 @@ final class GroupTests: XCTestCase {
     XCTAssertEqual(try PushKey.own(in: shared), key)
   }
 
+  func testTheKeyOfWhoeverWasQuickerIsTheKey() throws {
+    let usual = keychain.calls([own, shared])
+    var theirs: Data?
+    var late = usual
+    // Between the look for the key and the making of one somebody else makes it.
+    late.add = { [shared] query, found in
+      if theirs == nil {
+        KeychainCalls.now = usual
+        theirs = try? PushKey.own(in: shared)
+      }
+      return usual.add(query, found)
+    }
+    KeychainCalls.now = late
+    let key = try PushKey.own(in: shared)
+    XCTAssertNotNil(theirs)
+    XCTAssertEqual(key, theirs)
+  }
+
   func testAnAppWithoutTheGroupMakesNoKey() throws {
     program([own])
     XCTAssertThrowsError(try PushKey.own(in: shared))

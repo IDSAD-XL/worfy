@@ -8,7 +8,7 @@
 // Only a real phone shows it: a Simulator does not start the extension for a push of `simctl` (iOS 27.3).
 //
 // Neither value is taken from the command line, which Terminal remembers, and neither is printed. The device token and the key of the
-// phone come out of the app, which writes them into a file only when this script starts it (PushDelegate.swift, PushCheck); they stay in the
+// phone come out of the app, which writes them into a file only when this script starts it (PushCheck.swift); they stay in the
 // memory of this script and the file is gone from the phone before the first push. The app has to be signed for development, as
 // scripts/install.mjs does.
 import { spawnSync } from 'node:child_process'
@@ -25,6 +25,8 @@ import { connectedPhone } from './install.mjs'
 
 const mobile = resolve(import.meta.dirname, '..')
 const ON_THE_PHONE = 'tmp/push-check.json'
+/** How often the script looks for that file, and the pause between two looks in ms: longer than iOS may take for the token (DeviceToken.swift). */
+export const [LOOKS, EVERY] = [24, 1500]
 
 /** Starts the app anew; with `check` it writes its file, and without it takes the file away. */
 export function startCommand({ simulator, device }, bundleId, check) {
@@ -89,7 +91,7 @@ function fileOf(run, { simulator, device }, bundleId, folder) {
 
 /** What is missing in the file of the app, and why; '' when nothing is. A Simulator never has a token. */
 function missing(told, simulator) {
-  if (told === null) return 'the app wrote no file, so the key and the device token are missing: is the phone unlocked, with worfy on the screen?'
+  if (told === null) return 'the app wrote no file, so the key and the device token are missing: is the phone unlocked, with worfy on the screen? When the app could not write it, the log of the phone says why (Console on this Mac, "push-check")'
   const parts = []
   if (told.key === undefined) parts.push(`the key is missing: ${told.error}`)
   if (told.device === undefined && !simulator) parts.push(`the device token is missing: ${told.noDevice ?? 'the app said nothing of it; keep worfy on the screen of the phone until the script goes on'}`)
@@ -117,7 +119,7 @@ async function takeAway(run, target, bundleId, folder, seen, every) {
  * The device token and the key of the phone, both in hex; a Simulator has no token. However it ends, also by Ctrl+C, nothing of them is
  * left on this Mac, and the file on the phone is removed; when that cannot be done, the error says so.
  */
-export async function secretsOf(target, bundleId, { run = xcrun, signals = process, every = 1500 } = {}) {
+export async function secretsOf(target, bundleId, { run = xcrun, signals = process, every = EVERY } = {}) {
   const stop = new AbortController()
   const end = () => stop.abort()
   const names = ['SIGINT', 'SIGTERM', 'SIGHUP']
@@ -131,7 +133,7 @@ export async function secretsOf(target, bundleId, { run = xcrun, signals = proce
       start(run, target, bundleId, true)
       // The app writes the key at once, and what became of the token within 20 s.
       const whole = () => told !== null && (told.key ?? told.error) !== undefined && (told.device ?? told.noDevice) !== undefined
-      for (let tries = 0; !whole() && tries < 24; tries++) {
+      for (let tries = 0; !whole() && tries < LOOKS; tries++) {
         await wait(every, undefined, { signal: stop.signal })
         told = fileOf(run, target, bundleId, folder) ?? told
       }

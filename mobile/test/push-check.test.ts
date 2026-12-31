@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { openPush } from '../../test/sealed-push'
-import { ask, copyCommand, madeUp, type Run, secretsOf, send, senderKey, serverUrl, startCommand } from '../scripts/push-check.mjs'
+import { ask, copyCommand, EVERY, LOOKS, madeUp, type Run, secretsOf, send, senderKey, serverUrl, startCommand } from '../scripts/push-check.mjs'
 
 const key = randomBytes(32).toString('hex')
 const sender = 'ab'.repeat(32)
@@ -51,7 +51,7 @@ describe('the key and the device token of the phone', () => {
   it.each<[string, (object | null)[], RegExp]>([
     ['the token, in the words of the app', [{ key, noDevice: 'iOS gave no device token within 20 seconds' }], /^the device token is missing: iOS gave no device token within 20 seconds$/],
     ['the token, when the app says nothing of it', [{ key }], /^the device token is missing: the app said nothing of it\b/],
-    ['the key', [{ error: 'The key: Unread(status: -34018)', device: 'cd' }], /^the key is missing: The key: Unread\(status: -34018\)$/],
+    ['the key', [{ error: 'Unread(status: -34018)', device: 'cd' }], /^the key is missing: Unread\(status: -34018\)$/],
     ['both', [{ error: 'no key', noDevice: 'no token' }], /^the key is missing: no key; the device token is missing: no token$/],
     ['the file', [null], /^the app wrote no file, so the key and the device token are missing: .*unlocked/],
   ])('says that what is missing is %s', async (_what, tells, words) => {
@@ -106,9 +106,13 @@ describe('scripts/push-check.mjs', () => {
     expect(startCommand({ simulator: 'made-up' }, 'com.example.worfy', true)).toEqual({ args: ['simctl', 'launch', '--terminate-running-process', 'made-up', 'com.example.worfy'], env: { SIMCTL_CHILD_WORFY_PUSH_CHECK: '1' } })
     expect(startCommand({ simulator: 'made-up' }, 'com.example.worfy', false).env).toEqual({})
     // The name and the file are those the app knows.
-    const swift = readFileSync(join(import.meta.dirname, '../modules/worfy-link/ios/PushDelegate.swift'), 'utf8')
+    const swift = readFileSync(join(import.meta.dirname, '../modules/worfy-link/ios/PushCheck.swift'), 'utf8')
     expect(swift).toContain('environment["WORFY_PUSH_CHECK"] == "1"')
-    expect(swift).toContain('temporaryDirectory.appendingPathComponent("push-check.json")')
+    expect(swift).toContain('folder: URL = FileManager.default.temporaryDirectory')
+    expect(swift).toContain('folder.appendingPathComponent("push-check.json")')
+    // The script waits longer than the app does for iOS.
+    expect(readFileSync(join(import.meta.dirname, '../modules/worfy-link/ios/DeviceToken.swift'), 'utf8')).toContain('limit = Duration.seconds(20)')
+    expect(LOOKS * EVERY).toBeGreaterThan(30_000)
     expect(copyCommand('the-phone', 'com.example.worfy', '/tmp/one.json').join(' ')).toBe('devicectl device copy from --device the-phone --domain-type appDataContainer --domain-identifier com.example.worfy --source tmp/push-check.json --destination /tmp/one.json')
   })
 

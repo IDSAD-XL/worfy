@@ -14,6 +14,9 @@ export function senderKey(text: string): string
 /** The sealed text of a made-up push; `broken`: with one byte changed. `key` in hex. */
 export function madeUp(key: string, number: number, options?: { broken?: boolean; now?: Date; place?: { computer: string; project: string; ask: string } }): Promise<string>
 
+/** How often the script looks for the file of the app, and the pause between two looks in ms. */
+export const LOOKS: number
+export const EVERY: number
 /** Runs xcrun with these arguments and waits for its end. */
 export type Run = (args: string[], env?: Record<string, string>) => { status: number | null; stdout: string; stderr: string }
 /**

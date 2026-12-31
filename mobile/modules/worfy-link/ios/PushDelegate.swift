@@ -7,12 +7,12 @@ import UserNotifications
 public final class PushDelegate: ExpoAppDelegateSubscriber, UNUserNotificationCenterDelegate {
   public func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
     UNUserNotificationCenter.current().delegate = self
-    PushCheck.start()
+    PushCheck.start { try await Pushes.shared.token() }
     return true
   }
 
-  public func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) { Pushes.shared.registered(.success(deviceToken)) }
-  public func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) { Pushes.shared.registered(.failure(error)) }
+  public func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) { Pushes.shared.device.told(.success(deviceToken)) }
+  public func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) { Pushes.shared.device.told(.failure(error)) }
 
   // A push that comes while the app is open shows nothing: willPresent is left out, and the page of the app says the same.
   public func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
@@ -27,8 +27,8 @@ public final class PushDelegate: ExpoAppDelegateSubscriber, UNUserNotificationCe
 
   /** Tells the app to take the press. */
   var heard: (() -> Void)?
+  let device = DeviceToken()
   private var press: [String: String]?
-  private var waiting: [CheckedContinuation<Data, any Error>] = []
 
   func pressed(_ userInfo: [AnyHashable: Any]) {
     // Only what the extension put there. Empty for the general line, and for a push it was not started for.
@@ -42,41 +42,31 @@ public final class PushDelegate: ExpoAppDelegateSubscriber, UNUserNotificationCe
     return press
   }
 
-  func registered(_ result: Result<Data, any Error>) {
-    let all = waiting
-    waiting = []
-    for one in all { one.resume(with: result) }
-  }
-
-  /** The device token, in hex. iOS may give another one at any time, so it is asked for anew each time and kept nowhere. */
+  /** The device token, in hex. Throws after the limit of DeviceToken, also when the app has not come to the screen until then. */
   func token() async throws -> String {
-    #if targetEnvironment(simulator)
-      // It would ask Apple for one in the name of an app that has no account there.
-      throw LinkError("A Simulator has no device token")
-    #else
-      return try await withCheckedThrowingContinuation { next in
-        waiting.append(next)
+    // It would ask Apple for one in the name of an app that has no account there.
+    if simulator { throw LinkError("A Simulator has no device token") }
+    return try await device.ask {
+      Task {
+        await onTheScreen()
         UIApplication.shared.registerForRemoteNotifications()
-      }.hex
-    #endif
+      }
+    }.hex
   }
 }
 
 /**
- * Only for scripts/push-check.mjs, which starts the app with WORFY_PUSH_CHECK in its environment: that takes a Mac this phone trusts
- * and an app signed for development. Then the device token and the key of the pushes lie in a file until the script has them.
- * Each start without the variable takes the file away.
+ * Until the app is active. Asked for while the app still started, on 2026-12-31, an iPhone said neither the token nor why there is none.
+ * Whether that was the reason nobody knows; an app that is active is the one iOS surely answers.
  */
-@MainActor private enum PushCheck {
-  static func start() {
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("push-check.json")
-    try? FileManager.default.removeItem(at: file)
-    guard ProcessInfo.processInfo.environment["WORFY_PUSH_CHECK"] == "1" else { return }
-    Task {
-      var told: [String: String] = [:]
-      do { told["key"] = try PushKey.own().hex } catch { told["error"] = "The key: \(error)" }
-      do { told["device"] = try await Pushes.shared.token() } catch { told["noDevice"] = error.localizedDescription }
-      try? JSONEncoder().encode(told).write(to: file, options: [.atomic, .completeFileProtection])
-    }
-  }
+@MainActor private func onTheScreen() async {
+  // It listens before it looks, so that nothing falls between the two.
+  var turns = NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification).makeAsyncIterator()
+  if UIApplication.shared.applicationState != .active { _ = await turns.next() }
 }
+
+#if targetEnvironment(simulator)
+  private let simulator = true
+#else
+  private let simulator = false
+#endif
