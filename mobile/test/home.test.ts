@@ -146,10 +146,13 @@ describe('the Projects of two computers', () => {
     await link(computers, desk)
     await until(() => expect(shown(home)).toMatchObject({ desk: { fresh: true } }))
     const { epoch } = computers.get().computers[0]!
+    const fresh: unknown[] = []
+    home.subscribe(() => fresh.push(home.get().get(idOf(desk))?.fresh))
     wire.cut()
-    await until(() => expect(shown(home)).toMatchObject({ desk: { fresh: false } }))
     desk.stand.add('orchard')
     desk.stand.projectList.tell()
+    // It may be back sooner than anybody looks.
+    await until(() => expect(fresh).toContain(false))
     await until(() => expect(shown(home)).toEqual({ desk: { fresh: true, names: ['lantern', 'orchard'] } }))
     expect(computers.get().computers[0]!.epoch).toBe(epoch)
   })

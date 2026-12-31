@@ -43,6 +43,8 @@ describe('a Project, a chat and an Ask', () => {
     ['Accept', { ...ASK, verb: 'Accept', kind: 'checks' }],
     ['Question', { ...ASK, kind: 'ticket', form: 'question' }],
     ['Your step', { ...ASK, kind: 'ticket', form: 'action' }],
+    ['Sent', { ...ASK, kind: 'ticket', form: 'question', sent: { at: 4, state: 'sent' } }],
+    ['Sent, not recorded yet', { ...ASK, kind: 'ticket', form: 'question', sent: { at: 4, state: 'not-recorded' } }],
     ['Waits for you', { known: false, id: 'budget:1', title: 'Budget', text: 'Raise it?', since: 3 }],
   ] as const)('an Ask: %s', (word, ask) => {
     expect(askWord(ask as HomeAsk)).toBe(word)

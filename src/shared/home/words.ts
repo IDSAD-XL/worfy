@@ -27,9 +27,10 @@ export const tasksWords = (tasks: number): string => (tasks === 0 ? '' : tasks =
 
 const ASK_WORDS: Readonly<Record<AskVerb, string>> = { Answer: 'Question', Allow: 'Permission', Resume: 'Stopped', Review: 'Review', Accept: 'Accept' }
 
-/** What kind of thing waits; one of a newer worfy only waits. */
+/** What kind of thing waits, or that its answer is on the way; one of a newer worfy only waits. */
 export function askWord(ask: HomeAsk): string {
   if (!ask.known) return 'Waits for you'
+  if (ask.sent !== null) return ask.sent.state === 'sent' ? 'Sent' : 'Sent, not recorded yet'
   return ask.kind === 'ticket' && ask.form === 'action' ? 'Your step' : ASK_WORDS[ask.verb]
 }
 
