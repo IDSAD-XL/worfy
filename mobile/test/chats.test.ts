@@ -152,6 +152,36 @@ describe('a chat worfy runs', () => {
     expect(shown(phone)).toEqual(['me: Sort the list', 'I read it first.', 'Read', 'The list is sorted by the day.\nThen by name.\nThat is all.'])
   })
 
+  it('leaves the phone free for at least half of the time while an answer grows, however long its page draws', async () => {
+    desk.run(ONE).busy = true
+    desk.show([live(ONE, { state: 'busy' })])
+    desk.write(ONE, asks('Sort the list'))
+    const phone = await linked()
+    phone.chats.open(place())
+    await settled(phone)
+    const drawn: { from: number; to: number }[] = []
+    // As React does it: after the call that told it, in the same task.
+    stops.push(
+      phone.chats.subscribe(() =>
+        queueMicrotask(() => {
+          const from = Date.now()
+          while (Date.now() < from + 30);
+          drawn.push({ from, to: Date.now() })
+        }),
+      ),
+    )
+    const speaks = setInterval(() => desk.tell(ONE, piece('One more line.\n')), 2)
+    stops.push(() => clearInterval(speaks))
+    await until(() => expect(drawn.length).toBeGreaterThan(8))
+    clearInterval(speaks)
+    // The first ones may be of what came before the answer.
+    const free = drawn.slice(3).map(({ from }, at) => from - drawn[at + 2]!.to)
+    expect(Math.min(...free)).toBeGreaterThanOrEqual(30)
+    // Nothing that came while it was drawn is forgotten.
+    desk.tell(ONE, piece('The last line.\n'), piece('Under it.\n'))
+    await until(() => expect(shown(phone).at(-1)).toContain('The last line.'))
+  })
+
   it.each<[string, Partial<Waits>]>([
     ['a short drop', {}],
     // The computer keeps the events of a lost connection for ten seconds. This phone does not ask for them.

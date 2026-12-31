@@ -2,7 +2,7 @@
 // another way than a window does: a round of questions as one line, the steps of a turn as a few icons and a count.
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { type ChatLine, chatLines, type ChatParts, ICONS_MAX } from '../src/data/chat-lines'
+import { type ChatLine, chatLines, type ChatParts, ICONS_MAX, plainOf } from '../src/data/chat-lines'
 
 const NOW = 1_790_000_000_000
 let clock = 0
@@ -65,8 +65,31 @@ describe('the lines of a chat', () => {
     const input = { questions: [{ question: 'Which build?', header: 'Build', options: [{ label: 'The last one' }, { label: 'The one before' }] }] }
     const asked = [me('Build it'), calls('q', 'AskUserQuestion', input)]
     expect(linesOf([...asked, gives('q', 'Your questions have been answered: "Which build?"="The last one".')]).at(-1)).toMatchObject({ kind: 'answered', answers: [{ question: 'Which build?', answer: 'The last one' }] })
+    // One of a round that got none keeps its place, with a dash, as in the window.
+    const two = { questions: [...input.questions, { question: 'Which name?', header: 'Name', options: [{ label: 'The short one' }, { label: 'The long one' }] }] }
+    expect(linesOf([calls('q', 'AskUserQuestion', two), gives('q', 'Your questions have been answered: "Which name?"="The short one".')]).at(-1)).toMatchObject({
+      answers: [
+        { question: 'Which build?', answer: '\u2014' },
+        { question: 'Which name?', answer: 'The short one' },
+      ],
+    })
     expect(linesOf(asked, { asking: new Set(['q']), turn: true })).toHaveLength(1)
     expect(linesOf([...asked, gives('q', 'The user declined', true)]).at(-1)).toMatchObject({ kind: 'note', text: 'Asked a question, and got no answer' })
+  })
+
+  it('each has its bare words, for a page that could not draw it', () => {
+    const key = 'a'
+    const [step, at] = [{ key, kind: 'read', name: 'Read', detail: '', state: 'done', error: '' } as const, null]
+    const all: ChatLine[] = [
+      { key, kind: 'me', at, text: 'Sort it', files: '', state: '' },
+      { key, kind: 'steps', at, icons: [], words: '1 step', label: '1 step: 1 read', running: false, steps: [step] },
+      { key, kind: 'agent', name: 'Look', line: 'Reading a.ts', state: 'works' },
+      { key, kind: 'agent', name: 'Look', line: '', state: 'done' },
+      { key, kind: 'answered', at, answers: [{ question: 'Which?', answer: 'The last' }] },
+      { key, kind: 'poll', questions: 1 },
+      { key, kind: 'poll', questions: 2 },
+    ]
+    expect(all.map(plainOf)).toEqual(['Sort it', '1 step: 1 read', 'Look: Reading a.ts', 'Look', 'Which? The last', '1 question', '2 questions'])
   })
 
   it('a Subagent: what it does now, and how it ended', () => {

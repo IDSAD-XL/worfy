@@ -13,11 +13,11 @@ import { REQUESTS } from './needs'
 /**
  * `usual`, or what is special about it. `waits`: its run waits for a busy Orchestrator. `stuck`: its run was cut off and cannot be
  * discarded. `lost`: the connection ends in the middle of Stop. `unread`: it cannot read its lists until it is asked for a history
- * the second time. `talks`, `long` and `leaves` are of the first chat that is opened (chats.ts). `asks`: its agents ask for each
+ * the second time. `talks`, `long`, `lines` and `leaves` are of the first chat that is opened (chats.ts). `asks`: its agents ask for each
  * kind of thing, one of them twice. `taken`: somebody at the computer is always faster with an answer. `broken`: the connection ends in the middle of one. `refuses`: it refuses each.
  * `closed`: a chat ends soon after its request was read.
  */
-export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'talks' | 'long' | 'leaves' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed'
+export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'talks' | 'long' | 'lines' | 'leaves' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed'
 
 /** What the computer answers on a channel; `undefined`: it does not know the channel. An error it throws is its answer too. */
 export type Answers = Map<string, (input: Record<string, unknown>) => unknown>

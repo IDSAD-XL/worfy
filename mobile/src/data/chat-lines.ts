@@ -75,6 +75,8 @@ export interface NowLine {
 
 /** The most icons a line of steps has on a phone: its count says the rest. */
 export const ICONS_MAX = 8
+/** Of one question among others that were answered. */
+const NO_ANSWER = '\u2014'
 const COMMAND: ReadonlySet<string> = new Set(['command'])
 
 /** Whether two plain values are the same. */
@@ -84,6 +86,24 @@ export function same(a: unknown, b: unknown): boolean {
   const [mine, theirs] = [a as Record<string, unknown>, b as Record<string, unknown>]
   const keys = Object.keys(mine)
   return keys.length === Object.keys(theirs).length && keys.every((key) => Object.hasOwn(theirs, key) && same(mine[key], theirs[key]))
+}
+
+/** The bare words of a line, for a page that could not draw it. */
+export function plainOf(line: ChatLine): string {
+  switch (line.kind) {
+    case 'me':
+    case 'text':
+    case 'note':
+      return line.text
+    case 'steps':
+      return line.label
+    case 'agent':
+      return [line.name, line.line].filter((part) => part !== '').join(': ')
+    case 'answered':
+      return line.answers.map(({ question, answer }) => `${question} ${answer}`).join('\n')
+    case 'poll':
+      return line.questions === 1 ? '1 question' : `${line.questions} questions`
+  }
 }
 
 const stepLine = ({ id, kind, name, detail, state, error }: WorkStep): StepLine => ({ key: id, kind, name, detail, state, error: error ?? '' })
@@ -200,7 +220,7 @@ function callLine(call: ToolCall, now: string | undefined): ChatLine | null {
       const error = call.result?.isError === true ? call.result.content : ''
       return { key: call.key, kind: 'note', at: call.at, text: call.result === null || error === '' ? 'Asked a question' : 'Asked a question, and got no answer', failed: false }
     }
-    return { key: call.key, kind: 'answered', at: call.at, answers: answered.questions.flatMap(({ question }) => (Object.hasOwn(answered.answers, question) ? [{ question, answer: answered.answers[question]! }] : [])) }
+    return { key: call.key, kind: 'answered', at: call.at, answers: answered.questions.map(({ question }) => ({ question, answer: Object.hasOwn(answered.answers, question) ? answered.answers[question]! : NO_ANSWER })) }
   }
   const run: SubagentRun = call.subagent ?? { taskId: call.id, description: null, subagentType: null, status: call.result === null ? null : call.result.isError ? 'failed' : 'completed', summary: call.result?.isError === true ? call.result.content : null }
   return agentLine(call.key, run, now, toolSummary(call.input))

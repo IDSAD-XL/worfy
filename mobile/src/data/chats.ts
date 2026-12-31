@@ -180,8 +180,10 @@ export function createChats({
   /** What came from a computer before `agent.follow` was answered, oldest first. */
   const waiting = new Map<string, Early[]>()
   let drawing: ReturnType<typeof setTimeout> | null = null
-  /** How long the last look at the events took, and when it ended. */
+  /** How long the last drawing took, from the look at the events until the page stood there, and when it ended. */
   let last = { took: 0, at: 0 }
+  /** When the one that goes on now began, and what waits for its end. */
+  let drawn: { from: number; end: ReturnType<typeof setTimeout> } | null = null
 
   const find = ({ computer, project, node, session }: ChatPlace): Open | undefined =>
     opens.find(({ place }) => place.computer === computer && place.project === project && ((node !== null && place.node === node) || (session !== null && place.session === session)))
@@ -189,18 +191,27 @@ export function createChats({
 
   // ---- What the page sees
 
-  /** Joining and folding a long chat costs some milliseconds, so it is done once for all that came meanwhile, and never for more than a quarter of the time. */
+  /**
+   * Joining and folding a long chat, reading its last text and drawing it cost some milliseconds, so it is done once for all that
+   * came meanwhile, and never for more than a third of the time: the rest is for the finger of the person.
+   */
   function changed(open: Open): void {
     open.stale = true
-    drawing ??= setTimeout(draw, Math.max(0, last.at + Math.max(pace, last.took * 3) - Date.now()))
+    if (drawn === null) drawing ??= setTimeout(draw, Math.max(0, last.at + Math.max(pace, last.took * 2) - Date.now()))
   }
   function draw(): void {
     if (drawing !== null) clearTimeout(drawing)
     drawing = null
-    const from = Date.now()
+    // React draws after the listeners, still in this task: what is timed now comes once the page stands there.
+    drawn ??= { from: Date.now(), end: setTimeout(stood) }
     for (const open of opens) if (open.stale && open.users > 0) look(open)
-    last = { took: Date.now() - from, at: Date.now() }
     for (const listener of listeners) listener()
+  }
+  function stood(): void {
+    last = { took: Date.now() - drawn!.from, at: Date.now() }
+    drawn = null
+    const late = opens.find(({ stale, users }) => stale && users > 0)
+    if (late !== undefined) changed(late)
   }
   function eventsOf({ chat, older }: Open): { events: readonly AgentEvent[]; first: number } {
     const { events, first } = chatEvents(chat)
@@ -774,7 +785,8 @@ export function createChats({
         hearing.clear()
         follows.clear()
         if (drawing !== null) clearTimeout(drawing)
-        drawing = null
+        if (drawn !== null) clearTimeout(drawn.end)
+        drawing = drawn = null
       }
     },
   }

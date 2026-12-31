@@ -15,6 +15,8 @@ const MOVES = 150
 
 export interface EndListRef {
   toEnd: () => void
+  /** What comes under this place from now on does not move the list, also when its end was in sight. */
+  stay: () => void
 }
 interface Props<T> {
   rows: readonly T[]
@@ -41,7 +43,7 @@ export function EndList<T extends { key: string }>({ rows, draw, kindOf, extra, 
     const view = list.current?.getNativeScrollRef() as { scrollToEnd: (how: { animated: boolean }) => void } | null | undefined
     if (at.current.end && !at.current.finger) view?.scrollToEnd({ animated: false })
   }, [])
-  useImperativeHandle(ref, () => ({ toEnd: () => ((at.current.end = true), (at.current.finger = false), toEnd()) }), [toEnd])
+  useImperativeHandle(ref, () => ({ toEnd: () => ((at.current.end = true), (at.current.finger = false), toEnd()), stay: () => void (at.current.end = false) }), [toEnd])
 
   /** The first row whose beginning is in sight, and how far under the edge of the list it stands. `first`: the first row of all then. */
   const seen = useRef<{ first: string; key: string; place: number } | null>(null)

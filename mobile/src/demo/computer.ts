@@ -76,6 +76,7 @@ export const SCENES: Record<string, Scene> = {
   many: { linked: [STUDIO], home: { [STUDIO.id]: 'many' } },
   talks: { linked: [STUDIO], home: { [STUDIO.id]: 'talks' } },
   long: { linked: [STUDIO], home: { [STUDIO.id]: 'long' } },
+  lines: { linked: [STUDIO], home: { [STUDIO.id]: 'lines' } },
   leaves: { linked: [STUDIO], home: { [STUDIO.id]: 'leaves' } },
   asks: { linked: [STUDIO], home: { [STUDIO.id]: 'asks' } },
   // What a slow Simulator needs longer for than four seconds: Undo, and leaving the app before the answer goes by itself.

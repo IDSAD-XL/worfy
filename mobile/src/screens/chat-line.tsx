@@ -1,10 +1,13 @@
 // One line of a chat, by its kind (src/data/chat-lines.ts): what the person said, what the agent answered, its steps as one line
 // that opens, its Subagents, the answers that were given, and a word of worfy between them.
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import type { ChatLine } from '../data/chat-lines'
+import { type ChatLine, plainOf } from '../data/chat-lines'
+import { pieces, shownOf } from '../data/needs'
 import { Card } from '../kit/card'
+import { More } from '../kit/long'
 import { Markdown } from '../kit/markdown/markdown'
+import { Plain } from '../kit/plain'
 import { Row } from '../kit/row'
 import { StepIcon } from '../kit/step-icon'
 import { size, useStacked, useTheme } from '../kit/theme'
@@ -39,21 +42,33 @@ export const ChatLineView = memo(function ChatLineView({ line, stamped, open, on
           {timeOf(line.at)}
         </Words>
       )}
-      <Inside line={line} open={open} onOpen={onOpen} />
+      <Plain of={line} plain={<AsWritten text={plainOf(line)} />}>
+        <Inside line={line} open={open} onOpen={onOpen} />
+      </Plain>
     </View>
   )
 })
+
+function AsWritten({ text }: { text: string }) {
+  return (
+    <View testID="as-written">
+      {pieces(text).map((piece, at) => (
+        <Words key={at}>{piece}</Words>
+      ))}
+    </View>
+  )
+}
 
 function Inside({ line, open, onOpen }: Omit<Props, 'stamped'>) {
   switch (line.kind) {
     case 'text':
       return (
         <View testID="answer">
-          <Markdown text={line.text} grows={line.streaming} />
+          <Markdown text={line.text} grows={line.streaming} of={line.key} />
         </View>
       )
     case 'me':
-      return <Own line={line} />
+      return <Own line={line} open={open} onOpen={onOpen} />
     case 'steps':
       return <Steps line={line} open={open} onOpen={onOpen} />
     case 'agent':
@@ -83,28 +98,36 @@ function Inside({ line, open, onOpen }: Omit<Props, 'stamped'>) {
   }
 }
 
-function Own({ line: { text, files, state, at } }: { line: Extract<ChatLine, { kind: 'me' }> }) {
+function Own({ line: { key, text, files, state, at }, open, onOpen }: { line: Extract<ChatLine, { kind: 'me' }>; open: boolean; onOpen: (key: string) => void }) {
   const theme = useTheme()
+  const { some, left } = useMemo(() => shownOf(text, open), [text, open])
   const under = state === '' ? (at === null ? '' : timeOf(at)) : STATE_WORDS[state]
   return (
-    <View style={styles.own} accessible testID="own" accessibilityLabel={['You', text, files, under].filter((part) => part !== '').join(', ')}>
-      <View style={[styles.say, { backgroundColor: theme.selected }]}>
-        {text !== '' && (
-          <Text selectable style={[styles.text, { color: theme.text }]}>
-            {text}
-          </Text>
-        )}
-        {files !== '' && (
-          <Words look="small" color="muted">
-            {files}
+    <View style={styles.own}>
+      <View style={[styles.own, styles.all]} accessible testID="own" accessibilityLabel={['You', some.join('\n'), files, under].filter((part) => part !== '').join(', ')}>
+        <View style={[styles.say, { backgroundColor: theme.selected }]}>
+          {text !== '' && (
+            <View>
+              {some.map((piece, n) => (
+                <Text key={n} selectable style={[styles.text, { color: theme.text }]}>
+                  {piece}
+                </Text>
+              ))}
+            </View>
+          )}
+          {files !== '' && (
+            <Words look="small" color="muted">
+              {files}
+            </Words>
+          )}
+        </View>
+        {under !== '' && (
+          <Words look="tiny" color={state === 'unknown' ? 'blockedText' : 'muted'}>
+            {under}
           </Words>
         )}
       </View>
-      {under !== '' && (
-        <Words look="tiny" color={state === 'unknown' ? 'blockedText' : 'muted'}>
-          {under}
-        </Words>
-      )}
+      <More left={left} onPress={() => onOpen(key)} />
     </View>
   )
 }
@@ -187,6 +210,7 @@ const styles = StyleSheet.create({
   line: { paddingBottom: 20, gap: 6 },
   text: { fontSize: size.letter.body, lineHeight: 23 },
   own: { alignItems: 'flex-end', gap: 3 },
+  all: { width: '100%' },
   say: { maxWidth: '86%', borderRadius: 18, borderBottomRightRadius: 5, borderCurve: 'continuous', paddingVertical: 9, paddingHorizontal: 14, gap: 4 },
   note: { alignItems: 'center' },
   steps: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: size.touch, marginVertical: -8 },

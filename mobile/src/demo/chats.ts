@@ -2,8 +2,8 @@
 // written to it. Its file is read by the same windows as a real one, so «Load earlier» has something to load.
 //
 // What a UI test writes decides what becomes of it: «Refuse this» is refused, «Lose this» ends the connection before the answer and
-// never arrives. In the scene `talks` the agent of the first chat goes on speaking; in `long` the file of it has 1 MB; in `leaves` the
-// computer is gone a few seconds after a chat was read.
+// never arrives. In the scene `talks` the agent of the first chat goes on speaking; in `long` the file of it has 1 MB; in `lines` a
+// message and a file in an answer have 5,000 lines each; in `leaves` the computer is gone a few seconds after a chat was read.
 import type { z } from 'zod'
 import type { AgentEvent, QueueSnapshot } from '../../../src/shared/agent/events'
 import type { agentControls, agentFollow, agentSend } from '../../../src/shared/ipc/agent'
@@ -119,6 +119,16 @@ function long(bytes: number): AgentEvent[] {
   return turns.flat()
 }
 
+/** Texts of 5,000 lines: one the person pasted, and a file the agent shows. Under them a table with a way out of the app. */
+const LINES = (): AgentEvent[] => {
+  const lines = (one: (n: number) => string): string => Array.from({ length: 5_000 }, (_, n) => one(n + 1)).join('\n')
+  return script(
+    20,
+    me(lines((n) => `Line ${n} of the log`)),
+    says(`The file that wrote it:\n\n\`\`\`ts\n${lines((n) => `export const value${n} = next(${n}, 'a word at the end of a line that is long')`)}\n\`\`\`\n\nWhere it is told:\n\n| Page | Said by |\n|---|---|\n| [The log](https://example.com/log) | The shop |\n| The file | The agent |`),
+  )
+}
+
 const RESULT: AgentEvent = { type: 'result', subtype: 'success', isError: false, error: null, text: null, costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, terminalReason: null, interrupted: false }
 
 interface Made {
@@ -146,8 +156,8 @@ export function madeChats(kind: string, { push, drop, lose, list }: Around): Rec
     const name = fileOf(session)
     const known = chats.get(name)
     if (known !== undefined) return known
-    const file = name.endsWith('-list') ? (kind === 'long' ? long(1_000_000) : LIST()) : name.endsWith('-mail') ? MAIL() : name.endsWith('-label') ? LABEL() : name.endsWith('-orchestrator') ? LEAD() : OLD()
-    const made = { file, busy: (name.endsWith('-list') && kind !== 'long') || name.endsWith('-orchestrator'), queue: { items: [], paused: false } }
+    const file = name.endsWith('-list') ? (kind === 'long' ? long(1_000_000) : kind === 'lines' ? LINES() : LIST()) : name.endsWith('-mail') ? MAIL() : name.endsWith('-label') ? LABEL() : name.endsWith('-orchestrator') ? LEAD() : OLD()
+    const made = { file, busy: (name.endsWith('-list') && kind !== 'long' && kind !== 'lines') || name.endsWith('-orchestrator'), queue: { items: [], paused: false } }
     chats.set(name, made)
     return made
   }

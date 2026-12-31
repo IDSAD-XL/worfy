@@ -227,6 +227,50 @@ final class ChatTest: DemoHands {
     XCTAssertEqual(text(words).frame.minY, place, accuracy: 25)
   }
 
+  /** The list draws one line into the place of another that is out of sight. */
+  func testATableBeginsAtItsLeftWhateverWasDoneToAnother() throws {
+    openChat("The list of returns, ", scene: "long")
+    let tables = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Table: Order, Now, With the filter'"))
+    let field = field.frame.minY
+    let inSight = { tables.allElementsBoundByIndex.filter { $0.frame.minY > 200 && $0.frame.maxY < field - 40 } }
+    for _ in 0..<12 where inSight().isEmpty { up() }
+    let first = try XCTUnwrap(inSight().first)
+    let left = first.frame.minX
+    first.swipeLeft()
+    sleep(1)
+    XCTAssertLessThan(first.frame.minX, left - 20, "The table does not go to the side")
+    try shot("chat-table-side")
+    var seen = 0
+    for _ in 0..<40 where seen < 4 {
+      up(0.45)
+      // Not the one that was moved: it is under the field after two of these.
+      guard let next = inSight().first, next.frame.minX != left || tables.count > 0 else { continue }
+      if next.frame.minX != left && seen == 0 { continue }
+      XCTAssertEqual(next.frame.minX, left, accuracy: 1)
+      seen += 1
+    }
+    XCTAssertEqual(seen, 4, "Other tables did not come")
+  }
+
+  /** What the person pasted and a file in the answer have 5,000 lines each. */
+  func testATextOfThousandsOfLinesIsReadToItsEnd() throws {
+    openChat("The list of returns, ", scene: "lines")
+    // VoiceOver reaches a link that stands in a cell.
+    let link = app.links["The log"]
+    appears(link)
+    XCTAssertTrue(link.isHittable)
+    try shot("chat-lines-end")
+    let rest = { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show the other '")) }()
+    // The end of the first part of the file: the button for the rest.
+    reachUp(rest.element(boundBy: rest.count - 1))
+    try shot("chat-lines-code")
+    rest.element(boundBy: rest.count - 1).tap()
+    sleep(3)
+    try shot("chat-lines-code-open")
+    let last = element("message")
+    XCTAssertTrue(last.exists)
+  }
+
   /** The way of a person who hears the page: the button is reached in one jump, over rows that were never made. */
   func testTheBeginningIsReachedInOneJump() throws {
     openChat("The list of returns, ", scene: "long")

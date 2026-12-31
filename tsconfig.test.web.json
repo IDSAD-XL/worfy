@@ -3,6 +3,6 @@
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.cache/tsconfig.test.web.tsbuildinfo"
   },
-  "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx", "src/shared/**/*.ts", "test/**/*.tsx", "test/poll-samples.ts", "test/setup-dom.ts", "test/scaled-waits.ts", "test/time-scale.ts", "test/zone.ts"],
+  "include": ["src/renderer/**/*.ts", "src/renderer/**/*.tsx", "src/shared/**/*.ts", "test/**/*.tsx", "mobile/test/**/*.tsx", "mobile/src/kit/plain.ts", "test/poll-samples.ts", "test/setup-dom.ts", "test/scaled-waits.ts", "test/time-scale.ts", "test/zone.ts"],
   "exclude": ["node_modules", "out", ".claude/worktrees/**"]
 }

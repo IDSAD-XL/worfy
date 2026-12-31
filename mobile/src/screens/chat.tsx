@@ -1,7 +1,7 @@
 // A chat: what was said, what its agent does now, what in it waits for the person, and the field to write to it. It is read and
 // followed by src/data/chats.ts; what a person can do here now, src/data/chat-page.ts says.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import type { Pages } from '../App'
 import type { ChatLine } from '../data/chat-lines'
@@ -15,6 +15,7 @@ import { Card } from '../kit/card'
 import { Composer } from '../kit/composer'
 import { EndList, type EndListRef } from '../kit/end-list'
 import { KeyboardPage } from '../kit/keyboard-page'
+import { Opened } from '../kit/opened'
 import { Problem } from '../kit/problem'
 import { Row } from '../kit/row'
 import { OrchestratorSign, Sign, TONE_COLOR } from '../kit/sign'
@@ -49,7 +50,10 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
   }, [navigation, name, orchestrator, theme])
 
   const open = useCallback((key: string) => setOpened((all) => (all.has(key) ? new Set([...all].filter((one) => one !== key)) : new Set([...all, key]))), [])
-  const draw = useCallback((line: ChatLine, before: ChatLine | undefined) => <ChatLineView line={line} stamped={isStamped(line, before)} open={opened.has(line.key)} onOpen={open} />, [opened, open])
+  /** The rest of a text of thousands of lines: the person reads on where they are. */
+  const openLong = useCallback((key: string) => (list.current?.stay(), open(key)), [open])
+  const things = useMemo(() => ({ all: opened, onOpen: openLong }), [opened, openLong])
+  const draw = useCallback((line: ChatLine, before: ChatLine | undefined) => <ChatLineView line={line} stamped={isStamped(line, before)} open={opened.has(line.key)} onOpen={line.kind === 'me' ? openLong : open} />, [opened, open, openLong])
   if (view === undefined || project === undefined || page === null) return null
 
   const { lines, problem, read } = chat
@@ -85,34 +89,36 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
         </View>
       </Fixed>
       <View style={[styles.grow, old && styles.pale]}>
-        <EndList
-          ref={list}
-          testID="chat"
-          rows={lines}
-          draw={draw}
-          kindOf={kindOf}
-          extra={opened}
-          head={<Above above={chat.above} name={view.name} can={!old} onEarlier={chat.earlier} />}
-          foot={
-            <View style={styles.foot}>
-              {words !== '' && (
-                <Words look="line" color="muted" testID="chat-empty">
-                  {words}
-                </Words>
-              )}
-              {chat.now !== null && !old && (
-                <View style={styles.now}>
-                  <Sign tone="works" />
-                  <Words look="line" color="workingText" lines={2} testID="chat-now">
-                    {chat.now.text}
+        <Opened value={things}>
+          <EndList
+            ref={list}
+            testID="chat"
+            rows={lines}
+            draw={draw}
+            kindOf={kindOf}
+            extra={opened}
+            head={<Above above={chat.above} name={view.name} can={!old} onEarlier={chat.earlier} />}
+            foot={
+              <View style={styles.foot}>
+                {words !== '' && (
+                  <Words look="line" color="muted" testID="chat-empty">
+                    {words}
                   </Words>
-                </View>
-              )}
-              {page.needs.length > 0 && <Needs needs={page.needs} onPress={(ask) => navigation.navigate('Need', { computer, project: id, ask })} />}
-              <Problem text={problem === '' ? '' : read ? problem : `The chat could not be read: ${problem}`} testID="chat-problem" />
-            </View>
-          }
-        />
+                )}
+                {chat.now !== null && !old && (
+                  <View style={styles.now}>
+                    <Sign tone="works" />
+                    <Words look="line" color="workingText" lines={2} testID="chat-now">
+                      {chat.now.text}
+                    </Words>
+                  </View>
+                )}
+                {page.needs.length > 0 && <Needs needs={page.needs} onPress={(ask) => navigation.navigate('Need', { computer, project: id, ask })} />}
+                <Problem text={problem === '' ? '' : read ? problem : `The chat could not be read: ${problem}`} testID="chat-problem" />
+              </View>
+            }
+          />
+        </Opened>
       </View>
     </KeyboardPage>
   )

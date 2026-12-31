@@ -1,6 +1,6 @@
 // What the phone draws of an agent's text: src/kit/markdown/blocks.ts.
 import { describe, expect, it } from 'vitest'
-import { type Block, blocksOf, plainOf } from '../src/kit/markdown/blocks'
+import { type Block, blocksOf, growingBlocksOf, piecesOf, plainOf } from '../src/kit/markdown/blocks'
 import { columnsOf } from '../src/kit/markdown/columns'
 
 const text = (...spans: object[]): Block => ({ kind: 'text', spans }) as Block
@@ -56,6 +56,34 @@ describe('a text of an agent', () => {
     expect(blocksOf('[docs][1]\n\n[1]: https://example.com/a')).toEqual([text({ text: 'docs', href: 'https://example.com/a' })])
   })
 
+  it('ends a bare address where a person ends it: the mark that closes a quote is not of it', () => {
+    expect(blocksOf('See \u00abhttps://example.com/a/b\u00bb, and \u201chttps://example.com/c.\u201d')).toEqual([
+      text({ text: 'See \u00ab' }, { text: 'https://example.com/a/b', href: 'https://example.com/a/b' }, { text: '\u00bb, and \u201c' }, { text: 'https://example.com/c', href: 'https://example.com/c' }, { text: '.\u201d' }),
+    ])
+  })
+
+  it('moves to the side six times at most: what is deeper stands there with its marks', () => {
+    /** Everything in the order of the page, each with how far it is moved. */
+    const all = (blocks: readonly Block[], depth = 0): [string, number][] =>
+      blocks.flatMap((block): [string, number][] => {
+        if (block.kind === 'text') return [[plainOf(block.spans), depth]]
+        if (block.kind === 'quote') return all(block.blocks, depth + 1)
+        return block.kind === 'list' ? block.items.flatMap(({ mark, blocks: inside }) => all(inside, depth + 1).map(([words, at], n): [string, number] => [n === 0 ? `${mark} ${words}` : words, at])) : []
+      })
+    const lists = Array.from({ length: 9 }, (_, n) => `${'  '.repeat(n)}- level ${n + 1}`).join('\n')
+    expect(all(blocksOf(lists))).toEqual(Array.from({ length: 9 }, (_, n) => [`\u2022 level ${n + 1}`, Math.min(6, n + 1)]))
+    expect(all(blocksOf(`${'> '.repeat(9)}deep\n\nafter`))).toEqual([
+      ['deep', 6],
+      ['after', 0],
+    ])
+  })
+
+  it('is its own letters when nobody could read it: hundreds of lists or quotes in each other', () => {
+    for (const deep of [`${'>'.repeat(3_000)} deep`, `${'- '.repeat(300)}deep`, Array.from({ length: 200 }, (_, n) => `${'  '.repeat(n)}- level`).join('\n')]) expect(blocksOf(`One.\n\n${deep}`)).toEqual([text({ text: `One.\n\n${deep}` })])
+    // Letters of a program are no lists, however far they are moved.
+    expect(blocksOf(`\`\`\`\n${' '.repeat(300)}- a\n\`\`\``)).toMatchObject([{ kind: 'code' }])
+  })
+
   it('shows what it does not draw as its words', () => {
     expect(blocksOf('![a cat](cat.png) ![](cat.png)')).toEqual([text({ text: 'a cat image' })])
     expect(blocksOf('<b>raw</b>\n\n<div>\nx\n</div>')).toEqual([text({ text: '<b>raw</b>' }), text({ text: '<div>\nx\n</div>' })])
@@ -65,9 +93,37 @@ describe('a text of an agent', () => {
   it('is nothing for nothing, and the same object for the same text', () => {
     expect(blocksOf('  \n')).toEqual([])
     expect(blocksOf('one *two*')).toBe(blocksOf('one *two*'))
-    // One that still grows is not kept: it would push the others out.
-    expect(blocksOf('three', false)).not.toBe(blocksOf('three', false))
   })
+
+  it('is at every letter what the text so far is, also while it grows; and what came before its last part is not read again', () => {
+    const whole = [
+      '# The plan\n\nFirst **the list**\n#7 is next\n***now*** and\n```x``` too\nand\n1. one\n2. two\n\n   under it\n\n- [x] done\n  > As they said\nstill\n',
+      '| Case | Now |\n|---|--:|\n| Short | 4 |\n\n---\n\nWords\n| no | table |\n|---| no\n\n```ts\n# a\n\n- b\n```\n    not code\n\n    code\n\n<div>\n\nSee \u00abhttps://example.com/a\u00bb.\n===\n\nThe end.',
+    ].join('\n')
+    let before: Block[] = []
+    for (let length = 1; length <= whole.length; length += 1) {
+      const blocks = growingBlocksOf(whole.slice(0, length))
+      expect(blocks, JSON.stringify(whole.slice(0, length))).toEqual(blocksOf(whole.slice(0, length)))
+      before = blocks
+    }
+    const next = growingBlocksOf(`${whole} More of it.`)
+    expect(next).toHaveLength(before.length)
+    for (const [at, block] of next.slice(0, -2).entries()) expect(block).toBe(before[at])
+    // Another text begins anew.
+    expect(growingBlocksOf('two')).toEqual(blocksOf('two'))
+  })
+})
+
+it('a paragraph of thousands of lines is drawn in pieces, cut at the ends of its lines, and each word keeps its look', () => {
+  const lines = Array.from({ length: 5_000 }, (_, n) => (n % 7 === 0 ? `**line** ${n}` : `line ${n}`))
+  const [block] = blocksOf(lines.join('\n'))
+  const all = block?.kind === 'text' ? piecesOf(block.spans) : []
+  expect(all.length).toBeGreaterThan(20)
+  expect(Math.max(...all.map((piece) => plainOf(piece).length))).toBeLessThanOrEqual(2_000)
+  expect(all.map(plainOf).join('\n')).toBe(lines.join('\n').replaceAll('**', ''))
+  expect(all.flat().filter(({ bold }) => bold)).toHaveLength(Math.ceil(5_000 / 7))
+  const short = [{ text: 'one\ntwo' }]
+  expect(piecesOf(short)).toEqual([short])
 })
 
 describe('the columns of a table', () => {
