@@ -11,12 +11,12 @@ import { ms } from '../time-scale'
 // The sidebar's Epics section during the first read of an app run (worfy-harness ticket 44). That
 // read waits for the environment of the user's login shell (`$SHELL -ilc`, src/main/agent/env.ts),
 // and a slow rc file makes it wait for seconds. SHELL here is a stand-in that answers no sooner
-// than 2 s, and only once the test has seen "Reading epics…" (a release file), so the test never
+// than 2 s, and only once the test has seen the outlines of the rows (a release file), so the test never
 // races the section's show delay: the capture may start before the window is on screen. Then the
-// login shell answers, `epic-status` runs, and the row gives way to the fixture's Epics.
+// login shell answers, `epic-status` runs, and the outlines give way to the fixture's Epics.
 //
 // Not on Windows (worfy-windows ticket 83): there worfy runs no login shell, it reads the
-// environment from the registry (src/main/agent/env.ts), so there is no slow step to hold the row,
+// environment from the registry (src/main/agent/env.ts), so there is no slow step to hold the outlines,
 // and this stand-in shell is a #!/bin/sh script Windows cannot start.
 
 test.skip(process.platform === 'win32', 'Windows has no login shell to be slow: worfy reads the registry there (worfy-windows ticket 83)')
@@ -24,7 +24,8 @@ test.skip(process.platform === 'win32', 'Windows has no login shell to be slow: 
 const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 const PROJECT = 'reading-0000044a'
 const EPICS = ['shop-mvp', 'shop-daily']
-const READING = 'Reading epics…'
+// The outlines are hidden from a screen reader, which hears this message instead.
+const READING = 'Loading the Epics\u2026'
 
 const removeDir = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 
@@ -111,7 +112,7 @@ function fixture(): Fixture {
   }
 }
 
-test('while the login shell is slow, the Epics section says "Reading epics…", then shows the Epics in its place', async () => {
+test('while the login shell is slow, the Epics section shows the outlines of its rows, then the Epics in their place', async () => {
   const { env, release } = fixture()
   const launched = await launchApp({ env })
   try {
@@ -119,12 +120,14 @@ test('while the login shell is slow, the Epics section says "Reading epics…", 
     await showSidebarSection(window, 'Epics')
     const section = window.getByRole('region', { name: 'Epics' })
     const rows = section.getByTestId('sidebar-epic')
-    const reading = section.getByText(READING)
+    const reading = section.getByTestId('section-reading')
 
-    // The shell has not answered: it waits for the release file. The row must show within the
+    // The shell has not answered: it waits for the release file. The outlines must show within the
     // shell's 9 s, which may have started before the window: a window that starts too slowly
-    // fails here, clearly, once the shell answers by itself and the row gives way to the list.
-    await expect(reading).toBeVisible({ timeout: ms(9_000) })
+    // fails here, clearly, once the shell answers by itself and the outlines give way to the list.
+    // The message comes with the outlines, not before them.
+    await expect(reading.getByRole('status')).toHaveText(READING, { timeout: ms(9_000) })
+    await expect(reading).toBeVisible()
     await expect(rows).toHaveCount(0)
 
     writeFileSync(release, '')

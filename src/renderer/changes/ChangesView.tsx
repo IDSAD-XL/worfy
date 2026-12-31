@@ -71,7 +71,7 @@ export function ChangesView({ projectId, root, subject, back, active }: ChangesV
   const [filter, setFilter] = useState('')
   const [chosen, setChosen] = useState<string | null>(null)
   const [workflowOpen, setWorkflowOpen] = useState(false)
-  // Kept here, not in DiffScreen: «Reading…» stands in its place while Refresh reads the Ticket again.
+  // Kept here, not in DiffScreen: outlines stand in its place while Refresh reads the Ticket again.
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set())
   const [generation, setGeneration] = useState(0)
 
@@ -81,7 +81,7 @@ export function ChangesView({ projectId, root, subject, back, active }: ChangesV
   useEffect(() => {
     if (!ready) return
     const of = scopesFor
-    // An answer for a key that is no longer the view's is dropped: a late one would put the screen back on «Reading…».
+    // An answer for a key that is no longer the view's is dropped: a late one would put the screen back on its outlines.
     let current = true
     void invoke('changes.scopes', { projectId, subject: ticket }).then((result) => {
       if (!current) return

@@ -8,7 +8,8 @@ import { showNodeSaid } from '../../canvas/show-node'
 import { useLayout } from '../../canvas/useLayout'
 import { focusSessionNode } from '../../claude-home/focus'
 import { sessionNodeId, sessionRow, worfySessionIds, worfySessions } from '../../claude-home/session-nodes'
-import { refreshClaudeHome, useClaudeHome } from '../../claude-home/useClaudeHome'
+import { useClaudeHome } from '../../claude-home/useClaudeHome'
+import { useRetry } from '../../claude-home/useRetry'
 import { readableReason, windowMachine } from '../../ipc'
 import { useNow } from '../../limits/useLimits'
 import { useSessionsWait } from '../../projects/confirmed'
@@ -133,7 +134,9 @@ interface SessionsProps {
 }
 
 function Sessions({ project, others }: SessionsProps) {
-  const { live, history, error } = useClaudeHome(project.path)
+  const home = useClaudeHome(project.path)
+  const { live, history } = home
+  const { error, retry } = useRetry(project.path, home)
   const layout = useLayout(project.id).state
   const orchestrators = useOrchestratorViews()
   const sessionNodes = useSessionNodeViews()
@@ -278,7 +281,7 @@ function Sessions({ project, others }: SessionsProps) {
   }
 
   let body = null
-  if (error !== undefined) body = <SectionFailed text="The Sessions could not be read" reason={readableReason(error)} onRetry={() => refreshClaudeHome(project.path)} />
+  if (error !== undefined) body = <SectionFailed text="The Sessions could not be read" reason={readableReason(error)} onRetry={retry} />
   else if (ownLive === undefined) body = <SectionLoading what="the Sessions" />
   else if (ownLive.length > 0)
     body = (

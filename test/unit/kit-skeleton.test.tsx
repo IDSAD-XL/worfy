@@ -9,8 +9,8 @@ import type { LinkState } from '../../src/shared/ipc/link'
 import { LoadingFromMachine } from '../../src/renderer/machines/LoadingFromMachine'
 import { acceptLinkState } from '../../src/renderer/machines/useMachines'
 import { LOADING_LONG_MS, LOADING_SHOWN_MS, LoadingFrom } from '../../src/renderer/theme/kit/loading'
-import { LoadFailed, Skeleton, SkeletonBlock, SkeletonMessages, SkeletonPicture } from '../../src/renderer/theme/kit/Skeleton'
-import { Spinner } from '../../src/renderer/theme/kit/Spinner'
+import { LoadFailed, Skeleton, SkeletonBlock, SkeletonMessages, SkeletonPicture, SkeletonRows } from '../../src/renderer/theme/kit/Skeleton'
+import { Spinner, SpinnerWords } from '../../src/renderer/theme/kit/Spinner'
 
 const css = (name: string): string => readFileSync(join(import.meta.dirname, '../../src/renderer/theme/kit', name), 'utf8')
 const later = (ms: number): void => act(() => void vi.advanceTimersByTime(ms))
@@ -130,6 +130,27 @@ describe('Skeleton', () => {
   })
 })
 
+// worfy-polish ticket 622.
+describe('SkeletonRows', () => {
+  it('draws the rows in the classes of the list to come, each with its lines, of different lengths', () => {
+    render(<SkeletonRows what="the Schedules" count={4} lines={[80, 40]} row="w-sch-row" list="w-sch-list" />)
+    const rows = [...shapes().querySelectorAll('.w-sch-list > .w-sch-row')]
+    expect(rows).toHaveLength(4)
+    const widths = rows.map((row) => [...row.querySelectorAll<HTMLElement>('.w-skeleton__block')].map((line) => parseInt(line.style.width)))
+    expect(widths.map((lines) => lines.length)).toEqual([2, 2, 2, 2])
+    expect(new Set(widths.map(([first]) => first)).size).toBe(4)
+    expect(widths.every(([first, second]) => first! <= 80 && second! <= 40)).toBe(true)
+  })
+
+  it('`silent`: outlines beside others that say it already have no message and no words', () => {
+    render(<SkeletonRows what="the files" count={2} silent />)
+    later(LOADING_LONG_MS)
+    expect(shapes().style.visibility).toBe('')
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.queryByTestId('loading-long')).toBeNull()
+  })
+})
+
 describe('SkeletonPicture', () => {
   it('shows after 150 ms, says that it still loads after 5 seconds, and has no message of its own', () => {
     render(<SkeletonPicture />)
@@ -159,6 +180,17 @@ describe('Spinner', () => {
     expect([ring.getAttribute('aria-hidden'), ring.style.width, ring.style.height]).toEqual(['true', '8px', '8px'])
     hide(true)
     expect(ring.hasAttribute('data-still')).toBe(true)
+  })
+
+  it('SpinnerWords has the ring before the words, which are in the page at once and seen after 150 ms', () => {
+    const { container } = render(<SpinnerWords>{'Reading the plan\u2026'}</SpinnerWords>)
+    const words = container.firstElementChild as HTMLElement
+    expect(words.textContent).toBe('Reading the plan\u2026')
+    expect(words.firstElementChild!.classList.contains('w-spinner')).toBe(true)
+    expect(words.style.animationDelay).toBe(`${LOADING_SHOWN_MS}ms`)
+    // Unseen until the animation runs, and never moved by it.
+    expect(css('spinner.css')).toMatch(/\.w-spinner-words \{[^}]*animation: w-spinner-words-seen 1ms linear backwards;/)
+    expect(css('spinner.css')).toMatch(/@keyframes w-spinner-words-seen \{\s*from \{\s*opacity: 0;\s*\}\s*\}/)
   })
 })
 

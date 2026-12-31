@@ -9,7 +9,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { WorfyBridge } from '../../src/shared/ipc/channels'
+import type { IpcResult, WorfyBridge } from '../../src/shared/ipc/channels'
 import type { EpicMaterial, EpicRead } from '../../src/shared/ipc/epic'
 import type { Layout } from '../../src/shared/layout/types'
 import { epicOverview, type OverviewSource } from '../../src/shared/workflow/epic-overview'
@@ -384,6 +384,28 @@ describe('the screen', () => {
     render(<EpicOverviewScreen activeProjectId={PROJECT.id} />)
     act(() => openEpicOverview(PROJECT.id, EPIC))
     expect((await screen.findByRole('alert')).textContent).toMatch(/^The overview of shop-checkout could not be read/)
+  })
+
+  it('shows its outlines until the Epic is read, and again after Retry (worfy-polish ticket 622)', async () => {
+    const pending: ((result: IpcResult<EpicRead>) => void)[] = []
+    ;(globalThis as { worfy?: WorfyBridge }).worfy!.invoke = ((channel: string) =>
+      channel === 'epic.read' ? new Promise((resolve) => pending.push(resolve)) : Promise.resolve({ ok: true, value: { watching: true } })) as WorfyBridge['invoke']
+    render(<EpicOverviewScreen activeProjectId={PROJECT.id} />)
+    act(() => openEpicOverview(PROJECT.id, EPIC))
+    await waitFor(() => expect(pending).toHaveLength(1))
+    expect(screen.getByTestId('epic-overview-reading')).toBeTruthy()
+    // Nothing is said of the spec or of the Tickets of an Epic nobody has read.
+    expect(screen.queryByRole('tab')).toBeNull()
+    await act(async () => pending[0]!({ ok: false, error: 'the disk is full' }))
+    expect(screen.queryByTestId('epic-overview-reading')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('the disk is full')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(pending).toHaveLength(2))
+    expect(screen.getByTestId('epic-overview-reading')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => pending[1]!({ ok: true, value: answer }))
+    expect(screen.queryByTestId('epic-overview-reading')).toBeNull()
+    expect(screen.getAllByRole('tab').length).toBeGreaterThan(0)
   })
 
   it('a later read that fails leaves the overview and its tab, with the reason in a line over it; the next good read takes the line away (worfy-polish 541)', async () => {

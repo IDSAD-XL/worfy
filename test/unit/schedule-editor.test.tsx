@@ -730,7 +730,7 @@ describe('the Schedules view with its editor', () => {
     preload()
     const { SchedulesWithEditor } = await import('../../src/renderer/schedules/ScheduleEditor')
     render(<SchedulesWithEditor />)
-    await waitFor(() => expect(screen.queryByText('Reading the Schedules…')).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId('schedules-reading')).toBeNull())
   }
 
   it('New schedule, Edit and Review and Accept open the editor', async () => {

@@ -486,6 +486,35 @@ describe('Review mode', () => {
     expect((calls('prReview.start')[0]!.files as unknown[]).length).toBe(2)
   })
 
+  it('the files on their way: outlines, no word of an empty diff; refused: the reason and Retry, which shows the outlines again (worfy-polish 622)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let refuse = true
+    const read = { ok: true as const, value: { repos: [{ repo: REPO, kind: 'pr', branch: `#${NUMBER}`, scope: 'all', base: null, headSha: HEAD, workTree: false, files: FILES, additions: 3, deletions: 1, error: null, source: 'github', truncatedAt: null }] } }
+    preload({ answers: { 'changes.list': () => (refuse ? { ok: false, error: 'HTTP 502' } : read) } })
+    let release!: () => void
+    main.hold = { channel: 'changes.list', until: new Promise<void>((resolve) => (release = resolve)) }
+    const mode = { ...(await import('../../src/renderer/pr-review/ReviewMode')), ...(await import('../../src/renderer/pr-review/review-store')) }
+    mode.openReviewMode({ projectId: PROJECT, repo: REPO, number: NUMBER }, 'myself', false)
+    render(<mode.ReviewMode projectId={PROJECT} row={row()} readOnly={null} onRefresh={vi.fn()} />)
+    await waitFor(() => expect(calls('changes.list').length).toBeGreaterThan(0))
+    expect(screen.getByTestId('changes-tree-reading')).toBeTruthy()
+    expect(screen.getByTestId('changes-diff-reading')).toBeTruthy()
+    expect(screen.queryByText('No files to show')).toBeNull()
+    await act(async () => release())
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The changes were not read: ')
+    expect(alert.textContent).toContain('HTTP 502')
+    expect(screen.queryByTestId('changes-diff-reading')).toBeNull()
+    expect(screen.queryByText('No files to show')).toBeNull()
+    refuse = false
+    main.hold = { channel: 'changes.list', until: new Promise<void>((resolve) => (release = resolve)) }
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(screen.queryByTestId('changes-diff-reading')).not.toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => release())
+    await waitFor(() => expect(screen.getAllByTestId('changes-tree-file')).toHaveLength(2))
+  })
+
   describe('Start review refused once (worfy-polish 431)', () => {
     const REFUSED = 'The Project has no Profile folder, where review drafts live: the profile script did not answer within 15 s'
     /** prReview.start refused while `refuse` says so. */

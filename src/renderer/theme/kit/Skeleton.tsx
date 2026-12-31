@@ -133,15 +133,7 @@ export function LoadFailed({ text, reason, onRetry }: { text: string; reason: st
       <p className="w-load-failed__text">
         {text}: {reason}
       </p>
-      <Button
-        onClick={(event) => {
-          // Retry goes away with its press: the focus goes to the view it stands in, when that takes one, not to the page.
-          event.currentTarget.parentElement?.closest<HTMLElement>('[tabindex]')?.focus({ preventScroll: true })
-          onRetry()
-        }}
-      >
-        Retry
-      </Button>
+      <Button onClick={onRetry}>Retry</Button>
     </div>
   )
 }

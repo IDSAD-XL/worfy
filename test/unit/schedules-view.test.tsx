@@ -147,7 +147,7 @@ async function view(props: SchedulesViewProps = {}, answers: Record<string, Answ
   preload(answers, activeId)
   const { SchedulesView } = await import('../../src/renderer/schedules/SchedulesView')
   render(<SchedulesView {...props} />)
-  await waitFor(() => expect(screen.queryByText('Reading the Schedules…')).toBeNull())
+  await waitFor(() => expect(screen.queryByTestId('schedules-reading')).toBeNull())
 }
 
 const card = (name: string): HTMLElement => screen.getByRole('article', { name })
@@ -293,10 +293,27 @@ describe('the list', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
   })
 
-  it('a first question without an answer is an error, not an empty list', async () => {
-    await view({}, { 'schedules.list': () => ({ ok: false, error: 'schedules.list failed: no disk' }) })
-    expect(screen.getByRole('alert').textContent).toBe('no disk')
+  it('a first question without an answer is an error with Retry, not an empty list', async () => {
+    let broken = true
+    await view({}, { 'schedules.list': () => (broken ? { ok: false, error: 'schedules.list failed: no disk' } : { ok: true, value: { schedules: [], timeZone: machineZone } }) })
+    expect(screen.getByRole('alert').textContent).toContain('The Schedules were not read: no disk')
     expect(screen.queryByText('No Schedules yet')).toBeNull()
+    broken = false
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('No Schedules yet')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('until the list is read there are the outlines of its cards and no word of an empty list', async () => {
+    let answer: (result: IpcResult<unknown>) => void = () => undefined
+    preload({ 'schedules.list': () => new Promise((resolve) => (answer = resolve)) }, SHOP)
+    const { SchedulesView } = await import('../../src/renderer/schedules/SchedulesView')
+    render(<SchedulesView />)
+    expect(await screen.findByTestId('schedules-reading')).toBeTruthy()
+    expect(screen.queryByText('No Schedules yet')).toBeNull()
+    await act(async () => answer({ ok: true, value: { schedules: [], timeZone: machineZone } }))
+    expect(screen.queryByTestId('schedules-reading')).toBeNull()
+    expect(screen.getByText('No Schedules yet')).toBeTruthy()
   })
 
   it('is read again when the list of Projects changes: the Schedules of a Project removed from a Linked machine go', async () => {
@@ -619,11 +636,24 @@ describe('the history', () => {
     expect(rows()).toHaveLength(1)
   })
 
-  it('a history that cannot be read says why', async () => {
+  it('while it is read there are outlines and no word of an empty history; one that cannot be read says why, and Retry reads it again', async () => {
+    const answers: ((result: IpcResult<unknown>) => void)[] = []
     list = [schedule(1)]
-    await view({}, { 'schedules.history': () => ({ ok: false, error: 'schedules.history failed: no disk' }) })
+    await view({}, { 'schedules.history': () => new Promise((resolve) => answers.push(resolve)) })
     press('schedule 1', 'History')
-    await waitFor(() => expect(within(card('schedule 1')).getByRole('alert').textContent).toBe('no disk'))
+    await waitFor(() => expect(answers).toHaveLength(1))
+    expect(screen.getByTestId('schedule-history-reading')).toBeTruthy()
+    expect(screen.queryByText(/No runs yet/u)).toBeNull()
+    await act(async () => answers[0]!({ ok: false, error: 'schedules.history failed: no disk' }))
+    const alert = within(card('schedule 1')).getByRole('alert')
+    expect(alert.textContent).toContain('The history was not read: no disk')
+    expect(screen.queryByText(/No runs yet/u)).toBeNull()
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(answers).toHaveLength(2))
+    expect(screen.getByTestId('schedule-history-reading')).toBeTruthy()
+    await act(async () => answers[1]!({ ok: true, value: { runs: [] } }))
+    expect(screen.queryByTestId('schedule-history-reading')).toBeNull()
+    expect(screen.getByText(/No runs yet/u)).toBeTruthy()
   })
 
   it.each<[ScheduledRun['outcome'], string]>([

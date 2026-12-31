@@ -9,6 +9,7 @@ import { applyLayoutOp, currentLayout, useLayout } from '../canvas/useLayout'
 import { focusSessionNode } from '../claude-home/focus'
 import { isCodexSession, showSessionNodeOp } from '../claude-home/session-nodes'
 import { refreshClaudeHome, useClaudeHome } from '../claude-home/useClaudeHome'
+import { useRetry } from '../claude-home/useRetry'
 import { invoke } from '../ipc'
 import { useSessionsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
@@ -120,7 +121,9 @@ export interface HistoryPopoverProps {
 
 /** What the popover holds: the heading with Close, and the rows. */
 export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
-  const { live, history, error } = useClaudeHome(project.path)
+  const home = useClaudeHome(project.path)
+  const { live, history } = home
+  const { error, retry } = useRetry(project.path, home)
   const layout = useLayout(project.id).state
   const known = useKnownSessions(project.id, layout?.layout.nodes, history, live)
   const rows = useMemo(() => history.slice(0, HISTORY_ROWS), [history])
@@ -208,7 +211,7 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
   }
 
   let body
-  if (error !== undefined) body = <LoadFailed text="The history could not be read" reason={shownReason('claudeHome.sessions', error)} onRetry={() => refreshClaudeHome(project.path)} />
+  if (error !== undefined) body = <LoadFailed text="The history could not be read" reason={shownReason('claudeHome.sessions', error)} onRetry={retry} />
   // Main tells the live Sessions with the history: without them neither is read yet.
   else if (rows.length === 0 && live === undefined) body = <SkeletonRows what="the history" testId="history-reading" count={6} lines={[72, 46]} />
   else if (rows.length === 0) body = <p style={styles.message}>No Sessions in this Project yet</p>
