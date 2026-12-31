@@ -24,6 +24,7 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
   - evidence: commit pass · worfy-mobile/16: the rules of the chat move into src/shared/chat · - - · dcf84a325e41a3efdd45da18c94d876ba760844b
 - [ ] `src/shared/chat/` не тянет React, DOM и Node: test по import-ам;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shared-chat-imports.test.ts` exit 0 · mac - · 76ff87f6c9cff910a1e2014c97c6c4d36c012728
+  - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/shared-chat-imports.test.ts --repeats 9, exit 0, after the review · mac - · 9abe68702e3535f9c0569fbba9e77e0420fd5e63
 - [ ] `hermes-check.mjs` зелёный на `src/shared/chat/`, `test:perf` не хуже main.
   - evidence: test-run pass · `node scripts/hermes-check.mjs` exit 0; `pnpm test:perf` exit 0, the numbers stand in the result · mac - · 76ff87f6c9cff910a1e2014c97c6c4d36c012728
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
