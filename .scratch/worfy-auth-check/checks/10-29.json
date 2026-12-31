@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "4fd85700e6fe6cf6",
+  "title": "После снятия токена красной точки нет",
+  "cannot": "system",
+  "why": "Меняет окружение самой macOS и перезапускает worfy",
+  "written_for": "32fef14af"
+}

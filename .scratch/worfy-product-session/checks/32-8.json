@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "237e190244e680c7",
+  "title": "Живая сводка в чате Product Session",
+  "cannot": "live",
+  "why": "Нужна настоящая Session: сводку пишет модель, пока советник работает",
+  "written_for": "32fef14af"
+}

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "118c15d8bbde609b",
+  "title": "Вторая Jira подключена входом в Atlassian",
+  "cannot": "account",
+  "why": "Нужен вход во второй настоящий site Jira",
+  "written_for": "32fef14af"
+}

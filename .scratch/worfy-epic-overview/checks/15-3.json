@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "67e06ca833fcb8eb",
+  "title": "Правка spec-а уходит в main через PR",
+  "cannot": "live",
+  "why": "Нужен настоящий Project и Orchestrator, который откроет PR с твоей правкой",
+  "written_for": "32fef14af"
+}

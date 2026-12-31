@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "ec71d631f99d32bc",
+  "title": "Снимок Card-а на ПК не забирает фокус",
+  "cannot": "machine",
+  "why": "Нужен ПК с Windows: текст набирается на его клавиатуре, пока worfy делает снимок",
+  "written_for": "32fef14af"
+}

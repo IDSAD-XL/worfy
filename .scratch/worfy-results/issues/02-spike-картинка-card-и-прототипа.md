@@ -77,8 +77,10 @@ worfy.
 - [ ] (вручную) Сделай: в собранном worfy на ПК пройди проверку фокуса и снимок обоими способами при масштабе окна 1 и
       2 → Должно быть: ни одного потерянного знака, картинки похожи на Card-ы.
   - needs: windows
+  - check: ../checks/02-4.json
 - [ ] (вручную) Владелец принял ADR с выбором способа (или с отказом от обоих).
   - needs: mac
+  - check: ../checks/02-5.json
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm typecheck` exit 0, `pnpm lint` exit 0, `node scripts/vitest-electron.mjs test/unit/e2e-card-snapshot-spike.test.ts` exit 0; pnpm test and ci-ok not run here · mac - · 5c8fd6e78d408c84a210bbbe78950e8e6acf709d
   - evidence: test-run pass · pnpm typecheck exit 0, pnpm lint exit 0, node scripts/vitest-electron.mjs test/unit/e2e-card-snapshot-spike.test.ts exit 0; pnpm test and ci-ok not run here · mac - · 6f85ab1b28e1bcf2815a409576f6d16937b9d2eb

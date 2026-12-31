@@ -61,6 +61,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», строка 9; «Решения �
 - [ ] (вручную) Сделай: то же в Session Codex → Должно быть: в rollout-е Codex нет ни одного настоящего значения; чат
       показывает настоящие значения; после перезапуска worfy — тоже.
   - needs: mac stable
+  - check: ../checks/09-6.json
 - [ ] (вручную) Владелец принял Epic.
   - needs: mac stable
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "c307e63d6178221f",
+  "title": "Знак @ печатается на немецкой раскладке",
+  "cannot": "machine",
+  "why": "Нужен ПК с Windows и раскладка с клавишей AltGr",
+  "written_for": "32fef14af"
+}

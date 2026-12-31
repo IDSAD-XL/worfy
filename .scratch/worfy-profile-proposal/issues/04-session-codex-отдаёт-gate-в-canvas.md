@@ -50,6 +50,7 @@ Source: [spec.md](../spec.md), «Ticket-ы», 4; «Решения без вла�
 - [ ] `pnpm lint`, `pnpm typecheck` — exit 0; `ci-ok` зелёный на head PR.
 - [ ] (вручную) На Mac владельца, в sandbox Project-е: Session Codex предлагает `workflow.ci_check`, в Session view и в
       Needs you появляется карточка, Accept пишет поле, `profile --field workflow.ci_check` печатает значение.
+  - check: ../checks/04-5.json
 
 ## Тесты
 

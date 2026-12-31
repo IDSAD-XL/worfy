@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "b46142134fa4b42f",
+  "title": "Первая Jira подключена по API token",
+  "cannot": "account",
+  "why": "Нужны настоящий site Jira и его API token",
+  "written_for": "32fef14af"
+}

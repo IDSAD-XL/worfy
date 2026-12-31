@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "2ea58b544a2a554e",
+  "title": "Health check на ПК видит токен из окружения",
+  "cannot": "machine",
+  "why": "Нужен ПК с Windows: переменная с токеном задаётся на нём",
+  "written_for": "32fef14af"
+}
