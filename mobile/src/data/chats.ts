@@ -607,7 +607,9 @@ export function createChats({
     /** Continue of a closed chat: worfy starts its Session again. Answers where the chat is from now on. */
     async resume(at: ChatPlace): Promise<ChatPlace> {
       const { node, session } = find(at)?.place ?? at
-      let [nodeId, live, now] = [node, null as string | null, session]
+      let nodeId = node
+      let now = session
+      let live: string | null
       if (node !== null && projectOf(home.get(), at.computer, at.project)?.orchestrator?.nodeId === node) {
         // Its Session started by itself would be a chat like any other.
         live = (await transport.call(at.computer, orchestratorOpen, { projectId: at.project })).sessionId

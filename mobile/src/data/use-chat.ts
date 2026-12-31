@@ -24,6 +24,8 @@ export interface OpenChat extends ChatView {
 /** Reads and follows the chat while its page is there. `at` is looked at once: another chat is another page. */
 export function useChat(at: ChatPlace): OpenChat {
   const [opened] = useState(() => (measure.begin(), at))
+  // Before the page itself, which listens from an effect after this one.
+  useEffect(() => chats.subscribe(() => chats.get(opened).lines.length > 0 && measure.read()), [opened])
   useEffect(() => chats.open(opened), [opened])
   const [place, setPlace] = useState(at)
   const view = useSyncExternalStore(chats.subscribe, () => chats.get(place))

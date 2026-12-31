@@ -26,15 +26,18 @@ export const measure = {
   begin(): void {
     if (nativeLink.measure) times = { begun: performance.now(), came: 0, letters: 0, read: 0 }
   },
+  /** The chat has lines now, and the page is about to hear of it. */
+  read(): void {
+    if (times !== null && times.read === 0) times.read = performance.now()
+  },
 }
 
 /** `there`: the chat has lines. The words for the page once they are on the screen; else empty. */
 export function useMeasure(there: boolean): string {
   const [words, setWords] = useState('')
-  if (there && times !== null && times.read === 0) times.read = performance.now()
   useEffect(() => {
     const all = times
-    if (!there || all === null || all.came === 0) return
+    if (!there || all === null || all.came === 0 || all.read === 0) return
     times = null
     // The first frame puts the lines on the screen, the second comes after it.
     requestAnimationFrame(() =>
