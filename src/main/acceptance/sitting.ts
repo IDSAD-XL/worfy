@@ -26,6 +26,7 @@ import type { AcceptanceItemRow, AcceptanceState, SittingState } from '../../sha
 import type { InvokeInput } from '../../shared/ipc/channels'
 import { OWNER_CHECK_COPIES, OWNER_CHECK_SHA, type OwnerCheckCopy, type OwnerCheckPlatform } from '../../shared/projects/action-templates'
 import type { ActionLauncher, PlacedOwnerCheck } from '../actions/launch'
+import type { AcceptancePictures } from './pictures'
 import type { AcceptanceProject, AcceptanceService } from './service'
 import { itemTextHash } from './sent-store'
 import { readSitting, writeSitting, type KeptCheck, type SittingFile } from './sitting-store'
@@ -53,6 +54,8 @@ export interface SittingSources {
   onProjectsChange?: (listener: () => void) => () => void
   /** The data folder of a Project, also of one that has left the list. */
   dataDir: (projectId: string) => string
+  /** The pictures of the Check copy that go with "Something is wrong" (./pictures.ts); without it none is kept. */
+  pictures?: Pick<AcceptancePictures, 'keep' | 'drop' | 'path' | 'forget'>
   launcher: () => Promise<Pick<ActionLauncher, 'ownerChecks'>>
   /** Whether Autopilot has a Run in the Project, or one a restart cut off is about to go on. */
   autopilotRuns: (projectId: string) => boolean
@@ -160,13 +163,14 @@ export class SittingService {
     return this.state()
   }
 
-  async answer({ id, version, answer }: SittingAnswer): Promise<SittingState> {
+  /** `png`: the picture of the Check copy that goes with a `wrong`. The channel has none: only the copy takes one. */
+  async answer({ id, version, answer }: SittingAnswer, png?: Buffer): Promise<SittingState> {
     await this.load()
     const rows = itemRows(await this.sources.acceptance.get())
     if (this.sending) throw new Error(ON_ITS_WAY)
     const check = this.parts.checks.find((each) => each.id === id)
     if (version !== this.version || check === undefined) throw new Error(OLDER_VERSION)
-    const none = { ...check, commit: null, shown: '', words: '', step: null, problem: null, sendingAt: null }
+    const none = { ...check, commit: null, shown: '', words: '', step: null, picture: undefined, problem: null, sendingAt: null }
     let next: Kept = { ...none, answer: 'skip' }
     if (answer.kind === 'broken') {
       const row = rowOf(rows, seenAs(check, answer.itemText))
@@ -174,7 +178,20 @@ export class SittingService {
       if (row !== undefined) this.sources.acceptance.placeFailed(check.projectId, rowCheckKey(row), answer.step, answer.error)
       next = goes(check) ? { ...check, problem: placeGone(answer.error) } : { ...none, answer: 'broken', problem: answer.error }
     } else if (answer.kind !== 'skip') next = judged(check, none, answer, rows)
-    this.keep({ ...this.parts, checks: this.parts.checks.map((each) => (each === check ? next : each)) })
+    const { pictures } = this.sources
+    const { projectId } = check
+    if (answer.kind === 'wrong') {
+      // The words changed later in the Acceptance view are still about what the picture shows, as long as the item is the same one.
+      const picture = png === undefined ? (next.text === check.text ? check.picture : undefined) : pictures?.keep(projectId, next, png)
+      next = { ...next, picture }
+    }
+    try {
+      this.keep({ ...this.parts, checks: this.parts.checks.map((each) => (each === check ? next : each)) })
+    } catch (error) {
+      if (next.picture !== undefined && next.picture !== check.picture) pictures?.drop(projectId, next.picture)
+      throw error
+    }
+    if (check.picture !== undefined && check.picture !== next.picture) pictures?.drop(projectId, check.picture)
     return this.state()
   }
 
@@ -300,8 +317,8 @@ export class SittingService {
     const names = new Map(this.sources.projects().map(({ id, name }) => [id, name]))
     // A Project that left the list takes its checks with it.
     const shown = (kept: readonly Kept[]): SittingState['checks'] =>
-      kept.flatMap(({ projectId, id, epic, num, item, text, twins, answer, words, step, shown: saw, commit, problem }) =>
-        names.has(projectId) ? [{ id, projectId, projectName: names.get(projectId)!, epic, num, item, text, twins, answer, words, step, shown: saw, commit, problem }] : [],
+      kept.flatMap(({ projectId, id, epic, num, item, text, twins, answer, words, step, picture, shown: saw, commit, problem }) =>
+        names.has(projectId) ? [{ id, projectId, projectName: names.get(projectId)!, epic, num, item, text, twins, answer, words, step, ...(picture === undefined ? {} : { picture }), shown: saw, commit, problem }] : [],
       )
     const unread = [...this.unread].flatMap(([projectId, reason]) => (names.has(projectId) ? [{ projectId, projectName: names.get(projectId)!, reason }] : []))
     const asked = this.prepare.filter(({ projectId }) => names.has(projectId))
@@ -397,6 +414,7 @@ export class SittingService {
       if (!listed.includes(id)) {
         try {
           writeSitting(this.sources.dataDir(id), null)
+          this.sources.pictures?.forget(id)
         } catch (error) {
           console.warn(`[acceptance] ${id}: the answers kept of a removed Project could not be deleted; tried again later`, messageOf(error))
           continue
@@ -617,12 +635,14 @@ function oneLine(text: string): string {
  * A screen of worfy was looked at in the build that ran, so its line names that copy and that commit, whatever the Stable
  * copy is by now.
  */
-function decisionOf(check: Kept, row: AcceptanceItemRow, { platform, runs }: Pick<SittingSources, 'platform' | 'runs'>, stableCommit: string | null): PlacedOwnerCheck {
+function decisionOf(check: Kept, row: AcceptanceItemRow, { platform, runs, pictures }: Pick<SittingSources, 'platform' | 'runs' | 'pictures'>, stableCommit: string | null): PlacedOwnerCheck {
   const needed = OWNER_CHECK_COPIES.find((each) => each === row.item.needs?.copy)
   const screen = row.recipe?.state === 'ready' && row.recipe.place === 'app'
   const copy: OwnerCheckCopy = screen ? (runs?.() ?? 'dev') : row.stable?.state === 'in' ? 'stable' : (needed ?? 'installed')
   const commit = screen ? check.commit : copy === 'stable' ? stableCommit : null
   const shown = oneLine(check.shown)
+  // One that is there no more, after its thirty days, is not named either.
+  const pictureFile = check.picture === undefined ? undefined : (pictures?.path(check.projectId, check.picture) ?? undefined)
   const where = [shown, ...(check.step === null ? [] : [`step ${check.step}`]), ...(check.commit === null ? [] : [`commit ${check.commit.slice(0, 7)}`])].join(', ')
   return {
     epic: check.epic,
@@ -634,7 +654,7 @@ function decisionOf(check: Kept, row: AcceptanceItemRow, { platform, runs }: Pic
     copy,
     sha: commit !== null && OWNER_CHECK_SHA.test(commit) ? commit : '-',
     words: check.answer === 'yes' ? `yes (prepared data: ${shown})` : `${check.words}\n(worfy showed: ${where})`,
-    ...(check.answer === 'yes' ? {} : { state: { place: row.recipe?.state === 'ready' ? row.recipe.place : undefined, recipe: row.item.check, step: check.step ?? undefined, build: check.commit ?? undefined } }),
+    ...(check.answer === 'yes' ? {} : { state: { place: row.recipe?.state === 'ready' ? row.recipe.place : undefined, recipe: row.item.check, step: check.step ?? undefined, build: check.commit ?? undefined, picture: pictureFile === undefined ? undefined : check.picture }, pictureFile }),
   }
 }
 

@@ -9,14 +9,14 @@
 // folder: a pid in a file could belong to another program by then.
 import { randomBytes } from 'node:crypto'
 import { execFile, spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
-import { mkdirSync, readdirSync, realpathSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { app } from 'electron'
 import { checkAnswerFileSchema, checkAskFileSchema, type CheckAnswer, type CheckAsk } from '../../shared/ipc/check-copy'
 import { findOnPath, powershellScriptCommand } from '../agent/env'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
-import { removeTree, removeTreeAsync } from '../storage/remove'
+import { removeFile, removeTree, removeTreeAsync } from '../storage/remove'
 import { killTree, type KilledChild } from '../workflow/profile'
 import { checkCopyEnv, type CopyEnvInput } from './check-copy-env'
 import { CHECK_COPIES, copyFolder, copyGit, layOut, makeRepository, type CopyData, type CopyFolder, type CopyGit, type LaidOut } from './check-copy-folder'
@@ -145,6 +145,9 @@ export interface StartInput extends CopyEvents {
 }
 
 const STDERR_KEPT = 64 * 1024
+/** More than a window of a large screen takes. */
+const PICTURE_MAX_BYTES = 50 * 1024 * 1024
+const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex')
 
 /** One copy that runs. */
 export class CheckCopy {
@@ -210,6 +213,19 @@ export class CheckCopy {
     if (!this.running) return
     writeAsk(this.folder, ask)
     if (ask.refused === null) this.expect(ask.n)
+  }
+
+  /** The picture of its window the last answer names, once: the file goes. Null when there is none, or it is no PNG. */
+  takePicture(): Buffer | null {
+    const file = this.folder.picture
+    try {
+      const found = lstatSync(file)
+      const png = found.isFile() && found.size <= PICTURE_MAX_BYTES ? readFileSync(file) : null
+      if (!found.isDirectory()) removeFile(file)
+      return png?.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE) === true ? png : null
+    } catch {
+      return null
+    }
   }
 
   /** Ends the copy: it leaves by itself, or is killed; then its folder goes. */

@@ -350,6 +350,8 @@ export interface OwnerCheckListResult extends OwnerCheckResult {
 /** A decision of ownerChecks: with where the owner looked, for the rework Ticket of a Fail. */
 export type PlacedOwnerCheck = SeenOwnerCheck & {
   state?: OwnerCheckPlace | undefined
+  /** The file of the picture `state` names, for the agent (ListedOwnerCheck). */
+  pictureFile?: string | undefined
   /** The Epic as a whole: the other checks of the Epic it goes after. One of them refused holds it back. */
   after?: readonly CheckedItem[] | undefined
 }
@@ -789,8 +791,8 @@ export class ActionLauncher {
       const messages = messagesOf(taken.map((each) => ({ ...each, itemHash: itemTextHash(each.itemText), words: session.maskedAnswer?.(each.words) ?? each.words })))!
       // The whole line stays as it is in send, the words in it too. A second look there would read them as JSON: the own word
       // `nacme` found in `\nacme` leaves a lone backslash, and no decision of the message is read. A second look at the words
-      // alone would find what this one has.
-      session.keepUnmasked?.(messages.map(({ json }) => json))
+      // alone would find what this one has. The files of the pictures: a masked path leads nowhere.
+      session.keepUnmasked?.(messages.flatMap(({ json, decisions: listed }) => [json, ...listed.flatMap(({ pictureFile = '' }) => pictureFile)]))
       const sent: PlacedOwnerCheck[] = []
       // One after the other with no await between them: no Run starts and no Session closes in the middle.
       for (const { text, decisions: listed } of messages) {

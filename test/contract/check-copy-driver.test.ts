@@ -1,13 +1,14 @@
 // The Sitting and its Check copy (worfy-guided-acceptance ticket 06, src/main/acceptance/check-copy-driver.ts) over the real Sitting
 // with its file: the process of the copy is a stand-in whose words the test says, and the queue is given. What the person
 // answers in either window counts once, and the other window goes on with it.
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CheckCopyDriver, type DriverSources, type RunningCopy } from '../../src/main/acceptance/check-copy-driver'
 import type { StartInput } from '../../src/main/acceptance/check-copy'
 import { acceptanceHandlers } from '../../src/main/ipc/acceptance'
+import { AcceptancePictures } from '../../src/main/acceptance/pictures'
 import { SittingService } from '../../src/main/acceptance/sitting'
 import { ACCEPTANCE_GROUPS, sittingAnswer, type AcceptanceItemRow, type AcceptanceRecipe, type AcceptanceState, type SittingState } from '../../src/shared/ipc/acceptance'
 import type { CheckAnswer, CheckAsk, CheckCopyState } from '../../src/shared/ipc/check-copy'
@@ -29,6 +30,8 @@ interface Fake {
   ended: boolean
   running: boolean
   seq: number
+  /** What lies in its folder as the picture of its window. */
+  picture: Buffer | null
 }
 
 let scratch: string
@@ -41,6 +44,7 @@ let sittingStates: SittingState[]
 let driver: CheckCopyDriver
 let failing: string | null
 let broken: { step: string; error: string }[]
+let pictures: AcceptancePictures
 
 const recipe = (n: number, over: Record<string, unknown> = {}): AcceptanceRecipe =>
   ({ state: 'ready', file: `demo/checks/01-${n}.json`, commit: 'abcdef1', writtenFor: 'abcdef1', title: `Check ${n}`, look: [{ do: 'Look', see: 'A row' }], prepared: ['A Session'], notReal: 'No model answers', place: 'app', open: { view: 'session', session: 'Orchestrator' }, data: 'demo/checks/data/long-talk', ...over }) as AcceptanceRecipe
@@ -60,7 +64,7 @@ const queue = (): AcceptanceState => ({ groups: ACCEPTANCE_GROUPS.map((group) =>
 const start: DriverSources['start'] = async (input, first) => {
   if (failing !== null) throw new Error(failing)
   const laid = { nodes: new Map([['Orchestrator', 'orch']]), script: 'check-copy' }
-  const fake: Fake = { input, asks: [first(laid)], ended: false, running: true, seq: 0 }
+  const fake: Fake = { input, asks: [first(laid)], ended: false, running: true, seq: 0, picture: null }
   copies.push(fake)
   const copy: RunningCopy = {
     laid,
@@ -68,6 +72,7 @@ const start: DriverSources['start'] = async (input, first) => {
       return fake.running
     },
     ask: (ask) => void fake.asks.push(ask),
+    takePicture: () => fake.picture,
     end: async () => {
       fake.ended = true
       fake.running = false
@@ -110,6 +115,7 @@ beforeEach(() => {
   sittingStates = []
   failing = null
   broken = []
+  pictures = new AcceptancePictures((id) => join(scratch, id))
   const acceptance = {
     get: async () => queue(),
     placeFailed: (_projectId: string, { item }: { item: number }, step: string, error: string) => {
@@ -118,7 +124,7 @@ beforeEach(() => {
     },
   }
   sitting = new SittingService(
-    { acceptance, projects: () => [{ id: SHOP, name: 'Shop', path: join(scratch, 'shop') }], dataDir: (id) => join(scratch, id), launcher: () => Promise.reject(new Error('nothing is sent')), autopilotRuns: () => false, orchestrator: () => Promise.reject(new Error('nothing is sent')), platform: 'mac' },
+    { acceptance, projects: () => [{ id: SHOP, name: 'Shop', path: join(scratch, 'shop') }], dataDir: (id) => join(scratch, id), pictures, launcher: () => Promise.reject(new Error('nothing is sent')), autopilotRuns: () => false, orchestrator: () => Promise.reject(new Error('nothing is sent')), platform: 'mac' },
     (state) => {
       sittingStates.push(state)
       driver.follow(state)
@@ -165,6 +171,26 @@ describe('the window for a check of a screen', () => {
     say({ kind: 'skip' })
     await until(() => expect(copy().asks).toHaveLength(3))
     expect((await sitting.get()).checks).toMatchObject([{ answer: 'wrong', words: 'The row is cut', step: 1 }, { answer: 'skip' }, { answer: null }])
+  })
+
+  it('the picture of the window comes with what is wrong; without the tick there is none', async () => {
+    await shown()
+    copy().picture = Buffer.from('a picture')
+    say({ kind: 'wrong', words: 'The row is cut', step: 1, picture: true })
+    await until(() => expect(copy().asks).toHaveLength(2))
+    say({ kind: 'wrong', words: 'Also cut', step: null, picture: false })
+    await until(() => expect(copy().asks).toHaveLength(3))
+    const { checks } = await sitting.get()
+    expect(readFileSync(pictures.path(SHOP, checks[0]!.picture!)!, 'utf8')).toBe('a picture')
+    expect(checks[1]).not.toHaveProperty('picture')
+  })
+
+  it('a picture that did not come refuses nothing: the words count without it', async () => {
+    await shown()
+    say({ kind: 'wrong', words: 'The row is cut', step: 1, picture: true })
+    await until(() => expect(copy().asks).toHaveLength(2))
+    expect((await sitting.get()).checks[0]).toMatchObject({ answer: 'wrong', words: 'The row is cut' })
+    expect((await sitting.get()).checks[0]).not.toHaveProperty('picture')
   })
 
   it('goes on when the check is answered in the Acceptance view', async () => {

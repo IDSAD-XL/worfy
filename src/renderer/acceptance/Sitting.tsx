@@ -43,7 +43,7 @@ import { useProjects } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { CheckPlace, DocumentOutlines } from './CheckPlace'
-import { WORDS_GO_PUBLIC, plainText } from './item-text'
+import { PICTURE, WORDS_GO_PUBLIC, plainText } from './item-text'
 import { AnswerMark } from './SittingSummary'
 import { useAutopilotRuns, useProjectMode } from './useAcceptance'
 import { ANSWER_TEXT, answerCheck, answered, askToFix, checksOf, draftKey, faultKey, goOn, goOnFrom, oneClick, openCheck, setDraft, showList, showSummary, startSitting, useSitting, type Draft } from './useSitting'
@@ -331,7 +331,7 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
           </div>
           {changed ? <Before check={check} typed={drafts[draftKey(check)]?.words ?? ''} /> : wrong ? null : <Given check={check} problem={problemOf(check, row)} />}
           {/* The place may be gone while the person writes: the field stays, with the words and the focus. */}
-          {wrong ? <Wrong root={root} about={about} draft={draft} onDraft={(next) => setDraft(key, next)} /> : ready !== null && fell === null ? <Look recipe={ready} shown={seen !== null} /> : null}
+          {wrong ? <Wrong root={root} about={about} pictured={!changed && check.picture !== undefined} draft={draft} onDraft={(next) => setDraft(key, next)} /> : ready !== null && fell === null ? <Look recipe={ready} shown={seen !== null} /> : null}
           {!wrong && about === null && draft.words.trim() !== '' && draft.words !== check.words ? (
             <section data-testid="sitting-unsaved">
               <h3 className="w-acc-pane__subtitle">Your words, not saved</h3>
@@ -404,6 +404,7 @@ function Answer({ check }: { check: SittingCheck }) {
     <p>
       <AnswerMark answer={check.answer} />
       {check.step === null ? null : ` step ${check.step}`}
+      {check.picture === undefined ? null : `, with ${PICTURE}`}
     </p>
   )
 }
@@ -480,15 +481,24 @@ function Look({ recipe, shown }: { recipe: AcceptanceReady; shown: boolean }) {
   )
 }
 
-/** `about`: what the words are about; null while the place is not there. */
-function Wrong({ root, about, draft, onDraft }: { root: string | undefined; about: { shown: string; commit: string | null; look: AcceptanceReady['look'] } | null; draft: Draft; onDraft: (draft: Draft) => void }) {
+interface WrongProps {
+  root: string | undefined
+  /** What the words are about; null while the place is not there. */
+  about: { shown: string; commit: string | null; look: AcceptanceReady['look'] } | null
+  /** The answer given in the check window has a picture, which other words keep. */
+  pictured: boolean
+  draft: Draft
+  onDraft: (draft: Draft) => void
+}
+
+function Wrong({ root, about, pictured, draft, onDraft }: WrongProps) {
   const mode = useProjectMode(root)
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     field.current?.focus()
   }, [])
   const look = about?.look ?? []
-  const goes = about === null ? [] : [about.shown, ...(draft.step === null ? [] : [`step ${draft.step}`]), ...(about.commit === null ? [] : [`commit ${about.commit.slice(0, 7)}`])]
+  const goes = about === null ? [] : [about.shown, ...(draft.step === null ? [] : [`step ${draft.step}`]), ...(about.commit === null ? [] : [`commit ${about.commit.slice(0, 7)}`]), ...(pictured ? [PICTURE] : [])]
   return (
     <>
       <label className="w-sitting-words">

@@ -2,7 +2,7 @@
 // it reads and writes in its folder, and when it ends. The worfy that started it is a real process, killed as a crash would;
 // that the copy is the child of it is said by the test.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -80,7 +80,7 @@ describe('the side of the copy', () => {
 
   it.each([
     ['is asked to', () => put(null)],
-    ['has no folder any more', () => rmSync(folder.root, { recursive: true, force: true, maxRetries: 5 })],
+    ['has no folder any more', () => removeTestTree(folder.root)],
   ])('ends when it %s', async (_what, happens) => {
     start()
     happens()

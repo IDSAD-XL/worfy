@@ -37,6 +37,7 @@ import type { UpdateSnapshot } from '../../shared/ipc/update'
 import { acceptByUse } from '../acceptance/by-use'
 import { CheckCopy, lastLines } from '../acceptance/check-copy'
 import { CheckCopyDriver } from '../acceptance/check-copy-driver'
+import { AcceptancePictures } from '../acceptance/pictures'
 import { readData } from '../acceptance/recipe-data'
 import { AcceptanceService } from '../acceptance/service'
 import { SittingService, type NamedInMessage } from '../acceptance/sitting'
@@ -130,6 +131,10 @@ const appLauncher = async (): Promise<ActionLauncher> => (await import('./action
 
 let shared: AcceptanceService | undefined
 
+let sharedPictures: AcceptancePictures | undefined
+/** The app's one keeper of the pictures of the checks: the Sitting puts them there, the Acceptance service clears them away. */
+const appPictures = (): AcceptancePictures => (sharedPictures ??= new AcceptancePictures((projectId) => projectStore().dataDir(projectId)))
+
 /** The app's Update module once loaded: its snapshot holds the Available update and the commit of this run. */
 let update: typeof import('./update') | undefined
 
@@ -193,6 +198,7 @@ export function appAcceptance(): AcceptanceService {
     stable: appStableSources(),
     byUse: { builds: () => readStableBuilds(dataRoot()), layout: (root) => projectLayouts().get(root) },
     recipes: { layout: (root) => projectLayouts().get(root) },
+    pictures: appPictures(),
   })
   return shared
 }
@@ -209,6 +215,7 @@ export function appSitting(): SittingService {
       projects: () => projectStore().list(),
       onProjectsChange: (listener) => projectStore().onChange(() => listener()),
       dataDir: (projectId) => projectStore().dataDir(projectId),
+      pictures: appPictures(),
       launcher: appLauncher,
       autopilotRuns: (projectId) => autopilot === undefined || autopilot.running(projectId) || autopilot.state(projectId).cutOff?.goesOn === true,
       orchestrator: openOrchestrator,

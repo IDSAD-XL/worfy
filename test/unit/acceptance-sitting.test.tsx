@@ -537,6 +537,20 @@ describe('an answer whose place does not open any more', () => {
     expect(sent('acceptance.sitting.answer').map((input) => (input as InvokeInput<'acceptance.sitting.answer'>).answer.kind)).toEqual(['broken'])
   })
 
+  it('says wherever it stands that a picture goes with it', async () => {
+    await reopen({ ...WRONG, picture: '0a1b2c3d4e5f6071.png' })
+    expect(screen.getByTestId('sitting-given').textContent).toContain('step 2, with a picture of the check windowSay 7 days')
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    expect(screen.getByTestId('sitting-goes').textContent).toContain('commit abcdef1, a picture of the check window.')
+    await click('sitting-back-to-check')
+    await click('sitting-later')
+    await click('sitting-review')
+    expect(screen.getAllByTestId('sitting-summary-row')[0]!.textContent).toContain('With a picture of the check window')
+    // Its name is for the Ticket, not for the person.
+    expect(document.body.textContent).not.toContain('0a1b2c3d4e5f6071')
+  })
+
   it('may get other words, for the place it was given on', async () => {
     await reopen(WRONG)
     await active('sitting-wrong')

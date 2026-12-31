@@ -5,7 +5,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { afterSending, countOf, heldTexts, itemRows, problemOf, refText, rowOf, whyStays } from '../../shared/acceptance/sitting'
 import type { AcceptanceState, SittingCheck } from '../../shared/ipc/acceptance'
 import { Button } from '../theme/Button'
-import { plainText } from './item-text'
+import { PICTURE, plainText } from './item-text'
 import { ANSWER_TEXT, answered, oneClick, openCheck, sendAnswers, showList, takeBack, useSitting } from './useSitting'
 
 /** Why Send is inactive with nothing but answers that cannot go. */
@@ -34,6 +34,7 @@ function Row({ queue, check, problem, action }: { queue: AcceptanceState | null;
           {check.projectName} · {refText(check)}
         </span>
         {check.answer === 'wrong' ? <q className="w-sitting-row__words">{check.words}</q> : null}
+        {check.picture === undefined ? null : <span className="w-acc-muted">With {PICTURE}</span>}
         {problem !== null ? <span className="w-acc-error">{problem}</span> : null}
       </div>
       <div className="w-sitting-row__side">

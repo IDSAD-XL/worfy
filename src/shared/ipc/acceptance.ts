@@ -272,6 +272,8 @@ export const sittingCheckSchema = z.object({
   words: z.string(),
   /** Which step of "Look here" is wrong, when the owner said it. */
   step: stepSchema,
+  /** The name of the picture of the Check copy that goes with the words; absent without one. No window gets the picture. */
+  picture: z.string().min(1).optional(),
   /** What the owner saw (shownText of src/shared/acceptance/sitting.ts), '' before an answer, and its commit. */
   shown: z.string(),
   commit: z.string().nullable(),

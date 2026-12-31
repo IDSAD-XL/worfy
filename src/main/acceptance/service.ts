@@ -23,6 +23,7 @@ import { linkPlatform } from '../link/messages'
 import type { WorkflowHub, WorkflowSubscriber } from '../workflow/watch'
 import { BuildWalk, type AskedEpic, type ByUseProject, type ByUseSources } from './by-use'
 import { readNotYet, writeNotYet, type NotYet } from './not-yet-store'
+import type { AcceptancePictures } from './pictures'
 import { RecipeReader, type RecipeSources } from './recipes'
 import { itemTextHash, readSentDecisions, writeSentDecisions, type SentDecision } from './sent-store'
 import { StableLine, isWorfyRepo, type StableLineSources } from './stable-line'
@@ -51,6 +52,8 @@ export interface AcceptanceSources {
   byUse?: ByUseSources & { platform?: ByUsePlatform }
   /** Where the Check recipes are read from; without it no row has one. `platform`: this Machine's. */
   recipes?: RecipeSources & { platform?: ByUsePlatform }
+  /** The pictures of the checks (./pictures.ts): each goes with the Pass of its item, or when it is old. */
+  pictures?: Pick<AcceptancePictures, 'tidy'>
   log?: (message: string, error: unknown) => void
 }
 
@@ -473,6 +476,7 @@ export class AcceptanceService {
       const entry = this.followed.get(project.id)
       const reason = this.unread.get(project.id)
       const model = entry?.model
+      this.sources.pictures?.tidy(project.id, model ?? null)
       if (reason !== undefined) unread.push({ projectId: project.id, projectName: project.name, reason, ...(model ? { kept: true } : {}) })
       if (!model) continue
       models.set(project.id, model)

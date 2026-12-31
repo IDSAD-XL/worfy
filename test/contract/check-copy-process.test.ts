@@ -193,6 +193,22 @@ describe('a Check copy', { timeout: ms(60_000) }, () => {
     expect(told.said.map(({ answer }) => answer.kind)).toEqual(['yes'])
   })
 
+  it('its picture is taken once, and only when it is one', async () => {
+    const { copy } = await start('shows')
+    expect(copy.takePicture()).toBeNull()
+    const png = Buffer.from('89504e470d0a1a0a0001', 'hex')
+    writeFileSync(copy.folder.picture, png)
+    expect(copy.takePicture()).toEqual(png)
+    expect(existsSync(copy.folder.picture)).toBe(false)
+    expect(copy.takePicture()).toBeNull()
+    writeFileSync(copy.folder.picture, 'no picture')
+    expect(copy.takePicture()).toBeNull()
+    // A folder is none either.
+    removeTestTree(copy.folder.picture)
+    mkdirSync(copy.folder.picture)
+    expect(copy.takePicture()).toBeNull()
+  })
+
   it('that breaks off says its last lines without the paths of this computer', async () => {
     const { copy, told } = await start('breaks')
     await until(() => expect(told.gone).toHaveLength(1))

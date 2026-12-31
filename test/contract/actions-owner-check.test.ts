@@ -486,6 +486,23 @@ describe('actions.ownerChecks: several decisions in one message (worfy-guided-ac
     }
   })
 
+  it('the file of a picture stands below the block, unmasked, in the message of its decision; the block has the name alone', async () => {
+    const h = await harness({ decisions: true, ownWords: ['pictures', '03-3.png'] })
+    await five(h)
+    const file = join(scratch, 'pictures', '03-3.png')
+    // Three are over the limit of a message: the picture is of the one in the second.
+    const given = FIVE.slice(0, 3).map((each) => ({ ...each, words: 'w'.repeat(15_000), ...(each.item === 4 ? { verdict: 'fail', state: { picture: '03-3.png' }, pictureFile: file } : {}) }))
+    await h.launcher.ownerChecks(PROJECT, given as unknown as Parameters<ActionLauncher['ownerChecks']>[1])
+    h.releases.release('turn')
+    await vi.waitFor(() => expect(h.messages()).toHaveLength(2), { timeout: ms(10_000) })
+    const [first, second] = h.messages() as [string, string]
+    expect(first).toMatch(/`$/u)
+    expect(second.split('\n').slice(5)).toEqual(['', `The picture of demo 03 item 4: ${file}`])
+    expect(blockOf(second).decisions[0]).toMatchObject({ item: 4, state: { picture: '03-3.png' } })
+    expect(JSON.stringify(blockOf(second))).not.toContain('pictures')
+    h.releases.release('turn')
+  })
+
   it('a list longer than 40,000 characters goes as two messages, each whole, in order', async () => {
     const h = await harness({ decisions: true })
     await five(h)

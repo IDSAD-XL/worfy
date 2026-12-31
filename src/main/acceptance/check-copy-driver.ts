@@ -19,7 +19,7 @@ import type { SittingService } from './sitting'
 
 type AppReady = Extract<AcceptanceReady, { place: 'app' }>
 /** What the driver uses of a copy that runs. */
-export type RunningCopy = Pick<CheckCopy, 'ask' | 'end' | 'endNow' | 'running' | 'laid'>
+export type RunningCopy = Pick<CheckCopy, 'ask' | 'takePicture' | 'end' | 'endNow' | 'running' | 'laid'>
 
 export interface DriverSources {
   acceptance: Pick<AcceptanceService, 'get'>
@@ -210,7 +210,10 @@ export class CheckCopyDriver {
     try {
       const { version } = await this.sources.sitting.get()
       const seen = { itemText: row.item.text, shown: shownText(row.recipe), commit: this.sources.build() || null }
-      await this.sources.sitting.answer({ id: check.id, version, answer: answer.kind === 'skip' ? { kind: 'skip' } : answer.kind === 'yes' ? { kind: 'yes', ...seen } : { kind: 'wrong', ...seen, words: answer.words, step: answer.step } })
+      if (answer.kind === 'wrong') {
+        const png = answer.picture ? open.copy.takePicture() : null
+        await this.sources.sitting.answer({ id: check.id, version, answer: { kind: 'wrong', ...seen, words: answer.words, step: answer.step } }, png ?? undefined)
+      } else await this.sources.sitting.answer({ id: check.id, version, answer: answer.kind === 'skip' ? { kind: 'skip' } : { kind: 'yes', ...seen } })
     } catch (error) {
       // The words stand in the strip still: the person decides what becomes of them.
       const ask = { ...open.ask, refused: { seq, text: messageOf(error) } }
