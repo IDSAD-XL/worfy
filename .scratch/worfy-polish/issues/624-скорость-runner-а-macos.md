@@ -1,7 +1,7 @@
 # 624: проверка старта знает обычную скорость macOS runner-а
 
 Type: task
-Status: open
+Status: done 2026-12-31T10:21Z
 Blocked by: None — can start immediately
 Source: CI run 52941163277, 2026-12-31: `epic-frame.spec.ts` красный на runner-е, который вдвое медленнее обычного; «отдельный Ticket» из «Итога» worfy-polish 399
 
@@ -13,7 +13,8 @@ Test старта большого Project-а измеряет скорость 
 
 ## Готово, когда
 
-- [ ] Обычное время записано по log-ам зелёных job-ов, и правило проверено на каждом из них: обычный старт проходит, вдвое более медленная worfy — нет.
+- [x] Обычное время записано по log-ам зелёных job-ов, и правило проверено на каждом из них: обычный старт проходит, вдвое более медленная worfy — нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/e2e-start-budget.test.ts` exit 0 · mac - · 1a0e644fc3285d38a4efa399e7a08510fff08b58
 
 ## Где в коде
 
