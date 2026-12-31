@@ -34,12 +34,16 @@ Source: первый Report собственной worfy владельца, 202
 
 - [ ] Замер до и после на придуманной Session (3 000 Subagent-ов, 25 000 сигналов, 60 MB текста) с подключённой Linked machine: самая долгая пауза главного потока меньше 200 ms, при первом ответе и после перезапуска индекса; сценарий стоит в `test/contract/main-thread-budget.test.ts`.
   - evidence: test-run pass · `WORFY_PERF_BUDGET=full CI=true node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session for a Linked machine" --repeats 9` exit 0; the longest block of 30 answers 131 ms, 14 368 ms before the change · mac - · 48c7b636d
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full CI=true node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t "Subagents push of a long Session for a Linked machine" --repeats 9` exit 0; 29 of 30 answers under 200 ms, one 221 ms at load average 41-69; the longest turn 79 ms of CPU time · mac - · 719c402a9
 - [ ] Contract test: главный поток стоял 35 s, ответ пришёл вовремя — вопрос отвечен, worker тот же. Worker, который и правда завис, остановлен.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0; the times scaled, 1 s for 30 s · mac - · 48c7b636d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0; the times scaled, 1 s for 30 s · mac - · 719c402a9
 - [ ] Contract test: worker остановлен нами во время загрузки — сохранённые файлы на месте; умер на файле сам — файл отложен.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0 · mac - · 48c7b636d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/transcript-index-worker.test.ts --repeats 9` exit 0 · mac - · 719c402a9
 - [ ] Contract test: замаскированный по частям ответ равен замаскированному целиком, и когда таблица растёт посреди ответа.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masked-records.test.ts --repeats 9` exit 0 · mac - · 48c7b636d
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/masked-records.test.ts --repeats 9` exit 0 · mac - · 719c402a9
 - [ ] Время `ledgerView` на индексе в 6 000 файлов, холодный и тёплый старт, до и после — в «Итог».
   - evidence: commit pass · docs(619): the pages, two Amendments and the result of the ticket · - - · 48c7b636d
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
