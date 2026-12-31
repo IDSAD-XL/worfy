@@ -1,6 +1,6 @@
 # Transcripts and usage
 
-> Перевод [английской версии](../transcripts-and-usage.md), commit `41e0de09`.
+> Перевод [английской версии](../transcripts-and-usage.md), commit `same-pr`.
 
 Четыре Feature вокруг [Session](sessions.md). **Transcript** — запись Session на экране. **Claude home** — то, что worfy читает
 из собственной папки Claude Code. **Memory** — объём памяти собственных процессов worfy, а не память Claude. **Limits** — окна
@@ -25,6 +25,15 @@
 дважды. Сообщение, которое Claude Code взял в уже идущий ход, есть в файле только как queued command, а не как сообщение
 пользователя. Файл читается с ним как с prompt-ом пользователя, поэтому сообщение остаётся на экране, когда view читает эту
 часть из файла: после перезапуска worfy или когда Autopilot снова запускает Orchestrator.
+
+**Пока история читается.** Чат, который читается дольше 150 ms, показывает серые контуры сообщений внизу, где встанут
+последние. Через 5 секунд поверх них появляются слова: «Still loading…», а в окне Linked machine с именем Studio — «Still
+loading from Studio…». Когда строки приходят, конец чата остаётся на месте. «No messages yet» значит, что история прочитана и
+пуста. История, которая не прочиталась, говорит почему, а «Retry» читает её снова. Чат, который уже показывали, сразу
+открывается на последней копии, без контуров. Пока читается история уже работающей Session, её новые сообщения видны, а
+над верхом чата стоит «Loading earlier…»; «Load earlier» во время чтения крутит то же маленькое кольцо. То же в чате
+Subagent-а и Product Session, а в секции Assistant-а — пока не пришёл его экран. В скрытом окне и когда система просит
+меньше движения, контуры не двигаются. Screen reader слышит одно сообщение, «Loading the messages…».
 
 **Compact и Detailed.** Transcript открывается в виде Compact: всё, что агент делал между двумя сообщениями (thinking, вызовы
 tools, hooks, «Added by Claude Code»), — одна строка значков по порядку. Слева время первого шага, справа число шагов и сколько
@@ -233,6 +242,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | --- | --- |
 | Разбор записей | `src/shared/transcript/parse.ts` |
 | Чтение файла от курсора | `src/main/claude-home/tail.ts` |
+| Контуры, маленькое кольцо, неудавшееся чтение; когда и с какими словами | `src/renderer/theme/kit/Skeleton.tsx`, `src/renderer/theme/kit/Spinner.tsx`, `src/renderer/theme/kit/loading.ts`, `src/renderer/session/ChatRead.tsx` |
 | Fold, строки, окно отрисовки | `src/shared/chat/fold.ts`, `src/renderer/session/row-window.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Таблицы | `src/renderer/markdown/DataTable.tsx`, `src/renderer/markdown/data-tables.ts`, `src/renderer/markdown/data-table.css`, `src/shared/markdown/table-number.ts` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |

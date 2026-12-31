@@ -491,6 +491,13 @@ describe('Results: while the list is read', () => {
     expect([screen.queryByRole('alert'), tiles().length]).toEqual([null, 1])
   })
 
+  it('a refusal that comes after a list main sent by itself does not hide that list', async () => {
+    const answer = await mountReading()
+    act(() => acceptResults({ projectId: PROJECT, results: [card('c1', HOUR)] }))
+    await answer({ ok: false, error: 'the disk is full' })
+    expect([screen.queryByRole('alert'), tiles().length]).toEqual([null, 1])
+  })
+
   it('a tile whose picture is on its way shows an outline in its place, after 150 ms; the picture or a failure ends it', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(NOW)

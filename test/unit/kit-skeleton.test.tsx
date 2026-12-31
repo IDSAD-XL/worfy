@@ -64,8 +64,10 @@ describe('Skeleton', () => {
   })
 
   it('takes the name from the link state in a window of a Linked machine, and has words before that is known', () => {
+    const linked = (...machines: { id: string; name: string }[]) => act(() => acceptLinkState({ revision: 1, linked: machines } as unknown as LinkState))
     window.history.replaceState(null, '', '/?machine=m-studio')
     try {
+      linked()
       render(
         <LoadingFromMachine>
           <Skeleton what="the messages">
@@ -75,7 +77,7 @@ describe('Skeleton', () => {
       )
       later(LOADING_LONG_MS)
       expect(screen.getByTestId('loading-long').textContent).toBe('Still loading from the Linked machine\u2026')
-      act(() => acceptLinkState({ revision: 1, linked: [{ id: 'm-studio', name: 'Studio' }] } as unknown as LinkState))
+      linked({ id: 'm-studio', name: 'Studio' })
       expect(screen.getByTestId('loading-long').textContent).toBe('Still loading from Studio\u2026')
     } finally {
       window.history.replaceState(null, '', '/')
