@@ -27,8 +27,11 @@ Source: замер 2026-12-31 на Mac владельца; нагрузка 290�
 ## Готово, когда
 
 - [ ] Test: на macOS у дочернего процесса первый в PATH — папка с одним git; при отказе `xcrun` PATH прежний; на Windows и Linux ничего не меняется.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vitest-electron.test.ts test/unit/no-rmsync.test.ts test/unit/insights-start.test.ts` exit 0 · mac - · 0a9c436a9201e832b8fc2d88d59196bd083bcdb1
 - [ ] Test: `WORFY_INSIGHTS_URL` вызывающего нет в окружении test-ов.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vitest-electron.test.ts test/unit/no-rmsync.test.ts test/unit/insights-start.test.ts` exit 0 · mac - · 0a9c436a9201e832b8fc2d88d59196bd083bcdb1
 - [ ] Замер до и после на трёх файлах test-ов с git — в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs <file>`, each alone, before and after: test/contract/changes-read.test.ts, main-branch, add-project-git exit 0 · mac - · 0a9c436a9201e832b8fc2d88d59196bd083bcdb1
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Где в коде
