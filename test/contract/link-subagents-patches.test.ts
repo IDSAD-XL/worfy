@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { HistoryMasker, type HistoryMasking } from '../../src/main/agent/session/masking'
+import { HistoryMasker, type HistoryMasking, type TableMark } from '../../src/main/agent/session/masking'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
 import type { HandlerModule } from '../../src/main/ipc/index'
@@ -213,14 +213,14 @@ describe('what is kept of the masked Subagents from one read of a Linked machine
   function readsOf(session: LongSession, masking: HistoryMasking) {
     const handler = handlerOf(handlersOf(session, masking).handlers, 'claudeHome.subagents')
     const { client } = linkedClient(true)
-    const basis = vi.spyOn(HistoryMasker.prototype, 'basisOf')
+    const mark = vi.spyOn(HistoryMasker.prototype, 'mark', 'get')
     const text = vi.spyOn(HistoryMasker.prototype, 'text')
     return async () => {
-      basis.mockClear()
+      mark.mockClear()
       text.mockClear()
       const answer = (await handler.handle({ projectRoot: session.projectRoot, sessionId: session.sessionId }, { event: { sender: client } as never })) as SubagentsAnswer
-      expect(basis).toHaveBeenCalled()
-      return { answer, basis: basis.mock.results.at(-1)!.value as string, texts: text.mock.calls.length }
+      expect(mark).toHaveBeenCalled()
+      return { answer, basis: (mark.mock.results.at(-1)!.value as TableMark).basis, texts: text.mock.calls.length }
     }
   }
   const lastTextOf = (answer: SubagentsAnswer, agentId: string) => answer.files.find((file) => file.agentId === agentId)?.finalText

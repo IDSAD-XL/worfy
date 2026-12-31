@@ -44,6 +44,7 @@ function bench(settings: () => MaskingSettings | null = () => ({ level: 'secrets
       change(next)
       table = next
     },
+    replace: (snapshot: PlaceholderTableSnapshot) => void (table = PlaceholderTable.restore(snapshot)),
   }
 }
 type Bench = ReturnType<typeof bench>
@@ -132,6 +133,45 @@ describe('a long answer masked in steps', () => {
     b.deps.store.table = read
   })
 
+  it('masks nothing twice for a table that only grows, and looks at the records done until nothing is new', async () => {
+    const b = bench()
+    const steps = turnAtEachRecord()
+    const texts = Array.from({ length: 30 }, (_, n) => (n % 10 === 0 ? `Client ${n} signs` : `Nothing in ${n}`))
+    // The names of the records 0, 10 and 20 come into the table behind them: the last one while the records are looked at for the first two.
+    for (const [turn, name] of [[12, 'Client 0'], [25, 'Client 10'], [40, 'Client 20']] as const) steps.at(turn, () => b.add((table) => void table.placeholderFor('NAME', name)))
+    const masked = vi.spyOn(HistoryMasker.prototype, 'masked')
+    const got = await inSteps(new MaskedRecords(), b, recordsOf(texts))
+    expect(masked).toHaveBeenCalledTimes(30 + 3)
+    expect([got[0], got[10], got[20]].map((record) => record?.text)).toEqual(['‹NAME_1› signs', '‹NAME_2› signs', '‹NAME_3› signs'])
+    masked.mockRestore()
+    expect(onePass(b, recordsOf(texts)).records).toEqual(got)
+  })
+
+  it('comes also when the Session gets a new value at each step, with every value that was there when the last look began', async () => {
+    const b = bench()
+    const steps = turnAtEachRecord()
+    const RECORDS = 40
+    let added = 0
+    // Each value stands in the record it is numbered by, from the first one on again when all are there.
+    for (let turn = 1; turn <= 2_000; turn++) steps.at(turn, () => b.add((table) => void table.placeholderFor('NAME', `Client ${added++}`)))
+    const got = await inSteps(new MaskedRecords(), b, recordsOf(Array.from({ length: RECORDS }, (_, n) => `for Client ${n} alone`)))
+    expect(steps.turns()).toBeLessThan(RECORDS * 10)
+    expect(steps.turns()).toBeGreaterThan(RECORDS * 2)
+    expect(got.map(({ text }) => text)).toEqual(Array.from({ length: RECORDS }, (_, n) => `for ‹NAME_${n + 1}› alone`))
+  })
+
+  it('goes on for two folders of one Session at once, each with new keys: both answers come, and no placeholder stands for two values', async () => {
+    const b = bench()
+    turnAtEachRecord()
+    const kept = new MaskedRecords()
+    const textsOf = (from: number): Made[] => recordsOf(Array.from({ length: 150 }, (_, n) => `with ${keyOf(from + n)}`))
+    const ask = (folder: string, from: number): Promise<object[][]> => kept.masked(SESSION, folder, () => historyMaskers(b.deps, folder), [{ records: textsOf(from), shape: SHAPE }])
+    const [one, two] = await Promise.all([ask('/projects/demo', 0), ask('/projects/other', 1_000)])
+    const { values } = b.snapshot()
+    for (const [answer, from] of [[one, 0], [two, 1_000]] as const) (answer[0] as Made[]).forEach(({ text }, n) => expect(values[text.slice('with '.length)]).toBe(keyOf(from + n)))
+    expect(Object.keys(values)).toHaveLength(300)
+  })
+
   it('two answers of one Session asked for at once are made one after the other', async () => {
     const b = bench()
     turnAtEachRecord()
@@ -192,6 +232,60 @@ describe('what is kept of the masked records', () => {
     expect((await inSteps(kept, b, records))[1]?.text).toBe('the sunshine of May')
     b.add((table) => void table.hide('sunshine'))
     expect((await inSteps(kept, b, records))[1]?.text).not.toContain('sunshine')
+  })
+
+  it('goes whole when a person hides a word the table had as a SECRET', async () => {
+    const b = bench()
+    b.add((table) => void table.placeholderFor('SECRET', 'sunshine'))
+    const kept = new MaskedRecords()
+    const records = recordsOf(['the sunshine of May'])
+    expect((await inSteps(kept, b, records))[0]?.text).toBe('the sunshine of May')
+    b.add((table) => void table.hide('sunshine'))
+    expect((await inSteps(kept, b, records))[0]?.text).toBe('the ‹SECRET_1› of May')
+  })
+
+  it('goes whole when a password of the table is found as a SECRET too: too short to be looked for as the one, it is as the other', async () => {
+    const b = bench()
+    b.add((table) => void table.placeholderFor('PASSWORD', 'K9q'))
+    const kept = new MaskedRecords()
+    const records = recordsOf(['the K9q of May'])
+    expect((await inSteps(kept, b, records))[0]?.text).toBe('the K9q of May')
+    b.add((table) => void table.placeholderFor('SECRET', 'K9q'))
+    expect(b.snapshot()).toMatchObject({ sought: ['‹PASSWORD_1›'], byHand: [] })
+    expect((await inSteps(kept, b, records))[0]?.text).toBe('the ‹PASSWORD_1› of May')
+  })
+
+  it('goes whole when the table lost what the last answer found: a placeholder stands for one value', async () => {
+    const b = bench()
+    const empty = b.snapshot()
+    const kept = new MaskedRecords()
+    expect(await inSteps(kept, b, recordsOf([`with ${keyOf(1)}`]))).toMatchObject([{ text: 'with ‹API_KEY_1›' }])
+    b.replace(empty)
+    b.add((table) => void table.placeholderFor('API_KEY', keyOf(2)))
+    expect(await inSteps(kept, b, recordsOf([`with ${keyOf(1)}`, `and ${keyOf(2)}`]))).toMatchObject([{ text: 'with ‹API_KEY_2›' }, { text: 'and ‹API_KEY_1›' }])
+  })
+
+  it('goes whole after an answer that failed: its finds are in no table', async () => {
+    const b = bench()
+    const kept = new MaskedRecords()
+    const [first] = recordsOf([`with ${keyOf(1)}`]) as [Made]
+    const broken = { id: 'broken', get text(): string { throw new Error('made up') } }
+    await expect(inSteps(kept, b, [first, broken])).rejects.toThrow('made up')
+    expect(kept.size).toBe(0)
+    b.add((table) => void table.placeholderFor('API_KEY', keyOf(2)))
+    expect(await inSteps(kept, b, [first])).toMatchObject([{ text: 'with ‹API_KEY_2›' }])
+  })
+
+  it('is masked again when the password a rest stood behind comes into the table after the rest', async () => {
+    const b = bench()
+    const kept = new MaskedRecords()
+    const records = recordsOf(['PASSWORD=‹PASSWORD_3›;Kq9x', 'use sunshine;Kq9x here'])
+    await inSteps(kept, b, records)
+    expect((await inSteps(kept, b, records))[1]?.text).toContain('sunshine')
+    b.add((table) => void table.takeOver({ values: { '‹PASSWORD_3›': 'sunshine' }, foreign: [], byHand: [] }))
+    const whole = onePass(b, records).records
+    expect(whole[1]?.text).not.toContain('sunshine')
+    expect(await inSteps(kept, b, records)).toEqual(whole)
   })
 
   it('goes whole when what only followed a password is found by itself: it is hidden wherever it stands from then on', async () => {
@@ -269,9 +363,10 @@ describe('the store of the tables while an answer is masked in steps', () => {
   let files = 0
   let store: MaskingStore
   let writes = 0
+  let entries: Map<string, string>
   beforeEach(() => {
     writes = 0
-    const entries = new Map<string, string>()
+    entries = new Map()
     store = new MaskingStore(join(base, `store-${(files += 1)}.json`), {
       secrets: {
         get: (key: string) => entries.get(key),
@@ -285,6 +380,20 @@ describe('the store of the tables while an answer is masked in steps', () => {
         },
       },
     })
+  })
+
+  it('has what an answer found on the disk also when another masker finished it, with nothing found by that one', async () => {
+    const deps: HistoryMasking = { settings: () => ({ level: 'secrets' }), store }
+    const steps = turnAtEachRecord()
+    steps.at(3, () => {
+      const table = store.table(SESSION)
+      table.placeholderFor('NAME', 'Zorblax')
+      store.holdTable(SESSION, table)
+    })
+    const records = recordsOf([`with ${keyOf(1)}`, 'two', 'three', 'four', 'five'])
+    await new MaskedRecords().masked(SESSION, CWD, () => historyMaskers(deps, CWD), [{ records, shape: SHAPE }])
+    expect(writes).toBe(1)
+    expect(JSON.stringify([...entries.values()])).toContain(keyOf(1))
   })
 
   it('is written once, at the end; whoever reads the table meanwhile finds the values masked so far', async () => {

@@ -637,6 +637,15 @@ interface Followed {
   placeholders: ReadonlySet<string>
 }
 
+/**
+ * A table by its first `count` values, and the settings it is masked with: a SHA-256 of them, for the table itself, with
+ * its real values, would be long to keep (worfy-polish ticket 262).
+ */
+export interface TableMark {
+  count: number
+  basis: string
+}
+
 /** A value of the table as HistoryMasker looks for it. */
 interface KnownValue {
   /** The value as the table has it, or with its whitespace collapsed. */
@@ -653,7 +662,7 @@ interface KnownValue {
   after?: Followed
   /** The spelling is a password in two values of the table: a plain word, looked for nowhere alone, and the rest behind it. */
   head?: { length: number; placeholder: string }
-  /** The place of its value in the table, by when it came there. */
+  /** The place in the table, by when it came there, of its value, or of the latest one it is looked for with (after, head). */
   at: number
   /** With other spellings or as a whole word: the spelling, or another one; made when a text first has the value. */
   pattern?: RegExp
@@ -752,6 +761,10 @@ export class HistoryMasker {
   private held: string
   /** The store's table as this masker knows it (outdated). */
   private stamp: string | undefined
+  /** The last markNow, with the JSON it is of. */
+  private marked: { held: string; mark: TableMark } | null = null
+  /** How many values the table had when the masker was made: the ones looked for in each text. */
+  readonly count: number
   /** The values of `known` from a place in the table on, by the place (meets). */
   private readonly later = new Map<number, KnownValue[]>()
 
@@ -770,6 +783,8 @@ export class HistoryMasker {
     this.stamp = store.stamp?.(session)
     const known: KnownValue[] = []
     const values = Object.entries(this.had.values)
+    this.count = values.length
+    const places = new Map(values.map(([own], at) => [own, at]))
     // One the table has as `%40` may stand with the `@` elsewhere: after all the others, for the table may have that one too.
     const plain = values.map(([own, value], at) => ({ own, value, at, spellings: [decoded(value)?.text ?? ''] }))
     // The patterns each spelling is looked for by. The same value may be one of several types, each with other spellings: a
@@ -784,9 +799,12 @@ export class HistoryMasker {
         known.push({ spelling, placeholder: this.exact.get(spelling)!, others, asItIs: false, whole: reachOf(this.table, own, spelling) === 'whole word', at })
       }
     }
-    for (const { own, value, at, spellings } of [...values.map(([own, value], at) => ({ own, value, at, spellings: [value, collapsed(value)] })), ...plain]) {
+    for (const { own, value, at: place, spellings } of [...values.map(([own, value], at) => ({ own, value, at, spellings: [value, collapsed(value)] })), ...plain]) {
       const type = this.table.soughtAs(own)
       const placeholder = this.table.first(own)
+      const followed = this.table.followed(own)
+      // What a rest follows may come into the table after it: a placeholder that stood in the text and was no value then.
+      const at = Math.max(place, ...[...(followed ?? [])].map((each) => places.get(each) ?? 0))
       // The search keeps a message with its whitespace collapsed: a value over two lines is found that way there.
       for (const spelling of new Set(spellings)) {
         if (spelling === '') continue
@@ -795,7 +813,6 @@ export class HistoryMasker {
           continue
         }
         const where = reachOf(this.table, own, spelling)
-        const followed = this.table.followed(own)
         const isText = followed !== undefined && readsAsText(value)
         if (followed !== undefined && !isText) known.push(...this.withHeads(followed, spelling, placeholder, at))
         // Before `exact` takes it: the same word may be a value of another type, which is looked for.
@@ -1031,33 +1048,40 @@ export class HistoryMasker {
     return this.table.valueOf(placeholder)
   }
 
-  /** How many values the table had when the masker was made: the ones looked for in each text. */
-  get count(): number {
-    return Object.keys(this.had.values).length
+  /**
+   * What its masking depends on besides the text: the table as the masker was made with it, the detectors' settings and the
+   * kept path. Two maskers of one mark mask a text alike: a caller may keep what one masked for the other (worfy-polish
+   * ticket 247).
+   */
+  get mark(): TableMark {
+    return { count: this.count, basis: this.basisOf(this.had, this.count) }
+  }
+
+  /** The table with what this masker found, as the store last had it from this masker (hold, save). */
+  get markNow(): TableMark {
+    if (this.marked?.held !== this.held) {
+      const now = JSON.parse(this.held) as PlaceholderTableSnapshot
+      const count = Object.keys(now.values).length
+      this.marked = { held: this.held, mark: { count, basis: this.basisOf(now, count) } }
+    }
+    return this.marked.mark
   }
 
   /**
-   * What its masking depends on besides the text: the table as it was made, the detectors' settings and the kept path.
-   * Two maskers of one basis mask a text alike: a caller may keep what one masked for the other (worfy-polish ticket 247). A
-   * SHA-256 of them: a caller keeps it, and the table itself, with its real values, would be long to keep (ticket 262).
+   * Whether this masker's table is the one of `mark` with new values behind it, under the same settings: what a masker
+   * masked by that one holds here for each text that has none of the new ones (meets, worfy-polish ticket 619).
    */
-  get basis(): string {
-    return this.basisOf(this.count)
+  goesOnFrom({ count, basis }: TableMark): boolean {
+    return count <= this.count && this.basisOf(this.had, count) === basis
   }
 
-  /**
-   * The basis of a masker made when the table had the first `count` of its values, and no more. When that masker's was the
-   * same, this one's table is that one with new values behind it, and what that one masked holds here for each text that has
-   * none of the new ones (meets, worfy-polish ticket 619). The foreign placeholders are left out: they are no values, and only the
-   * number of a new one depends on them.
-   */
-  basisOf(count: number): string {
-    const { values, rests = {}, sought = [], byHand = [] } = this.had
+  /** The basis of a masker made of the first `count` values of `table`. The foreign placeholders are left out: they are no values, and only the number of a new one depends on them. */
+  private basisOf({ values, rests = {}, sought = [], byHand = [] }: PlaceholderTableSnapshot, count: number): string {
     const first = Object.entries(values).slice(0, count)
     const known = new Set(first.map(([placeholder]) => placeholder))
-    // Sets: their order is when each was noted, and says nothing.
+    // Their order is when each was noted, and says nothing.
     const of = (placeholders: readonly string[]): string[] => placeholders.filter((each) => known.has(each)).sort()
-    const followed = Object.entries(rests).filter(([placeholder]) => known.has(placeholder))
+    const followed = of(Object.keys(rests)).map((placeholder) => [placeholder, [...rests[placeholder]!].sort()])
     return createHash('sha256').update(JSON.stringify([first, followed, of(sought), of(byHand), this.settings, [...this.keep]])).digest('hex')
   }
 
@@ -1104,22 +1128,29 @@ export class HistoryMasker {
 
   /**
    * Has the store keep the values found so far, before a turn of the event loop: whoever masks for the Session meanwhile finds
-   * them. In memory where the store can (holdTable): the disk gets them once, by save().
+   * them. In memory where the store can (holdTable): the disk gets them once, by save(). Answers whether it holds some there
+   * now that the disk does not have.
    */
-  hold(): void {
+  hold(): boolean {
     const now = JSON.stringify(this.table.snapshot())
-    if (now === this.held) return
+    if (now === this.held) return false
+    if (this.store.holdTable?.(this.session, this.table) !== true) {
+      this.save()
+      return false
+    }
     this.held = now
-    if (this.store.holdTable?.(this.session, this.table) === true) this.stamp = this.store.stamp?.(this.session)
-    else this.save()
+    this.stamp = this.store.stamp?.(this.session)
+    return true
   }
 
   /**
-   * Saves the table when the detectors added to it. When that fails the masked text goes to the Linked machine all the same
+   * Saves the table when the detectors added to it, or (`held`) when a masker before this one of the same answer left finds in
+   * the store's memory (hold). When that fails the masked text goes to the Linked machine all the same
    * (worfy-polish ticket 475), and the table is held in memory: the next read gives each value the same placeholder.
    */
-  save(): void {
-    if (!this.grew()) return
+  save(held = false): void {
+    if (!held && !this.grew()) return
+    this.held = JSON.stringify(this.table.snapshot())
     try {
       this.store.saveTable(this.session, this.table)
     } catch (error) {
