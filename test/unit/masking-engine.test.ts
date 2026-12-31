@@ -306,9 +306,7 @@ describe('A line NAME=value of an .env file', () => {
   })
 
   it('hides a quote or a bracket inside the value too, and not a quote or an ellipsis after it', () => {
-    for (const value of [`${A}'${B}`, `${A}"${B})x`, `${A}\`${B}`, `${A}(${B}`, `{${A}${B}`, `$ecr3t)${B}`, `${A}.${B};x9`, `${A}${B}>x9`]) expect(hidden(`DB_PASSWORD=${value}\nA=1`)).toEqual([value])
-    // A word that runs and the file of a redirection are none of the value (worfy-polish ticket 618).
-    for (const after of [';run', '>/x']) expect(hidden(`DB_PASSWORD=${A}.${B}${after}\nA=1`)).toEqual([`${A}.${B}`])
+    for (const value of [`${A}'${B}`, `${A}"${B})x`, `${A}\`${B}`, `${A}(${B}`, `{${A}${B}`, `$ecr3t)${B}`, `${A}.${B};x9`, `${A}.${B};run`, `${A}${B}>/x`]) expect(hidden(`DB_PASSWORD=${value}\nA=1`)).toEqual([value])
     expect(hidden(`DB_PASSWORD=${A}"${B})\nA=1`)).toEqual([`${A}"${B}`])
     // A comment after it is no second argument of a call.
     expect(hidden(`DB_PASSWORD=${A}(${B} # the old one`)).toEqual([`${A}(${B}`])
@@ -430,7 +428,7 @@ describe('A line NAME=value of an .env file', () => {
   it('says of a value only the lines find that it is no rest, and of what follows one that it is', () => {
     const found = (text: string) => maskText(text, secrets, new PlaceholderTable()).found.map(({ value, rest }) => [value, rest ?? false])
     expect(found('DB_PASSWORD=Tr0u.Kq9')).toEqual([['Tr0u.Kq9', false]])
-    expect(found(`DB_PASSWORD=${A}${B},production`)).toEqual([[`${A}${B}`, false], [',production', true]])
+    expect(found(`DB_PASSWORD=${A}${B}|production`)).toEqual([[`${A}${B}`, false], ['|production', true]])
   })
 })
 

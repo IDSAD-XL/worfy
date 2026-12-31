@@ -34,6 +34,7 @@ import {
 import { findNamedColumns } from './dumps'
 import { findNamed, namesIn } from './names'
 import { PLACEHOLDER } from './placeholders'
+import type { KnownAt } from './value-end'
 import {
   AMOUNT,
   FILE_NAME,
@@ -430,7 +431,7 @@ function valueOfAssignmentLine(text: string, name: string, at: number, opening: 
 }
 
 /** The values of the pairs of `text`, where each hidden part is HIDDEN. */
-function findPairs(text: string): Found[] {
+function findPairs(text: string, knownAt?: KnownAt): Found[] {
   const found: Found[] = []
   const hiddenEnds = new Set<number>()
   const lines = new Lines(text, hiddenEnds)
@@ -465,7 +466,7 @@ function findPairs(text: string): Found[] {
       if (span === null) return
       const find: Found = { ...span, type }
       // No shell reads a block of YAML.
-      for (const part of inBlock ? [find] : withoutCommands(text, [find])) {
+      for (const part of inBlock ? [find] : withoutCommands(text, [find], knownAt)) {
         found.push(part)
         hiddenEnds.add(part.end)
       }
@@ -529,8 +530,8 @@ const PASSES = 4
  * each a `rest`: a password findValues reads alone stays a value by itself, which the next texts of a Session are searched for.
  * A placeholder ‹TYPE_N› is never part of a find.
  */
-export function findOfDetectors(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
-  let found = findValues(text, categories, ownWords)
+export function findOfDetectors(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[], knownAt?: KnownAt): Found[] {
+  let found = findValues(text, categories, ownWords, knownAt)
   if (!categories.has('secrets')) return found
   const placeholders = Array.from(text.matchAll(PLACEHOLDER), ({ 0: placeholder, index }) => ({ start: index, end: index + placeholder.length }))
   const taken = new Uint8Array(text.length)
@@ -538,7 +539,7 @@ export function findOfDetectors(text: string, categories: ReadonlySet<MaskingCat
   let hidden: Span[] = placeholders
   for (let pass = 0; pass < PASSES; pass++) {
     const read = readWith(text, hidden)
-    const pairs = findPairs(read.text).map(({ type, ...find }) => ({ ...read.span(find), type }))
+    const pairs = findPairs(read.text, knownAt).map(({ type, ...find }) => ({ ...read.span(find), type }))
     // In the order they were found: a value up to its first mark comes before the whole line, so it stays one by itself too.
     const more = untakenParts(text, taken, pairs)
     found = [...found, ...more].sort(inTextOrder)
@@ -568,13 +569,13 @@ const ONE_CATEGORY: ReadonlySet<MaskingCategory> = new Set(['secrets'])
  * The values of findOfDetectors, and with Secrets on those after a name of names.ts, in a pair or as a column of a table. These
  * are only added: what stands in another find or a placeholder stays as it is.
  */
-export function findAllValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
-  const found = findOfDetectors(text, categories, ownWords)
+export function findAllValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[], knownAt?: KnownAt): Found[] {
+  const found = findOfDetectors(text, categories, ownWords, knownAt)
   if (!categories.has('secrets')) return found
   const names = [...namesIn(text)]
   if (names.length === 0) return found
   const whole = withoutSpaces(text, found)
-  const named: readonly Found[] = [...findNamed(whole, names, (lines) => findOfDetectors(lines, ONE_CATEGORY, [])), ...findNamedColumns(whole, names)]
+  const named: readonly Found[] = [...findNamed(whole, names, (lines) => findOfDetectors(lines, ONE_CATEGORY, [], knownAt)), ...findNamedColumns(whole, names)]
   if (named.length === 0) return found
   const taken = new Uint8Array(text.length)
   for (const { start, end } of found) taken.fill(1, start, end)

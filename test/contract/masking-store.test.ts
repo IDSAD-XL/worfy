@@ -115,12 +115,12 @@ describe('the table of a Session', () => {
     const settings = { level: 'secrets' } as const
     const store = new MaskingStore(maskingFile(root))
     const table = store.table(CLAUDE_SESSION)
-    maskText(`DB_PASSWORD=${password},production`, settings, table)
+    maskText(`DB_PASSWORD=${password}|production`, settings, table)
     store.saveTable(CLAUDE_SESSION, table)
-    const read = (from: MaskingStore): string => historyMaskers({ settings: () => settings, store: from }, '/projects/demo')(CLAUDE_SESSION).text(`the job ,production is up; ${password},production`)
+    const read = (from: MaskingStore): string => historyMaskers({ settings: () => settings, store: from }, '/projects/demo')(CLAUDE_SESSION).text(`the job |production is up; ${password}|production`)
     const again = new MaskingStore(maskingFile(root))
     expect(again.table(CLAUDE_SESSION).snapshot()).toEqual(table.snapshot())
-    expect(read(again)).toBe('the job ,production is up; ‹PASSWORD_1›‹PASSWORD_2›')
+    expect(read(again)).toBe('the job |production is up; ‹PASSWORD_1›‹PASSWORD_2›')
 
     const word = again.table(CLAUDE_SESSION)
     maskText('DB_PASS=kestrel\nX_KEY=kestrel', settings, word)
@@ -369,12 +369,12 @@ describe('the table a Session takes over from the last one of its Node (worfy-po
       for (const text of texts) maskText(text, { level: 'secrets' }, table)
       return table
     }
-    const line = `DB_PASSWORD=${first},production`
+    const line = `DB_PASSWORD=${first}|production`
     const rests = (own: PlaceholderTable, taken: PlaceholderTable) => (own.takeOver(taken.snapshot()), own.snapshot().rests)
     expect(rests(of(), of(line))).toEqual({ '‹PASSWORD_2›': ['‹PASSWORD_1›'] })
-    expect(rests(of(line), of(line, `DB_PASSWORD=${other},production`))).toEqual({ '‹PASSWORD_2›': ['‹PASSWORD_1›', '‹PASSWORD_3›'] })
+    expect(rests(of(line), of(line, `DB_PASSWORD=${other}|production`))).toEqual({ '‹PASSWORD_2›': ['‹PASSWORD_1›', '‹PASSWORD_3›'] })
     const alone = of(line)
-    alone.placeholderFor('PASSWORD', ',production')
+    alone.placeholderFor('PASSWORD', '|production')
     expect(rests(of(line), alone)).toBeUndefined()
     // ‹PASSWORD_1› is another password here: nothing tells what the rest followed.
     expect(rests(of(`DB_PASSWORD=${other}`), of(line))).toBeUndefined()

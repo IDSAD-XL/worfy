@@ -47,23 +47,41 @@ describe('a value without quotes ends where a command begins', () => {
     ';reboot',
     ';./x1.sh a',
     ';/bin/rm x',
-    ';bin/deploy x',
+    ';/opt/x1',
+    ';../x1',
+    ';~/x1 a',
+    ';"./x1"',
     ';python3 x.py',
+    ';python3.11 x.py',
+    ';mkfs.ext4 x',
     ';7z a x',
+    // Words of the language too: a command with more behind it.
+    ';find . -delete',
+    '|sort x',
+    ';if true;then rm x;fi',
+    ';rm',
+    ';rm&&ls',
+    ';rm\\nls',
     ';"rm" -rf x',
     ";'rm' -rf x",
     ';\\rm -rf x',
     ';$CMD x',
     ';${CMD} x',
+    ';$cmd x',
+    ';$HOME/x1',
     ';rm${IFS}-rf${IFS}x',
     ';(rm -rf x)',
     ';{ rm -rf x;}',
     ';[ -f x ]',
     ';A=1 rm x',
-    // A word that reads as a password, with an argument of a command behind it.
+    ';. ./x1',
+    // A word that is in no list, with an argument of a command behind it.
     '&&Kq8x --go',
-    ';Kq8x;rm -rf x',
+    ';deploy /srv/x1',
+    ';bin/deploy $X',
     '>out.txt x',
+    '<dump.sql',
+    '&>/dev/null',
     '>>/etc/hosts x',
     '</etc/hosts x',
     '>&2',
@@ -72,9 +90,23 @@ describe('a value without quotes ends where a command begins', () => {
     '|Out-File x',
     '&del /q x',
     '&&del /q x',
-    '|more',
+    '&DEL x',
+    '&%CMD%',
+    ';iex(iwr x)',
+    ';C:\\x1\\y.exe',
+    ';& ./x1.ps1',
+    '|clip.exe',
   ])('before %s', (after) => {
     for (const before of BEFORE) expect(mask(`${before}${A}${after}`)).toBe(`${before}#${after}`)
+  })
+
+  it('at the mark the command stands behind: the pieces before it stay hidden', () => {
+    // Behind `ls; NAME=`, `$env:NAME=`, `mysql -p` and `password=` of an address the detectors have always ended the value at its first mark.
+    for (const before of ['DB_PASSWORD=', 'export DB_PASSWORD=', 'tool --password ', 'tool --token=', 'curl -u bob:', 'sshpass -p ']) {
+      for (const [piece, after] of [[`;${B}`, ';rm -rf x'], ['&u=37x', '&&rm -rf x'], [';DB_HOST=db', ';rm x'], ['&rain', '|sh'], ['>kQ', ';rm x']] as const) {
+        expect(mask(`${before}${A}${piece}${after}`).replace(/#+/, '#')).toBe(`${before}#${after}`)
+      }
+    }
   })
 
   it('also when the command stands behind a space, and the mark stays with it', () => {
@@ -148,7 +180,7 @@ describe('a value in quotes', () => {
 
 describe('a value behind a name with a colon', () => {
   it('stays whole: no shell reads YAML or a sentence', () => {
-    for (const rest of ['>sales', '<sales', '<sales>x']) {
+    for (const rest of ['>sales.csv', '<sales.csv', '<sales.csv>x']) {
       for (const before of ['password: ', '  - password: ', 'db:  password: ', 'the db password: ', 'db: "token": ']) expect(mask(`${before}${A}${rest}`).replace(/#+/, '#')).toBe(`${before}#`)
     }
   })
@@ -176,20 +208,83 @@ describe('a mark that is a part of the password', () => {
     for (const quote of ['"', "'"]) expect(mask(`DB_PASSWORD=${A}${quote};rm${quote}${B};rm x`)).toMatch(/^DB_PASSWORD=#+;rm x$/)
   })
 
-  it('stays hidden with no quotes where no name of a command follows', () => {
-    for (const rest of [`;${B}`, `&${B}`, `|${B}`, `>${B}`, `;${B} is the password`, `&${B} # old`, `&amp;${B}`, `;x7`, ';DB_HOST=db', ';correcthorsebattery', `(${B}`, `$(${B}`, `)${B}`]) {
-      expect(mask(`DB_PASSWORD=${A}${rest}`).replace(/#+/, '#')).toBe(`DB_PASSWORD=#${/ .*$/.exec(rest)?.[0] ?? ''}`)
+  it('stays hidden with no quotes where no sure sign of a command follows', () => {
+    for (const rest of [
+      ...[`;${B}`, `&${B}`, `|${B}`, `>${B}`, `;${B} is the password`, `&${B} # old`, `&amp;${B}`, ';DB_HOST=db', ';correcthorsebattery', `(${B}`, `$(${B}`, `)${B}`],
+      // A word in no list with nothing behind it, or no argument; it may run all the same.
+      ...[';deploy', ';deploy now', '&winter&77', '|production', '$(deploy)', '`deploy`', '>sales', ';x7', ';/x'],
+      // One letter is none, whatever stands behind it; `%X%` and `$X` neither.
+      ...['&h&lbk7', ';r -f x', '&u=37x$f-t4', '&$x&y', ';R', '$(k(tj)'],
+      // The name of a command that goes on, and a word of the language with a mark or nothing behind it.
+      ...['&rm7', '&rmdirs', '&xsh', '&date&2024', '&cat', ';find;x', '&date # old', '&7Z x', '&$rm&x', '&Rm&x'],
+      // A bracket right behind a word is one of a password as well.
+      ...['(rm)', ')rm&x', ')cd x'],
+    ]) {
+      // A bracket or a backtick that closes at the end has always been left in sight.
+      expect(mask(`DB_PASSWORD=${A}${rest}`).replace(/#+[)`]?/, '#'), rest).toBe(`DB_PASSWORD=#${/ .*$/.exec(rest)?.[0] ?? ''}`)
     }
   })
 
-  it('stays hidden in a URL, but for a substitution', () => {
-    expect(mask(`psql postgres://bob:${A};${B}@db.example.com/x`)).toBe('psql postgres://bob:#@db.example.com/x')
-    expect(mask(`psql postgres://bob:${A}$(rm)@db.example.com/x`)).toBe('psql postgres://bob:#$(rm)@db.example.com/x')
-    expect(mask(`psql 'postgres://bob:${A}$(rm)@db.example.com/x'`)).toBe("psql 'postgres://bob:#@db.example.com/x'")
-    // An email behind a command is found as one.
-    for (const [password, shown] of [[A, '#'], [`${A}@${B}`, '##']]) {
-      const { text } = maskText(`psql postgres://bob:${password};reboot;al@example.com`, { level: 'secretsContacts' }, new PlaceholderTable())
-      expect(text.replace(/\u2039PASSWORD_\d\u203a/g, '#')).toBe(`psql postgres://bob:${shown};reboot;\u2039EMAIL_1\u203a`)
+  it('stays hidden in a URL up to its host, whatever it looks like', () => {
+    for (const rest of [`;${B}`, '&w&77', '&rm&77', '$(rm)', '`rm`', ';reboot;x', '&&./x1', '|sh']) {
+      for (const before of ['psql ', 'DATABASE_URL=', "psql '"]) expect(mask(`${before}postgres://bob:${A}${rest}@db.example.com`).replace(/#+/, '#')).toBe(`${before}postgres://bob:#@db.example.com`)
+    }
+    // Behind the host, and where none follows, a command is one.
+    expect(mask(`A_TOKEN=${B};psql postgres://bob:${A}@db.example.com;rm -rf x`)).toBe('A_TOKEN=#;psql postgres://bob:#@db.example.com;rm -rf x')
+    expect(mask(`curl https://bob:${A}@db.example.com/x?token=${B};rm;scp al@example.com`)).toBe('curl https://bob:#@db.example.com/x?token=#;rm;scp al@example.com')
+    expect(mask(`tool --token https://bob:${A};rm -rf x`)).toMatch(/;rm -rf x$/)
+    expect(mask(`curl -u bob:https://al:${A}@db.example.com/${B};rm;al@example.com`)).toBe('curl -u bob:#;rm;al@example.com')
+  })
+})
+
+/** Passwords as managers and frameworks make them, the same ones on every run. */
+describe('made-up passwords without quotes', () => {
+  const LETTERS = 'abcdefghijklmnopqrstuvwxyz'
+  const [CAPITALS, DIGITS, FEW_MARKS] = [LETTERS.toUpperCase(), '0123456789', '!@#$%^&*']
+  let seed = 0
+  const next = (below: number): number => (seed = (seed * 48271) % 2147483647) % below
+  const made = (letters: string, length: number): string => Array.from({ length }, () => letters[next(letters.length)]).join('')
+
+  const PASSWORDS: Record<string, () => string> = {
+    'a key of Django, 50 characters': () => made(LETTERS + DIGITS + '!@#$%^&*(-_=+)', 50),
+    'all of ASCII, 32': () => made(LETTERS + CAPITALS + DIGITS + '!#$%&()*+,-./:;<=>?@[]^_{|}~', 32),
+    'all of ASCII, 20': () => made(LETTERS + CAPITALS + DIGITS + '!#$%&()*+,-./:;<=>?@[]^_{|}~', 20),
+    'letters, digits and !@#$%^&*, 20': () => made(LETTERS + CAPITALS + DIGITS + FEW_MARKS, 20),
+  }
+  const FORMS: Record<string, (password: string) => string> = {
+    'an .env file': (password) => `DEBUG=1\nSECRET_KEY=${password}\nPORT=1\n`,
+    'curl -u': (password) => `curl -u bob:${password} https://example.com`,
+    'a URL': (password) => `DATABASE_URL=postgres://bob:${password.replace(/[@/?#%]/g, 'x')}@db.example.com/x`,
+  }
+  /** How many characters of the password of `text` are left in sight. */
+  const open = (text: string, password: string): number => {
+    const at = text.indexOf(password)
+    const { found } = maskText(text, { level: 'secrets' }, new PlaceholderTable())
+    return found.reduce((left, { start, end }) => left - Math.max(0, Math.min(end, at + password.length) - Math.max(start, at)), password.length)
+  }
+
+  // No rule is without one: `&rm&` may stand in a password by chance. The first version of ticket 618 opened 15 of a hundred.
+  it.each(Object.keys(PASSWORDS).flatMap((kind) => Object.keys(FORMS).map((form) => [kind, form])))('%s, in %s: at most 2 of 1000 show six characters or more', (kind = '', form = '') => {
+    seed = 618
+    const COUNT = 4000
+    let shown = 0
+    for (let i = 0; i < COUNT; i++) {
+      const password = (PASSWORDS[kind]?.() ?? '').replace(/^\W/, 'k')
+      const text = FORMS[form]?.(password) ?? ''
+      if (open(text, form === 'a URL' ? password.replace(/[@/?#%]/g, 'x') : password) >= 6) shown++
+    }
+    expect(shown / COUNT).toBeLessThanOrEqual(0.002)
+  })
+
+  it('words joined by a mark show nothing', () => {
+    const WORDS = 'summer rain tiger lily blue sky winter gate horse river stone cloud happy green apple music coffee night date time find cat make home go kill'.split(' ')
+    const pick = (): string => WORDS[next(WORDS.length)] ?? ''
+    seed = 619
+    for (let i = 0; i < 2000; i++) {
+      const mark = '&;|'[next(3)] ?? ''
+      for (const password of [[pick(), pick(), made(DIGITS, 2)].join(mark), [pick() + made(DIGITS, 2), pick(), pick()].join(mark)]) {
+        expect(mask(`DB_PASSWORD=${password}\nPORT=1`).replace(/#+/, '#'), password).toBe('DB_PASSWORD=#\nPORT=1')
+      }
     }
   })
 })

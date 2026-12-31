@@ -42,7 +42,7 @@ export interface MaskingResult {
 export function maskText(text: string, settings: MaskingSettings, table: PlaceholderTable): MaskingResult {
   table.noteForeign(text)
   const categories = enabledCategories(settings.level, settings.categories)
-  const found: MaskedValue[] = findAllValues(text, categories, settings.ownWords ?? []).map(({ start, end, type, rest }) => ({
+  const found: MaskedValue[] = findAllValues(text, categories, settings.ownWords ?? [], table.knownAt).map(({ start, end, type, rest }) => ({
     start,
     end,
     value: text.slice(start, end),

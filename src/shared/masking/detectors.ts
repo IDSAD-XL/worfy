@@ -27,7 +27,7 @@ import {
 import { findDumpValues } from './dumps'
 import { decoded } from './encoded'
 import { PLACEHOLDER } from './placeholders'
-import { commandAfter, partsOf, valueParts } from './value-end'
+import { commandAfter, type KnownAt, partsOf, valueParts } from './value-end'
 import { FILE_OR_VERSION_OR_TIME, isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, spellingPattern, withoutClosingMarks } from './words'
 
 /** A value found in a text: `text.slice(start, end)`. */
@@ -1291,13 +1291,13 @@ const MARKS_ONLY = /^[,;&|)}\]>/.:!\u2026]*$/
 
 /**
  * `found` without what runs in the values of a command line (partsOf in value-end.ts): `rm` of `DB_PASSWORD=x1y2;rm -rf .` stays
- * in sight. What stands behind a substitution in a value is a rest of it.
+ * in sight. What stands behind a substitution in a value is a rest of it. Nothing is cut from a value that `knownAt` tells.
  */
-export function withoutCommands<T extends Found>(text: string, found: readonly T[]): T[] {
+export function withoutCommands<T extends Found>(text: string, found: readonly T[], knownAt?: KnownAt): T[] {
   return found.flatMap((find): T[] => {
     const { start, end, type } = find
     if (VALUE_TYPES[type] !== 'secrets' || type === 'PRIVATE_KEY') return [find]
-    const parts = valueParts(text, start, end)
+    const parts = valueParts(text, start, end, knownAt)
     if (parts.length === 1 && parts[0]?.start === start && parts[0].end === end) return [find]
     return parts
       .filter((part) => !MARKS_ONLY.test(text.slice(part.start, part.end)))
@@ -1365,9 +1365,9 @@ function findWords(text: string, words: readonly string[]): Found[] {
  * placeholder ‹TYPE_N› is never part of a find. A find of command-forms.ts is joined with those it overlaps. One of
  * ADDING_DETECTORS leaves them as they are and takes the rest of its value: `DB_PASSWORD=ab12)cd` is `ab12` and `)cd`. The
  * table then has `ab12` alone too, and HistoryMasker finds it in a later text. The commands in a find are cut off first
- * (withoutCommands).
+ * (withoutCommands), but for a value that `knownAt` tells.
  */
-export function findValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
+export function findValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[], knownAt?: KnownAt): Found[] {
   const bareEnd = bareEnds(text)
   const detectors: readonly Detector[] = [...DETECTORS, { type: 'WORD', find: (all) => findWords(all, ownWords) }]
   const columns = findDumpValues(text)
@@ -1375,12 +1375,11 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
     .map((found) => ({ ...found, rank: -1 }))
   const candidates: (Found & { rank: number })[] = columns.concat(
     detectors.flatMap((detector, rank) =>
-      categories.has(VALUE_TYPES[detector.type]) ? withoutCommands(text, detector.find(text, bareEnd)).map((found) => ({ ...found, rank })) : [],
+      categories.has(VALUE_TYPES[detector.type]) ? withoutCommands(text, detector.find(text, bareEnd), knownAt).map((found) => ({ ...found, rank })) : [],
     ),
   )
   // `Kq9x@7Wz2@db.example.com` of a URL has no email in it: of `7Wz2@db.example.com` the part from the `@` on is left, a rest.
-  // The email behind a command in such a password (withoutCommands) stays one: `|x1|bob@example.com`.
-  const closing = new Set(categories.has('secrets') ? urlPasswords(text).flatMap(({ first, end }) => (first < end && commandAfter(text, first, end) === end ? [end] : [])) : [])
+  const closing = new Set(categories.has('secrets') ? urlPasswords(text).flatMap(({ first, end }) => (first < end ? [end] : [])) : [])
   for (const email of closing.size > 0 ? candidates.filter(({ type }) => type === 'EMAIL') : []) {
     const at = text.indexOf('@', email.start)
     if (closing.has(at)) Object.assign(email, { start: at, rest: true })
@@ -1391,7 +1390,7 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   // every kept find, quadratic on a text of thousands of finds.
   const taken = new Uint8Array(text.length)
   for (const match of text.matchAll(PLACEHOLDER)) taken.fill(1, match.index, match.index + match[0].length)
-  const forms = categories.has('secrets') ? withoutCommands(text, findCommandForms(text, bareEnd)).filter(({ start, end }) => !taken.subarray(start, end).includes(1)) : []
+  const forms = categories.has('secrets') ? withoutCommands(text, findCommandForms(text, bareEnd), knownAt).filter(({ start, end }) => !taken.subarray(start, end).includes(1)) : []
   const found: Found[] = []
   for (const { start, end, type, rest } of candidates) {
     if (taken.subarray(start, end).includes(1)) continue
@@ -1404,6 +1403,7 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   const more = withoutCommands(
     text,
     ADDING_DETECTORS.flatMap((detector) => detector.find(text, bareEnd)),
+    knownAt,
   )
   return [...joined, ...untakenParts(text, taken, more)].sort((a, b) => a.start - b.start)
 }

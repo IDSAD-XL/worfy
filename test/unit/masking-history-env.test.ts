@@ -202,11 +202,10 @@ describe('A password of a line NAME=value in the history of a Linked machine', (
 })
 
 describe('What stands after a password in a message, in the history of a Linked machine (worfy-polish ticket 459)', () => {
-  const RESTS = [',production', ',enabled', ';Uid=sa;Pwd=', ';PORT=5432']
-  /** What runs behind the password is no rest of it (worfy-polish ticket 618). */
-  const COMMANDS = ['|production', ';restart', '&&./run']
+  const RESTS = ['|production', ';restart', ',enabled', ';Uid=sa;Pwd=', ';PORT=5432']
 
-  it.each(COMMANDS)('%s stays in sight right after the password too, and is no value of the table', (command) => {
+  // What runs behind the password by a sure sign is no rest of it (worfy-polish ticket 618).
+  it.each(['&&./run', ';reboot'])('%s, a command, stays in sight right after the password too, and is no value of the table', (command) => {
     const line = `DB_PASSWORD=${PASSWORD}${command}`
     const got = session(line, [line, `then ${PASSWORD}${command}`, `the job ${command} is up`])
     expect(got.later).toEqual([`DB_PASSWORD=\u2039PASSWORD_1\u203a${command}`, `then \u2039PASSWORD_1\u203a${command}`, `the job ${command} is up`])
@@ -216,8 +215,27 @@ describe('What stands after a password in a message, in the history of a Linked 
   it('a command that an earlier version put into the table stays hidden right behind its password alone', () => {
     const table = new PlaceholderTable()
     const first = table.placeholderFor('PASSWORD', PASSWORD)
-    table.placeholderFor('PASSWORD', ';restart', first)
-    expect(session('A=1', [`then ${PASSWORD};restart`, 'the job ;restart is up'], table).later).toEqual(['then \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a', 'the job ;restart is up'])
+    table.placeholderFor('PASSWORD', ';reboot', first)
+    expect(session('A=1', [`then ${PASSWORD};reboot`, 'the job ;reboot is up'], table).later).toEqual(['then \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a', 'the job ;reboot is up'])
+  })
+
+  // `rm` alone would be a command. What the table has whole, from a text with quotes, is the password in any text (worfy-polish ticket 618).
+  it('a password with a command in it that the table has whole is hidden whole in every form', () => {
+    const whole = `${PASSWORD}&rm&${OTHER}`
+    const { later, table } = session(`DB_PASSWORD='${whole}'`, [`curl -u bob:${whole} https://x.dev`, `login with ${whole}`])
+    expect(later).toEqual(['curl -u bob:\u2039PASSWORD_1\u203a https://x.dev', 'login with \u2039PASSWORD_1\u203a'])
+    // In a message to the agent too, with a command behind it in sight.
+    expect(maskText(`curl -u bob:${whole};rm -rf x`, SETTINGS, table).text).toBe('curl -u bob:\u2039PASSWORD_1\u203a;rm -rf x')
+    expect(maskText(`tool --password ${whole}`, SETTINGS, table).text).toBe('tool --password \u2039PASSWORD_1\u203a')
+    expect(maskText(`password: ${whole}`, SETTINGS, table).text).not.toContain('rm')
+    // A text that only starts as the known one is another one.
+    const short = new PlaceholderTable()
+    short.placeholderFor('PASSWORD', `${PASSWORD};rm`)
+    expect(maskText(`curl -u bob:${PASSWORD};rmdir x`, SETTINGS, short).text).toBe('curl -u bob:\u2039PASSWORD_2\u203a;rmdir x')
+    // What the table has as the rest of a password alone ends no value.
+    const rest = new PlaceholderTable()
+    rest.placeholderFor('PASSWORD', ';reboot', rest.placeholderFor('PASSWORD', PASSWORD))
+    expect(maskText('curl -u bob:;reboot', SETTINGS, rest).text).toBe('curl -u bob:;reboot')
   })
 
   it.each(RESTS)('%s stays readable where it is text, and hidden right after the password', (rest) => {
@@ -230,7 +248,7 @@ describe('What stands after a password in a message, in the history of a Linked 
   })
 
   it.each([
-    ['a digit', ',prod7'],
+    ['a digit', '|prod7'],
     ['a number', ';5432'],
     ['capitals and small letters mixed', '|qWeRtYu'],
     ['16 characters', '|correcthorsebattery'],
@@ -244,41 +262,41 @@ describe('What stands after a password in a message, in the history of a Linked 
 
   it('is hidden behind a password that is a word itself, in another letter case too', () => {
     // `horse` is not looked for (reach), so nothing else says that the two are one password.
-    const { later } = session('DB_PASSWORD=horse,battery', ['then horse,battery', 'then HORSE,battery', 'a mule,battery'])
-    expect(later).toEqual(['then horse\u2039PASSWORD_2\u203a', 'then HORSE\u2039PASSWORD_2\u203a', 'a mule,battery'])
+    const { later } = session('DB_PASSWORD=horse|battery', ['then horse|battery', 'then HORSE|battery', 'a mule|battery'])
+    expect(later).toEqual(['then horse\u2039PASSWORD_2\u203a', 'then HORSE\u2039PASSWORD_2\u203a', 'a mule|battery'])
   })
 
   it('is hidden behind any secret the text has hidden, and not behind an own word', () => {
     const known = new PlaceholderTable()
     known.placeholderFor('WORD', 'Acme')
-    const { later } = session(`DB_PASSWORD=${PASSWORD},production`, [`curl -u bob:${NEW},production https://example.com`, 'for Acme,production', 'for \u2039TOKEN_7\u203a,production'], known)
+    const { later } = session(`DB_PASSWORD=${PASSWORD}|production`, [`curl -u bob:${NEW}|production https://example.com`, 'for Acme|production', 'for \u2039TOKEN_7\u203a|production'], known)
     expect(later[0]).not.toMatch(new RegExp(`${NEW}|production`))
-    expect(later[1]).toBe('for \u2039WORD_1\u203a,production')
+    expect(later[1]).toBe('for \u2039WORD_1\u203a|production')
     expect(later[2]).toBe('for \u2039TOKEN_7\u203a\u2039PASSWORD_2\u203a')
   })
 
   it('is a value like any other once it is found by itself or hidden by hand', () => {
-    const alone = session(`DB_PASSWORD=${PASSWORD},production`, ['A=1', 'the job ,production is up'])
-    expect(alone.later[1]).toBe('the job ,production is up')
-    alone.table.placeholderFor('PASSWORD', ',production')
-    expect(session('A=1', ['the job ,production is up'], alone.table).later).toEqual(['the job \u2039PASSWORD_2\u203a is up'])
+    const alone = session(`DB_PASSWORD=${PASSWORD}|production`, ['A=1', 'the job |production is up'])
+    expect(alone.later[1]).toBe('the job |production is up')
+    alone.table.placeholderFor('PASSWORD', '|production')
+    expect(session('A=1', ['the job |production is up'], alone.table).later).toEqual(['the job \u2039PASSWORD_2\u203a is up'])
 
     // Found by itself first, it stays so when a password has it after it.
     const first = new PlaceholderTable()
-    first.placeholderFor('PASSWORD', ',production')
-    expect(session(`DB_PASSWORD=${PASSWORD},production`, ['the job ,production is up'], first).later).toEqual(['the job \u2039PASSWORD_1\u203a is up'])
+    first.placeholderFor('PASSWORD', '|production')
+    expect(session(`DB_PASSWORD=${PASSWORD}|production`, ['the job |production is up'], first).later).toEqual(['the job \u2039PASSWORD_1\u203a is up'])
 
-    const byHand = session(`DB_PASSWORD=${PASSWORD},production`, []).table
-    expect(byHand.hide(',production')).toBe('\u2039PASSWORD_2\u203a')
-    expect(session('A=1', ['the job ,production is up'], byHand).later).toEqual(['the job \u2039PASSWORD_2\u203a is up'])
+    const byHand = session(`DB_PASSWORD=${PASSWORD}|production`, []).table
+    expect(byHand.hide('|production')).toBe('\u2039PASSWORD_2\u203a')
+    expect(session('A=1', ['the job |production is up'], byHand).later).toEqual(['the job \u2039PASSWORD_2\u203a is up'])
   })
 
   it('does not open a secret that stands in it', () => {
     // A word hidden by hand is looked for (reach).
     const byHand = new PlaceholderTable()
     byHand.hide('kestrel')
-    const { later } = session(`DB_PASSWORD=${PASSWORD},kestrel`, ['the job ,kestrel is up', `then ${PASSWORD},kestrel`], byHand)
-    expect(later).toEqual(['the job ,\u2039SECRET_1\u203a is up', 'then \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a'])
+    const { later } = session(`DB_PASSWORD=${PASSWORD}|kestrel`, ['the job |kestrel is up', `then ${PASSWORD}|kestrel`], byHand)
+    expect(later).toEqual(['the job |\u2039SECRET_1\u203a is up', 'then \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a'])
   })
 
   it('does not come back as a value when a password in the history has it after it', () => {
@@ -300,7 +318,7 @@ describe('What stands after a password in a message, in the history of a Linked 
     const letters = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ'
     const password = (): string => Array.from({ length: 10 }, (_, at) => (at % 3 === 2 ? pick([...'23456789']) : pick([...letters]))).join('')
     const names = ['DB_PASSWORD', 'API_TOKEN', 'SQL_SECRET', 'DB_PASS']
-    const rests = [...RESTS, ...COMMANDS, '', ';DB_PASSWORD=', ')', '|DB_PASS=']
+    const rests = [...RESTS, '&&./run', ';reboot', '', ';DB_PASSWORD=', ')', '|DB_PASS=']
     for (let count = 0; count < 1500; count += 1) {
       const [first, second, third] = [password(), password(), password()]
       const line = (value: string): string => `${pick(names)}=${value}${pick(rests)}`

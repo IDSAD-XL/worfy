@@ -66,23 +66,29 @@ the mark stays in the text, and the table holds the password alone. A mark in th
 inline code is a part of the password, and so is one at the end when the password has a `{` or `<` of its own.
 
 **The next command stays in sight.** A value of a secret in a command line ends where a shell runs something else, so a
-permission request shows each word that runs: `DB_PASSWORD=X;rm -rf .` goes as `DB_PASSWORD=‹PASSWORD_1›;rm -rf .`. This
-is one rule for all forms of a secret (`src/shared/masking/value-end.ts`):
+permission request shows it: `DB_PASSWORD=X;rm -rf .` goes as `DB_PASSWORD=‹PASSWORD_1›;rm -rf .`. Masking does not know
+whether a shell reads the text, and an `.env` file has passwords with the same marks, so only a sure sign ends a value.
+This is one rule for all forms of a secret (`src/shared/masking/value-end.ts`):
 
-- Without quotes a value ends before `;`, `&`, `|`, `<` or `>`, in PowerShell and cmd too, when what stands behind the
-  mark reads as a command or a file: a name (`rm`, `python3`, `Remove-Item`), a path (`./run`), a variable (`$CMD`), a
-  file of a redirection (`>out.txt`), or any word with an option, a path from the root or a variable behind it
-  (`;Kq8x --go`). When a value has several marks and one of them ends it, all from the first mark on is shown.
-- A substitution is shown and the value on both sides of it is hidden, in double quotes too: `"X$(rm -rf .)Y"`. The same
-  holds for `` `…` `` and `<(…)`. The secrets inside a substitution are hidden as anywhere.
-- In single quotes nothing runs, so the value is hidden whole, and in double quotes all but a substitution is. A mark
-  behind a backslash is a part of the password, but in `set NAME=…` of cmd, which has no such escape. A string of JSON and
-  the value of a pair `name: value` are read by no shell: only the rules below hold for them.
-- In doubt the value goes on: `X;7Wz2`, `X;correcthorsebattery`, `X;DB_HOST=db` and `X&amp;Y` are hidden whole.
+- Without quotes a value ends before `;`, `&` or `|`, in PowerShell and cmd too, when one of these stands behind the mark:
+  the name of a known command (`rm`, `python3`, `Remove-Item`, `del`; the list is in
+  `src/shared/masking/command-names.ts`), any name of two letters or more with an option, a path from the root or a
+  variable behind it (`;deploy --all`), a path (`./run`, `/usr/bin/x`, `C:\x`) or a variable (`$CMD`). A name that is a
+  word of the language too (`find`, `date`, `go`) counts with a space and more of the line behind it. Before `<` and `>`
+  a value ends when a path or a file with an extension follows (`>out.txt`).
+- The value ends at the mark the command stands behind: of `X;Kq8;rm -rf .` only `;rm -rf .` is shown.
+- A substitution with such a command in it is shown and the value on both sides of it is hidden, in double quotes too:
+  `"X$(rm -rf .)Y"`. The same holds for `` `…` `` and `<(…)`. The secrets inside a substitution are hidden as anywhere.
+- In single quotes the value is hidden whole. In double quotes all but such a substitution is, whatever file the quotes
+  stand in: `password = "X$(rm)Y"` of a TOML file shows `$(rm)`. A mark behind a backslash is a part of the password, but
+  in `set NAME=…` of cmd, which has no such escape. A string of JSON, the value of a pair `name: value` and the password
+  of a URL before its `@host` are never cut.
+- A password the Session's table has whole, from a text with quotes for one, is hidden whole in any text.
+- In doubt the value goes on: `X;7Wz2`, `X&rain&2024`, `X;DB_HOST=db` and `X&amp;Y` are hidden whole.
 
-So a password with such a mark, pasted without quotes, shows its end when that end reads as a command: `X&user`. In
-quotes it is hidden whole. And a program with a name like a password (`X;Kq8x`) is hidden when no option, path or
-variable stands right behind it.
+So a command in no list with no option, path or variable behind it is hidden though it runs: `X;deploy`, `X;deploy now`.
+And a password without quotes shows its end when a piece of it reads as a command by chance (`X&rm&Y`): at most 2 of 1000
+random passwords show six characters or more, a share a test holds. In single quotes none does.
 
 **A line `NAME=value`.** Where a secret name starts a line, as in an `.env` file, with no space around `=`, the value
 goes up to a space, the next command or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its
@@ -473,12 +479,12 @@ password beside one the table knows is hidden: `DB_PASSWORD=X;API_TOKEN=Y` shows
 new password gets one placeholder together with what stands beside it, the table holds the password alone too, so a later
 text that repeats it is masked, and so is a password found inside a value the table knows whole. The rest of such a line,
 and of a pair `password: value`, is in the table to be put back in place of its placeholder. When it reads as a word or the
-next setting (`,production`, `,enabled`, `;Uid=sa;Pwd=`, `;PORT=5432`), it is hidden only right behind the value it followed or behind
-another secret, and `the job ,production is up` stays as it is; a value of the table inside it is hidden all the same. Any
+next setting (`|production`, `;restart`, `,enabled`, `;Uid=sa;Pwd=`, `;PORT=5432`), it is hidden only right behind the value it followed or behind
+another secret, and `the job |production is up` stays as it is; a value of the table inside it is hidden all the same. Any
 other may be the second half of a password and is hidden wherever it stands: with a digit in it, with capitals and small
 letters mixed, 16 characters long without a mark, behind another mark (`)battery`), or with a value under the name of a
 secret (`;Pwd=hunter`). In a table saved by an earlier version each rest is hidden everywhere. A Session masked by an earlier
-version may hold a command as such a rest (`;restart`): there it stays hidden right behind the same password. Two values
+version may hold a command as such a rest (`;reboot`): there it stays hidden right behind the same password. Two values
 of the table that overlap in a text are hidden as one.
 A value in the input of a tool, or in another object an agent wrote, is read with the key it stands under: the
 `password` of an MCP call `{"user": "app", "password": "…"}` is hidden, with one placeholder whatever marks it has, in a
