@@ -70,9 +70,10 @@ Source: [spec.md](../spec.md), «Ticket-ы», 5; «Решение», 1–3; «Р
   - evidence: review pass · PR #2832 · - - · 22ebe8a45161265d5bce1ac08a96ecd89b47ba50
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/48253386765/job/148141394526 · ci - · 22ebe8a45161265d5bce1ac08a96ecd89b47ba50
-- [ ] (вручную) Сделай: в Stable worfy открой Session Orchestrator-а, переключи на Sequence, листай ходы → Должно быть:
+- [x] (вручную) Сделай: в Stable worfy открой Session Orchestrator-а, переключи на Sequence, листай ходы → Должно быть:
       chip tool и аргумент читаются, ответы на строке вызова, шапка не обрезана.
   - needs: mac stable
+  - evidence: owner-check pass · 2026-12-31: все 3 норм (the three windows of the copy, trial of worfy-guided-acceptance/01) · mac stable · 38fb544d4
 
 ## Итог
 
