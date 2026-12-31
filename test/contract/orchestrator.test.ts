@@ -74,6 +74,8 @@ let scratch: string
 let repo: string
 /** Registries of the test, closed before its folder goes, so no late write lands in a removed folder. */
 let registries: SessionRegistry[] = []
+/** The Layout stores of the test, written before its folder goes, for the same reason. */
+const layouts: LayoutStore[] = []
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-orchestrator-')))
@@ -89,6 +91,7 @@ beforeEach(() => {
 afterEach(async () => {
   for (const registry of registries) registry.closeAll()
   registries = []
+  for (const layout of layouts.splice(0)) layout.flushAll()
   vi.unstubAllEnvs()
   await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
@@ -115,6 +118,7 @@ const NO_FACTS: TranscriptFacts = { model: null, statusBlock: null }
 /** One run of the app: a Layout store over the data folder, a registry on the fake agent, the Orchestrators. */
 function harness(options: HarnessOptions = {}) {
   const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
+  layouts.push(layout)
   const requests: QueryRequest[] = []
   const fake = fakeQueryFactory({ scriptsDir: options.scripts ?? scriptsDir, script: options.script ?? 'orchestrator', record: options.record, releases: options.releases })
   const factory = options.factory?.(fake) ?? fake
@@ -708,8 +712,10 @@ describe('Orchestrator status block built by the app', () => {
       const registry = new SessionRegistry({ sessionsOf: () => codex, partsOf: () => ({ capabilities: codexCapabilities, commands: codexCommands }) })
       registries.push(registry)
       const views: OrchestratorView[] = []
+      const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
+      layouts.push(layout)
       const orchestrators = new Orchestrators({
-        layout: new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 }),
+        layout,
         projectPath: () => repo,
         registry,
         vendor: () => 'codex',

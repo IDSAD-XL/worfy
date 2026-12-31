@@ -56,6 +56,7 @@ const ANSWER = 'ANSWER-TEXT-the notes are written'
 
 const roots: string[] = []
 const registries: SessionRegistry[] = []
+const journals: SessionStatesJournal[] = []
 const children: ChildProcess[] = []
 afterEach(async () => {
   for (const registry of registries.splice(0)) registry.closeAll()
@@ -65,6 +66,7 @@ afterEach(async () => {
     child.kill('SIGKILL')
     await exited
   }
+  for (const journal of journals.splice(0)) await journal.flush()
   for (const root of roots.splice(0)) removeTestTree(root)
 })
 
@@ -138,7 +140,9 @@ function registryWithJournal(root: string, folder: string): { registry: SessionR
   )
   const registry = new SessionRegistry({ sessionsOf: (vendor) => (vendor === 'codex' ? codex : claude) })
   registries.push(registry)
-  return { registry, journal: journalSessionStates(registry, folder) }
+  const journal = journalSessionStates(registry, folder)
+  journals.push(journal)
+  return { registry, journal }
 }
 
 const kinds = (lines: SessionStateLine[]): string[] => lines.map((each) => each.kind)

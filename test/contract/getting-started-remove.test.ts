@@ -227,6 +227,7 @@ async function app(options: Options = {}) {
   })
   cleanups.push(
     () => closeSessions(registry),
+    () => layout.flushAll(),
     () => terminals.closeAll(),
   )
   const state = new GettingStartedState(data)

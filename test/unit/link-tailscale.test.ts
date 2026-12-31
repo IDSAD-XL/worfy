@@ -7,7 +7,7 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { findTailscale, parseTailscaleStatus, readTailscalePeers, runTailscaleCli, TAILSCALE_TIMEOUT_MS } from '../../src/main/link/tailscale'
 import { directStartEnv, launchEnv } from '../e2e/launch-env'
 import { removeTestTree } from '../remove'
@@ -188,7 +188,9 @@ describe('readTailscalePeers', () => {
 // The default runner against a shell script in place of the CLI; Windows does not start a script as a program.
 describe.skipIf(process.platform === 'win32')('runTailscaleCli', () => {
   const script = (body: string): string => {
-    const file = join(mkdtempSync(join(tmpdir(), 'worfy-tailscale-')), 'tailscale')
+    const dir = mkdtempSync(join(tmpdir(), 'worfy-tailscale-'))
+    onTestFinished(() => removeTestTree(dir))
+    const file = join(dir, 'tailscale')
     writeFileSync(file, `#!/bin/sh\n${body}\n`)
     chmodSync(file, 0o755)
     return file

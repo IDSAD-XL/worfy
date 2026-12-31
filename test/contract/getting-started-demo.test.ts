@@ -44,6 +44,7 @@ let harnessHome: string
 let data: string
 let gitConfig: string
 let registries: SessionRegistry[] = []
+const layouts: LayoutStore[] = []
 
 beforeEach(() => {
   scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-gs-demo-')))
@@ -56,9 +57,15 @@ beforeEach(() => {
   writeFileSync(gitConfig, '[user]\n\tname = Demo Tester\n\temail = demo@example.com\n')
 })
 
-afterEach(() => {
-  for (const registry of registries) registry.closeAll()
+afterEach(async () => {
+  for (const registry of registries) {
+    const sessions = registry.list().map((session) => registry.get(session.sessionId))
+    registry.closeAll()
+    await Promise.all(sessions.map((session) => session.exited()))
+  }
   registries = []
+  // What a store holds back would make the folder again after the removal.
+  for (const layout of layouts.splice(0)) layout.flushAll()
   removeTestTree(scratch)
 })
 
@@ -120,6 +127,7 @@ interface Options {
 async function app(options: Options = {}) {
   const projects = new ProjectStore(data, runGit, () => Promise.resolve(null))
   const layout = new LayoutStore((projectId) => projects.dataDir(projects.get(projectId).id), { delayMs: 0 })
+  layouts.push(layout)
   const settings = new SessionSettingsStore((projectId) => projects.dataDir(projects.get(projectId).id))
   const requests: QueryRequest[] = []
   const fake = fakeQueryFactory({ scriptsDir: AGENT_SCRIPTS, script: 'orchestrator' })

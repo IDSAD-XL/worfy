@@ -1372,8 +1372,9 @@ describe('a Codex Session: the process', () => {
   })
 
   it('a thread Codex cannot resume rejects the start and leaves no process', async () => {
-    const home = join(mkdtempSync(join(realpathSync(tmpdir()), 'worfy-codex-home-')), 'home')
-    roots.push(home)
+    const root = mkdtempSync(join(realpathSync(tmpdir()), 'worfy-codex-home-'))
+    roots.push(root)
+    const home = join(root, 'home')
     mkdirSync(home)
     const at = fake('resume', { WORFY_CODEX_HOME: home })
     const into = { asks: [] as Ask[], refused: [] as [string, string, RefusalDetails][], stderr: [] as string[], spawned: [] as AgentProcess[] }

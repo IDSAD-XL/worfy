@@ -89,9 +89,12 @@ export function installAttentionCore(sources: AttentionSources): { core: Attenti
   const report = sources.health.current()
   if (report !== null) guard('the Health check report', healthAttention)(core, report)
   guard('the Limits', limitsAttention)(core, sources.limits.snapshot())
+  let stopped = false
   for (const project of sources.projects()) {
     sources.journal.recent(project.id).then(
       guard('the Autopilot journal', (runs: JournalEvent[][]) => {
+        // Read to its end after the stop: an item would be written into the data folder of a core that is gone.
+        if (stopped) return
         const from = core.catchUpFrom(project.id)
         for (const line of runs.flat()) if (Date.parse(line.at) >= from) autopilotAttention(core, line)
       }),
@@ -105,6 +108,7 @@ export function installAttentionCore(sources: AttentionSources): { core: Attenti
   return {
     core,
     stop: () => {
+      stopped = true
       clearInterval(timer)
       for (const stop of stops) stop()
     },

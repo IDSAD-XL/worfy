@@ -24,7 +24,7 @@ import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexSessions } from '../../src/main/vendors/codex/session'
 import { LIVE_SESSIONS_FILE, LIVE_SESSIONS_VERSION, type LiveSession } from '../../src/shared/agent/live-sessions'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
-import { removeTestTree } from '../remove'
+import { removeTestTree, saveLayoutNow } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 import { ghWorld } from './gh-world'
@@ -189,6 +189,7 @@ afterEach(async () => {
     child.kill('SIGKILL')
     await exited
   }
+  await saveLayoutNow()
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
   removeTestTree(scratch)

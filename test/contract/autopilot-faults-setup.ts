@@ -419,8 +419,11 @@ export function faultRun(options: FaultRunOptions = {}) {
   // went answered "Project folder not found" and logged it after the file's last test.
   const prReads = new Set<Promise<unknown>>()
   const workflowReads = new Set<Promise<unknown>>()
+  // And the Layouts: what a store holds back would make the folder again after the removal.
+  const layouts: LayoutStore[] = []
   cleanups.push(async () => {
     while (prReads.size > 0 || workflowReads.size > 0) await Promise.allSettled([...prReads, ...workflowReads])
+    for (const each of layouts) each.flushAll()
     removeTestTree(scratch)
   })
   const repo = join(scratch, 'repo')
@@ -574,6 +577,7 @@ export function faultRun(options: FaultRunOptions = {}) {
   const picks = new Map<string, SessionSettings>()
   const capabilities: Record<VendorId, Capabilities> = { claude: CLAUDE_CAPABILITIES, codex: CODEX_CAPABILITIES }
   const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
+  layouts.push(layout)
   const orchestrators = new Orchestrators({
     layout,
     projectPath: () => repo,

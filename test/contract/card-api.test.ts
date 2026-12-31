@@ -464,8 +464,10 @@ describe('a Card\'s data written (worfy-polish ticket 393)', () => {
     electron.windows = [1, 2].map((id) => ({ isDestroyed: () => false, webContents: { id, send: (channel: string, payload: unknown) => sent.push({ to: id, channel, payload }) } }))
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     electron.windows = []
+    // The journal of the Sessions makes its folder again when it is written after the removal.
+    await (await import('../../src/main/agent/app-registry')).sessionStatesWritten()
     vi.unstubAllEnvs()
   })
 

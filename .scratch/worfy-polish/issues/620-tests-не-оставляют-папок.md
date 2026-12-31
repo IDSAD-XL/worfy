@@ -1,7 +1,8 @@
 # 620: Test-ы не оставляют папок во временной папке
 
 Type: task
-Status: open
+Status: claimed 2026-12-31T04:45Z
+Branch: worfy-polish/620
 Blocked by: None — can start immediately
 Source: уборка диска 2026-12-31: 40 000 папок test-ов во временной папке Mac
 
