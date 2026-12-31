@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { invoke } from '../../ipc'
 import { label } from '../../shortcuts/match'
 import { failureReason } from '../../../shared/ipc/channels'
 import { MAX_REQUEST_CHARS, REQUEST_CANCELLED } from '../../../shared/ipc/terminal-ai-request'
 import { SHORTCUTS } from '../../../shared/shortcuts'
 import { refusalHere } from '../../../shared/terminal-ai/limits-note'
+import { atWallTime } from '../../wall-time'
 import { focusIsNowhere } from './terminal-focus'
-import { keepRequestDraft, readRequestDraft } from './terminal-request-draft'
+import { keepRequestDraft, readRequestDraft, type RequestDraft } from './terminal-request-draft'
 
 // Command request of Terminal AI from the keyboard: ⌘I in a Terminal Node opens this small panel
 // over its screen (the key and the state of the panel are in TerminalNode.tsx). The user writes
@@ -45,15 +46,26 @@ interface TerminalAiRequestProps {
 export default function TerminalAiRequest({ projectId, nodeId, busy, top, draftKey, asked, line, onClose }: TerminalAiRequestProps) {
   const [text, setText] = useState(() => readRequestDraft(draftKey)?.text ?? '')
   const [sending, setSending] = useState(false)
-  const [message, setMessage] = useState<string | null>(() => readRequestDraft(draftKey)?.message ?? null)
+  const [{ message, over }, setNote] = useState<Pick<RequestDraft, 'message' | 'over'>>(() => {
+    const draft = readRequestDraft(draftKey)
+    return draft === undefined || (draft.over !== null && draft.over <= Date.now()) ? { message: null, over: null } : draft
+  })
   const panel = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const pending = useRef(false)
 
-  const say = (note: string | null) => {
-    setMessage(note)
-    keepRequestDraft(draftKey, { message: note })
-  }
+  const say = useCallback(
+    (words: string | null, until: number | null = null) => {
+      const note = { message: words, over: until }
+      setNote(note)
+      keepRequestDraft(draftKey, note)
+    },
+    [draftKey],
+  )
+  // A refusal of the Limits is true until their reset and no longer.
+  useEffect(() => {
+    if (over !== null) return atWallTime(over, () => say(null))
+  }, [over, say])
 
   useEffect(() => {
     if (asked > 0) field.current?.focus()
@@ -87,7 +99,8 @@ export default function TerminalAiRequest({ projectId, nodeId, busy, top, draftK
       // The user may have gone on to another field meanwhile: the focus stays there.
       onClose(focusIsNowhere(panel.current) || panel.current?.contains(document.activeElement) === true)
     } else if (panel.current !== null) {
-      say(result.ok ? (result.value.ok ? null : refusalHere(result.value)) : failureReason('terminalAi.request', result.error))
+      const refusal = result.ok ? (result.value.ok ? null : refusalHere(result.value)) : { words: failureReason('terminalAi.request', result.error) }
+      say(refusal?.words ?? null, refusal?.over)
     }
   }
 

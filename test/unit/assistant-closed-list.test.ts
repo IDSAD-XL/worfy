@@ -18,7 +18,7 @@ import type { DutyActionMode, ShownItem } from '../../src/shared/assistant/dutie
 import { RESUME_MARGIN_MS } from '../../src/shared/autopilot/resume-at'
 import { AUTO_LOOK_MS, runClosedListAuto, type ClosedListAuto } from '../../src/main/assistant/actions/auto'
 import { ClosedList, WAKES_PER_DAY, type ActionTarget } from '../../src/main/assistant/actions/closed-list'
-import { actionJournalFile, actionJournalPath, type ActionJournal } from '../../src/main/assistant/actions/journal'
+import { actionJournalFile, actionJournalPath, memoryActionJournal, type ActionJournal } from '../../src/main/assistant/actions/journal'
 import { LimitsWaits } from '../../src/main/assistant/actions/limits-waits'
 import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { sessionAttention } from '../../src/main/assistant/core/sources'
@@ -417,8 +417,8 @@ describe('wake an Orchestrator while the week of another model is used up', () =
     })
   const started = (w: World): void => w.emit(ORCH, { type: 'subagent', phase: 'started', taskId: `t${w.now()}`, toolUseId: null, description: 'verifier', subagentType: null, status: null })
   /** Idle since minute 0, and awake to nobody yet. */
-  const standing = (): World => {
-    const w = world()
+  const standing = (options: { journal?: ActionJournal } = {}): World => {
+    const w = world(undefined, options)
     w.mode('wake-orchestrator', 'self')
     w.open(ORCH)
     w.endTurn(ORCH)
@@ -427,13 +427,15 @@ describe('wake an Orchestrator while the week of another model is used up', () =
   /**
    * `minutes` of main's pass, a look a minute; answers the minutes of the wakes. Woken, the Orchestrator ends its turn at
    * once: `continues`, after it sent its Subagents on, which are refused again until minute `free` and work on after it.
+   * `at`: what happens at a minute, before the look.
    */
-  const pass = (w: World, minutes: number, { continues, free, restartAt }: { continues: boolean; free: number; restartAt?: number }): number[] => {
+  const pass = (w: World, minutes: number, { continues, free, restartAt, at = {} }: { continues: boolean; free: number; restartAt?: number; at?: Record<number, () => void> }): number[] => {
     const from = w.now()
     const woken: number[] = []
     let loop = auto(w)
     for (let minute = 1; minute <= minutes; minute += 1) {
       w.set(from + minute * MIN)
+      at[minute]?.()
       if (minute === restartAt) {
         loop.stop()
         loop = auto(w, w.makeList())
@@ -510,6 +512,108 @@ describe('wake an Orchestrator while the week of another model is used up', () =
     expect(pass(w, 60, { continues: false, free: 180 })).toEqual([15])
     w.setLimits({ windows: {} })
     expect(pass(w, 60, { continues: false, free: 180 })).toEqual([1])
+  })
+
+  it.each([
+    ['without a restart of worfy', undefined],
+    ['worfy started again at that moment', 1],
+  ])('two models that wait and the first is reset before its time: one wake at once, and the next at the reset of the second; %s (worfy-polish ticket 615)', (_name, restartAt) => {
+    const w = standing()
+    usedUp(w, { sonnet: 180, haiku: 600 })
+    expect(pass(w, 60, { continues: false, free: 600 })).toEqual([15])
+    // Haiku still waits, 540 minutes from now.
+    usedUp(w, { haiku: 540 })
+    expect(pass(w, 12 * 60, { continues: false, free: 540, ...(restartAt === undefined ? {} : { restartAt }) })).toEqual([1, 540])
+    expect(w.session(ORCH).sent[1]).toMatch(/used up: Haiku until/u)
+  })
+
+  describe.each([
+    ['without a restart of worfy', undefined],
+    ['worfy started again meanwhile', 10],
+  ])('each reset of each model has its wake (worfy-polish ticket 615); %s', (_name, restartAt) => {
+    const restart = restartAt === undefined ? {} : { restartAt }
+
+    it('a late answer told of room for the first model, and it is refused again with the same reset', () => {
+      const w = standing()
+      usedUp(w, { sonnet: 180, haiku: 1000 })
+      expect(pass(w, 60, { continues: false, free: 1000 })).toEqual([15])
+      usedUp(w, { haiku: 940 })
+      expect(pass(w, 1, { continues: false, free: 940 })).toEqual([1])
+      usedUp(w, { sonnet: 119, haiku: 939 })
+      expect(pass(w, 1200, { continues: false, free: 939, ...restart })).toEqual([119, 939])
+      expect(w.session(ORCH).sent[2]).toMatch(/used up: Haiku until/u)
+    })
+
+    it('a model used up after the wake resets before the one that waited then', () => {
+      const w = standing()
+      usedUp(w, { haiku: 1000 })
+      expect(pass(w, 60, { continues: false, free: 1000 })).toEqual([15])
+      usedUp(w, { sonnet: 240, haiku: 940 })
+      expect(pass(w, 1200, { continues: false, free: 940, ...restart })).toEqual([240, 940])
+    })
+
+    it('the only model that waits is told free and refused again, twice: one wake for it, and one at its reset', () => {
+      const w = standing()
+      usedUp(w, { sonnet: 180 })
+      expect(pass(w, 60, { continues: false, free: 180 })).toEqual([15])
+      const at = { 1: () => w.setLimits({ windows: {} }), 2: () => usedUp(w, { sonnet: 118 }), 40: () => w.setLimits({ windows: {} }), 41: () => usedUp(w, { sonnet: 79 }) }
+      expect(pass(w, 600, { continues: false, free: 120, at, ...restart })).toEqual([1, 120])
+    })
+  })
+
+  it('a model used up and reset before the Orchestrator is shown as standing again has its wake (worfy-polish ticket 615)', () => {
+    const w = standing()
+    usedUp(w, { haiku: 1000 })
+    expect(pass(w, 16, { continues: false, free: 1000 })).toEqual([15])
+    usedUp(w, { sonnet: 9, haiku: 984 })
+    expect(pass(w, 60, { continues: false, free: 984 })).toEqual([14])
+  })
+
+  it('a reset that is told anew each time it comes is worth two wakes, not one a minute (worfy-polish ticket 615)', () => {
+    const w = standing()
+    usedUp(w, { sonnet: 61, haiku: 1000 })
+    expect(pass(w, 60, { continues: false, free: 1000 })).toEqual([15])
+    let woken = 0
+    for (let minute = 1; minute <= 300; minute += 1) {
+      usedUp(w, { sonnet: 0.5, haiku: 941 - minute })
+      // main looks at each change of the Limits.
+      w.list.noteLimits()
+      woken += pass(w, 1, { continues: false, free: 1000 }).length
+    }
+    expect(woken).toBe(2)
+  })
+
+  it('an item the Assistant has already been asked about gets no wake after each reset of the own window (worfy-polish ticket 615)', () => {
+    const w = standing()
+    const day = 24 * 60
+    const at = Object.fromEntries(
+      [600, 1200].flatMap((minute) => [
+        [minute, () => w.setLimits({ windows: { five_hour: { utilization: 1, resetsAt: (w.now() + 60 * MIN) / 1000, status: 'rejected', receivedAt: w.now(), source: 'sdk' } } })],
+        [minute + 60, () => w.setLimits({ windows: {} })],
+      ]),
+    )
+    expect(pass(w, day, { continues: false, free: day, at })).toEqual([15])
+    expect(w.escalated).toHaveLength(1)
+  })
+
+  it('a line of the journal of before the names: held until its time, or until the first model is free (worfy-polish ticket 615)', () => {
+    const kept = memoryActionJournal()
+    const old: ActionJournal = { append: (line) => kept.append(line), lines: () => kept.lines().map((line) => ({ ...line, modelResets: undefined })) }
+    const w = standing({ journal: old })
+    usedUp(w, { sonnet: 180, haiku: 1000 })
+    expect(pass(w, 60, { continues: false, free: 1000 })).toEqual([15])
+    expect(old.lines()[0]).toMatchObject({ modelsWaitUntil: w.now() + 120 * MIN })
+    expect(pass(w, 10, { continues: false, free: 1000, restartAt: 1 })).toEqual([])
+    usedUp(w, { haiku: 930 })
+    expect(pass(w, 930, { continues: false, free: 930, restartAt: 1 })).toEqual([1, 930])
+  })
+
+  it('a reset time told again a little later is the same wait: no wake for it (worfy-polish ticket 615)', () => {
+    const w = standing()
+    usedUp(w, { sonnet: 180 })
+    expect(pass(w, 60, { continues: false, free: 180 })).toEqual([15])
+    usedUp(w, { sonnet: 125 })
+    expect(pass(w, 110, { continues: false, free: 180 })).toEqual([])
   })
 
   it('until the reset the Assistant is refused as main is; the click of the user goes, with the same text', () => {

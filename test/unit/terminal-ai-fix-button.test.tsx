@@ -299,6 +299,22 @@ describe('the Fix button of a Terminal Node', () => {
     expect(screen.getByTestId('terminal-fix-refused').textContent).toMatch(/: Limits reached until Oct 14, 08:05$/)
   })
 
+  it('a refusal of the Limits leaves the window at their reset (worfy-polish ticket 615)', async () => {
+    const main = await terminalNode({ available: true })
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
+    await answer(callsOf(main, 'terminalAi.fix.run')[0], { ok: true, value: { ok: false, message: 'Limits reached until 14:20', until: Date.now() + 30 * 60_000 } })
+    act(() => void vi.advanceTimersByTime(30 * 60_000 - 1))
+    expect(screen.queryByTestId('terminal-fix-refused')).not.toBeNull()
+    act(() => void vi.advanceTimersByTime(1))
+    expect(screen.queryByTestId('terminal-fix-refused')).toBeNull()
+    // By this clock the reset is over already, by that of the Terminal's Machine it is not: the press gets its answer all the same.
+    fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
+    await answer(callsOf(main, 'terminalAi.fix.run')[1], { ok: true, value: { ok: false, message: 'Limits reached until 14:20', until: Date.now() - 60_000 } })
+    act(() => void vi.advanceTimersByTime(60_000))
+    expect(screen.queryByTestId('terminal-fix-refused')).not.toBeNull()
+  })
+
   it('an error of the channel shows the handler\'s own reason', async () => {
     const main = await terminalNode({ available: true })
     fireEvent.click(screen.getByRole('button', { name: 'Fix' }))

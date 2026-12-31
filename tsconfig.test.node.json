@@ -39,6 +39,7 @@
     "src/renderer/projects/read-only-now.ts",
     "src/renderer/projects/review-offer.ts",
     "src/renderer/toast/toasts.ts",
+    "src/renderer/wall-time.ts",
     "src/renderer/getting-started/hints.ts",
     "src/renderer/getting-started/highlight.ts",
     "src/renderer/changes/highlight.ts",

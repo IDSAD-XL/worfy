@@ -43,6 +43,58 @@ describe('time on screen', () => {
     expect(texts()).toEqual([])
   })
 
+  // worfy-polish ticket 615.
+  describe('an error that is over at a known time', () => {
+    const over = (minutes: number): ToastInput => ({ kind: 'error', text: `over in ${minutes}`, key: 'limits', until: Date.now() + minutes * 60_000 })
+
+    it('closes then, by one timer; shown again with another time, or without one, it goes by that', () => {
+      showToast(over(90))
+      expect(vi.getTimerCount()).toBe(1)
+      vi.advanceTimersByTime(90 * 60_000 - 1)
+      expect(texts()).toEqual(['over in 90'])
+      vi.advanceTimersByTime(1)
+      expect(texts()).toEqual([])
+      expect(vi.getTimerCount()).toBe(0)
+
+      showToast(over(5))
+      showToast(over(10))
+      vi.advanceTimersByTime(9 * 60_000)
+      expect(texts()).toEqual(['over in 10'])
+      showToast(error('failed', { key: 'limits' }))
+      expect(vi.getTimerCount()).toBe(0)
+      vi.advanceTimersByTime(60 * 60_000)
+      expect(texts()).toEqual(['failed'])
+    })
+
+    it('goes by the clock on the wall: gone within a minute after a sleep of the computer over that time', () => {
+      showToast(over(90))
+      vi.setSystemTime(Date.now() + 8 * 60 * 60_000)
+      vi.advanceTimersByTime(60_000)
+      expect(texts()).toEqual([])
+    })
+
+    it('is over in the queue too: it does not come out after that time', () => {
+      const shown = Array.from({ length: MAX_SHOWN }, (_, index) => showToast(error(`failed ${index}`)))
+      showToast(over(1))
+      expect(all()).toContain('over in 1')
+      expect(texts()).not.toContain('over in 1')
+      vi.advanceTimersByTime(60_000)
+      expect(all()).not.toContain('over in 1')
+      dismissToast(shown[0]!)
+      expect(texts()).toEqual(['failed 1', 'failed 2'])
+    })
+
+    it('stays while the pointer is on it, and closes as it leaves', () => {
+      const id = showToast(over(1))
+      holdToast(id, 'hover', true)
+      vi.advanceTimersByTime(5 * 60_000)
+      expect(texts()).toEqual(['over in 1'])
+      holdToast(id, 'hover', false)
+      vi.advanceTimersByTime(0)
+      expect(texts()).toEqual([])
+    })
+  })
+
   it('an action button runs its handler and closes the toast; a throwing handler still closes it', () => {
     const undo = vi.fn()
     const id = showToast({ kind: 'action', text: 'Archived 3 finished sessions', key: 'batch-1', actions: [{ label: 'Undo', run: undo }] })
