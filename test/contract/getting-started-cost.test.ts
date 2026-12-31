@@ -44,6 +44,7 @@ let repo: string
 let data: string
 let scripts: string
 let registries: SessionRegistry[] = []
+const layouts: LayoutStore[] = []
 
 beforeEach(() => {
   scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-gs-cost-')))
@@ -60,6 +61,8 @@ beforeEach(() => {
 afterEach(() => {
   for (const registry of registries) registry.closeAll()
   registries = []
+  // A layout.json written after the removal would make the folder again.
+  for (const layout of layouts.splice(0)) layout.flushAll()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
 })
@@ -74,6 +77,7 @@ async function app(options: { failStarts?: number; savedSession?: string } = {})
     )
   }
   const layout = new LayoutStore((projectId) => join(data, projectId), { delayMs: 0 })
+  layouts.push(layout)
   const settings = new SessionSettingsStore((projectId) => join(data, projectId))
   const calls: FakeCall[] = []
   const inputs: string[] = []

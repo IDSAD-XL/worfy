@@ -201,6 +201,9 @@ const CONTINUE = expect.stringMatching(CUT)
 
 /** The Orchestrator cut off in a turn a minute ago, its Project paused or not, and the continuation of this start run; `prompts` are its messages. */
 async function startAfterRestart(paused: boolean, options: { queue?: LiveSession['queue']; kind?: LiveSession['kind']; state?: LiveSession['state']; vendor?: Agent; beforeRun?: () => void | Promise<void> } = {}) {
+  // As worfy at its quit. afterEach reaches the store of the last start alone: a change this one still held was written
+  // after the folder was gone, and made it again.
+  await saveLayoutNow()
   vi.resetModules()
   const { continueAfterRestart, sharedOrchestrators } = await import('../../src/main/agent/app-orchestrators')
   const { sharedNodeSessions } = await import('../../src/main/agent/app-node-sessions')

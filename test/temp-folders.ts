@@ -1,6 +1,6 @@
 // The folders a test file makes in the temporary folder of the machine, and which of them it left there (worfy-polish
-// ticket 620). 40 000 of them had filled the owner's disk: a test that never removed its folder, and more often one that
-// did, before a late write of the application made the folder again with one file in it.
+// ticket 620). In a few days 40 000 of them were left on one computer: by a test that never removed its folder, and more
+// often by one that did, before a late write of the application made the folder again with one file in it.
 //
 // The folders are told by the calls that make them, not by a listing of the temporary folder before and after the file:
 // the files of a run go side by side, and beside them runs of other checkouts, so a listing also shows theirs. A folder
