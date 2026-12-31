@@ -1182,7 +1182,8 @@ describe('scripts/ci-scope.mjs', () => {
       mkdirSync(join(repo, dirname(file)), { recursive: true })
       writeFileSync(join(repo, file), `${texts[file] ?? ''}changed ${Math.random()}\n`)
     }
-    if (files.length > 0) git('add', '-A')
+    // By their names, not -A: a commit then holds these files and nothing a case before it left in the folder.
+    if (files.length > 0) git('--literal-pathspecs', 'add', '--', ...files)
     git('commit', '-q', '--allow-empty', '-m', 'change')
   }
 
@@ -1367,10 +1368,8 @@ describe('scripts/ci-scope.mjs', () => {
       return result.expect?.['mobile']
     }
     const checked = ['src/shared/masking/detectors.ts', 'scripts/hermes-check.mjs', 'scripts/hermes-expressions.mjs', 'src/main/link/service.ts', 'test/contract/link-bench.ts', 'mobile/src/App.tsx', 'package.json', CI_PATH]
-    for (const file of checked) {
-      expect(needs(['src/main/index.ts', file]), file).toBe(true)
-      expect(needs([file], 'push'), `push of ${file}`).toBe(false)
-    }
+    for (const file of checked) expect(needs(['src/main/index.ts', file]), file).toBe(true)
+    expect(needs(checked, 'push')).toBe(false)
     for (const file of ['src/main/index.ts', 'src/sharedx/a.ts', 'src/renderer/shared/a.ts', 'test/unit/plain.test.ts', 'scripts/other.mjs', 'harness/bin/ticket', 'mobile/README.md', 'mobiles/a.ts', 'README.md']) {
       expect(needs([file]), file).toBe(false)
     }
@@ -1407,10 +1406,8 @@ describe('scripts/ci-scope.mjs', () => {
       'scripts/hermes-expressions.mjs',
       'test/contract/link-bench.ts',
     ]
-    for (const file of checked) {
-      expect(needs([file]), file).toBe(true)
-      expect(needs([file], 'push'), `push of ${file}`).toBe(false)
-    }
+    for (const file of checked) expect(needs([file]), file).toBe(true)
+    expect(needs(checked, 'push')).toBe(false)
     // The rest of the shared code and the tests in Node: mobile on Linux checks them, and a macOS runner stays free.
     for (const file of ['src/shared/ipc/channels.ts', 'src/shared/shortcuts.ts', 'mobile/test/transport.test.ts', 'mobile/README.md', 'src/main/index.ts', 'scripts/hermes-check.mjs', 'package.json']) {
       expect(needs([file]), file).toBe(false)
