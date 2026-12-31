@@ -3,21 +3,8 @@ import XCTest
 /** The app with the made-up computers of src/demo/: no worfy and no network. Each scene is a state of the table in the spec. */
 final class DemoTest: Hands {
   private func open(_ scene: String) {
-    stop()
     app.launchEnvironment["WORFY_DEMO"] = scene
-    app.launch()
-  }
-
-  /**
-   * Ends the app. A slow Simulator sometimes says after a minute that it "failed to terminate" an app that is gone by then
-   * (CI run 52941163277, 2026-12-31): that alone is no fault of the app. One that still runs is.
-   */
-  private func stop() {
-    let slow = XCTExpectedFailure.Options()
-    slow.isStrict = false
-    slow.issueMatcher = { $0.compactDescription.contains("Failed to terminate") }
-    XCTExpectFailure("The Simulator was slow to say that the app has ended", options: slow) { app.terminate() }
-    XCTAssertTrue(app.wait(for: .notRunning, timeout: 20), "The app still runs")
+    start()
   }
 
   /** The row of a computer on the first page, by the beginning of its words. */

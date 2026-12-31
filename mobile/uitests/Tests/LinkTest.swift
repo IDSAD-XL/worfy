@@ -9,7 +9,7 @@ final class LinkTest: Hands {
 
   /** A Simulator keeps the Keychain of the run before, also when the app was deleted meanwhile. */
   private func startEmpty() {
-    app.launch()
+    start()
     let first = app.textFields["address"]
     let found = app.buttons["Delete them and link anew"]
     let computer = app.buttons.matching(identifier: "computer").firstMatch
@@ -33,8 +33,7 @@ final class LinkTest: Hands {
     try shot("real-worfy")
 
     // The link is kept: the app finds the computer again by itself, also after it was away from the front.
-    app.terminate()
-    app.launch()
+    start()
     try appears(row(), 40)
     XCUIDevice.shared.press(.home)
     app.activate()
@@ -43,7 +42,7 @@ final class LinkTest: Hands {
 
   /** The app was deleted and installed again since the test above. */
   func testTheLinkOutlivesTheApp() throws {
-    app.launch()
+    start()
     appears(element("found"), 40)
     appears(app.staticTexts[try given("NAME")])
     try shot("real-found")
@@ -53,13 +52,13 @@ final class LinkTest: Hands {
 
   /** The person at the computer changed what the phone may do. */
   func testTheComputerIsShownAsItIs() throws {
-    app.launch()
+    start()
     try appears(row(), 40)
     try shot("real-\(given("WORDS"))")
   }
 
   func testForgetEndsTheLink() throws {
-    app.launch()
+    start()
     try appears(row(), 40)
     try row().tap()
     press("Forget this computer")
@@ -70,7 +69,7 @@ final class LinkTest: Hands {
 
   /** The person at the computer pressed Remove. */
   func testTheComputerRemovedThePhone() throws {
-    app.launch()
+    start()
     appears(app.staticTexts["\(try given("NAME")) removed this phone"], 40)
     appears(app.textFields["address"])
   }
