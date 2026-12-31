@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 // First of the app's own modules: those imported below subscribe to `will-quit` as they load.
 import './quit-listeners'
+// Before every module that makes a store over the data folder as it loads.
+import { checkCopyRefused } from './check-copy-start'
 import { app, BrowserWindow, ipcMain, powerMonitor } from 'electron'
 import { bindingWorkflowOf } from '../shared/binding/resolve'
 import { quitGraceChanged } from '../shared/ipc/quit-grace'
@@ -31,6 +33,7 @@ import { browserProfilePartitions } from './browser/profiles'
 import { buildLabel } from './build-number'
 import { installCardRuntime } from './cards/protocol'
 import { cardStore } from './cards/store'
+import { isCheckCopy, unlessCheckCopy } from './check-copy-mode'
 import { mainClock, setAppClock } from './clock'
 import { openAppLog } from './diagnostics/app-log'
 import { ignoreStdioErrors } from './diagnostics/closed-stdio'
@@ -109,7 +112,8 @@ setAppClock(mainClock({ packaged: app.isPackaged, env: process.env }))
 
 // First of all, the data folder: when WORFY_DATA_DIR names a file, the single-instance lock below
 // cannot be taken in it, and the start would end as "another worfy already runs" with exit code 0.
-if (dataFolderUsable()) {
+// A refused Check copy (check-copy-start.ts) is ending already and touches none.
+if (!checkCopyRefused && dataFolderUsable()) {
   // Electron's own files (caches, local storage) go under worfy's data root too, so a test run
   // with a temporary WORFY_DATA_DIR leaves nothing in the real data folder (Application Support on
   // macOS, %APPDATA% on Windows).
@@ -155,7 +159,20 @@ function dataFolderUsable(): boolean {
   }
 }
 
+/** Calls `stop` as worfy quits; nothing for a service that did not start. */
+function onQuit(stop: (() => void) | undefined): void {
+  if (stop !== undefined) app.on('will-quit', stop)
+}
+
+/** Ends a Check copy: nothing in it is worth the questions and the waits of a quit, and its folder goes with it. */
+function endCheckCopy(): void {
+  app.exit(0)
+}
+
 function start(): void {
+  // Before every other listener of the quit (installQuitGrace below holds it).
+  if (isCheckCopy()) app.on('before-quit', () => endCheckCopy())
+
   // worfy's own log (worfy-insights ticket 01), before anything else of the start prints: the data folder is usable and
   // this process alone runs over it. The labelled warnings and errors of main, what it did not catch and the errors of
   // the windows go to <data folder>/diagnostics/app.log, which stays on this computer. The quit only writes the counts: the
@@ -169,7 +186,9 @@ function start(): void {
 
   // The commands of this copy a worfy that fell over left at work: stopped, for an Update could not replace the copy
   // (worfy-polish ticket 604). Before the first command of this one. Not a startup step: worfy runs without it.
-  if (updateEnabled({ packaged: app.isPackaged, execPath: process.execPath, env: process.env })) void followCopyCommands(updateStateFile())
+  unlessCheckCopy('followCopyCommands', () => {
+    if (updateEnabled({ packaged: app.isPackaged, execPath: process.execPath, env: process.env })) void followCopyCommands(updateStateFile())
+  })
 
   // True once the startup below has created the first window.
   let started = false
@@ -182,8 +201,12 @@ function start(): void {
 
   // Windows: worfy in the background while Schedules are active, and the login item (worfy-schedules ticket 11,
   // schedules/tray.ts). «Open worfy» of the tray icon brings the window back, or opens one.
-  const { background, stop: stopBackground } = startWindowsBackground(bringWindow)
-  app.on('will-quit', stopBackground)
+  // A Check copy ends with its window, on macOS too.
+  const { background, stop: stopBackground } = unlessCheckCopy('startWindowsBackground', () => startWindowsBackground(bringWindow)) ?? {
+    background: { startsHidden: () => false, start: () => undefined, allClosed: endCheckCopy },
+    stop: undefined,
+  }
+  onQuit(stopBackground)
 
   // WORFY_QUIET_WINDOWS=1, e2e tests only (quiet-windows.ts): worfy never comes to the front, has no
   // Dock icon, and Chromium keeps painting its transparent window; WORFY_KEEP_PAINTING=1, every e2e
@@ -238,7 +261,7 @@ function start(): void {
       // The status line bridge in the Harness home, brought up to this build's after an Update
       // (worfy-harness-standalone ticket 04): packaged builds only, and only the copy the user's
       // statusLine runs. Not a step that can fail the start: refreshBridge never throws.
-      refreshLimitsBridge()
+      unlessCheckCopy('refreshLimitsBridge', () => refreshLimitsBridge())
       // Navigation, new windows and permissions for every page, the window and its Cards alike.
       // A Browser's <webview> attaches only on the partition of a Browser profile of a Project of
       // this Machine (worfy-browser ticket 03), read at each attach: a deleted profile's is refused.
@@ -249,8 +272,10 @@ function start(): void {
       // (worfy-polish ticket 118, ADR-0107: the workflow is read from that branch).
       app.on('browser-window-focus', () => workflowHub.focus())
       // The days the Stable copy is used on, for "Accept by use" (worfy-guided-acceptance ticket 08).
-      const stableUse = appStableUse()
-      if (stableUse !== null) followUse(app, () => void stableUse())
+      unlessCheckCopy('followUse', () => {
+        const stableUse = appStableUse()
+        if (stableUse !== null) followUse(app, () => void stableUse())
+      })
       inStep('installCardRuntime', () => installCardRuntime((host) => cardStore().locate(host)))
       // The copies of sent images (worfy-ui ticket 28) and the images on each Project's Canvas
       // (worfy-canvas ticket 23, src/main/layout/images.ts).
@@ -272,31 +297,29 @@ function start(): void {
       // Ticket of those Projects that comes to wait for the owner (worfy-pipeline tickets 06 and 09:
       // read from the workflow hub, which watches the Ticket files and polls no gh or git).
       inStep('installNotifications', () => {
-        const stopNotifications = installNotifications(sharedRegistry(), liveSessionListeners, electronNotifyDeps, appNoteLink(), appWaitsSources())
-        app.on('will-quit', stopNotifications)
-        const stopGateQueueNotices = installGateQueueNotifications(sharedGateQueue(), () => projectStore().list())
-        app.on('will-quit', stopGateQueueNotices)
+        onQuit(unlessCheckCopy('installNotifications', () => installNotifications(sharedRegistry(), liveSessionListeners, electronNotifyDeps, appNoteLink(), appWaitsSources())))
+        onQuit(unlessCheckCopy('installGateQueueNotifications', () => installGateQueueNotifications(sharedGateQueue(), () => projectStore().list())))
         // The PR inbox of each Project of this Machine (worfy-pr-inbox ticket 02): a GitHub search every 5 minutes,
         // focused or not; a Project with `"prInbox": false` or without a repository on GitHub runs no gh.
-        app.on('will-quit', startPrInbox())
+        onQuit(unlessCheckCopy('startPrInbox', () => startPrInbox()))
         // Its notifications (worfy-pr-inbox ticket 07): a new review request or reply, one per PR and event, while no
         // window has focus and `prInboxNotify` is on. Installed after the reader: the first read is the baseline.
-        app.on('will-quit', installPrInboxNotifications(appPrInboxSource(), () => projectStore().list(), () => prInboxNotifyOf(appSettingsStore().get())))
+        onQuit(unlessCheckCopy('installPrInboxNotifications', () => installPrInboxNotifications(appPrInboxSource(), () => projectStore().list(), () => prInboxNotifyOf(appSettingsStore().get()))))
         // "Link a machine" paused after too many failed pairing attempts (worfy-link ticket 28), for
         // the app's link once it has started.
-        app.on('will-quit', followAppLinkPauses(onAppLinkStart, appLinkService))
+        onQuit(unlessCheckCopy('followAppLinkPauses', () => followAppLinkPauses(onAppLinkStart, appLinkService)))
       })
       // The daily Report of worfy's own errors (worfy-insights tickets 02 and 05, ADR-0130): counted and sent only with the
       // address of a server, and only once the person was told. Not a startup step: worfy runs without it.
       try {
-        app.on('will-quit', startInsights())
+        onQuit(unlessCheckCopy('startInsights', () => startInsights()))
       } catch (error) {
         console.error('[insights] the count of errors did not start', error)
       }
       // The memory of the computer while Sessions work (worfy-polish ticket 550): a warning that names the Session that
       // uses it, before the system stops apps. Not a startup step: worfy runs without it.
       try {
-        app.on('will-quit', installMemoryWatch())
+        onQuit(unlessCheckCopy('installMemoryWatch', () => installMemoryWatch()))
       } catch (error) {
         console.error('[memory] the watch did not start', error)
       }
@@ -335,28 +358,28 @@ function start(): void {
       // the record and `assistant.on` agree before the scheduler of the checks and the switch of the Assistant below read
       // the setting, or a move cut off by a crash would leave two at work. Not a startup step: worfy runs without it.
       try {
-        app.on('will-quit', startAssistantHome())
+        onQuit(unlessCheckCopy('startAssistantHome', () => startAssistantHome()))
       } catch (error) {
         console.error('[assistant] where the Assistant works was not checked', error)
       }
       // The scheduler of the Assistant's checks of sources (worfy-assistant ticket 04): it pauses while the Mac
       // sleeps and catches up on waking and after a restart. Not a startup step: worfy runs without it.
       try {
-        app.on('will-quit', startCheckScheduler(powerMonitor))
+        onQuit(unlessCheckCopy('startCheckScheduler', () => startCheckScheduler(powerMonitor)))
       } catch (error) {
         console.error('[assistant] the scheduler of the checks did not start', error)
       }
       // The Slack check (worfy-assistant ticket 12): on the scheduler, about every 10 minutes once the user turns it on,
       // and only while its duty is enabled, as the Jira check below (worfy-polish 446).
       try {
-        registerSlackCheck(sourceChecks(), appSourceCheck)
+        unlessCheckCopy('registerSlackCheck', () => registerSlackCheck(sourceChecks(), appSourceCheck))
       } catch (error) {
         console.error('[assistant] the Slack check was not registered', error)
       }
       // The Jira check (worfy-assistant ticket 13): changes in the user's issues through their claude.ai connector, once
       // an hour by default and only once the person turns it on. Not a startup step: worfy runs without it.
       try {
-        app.on('will-quit', registerJiraCheck(sourceChecks(), appJiraCheck()))
+        onQuit(unlessCheckCopy('registerJiraCheck', () => registerJiraCheck(sourceChecks(), appJiraCheck())))
       } catch (error) {
         console.error('[assistant] the Jira check was not registered', error)
       }
@@ -373,7 +396,7 @@ function start(): void {
       // The attention core of the Assistant (worfy-assistant ticket 03): the events of every Project as items. Not a
       // startup step: worfy runs without it.
       try {
-        app.on('will-quit', startAttentionCore())
+        onQuit(unlessCheckCopy('startAttentionCore', () => startAttentionCore()))
       } catch (error) {
         console.error('[assistant] the attention core did not start', error)
       }
@@ -381,34 +404,34 @@ function start(): void {
       // the notifications. It deals with the dates missed while worfy was closed at once, and with those the Mac slept
       // through on waking. Not a startup step: worfy runs without it.
       try {
-        app.on('will-quit', startSchedules(powerMonitor))
+        onQuit(unlessCheckCopy('startSchedules', () => startSchedules(powerMonitor)))
       } catch (error) {
         console.error('[schedules] the scheduler did not start', error)
       }
       // The Assistant's section and its own notifications (worfy-assistant ticket 14): after the core, whose items they show.
       try {
-        app.on('will-quit', startAssistantWindow())
+        onQuit(unlessCheckCopy('startAssistantWindow', () => startAssistantWindow()))
       } catch (error) {
         console.error('[assistant] the section of the Assistant did not start', error)
       }
       // The closed list for the Assistant of the other Machine of the pair, or that Machine's duties from the one here
       // (worfy-assistant-home ticket 04): after the core, whose items it works on.
       try {
-        app.on('will-quit', startPairServing(powerMonitor))
+        onQuit(unlessCheckCopy('startPairServing', () => startPairServing(powerMonitor)))
       } catch (error) {
         console.error('[assistant] the work for the other Machine of the pair did not start', error)
       }
       // The move of the Assistant to the other Machine of a pair and back (worfy-assistant-home ticket 05): after the
       // section, whose file moves with it, and before the switch, which must not find what is left of an ended pair.
       try {
-        app.on('will-quit', startHomeMove())
+        onQuit(unlessCheckCopy('startHomeMove', () => startHomeMove()))
       } catch (error) {
         console.error('[assistant] the move of the Assistant between two Machines did not start', error)
       }
       // The switch of the Assistant (worfy-assistant ticket 15): after the core and the section, it starts the
       // Assistant when the person turned it on in Settings → Assistant, and follows the switch. Off by default.
       try {
-        app.on('will-quit', startAssistantSwitch(powerMonitor))
+        onQuit(unlessCheckCopy('startAssistantSwitch', () => startAssistantSwitch(powerMonitor)))
       } catch (error) {
         console.error('[assistant] the switch of the Assistant did not start', error)
       }
@@ -416,7 +439,7 @@ function start(): void {
       // sign-in, 10 s after the start and then every hour; in any other build nothing runs. Not a
       // startup step: worfy runs without it.
       try {
-        app.on('will-quit', startUpdateChecks())
+        onQuit(unlessCheckCopy('startUpdateChecks', () => startUpdateChecks()))
       } catch (error) {
         console.error('[update] the Update checks did not start', error)
       }
@@ -425,17 +448,16 @@ function start(): void {
       // started: their start has read the result of the last restart, restart.json included. Not
       // awaited and not a startup step: the first window comes meanwhile, and worfy runs without it.
       try {
-        app.on('will-quit', startHarnessAfterUpdate())
+        onQuit(unlessCheckCopy('startHarnessAfterUpdate', () => startHarnessAfterUpdate()))
       } catch (error) {
         console.error('[update] the Harness after an Update did not start', error)
       }
       // The Limits asked from Claude Code every 30 minutes, at zero model tokens, while the
       // Sessions and the status line bring nothing fresh (limits-usage.ts). Not a startup step:
       // without it the Limits keep their passive sources.
-      installLimitsRefresh().then(
-        (stop) => app.on('will-quit', stop),
-        (error: unknown) => console.error('[limits] the usage refresh did not start', error),
-      )
+      unlessCheckCopy('installLimitsRefresh', () => {
+        installLimitsRefresh().then(onQuit, (error: unknown) => console.error('[limits] the usage refresh did not start', error))
+      })
       // A page that fails to load is reported by createMainWindow itself, as step loadURL or
       // loadFile, and only for this first window; windows opened later only log such a failure.
       // A start at sign-in on Windows with the background on and an Active Schedule opens no window, only the tray icon
@@ -446,20 +468,22 @@ function start(): void {
       // The Autopilot Runs a restart cut off go on in their journals, or wait for Resume or Discard (worfy-continuity
       // ticket 06): after the first window, whose creation opens the active Project's Orchestrator. Not a startup step:
       // worfy runs without it. They ask the Linked machines first, once those had a moment to connect (worfy-polish 287).
-      const continueRuns = async (): Promise<void> => {
-        sharedAutopilot().followLink((limitMs) => linkedMachinesMet(limitMs))
-        try {
-          await continueCutOffRuns()
-        } finally {
-          // The answers of the owner that wait for a Run to end (worfy-guided-acceptance ticket 03): which Runs go on is known now.
-          await sittingMaySend(sharedAutopilot())
+      unlessCheckCopy('continueCutOffRuns', () => {
+        const continueRuns = async (): Promise<void> => {
+          sharedAutopilot().followLink((limitMs) => linkedMachinesMet(limitMs))
+          try {
+            await continueCutOffRuns()
+          } finally {
+            // The answers of the owner that wait for a Run to end (worfy-guided-acceptance ticket 03): which Runs go on is known now.
+            await sittingMaySend(sharedAutopilot())
+          }
         }
-      }
-      void continueRuns().catch((error: unknown) => console.error('[autopilot] the Runs cut off by the restart were not continued', error))
+        void continueRuns().catch((error: unknown) => console.error('[autopilot] the Runs cut off by the restart were not continued', error))
+      })
       // The link with other Machines (worfy-link ticket 01), after the handlers it serves over the
       // network, and only once the start has succeeded: a start that failed opens nothing to the
       // network. Not a startup step: worfy runs without it (startLink).
-      startLink()
+      unlessCheckCopy('startLink', () => startLink())
 
       app.on('activate', () => {
         if (appWindows(BrowserWindow.getAllWindows()).length === 0) createMainWindow()
