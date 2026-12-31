@@ -122,7 +122,7 @@ interface Heard {
   views: Map<string, string>
   runs: Map<string, Promise<JournalEvent[][]>>
   runAt: Map<string, number | null>
-  plans:Map<string, { key: string; plan: Promise<WavePlan | null> }>
+  plans: Map<string, { key: string; plan: Promise<WavePlan | null> }>
   /** The last Tickets of a Project that came without an error. */
   models: Map<string, WorkflowModel>
   results: Map<string, HomeProject['results']>

@@ -567,7 +567,10 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   Project. Each field stands in the schema by name, each list has a longest length, and texts are masked. A Project kept on
   this Machine only is not in the answer, and nothing counts it. While no phone is subscribed, main reads, follows and times
   nothing for it. Results are not followed even then: they are read at the subscription and every 5 minutes, one Project
-  after another, so a new one comes up to 5 minutes late. A source that cannot be read leaves its own fields empty.
+  after another, so a new one comes up to 5 minutes late. An answer waits for its sources for 2 seconds in all. What one that
+  takes longer, or cannot be read, told last stands until it answers; its fields are empty only while it never did. An answer
+  of a chat, or the input of a call, over 100,000 characters is not shown: it is too long to be masked whole each time. A
+  Project that does not fit the schema goes by its name alone, and the log says so once.
 - **An answer of a newer shape fails on an older build.** The calling side checks a call's answer against the
   channel's output schema (`src/main/link/remote-calls.ts`). When a newer build widens an answer, a window of an older
   build gets "answered outside the contract" for that call; the call itself has run. The protocol version stays: the
@@ -608,7 +611,7 @@ per retry.
 | The list of Linked machines; switches and levels | `src/main/link/store.ts`, `src/main/link/settings.ts` |
 | Calls from a Linked machine, its two clients | `src/main/link/ipc-adapter.ts` |
 | Which Sessions a Linked machine hears; the cut texts of tools | `src/main/agent/follow.ts`, `src/main/agent/brief.ts` (tests: `test/contract/agent-follow.test.ts`) |
-| All Projects for a phone: the contract, the state and the line of a Project, the reading of a newer answer; the sources in main | `src/shared/ipc/home.ts`, `src/shared/home/`, `src/main/ipc/home.ts`, `src/main/home/` (tests: `test/contract/link-home.test.ts`, `test/contract/home-app.test.ts`, `test/unit/home-read.test.ts`, `test/unit/home-shared.test.ts`) |
+| All Projects for a phone: the contract, the state and the line of a Project, the reading of a newer answer; the sources in main | `src/shared/ipc/home.ts`, `src/shared/home/`, `src/main/ipc/home.ts`, `src/main/home/` (tests: `test/contract/link-home.test.ts`, `test/contract/home-app.test.ts`, `test/unit/home-read.test.ts`, `test/unit/home-limits.test.ts`, `test/unit/home-shared.test.ts`) |
 | Calls to a Linked machine, the epoch, the level it gave | `src/main/link/remote-calls.ts` |
 | Paths inside Projects; Projects local to this Machine | `src/main/link/caller.ts` |
 | Keep awake; sleep messages; the journal | `src/main/link/keep-awake.ts`, `src/main/link/sleep-notice.ts`, `src/main/link/log-file.ts` |

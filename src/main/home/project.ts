@@ -58,7 +58,7 @@ const TITLE_END = 500
 /** The most of a masked line whose Markdown marks are looked for: the marks at its start and end are, and HOME_NOW_MAX are shown. */
 const LINE_READ = 2_000
 /** How long a Project is made before the windows have their turn. */
-const TURN_MS = 10
+const TURN_MS = 5
 
 /** `at`, ms since the epoch, when it is a time that can be; null for one before 1970, a slip of a pen, and for none. */
 export const knownTime = (at: number | null | undefined): number | null => (at == null || !Number.isFinite(at) || at < 0 ? null : at)

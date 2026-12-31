@@ -564,7 +564,10 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   поимённо, у каждого списка есть предел, тексты проходят masking. Project-а, который остаётся только на этой Machine, в ответе нет,
   и нигде он не посчитан. Пока ни один телефон не подписан, main ради этого ничего не читает, ни за чем не следит и таймеров не
   держит. За Results не следят и при подписке: их читают при ней и каждые 5 минут, Project за Project-ом, поэтому новый
-  появляется с опозданием до 5 минут. Источник, который не прочитался, оставляет пустыми только свои поля.
+  появляется с опозданием до 5 минут. Ответ ждёт все свои источники вместе 2 секунды. Источник, который отвечает дольше или не
+  прочитался, до своего ответа показан тем, что было известно последним; пусты его поля, только пока он не ответил ни разу.
+  Ответ чата или вход вызова длиннее 100 000 знаков не показан: он слишком длинный, чтобы каждый раз проходить masking целиком.
+  Project, который не подходит под схему, идёт с одним именем, и log говорит об этом один раз.
 - **Ответ новой формы падает на старой сборке.** Вызывающая сторона проверяет ответ вызова по output schema канала
   (`src/main/link/remote-calls.ts`). Когда новая сборка расширяет ответ, окно старой сборки получает для этого вызова
   «answered outside the contract»; сам вызов выполнен. Версия протокола остаётся прежней: остальной link работает. Пример:
@@ -603,7 +606,7 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
 | Список Linked machine; переключатели и уровни | `src/main/link/store.ts`, `src/main/link/settings.ts` |
 | Вызовы с Linked machine, её два client | `src/main/link/ipc-adapter.ts` |
 | Какие Session-ы слышит Linked machine; обрезанные тексты tool-ов | `src/main/agent/follow.ts`, `src/main/agent/brief.ts` (тесты: `test/contract/agent-follow.test.ts`) |
-| Все Project-ы для телефона: контракт, состояние и строка Project-а, чтение более нового ответа; источники в main | `src/shared/ipc/home.ts`, `src/shared/home/`, `src/main/ipc/home.ts`, `src/main/home/` (тесты: `test/contract/link-home.test.ts`, `test/contract/home-app.test.ts`, `test/unit/home-read.test.ts`, `test/unit/home-shared.test.ts`) |
+| Все Project-ы для телефона: контракт, состояние и строка Project-а, чтение более нового ответа; источники в main | `src/shared/ipc/home.ts`, `src/shared/home/`, `src/main/ipc/home.ts`, `src/main/home/` (тесты: `test/contract/link-home.test.ts`, `test/contract/home-app.test.ts`, `test/unit/home-read.test.ts`, `test/unit/home-limits.test.ts`, `test/unit/home-shared.test.ts`) |
 | Вызовы на Linked machine, epoch, выданный ею уровень | `src/main/link/remote-calls.ts` |
 | Пути внутри Project-ов; Project-ы, локальные для этой Machine | `src/main/link/caller.ts` |
 | Keep awake; сообщения о сне; journal | `src/main/link/keep-awake.ts`, `src/main/link/sleep-notice.ts`, `src/main/link/log-file.ts` |

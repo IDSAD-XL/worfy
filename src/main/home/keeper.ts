@@ -53,6 +53,8 @@ export class HomeKeeper {
   private readonly built: Kept[] = []
   /** The Projects that did not fit their contract when they were built last: said once in the log. */
   private readonly unfit = new Set<string>()
+  /** The end of the last Project being made: one at a time is. */
+  private making: Promise<unknown> = Promise.resolve()
   private stop: (() => void) | null = null
   private ended = false
   private readAt = 0
@@ -145,7 +147,15 @@ export class HomeKeeper {
   /** A Project whose facts cannot be read, or do not fit its contract, is shown by its name alone: left out, it would look removed. */
   private async build(listed: HomeListed, fresh: boolean, since: number): Promise<HomeProject> {
     const { id } = listed
-    const made = async (facts: HomeFacts): Promise<HomeProject> => homeProjectOf(listed, facts, this.sessions())
+    /** Its facts are read beside those of others; it is made after them, for the pieces of all would hold a window together. */
+    const made = (facts: HomeFacts): Promise<HomeProject> => {
+      const project = this.making.then(async () => {
+        await new Promise((next) => setImmediate(next))
+        return homeProjectOf(listed, facts, this.sessions())
+      })
+      this.making = project.catch(() => undefined)
+      return project
+    }
     try {
       const project = await made(await this.sources.facts(listed, fresh, since))
       const fits = homeProjectSchema.safeParse(project)

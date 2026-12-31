@@ -35,6 +35,7 @@ import { CardStore } from '../../src/main/cards/store'
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
+import { MOTION_MS } from '../../src/main/home/keeper'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
 import { homeHandlers } from '../../src/main/ipc/home'
 import { LinkSender } from '../../src/main/link/ipc-adapter'
@@ -73,7 +74,7 @@ import { CARD_PICTURE_FILE_PATTERN } from '../../src/shared/images'
 import { CARD_FILE_CHUNK_BYTES } from '../../src/shared/ipc/cards'
 import type { AgentTurnAnswer } from '../../src/shared/ipc/claude-home'
 import { RESULT_FILE_LIMIT_BYTES } from '../../src/shared/ipc/results'
-import { doneTicket, HomeStandIn, said } from '../home-parts'
+import { doneTicket, HomeStandIn, keeping, said, settled } from '../home-parts'
 import { maskedSessions } from '../masked-sessions'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
@@ -511,12 +512,57 @@ async function asksHub(): Promise<void> {
 
 let homeRuns = 0
 
+/** How often the cost of one Project is measured; the lowest is taken, which the load of the machine moves least. */
+const HOME_BUILDS = 60
+/**
+ * The most one busy Project may cost, in round trips of the whole answer of 20 Projects through JSON on the same machine.
+ * Measured on a Mac, quiet and loaded: 8 to 11, and 48 to 53 with each Project made ten times. The speed of the machine
+ * is in both parts of the ratio.
+ */
+const HOME_COST_MAX = 25
+
+/**
+ * What the phone's answer costs when one Project changed (worfy-mobile ticket 17). The blocks alone do not tell: a Project
+ * is built in a few ms, so one ten times as dear, or all 20 at every read, stay under 50 ms.
+ */
+async function homeBuildCost(stand: HomeStandIn): Promise<void> {
+  stand.reads.length = 0
+  const kept = keeping(stand)
+  try {
+    await settled(stand, kept)
+    // Each chat says what it does: what is masked is most of the cost.
+    stand.speak()
+    kept.state.clock += MOTION_MS
+    const { id } = stand.projects.at(-1)!
+    const answer = await kept.keeper.read(false)
+    stand.reads.length = 0
+    const [builds, trips]: [number[], number[]] = [[], []]
+    const timed = async (into: number[], run: () => unknown): Promise<void> => {
+      const from = performance.now()
+      await run()
+      into.push(performance.now() - from)
+    }
+    for (let n = 0; n < HOME_BUILDS; n += 1) {
+      stand.nodeChanges.tell(id)
+      await timed(builds, () => kept.keeper.read(false))
+      await timed(trips, () => JSON.parse(JSON.stringify(answer)))
+    }
+    expect(stand.reads.filter((what) => what.startsWith('model ')), 'a read builds the one Project that changed').toEqual(Array.from({ length: HOME_BUILDS }, () => `model ${id}`))
+    const [build, trip] = [Math.min(...builds), Math.min(...trips)]
+    console.info(`[perf] home: one busy Project ${build.toFixed(2)} ms, the answer through JSON ${trip.toFixed(3)} ms: ${(build / trip).toFixed(1)} times (limit ${HOME_COST_MAX})`)
+    expect(build / trip, 'one busy Project, in round trips of the answer through JSON').toBeLessThan(HOME_COST_MAX)
+  } finally {
+    kept.keeper.closed()
+  }
+}
+
 /**
  * The phone's answer for all Projects (worfy-mobile ticket 17, `home.watch`): 20 Projects of the sizes a usual computer
  * has over stand-ins that answer from memory (test/home-parts.ts), a real hub of Asks and real Masking, and a phone that
  * takes patches. The usual Projects have the 500 Tickets of the heavy model, and the first chat of each the transcript of
  * the heavy Session, whose end is read once. Every 10 ms the chats of one Project take a step, every 50 ms a Ticket file
- * of one changes, every 70 ms its Asks, every 90 ms its run. The push scheduler's clock runs ten times as fast.
+ * of one changes, every 70 ms its Asks, every 90 ms its run, and every 110 ms a chat answers with 100,000 characters, the
+ * most that is masked at once. The clock of the push scheduler and of the keeper runs ten times as fast.
  */
 async function homeWatched(): Promise<void> {
   const root = user.workflow.root
@@ -524,14 +570,16 @@ async function homeWatched(): Promise<void> {
   const { tickets } = asksModel
   const dir = join(user.dataDir, `home-${++homeRuns}`)
   const { sessions } = maskedSessions(dir)
-  const stand = new HomeStandIn(dir, { now: HEAVY_NOW, sessions, asksGapMs: 100 })
+  const clock = (): number => performance.now() * 10
+  const stand = new HomeStandIn(dir, { now: HEAVY_NOW, sessions, asksGapMs: 100, timing: { clock } })
   stand.addTwenty()
+  const longAnswer = 'The refund of a split payment goes back to each card in its share, the unit tests pass.\n'.repeat(1_200).slice(0, 99_900)
   for (const project of stand.projects) {
     if (project.chats.length === 0) continue
     project.model = { ...project.model!, tickets: [...project.model!.tickets, ...tickets] }
     stand.transcripts.set(project.chats[0]!.sessionId!, user.session.transcript)
   }
-  const push = new PushScheduler({ now: () => performance.now() * 10, setTimeout: (run, after) => setTimeout(run, after / 10).unref(), clearTimeout: (timer) => clearTimeout(timer as NodeJS.Timeout) })
+  const push = new PushScheduler({ now: clock, setTimeout: (run, after) => setTimeout(run, after / 10).unref(), clearTimeout: (timer) => clearTimeout(timer as NodeJS.Timeout) })
   let sent = 0
   let patches = 0
   const phone = new LinkSender(
@@ -558,6 +606,7 @@ async function homeWatched(): Promise<void> {
       tick += 1
       const project = stand.projects[tick % stand.projects.length]!
       for (const { sessionId } of project.chats) stand.event(sessionId!, said(`Step ${tick}: the refund of a split payment goes back to each card in its share`, HEAVY_NOW + tick))
+      if (tick % 11 === 0 && project.chats.length > 0) stand.event(project.chats[0]!.sessionId!, said(`${longAnswer}Step ${tick}`, HEAVY_NOW + tick))
       if (tick % 5 === 0) stand.tickets(project.id, [doneTicket('returns', tick, `Ticket ${tick}`, HEAVY_NOW), ...project.model!.tickets.slice(-tickets.length)])
       if (tick % 7 === 0) stand.ask(project.id, { ...project.asks, readyToCheck: [] })
       if (tick % 9 === 0 && project.autopilot !== null) stand.run(project.id, { ...project.autopilot, revision: tick })
@@ -568,6 +617,7 @@ async function homeWatched(): Promise<void> {
   }
   // The scenario measures Projects that were built again and sent, by their patches.
   expect([sent > 3, patches > 3], `${sent} sent, ${patches} of them patches`).toEqual([true, true])
+  await homeBuildCost(stand)
 }
 
 /** A PR of a Ticket branch as gh answers it: 20 commits, the Gate's comments, the agents' marks. */

@@ -33,6 +33,8 @@ afterEach(() => {
 const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: ms(10_000), interval: 5 })
 const NOW = Date.parse('2026-12-31T10:00:00.000Z')
 const [ID, SESSION] = ['p1', 's1']
+/** A password of several words. */
+const WORDS = 'correct horse battery staple river window candle'
 
 /** A Project with one chat whose Session is masked, asked for once. */
 async function oneChat(options: ConstructorParameters<typeof HomeStandIn>[1] = {}) {
@@ -105,12 +107,15 @@ describe('no secret is shown that the chat of a Linked machine hides', () => {
     ['the end of what is read', `${'word '.repeat(1_998)}${TOKEN} and more words`],
     // The value before it is one placeholder, so the end of what is read comes near to what is shown.
     ['the end of what is read, after a long value', `password="${'aB3x'.repeat(2_490)}" ${TOKEN} and more words`],
+    // Several words: without the last one, cut in two, the others would stand, and no quote ends the value.
+    ['the last character shown, in several words,', `${'x'.repeat(HOME_TITLE_MAX - 50)} mytool --password "${WORDS}" and more words`],
+    ['the end of what is read, in several words,', `password="${'aB3x'.repeat(2_485)}" mytool --password "${WORDS}" and more words`],
   ])('a value across %s of a title is not shown in part', async (_what, title) => {
     const { stand, project, next, bench } = await oneChat()
     project.titles.set(SESSION, title)
     stand.tickets(ID, [doneTicket('returns', 1, title, NOW)])
     const { live, finished } = await next()
-    expect(leaks([live, finished])).toEqual([])
+    expect([...leaks([live, finished]), ...WORDS.split(' ').filter((word) => JSON.stringify([live, finished]).includes(word))]).toEqual([])
     expect([live[0]!.title.length, finished[0]!.title.length].every((length) => length > 0 && length <= HOME_TITLE_MAX)).toBe(true)
     bench.keeper.closed()
   })
@@ -312,6 +317,8 @@ describe('a source that takes long, or fails', () => {
 
   it.each([
     ['spec', (project: HomeProject) => project.run?.waves, 2],
+    // The end of a run is reckoned from the Waves of the runs before it.
+    ['runs', ({ run }: HomeProject) => run?.endsBy && 'has an end', 'has an end'],
     ['transcript', now, 'From the transcript'],
   ])('%s that failed once is read again with the next answer, and asks for none itself', async (source, of, value) => {
     const { stand, session, bench } = await two(ms(5_000))
@@ -343,6 +350,43 @@ describe('a source that takes long, or fails', () => {
     expect((await read()).projects.length).toBe(20)
     // Five rounds of four Projects, each of which would wait on its own.
     expect(performance.now() - from).toBeLessThan(3 * patienceMs)
+    keeper.closed()
+  })
+})
+
+describe('the windows have their turn while the answer is made', () => {
+  it('between two chats that take long to mask, those of two Projects too', async () => {
+    const own = new Set<string>()
+    /** The chats masked in each turn of the event loop. */
+    const turns: Set<string>[] = [new Set()]
+    const find: typeof masked.sessions.find = (id) => {
+      if (own.has(id) && !turns.at(-1)!.has(id)) {
+        turns.at(-1)!.add(id)
+        const from = performance.now()
+        while (performance.now() - from < 12);
+      }
+      return masked.sessions.find(id)
+    }
+    const stand = new HomeStandIn(dir, { sessions: Object.assign(Object.create(masked.sessions) as typeof masked.sessions, { find }) })
+    for (let p = 0; p < 4; p += 1) {
+      const project = stand.add(`p${p}`)
+      for (let c = 0; c < 3; c += 1) {
+        own.add(`s${p}-${c}`)
+        masked.add(`s${p}-${c}`, project.path)
+        stand.chat(project.id, `s${p}-${c}`)
+      }
+    }
+    const { keeper } = keeping(stand)
+    let ticking = true
+    const tick = (): void => {
+      turns.push(new Set())
+      if (ticking) setImmediate(tick)
+    }
+    tick()
+    await keeper.read(false)
+    ticking = false
+    expect(turns.flatMap((ids) => [...ids]).length).toBe(own.size)
+    expect(Math.max(...turns.map(({ size }) => size))).toBe(1)
     keeper.closed()
   })
 })
