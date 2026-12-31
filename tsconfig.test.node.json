@@ -70,6 +70,7 @@
     "test/electron-quit.ts",
     "test/live-sessions.ts",
     "test/insights-people.ts",
+    "test/home-parts.ts",
     "test/masked-sessions.ts",
     "test/masking-pairs.ts",
     "test/fixtures/masking-detectors-frozen.ts",

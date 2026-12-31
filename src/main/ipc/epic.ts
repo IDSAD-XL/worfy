@@ -615,6 +615,19 @@ export function appMaterialPrototype(projectId: string, path: string): Promise<M
   return materialPrototype(projectStore().get(projectId).path, path, appDeps)
 }
 
+/**
+ * The text of an Epic's spec, of the commit its Tickets were read from or of the folder (worfy-mobile ticket 17); null
+ * without one, and for one larger than EPIC_FILE_MAX. The other files of the Epic are not read.
+ */
+export async function epicSpec(root: string, epic: string, deps: EpicDeps = appDeps): Promise<string | null> {
+  const reading = await readingFor(root, deps)
+  const { ref } = reading
+  const name = `${epic}/spec.md`
+  if (ref !== null) return (await refTree(ref, ref.ticketsRel, [name], deps.git).texts([name], EPIC_FILE_MAX)).get(name) ?? null
+  const real = await onDisk(reading, paths.join(reading.layout.ticketsRoot, epic, 'spec.md'))
+  return real === null || (await stat(real)).size > EPIC_FILE_MAX ? null : readFile(real, 'utf8')
+}
+
 // ── the watch of an open overview ────────────────────────────────────────────
 
 /** The quiet time before a change is reported: a save is often several events. */
