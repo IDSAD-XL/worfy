@@ -22,6 +22,8 @@ const keptCheckSchema = z.object({
   item: z.number().int().positive(),
   /** The item's text as the owner saw it, or as it was when the Sitting began: it says which item the answer is on. */
   text: z.string().min(1),
+  /** The numbers of the items of its Ticket that had this text then; absent for a text of its own. */
+  twins: z.array(z.number().int().positive()).optional(),
   /** The commit of what was shown, and what it was (shownText of src/shared/acceptance/sitting.ts); '' before an answer. */
   commit: z.string().nullable(),
   shown: z.string(),

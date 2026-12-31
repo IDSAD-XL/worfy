@@ -20,7 +20,7 @@
 import { randomUUID } from 'node:crypto'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
 import { isEpicLine } from '../../shared/acceptance/epic-line'
-import { CHECK_CHANGED, SITTING_MAX, checkKeyOf, isWholeEpic, itemRows, openOthers, openOthersText, placeGone, refText, rowCheckKey, rowOf, rowsWith, sameCheck, shownText, whyNoRow, type CheckKey } from '../../shared/acceptance/sitting'
+import { CHECK_CHANGED, CHECK_DECIDED, SITTING_MAX, checkKeyOf, isDecided, isWholeEpic, itemRows, openOthers, openOthersText, placeGone, refText, rowCheckKey, rowOf, rowsWith, sameCheck, shownText, twinsOf, whyNoRow, type CheckKey } from '../../shared/acceptance/sitting'
 import type { AcceptanceItemRow, AcceptanceState, SittingState } from '../../shared/ipc/acceptance'
 import type { InvokeInput } from '../../shared/ipc/channels'
 import { OWNER_CHECK_COPIES, OWNER_CHECK_SHA, type OwnerCheckCopy, type OwnerCheckPlatform } from '../../shared/projects/action-templates'
@@ -134,7 +134,7 @@ export class SittingService {
     try {
       this.keep({
         ...this.parts,
-        checks: rows.map((row, order) => ({ ...rowCheckKey(row), id: randomUUID(), order, text: row.item.text, commit: null, shown: '', answer: null, words: '', step: null, problem: null, sendingAt: null })),
+        checks: rows.map((row, order) => ({ ...rowCheckKey(row), id: randomUUID(), order, text: row.item.text, twins: twinsOf(all, { ...rowCheckKey(row), text: row.item.text }), commit: null, shown: '', answer: null, words: '', step: null, problem: null, sendingAt: null })),
       })
     } catch (error) {
       this.sitting = before
@@ -152,7 +152,7 @@ export class SittingService {
     const none = { ...check, commit: null, shown: '', words: '', step: null, problem: null, sendingAt: null }
     let next: Kept = { ...none, answer: 'skip' }
     if (answer.kind === 'broken') {
-      const row = rowOf(rows, check)
+      const row = rowOf(rows, seenAs(check, answer.itemText))
       // Before the answer: a window that hears of the answer knows then that the recipe is broken, and does not open it again.
       if (row !== undefined) this.sources.acceptance.placeFailed(check.projectId, rowCheckKey(row), answer.step, answer.error)
       next = goes(check) ? { ...check, problem: placeGone(answer.error) } : { ...none, answer: 'broken', problem: answer.error }
@@ -257,8 +257,8 @@ export class SittingService {
     const names = new Map(this.sources.projects().map(({ id, name }) => [id, name]))
     // A Project that left the list takes its checks with it.
     const shown = (kept: readonly Kept[]): SittingState['checks'] =>
-      kept.flatMap(({ projectId, id, epic, num, item, text, answer, words, step, shown: saw, commit, problem }) =>
-        names.has(projectId) ? [{ id, projectId, projectName: names.get(projectId)!, epic, num, item, text, answer, words, step, shown: saw, commit, problem }] : [],
+      kept.flatMap(({ projectId, id, epic, num, item, text, twins, answer, words, step, shown: saw, commit, problem }) =>
+        names.has(projectId) ? [{ id, projectId, projectName: names.get(projectId)!, epic, num, item, text, twins, answer, words, step, shown: saw, commit, problem }] : [],
       )
     const unread = [...this.unread].flatMap(([projectId, reason]) => (names.has(projectId) ? [{ projectId, projectName: names.get(projectId)!, reason }] : []))
     return { version: this.version, checks: shown(this.parts.checks), held: shown(this.parts.held), sending: this.sending, unread }
@@ -477,6 +477,7 @@ export class SittingService {
     const rows = itemRows(queue)
     const row = rowOf(rows, now)
     if (row === undefined) return stay(whyNoRow(rows, now))
+    if (isDecided(row)) return stay(CHECK_DECIDED)
     // The skill owner-check refuses this Pass too, but only in the Orchestrator's chat, where nobody looks for it.
     const open = now.answer === 'yes' && isWholeEpic(row) ? openOthers(rows, row).length : 0
     if (open > 0) return stay(openOthersText(open))
@@ -513,19 +514,22 @@ export class SittingService {
   }
 }
 
+/** The item of `check` as a window saw it, with the text it had there: the twins of another text say nothing of this one. */
+const seenAs = (check: Kept, text: string): Kept => (text === check.text ? check : { ...check, text, twins: undefined })
+
 /** `check` with the Yes or the "Something is wrong" of a window; throws when it was not given on what the queue shows now. */
 function judged(check: Kept, none: Kept, answer: Extract<SittingAnswer['answer'], { kind: 'yes' | 'wrong' }>, rows: readonly AcceptanceItemRow[]): Kept {
-  const seen = { ...check, text: answer.itemText }
-  const row = rowOf(rows, seen)
-  if (row === undefined) throw new Error(whyNoRow(rows, seen))
   const said = answer.kind === 'wrong' ? { words: answer.words.trim(), step: answer.step } : {}
-  // The place does not open any more: the words of an answer given while it did may still be changed.
+  // The place does not open any more, or the Tickets do not read: the words of an answer given before may still be changed.
   if (answer.shown === null) {
     if (!goes(check) || check.text !== answer.itemText) throw new Error(CHECK_CHANGED)
     return { ...none, answer: answer.kind, shown: check.shown, commit: check.commit, problem: check.problem, ...said }
   }
+  const seen = seenAs(check, answer.itemText)
+  const row = rowOf(rows, seen)
+  if (row === undefined) throw new Error(whyNoRow(rows, seen))
   if (row.recipe?.state !== 'ready' || shownText(row.recipe) !== answer.shown) throw new Error(CHECK_CHANGED)
-  return { ...none, item: row.item.index, text: answer.itemText, answer: answer.kind, shown: answer.shown, commit: answer.commit, ...said }
+  return { ...none, item: row.item.index, text: answer.itemText, twins: twinsOf(rows, seen), answer: answer.kind, shown: answer.shown, commit: answer.commit, ...said }
 }
 
 const FIELD_MAX = 200

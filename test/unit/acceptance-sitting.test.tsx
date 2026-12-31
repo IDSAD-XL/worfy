@@ -443,6 +443,19 @@ describe('a double click', () => {
     expect(screen.queryByTestId('sitting-words')).toBeNull()
   })
 
+  it('on a step leaves it chosen; a click on it later takes it back', async () => {
+    preload(queue([CARTS]))
+    await begin()
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    const step = screen.getByRole('button', { name: 'Step 2' })
+    fireEvent.click(step, { detail: 1 })
+    fireEvent.click(step, { detail: 2 })
+    expect(step.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(step, { detail: 1 })
+    expect(step.getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('on "Back to the check" does not open the words again, and on Finish later begins nothing', async () => {
     preload(queue([CARTS, MAIL]))
     await begin()
@@ -617,6 +630,72 @@ describe('the check on the screen changes', () => {
     expect(screen.getByTestId('sitting-note').textContent).toBe('The Tickets of Demo shop could not be read: git timed out')
   })
 
+  it.each([
+    ['its Ticket is taken', queue([row(3, 1, CARTS.item.text, { state: 'later', why: 'Ticket 03 is in work' }), MAIL]), 'This check cannot be looked at now: Ticket 03 is in work'],
+    ['its recipe breaks', queue([row(3, 1, CARTS.item.text, broke('open', 'no section')), MAIL]), 'no section'],
+    ['its Tickets do not read', { ...queue([]), unread: [{ projectId: DEMO, projectName: 'Demo shop', reason: 'git timed out' }] }, 'The Tickets of Demo shop could not be read: git timed out'],
+    ['it waits no more', queue([MAIL]), 'This check does not wait for you any more'],
+  ])('the words being typed stay on the screen with the focus when %s', async (_what, now, why) => {
+    preload(queue([CARTS, MAIL]))
+    await begin()
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    fireEvent.change(screen.getByTestId('sitting-words'), { target: { value: 'Half a thought' } })
+    act(() => change(now))
+    expect(screen.getByTestId('sitting-note').textContent).toBe(why)
+    const field = screen.getByTestId<HTMLTextAreaElement>('sitting-words')
+    expect([field.value, document.activeElement === field, inactive('sitting-save'), screen.getByTestId('sitting-save').title]).toEqual(['Half a thought', true, true, why])
+    fireEvent.click(screen.getByTestId('sitting-save'))
+    expect(sent('acceptance.sitting.answer')).toEqual([])
+    // Beside Skip they are still there to be copied.
+    await click('sitting-back-to-check')
+    expect(screen.getByTestId('sitting-unsaved').textContent).toBe('Your words, not savedHalf a thought')
+    expect(document.activeElement).toBe(screen.getByTestId('sitting-title'))
+    // The place opens again, and is shown again before an answer.
+    act(() => change(queue([CARTS, MAIL])))
+    expect(inactive('sitting-yes')).toBe(true)
+    await active('sitting-wrong')
+    expect(screen.queryByTestId('sitting-unsaved')).toBeNull()
+    await click('sitting-wrong')
+    expect(screen.getByTestId<HTMLTextAreaElement>('sitting-words').value).toBe('Half a thought')
+  })
+
+  it('an answer stays to be kept while the Tickets do not read; nothing says that the check changed', async () => {
+    preload({ ...queue([]), unread: [{ projectId: DEMO, projectName: 'Demo shop', reason: 'git timed out' }] }, {}, { version: 1, checks: [{ ...carts!, ...WRONG }, mail!] })
+    await show()
+    await click('sitting-review')
+    fireEvent.click(within(screen.getAllByTestId('sitting-summary-row')[0]!).getByRole('button', { name: 'Change' }))
+    expect(screen.queryByTestId('sitting-changed')).toBeNull()
+    expect(screen.getByTestId('sitting-given').textContent).toContain('Say 7 days')
+    await click('sitting-keep')
+    expect(kept.checks[0]).toMatchObject(WRONG)
+    expect(sent('acceptance.sitting.answer')).toEqual([])
+    // An item that waits no more did not change either: its answer is shown, and cannot be kept.
+    act(() => change(queue([MAIL])))
+    fireEvent.click(screen.getByRole('button', { name: 'Check 1, Something is wrong' }))
+    expect([screen.queryByTestId('sitting-changed'), screen.queryByTestId('sitting-keep')]).toEqual([null, null])
+    expect(screen.getByTestId('sitting-given').textContent).toContain('Say 7 days')
+  })
+
+  it('words typed while the answer is saved are not lost', async () => {
+    let saved: ((result: IpcResult<unknown>) => void) | null = null
+    preload(queue([CARTS, MAIL]), { 'acceptance.sitting.answer': () => new Promise((resolve) => (saved = resolve)) })
+    await begin()
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    fireEvent.change(screen.getByTestId('sitting-words'), { target: { value: 'First' } })
+    await click('sitting-save')
+    await waitFor(() => expect(saved).not.toBeNull())
+    fireEvent.change(screen.getByTestId('sitting-words'), { target: { value: 'First, and more' } })
+    kept = { ...kept, version: kept.version + 1, checks: kept.checks.map((each) => (each.item === 1 ? { ...each, ...WRONG, words: 'First', step: null } : each)) }
+    saved!({ ok: true, value: kept })
+    await waitFor(() => expect(title()).toBe('The mail reads well'))
+    fireEvent.click(screen.getByRole('button', { name: 'Check 1, Something is wrong' }))
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    expect(screen.getByTestId<HTMLTextAreaElement>('sitting-words').value).toBe('First, and more')
+  })
+
   it('an item that moved keeps its answer and its words; one in its place gets neither', async () => {
     preload(queue([CARTS, MAIL]))
     await begin()
@@ -762,6 +841,45 @@ describe('the pause and the end', () => {
     expect(sent('acceptance.sitting.send')).toEqual([{ version: 3 }])
     expect(screen.getByTestId('sitting-summary').textContent).toContain('The agents have your 2 answers.')
     await click('sitting-back')
+    expect(screen.getByTestId('acceptance-view')).toBeTruthy()
+  })
+
+  it.each([
+    ['every answer went', { sent: 2, held: 0, refused: 0 }, null],
+    ['one was refused', { sent: 1, held: 0, refused: 1 }, '1 answer went, 1 answer could not: the reason is in the list'],
+  ])('a Send that ends after the person left the summary leaves them where they are: %s', async (_what, counts, toast) => {
+    let done: ((result: IpcResult<unknown>) => void) | null = null
+    preload(queue([CARTS, MAIL]), { 'acceptance.sitting.send': () => new Promise((resolve) => (done = resolve)) }, answeredBoth())
+    await show()
+    await click('sitting-review')
+    await click('sitting-send')
+    await waitFor(() => expect(done).not.toBeNull())
+    await click('sitting-back')
+    await act(async () => {
+      kept = { ...kept, version: kept.version + 1, checks: counts.refused === 0 ? [] : kept.checks.slice(0, 1) }
+      done!({ ok: true, value: { state: kept, ...counts } })
+    })
+    expect(screen.queryByTestId('sitting-summary')).toBeNull()
+    expect(screen.getByTestId('acceptance-view')).toBeTruthy()
+    const { toasts } = await import('../../src/renderer/toast/toasts')
+    expect(toasts.getState().toasts.map((each) => (each as { text?: string }).text ?? null)).toEqual(toast === null ? [] : [toast])
+  })
+
+  it('a Change of a held answer that ends after the person left the summary opens nothing', async () => {
+    let done: ((result: IpcResult<unknown>) => void) | null = null
+    const [carts] = fresh([CARTS])
+    const held = [{ ...carts!, answer: 'yes' as const }]
+    preload(queue([CARTS, MAIL]), { 'acceptance.sitting.takeBack': () => new Promise((resolve) => (done = resolve)) }, { version: 1, held })
+    await show()
+    await click('sitting-review')
+    fireEvent.click(within(screen.getByTestId('sitting-summary-row')).getByRole('button', { name: 'Change' }))
+    await waitFor(() => expect(done).not.toBeNull())
+    await click('sitting-back')
+    await act(async () => {
+      kept = { ...kept, version: 2, held: [], checks: held }
+      done!({ ok: true, value: kept })
+    })
+    expect(screen.queryByTestId('sitting-check')).toBeNull()
     expect(screen.getByTestId('acceptance-view')).toBeTruthy()
   })
 

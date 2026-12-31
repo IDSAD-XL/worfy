@@ -146,7 +146,7 @@ export async function answerCheck(check: SittingCheck, answer: Answer): Promise<
     return result
   })
   if (!taken) return
-  if (answer.kind === 'wrong') dropDraft(draftKey({ ...check, text: answer.itemText }))
+  if (answer.kind === 'wrong') dropDraft(draftKey({ ...check, text: answer.itemText }), answer)
   if (answer.kind === 'broken' && answered(check)) return
   // The person went elsewhere meanwhile: they stay there.
   const { view, at } = useSittingStore.getState()
@@ -159,23 +159,25 @@ export async function sendAnswers(): Promise<void> {
     if (!result.ok) return result
     const { state, sent, held, refused: stayed } = result.value
     take(state)
-    if (stayed > 0) {
-      showSummary()
-      if (sent > 0) showToast({ kind: 'info', text: `${countOf(sent, 'answer')} went, ${countOf(stayed, 'answer')} could not: the reason is in the list` })
-    } else if (sent + held === 0) showList()
+    // The person went elsewhere meanwhile: they stay there, and hear only of what did not go.
+    const here = useSittingStore.getState().view === 'summary'
+    if (stayed > 0 && (sent > 0 || !here)) showToast({ kind: 'info', text: `${countOf(sent, 'answer')} went, ${countOf(stayed, 'answer')} could not: the reason is in the list` })
+    if (!here || stayed > 0) return result
+    if (sent + held === 0) showList()
     else useSittingStore.setState({ view: 'sent', at: null, sent: { sent, held } })
     return result
   })
 }
 
-/** "Change" of an answer that waits for Autopilot to stop. */
+/** "Change" of an answer that waits for Autopilot to stop. The check opens unless the person has left the summary meanwhile. */
 export async function takeBack(check: SittingCheck): Promise<void> {
+  const from = useSittingStore.getState().view
   const taken = await once(async () => {
     const result = await invoke('acceptance.sitting.takeBack', { id: check.id })
     if (result.ok) take(result.value)
     return result
   })
-  if (taken) openCheck(check)
+  if (taken && useSittingStore.getState().view === from) openCheck(check)
 }
 
 export const faultKey = (row: RowWith<'broken'>): string => [checkKeyOf(rowCheckKey(row)), row.item.text, row.recipe.step, row.recipe.error].join('\n')
@@ -195,8 +197,10 @@ export function setDraft(key: string, draft: Draft): void {
   useSittingStore.setState(({ drafts }) => ({ drafts: { ...drafts, [key]: draft } }))
 }
 
-function dropDraft(key: string): void {
+/** Drops the draft that was saved as `saved`; one typed on meanwhile stays. */
+function dropDraft(key: string, saved: Draft): void {
   useSittingStore.setState(({ drafts }) => {
+    if (drafts[key]?.words !== saved.words || drafts[key].step !== saved.step) return {}
     const rest = { ...drafts }
     delete rest[key]
     return { drafts: rest }

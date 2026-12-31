@@ -10,6 +10,7 @@ export const SITTING_MAX = 10
 /** What an answer says that did not go, or that the view says over the place, once the item has other words. */
 export const CHECK_CHANGED = 'This check changed: look again'
 export const CHECK_GONE = 'This check does not wait for you any more'
+export const CHECK_DECIDED = 'This check has a Pass or a Fail already: skip it here'
 
 /** A check by its Project, Ticket and number. */
 export interface CheckKey {
@@ -34,25 +35,44 @@ export const itemRows = (state: AcceptanceState | null): AcceptanceItemRow[] => 
  */
 export interface SeenItem extends CheckKey {
   text: string
+  /** The numbers of the items of its Ticket that had this text then (twinsOf); absent for a text of its own. */
+  twins?: number[] | undefined
 }
 
 const sameTicket = (a: Omit<CheckKey, 'item'>, b: Omit<CheckKey, 'item'>): boolean => a.projectId === b.projectId && a.epic === b.epic && a.num === b.num
 export const sameItem = (a: SeenItem, b: SeenItem): boolean => sameTicket(a, b) && a.text === b.text
 
-/** The row of the item `seen`: the one with its text, at its number if it is still there. */
+const withText = (rows: readonly AcceptanceItemRow[], seen: SeenItem): AcceptanceItemRow[] => rows.filter((row) => row.item.text === seen.text && sameTicket(rowCheckKey(row), seen))
+const numbersOf = (rows: readonly AcceptanceItemRow[]): number[] => rows.map(({ item }) => item.index).sort((a, b) => a - b)
+
+/** The numbers of the items with the text of `seen`; undefined when it is the only one. */
+export function twinsOf(rows: readonly AcceptanceItemRow[], seen: SeenItem): number[] | undefined {
+  const same = withText(rows, seen)
+  return same.length < 2 ? undefined : numbersOf(same)
+}
+
+/**
+ * The row of the item `seen`: the one with its text, wherever it stands. Of several with one text it is the one at its number, and
+ * only while they all have the numbers they had: nothing else tells them apart, so after that none is guessed.
+ */
 export function rowOf(rows: readonly AcceptanceItemRow[], seen: SeenItem): AcceptanceItemRow | undefined {
-  const same = rows.filter((row) => row.item.text === seen.text && sameTicket(rowCheckKey(row), seen))
-  return same.find(({ item }) => item.index === seen.item) ?? same[0]
+  const same = withText(rows, seen)
+  if (same.length < 2 && seen.twins === undefined) return same[0]
+  if (seen.twins !== undefined && seen.twins.join() !== numbersOf(same).join()) return undefined
+  return same.find(({ item }) => item.index === seen.item)
 }
 
 /** The row that has the number of `seen` and other words, when it is the item of none of `all`: the check as it was changed. */
 export function changedRowOf(rows: readonly AcceptanceItemRow[], seen: SeenItem, all: readonly SeenItem[]): AcceptanceItemRow | undefined {
   const there = rows.find((row) => sameCheck(rowCheckKey(row), seen))
-  return there === undefined || all.some((each) => rowOf(rows, each) === there) ? undefined : there
+  return there === undefined || there.item.text === seen.text || all.some((each) => rowOf(rows, each) === there) ? undefined : there
 }
 
-/** Why the item `seen` has no row: other words stand at its number, or nothing that waits. */
-export const whyNoRow = (rows: readonly AcceptanceItemRow[], seen: SeenItem): string => (rows.some((row) => sameCheck(rowCheckKey(row), seen)) ? CHECK_CHANGED : CHECK_GONE)
+/** Why the item `seen` has no row: other words stand at its number, its text no longer tells which it is, or nothing waits. */
+export const whyNoRow = (rows: readonly AcceptanceItemRow[], seen: SeenItem): string => (rows.some((row) => sameCheck(rowCheckKey(row), seen)) || withText(rows, seen).length > 0 ? CHECK_CHANGED : CHECK_GONE)
+
+/** Whether the person passed or failed the item in the panes: the queue gives its recipe no more, and no answer of a Sitting goes over that. */
+export const isDecided = ({ sent, item }: AcceptanceItemRow): boolean => sent?.state === 'sent' || item.state === 'failed'
 
 /** Whether the check is the Epic as a whole: the line that the owner accepted it, or a place that shows its other checks. */
 export const isWholeEpic = ({ recipe, item }: AcceptanceItemRow): boolean => isEpicLine(item.text) || (recipe?.state === 'ready' && recipe.place === 'text' && recipe.open.from === 'epic')
@@ -89,6 +109,7 @@ export function whyStays(state: AcceptanceState | null, sitting: Answers, check:
   const rows = itemRows(state)
   const row = rowOf(rows, check)
   if (row === undefined) return whyNoRow(rows, check)
+  if (isDecided(row)) return CHECK_DECIDED
   const open = check.answer === 'yes' && isWholeEpic(row) ? openOthers(rows, row, yesOf(sitting)).length : 0
   return open > 0 ? openOthersText(open) : null
 }

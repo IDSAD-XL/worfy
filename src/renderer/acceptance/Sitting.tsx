@@ -12,12 +12,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   CHECK_CHANGED,
-  CHECK_GONE,
+  CHECK_DECIDED,
   SITTING_MAX,
   changedRowOf,
   checkKeyOf,
   countOf,
   heldTexts,
+  isDecided,
   isWholeEpic,
   itemRows,
   openOthers,
@@ -31,6 +32,7 @@ import {
   rowOf,
   rowsWith,
   shownText,
+  whyNoRow,
   yesOf,
   type RowWith,
 } from '../../shared/acceptance/sitting'
@@ -46,7 +48,6 @@ import { useAutopilotRuns, useProjectMode } from './useAcceptance'
 import { ANSWER_TEXT, answerCheck, answered, askToFix, checksOf, draftKey, faultKey, goOn, goOnFrom, oneClick, openCheck, setDraft, showList, showSummary, startSitting, useSitting, type Draft } from './useSitting'
 
 const NOT_JUDGED = 'Nobody has judged the result yet: that is your answer.'
-const DECIDED = 'This check has a Pass or a Fail already: skip it here'
 const NOT_SHOWN = 'Wait until the place of the check is shown'
 
 // ── the list: the strip and the groups ──
@@ -218,7 +219,7 @@ export function SittingCheckScreen({ queue, sitting, at }: { queue: AcceptanceSt
         </Button>
       </header>
       {/* An item with other words is another thing to look at: its place is shown again before it can be answered. */}
-      <Check key={`${check.id}\n${row?.item.text ?? ''}`} check={check} row={row} changed={same === undefined} queue={queue} sitting={sitting} />
+      <Check key={`${check.id}\n${row?.item.text ?? check.text}`} check={check} row={row} changed={same === undefined && row !== undefined} queue={queue} sitting={sitting} />
     </div>
   )
 }
@@ -226,14 +227,13 @@ export function SittingCheckScreen({ queue, sitting, at }: { queue: AcceptanceSt
 /** Names what a recipe shows: another section, other pictures or pictures of another state are another place. */
 const placeId = (recipe: AcceptanceReady): string => JSON.stringify(recipe.place === 'text' ? recipe.open : [recipe.writtenFor, recipe.pictures])
 
-/** What stands in place of the place of a check, and whether the person may wait for it. null: the place can be opened. */
+/** What stands in place of the place of a check; `gone`: no answer to the check counts any more. null: the place can be opened. */
 function insteadOfPlace(queue: AcceptanceState, check: SittingCheck, row: AcceptanceItemRow | undefined): { text: string; gone: boolean } | 'reading' | null {
   if (row === undefined) {
     const unread = (queue.unread ?? []).find(({ projectId }) => projectId === check.projectId)
-    return { text: unread === undefined ? CHECK_GONE : `The Tickets of ${unread.projectName} could not be read: ${unread.reason}`, gone: true }
+    return unread === undefined ? { text: whyNoRow(itemRows(queue), check), gone: true } : { text: `The Tickets of ${unread.projectName} could not be read: ${unread.reason}`, gone: false }
   }
-  // The person decided on it in the panes meanwhile: the queue gives its recipe no more.
-  if (row.sent?.state === 'sent' || row.item.state === 'failed') return { text: DECIDED, gone: true }
+  if (isDecided(row)) return { text: CHECK_DECIDED, gone: true }
   const { recipe } = row
   if (recipe === undefined) return row.item.check === undefined ? { text: 'This check has no Check recipe any more', gone: false } : 'reading'
   if (recipe.state === 'later') return { text: `This check cannot be looked at now: ${recipe.why}`, gone: false }
@@ -253,7 +253,7 @@ interface CheckProps {
 function Check({ check, row, changed, queue, sitting }: CheckProps) {
   const { busy, drafts } = useSitting()
   const root = useProjects()?.projects.find(({ id }) => id === check.projectId)?.path
-  /** The place that stands on the screen, and the commit of it; null until one does. */
+  /** The place that stands on the screen, and the commit of it; null until one does, and with the id '' once it has left it. */
   const [shown, setShown] = useState<{ id: string; commit: string } | null>(null)
   const [wrong, setWrong] = useState(false)
   const title = useRef<HTMLHeadingElement>(null)
@@ -274,8 +274,10 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
   const broken = (step: string, error: string): void => {
     told.current = true
     setFell(error)
-    void answerCheck(check, { kind: 'broken', step: step.slice(0, 200), error: error.slice(0, 1000) })
+    void answerCheck(check, { kind: 'broken', itemText: row?.item.text ?? check.text, step: step.slice(0, 200), error: error.slice(0, 1000) })
   }
+  // The place left the screen: it is shown again before an answer. That the person has looked at one stays known.
+  if (ready === null && shown !== null && shown.id !== '') setShown({ ...shown, id: '' })
   // The recipe was found broken after the Sitting began: the check leaves it by itself, unless the person looks at it already.
   const fault = recipe?.state === 'broken' && check.answer !== 'broken' && check.problem !== placeGone(recipe.error) && shown === null ? recipe : null
   useEffect(() => {
@@ -285,7 +287,7 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
   const given = answered(check)
   // The answer was given while the place opened: it stays, and its words may still be changed.
   const stays = given && !changed && (fell !== null || (instead !== null && instead !== 'reading' && !instead.gone))
-  const notShown = ready === null || seen === null || fell !== null ? NOT_SHOWN : null
+  const notShown = fell ?? (instead !== null && instead !== 'reading' ? instead.text : seen === null ? NOT_SHOWN : null)
   const saving = busy ? 'Saving…' : null
   const rows = itemRows(queue)
   const others = row !== undefined && isWholeEpic(row) ? openOthers(rows, row, yesOf(sitting)).length : 0
@@ -320,16 +322,25 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
             </h2>
           </div>
           {changed ? <Before check={check} typed={drafts[draftKey(check)]?.words ?? ''} /> : wrong ? null : <Given check={check} problem={problemOf(check, row)} />}
-          {about !== null && wrong ? <Wrong root={root} about={about} draft={draft} onDraft={(next) => setDraft(key, next)} /> : ready !== null && fell === null ? <Look recipe={ready} shown={seen !== null} /> : null}
+          {/* The place may be gone while the person writes: the field stays, with the words and the focus. */}
+          {wrong ? <Wrong root={root} about={about} draft={draft} onDraft={(next) => setDraft(key, next)} /> : ready !== null && fell === null ? <Look recipe={ready} shown={seen !== null} /> : null}
+          {!wrong && about === null && draft.words.trim() !== '' && draft.words !== check.words ? (
+            <section data-testid="sitting-unsaved">
+              <h3 className="w-acc-pane__subtitle">Your words, not saved</h3>
+              <div className="w-sitting-prep">
+                <q className="w-sitting-row__words">{draft.words}</q>
+              </div>
+            </section>
+          ) : null}
         </div>
-        {wrong && about !== null ? (
+        {wrong ? (
           <div className="w-sitting-side__answer">
             <Button
               variant="primary"
               className="w-sitting-big"
               aria-disabled={noSave !== null}
               title={noSave ?? undefined}
-              onClick={oneClick(() => void answerCheck(check, { kind: 'wrong', itemText, shown: stays ? null : about.shown, commit: about.commit, words: draft.words, step: draft.step }))}
+              onClick={oneClick(() => void answerCheck(check, { kind: 'wrong', itemText, shown: stays || about === null ? null : about.shown, commit: about?.commit ?? null, words: draft.words, step: draft.step }))}
               data-testid="sitting-save"
             >
               Save and go on
@@ -461,13 +472,15 @@ function Look({ recipe, shown }: { recipe: AcceptanceReady; shown: boolean }) {
   )
 }
 
-function Wrong({ root, about: { shown, commit, look }, draft, onDraft }: { root: string | undefined; about: { shown: string; commit: string | null; look: AcceptanceReady['look'] }; draft: Draft; onDraft: (draft: Draft) => void }) {
+/** `about`: what the words are about; null while the place is not there. */
+function Wrong({ root, about, draft, onDraft }: { root: string | undefined; about: { shown: string; commit: string | null; look: AcceptanceReady['look'] } | null; draft: Draft; onDraft: (draft: Draft) => void }) {
   const mode = useProjectMode(root)
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     field.current?.focus()
   }, [])
-  const goes = [shown, ...(draft.step === null ? [] : [`step ${draft.step}`]), ...(commit === null ? [] : [`commit ${commit.slice(0, 7)}`])]
+  const look = about?.look ?? []
+  const goes = about === null ? [] : [about.shown, ...(draft.step === null ? [] : [`step ${draft.step}`]), ...(about.commit === null ? [] : [`commit ${about.commit.slice(0, 7)}`])]
   return (
     <>
       <label className="w-sitting-words">
@@ -477,7 +490,8 @@ function Wrong({ root, about: { shown, commit, look }, draft, onDraft }: { root:
       {look.length > 1 ? (
         <section>
           <h3 className="w-acc-pane__subtitle">Which step is it? You may leave this open</h3>
-          <ToggleGroup aria-label="Which step is it?" className="w-segmented w-sitting-steps" value={draft.step === null ? null : String(draft.step)} onValueChange={(value: string | null) => onDraft({ ...draft, step: value === null ? null : Number(value) })}>
+          {/* The second click of a double one would take the step back. */}
+          <ToggleGroup aria-label="Which step is it?" className="w-segmented w-sitting-steps" onClickCapture={(event) => void (event.detail > 1 && event.stopPropagation())} value={draft.step === null ? null : String(draft.step)} onValueChange={(value: string | null) => onDraft({ ...draft, step: value === null ? null : Number(value) })}>
             {look.map((each, at) => (
               <ToggleGroupItem key={at} value={String(at + 1)} className="w-segmented__item" title={each.do}>
                 Step {at + 1}
@@ -486,10 +500,12 @@ function Wrong({ root, about: { shown, commit, look }, draft, onDraft }: { root:
           </ToggleGroup>
         </section>
       ) : null}
-      <div className="w-sitting-prep" data-testid="sitting-goes">
-        <p>Goes with it: {goes.join(', ')}.</p>
-        {mode === 'full' ? <p>{WORDS_GO_PUBLIC}</p> : null}
-      </div>
+      {goes.length > 0 ? (
+        <div className="w-sitting-prep" data-testid="sitting-goes">
+          <p>Goes with it: {goes.join(', ')}.</p>
+          {mode === 'full' ? <p>{WORDS_GO_PUBLIC}</p> : null}
+        </div>
+      ) : null}
     </>
   )
 }

@@ -264,6 +264,8 @@ export const sittingCheckSchema = z.object({
   ...itemKey,
   /** The item's text as the owner answered it, or as it was when the Sitting began. */
   text: z.string().min(1),
+  /** The numbers of the items of its Ticket that had this text then; absent for a text of its own. */
+  twins: z.array(z.number().int().positive()).optional(),
   projectName: z.string(),
   /** `broken`: its place did not open; null: not answered yet. */
   answer: z.enum(['yes', 'wrong', 'skip', 'broken']).nullable(),
@@ -315,7 +317,7 @@ export const sittingAnswer = invokeChannel(
       z.object({ kind: z.literal('yes'), itemText: z.string().min(1), shown: z.string(), commit: z.string().nullable() }),
       z.object({ kind: z.literal('wrong'), itemText: z.string().min(1), shown: z.string().nullable(), commit: z.string().nullable(), words: wordsSchema.refine((words) => words.trim() !== ''), step: stepSchema }),
       z.object({ kind: z.literal('skip') }),
-      z.object({ kind: z.literal('broken'), step: z.string().min(1).max(200), error: z.string().min(1).max(1000) }),
+      z.object({ kind: z.literal('broken'), itemText: z.string().min(1), step: z.string().min(1).max(200), error: z.string().min(1).max(1000) }),
     ]),
   }),
   sittingStateSchema,

@@ -410,7 +410,9 @@ its Ticket waits for another one, its recipe could not be read this time, it has
 **An answer stays until the owner changes it.** Opened again by **Change**, a check shows the answer and its words. When
 its place does not open any more the reason stands beside the answer, and the owner keeps it (**Keep my answer**), changes
 the words or skips. Answers and words not saved yet belong to the text of the item, not to its number: an item that moved keeps
-them; one with other words says "This check changed: look again" and shows them under the old text.
+them; one with other words says "This check changed: look again" and shows them under the old text. Two items of one Ticket with the same
+text are told apart by their numbers alone: once one of them has moved, their answers do not go; skipped, they are asked again in the next Sitting.
+When the place goes away while the owner writes what is wrong, the field and its words stay, and Save waits.
 
 **Finish later** goes back to the list, which then says "You stopped at check 4 of 6", with **Continue, 3 left** and
 **Review answers**. A restart of worfy loses no answer. An answer that could not be written, on a full disk for example,
@@ -421,7 +423,7 @@ behind is refused. A check asked for from elsewhere, by a notification or the pa
 Ticket is made from your words, 1 check stays in the list." Nothing goes before **Send 5 answers**. Then each answer goes to the Orchestrator of its Project
 as one "Record owner check": a Yes as Pass with the words `yes (prepared data: <what was shown>)`, a "Something is wrong" as
 Fail with the owner's words and the place. An answer whose item has other words by now does not go: "This check changed: look
-again". A Yes on the Epic as a whole goes last, and does not go while another check of the Epic is open. An answer that did not go stays in
+again"; nor does one whose item got a Pass or a Fail in the panes meanwhile. A Yes on the Epic as a whole goes last, and does not go while another check of the Epic is open. An answer that did not go stays in
 the summary with the reason and is not counted as sent.
 
 **While Autopilot runs** in a Project the owner can answer and press Send. The answers of that Project wait: "3 answers of

@@ -1,7 +1,7 @@
 // The pure side of a Sitting (worfy-guided-acceptance ticket 03, src/shared/acceptance/sitting.ts): the order of the checks
 // worfy opens, and the words main and the window say of one.
 import { describe, expect, it } from 'vitest'
-import { CHECK_CHANGED, CHECK_GONE, afterSending, changedRowOf, heldTexts, openOthers, openOthersText, placeGone, placeText, problemOf, reasonText, refText, rowOf, rowsWith, shownText, whyStays } from '../../src/shared/acceptance/sitting'
+import { CHECK_CHANGED, CHECK_DECIDED, CHECK_GONE, afterSending, changedRowOf, heldTexts, openOthers, openOthersText, placeGone, placeText, problemOf, reasonText, refText, rowOf, rowsWith, shownText, twinsOf, whyStays } from '../../src/shared/acceptance/sitting'
 import type { AcceptanceItemRow, AcceptanceReady, AcceptanceState, SittingCheck } from '../../src/shared/ipc/acceptance'
 
 const shared = { state: 'ready' as const, file: 'f', commit: null, writtenFor: 'abcdef1', title: 't', look: [], prepared: [], notReal: null }
@@ -52,6 +52,20 @@ describe('which item a check is', () => {
     expect(rowOf(rows, check(1, 1, 'gone'))).toBeUndefined()
   })
 
+  it('of two with one text is neither once one of them has another number, or is there no more', () => {
+    const second = check(1, 4, 'twice', 'yes', { twins: [3, 4] })
+    expect(rowOf(rows, second)).toBe(rows[3])
+    expect([twinsOf(rows, second), twinsOf(rows, check(1, 1, 'new'))]).toEqual([[3, 4], undefined])
+    // It had the number 3 when the other had 2: both moved, and the other one has 3 now.
+    expect(rowOf(rows, { ...second, item: 3, twins: [2, 3] })).toBeUndefined()
+    expect(rowOf(rows.slice(0, 3), { ...second, item: 3 })).toBeUndefined()
+    expect(rowOf(rows, check(1, 9, 'twice'))).toBeUndefined()
+    const changed = whyStays(state(...rows), { checks: [], held: [] }, { ...second, item: 9, twins: [8, 9] })
+    expect(changed).toBe(CHECK_CHANGED)
+    // Nor is the one at its number offered as the check with other words: the words are the same.
+    expect(changedRowOf(rows, { ...second, item: 3, twins: [2, 3] }, [])).toBeUndefined()
+  })
+
   it('with other words at its number has changed, unless they are the item of another check that moved there', () => {
     const old = check(1, 1, 'old')
     expect(changedRowOf(rows, old, [old])).toBe(rows[0])
@@ -88,6 +102,10 @@ describe('the Epic as a whole', () => {
     expect(whyStays(queue, { checks: [first, { ...yes, answer: 'wrong' }], held: [] }, { ...yes, answer: 'wrong' })).toBeNull()
     expect(whyStays(queue, { checks: [], held: [] }, check(1, 1, 'other words', 'yes'))).toBe(CHECK_CHANGED)
     expect(whyStays(queue, { checks: [], held: [] }, check(5, 1, 'x', 'wrong'))).toBe(CHECK_GONE)
+    // Passed or failed in the panes meanwhile: that decision counts.
+    const decided = (over: Partial<AcceptanceItemRow>): AcceptanceState => state({ ...others[0]!, ...over })
+    expect(whyStays(decided({ sent: { verdict: 'fail', at: '2026-12-31T08:00:00.000Z', state: 'sent' } }), { checks: [], held: [] }, first)).toBe(CHECK_DECIDED)
+    expect(whyStays(decided({ item: { ...others[0]!.item, state: 'failed' } }), { checks: [], held: [] }, first)).toBe(CHECK_DECIDED)
     // Not answered, not known, or not read now: nothing to say.
     expect(whyStays(queue, { checks: [], held: [] }, check(5, 1, 'x', 'skip'))).toBeNull()
     expect(whyStays(null, { checks: [], held: [] }, check(5, 1, 'x', 'yes'))).toBeNull()
