@@ -1717,7 +1717,7 @@ describe('a phone', () => {
     }
     expect(movesTo('PC')).toBe('The Assistant is moving to PC')
 
-    const reason = `PC could not write '/Users/ann/Library/Application Support/worfy/home.json' with ${TOKEN}`
+    const reason = `PC could not write '/Users/user/Library/Application Support/worfy/home.json' with ${TOKEN}`
     mac.machine.stuck = reason
     pc.machine.coming = { problem: reason }
     const words = 'PC could not write [path] with [redacted]'
@@ -1762,7 +1762,7 @@ describe('a phone', () => {
   it('an error of a click: the phone reads no path of this computer; the other computer of the pair gets it as before', async () => {
     const { link, mac, ids } = await pair()
     const phone = phoneOf(link, 'mac')
-    const said = `EACCES: permission denied, open '/Users/ann/Library/Application Support/worfy/window.json' near ${TOKEN}`
+    const said = `EACCES: permission denied, open '/Users/user/Library/Application Support/worfy/window.json' near ${TOKEN}`
     vi.spyOn(mac.section, 'snooze').mockImplementation(() => {
       throw new Error(said)
     })

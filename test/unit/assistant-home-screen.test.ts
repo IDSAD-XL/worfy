@@ -64,13 +64,13 @@ const screen = (): HomeScreen => ({
 // worfy-mobile ticket 07: what a phone reads of a failure names no folder of the computer, and with it the person.
 describe('an error for a phone', () => {
   it.each([
-    ["EACCES: permission denied, open '/Users/ann/Library/Application Support/worfy/window.json'", 'EACCES: permission denied, open [path]'],
-    ["ENOENT: no such file or directory, rename '/Users/ann/Ann's notes/a.json' -> '/Users/ann/b.json'", 'ENOENT: no such file or directory, rename [path]'],
-    ["EPERM: operation not permitted, open 'C:\\Users\\Ann Lee\\AppData\\worfy\\window.json'", 'EPERM: operation not permitted, open [path]'],
+    ["EACCES: permission denied, open '/Users/user/Library/Application Support/worfy/window.json'", 'EACCES: permission denied, open [path]'],
+    ["ENOENT: no such file or directory, rename '/Users/user/Ann's notes/a.json' -> '/Users/user/b.json'", 'ENOENT: no such file or directory, rename [path]'],
+    ["EPERM: operation not permitted, open 'C:\\Users\\user\\App Data\\worfy\\window.json'", 'EPERM: operation not permitted, open [path]'],
     ['"\\\\files\\ann\\notes.json" cannot be read', '[path] cannot be read'],
-    ['Could not read /Users/ann/Application Support/home.json: it is broken', 'Could not read [path]: it is broken'],
+    ['Could not read /Users/user/Application Support/home.json: it is broken', 'Could not read [path]: it is broken'],
     ['Looked in ~/work/shop, then in D:/work/shop\nand gave up', 'Looked in [path], then in [path]\nand gave up'],
-    ['See file:///Users/ann/a.html', 'See [path]'],
+    ['See file:///Users/user/a.html', 'See [path]'],
     ['(/private/tmp/x.sock) is taken', '([path]'],
   ])('%s', (said, heard) => {
     expect(withoutPaths(said)).toBe(heard)
