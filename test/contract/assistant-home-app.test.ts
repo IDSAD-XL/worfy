@@ -296,9 +296,9 @@ describe('a crash between the record and `assistant.on`', () => {
       expect(index.split(call)).toHaveLength(2)
       return index.indexOf(call)
     }
-    const home = at("app.on('will-quit', startAssistantHome())")
-    expect(home).toBeLessThan(at("app.on('will-quit', startCheckScheduler(powerMonitor))"))
-    expect(home).toBeLessThan(at("app.on('will-quit', startAssistantSwitch(powerMonitor))"))
+    const home = at("onQuit(unlessCheckCopy('startAssistantHome', () => startAssistantHome()))")
+    expect(home).toBeLessThan(at("onQuit(unlessCheckCopy('startCheckScheduler', () => startCheckScheduler(powerMonitor)))"))
+    expect(home).toBeLessThan(at("onQuit(unlessCheckCopy('startAssistantSwitch', () => startAssistantSwitch(powerMonitor)))"))
   })
 
   it('a turn of the switch on the other Machine is taken back before anything starts', async () => {

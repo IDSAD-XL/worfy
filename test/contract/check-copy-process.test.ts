@@ -12,6 +12,7 @@ import type { CopyData } from '../../src/main/acceptance/check-copy-folder'
 import { readRecipeData } from '../../src/shared/acceptance/recipe'
 import type { CheckAsk } from '../../src/shared/ipc/check-copy'
 import { removeTestTree } from '../remove'
+import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => 'the app' } }))
@@ -259,7 +260,7 @@ describe('what an earlier worfy left', { timeout: ms(60_000) }, () => {
     const root = join(dataDir, 'check-copy', 'aaaaaaaaaaaa')
     mkdirSync(join(root, 'data'), { recursive: true })
     // The pid the copy had, which another program has now.
-    const other = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+    const other = spawn(scriptNode(), ['-e', 'setInterval(() => undefined, 1000)'])
     children.push(other)
     writeFileSync(join(root, 'ask.json'), JSON.stringify({ version: 1, parent: other.pid, ask: null }))
     const kill = vi.fn()

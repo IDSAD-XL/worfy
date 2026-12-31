@@ -12,6 +12,7 @@ import { CheckCopySide, takePicture, type SideSystem } from '../../src/main/acce
 import { checkCopyHandlers } from '../../src/main/ipc/check-copy'
 import type { CheckAsk } from '../../src/shared/ipc/check-copy'
 import { removeTestTree } from '../remove'
+import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
 
 vi.mock('electron', () => ({ app: { isPackaged: true, on: () => undefined }, BrowserWindow: { getAllWindows: () => [] } }))
@@ -40,7 +41,7 @@ beforeEach(async () => {
   mkdirSync(folder.root)
   asks = []
   exits = 0
-  parent = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
+  parent = spawn(scriptNode(), ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore' })
   await until(() => expect(parent.pid).toBeDefined())
   put(ask(1))
 })
