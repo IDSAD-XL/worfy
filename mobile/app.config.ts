@@ -20,7 +20,7 @@ const config: ExpoConfig = {
     ...(local.teamId === undefined ? {} : { appleTeamId: local.teamId }),
     supportsTablet: false,
     deploymentTarget: '17.0',
-    infoPlist: { NSLocalNetworkUsageDescription: 'worfy connects to your computer in this network.' },
+    infoPlist: { NSLocalNetworkUsageDescription: 'worfy connects to your computer in this network.', NSBonjourServices: ['_worfy._tcp'] },
   },
 }
 export default config
