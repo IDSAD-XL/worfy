@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import type { AgentEvent } from '../../../shared/agent/events'
 import type { ModelOption, SettingsChange } from '../../../shared/agent/settings'
+import { namedMode } from '../../../shared/chat/session-log'
 import { invoke } from '../../ipc'
 import { useReadOnly } from '../../projects/useProjects'
 import { Habits } from '../HabitsChip'
@@ -10,7 +11,7 @@ import { switchLine, useCacheFacts, useCacheState, useSessionProject } from '../
 import { useOrchestratorViews } from '../../canvas/nodes/orchestrator-view'
 import { codexDefaultEffort, effortTitle, reportedModel } from '../header-facts'
 import { useSessionNodeViews } from '../node-sessions'
-import { namedMode, useSessionControls, useSessionLog, useSessionLogs } from '../store'
+import { useSessionControls, useSessionLog, useSessionLogs } from '../store'
 import { useCapabilities } from '../useCapabilities'
 import type { ComposerItemProps } from './index'
 
@@ -460,7 +461,7 @@ const lines = (...parts: readonly (string | null | undefined)[]): string => [...
 export default function Pickers({ sessionId }: ComposerItemProps) {
   const { settings, modelPick, modeGiven } = useSessionControls(sessionId)
   const reported = useReported(sessionId)
-  // Until a system/init confirms a pick (store.ts, `modelPick`) the Session runs the model before it.
+  // Until a system/init confirms a pick (session-log.ts, `modelPick`) the Session runs the model before it.
   const running = modelPick === null ? reported.model : null
   // A new Session shows its chat while its agent starts (worfy-polish ticket 553): what was asked then is asked again.
   const of = reported.starting ? STARTING : reported.vendor === 'codex' ? reported.model : null

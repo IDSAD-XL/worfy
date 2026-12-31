@@ -23,12 +23,13 @@ import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
 import type { AgentEvent } from '../../shared/agent/events'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../../shared/chat/agent-status'
+import type { SessionLog } from '../../shared/chat/session-log'
 import { shownReason } from '../../shared/ipc/channels'
 import { patchedSubagents, type HiddenSubagents } from '../../shared/ipc/claude-home'
 import { buildSubagentTree, flattenSubagents, subagentSignals, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
 import { invoke, subscribe } from '../ipc'
 import { pushedChannel } from '../push'
-import { dropSubagentSteps, useSessionLogs, useSessions, type SessionLog, type SessionLogs } from '../session/store'
+import { dropSubagentSteps, useSessionLogs, useSessions, type SessionLogs } from '../session/store'
 import { dismissToast, showToast, toasts } from '../toast/toasts'
 import { useClaudeHome } from './useClaudeHome'
 
@@ -371,7 +372,7 @@ export function subagentLinesOf(sessionId: string, log: Pick<SessionLog, 'events
     kept = { track: statusTracker(), status: null, steps: undefined, lines: NO_LINES }
     linesBySession.set(sessionId, kept)
   }
-  // A Subagent's steps are kept apart from the main thread (store.ts, `steps`): its line comes from them.
+  // A Subagent's steps are kept apart from the main thread (session-log.ts, `steps`): its line comes from them.
   const status = kept.track(log.events, log.first)
   if (status === kept.status && log.steps === kept.steps) return kept.lines
   kept.status = status

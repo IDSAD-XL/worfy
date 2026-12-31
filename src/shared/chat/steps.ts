@@ -1,10 +1,9 @@
 // The steps of an agent's work as one line of icons (worfy-polish ticket 559): what a step is, how steps join under one
 // icon, what fits in a line, and the words of it. It knows nothing of a Session: the Session view makes the steps from its
-// transcript (session/work-rows.ts, session/Transcript.tsx), any other chat from its own. WorkStrip.tsx draws them.
+// transcript (work-rows.ts), any other chat from its own. The window draws them in src/renderer/work-strip/WorkStrip.tsx.
 // Pure functions, so a test reads the rules without a render.
-import type { ReactNode } from 'react'
 
-/** What a step was: one icon for each (step-icons.tsx). */
+/** What a step was: one icon for each (src/renderer/work-strip/step-icons.tsx). */
 export type StepKind = 'read' | 'edit' | 'terminal' | 'search' | 'web' | 'skill' | 'mcp' | 'thinking' | 'hook' | 'added' | 'other'
 
 export interface WorkStep {
@@ -28,8 +27,6 @@ export interface WorkStep {
    * and nobody knows which. `before`: it ran before the call. Undefined: a call, a hook of none, one whose call is not known.
    */
   hookOf?: { calls: readonly string[]; before: boolean } | undefined
-  /** The step opened under the line. `alone`: it is the one step opened, and shows its content at once. */
-  draw: (alone: boolean) => ReactNode
 }
 
 /** Steps in a row under one icon: of one kind, all failed or none. */

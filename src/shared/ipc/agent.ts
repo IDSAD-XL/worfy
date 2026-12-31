@@ -357,7 +357,7 @@ export const agentEvent = eventChannel('agent.event', agentEventEnvelope, 'proje
  * `claudeHome.transcript` (`back`), and `agent.requests` and `agent.controls`; drop what both brought by its id (`id` of a
  * `tool_use`, `toolUseId` of a `tool_result`; the texts of one answer share a `messageId`, so compare the text too); then
  * read once more from the `cursor` of the answer, and drop doubles again: the file is written a little after the events, so
- * what happened right before this call may not have been in it yet.
+ * what happened right before this call may not have been in it yet. src/shared/chat/followed-chat.ts keeps a chat by these steps.
  *
  * Each call starts the text being written anew: its first `delta` brings the whole lines of the block from its beginning. So
  * with the answer of this call the reader drops the unfinished text it has.

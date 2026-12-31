@@ -4,7 +4,7 @@
 // - The waits for the person: a permission request or a question of the stream opens one on its call, its answer
 //   ends it; one still open has no end, and the view lets it grow. The journal of states (ticket 02) gives the same
 //   waits to a turn read from the files; live, the stream has them first.
-// - The steps of the turn's Subagents: the list of steps the Session's store keeps per Subagent (store.ts, `steps`,
+// - The steps of the turn's Subagents: the list of steps the Session's store keeps per Subagent (session-log.ts, `steps`,
 //   worfy-agent-activity ticket 05), held whole while the view is open (holdSubagentSteps). A list is found by the
 //   call that started its Subagent (Claude Code) or by its task, a Codex Subagent's thread. What the store no longer
 //   holds — the steps before the view opened, cut to the latest ones — comes from the Subagent's file, when the
@@ -13,8 +13,8 @@
 // Pure: no DOM, no IPC.
 import { agentTurns, type TurnWait } from '../../shared/agent-turn/model'
 import type { AgentEvent } from '../../shared/agent/events'
+import type { SubagentSteps as StoredSteps } from '../../shared/chat/session-log'
 import type { AgentTurnRead } from '../../shared/ipc/claude-home'
-import type { SubagentSteps as StoredSteps } from '../session/store'
 import type { SubagentSteps } from './sequence'
 
 /** The waits for the person's answer the stream tells of, in the order they began. */
