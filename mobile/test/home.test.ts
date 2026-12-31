@@ -64,7 +64,7 @@ async function computer(label: string): Promise<Desk> {
   return desk
 }
 const idOf = ({ machine }: Desk): string => machine.service.machine.id
-const allow = (desk: Desk, level: 'off' | 'read' | 'all'): void => desk.machine.service.settings.setLevel(desk.machine.service.linkedMachines()[0]!.id, level)
+const allow = (desk: Desk, level: 'off' | 'read' | 'all'): void => void desk.machine.service.settings.setLevel(desk.machine.service.linkedMachines()[0]!.id, level)
 
 /** The app over `wire`. */
 async function app(waits: Partial<Waits> = {}): Promise<{ computers: Computers; home: HomeStore }> {

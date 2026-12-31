@@ -68,7 +68,7 @@
     "mobile/src/link/transport.ts",
     "mobile/src/link/wire.ts",
     "mobile/src/link/words.ts",
-    "mobile/src/demo/computer.ts",
+    "mobile/src/demo/*.ts",
     "mobile/test/**/*.ts",
     "mobile/uitests/*.ts",
     "mobile/vitest.config.ts",
@@ -126,5 +126,5 @@
     "test/acceptance/**/*.ts",
     "playwright.acceptance.config.ts"
   ],
-  "exclude": ["node_modules", "out", ".claude/worktrees/**", "**/*.tsx", "insights-server/src/worker.ts"]
+  "exclude": ["node_modules", "out", ".claude/worktrees/**", "**/*.tsx", "insights-server/src/worker.ts", "mobile/src/data/use-*.ts"]
 }

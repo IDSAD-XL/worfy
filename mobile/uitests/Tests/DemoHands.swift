@@ -21,7 +21,8 @@ class DemoHands: Hands {
     // From just under the middle: on the sheet, which begins there, and over the keyboard, which ends there; in the
     // margin, where no field takes the drag for its caret.
     for _ in 0..<12 {
-      if thing.exists && thing.isHittable { return }
+      // At the very bottom iOS waits whether the finger wants to leave the app, and a tap there does nothing.
+      if thing.exists && thing.isHittable && thing.frame.midY < app.frame.maxY - 40 { return }
       app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.57)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.3)))
     }
     appears(thing)
@@ -36,9 +37,10 @@ class DemoHands: Hands {
   /** Presses a button of the sheet: the page under it may have one of the same name. */
   func confirm(_ title: String) {
     appears(element("autopilot-words"))
-    let button = app.buttons.matching(NSPredicate(format: "label == %@", title)).allElementsBoundByIndex.last { $0.isHittable }
-    if button == nil { XCTFail("\(title) is not on the sheet") }
-    button?.tap()
+    // That one stands at the top of its page: the one of the sheet is always lower, also while it is below the edge.
+    guard let button = app.buttons.matching(NSPredicate(format: "label == %@", title)).allElementsBoundByIndex.max(by: { $0.frame.minY < $1.frame.minY }) else { return XCTFail("\(title) is not on the sheet") }
+    reach(button)
+    button.tap()
     XCTAssertTrue(element("autopilot-words").waitForNonExistence(timeout: 20))
   }
 

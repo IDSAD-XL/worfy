@@ -14,6 +14,7 @@ import { RemoteCalls } from '../../src/main/link/remote-calls'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import { LinkBench } from '../../test/contract/link-bench'
 import { autopilotState, HomeStandIn } from '../../test/home-parts'
+import { removeTestTree } from '../../test/remove'
 import { buildHands, hands, SIMULATOR } from './hands'
 
 vi.mock('electron', () => ({
@@ -34,9 +35,11 @@ beforeAll(async () => {
 })
 
 let bench: LinkBench | undefined
+let folder: string | undefined
 afterEach(async () => {
   await bench?.close()
-  bench = undefined
+  if (folder !== undefined) removeTestTree(folder)
+  bench = folder = undefined
 })
 
 it('says every state of the link with the made-up computers', async () => {
@@ -67,7 +70,8 @@ async function phone(test: string, given: Record<string, string>): Promise<strin
 }
 
 it('reads the Projects of a real LinkService, and has them from its own file once the computer is gone', async () => {
-  const stand = new HomeStandIn(realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-uitest-'))))
+  folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-uitest-')))
+  const stand = new HomeStandIn(folder)
   stand.add('lantern', { autopilot: autopilotState('lantern') })
   const push = new PushScheduler()
   const registry = new ClientRegistry(() => [])

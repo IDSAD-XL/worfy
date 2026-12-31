@@ -5,7 +5,7 @@ import { Pressable, SectionList, StyleSheet, View } from 'react-native'
 import type { ListRow } from '../data/projects'
 import { ageOf } from '../../../src/shared/home/words'
 import { Sign, TONE_COLOR } from './sign'
-import { size, useTheme } from './theme'
+import { size, useStacked, useTheme } from './theme'
 import { Words } from './words'
 
 export interface Section<R extends ListRow> {
@@ -84,6 +84,7 @@ const VALUES = ['key', 'title', 'tone', 'word', 'line', 'count', 'pale'] as cons
 export const ListRowView = memo(
   function ListRowView({ row, age, first, last, large = false, onPress }: ViewProps) {
     const theme = useTheme()
+    const stacked = useStacked()
     const { title, tone, word, line, count, pale } = row
     const label = [title, word, count > 0 ? `${count} wait for you` : '', line, age].filter((part) => part !== '').join(', ')
     return (
@@ -98,8 +99,8 @@ export const ListRowView = memo(
         <View style={[styles.row, large && styles.large, pale && styles.pale]}>
           <Sign tone={pale ? 'quiet' : tone} />
           <View style={styles.words}>
-            <View style={styles.top}>
-              <View style={styles.title}>
+            <View style={[styles.top, stacked && styles.stacked]}>
+              <View style={stacked ? styles.whole : styles.title}>
                 <Words look={large ? 'name' : 'strong'} lines={3}>
                   {title}
                 </Words>
@@ -148,5 +149,7 @@ const styles = StyleSheet.create({
   words: { flex: 1, gap: 2 },
   top: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
   title: { flex: 1 },
-  badge: { minWidth: 22, minHeight: 22, borderRadius: 11, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+  stacked: { flexWrap: 'wrap', rowGap: 2 },
+  whole: { width: '100%' },
+  badge: { minWidth: 22, minHeight: 22, borderRadius: 99, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
 })

@@ -124,6 +124,8 @@ xcrun simctl ui "iPhone 17" appearance dark
 xcrun simctl ui "iPhone 17" content_size accessibility-extra-large
 ```
 
+With those letters two texts have no room beside each other: `useStacked` of `src/kit/theme.ts` says when the second goes under the first.
+
 The app opens with a made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456. Other values show other states: `off`, `read`,
 `away`, `two`, `found`, `stopped`, `cut`, `many` (20 Projects and 200 earlier chats) and the rest of `SCENES` in `src/demo/computer.ts`.
 

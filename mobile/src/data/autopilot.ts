@@ -108,7 +108,7 @@ export function createAutopilot({ transport, home, settle = 5_000 }: { transport
       if (doing.get(key)?.act != null || (act === 'start' && (before?.epic ?? null) === null)) return
       doing.set(key, { act, problem: '' })
       tell()
-      let problem = ''
+      let problem: string
       let holds = (run: Run | null): boolean => same(run, before)
       try {
         const answer = act === 'start' ? await transport.call(computer, { ...autopilotStart, output: started }, { projectId: project, epic: before!.epic! }) : await transport.call(computer, CHANNELS[act], { projectId: project })

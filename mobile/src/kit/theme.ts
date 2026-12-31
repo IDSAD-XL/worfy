@@ -1,5 +1,5 @@
 // The colours and sizes of the accepted prototype, the same as those of the desktop app where it has them.
-import { useColorScheme } from 'react-native'
+import { useColorScheme, useWindowDimensions } from 'react-native'
 
 const light = {
   bg: '#f7f7f9',
@@ -59,6 +59,9 @@ const dark: Theme = {
 }
 
 export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light)
+
+/** With the largest letters of iOS two texts have no room beside each other: the second goes under the first. */
+export const useStacked = (): boolean => useWindowDimensions().fontScale > 1.3
 
 /** Letters grow with the text size of the phone, so a height is only ever the smallest one. 44 is the smallest a finger hits. */
 export const size = {

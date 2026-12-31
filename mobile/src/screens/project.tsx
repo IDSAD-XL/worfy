@@ -17,7 +17,7 @@ import { List, type Section } from '../kit/list'
 import { Problem } from '../kit/problem'
 import { Leads, Row } from '../kit/row'
 import { OrchestratorSign, TONE_COLOR } from '../kit/sign'
-import { size, useTheme } from '../kit/theme'
+import { size, useStacked, useTheme } from '../kit/theme'
 import { Words } from '../kit/words'
 import type { ComputerView } from '../link/computers'
 import { timeOf, wordsFor } from '../link/words'
@@ -116,10 +116,11 @@ function Strip({ place, view, run, navigation }: { place: Place; view: ComputerV
   const theme = useTheme()
   const { title, note } = runWords(run, timeOf)
   const acts = view.access === 'all' ? actsOf(run) : []
+  const stacked = useStacked()
   return (
     <View style={styles.gap}>
-      <View style={[styles.strip, { backgroundColor: theme.surface }]}>
-        <View style={styles.run} accessible testID="run">
+      <View style={[styles.strip, stacked && styles.stacked, { backgroundColor: theme.surface }]}>
+        <View style={stacked ? styles.above : styles.run} accessible testID="run">
           <Words look="strong">{title}</Words>
           {note !== '' && (
             <Words look="tiny" color="muted">
@@ -154,7 +155,7 @@ function Orchestrator({ chat, needs, run, now, onPress }: { chat: ChatRow; needs
       <Pressable testID="orchestrator" accessibilityRole="button" accessibilityLabel={[chat.title, chat.word, chat.line, wave?.title ?? '', wave?.ready ?? '', age].filter((part) => part !== '').join(', ')} onPress={() => onPress(chat)} style={({ pressed }) => [styles.lead, pressed && styles.pressed]}>
         <View style={styles.name}>
           <OrchestratorSign />
-          <View style={styles.grow}>
+          <View style={styles.long}>
             <Words look="section" color="orchText">
               {chat.title}
             </Words>
@@ -173,7 +174,7 @@ function Orchestrator({ chat, needs, run, now, onPress }: { chat: ChatRow; needs
         {wave !== null && (
           <>
             <View style={styles.wave}>
-              <View style={styles.grow}>
+              <View style={styles.long}>
                 <Words look="state">{wave.title}</Words>
               </View>
               <Words look="small">{wave.ready}</Words>
@@ -214,15 +215,19 @@ const styles = StyleSheet.create({
   head: { gap: 12 },
   gap: { gap: 8 },
   gist: { gap: 2 },
-  strip: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, minHeight: 52, paddingVertical: 4, paddingRight: 4, paddingLeft: 14, borderRadius: size.card, borderCurve: 'continuous' },
-  run: { flexGrow: 1, flexShrink: 1, flexBasis: 170, paddingVertical: 6 },
+  strip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 52, paddingVertical: 4, paddingRight: 4, paddingLeft: 14, borderRadius: size.card, borderCurve: 'continuous' },
+  run: { flex: 1, paddingVertical: 6 },
+  stacked: { flexDirection: 'column', alignItems: 'stretch', paddingRight: 14, paddingBottom: 14 },
+  above: { paddingVertical: 6 },
   orchestrator: { borderRadius: 18, borderCurve: 'continuous', overflow: 'hidden', paddingBottom: 4 },
   pale: { opacity: 0.75 },
   lead: { paddingTop: 14, paddingBottom: 10, paddingHorizontal: 16, gap: 6 },
   pressed: { opacity: 0.7 },
-  name: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  name: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
   grow: { flex: 1 },
-  wave: { flexDirection: 'row', alignItems: 'baseline', gap: 10, marginTop: 6 },
+  // What stands beside it goes under it when there is no room for both.
+  long: { flexGrow: 1, flexShrink: 1 },
+  wave: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 10, marginTop: 6 },
   bar: { flexDirection: 'row', gap: 3, height: 8 },
   part: { flex: 1, borderRadius: 2.5 },
   inner: { marginHorizontal: 10, marginBottom: 6, paddingVertical: 11, paddingHorizontal: 12, borderRadius: 12, borderCurve: 'continuous', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: size.touch },
