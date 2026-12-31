@@ -1528,6 +1528,8 @@ describe('a held Orchestrator is not opened', () => {
       // Closed and waited for while WORFY_AGENT still says fake: the app's agent reads it when a process
       // starts, and a start that outlived the stub started the real Claude Code in the data folder.
       if (registry !== undefined) await closeSessions(registry)
+      // The journal of those Sessions makes its folder again when it is written after the removal.
+      await (await import('../../src/main/agent/app-registry')).sessionStatesWritten()
       vi.unstubAllEnvs()
     }
   })
