@@ -88,6 +88,12 @@ export function answerWords(act: Act, answer: z.output<typeof started>): string 
   return ''
 }
 
+/** Tells the Autopilot of a Project: why it did not do it, or nothing when it did. `epic`: the one to start. Throws when the call fails. */
+export async function tellAutopilot(transport: Transport, computer: string, projectId: string, act: Act, epic: string): Promise<string> {
+  const answer = act === 'start' ? await transport.call(computer, { ...autopilotStart, output: started }, { projectId, epic }) : await transport.call(computer, CHANNELS[act], { projectId })
+  return answerWords(act, answer)
+}
+
 /** Of a call that failed. `name`: the computer. */
 export function errorWords(error: unknown, name: string): string {
   if (error instanceof NotConnected) return `Not sent: ${name} is not connected. Nothing was changed`
@@ -159,8 +165,7 @@ export function createAutopilot({ transport, home, settle = 5_000 }: { transport
       let problem: string
       let holds = (run: Run | null): boolean => same(run, before)
       try {
-        const answer = act === 'start' ? await transport.call(computer, { ...autopilotStart, output: started }, { projectId: project, epic: before!.epic! }) : await transport.call(computer, CHANNELS[act], { projectId: project })
-        problem = answerWords(act, answer)
+        problem = await tellAutopilot(transport, computer, project, act, before?.epic ?? '')
         // A run that did not start may still have another reason in the list a moment later.
         if (problem !== '') holds = (run) => run?.status === 'stopped'
         else await shown(computer, project, before)

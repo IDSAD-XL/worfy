@@ -7,8 +7,8 @@ import { formatAnswers, pickAnswers, type Question, type QuestionPick } from '..
 import type { HomeProjectShown } from '../../../src/shared/home/read'
 import { ALREADY_ANSWERED } from '../../../src/shared/ipc/assistant-home-view'
 import { visible, visibleLines } from '../../../src/shared/visible'
-import { type Replies, type Reply, replyIn, shownOf, waitsOn } from './needs'
-import { chatsPage, type ChatsPage, type NeedRow } from './projects'
+import { placeOf, type Replies, type Reply, replyIn, shownOf, waitsOn } from './needs'
+import { chatsPage, type ChatsPage, type NeedRow, type Tone } from './projects'
 
 /** One thing that waits in a Project: its row, and where it is answered. */
 export function needIn(project: HomeProjectShown, id: string): { row: NeedRow; waits: ReturnType<typeof waitsOn> } | undefined {
@@ -20,14 +20,15 @@ export function needIn(project: HomeProjectShown, id: string): { row: NeedRow; w
 
 const REPLY_WORDS: Readonly<Record<Reply['state'], string>> = { held: 'Sending', sending: 'Sending', sent: 'Answered', already: ALREADY_ANSWERED, failed: 'Not sent', unknown: 'Not known if your answer arrived' }
 
+/** What a row says of an answer that was given on this phone. */
+export const replyWord = ({ state }: Reply): { word: string; tone: Tone } => ({ word: REPLY_WORDS[state], tone: state === 'failed' ? 'stopped' : state === 'unknown' ? 'waits' : 'quiet' })
+
 /** The page of a Project with what became of the answers given on this phone, on the rows they answer: the list of the computer says it later. */
-export function withReplies(page: ChatsPage, { asks }: HomeProjectShown, computer: string, replies: Replies): ChatsPage {
+export function withReplies(page: ChatsPage, { id: project, asks }: HomeProjectShown, computer: string, replies: Replies): ChatsPage {
   const told = (row: NeedRow): NeedRow => {
     const ask = asks.find(({ id }) => id === row.ask)
-    const waits = ask === undefined ? null : waitsOn(ask)
-    const reply = waits?.kind === 'request' ? replyIn(replies, { computer, session: waits.session, request: waits.request }) : undefined
-    if (reply === undefined) return row
-    return { ...row, word: REPLY_WORDS[reply.state], tone: reply.state === 'failed' ? 'stopped' : reply.state === 'unknown' ? 'waits' : 'quiet' }
+    const reply = ask === undefined ? undefined : replyIn(replies, placeOf(computer, project, ask))
+    return reply === undefined ? row : { ...row, ...replyWord(reply) }
   }
   return { ...page, needs: page.needs.map(told), orchestrator: page.orchestrator && { ...page.orchestrator, needs: page.orchestrator.needs.map(told) } }
 }

@@ -583,8 +583,8 @@ describe('what a thing that waits is', () => {
     ['a permission', ask({ kind: 'permission', target: { kind: 'session', sessionId: SESSION, requestId: 'r1' } }), { kind: 'request', session: SESSION, request: 'r1' }],
     ['a question', ask({ target: { kind: 'session', sessionId: SESSION, requestId: 'q1' } }), { kind: 'request', session: SESSION, request: 'q1' }],
     ['a poll has no request', ask({ answerHere: false }), { kind: 'poll' }],
-    ['a Session in an error', ask({ kind: 'session-error', verb: 'Resume' }), { kind: 'other' }],
-    ['a Ticket', ask({ kind: 'ticket', target: { kind: 'ticket', epic: 'returns', num: 3 } }), { kind: 'other' }],
+    ['a Session in an error', ask({ kind: 'session-error', verb: 'Resume' }), { kind: 'resume' }],
+    ['a Ticket', ask({ kind: 'ticket', target: { kind: 'ticket', epic: 'returns', num: 3 } }), { kind: 'ticket' }],
     ['one of a newer worfy', { known: false, id: 'a', title: '', text: '', since: null }, { kind: 'other' }],
   ])('%s', (_what, one, what) => {
     expect(waitsOn(one)).toEqual(what)
