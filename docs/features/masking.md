@@ -88,9 +88,10 @@ variable stands right behind it.
 goes up to a space, the next command or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its
 start and in the middle when no command stands behind them. At its end they stay in the text, as `]`, a quote, a backtick
 and `…` do: `X;` and `X` get one placeholder, and a password that really ends with such a mark shows the mark.
-`export`, spaces and the mark of a diff, a list, a comment or a quotation may stand before the name. A value with a mark in the middle is two values of the table, each with its own
-placeholder: the part before the first mark, when it has 4 characters or more, and the rest from the mark on. So the
-history a Linked machine reads hides the first part alone too: after `DB_PASSWORD=X;7Wz2` it hides `login with X`.
+`export`, spaces and the mark of a diff, a list, a comment or a quotation may stand before the name. A value with a mark
+in the middle is two values of the table, each with its own placeholder: the part before the first mark, when it has 4
+characters or more, and the rest from the mark on. So the history a Linked machine reads hides the first part alone
+too: after `DB_PASSWORD=X;7Wz2` it hides `login with X`.
 `A_TOKEN=1234;B=2` is hidden whole in the same way, and so is a value that starts inside it and goes on after a space,
 such as `A_TOKEN=1234;CARD=4111 1111 …`. For a name in lower case, as in a form body, `password=…&user=bob` ends before
 `&user=`; and as such a line may be code, the value is not hidden when it has letters only before the first mark

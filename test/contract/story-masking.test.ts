@@ -301,11 +301,11 @@ describe('a value the diff shows without what tells it', () => {
 
   it('what only stands behind a password in a file is hidden behind that password alone, and a word that was a key too is hidden', async () => {
     const word = 'winter-gate'
-    const config = (last: number): string => `DB_PASSWORD=${PASSWORD}|production\ncurl -u bob:${word} https://shop.example.com\nAPI_KEY=${word}\n${lines('row', FILES_MAX_CHARS / 20)}last=${String(last)}\n`
+    const config = (last: number): string => `DB_PASSWORD=${PASSWORD},production\ncurl -u bob:${word} https://shop.example.com\nAPI_KEY=${word}\n${lines('row', FILES_MAX_CHARS / 20)}last=${String(last)}\n`
     commit({ 'run.sh': config(1) })
-    commit({ 'run.sh': config(2), 'src/log.ts': `stage('main|production', '${word}')\n` })
+    commit({ 'run.sh': config(2), 'src/log.ts': `stage('main,production', '${word}')\n` })
     const prompt = await requestOf()
-    expect(prompt).toMatch(/\+stage\('main\|production', '‹[A-Z_]+_\d›'\)/u)
+    expect(prompt).toMatch(/\+stage\('main,production', '‹[A-Z_]+_\d›'\)/u)
     expect(prompt).not.toContain(PASSWORD)
   })
 

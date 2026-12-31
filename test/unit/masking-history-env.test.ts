@@ -213,6 +213,13 @@ describe('What stands after a password in a message, in the history of a Linked 
     expect(Object.values(got.table.snapshot().values)).toEqual([PASSWORD])
   })
 
+  it('a command that an earlier version put into the table stays hidden right behind its password alone', () => {
+    const table = new PlaceholderTable()
+    const first = table.placeholderFor('PASSWORD', PASSWORD)
+    table.placeholderFor('PASSWORD', ';restart', first)
+    expect(session('A=1', [`then ${PASSWORD};restart`, 'the job ;restart is up'], table).later).toEqual(['then \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a', 'the job ;restart is up'])
+  })
+
   it.each(RESTS)('%s stays readable where it is text, and hidden right after the password', (rest) => {
     const line = `DB_PASSWORD=${PASSWORD}${rest}`
     const text = `the job ${rest} is up`

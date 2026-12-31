@@ -78,11 +78,11 @@ describe('a paste into the input field', () => {
   it('notes what stands after a password as its rest: a Linked machine reads the same text elsewhere (worfy-polish ticket 459)', () => {
     const b = bench({ level: 'secrets' })
     const password = ['Tr0uKq', 'N9wXe2'].join('')
-    const line = `DB_PASSWORD=${password}|production`
+    const line = `DB_PASSWORD=${password},production`
     const pasted = 'DB_PASSWORD=‹PASSWORD_1›‹PASSWORD_2›'
     expect(b.masker.paste(line, 'vendor-1')).toBe(pasted)
     const history = new HistoryMasker(b.deps.store, { vendor: 'claude', id: 'vendor-1' }, CWD, { level: 'secrets' })
-    expect(history.text('the job |production is up')).toBe('the job |production is up')
+    expect(history.text('the job ,production is up')).toBe('the job ,production is up')
     expect(history.text(line)).toBe(pasted)
   })
 })
