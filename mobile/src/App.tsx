@@ -53,7 +53,8 @@ export function App() {
   return (
     <SafeAreaProvider>
       <NavigationContainer ref={pages} onReady={() => setReady(true)} theme={{ ...base, colors }}>
-        <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
+        {/* The way back is a sign without words: iOS 27 draws one with words a second time once the page is gone (uitests/Tests/BackTest.swift). */}
+        <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true, headerBackButtonDisplayMode: 'minimal' }}>
           <Stack.Screen name="Home" component={HomeScreen} options={({ navigation }) => ({ title: homeTitle(links), headerRight: homeTitle(links) === PROJECTS ? () => <BarButton title="Computers" onPress={() => navigation.navigate('Computers')} /> : undefined })} />
           <Stack.Screen name="Project" component={ProjectScreen} options={({ route }) => ({ title: route.params.name })} />
           <Stack.Screen name="Chat" component={ChatScreen} options={({ route }) => ({ title: route.params.title })} />

@@ -77,7 +77,7 @@ final class PushTest: Hands {
     try open(notice())
     appears(app.navigationBars["Waits for you"], 60)
     // It lies over the first page, and nothing of the way before is left.
-    app.navigationBars.buttons["Projects"].tap()
+    app.navigationBars.buttons["Back"].tap()
     appears(app.buttons["Computers"])
     stop()
   }
