@@ -14,7 +14,7 @@ new Update and starts none of the jobs that test the window.
 | `src/screens/` | one file for each page; `src/App.tsx` puts them together |
 | `src/kit/` | colours and sizes (`theme.ts`), text, row, card, button, field, page, sheet, and `Problem`: an error that VoiceOver reads aloud. `List` is a page of many rows, of which only those near the screen are made; `Sign` the signs of a state; `Search` the field over a list; `Code` a command with every letter of it, `Long` words that may be of any length, `Option` one of several answers. A screen takes its parts from here |
 | `src/link/` | the link, without React Native: `computers.ts` holds the linked computers, finds each and keeps its connection; `transport.ts` calls a channel of worfy and checks both sides of it; `words.ts` says how a computer is; `pairing.ts`, `connection.ts` and `sockets.ts` are what the two sides say to each other. `wire.ts` is all they need from the phone, and `use-computers.ts` gives them to a screen |
-| `src/data/` | what the phone knows of its computers, without React Native: `home.ts` the Projects of all of them, `autopilot.ts` what a press on Autopilot did, `earlier.ts` the history of a Project, `projects.ts` which row goes where, `needs.ts` an answer to a permission or a question and `need-words.ts` what its page says; `use-home.ts` and `use-needs.ts` give them to a screen. And `seen.ts`: when a computer was last there |
+| `src/data/` | what the phone knows of its computers, without React Native: `home.ts` the Projects of all of them, `autopilot.ts` what a press on Autopilot did, `earlier.ts` the history of a Project, `projects.ts` which row goes where, `needs.ts` an answer to a permission or a question and `need-words.ts` what its page says, `queue.ts` all that waits in one order, `asks.ts` the answer to a Ticket and a press on what stands still; `use-home.ts`, `use-needs.ts` and `use-queue.ts` give them to a screen. And `seen.ts`: when a computer was last there |
 | `src/demo/` | made-up computers inside the app, for the UI tests and the pictures |
 | `modules/worfy-link/` | the Swift module behind `wire.ts`: the encrypted connection and its certificate check, the keys in the Keychain, Bonjour, scrypt; `Tests/` are its own tests |
 | `hermes/` | runs the shared code in the engine of the app and compares its answers with those of Node |
@@ -74,13 +74,16 @@ const { view, home, project } = useProject(route.params)  // the computer of a p
 - **A button that changes something** is there only with `view.access === 'all'`, and it can be pressed only with `view.state === 'on'` and a list that
   is not old. What it did is shown when the list of the computer shows it, never before.
 
-The pages and what each is opened with are `Pages` in `src/App.tsx`. A new one is a line there, a `Stack.Screen` below it, and
+The tabs are `TabsScreen` in `src/App.tsx`: each has pages of its own, its first one and that of a Project. Every other page stands over the tabs, and the
+bar of the tabs is out of sight there. `OverviewScreen` is a list of `sections`: a new section is one more of them.
+
+The pages and what each is opened with are `Pages` in the same file. A new one is a line there, a `Stack.Screen` below it, and
 `navigation.navigate('Need', { computer, project, ask })` where it is opened. `Chat` takes `{ computer, project, node, session, title }`: `node` of a chat worfy runs now,
 `session` the id its history is read by.
 
 ## How an answer is sent
 
-`needs.ts` sends the answers to a permission and a question. A page gives it the answer and draws what became of it:
+`needs.ts` sends every answer; this is a permission or a question, and the next section says what is different for the rest. A page gives it the answer and draws what became of it:
 
 ```ts
 needs.answer({ computer, session, request }, { kind: 'option', id }, 'Allow')  // held for four seconds
@@ -106,6 +109,36 @@ const reply = useReply(place)                                                  /
 - A request of a kind this app does not know is `request: null`: the page leads to the computer and takes none of the others along.
 - **Undo comes into sight by itself:** `InSight` (`src/kit/page.tsx`) scrolls the page down to it. With large text it would be under the edge of the screen.
 - The four seconds are longer in the scene `held`: a UI test of Undo, or of leaving the app, is then no race.
+
+## What waits, one after another
+
+`queue.ts` puts the Asks of all computers in one order: the one that waits longest first, those whose time nobody knows after them, and last the Tickets whose
+answer is sent and not recorded yet. A computer that is away counts with its last list, and its rows say so.
+
+- **"2 of 4"** counts what can still be answered. A person who is inside keeps their order (`roundOf`): what comes meanwhile goes to the end, and what was
+  answered elsewhere leaves it, except the one on the page, which says "Already answered". Next goes round. The page never goes on by itself.
+- **The number of the tab** is `counts.waits` of all Projects, as worfy counts it: with one for all pull requests, one for all checks, and the Asks past the
+  first 20 of a Project. So it may be more than "of 4": those are the rows under "On the computer".
+- **Where each kind is answered** is the table `PAGES` in `needs.ts`. A new kind of `ASK_KINDS` does not compile without a line there, and `test/queue.test.ts`
+  asks for its row. A kind of a newer worfy says "Open on the computer".
+
+What is no request of a Session goes through `needs.act(askPlace(computer, project, ask), way, words)`: held, taken back, sent once and told as above. A `Way`
+of `asks.ts` says whether the thing still waits and how to tell the computer. It asks the list the phone has, which the computer keeps up to date, and not the computer.
+
+| Thing | What goes |
+|---|---|
+| A Ticket | `ticketAnswerMessage` or `ticketActionDoneMessage` of `src/shared/chat/` by `agent.send` to the Orchestrator, then `asks.answerSent`. When the second fails the reply is `sent` with a `note` that says so, and neither is sent again: the mark would come too late and take the next question of the Ticket off the list |
+| A run | `autopilot.resume`, `discard` or `start`, or `asks.dismissRun` |
+| A Session in an error | the message, by `agent.send` to it |
+| A Session a restart cut off | `sessions.start` on its Node, found by `sessions.views`. Not `sessions.resume`, which leaves behind the message worfy kept over the restart |
+| A Ticket with calls nobody knows of | `autopilot.include` |
+
+- A press on what stands still is `sent` only when the list has it no more. After 15 seconds the page says that the computer took it and still shows it.
+- `unknown` of such a thing cannot be asked for: the page says where to look, and only `needs.again(place)`, a press of the person, lets them answer once more.
+- The question of a Ticket is cut in the list, so its page reads the Ticket: `workflow.open` gives all Tickets of the Project, and `workflow.close` right
+  after it ends the subscription.
+- worfy gives the next question of a Ticket the same id. `askPlace` has what it asks and since when in it, and `needs.listed` forgets an answer whose thing
+  went from the list and came back.
 
 ## What stays on the phone
 
@@ -157,7 +190,7 @@ xcrun simctl ui "iPhone 17" content_size accessibility-extra-large
 With those letters two texts have no room beside each other: `useStacked` of `src/kit/theme.ts` says when the second goes under the first.
 
 The app opens with a made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456. Other values show other states: `off`, `read`,
-`away`, `two`, `found`, `stopped`, `cut`, `many` (20 Projects and 200 earlier chats), `asks` (each kind of request, `src/demo/needs.ts`), `closed` (a chat ends while its page is open) and the rest of `SCENES` in `src/demo/computer.ts`.
+`away`, `two`, `found`, `stopped`, `cut`, `many` (20 Projects and 200 earlier chats), `asks` (each kind of request, `src/demo/needs.ts`), `closed` (a chat ends while its page is open), `queue` (Tickets of two computers, `src/demo/tickets.ts`), `still` (one of each thing that stands still) and the rest of `SCENES` in `src/demo/computer.ts`.
 
 With `WORFY_HITCH=1` beside it the app stands still for half a second after the first letter in a field, as a slow phone does: a UI test types into
 it so. React Native 0.88.2 loses letters there by itself; `modules/worfy-link/ios/TypedText.swift` mends it for every field of the app. A new version
@@ -165,8 +198,9 @@ of React Native needs a look at that file.
 
 ## What it does not do yet
 
-- It shows the Projects and their chats, answers permissions and questions, and stops and starts Autopilot. A chat, and whatever else waits, is opened on
-  the computer: their pages come with their own tickets.
+- It shows the Projects and their chats, answers what waits, and stops and starts Autopilot. A chat with its poll, and what is reviewed and accepted, is opened
+  on the computer: their pages come with their own tickets. A paused Schedule stays there: worfy lets no linked device resume one.
+- It does not show the section «What happens» of a Ticket that asks, nor opens the place a step names: both are on the computer.
 - An answer that main refuses because the Masking settings cannot be read has no "Send as is" here: that is allowed on the computer only.
 - "Start again" starts the one Epic the run was on. The phone does not see the rest of a queue, and offers no "Start anyway" when the Epic runs elsewhere.
 - The history of a Project comes whole, with its title and time only shown for the newest 200: worfy has no channel for a part of it.

@@ -2,9 +2,11 @@ import XCTest
 
 /** The app with the made-up computers of src/demo/: no worfy and no network. */
 class DemoHands: Hands {
-  func open(_ scene: String) {
+  /** A linked phone opens at the tab Overview; most tests begin at the Projects. With `staying` nothing is pressed. */
+  func open(_ scene: String, staying: Bool = false) {
     app.launchEnvironment["WORFY_DEMO"] = scene
     start()
+    if !staying { openProjects() }
   }
 
   /** A row, by the beginning of its words. */

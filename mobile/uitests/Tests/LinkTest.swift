@@ -69,6 +69,7 @@ final class LinkTest: Hands {
   /** ROW: how the row of a Project begins. The app is started anew, so without its computer it shows what it wrote down. */
   func testAProjectIsListed() throws {
     start()
+    openProjects()
     let words = try given("ROW")
     appears(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch, 40)
     try shot("real-\(words)")

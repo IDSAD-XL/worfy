@@ -32,6 +32,15 @@ class Hands: XCTestCase {
     try app.screenshot().pngRepresentation.write(to: URL(filePath: "\(folder)/\(name).png"))
   }
 
+  /** Goes to the tab Projects. A phone without a computer has no tabs, and stays where it is. */
+  func openProjects() {
+    let tab = element("tab-projects")
+    let others = [app.textFields["address"], element("found"), element("unread")]
+    let until = Date().addingTimeInterval(40)
+    while Date() < until && !tab.exists && !others.contains(where: \.exists) { usleep(200_000) }
+    if tab.exists { tab.tap() }
+  }
+
   func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
   /** What the page says now, for a test that failed on a machine nobody looks at. Only the made-up computer and the one of the test are on it. */

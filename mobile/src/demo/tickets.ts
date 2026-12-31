@@ -25,9 +25,9 @@ const asked = ({ epic, num, title, question, action, blockedReason }: Ticket, mi
 const [shelf, printer, mail, colour, abroad] = TICKETS as [Ticket, Ticket, Ticket, Ticket, Ticket]
 /** A question, a step, one of before, one whose answer is sent, and one whose answer nobody wrote down in a day. */
 export const TICKET_ASKS: readonly Made[] = [
-  asked(shelf, 200),
+  asked(shelf, 60 * 30),
   asked(printer, 40),
-  asked(mail, 60 * 30),
+  asked(mail, 60 * 5),
   asked(colour, 60 * 3, { sent: { at: Date.now() - 60_000, state: 'sent' } }),
   asked(abroad, 60 * 28, { sent: { at: Date.now() - 25 * 60 * 60_000, state: 'not-recorded' } }),
 ]
