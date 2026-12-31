@@ -38,8 +38,9 @@
       "step1": "Each Evidence line under an item says what proved it, at which commit, and, when it names them, on which platform and copy. The implementer writes test-run, gate and commit lines before its PR; the Orchestrator writes review and ci-check at the close. An item is Verified or Not verified, and Failed when its last line says fail.",
       "step2": "The Ticket card shows Evidence n/m: green when every item is verified, red when one failed. In Focus mode the Evidence matrix shows each item with its state and lines; a SHA opens its commit, PR #N its pull request.",
       "step3": "A manual item, not ticked and not verified, waits in Acceptance, a view over every Project of the Machine. You choose Pass or Fail; worfy sends Record owner check to the Orchestrator, whose skill owner-check writes the line. Pass ticks the item, Fail files a rework Ticket.",
-      "step4": "In a Project of worfy's own repository, an item of Ready to check says whether its change is in your Stable copy. When it is not yet, the item waits in Update first, with Update worfy when an Available update has the change.",
-      "step5": "An item about how something looks gets a screenshot in both themes; one about motion, a clip with its contact sheet, both from a fixture build of worfy. The pixels are checked by eye and dated in scrub:; the privacy check reads the metadata, not the pixels."
+      "step4": "When a Check recipe lies beside the item, worfy opens the place itself. Start checking takes up to ten checks one after another: a text or pictures, where to look, and your answer, Yes or Something is wrong. Nothing goes before Send; then the answers of a Project go to its Orchestrator in one message. For older items without a recipe, Prepare older checks asks the agent to write them.",
+      "step5": "In a Project of worfy's own repository, an item of Ready to check says whether its change is in your Stable copy. When it is not yet, the item waits in Update first, with Update worfy when an Available update has the change.",
+      "step6": "An item about how something looks gets a screenshot in both themes; one about motion, a clip with its contact sheet, both from a fixture build of worfy. The pixels are checked by eye and dated in scrub:; the privacy check reads the metadata, not the pixels."
     }
   },
   "underTheHood": {

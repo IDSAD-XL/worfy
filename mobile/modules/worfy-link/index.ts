@@ -19,6 +19,7 @@ declare class WorfyLink extends NativeModule<WireEvents> implements Wire {
   read: Wire['read']
   write: Wire['write']
   browse: Wire['browse']
+  awake: Wire['awake']
 }
 
 export const nativeLink = requireNativeModule<WorfyLink>('WorfyLink')

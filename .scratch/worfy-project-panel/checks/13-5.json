@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "d4959338ae8b51ce",
+  "title": "Run продолжается сам после перезапуска worfy",
+  "cannot": "live",
+  "why": "Нужен настоящий Run Autopilot-а и несколько перезапусков worfy",
+  "written_for": "32fef14af"
+}

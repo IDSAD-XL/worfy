@@ -61,8 +61,9 @@ export const EVIDENCE_SCENE: SceneSpec = {
       blocks: ['ticket', 'acceptance', 'owner', 'orchestrator'],
       edges: ['ticket->acceptance', 'owner->acceptance', 'acceptance->orchestrator', 'orchestrator->ticket'],
     },
-    { caption: 'step4', blocks: ['stable', 'acceptance'] },
-    { caption: 'step5', blocks: ['pictures', 'privacy', 'ticket'] },
+    { caption: 'step4', blocks: ['acceptance', 'owner', 'orchestrator'], edges: ['owner->acceptance', 'acceptance->orchestrator'] },
+    { caption: 'step5', blocks: ['stable', 'acceptance'] },
+    { caption: 'step6', blocks: ['pictures', 'privacy', 'ticket'] },
   ],
 }
 

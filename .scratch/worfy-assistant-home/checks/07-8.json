@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "a28ad94010fd0f7a",
+  "title": "Assistant переезжает на ПК и обратно",
+  "cannot": "machine",
+  "why": "Нужен ПК с Windows, связанный с Mac: Assistant переезжает на него и обратно",
+  "written_for": "32fef14af"
+}

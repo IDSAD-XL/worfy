@@ -38,6 +38,7 @@ import {
 } from '../../shared/acceptance/sitting'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
 import { SITTING_WORDS_MAX, type AcceptanceItemRow, type AcceptanceReady, type AcceptanceState, type SittingCheck, type SittingState } from '../../shared/ipc/acceptance'
+import { currentPlatform } from '../platform'
 import { useProjects } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
@@ -164,7 +165,7 @@ export function SittingStrip({ queue }: { queue: AcceptanceState | null }) {
       <Group title="These need more than a screen" count={cannot.length}>
         {cannot.map((row) => (
           <Row key={checkKeyOf(rowCheckKey(row))} row={row} title={row.recipe.title} detail={row.recipe.why}>
-            <span>{reasonText(row.recipe.reason, row.item.needs?.platform)}</span>
+            <span>{reasonText(row.recipe.reason, row.item.needs?.platform, currentPlatform())}</span>
           </Row>
         ))}
       </Group>
@@ -237,7 +238,7 @@ function insteadOfPlace(queue: AcceptanceState, check: SittingCheck, row: Accept
   const { recipe } = row
   if (recipe === undefined) return row.item.check === undefined ? { text: 'This check has no Check recipe any more', gone: false } : 'reading'
   if (recipe.state === 'later') return { text: `This check cannot be looked at now: ${recipe.why}`, gone: false }
-  if (recipe.state === 'cannot') return { text: `${reasonText(recipe.reason, row.item.needs?.platform)}: ${recipe.why}`, gone: false }
+  if (recipe.state === 'cannot') return { text: `${reasonText(recipe.reason, row.item.needs?.platform, currentPlatform())}: ${recipe.why}`, gone: false }
   return recipe.state === 'broken' ? { text: recipe.error, gone: false } : null
 }
 

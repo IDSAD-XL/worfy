@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "item": "cc53d5cb33d30158",
+  "title": "Принять Epic целиком: Results и Library",
+  "place": "text",
+  "open": { "from": "epic" },
+  "look": [
+    { "do": "Посмотри, что в этом Epic-е ещё открыто", "see": "Других открытых проверок нет, и по превью тебе видно, что получилось" }
+  ],
+  "written_for": "32fef14af"
+}

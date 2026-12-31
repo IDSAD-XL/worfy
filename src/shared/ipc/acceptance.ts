@@ -152,8 +152,8 @@ export const acceptanceItemRowSchema = z.object({
   stable: acceptanceStableSchema.nullable(),
   /**
    * What the Check recipe of the item says, for an item that did not fail and has no decision on its way; `later` for one that
-   * cannot be looked at now (whyNotChecked). Absent without a recipe, while it is read, and always in the answer for a Linked
-   * machine.
+   * cannot be looked at now (whyNotChecked), with a recipe or without. Otherwise absent without a recipe, while it is read,
+   * and always in the answer for a Linked machine.
    */
   recipe: acceptanceRecipeSchema.optional(),
 })
@@ -292,6 +292,11 @@ export const sittingStateSchema = z.object({
   sending: z.boolean(),
   /** The Projects whose kept answers could not be read from the disk: their checks wait until they can. */
   unread: z.array(z.object({ projectId: z.string().min(1), projectName: z.string(), reason: z.string() })),
+  /**
+   * The checks an Orchestrator was asked to prepare since worfy started (acceptance.askToPrepare), each by its text, and when
+   * (ISO); absent without one. In memory only.
+   */
+  asked: z.array(z.object({ ...itemKey, text: z.string().min(1), twins: z.array(z.number().int().positive()).optional(), at: z.iso.datetime() })).optional(),
 })
 export type SittingState = z.infer<typeof sittingStateSchema>
 
@@ -345,8 +350,24 @@ export const sittingChanged = eventChannel('acceptance.sitting.changed', sitting
 /** "Ask the agent to fix it": the item, the file, the step and the error of a recipe that did not open go to the Project's Orchestrator. */
 export const acceptanceAskToFix = invokeChannel('acceptance.askToFix', z.object(itemKey), z.void(), 'local')
 
+/** The most checks of one request to prepare them. */
+export const PREPARE_MAX = 20
+
+/**
+ * "Prepare older checks": asks the Project's Orchestrator, in one message, to write the Check recipes of these items, which wait
+ * for the owner without one (toPrepare of src/shared/acceptance/sitting.ts). Refused with the reason and nothing sent while
+ * Autopilot runs in the Project, for an item that changed, and for one asked about already.
+ */
+export const acceptanceAskToPrepare = invokeChannel(
+  'acceptance.askToPrepare',
+  z.object({ projectId: itemKey.projectId, items: z.array(z.object({ epic: itemKey.epic, num: itemKey.num, item: itemKey.item, itemText: z.string().min(1) })).min(1).max(PREPARE_MAX) }),
+  z.void(),
+  'local',
+)
+
 declare module './channels' {
   interface IpcContract {
+    'acceptance.askToPrepare': typeof acceptanceAskToPrepare
     'acceptance.sitting.get': typeof sittingGet
     'acceptance.sitting.start': typeof sittingStart
     'acceptance.sitting.answer': typeof sittingAnswer

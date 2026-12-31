@@ -4,14 +4,18 @@ import { size, useTheme } from './theme'
 import { noteTyped } from './typed'
 import { Words } from './words'
 
-/** One line to type into, with its name above it. */
-export function Field({ label, onChangeText, ...input }: { label: string } & Omit<TextInputProps, 'style' | 'accessibilityLabel' | 'onFocus' | 'onBlur'>) {
+/** One line to type into, with its name above it. `kept`: what is typed is not lost with the page, so a pressed push may leave it. */
+export function Field({ label, kept = false, onChangeText, ...input }: { label: string; kept?: boolean } & Omit<TextInputProps, 'style' | 'accessibilityLabel' | 'onFocus' | 'onBlur'>) {
   const theme = useTheme()
   const [focused, setFocused] = useState(false)
   const [self] = useState(() => ({}))
   useEffect(() => () => noteTyped(self, ''), [self])
+  // The page may empty it too, by a press on something else.
+  useEffect(() => {
+    if (input.value === '') noteTyped(self, '')
+  }, [self, input.value])
   function change(text: string) {
-    noteTyped(self, text)
+    if (!kept) noteTyped(self, text)
     onChangeText?.(text)
   }
   return (

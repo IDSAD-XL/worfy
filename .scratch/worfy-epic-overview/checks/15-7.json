@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "item": "cc53d5cb33d30158",
+  "title": "Принять Epic целиком: обзор Epic-а",
+  "place": "text",
+  "open": { "from": "epic" },
+  "look": [
+    { "do": "Посмотри, что в этом Epic-е ещё открыто", "see": "Других открытых проверок нет, и Epic удобно читать и править в worfy" }
+  ],
+  "written_for": "32fef14af"
+}

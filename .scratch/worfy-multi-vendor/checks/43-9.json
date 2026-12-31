@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "290fad22180e73ea",
+  "title": "Выбрать Epic для ночи на Codex",
+  "cannot": "live",
+  "why": "Нужен разговор с Orchestrator-ом: он переводит Project на Codex и готовит ночной Run",
+  "written_for": "32fef14af"
+}

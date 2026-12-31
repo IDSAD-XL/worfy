@@ -73,16 +73,14 @@ final class ProjectsTest: DemoHands {
 
     openReturns("1")
     tap("Print the return label, ")
-    appears(element("need-text"))
-    XCTAssertEqual(element("need-text").label, "Bash: npm install label-printer@4")
-    appears(element("on-the-computer-title"))
-    try shot("need")
+    appears(element("need-code"))
+    reach(element("open-chat"))
     element("open-chat").tap()
     appears(app.navigationBars["Print the return label"])
     appears(element("on-the-computer-title"))
     try shot("chat")
     element("chat-need").tap()
-    appears(element("need-text"))
+    appears(element("need-code"))
   }
 
   func testStopAsksASecondTime() throws {

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "item": "cc53d5cb33d30158",
+  "title": "Принять Epic целиком: Assistant над всеми Project-ами",
+  "place": "text",
+  "open": { "from": "epic" },
+  "look": [
+    { "do": "Посмотри, что в этом Epic-е ещё открыто", "see": "Других открытых проверок нет, и Assistant помогает тебе в ежедневной работе" }
+  ],
+  "written_for": "32fef14af"
+}
