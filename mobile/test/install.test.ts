@@ -14,6 +14,8 @@ describe('scripts/install.mjs', () => {
   it('signs nothing for a Simulator, starts it and puts the app into it', () => {
     const commands = lines({ simulator: 'iPhone 17' }, 'com.example.worfy')
     expect(commands.join('\n')).not.toMatch(/-allowProvisioningUpdates|DEVELOPMENT_TEAM|devicectl/)
+    // One processor: a Release build for a Simulator is made twice otherwise.
+    expect(commands.find((command) => command.startsWith('xcodebuild'))).toContain('ONLY_ACTIVE_ARCH=YES')
     expect(commands.slice(-3)).toEqual([
       'xcrun simctl bootstatus iPhone 17 -b',
       expect.stringMatching(/^xcrun simctl install iPhone 17 .*Release-iphonesimulator.worfy\.app$/),

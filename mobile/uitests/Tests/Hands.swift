@@ -16,13 +16,33 @@ class Hands: XCTestCase {
 
   func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
-  func appears(_ element: XCUIElement, _ seconds: TimeInterval = 20) { XCTAssertTrue(element.waitForExistence(timeout: seconds), "\(element) did not appear") }
+  /** What the page says now, for a test that failed on a machine nobody looks at. Only the made-up computer and the one of the test are on it. */
+  private var page: String {
+    let words = app.staticTexts.allElementsBoundByIndex.map(\.label)
+    let fields = app.textFields.allElementsBoundByIndex.map { "\($0.identifier)=\($0.value ?? "")" }
+    let buttons = app.buttons.allElementsBoundByIndex.map { "\($0.label)\($0.isEnabled ? "" : " (off)")" }
+    return "The page: \(words) \(fields) \(buttons)"
+  }
 
-  func type(_ text: String, into field: String) {
-    let field = app.textFields[field]
+  func appears(_ element: XCUIElement, _ seconds: TimeInterval = 20) {
+    if !element.waitForExistence(timeout: seconds) { XCTFail("\(element) did not appear. \(page)") }
+  }
+
+  /** Taps a button once it can be tapped: the page of a slow machine hears the last letter after the test has typed it. */
+  func press(_ title: String) {
+    let button = app.buttons[title]
+    let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isEnabled == true AND isHittable == true"), object: button)
+    if XCTWaiter().wait(for: [ready], timeout: 20) != .completed { XCTFail("\(title) cannot be tapped. \(page)") }
+    button.tap()
+  }
+
+  func type(_ text: String, into name: String) {
+    let field = app.textFields[name]
     appears(field)
     field.tap()
     if let old = field.value as? String, old != field.placeholderValue { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
     field.typeText(text)
+    let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
+    if XCTWaiter().wait(for: [typed], timeout: 20) != .completed { XCTFail("\(name) does not hold what was typed. \(page)") }
   }
 }

@@ -32,10 +32,12 @@ export function commandsFor({ simulator, device, buildOnly = false }, bundleId) 
   const destination = simulator === undefined ? 'generic/platform=iOS' : simulatorDestination(simulator)
   // Xcode makes a profile for the bundle id by the Apple account it knows.
   const signing = simulator === undefined ? ['-allowProvisioningUpdates'] : []
+  // Without it a Release build for a Simulator is made twice, for the Macs with Intel too.
+  const archs = simulator === undefined ? [] : ['ONLY_ACTIVE_ARCH=YES']
   const commands = [
     [mobile, process.execPath, join(mobile, 'node_modules', 'expo', 'bin', 'cli'), 'prebuild', '--platform', 'ios', '--no-install', '--clean'],
     [ios, 'pod', 'install'],
-    [ios, 'xcodebuild', '-workspace', 'worfy.xcworkspace', '-scheme', 'worfy', '-configuration', 'Release', '-destination', destination, '-derivedDataPath', built, '-quiet', ...signing, 'build'],
+    [ios, 'xcodebuild', '-workspace', 'worfy.xcworkspace', '-scheme', 'worfy', '-configuration', 'Release', '-destination', destination, '-derivedDataPath', built, '-quiet', ...signing, ...archs, 'build'],
   ]
   if (buildOnly) return commands
   if (simulator === undefined) commands.push([mobile, 'xcrun', 'devicectl', 'device', 'install', 'app', '--device', device, app], [mobile, 'xcrun', 'devicectl', 'device', 'process', 'launch', '--device', device, bundleId])

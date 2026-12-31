@@ -15,7 +15,7 @@ final class LinkTest: Hands {
 
     try type(given("ADDRESS"), into: "address")
     try type(given("CODE"), into: "code")
-    app.buttons["Link"].tap()
+    press("Link")
     // "Connected" stands there only once the computer has answered link.ping.
     try appears(app.buttons["\(given("NAME")), Connected"], 40)
     try shot("real-worfy")

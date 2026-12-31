@@ -33,13 +33,13 @@ final class DemoTest: Hands {
 
     type("192.0.2.20:51234", into: "address")
     type("000000", into: "code")
-    app.buttons["Link"].tap()
+    press("Link")
     appears(element("problem"))
     XCTAssertEqual(element("problem").label, "Wrong code. The computer shows a new one")
     try shot("wrong-code")
 
     type("123456", into: "code")
-    app.buttons["Link"].tap()
+    press("Link")
     appears(app.buttons["Studio Mac, Connected"])
   }
 }
