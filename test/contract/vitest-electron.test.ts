@@ -1,12 +1,13 @@
 // scripts/vitest-electron.mjs (worfy-windows ticket 02) is `pnpm test`: it runs vitest under Electron's
 // Node with ELECTRON_RUN_AS_NODE set for the child. Gate and CI read only its exit code, so the code
 // of vitest must come through: a red run that exits 0 would turn every check green.
-import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
+import { delimiter, join, sep } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { NO_GIT_MAINTENANCE } from '../git-env'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
@@ -49,6 +50,7 @@ const summary = (files, tests) =>
   out('\\n \\x1b[2mTest Files\\x1b[22m  ' + files + '\\n      \\x1b[2mTests\\x1b[22m  ' + tests + '\\n   Start at  02:00:00\\n')
 out('ARGS ' + JSON.stringify(process.argv.slice(2)) + '\\n RUN  v5.0.3 /stand-in\\n')
 out('LIST ' + JSON.stringify(process.env.WORFY_TEST_FILES ?? null) + '\\n')
+out('ENV ' + JSON.stringify([process.env.PATH, process.env.WORFY_INSIGHTS_URL ?? null, process.env.STAND_IN_KEEP ?? null]) + '\\n')
 // The length of this process's command line as Windows sees it: the program and its arguments, one space apart.
 out('CMDLEN ' + [process.execPath, ...process.argv.slice(1)].join(' ').length + '\\n')
 if (mode === 'no-summary') process.exit(0)
@@ -260,4 +262,165 @@ describe('scripts/vitest-electron.mjs with a stand-in vitest', () => {
       expect(result.stderr).toContain(NO_SUMMARY)
     },
   )
+})
+
+// worfy-polish ticket 623. /usr/bin/git of macOS is a stand-in that finds the git of Xcode, and with a HOME it has not
+// seen, as each test has one, it starts `xcodebuild` at every call. The run gets the git itself first on its PATH.
+describe('scripts/vitest-electron.mjs: the environment of the tests', () => {
+  const MAC = process.platform === 'darwin'
+  const SYSTEM = '/usr/bin:/bin'
+  const temps: string[] = []
+  afterEach(() => {
+    for (const dir of temps.splice(0)) removeTestTree(dir)
+  })
+  const tempDir = () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-vitest-electron-git-')))
+    temps.push(dir)
+    return dir
+  }
+  const program = (path: string, body: string) => {
+    writeFileSync(path, `#!/bin/sh\n${body}\n`)
+    chmodSync(path, 0o755)
+    return path
+  }
+  /** A folder with an `xcrun` that notes each call in `asked` and then does `body`, and a stand-in for the git it may name. */
+  const xcrun = (body: (git: string) => string) => {
+    const dir = tempDir()
+    const git = program(join(dir, 'real-git'), 'echo real git')
+    const bin = join(dir, 'bin')
+    mkdirSync(bin)
+    program(join(bin, 'xcrun'), `echo "$*" >>"${join(dir, 'asked')}"\n${body(git)}`)
+    const asked = () => (existsSync(join(dir, 'asked')) ? readFileSync(join(dir, 'asked'), 'utf8') : '')
+    return { bin, git, asked, PATH: [bin, SYSTEM].join(delimiter) }
+  }
+  /** What the tests of a run see: PATH, WORFY_INSIGHTS_URL and STAND_IN_KEEP. */
+  const seen = (stdout: string) => {
+    const [path, insights, keep] = JSON.parse(/^ENV (.*)$/m.exec(stdout)?.[1] ?? '[]') as (string | null)[]
+    return { path, insights, keep }
+  }
+
+  it('leaves WORFY_INSIGHTS_URL of the caller out, and hands the other variables on', () => {
+    const result = runStandInWith({ WORFY_INSIGHTS_URL: 'https://insights.example.com', STAND_IN_KEEP: 'kept' }, 'summary')
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(seen(result.stdout)).toMatchObject({ insights: null, keep: 'kept' })
+  })
+
+  it.skipIf(!MAC)('on macOS a folder that holds nothing but the git xcrun names is first on the PATH, the same one in the next run', () => {
+    const { PATH, git, asked } = xcrun((path) => `echo "${path}"`)
+    const first = runStandInWith({ PATH }, 'summary')
+    expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0)
+    const path = seen(first.stdout).path ?? ''
+    const folder = path.slice(0, path.indexOf(delimiter))
+    expect(path).toBe([folder, PATH].join(delimiter))
+    expect(folder.startsWith(join(standInRepo, 'node_modules', '.cache') + sep), folder).toBe(true)
+    expect(readdirSync(folder)).toEqual(['git'])
+    expect(readlinkSync(join(folder, 'git'))).toBe(git)
+    expect(asked()).toBe('--find git\n')
+    expect(seen(runStandInWith({ PATH }, 'summary').stdout).path).toBe(path)
+    expect(first.stderr).toBe('')
+  })
+
+  it.skipIf(!MAC)('runs that start at the same moment all get the folder, each with the git its xcrun names', async () => {
+    const [one, other] = [xcrun((path) => `echo "${path}"`), xcrun((path) => `echo "${path}"`)]
+    const start = (PATH: string) =>
+      new Promise<string>((resolve, reject) => {
+        const child = spawn(scriptNode(), [join(standInRepo, 'scripts', 'vitest-electron.mjs')], {
+          cwd: standInRepo,
+          env: { ...process.env, PATH, STAND_IN_MODE: 'summary' },
+          stdio: ['ignore', 'pipe', 'ignore'],
+        })
+        let out = ''
+        child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString('utf8')))
+        child.on('error', reject)
+        child.on('close', () => resolve(out))
+      })
+    const runs = await Promise.all([one, one, one, other, other].map(async ({ PATH, git }) => ({ git, path: seen(await start(PATH)).path ?? '' })))
+    for (const { git, path } of runs) expect(realpathSync(join(path.slice(0, path.indexOf(delimiter)), 'git'))).toBe(git)
+  }, ms(60_000))
+
+  it.skipIf(!MAC).each<[string, (git: string) => string]>([
+    ['refuses', () => 'echo "xcrun: error: invalid active developer path" >&2\nexit 1'],
+    ['names a git and refuses', (git) => `echo "${git}"\nexit 69`],
+    ['names no file', (git) => `echo "${git}-gone"`],
+    ['names a folder', () => 'echo /usr/bin'],
+    ['names a file by a relative path', () => 'echo scripts/vitest-electron.mjs'],
+    ['answers nothing', () => 'exit 0'],
+    ['does not answer in time', () => 'exec sleep 900'],
+  ])('on macOS the PATH stays as it was, without a word, when xcrun %s', (_, body) => {
+    const { PATH, asked } = xcrun(body)
+    const result = runStandInWith({ PATH }, 'summary')
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(asked()).toBe('--find git\n')
+    expect(seen(result.stdout).path).toBe(PATH)
+    expect(result.stderr).toBe('')
+  }, ms(30_000))
+
+  it.skipIf(!MAC)('on macOS the PATH stays as it was when the folder holds another git than the one xcrun names', () => {
+    const { PATH, git } = xcrun((path) => `echo "${path}"`)
+    const path = seen(runStandInWith({ PATH }, 'summary').stdout).path ?? ''
+    const link = join(path.slice(0, path.indexOf(delimiter)), 'git')
+    expect(readlinkSync(link)).toBe(git)
+    const another = program(join(tempDir(), 'git'), 'echo another git')
+    for (const put of [() => symlinkSync(another, link), () => copyFileSync(another, link)]) {
+      unlinkSync(link)
+      put()
+      const result = runStandInWith({ PATH }, 'summary')
+      expect(seen(result.stdout).path).toBe(PATH)
+      expect(result.stderr).toBe('')
+    }
+  })
+
+  it.skipIf(!MAC)('on macOS a git of the caller that stands before /usr/bin/git stays the git of the run', () => {
+    const { PATH, bin, asked } = xcrun((path) => `echo "${path}"`)
+    program(join(bin, 'git'), 'echo git of the caller')
+    expect(seen(runStandInWith({ PATH }, 'summary').stdout).path).toBe(PATH)
+    expect(asked()).toBe('')
+  })
+
+  // On a Mac the script is told it runs elsewhere; elsewhere it runs as it is.
+  it.each(MAC ? ['linux', 'win32'] : [process.platform])('on %s it asks no xcrun and leaves the PATH alone', (platform) => {
+    const { PATH, asked } = xcrun((path) => `echo "${path}"`)
+    const told = `data:text/javascript,Object.defineProperty(process,'platform',{value:'${platform}'})`
+    const result = spawnSync(scriptNode(), [...(MAC ? ['--import', told] : []), join(standInRepo, 'scripts', 'vitest-electron.mjs')], {
+      cwd: standInRepo,
+      encoding: 'utf8',
+      timeout: ms(30_000),
+      env: { ...process.env, PATH, STAND_IN_MODE: 'summary' },
+    })
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(seen(result.stdout).path).toBe(PATH)
+    expect(asked()).toBe('')
+  })
+
+  // git runs many of its commands as programs of `git --exec-path`: a git started through a link must still find them.
+  it.skipIf(!MAC)('the real git behind the link merges and adds a submodule', (context) => {
+    if (spawnSync('xcrun', ['--find', 'git'], { stdio: 'ignore' }).status !== 0) context.skip('no developer tools of Apple here')
+    const path = seen(runStandInWith({ PATH: SYSTEM }, 'summary').stdout).path ?? ''
+    const work = tempDir()
+    const git = (...args: string[]) => {
+      const run = spawnSync('git', ['-c', 'protocol.file.allow=always', '-c', 'init.defaultBranch=main', ...args], {
+        cwd: work,
+        encoding: 'utf8',
+        env: { ...NO_GIT_MAINTENANCE, PATH: path, HOME: work, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com' },
+      })
+      expect(run.status, `git ${args.join(' ')}: ${run.stderr}`).toBe(0)
+      return run.stdout.trim()
+    }
+    expect(path.endsWith(`${delimiter}${SYSTEM}`), path).toBe(true)
+    // The link was first, not /usr/bin/git, whose own answer would be the same.
+    expect(spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8', env: { PATH: path } }).stdout.trim()).toBe(join(path.slice(0, path.indexOf(delimiter)), 'git'))
+    expect(existsSync(join(git('--exec-path'), 'git-submodule'))).toBe(true)
+    git('init', '-q', 'lib')
+    git('-C', 'lib', 'commit', '-q', '--allow-empty', '-m', 'lib')
+    git('init', '-q', 'app')
+    git('-C', 'app', 'commit', '-q', '--allow-empty', '-m', 'first')
+    git('-C', 'app', 'checkout', '-q', '-b', 'side')
+    git('-C', 'app', 'submodule', 'add', join(work, 'lib'), 'lib')
+    git('-C', 'app', 'commit', '-q', '-m', 'submodule')
+    git('-C', 'app', 'checkout', '-q', 'main')
+    git('-C', 'app', 'commit', '-q', '--allow-empty', '-m', 'second')
+    git('-C', 'app', 'merge', '-q', '--no-ff', '-m', 'merge', 'side')
+    expect(git('-C', 'app', 'submodule', 'status')).toMatch(/ lib /)
+    expect(git('-C', 'app', 'log', '-1', '--format=%s %p')).toMatch(/^merge \w+ \w+$/)
+  }, ms(60_000))
 })

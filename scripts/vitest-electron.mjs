@@ -8,7 +8,8 @@
 // prefix is POSIX shell syntax and cmd.exe, which runs pnpm scripts on Windows, does not understand
 // it (evidence of worfy-windows ticket 01, section 10). Here the variable is set for the child alone.
 // The arguments after `pnpm test` go to `vitest run` as before; the exit code is vitest's, and
-// Ctrl+C and TERM are passed on to it.
+// Ctrl+C and TERM are passed on to it. On macOS the tests get the git itself first on their PATH, not
+// the stand-in /usr/bin/git (gitFolder below); a test that needs a PATH without git sets its own.
 //
 // One exception to "the exit code is vitest's": a run that exits 0 without vitest's summary
 // (`Test Files …` and `Tests …`) exits 1 with the line "vitest ended without its summary". The gate
@@ -20,9 +21,11 @@
 // Invocations that print no summary by design (--help, --version, a reporter such as json alone)
 // are not checked.
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readlinkSync, statSync, symlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
@@ -87,9 +90,54 @@ const scan = (line) => {
   if (NO_FILES_LINE.test(plain)) sawNoFiles = true
 }
 
+/** How long `xcrun` may take to name the git: it answers in 0.2 s, and without an answer the tests are only slower. */
+const XCRUN_MS = 5000
+
+/**
+ * On macOS, a folder that holds nothing but a link to the git itself, to stand first on the PATH of the tests; else null.
+ *
+ * /usr/bin/git is a stand-in that finds the git of Xcode. With Xcode selected and a HOME it has not seen, as each test has
+ * one, it starts `xcodebuild -license check` at every call: 270 ms instead of 20 ms (worfy-polish ticket 623). The folder of
+ * the git itself is not put on the PATH: it holds the other programs of Xcode too. A PATH whose first git is another one,
+ * or that has none, stays as it is, and so does any PATH when xcrun names no git: this only saves time, so it never fails
+ * a run and says nothing.
+ *
+ * The folder is named after the git it links to and never changes, so runs at the same time share it, also through a
+ * node_modules that is a link to that of another worktree, and no run leaves a new one behind.
+ */
+function gitFolder(path) {
+  if (process.platform !== 'darwin' || !path) return null
+  if (path.split(delimiter).find((dir) => existsSync(join(dir, 'git'))) !== '/usr/bin') return null
+  const xcrun = spawnSync('xcrun', ['--find', 'git'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: XCRUN_MS,
+    killSignal: 'SIGKILL',
+  })
+  const target = xcrun.status === 0 ? xcrun.stdout.trim() : ''
+  if (!isAbsolute(target) || !statSync(target, { throwIfNoEntry: false })?.isFile()) return null
+  const folder = join(REPO, 'node_modules', '.cache', 'git-of-tests', createHash('sha256').update(target).digest('hex').slice(0, 16))
+  const link = join(folder, 'git')
+  try {
+    mkdirSync(folder, { recursive: true })
+    symlinkSync(target, link)
+  } catch {
+    // An earlier run made it, or one that started at the same moment; or the folder cannot be written. The next line tells.
+  }
+  try {
+    return readlinkSync(link) === target ? folder : null
+  } catch {
+    return null
+  }
+}
+
 // The list stays out of the tests' environment: a test that starts this script again must not inherit it.
 const env = { ...process.env }
 delete env.WORFY_TEST_FILES
+// Nor does the address of the insights server: a Session that worfy started hands it on, and a test must not know a real one.
+delete env.WORFY_INSIGHTS_URL
+const git = gitFolder(env.PATH)
+if (git !== null) env.PATH = [git, env.PATH].join(delimiter)
 const child = spawn(electron, [vitest, 'run', ...args], {
   stdio: ['inherit', 'pipe', 'inherit'],
   env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
