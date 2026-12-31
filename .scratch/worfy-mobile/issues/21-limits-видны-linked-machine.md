@@ -1,7 +1,8 @@
 # 21: Limits видны Linked machine
 
 Type: task
-Status: open
+Status: done 2026-12-31T03:58Z
+PR: #3709
 Blocked by: 02
 Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
@@ -19,8 +20,10 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 - [ ] с доступом Off — отказ, с Read only — ответ без подписей; окно видит прежнее;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-access.test.ts test/contract/limits-linked.test.ts test/unit/autopilot-linked-machine.test.tsx` exit 0 · mac - · f199b38f59f647487e35e81b73978140c588683e
+  - evidence: review pass · PR #3703 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] писать в Limits Linked machine не может ни одним каналом.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts` exit 0 · mac - · f199b38f59f647487e35e81b73978140c588683e
+  - evidence: review pass · PR #3703 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
 
 ## Итог

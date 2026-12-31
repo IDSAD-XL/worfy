@@ -1,7 +1,8 @@
 # 07: Assistant открыт телефону как экрану
 
 Type: task
-Status: open
+Status: done 2026-12-31T03:58Z
+PR: #3709
 Blocked by: 02
 Source: [spec.md](../spec.md), «Что добавить в worfy», пункт 5; вопрос 3 («да», владелец 2026-12-30)
 
@@ -29,9 +30,11 @@ Source: [spec.md](../spec.md), «Что добавить в worfy», пункт 
 - [ ] Contract test: телефон с Full access читает, пишет и отвечает; без Full access, компьютер вне пары и телефон к закрытым каналам получают отказ.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-phone.test.ts test/contract/assistant-home-view.test.ts --repeats 9` exit 0 · mac - · 87a49d9f847b056505069675626b5c51c6fe0392
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-phone.test.ts test/contract/assistant-home-view.test.ts --repeats 9` exit 0 · mac - · 0aa5703590218f55b4fd80c0d3d89980f2c86681
+  - evidence: review pass · PR #3705 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] Contract test: два ответа на один вопрос — принят один; Remove посреди подписки её кончает.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-phone.test.ts test/contract/assistant-home-view.test.ts --repeats 9` exit 0 · mac - · 87a49d9f847b056505069675626b5c51c6fe0392
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/assistant-home-phone.test.ts test/contract/assistant-home-view.test.ts --repeats 9` exit 0 · mac - · 0aa5703590218f55b4fd80c0d3d89980f2c86681
+  - evidence: review pass · PR #3705 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог

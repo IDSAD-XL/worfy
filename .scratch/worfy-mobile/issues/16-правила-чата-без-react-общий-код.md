@@ -1,7 +1,8 @@
 # 16: Правила чата без React — общий код
 
 Type: task
-Status: open
+Status: done 2026-12-31T03:58Z
+PR: #3709
 Blocked by: 24
 Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
@@ -20,14 +21,19 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 - [ ] старых файлов нет, повторных экспортов ради совместимости тоже;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shared-chat-imports.test.ts --repeats 9` exit 0 · mac - · 76ff87f6c9cff910a1e2014c97c6c4d36c012728
+  - evidence: review pass · PR #3704 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] логика не изменена: `git diff -M` показывает в перенесённых файлах только import-ы и строку про `row-window`; в test-ах чата изменён только путь import-а;
   - evidence: commit pass · worfy-mobile/16: the rules of the chat move into src/shared/chat · - - · dcf84a325e41a3efdd45da18c94d876ba760844b
+  - evidence: review pass · PR #3704 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] `src/shared/chat/` не тянет React, DOM и Node: test по import-ам;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shared-chat-imports.test.ts` exit 0 · mac - · 76ff87f6c9cff910a1e2014c97c6c4d36c012728
   - evidence: test-run pass · node scripts/vitest-electron.mjs test/unit/shared-chat-imports.test.ts --repeats 9, exit 0, after the review · mac - · 9abe68702e3535f9c0569fbba9e77e0420fd5e63
+  - evidence: review pass · PR #3704 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] `hermes-check.mjs` зелёный на `src/shared/chat/`, `test:perf` не хуже main.
   - evidence: test-run pass · `node scripts/hermes-check.mjs` exit 0; `pnpm test:perf` exit 0, the numbers stand in the result · mac - · 76ff87f6c9cff910a1e2014c97c6c4d36c012728
+  - evidence: review pass · PR #3704 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+  - evidence: review pass · PR #3704 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 
 ## Итог
 

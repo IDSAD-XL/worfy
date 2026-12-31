@@ -1,7 +1,8 @@
 # 615: Limits одной модели не держат работу другой в остальных местах
 
 Type: task
-Status: open
+Status: done 2026-12-31T03:58Z
+PR: #3709
 Blocked by: None — can start immediately
 Source: остатки worfy-polish 610 (review)
 
@@ -31,8 +32,10 @@ Source: остатки worfy-polish 610 (review)
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-ai-assist.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-summary-app.test.ts test/unit/assistant-wake-app.test.ts test/unit/insights-causes-app.test.ts test/unit/insights-causes.test.ts test/unit/terminal-ai-fix-button.test.tsx test/unit/terminal-ai-limits-gate.test.ts test/unit/terminal-ai-request.test.tsx test/unit/toasts.test.ts` exit 0, each file with --repeats 9; 28 red on the code before the change · mac - · 83bf871c75093a16a9b8b51477bcd479d1836053
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/assistant-closed-list.test.ts --repeats 9` and `node scripts/vitest-electron.mjs test/unit/toasts.test.ts --repeats 9` exit 0 after the first review; both its scenarios red before the rework · mac - · 6ae6f3433fb79fa8c295c73bdd67c0577e61ea0e
+  - evidence: review pass · PR #3706 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] Список вызовов из пункта 5 стоит в «Итог».
   - evidence: commit pass · docs(615): the result of the ticket and its Code story · - - · 83bf871c75093a16a9b8b51477bcd479d1836053
+  - evidence: review pass · PR #3706 · - - · a3c1b87d683c4991bbe12c98cdf2fb6df9122fd8
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
