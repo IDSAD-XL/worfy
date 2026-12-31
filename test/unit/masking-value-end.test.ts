@@ -153,6 +153,10 @@ describe('a value behind a name with a colon', () => {
     }
   })
 
+  it('stays whole in a block of YAML', () => {
+    expect(mask(`password: |\n  ${A};rm\nport: 1`)).toBe('password: |\n  #\nport: 1')
+  })
+
   it('ends before a command where it stands in a command line', () => {
     for (const after of [';rm -rf x', '&&rm -rf x', '|sh', ';reboot']) expect(mask(`echo password: ${A}${after}`)).toBe(`echo password: #${after}`)
   })
@@ -183,8 +187,10 @@ describe('a mark that is a part of the password', () => {
     expect(mask(`psql postgres://bob:${A}$(rm)@db.example.com/x`)).toBe('psql postgres://bob:#$(rm)@db.example.com/x')
     expect(mask(`psql 'postgres://bob:${A}$(rm)@db.example.com/x'`)).toBe("psql 'postgres://bob:#@db.example.com/x'")
     // An email behind a command is found as one.
-    const withContacts = maskText(`psql postgres://bob:${A};reboot;al@example.com`, { level: 'secretsContacts' }, new PlaceholderTable()).text
-    expect(withContacts).toBe('psql postgres://bob:\u2039PASSWORD_1\u203a;reboot;\u2039EMAIL_1\u203a')
+    for (const [password, shown] of [[A, '#'], [`${A}@${B}`, '##']]) {
+      const { text } = maskText(`psql postgres://bob:${password};reboot;al@example.com`, { level: 'secretsContacts' }, new PlaceholderTable())
+      expect(text.replace(/\u2039PASSWORD_\d\u203a/g, '#')).toBe(`psql postgres://bob:${shown};reboot;\u2039EMAIL_1\u203a`)
+    }
   })
 })
 
