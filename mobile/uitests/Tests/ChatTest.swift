@@ -1,0 +1,226 @@
+import XCTest
+
+/** The page of a chat: what stands there, what is written to it, and where its list stays (src/demo/chats.ts). */
+final class ChatTest: DemoHands {
+  private var field: XCUIElement { app.textViews["message"] }
+  private var send: XCUIElement { app.buttons["send"] }
+
+  private func openChat(_ row: String, scene: String) {
+    open(scene)
+    tap("returns-shop, ")
+    appears(element("gist"))
+    tap(row)
+    // A chat that waits for the person leads to what it waits for, and from there on.
+    if element("open-chat").waitForExistence(timeout: 2) { reach(element("open-chat")); element("open-chat").tap() }
+    appears(element("chat-title"))
+  }
+
+  /** What the person said, by the beginning of it. */
+  private func own(_ words: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'own' AND label BEGINSWITH %@", "You, \(words)")).firstMatch }
+
+  private func holds(_ element: XCUIElement, _ words: String) {
+    let there = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", words), object: element)
+    if XCTWaiter().wait(for: [there], timeout: 20) != .completed { XCTFail("The field holds \(element.value ?? "nothing") and not \(words)") }
+  }
+
+  private func write(_ words: String) {
+    appears(field)
+    field.tap()
+    field.typeText(words)
+    holds(field, words)
+  }
+
+  /** The end of the list is in sight: `last` stands over the field, whole. */
+  private func isOverTheField(_ last: XCUIElement) {
+    appears(last)
+    let seen = XCTNSPredicateExpectation(predicate: NSPredicate { [field] _, _ in last.exists && last.frame.maxY <= field.frame.minY && last.frame.maxY > 100 }, object: nil)
+    if XCTWaiter().wait(for: [seen], timeout: 20) != .completed { XCTFail("The end is at \(last.frame), the field at \(field.frame)") }
+  }
+
+  func testAChatIsReadFromItsEnd() throws {
+    openChat("The list of returns, ", scene: "1")
+    XCTAssertEqual(element("chat-title").label, "The list of returns")
+    XCTAssertEqual(element("chat-state").label, "Works, 2 background tasks, returns-shop")
+    appears(element("chat-now"))
+    // React Native has its own reader of addresses.
+    XCTAssertEqual(element("chat-now").label, "Reading shop.example.com:8443")
+    isOverTheField(element("chat-now"))
+    try shot("chat")
+
+    // The line of steps opens to a list, and closes again.
+    let steps = app.buttons.matching(NSPredicate(format: "identifier == 'steps' AND label CONTAINS '1 failed'")).firstMatch
+    reachUp(steps)
+    steps.tap()
+    appears(element("step-list"))
+    try shot("chat-steps")
+    steps.tap()
+    XCTAssertTrue(element("step-list").waitForNonExistence(timeout: 20))
+
+    reachUp(element("answered-title"))
+    XCTAssertEqual(element("answered-title").label, "The newest first")
+    try shot("chat-answered")
+    reachUp(element("table"))
+    try shot("chat-table")
+    reachUp(own("The list of returns needs a filter"))
+    try shot("chat-beginning")
+  }
+
+  /** A finger that goes down over the list, in the margin. */
+  private func up(_ distance: CGFloat = 0.3) {
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.35)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.35 + distance)), withVelocity: .default, thenHoldForDuration: 0.1)
+  }
+  private func reachUp(_ thing: XCUIElement) {
+    for _ in 0..<16 {
+      if thing.exists && thing.isHittable && thing.frame.minY > 180 { return }
+      up()
+    }
+    appears(thing)
+  }
+
+  func testAMessageGoesAndItsAnswerComes() throws {
+    openChat("Words of the refund mail, ", scene: "1")
+    appears(element("poll-title"))
+    XCTAssertFalse(send.isEnabled)
+    write("The one that names the day")
+    // The list went up with the keyboard.
+    isOverTheField(element("chat-need"))
+    try shot("chat-written")
+    send.tap()
+    appears(own("The one that names the day"))
+    holds(field, "")
+    XCTAssertFalse(send.isEnabled)
+    appears(text("I look at it now, and say here what I find."))
+    isOverTheField(element("chat-need"))
+    try shot("chat-answer")
+
+    // Several lines, and the end still stands over the field.
+    write("One\nTwo\nThree\nFour\nFive\nSix")
+    isOverTheField(element("chat-need"))
+    try shot("chat-lines")
+  }
+
+  /** As DemoTest does it for a field of one line. */
+  func testNoLetterIsLostWhileTheAppIsBusy() throws {
+    app.launchEnvironment["WORFY_HITCH"] = "1"
+    openChat("Words of the refund mail, ", scene: "1")
+    write("The one that names the day, please")
+  }
+
+  func testAMessageThatDidNotGoIsNotLost() throws {
+    openChat("Words of the refund mail, ", scene: "1")
+    write("Refuse this")
+    send.tap()
+    appears(element("chat-words"))
+    XCTAssertEqual(element("chat-words").label, "The queue is full")
+    holds(field, "Refuse this")
+    try shot("chat-refused")
+
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 11))
+    write("Lose this")
+    send.tap()
+    let words = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'May have been sent: check the chat'"), object: element("chat-words"))
+    XCTAssertEqual(XCTWaiter().wait(for: [words], timeout: 40), .completed)
+    // Nothing goes until the person has said what became of it.
+    XCTAssertFalse(send.isEnabled)
+    try shot("chat-unknown")
+    press("Put it back")
+    holds(field, "Lose this")
+    XCTAssertTrue(own("Lose this").waitForNonExistence(timeout: 20))
+  }
+
+  func testAClosedChatGoesOnAfterContinue() throws {
+    openChat("The basket keeps its goods, ", scene: "1")
+    appears(element("chat-words"))
+    XCTAssertEqual(element("chat-words").label, "This chat is closed")
+    XCTAssertFalse(field.exists)
+    try shot("chat-closed")
+    super.press("Continue")
+    write("And after the order is paid?")
+    send.tap()
+    appears(own("And after the order is paid?"))
+    appears(text("I look at it now, and say here what I find."))
+  }
+
+  func testAPersonWhoOnlyReadsHasNoField() throws {
+    openChat("Words of the refund mail, ", scene: "read")
+    appears(element("chat-words"))
+    XCTAssertEqual(element("chat-words").label, "Read only. Full access is set on Studio Mac")
+    XCTAssertFalse(field.exists)
+    try shot("chat-read-only")
+  }
+
+  func testATextStaysWhenTheComputerIsGone() throws {
+    openChat("Words of the refund mail, ", scene: "leaves")
+    write("The short one")
+    let words = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Not connected. Your text stays here'"), object: element("chat-words"))
+    XCTAssertEqual(XCTWaiter().wait(for: [words], timeout: 60), .completed)
+    XCTAssertFalse(send.isEnabled)
+    holds(field, "The short one")
+    appears(element("old-list"))
+    try shot("chat-away")
+  }
+
+  func testTheOrchestratorHasAPageOfItsOwnColour() throws {
+    open("1")
+    tap("returns-shop, ")
+    appears(element("orchestrator"))
+    element("orchestrator").tap()
+    appears(element("chat-title"))
+    XCTAssertEqual(element("chat-title").label, "Orchestrator")
+    appears(field)
+    XCTAssertEqual(field.label, "Message to the Orchestrator")
+    try shot("chat-orchestrator")
+    element("chat-need").tap()
+    appears(element("need-text"))
+  }
+
+  /** Messages come by themselves, three in a second. */
+  func testTheListStaysWhereThePersonIs() throws {
+    openChat("The list of returns, ", scene: "talks")
+    let message = { (n: Int) in self.text("Message \(n) of the agent") }
+    appears(message(6), 60)
+    isOverTheField(message(12))
+    field.tap()
+    isOverTheField(message(24))
+    try shot("chat-talks")
+
+    // Up: from now on nothing moves, whatever comes below.
+    up(0.45)
+    up(0.45)
+    let seen = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Message '")).allElementsBoundByIndex.filter(\.isHittable)
+    let mine = try XCTUnwrap(seen.first)
+    let (words, place) = (mine.label, mine.frame.minY)
+    sleep(5)
+    let same = text(words)
+    XCTAssertTrue(same.exists, "\(words) is not there any more")
+    XCTAssertEqual(same.frame.minY, place, accuracy: 1)
+  }
+
+  /** The file of this chat has 1 MB. The times are printed and not required: they are those of the machine. */
+  func testALongChatBeginsAtItsEnd() throws {
+    app.launchEnvironment["WORFY_MEASURE"] = "1"
+    openChat("The list of returns, ", scene: "long")
+    appears(element("measured"), 60)
+    print("MEASURED \(element("measured").label)")
+    let answers = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Answer number '"))
+    appears(answers.firstMatch)
+    try shot("chat-long")
+    let load = app.buttons["Load earlier"]
+    // A finger that throws the list: it is long. iOS calls the button hittable while it is still above the edge of the list: so on
+    // to the very top.
+    for _ in 0..<60 where !load.isHittable { app.swipeDown(velocity: .fast) }
+    for _ in 0..<3 { app.swipeDown(velocity: .fast) }
+    // The list comes to rest.
+    sleep(3)
+    let edge = element("chat-state").frame.maxY
+    let first = try XCTUnwrap(answers.allElementsBoundByIndex.first(where: { $0.frame.minY > edge }))
+    let (words, place) = (first.label, first.frame.minY)
+    try shot("chat-long-beginning")
+    load.tap()
+    XCTAssertTrue(load.waitForNonExistence(timeout: 60))
+    // What was read stands above; the lines the person looks at are where they were. The first of them has got a time over it.
+    sleep(2)
+    try shot("chat-earlier")
+    XCTAssertEqual(text(words).frame.minY, place, accuracy: 25)
+  }
+}

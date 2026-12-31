@@ -78,7 +78,8 @@ const LIST = (): AgentEvent[] =>
     step('Bash', { command: 'npm test -- returns' }, 58),
     says('One return had no date, and the new order put it first. It stands last again, and the tests are green. I look at the page now.'),
     step('Skill', { skill: 'ship-ticket' }, 1),
-    step('Bash', { command: 'npm run build' }, null),
+    // Its host stands in the chat: what React Native reads out of an address is its own code, and not that of Node.
+    step('WebFetch', { url: 'https://shop.example.com:8443/returns?state=open' }, null),
   )
 const MAIL = (): AgentEvent[] =>
   script(

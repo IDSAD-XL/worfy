@@ -179,6 +179,27 @@ describe('a chat worfy runs', () => {
     expect(shown(phone)).toEqual(['me: Sort the list', 'Heard before the drop.', 'Half of a sentence.', 'Bash', 'Heard before the drop.', 'And now it goes on.\n'])
   })
 
+  it('a text the agent is still writing when the connection is back stands there once', async () => {
+    const one = desk.run(ONE)
+    one.busy = true
+    desk.show([live(ONE, { state: 'busy' })])
+    desk.write(ONE, asks('Sort the list'))
+    const phone = await linked()
+    phone.chats.open(place())
+    await settled(phone)
+    desk.tell(ONE, piece('The first line.\n'), piece('The second line.\n'))
+    await until(() => expect(shown(phone).at(-1)).toContain('The first line.'))
+    goOffline()
+    await until(() => expect(phone.chats.get(place()).fresh).toBe(false))
+    desk.tell(ONE, piece('The third line.\n'))
+    wire.offline = false
+    await settled(phone)
+    // The computer tells it from its beginning.
+    desk.tell(ONE, piece('The fourth line.\n'), piece('The fifth line.\n'))
+    await until(() => expect(shown(phone).at(-1)).toContain('The fourth line.'))
+    expect(shown(phone)).toEqual(['me: Sort the list', 'The first line.\nThe second line.\nThe third line.\nThe fourth line.\n'])
+  })
+
   it('a message the phone missed is read when the turn ends', async () => {
     const one = desk.run(ONE)
     one.busy = true
