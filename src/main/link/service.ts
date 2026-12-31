@@ -82,6 +82,7 @@ import {
   type PairingResult,
 } from './pairing'
 import { LinkHealth, type LinkHealthReports } from './health'
+import type { PhoneKeepAwake } from './keep-awake'
 import { FileSecretStore, type SecretStore } from './secrets'
 import { startLinkServer, UNAUTHORIZED, type Admission, type LinkServer, type Refusal } from './server'
 import { LinkLogFile, teeLinkConsole } from './log-file'
@@ -1200,6 +1201,7 @@ export class LinkService extends EventEmitter<LinkServiceEvents> {
       deliver: (channel, payload, out) => stream.deliver(channel, payload, out),
       // What the Machine said over the connection its events go over now: after a short drop, the next one.
       takesPatches: (watch) => this.patchesTaken.get(stream.over)?.has(watch) === true,
+      isPhone: () => isPhone(this.store.get(record.id)?.platform),
       local: () => this.localMachine(),
       ...(this.options.addClient === undefined ? {} : { addClient: this.options.addClient }),
       warn: this.warn,
@@ -1589,6 +1591,8 @@ export interface AppLink {
   sleep: SleepNotice
   /** The blocker held while Linked machines are connected; null where none is made (tests). */
   keepAwake: { stop(): void } | null
+  /** The blocker held for a linked phone (worfy-mobile ticket 13), and what the windows say of it; null where none is made (tests). */
+  phoneAwake: PhoneKeepAwake | null
   /** The watch on this machine's addresses (connections.ts, watchNetwork). */
   network: { stop(): void }
   /** The copy of `[link]` lines into link/link.log (log-file.ts); null where none is made (tests). */
@@ -1687,6 +1691,8 @@ export interface WireAppLinkOptions {
   power?: PowerEvents
   /** Makes the keep-awake over the service (keep-awake.ts); the app passes it, tests may not. */
   keepAwake?: (service: LinkService) => { stop(): void }
+  /** Makes the keep-awake for a linked phone, likewise. */
+  phoneAwake?: (service: LinkService) => PhoneKeepAwake
   /** Makes the `bonjour-service` instance of one mDNS socket (discovery.ts); tests pass a fake. */
   mdnsCreate?: (socket: BonjourSocketOptions) => BonjourLike
   /** How long checkConnections waits for a pong after a wake-up or a change of network; 3 s by default. */
@@ -1709,6 +1715,7 @@ export interface WireAppLinkOptions {
 export function wireAppLink(service: LinkService, options: WireAppLinkOptions): AppLink {
   const sleep = new SleepNotice(service, options.power === undefined ? {} : { power: options.power })
   const keepAwake = options.keepAwake?.(service) ?? null
+  const phoneAwake = options.phoneAwake?.(service) ?? null
   // Assigned below; the connections ask it only when they dial, after this function returned.
   let discovery: LinkDiscovery | null = null
   const connections = new LinkConnections(service, {
@@ -1792,7 +1799,7 @@ export function wireAppLink(service: LinkService, options: WireAppLinkOptions): 
     followConnections()
   }
   connections.start()
-  return { service, connections, discovery, sleep, keepAwake, network: { stop: stopWatch }, journal: options.journal ?? null }
+  return { service, connections, discovery, sleep, keepAwake, phoneAwake, network: { stop: stopWatch }, journal: options.journal ?? null }
 }
 
 /**
@@ -1806,6 +1813,7 @@ export async function stopLink(link: AppLink): Promise<void> {
   link.network.stop()
   link.sleep.stop()
   link.keepAwake?.stop()
+  link.phoneAwake?.stop()
   try {
     await link.discovery?.stop()
   } finally {
@@ -1884,7 +1892,7 @@ export async function startAppLink(options: { buildKind: BuildKind; buildVersion
     appJournal ??= teeLinkConsole(new LinkLogFile({ dir: join(dataRoot(), 'link') }))
     // Imported here, not at the top: broadcast.ts and keep-awake.ts reach Electron, and the link
     // tests run without it.
-    const [{ addClient }, { powerMonitor }, { LinkKeepAwake }] = await Promise.all([import('../broadcast'), import('electron'), import('./keep-awake')])
+    const [{ addClient }, { powerMonitor }, { LinkKeepAwake, PhoneKeepAwake }] = await Promise.all([import('../broadcast'), import('electron'), import('./keep-awake')])
     const service = await LinkService.start({
       dataDir: dataRoot(),
       ...options,
@@ -1900,7 +1908,13 @@ export async function startAppLink(options: { buildKind: BuildKind; buildVersion
         appJournal = undefined
       },
     }
-    appLinkValue = wireAppLink(service, { bonjour: environment.bonjour, power: powerMonitor, keepAwake: (followed) => new LinkKeepAwake(followed), journal })
+    appLinkValue = wireAppLink(service, {
+      bonjour: environment.bonjour,
+      power: powerMonitor,
+      keepAwake: (followed) => new LinkKeepAwake(followed),
+      phoneAwake: (followed) => new PhoneKeepAwake(followed, powerMonitor),
+      journal,
+    })
     appProblem = undefined
     return service
   } catch (error) {

@@ -308,7 +308,7 @@ Session, поэтому хранилище отказывает черновик
   сохраняет.
 - `src/main/vendors/one-shot.ts`: опция `model` запроса; driver Claude (`src/main/vendors/claude/one-shot.ts`) запускает его
   на этой модели.
-- `src/renderer/session/DontAskAgain.tsx`: действие; `src/renderer/session/asking.ts`: какое сообщение спрашивает;
+- `src/renderer/session/DontAskAgain.tsx`: действие; `src/shared/chat/asking.ts`: какое сообщение спрашивает;
   `src/renderer/session/QuestionCard.tsx` и `src/renderer/session/Transcript.tsx` его рисуют.
   `src/renderer/session/habits-asks.ts`: `openHabitDraft()`, который хранит черновик, пока его не возьмёт chip Project-а или
   не отбросит владелец.

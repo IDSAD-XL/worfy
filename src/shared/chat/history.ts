@@ -1,7 +1,7 @@
 // The prompt history of the input field: ↑ and ↓ step through what the user sent to this Session.
-import { typedText } from '../../shared/agent/attachments'
-import type { AgentEvent } from '../../shared/agent/events'
-import { INTERRUPT_NOTICE } from '../../shared/transcript/parse'
+import { typedText } from '../agent/attachments'
+import type { AgentEvent } from '../agent/events'
+import { INTERRUPT_NOTICE } from '../transcript/parse'
 import { lineFeeds } from './line-ends'
 import { ownText } from './quote-comments'
 

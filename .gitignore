@@ -20,3 +20,11 @@ scripts/eval-pilot/results/
 insights-server/src/source-index.json
 .cloudflare/
 .dev.vars*
+# mobile/: the Xcode project, which `expo prebuild` writes anew, what is built, and the bundle id and Team ID of a person.
+mobile/ios/
+mobile/build/
+mobile/.expo/
+mobile/local.json
+xcuserdata/
+.swiftpm/
+mobile/modules/worfy-link/.build/

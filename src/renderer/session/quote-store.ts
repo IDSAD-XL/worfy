@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { z } from 'zod'
 import { imageMediaTypeSchema } from '../../shared/agent/attachments'
+import { onCode, onMessages, type CodeComment, type PendingRound, type QuoteComment, type SentQuote, type SentRound } from '../../shared/chat/quote-comments'
 import { isArchived, type Layout } from '../../shared/layout/types'
 import type { Popover } from './QuoteCommentParts'
-import { onCode, onMessages, type CodeComment, type PendingRound, type QuoteComment, type SentQuote, type SentRound } from './quote-comments'
 
 // The comments of a Session's agent messages (worfy-polish ticket 102, quote-comments.ts): the ones
 // not sent yet, which the tray above the input field holds; the rounds sent and waiting in the

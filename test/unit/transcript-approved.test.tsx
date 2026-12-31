@@ -5,7 +5,7 @@
 // Session (store.ts, approved-calls.ts), so they take no place in its history.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { KEEP_APPROVED_CALLS, KEEP_APPROVED_SUBAGENTS, KEEP_SUBAGENT_APPROVED_CALLS } from '../../src/renderer/session/approved-calls'
+import { KEEP_APPROVED_CALLS, KEEP_APPROVED_SUBAGENTS, KEEP_SUBAGENT_APPROVED_CALLS } from '../../src/shared/chat/approved-calls'
 import { ProductSessionContext } from '../../src/renderer/session/product-session'
 import { acceptAgentEvent, KEEP_EVENTS, KEEP_SUBAGENT_EVENTS, useSessionLog, useSessionLogs } from '../../src/renderer/session/store'
 import { Transcript } from '../../src/renderer/session/Transcript'

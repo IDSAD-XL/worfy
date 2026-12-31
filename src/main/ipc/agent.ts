@@ -37,11 +37,13 @@ import { sharedRegistry } from '../agent/app-registry'
 import { attach, attachmentImagesDir, recheck, type AttachTarget } from '../agent/attachments'
 import { CONTROLS_SHAPE, errorTextForLinked, everyClientSink, maskedForLinked, MCP_ANSWER_SHAPE, NOT_SHOWN, picksFromLinked, requestsForLinked, sendToClients, serversFromLinked, TEXT_SHAPE, type Broadcast, type NamedProject } from '../agent/client-events'
 import { dropDraftImages, keepDraftImage, keepImages } from '../agent/draft-images'
+import { followSessions } from '../agent/follow'
 import { closeRefusal, queueRefusal } from '../agent/resume'
 import type { McpActionAnswer, Session, SessionRegistry } from '../agent/session'
 import type { HistoryShape } from '../agent/session/masking'
 import type { ChatStartAnswer, ChatStartRequest } from '../autopilot/chat-start'
 import { toEveryWindow } from '../broadcast'
+import { clientOf } from '../clients'
 import { FollowedCalls } from '../followed-calls'
 import { harnessScriptEnv } from '../harness/script-env'
 import { insideProjects, isRemoteCall, localProjectOf, setErrorMasking, setSessionFolders } from '../link/caller'
@@ -63,6 +65,7 @@ import {
   agentCommands,
   agentConfigure,
   agentControls,
+  agentFollow,
   agentInterrupt,
   agentList,
   agentMaskAlways,
@@ -514,6 +517,13 @@ export function agentHandlers(
     defineHandler(agentRequests, ({ sessionId }, { event }) => {
       const session = registry().get(sessionId)
       return { requests: isRemoteCall(event) ? requestsForLinked(registry(), session) : session.openRequests() }
+    }),
+    // No check of the ids: one names a Session that may run later, and what the client hears passes its own checks.
+    defineHandler(agentFollow, ({ sessions, brief }, { event }) => {
+      const client = clientOf(event)
+      if (client === undefined || !isRemoteCall(event)) throw new Error('a window of this Machine hears every Session')
+      followSessions(client, sessions, brief)
+      return {}
     }),
     defineHandler(agentConfigure, ({ sessionId, change }) => {
       const session = registry().get(sessionId)

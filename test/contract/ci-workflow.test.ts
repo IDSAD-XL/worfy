@@ -76,7 +76,7 @@ function value(block: string[], key: string): string | undefined {
 /** The items of a block list (`- a`), without the dash. */
 const items = (block: string[]): string[] => block.map((line) => line.trim().replace(/^- /, ''))
 
-const JOBS = ['changes', 'lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'harness-standalone', 'mobile', 'ci-ok']
+const JOBS = ['changes', 'lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows', 'windows-e2e', 'harness-standalone', 'mobile', 'mobile-ios', 'ci-ok']
 /** The jobs that ci-scope.mjs decides on: every job but itself and ci-ok. */
 const DECIDED = JOBS.filter((name) => name !== 'changes' && name !== 'ci-ok')
 
@@ -179,7 +179,7 @@ describe('ci.yml: every pull request and every push to main, one check for the m
 
   it('pins the third-party action pnpm/action-setup by the commit of its tag v6, the same in every job', () => {
     const lines = code().filter((line) => line.includes('pnpm/action-setup'))
-    expect(lines).toHaveLength(['lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows-e2e', 'mobile'].length)
+    expect(lines).toHaveLength(['lint-typecheck', 'linux-tests', 'macos-tests', 'macos-e2e', 'macos-package', 'windows-e2e', 'mobile', 'mobile-ios'].length)
     for (const line of lines) expect(line.trim()).toMatch(/^- uses: pnpm\/action-setup@[0-9a-f]{40} # v6$/)
     expect(new Set(lines.map((line) => line.trim())).size).toBe(1)
   })
@@ -409,7 +409,8 @@ describe('ci.yml: every pull request and every push to main, one check for the m
   // of them waits for the first to end, about a minute.
   it('asks for at most 20 Linux and Windows jobs in one push, counted at their largest; a pull request may ask for mobile besides', () => {
     const LIMIT = 20
-    const macos = (os: string): boolean => os.startsWith('macos')
+    // xcode-27 is the label of the macOS runner with Xcode 27.
+    const macos = (os: string): boolean => os.startsWith('macos') || os.startsWith('xcode')
     const count = (name: string): number => {
       const lines = job(name)
       const runsOn = value(lines, 'runs-on')
@@ -424,7 +425,7 @@ describe('ci.yml: every pull request and every push to main, one check for the m
       return matrix(name).length
     }
     const counted = Object.fromEntries(JOBS.filter((name) => name !== 'changes' && name !== 'ci-ok').map((name) => [name, count(name)]))
-    expect(counted).toEqual({ 'lint-typecheck': 1, 'linux-tests': 3, 'macos-tests': 0, 'macos-e2e': 0, 'macos-package': 0, windows: 6, 'windows-e2e': 8, 'harness-standalone': 2, mobile: 1 })
+    expect(counted).toEqual({ 'lint-typecheck': 1, 'linux-tests': 3, 'macos-tests': 0, 'macos-e2e': 0, 'macos-package': 0, windows: 6, 'windows-e2e': 8, 'harness-standalone': 2, mobile: 1, 'mobile-ios': 0 })
     expect(Object.entries(counted).reduce((sum, [name, n]) => sum + (name === 'mobile' ? 0 : n), 0)).toBeLessThanOrEqual(LIMIT)
   })
 
@@ -508,10 +509,35 @@ describe('ci.yml: every pull request and every push to main, one check for the m
     ])
   })
 
-  it('mobile gives the shared code to the compiler of Hermes on Linux: an install without scripts, then the check (worfy-mobile ticket 24)', () => {
+  it('mobile checks the phone app on Linux: both installs without scripts, the expressions, the types, the tests, the bundle (worfy-mobile tickets 24 and 01)', () => {
     expect(value(job('mobile'), 'runs-on')).toBe('ubuntu-26.04')
     expect(job('mobile')).not.toContain('    strategy:')
-    expect(runs('mobile')).toEqual(['pnpm install --frozen-lockfile --ignore-scripts', 'node scripts/hermes-check.mjs'])
+    expect(runs('mobile')).toEqual([
+      'pnpm install --frozen-lockfile --ignore-scripts',
+      'npm ci --ignore-scripts --prefix mobile',
+      'node scripts/hermes-check.mjs',
+      'npm run check --prefix mobile',
+      // The vitest of the root in plain Node: nothing here downloads Electron.
+      'node node_modules/vitest/vitest.mjs run --config mobile/vitest.config.ts',
+      'npm run bundle --prefix mobile',
+    ])
+  })
+
+  it('mobile-ios runs the shared code in the real Hermes and the app in a Simulator, on the one runner with Xcode 27 (worfy-mobile ticket 01)', () => {
+    const ios = job('mobile-ios')
+    expect(value(ios, 'runs-on')).toBe('xcode-27')
+    expect(ios).not.toContain('    strategy:')
+    expect(runs('mobile-ios')).toEqual([
+      'pnpm install --frozen-lockfile --ignore-scripts',
+      'npm ci --ignore-scripts --prefix mobile',
+      'node mobile/hermes/check.mjs',
+      'swift test --package-path mobile/modules/worfy-link',
+      'echo "SIMULATOR=$(xcrun simctl create worfy "iPhone 17")" >>"$GITHUB_ENV"',
+      'node mobile/scripts/install.mjs --simulator "$SIMULATOR"',
+      'node node_modules/vitest/vitest.mjs run --config mobile/uitests/vitest.config.ts',
+    ])
+    // Nothing is signed: no account, no key and no secret of a person reaches a public log.
+    expect(ios.join('\n')).not.toMatch(/secrets\.|teamId|DEVELOPMENT_TEAM|--device/i)
   })
 
   it('harness-standalone installs the Harness without the app on Linux, macOS and Windows in Git Bash, with the Claude Code of the app\'s Agent SDK', () => {
@@ -1156,7 +1182,8 @@ describe('scripts/ci-scope.mjs', () => {
       mkdirSync(join(repo, dirname(file)), { recursive: true })
       writeFileSync(join(repo, file), `${texts[file] ?? ''}changed ${Math.random()}\n`)
     }
-    if (files.length > 0) git('add', '-A')
+    // By their names, not -A: a commit then holds these files and nothing a case before it left in the folder.
+    if (files.length > 0) git('--literal-pathspecs', 'add', '--', ...files)
     git('commit', '-q', '--allow-empty', '-m', 'change')
   }
 
@@ -1206,16 +1233,18 @@ describe('scripts/ci-scope.mjs', () => {
 
   const ALL = Object.fromEntries(DECIDED.map((name) => [name, true]))
   const ONLY_LINT = Object.fromEntries(DECIDED.map((name) => [name, name === 'lint-typecheck']))
-  /** A push that changes code: every job but mobile, which checks pull requests alone. */
-  const PUSHED = { ...ALL, mobile: false }
+  /** The two jobs of the phone app, which check pull requests alone. */
+  const NO_MOBILE = { mobile: false, 'mobile-ios': false }
+  /** A push that changes code: every job but those two. */
+  const PUSHED = { ...ALL, ...NO_MOBILE }
   // The shapes of a pull request below change no path of harness/, package.json or ci.yml, so they run
   // no harness-standalone; withStandalone(shape) is the same pull request with such a path. They change no
-  // path of src/shared/ either, so they run no mobile.
-  const NO_PACKAGE = { ...ALL, 'macos-package': false, 'harness-standalone': false, mobile: false }
+  // path of src/shared/ or mobile/ either, so they run no job of the phone app.
+  const NO_PACKAGE = { ...ALL, 'macos-package': false, 'harness-standalone': false, ...NO_MOBILE }
   /** A pull request that changes the app but no build input and no macOS path: the e2e tests, no macos-package and no macos-tests. */
   const APP_ONLY = { ...NO_PACKAGE, 'macos-tests': false }
   /** A pull request that changes code but no app path: the Linux and Windows tests, no macOS job and no e2e on Windows. */
-  const NO_MACOS = { ...ALL, 'macos-tests': false, 'macos-e2e': false, 'macos-package': false, 'windows-e2e': false, 'harness-standalone': false, mobile: false }
+  const NO_MACOS = { ...ALL, 'macos-tests': false, 'macos-e2e': false, 'macos-package': false, 'windows-e2e': false, 'harness-standalone': false, ...NO_MOBILE }
   const withStandalone = (shape: Record<string, boolean>): Record<string, boolean> => ({ ...shape, 'harness-standalone': true })
   /** The same pull request with a change of ci.yml, which defines both jobs. */
   const withWorkflow = (shape: Record<string, boolean>): Record<string, boolean> => ({ ...withStandalone(shape), mobile: true })
@@ -1296,7 +1325,7 @@ describe('scripts/ci-scope.mjs', () => {
     removeTestTree(scratch)
   })
 
-  it('names every job of ci.yml but changes and ci-ok, and a change of code pushed to main runs them all but mobile', () => {
+  it('names every job of ci.yml but changes and ci-ok, and a change of code pushed to main runs them all but the two of the phone app', () => {
     commitOnBase(['src/main/index.ts'])
     const result = scope({ EVENT: 'push', BASE: base })
     expect(result.status, result.stderr).toBe(0)
@@ -1338,18 +1367,84 @@ describe('scripts/ci-scope.mjs', () => {
       expect(result.status, result.stderr).toBe(0)
       return result.expect?.['mobile']
     }
-    const checked = ['src/shared/masking/detectors.ts', 'scripts/hermes-check.mjs', 'package.json', CI_PATH]
-    for (const file of checked) {
-      expect(needs(['src/main/index.ts', file]), file).toBe(true)
-      expect(needs([file], 'push'), `push of ${file}`).toBe(false)
-    }
-    for (const file of ['src/main/index.ts', 'src/sharedx/a.ts', 'src/renderer/shared/a.ts', 'test/unit/plain.test.ts', 'scripts/other.mjs', 'harness/bin/ticket', 'README.md']) {
+    const checked = ['src/shared/masking/detectors.ts', 'scripts/hermes-check.mjs', 'scripts/hermes-expressions.mjs', 'src/main/link/service.ts', 'test/contract/link-bench.ts', 'mobile/src/App.tsx', 'package.json', CI_PATH]
+    for (const file of checked) expect(needs(['src/main/index.ts', file]), file).toBe(true)
+    expect(needs(checked, 'push')).toBe(false)
+    for (const file of ['src/main/index.ts', 'src/sharedx/a.ts', 'src/renderer/shared/a.ts', 'test/unit/plain.test.ts', 'scripts/other.mjs', 'harness/bin/ticket', 'mobile/README.md', 'mobiles/a.ts', 'README.md']) {
       expect(needs([file]), file).toBe(false)
     }
-    expect(scope({ EVENT: 'pull_request', BASE: base }).stdout).toContain('no path that scripts/hermes-check.mjs checks, so no mobile')
+    commitOnBase(['scripts/other.mjs'])
+    expect(scope({ EVENT: 'pull_request', BASE: base }).stdout).toContain('no path of the phone app or of the code it shares, so no mobile')
     commitOnBase([])
     expect(scope({ EVENT: 'push', BASE: base }).expect?.['mobile']).toBe(false)
     for (const job of ['check', 'full-macos']) expect(scope({ EVENT: 'workflow_dispatch', JOB: job }).expect?.['mobile'], job).toBe(false)
+  })
+
+  it('mobile-ios runs for a pull request that changes the app or what it compares in Hermes, and for no push (worfy-mobile ticket 01)', () => {
+    const needs = (files: string[], event = 'pull_request'): boolean | undefined => {
+      commitOnBase(files)
+      const result = scope({ EVENT: event, BASE: base })
+      expect(result.status, result.stderr).toBe(0)
+      return result.expect?.['mobile-ios']
+    }
+    const checked = [
+      'mobile/src/App.tsx',
+      'mobile/app.config.ts',
+      'mobile/package-lock.json',
+      'mobile/modules/worfy-link/ios/Link/Socket.swift',
+      'mobile/hermes/check.mjs',
+      'mobile/uitests/simulator.test.ts',
+      'src/shared/masking/detectors.ts',
+      'src/shared/terminal/snippet.ts',
+      'src/shared/terminal-ai/redact.ts',
+      'src/shared/transcript/parse.ts',
+      'src/shared/polls/round.ts',
+      'src/shared/agent-turn/model.ts',
+      'src/shared/markdown/visible-text.ts',
+      'src/shared/exec-all.ts',
+      'src/shared/vendors/claude/events.ts',
+      'src/shared/agent/hook-calls.ts',
+      'src/shared/workflow/verdict.mjs',
+      'src/main/link/service.ts',
+      'scripts/hermes-expressions.mjs',
+      'test/contract/link-bench.ts',
+    ]
+    // And whatever else the comparison imports itself.
+    const compared = [...readFileSync(join(REPO, 'mobile/hermes/both.ts'), 'utf8').matchAll(/ from '\.\.\/\.\.\/(src\/shared\/[^']+)'/g)].map(([, path]) => `${path}.ts`)
+    expect(compared.length).toBeGreaterThan(5)
+    for (const file of compared) expect(existsSync(join(REPO, file)), file).toBe(true)
+    checked.push(...compared)
+    for (const file of checked) expect(needs([file]), file).toBe(true)
+    expect(needs(checked, 'push')).toBe(false)
+    // The rest of the shared code and the tests in Node: mobile on Linux checks them, and a macOS runner stays free.
+    for (const file of ['src/shared/ipc/channels.ts', 'src/shared/shortcuts.ts', 'mobile/test/transport.test.ts', 'mobile/README.md', 'src/main/index.ts', 'scripts/hermes-check.mjs', 'package.json']) {
+      expect(needs([file]), file).toBe(false)
+    }
+  })
+
+  it('a pull request that changes the phone app alone runs lint and the two jobs of the app, and none of the window (worfy-mobile ticket 01)', () => {
+    commitOnBase(['mobile/src/App.tsx', 'mobile/uitests/Tests/darwin.swift', 'mobile/test/transport.test.ts', '.scratch/worfy-mobile/issues/01.md'])
+    const app = scope({ EVENT: 'pull_request', BASE: base })
+    expect(app.status, app.stderr).toBe(0)
+    expect(app.expect).toEqual({ ...ONLY_LINT, mobile: true, 'mobile-ios': true })
+    expect(app.stdout).toContain('only the phone app changed, so no job of the window')
+    // A test in Node alone: no Mac either.
+    commitOnBase(['mobile/test/transport.test.ts'])
+    expect(scope({ EVENT: 'pull_request', BASE: base }).expect).toEqual({ ...ONLY_LINT, mobile: true })
+    // Its README is a document: no test reads it.
+    commitOnBase(['mobile/README.md'])
+    expect(scope({ EVENT: 'pull_request', BASE: base }).expect).toEqual(ONLY_LINT)
+    // With a file of the window beside it, the window is tested as for that file alone.
+    commitOnBase(['mobile/src/App.tsx', 'src/renderer/App.tsx'])
+    expect(scope({ EVENT: 'pull_request', BASE: base }).expect).toEqual({ ...APP_ONLY, mobile: true, 'mobile-ios': true })
+  })
+
+  it('a pull request that changes the job mobile-ios of ci.yml runs it; another change of ci.yml does not (worfy-mobile ticket 01)', () => {
+    const job = '  mobile-ios:\n    runs-on: xcode-27\n'
+    commitTexts({ [CI_PATH]: `${CI_YML}${job}` })
+    expect(scope({ EVENT: 'pull_request', BASE: base }).expect).toEqual({ ...withWorkflow(NO_MACOS), 'mobile-ios': true })
+    commitTexts({ [CI_PATH]: ciWith('  windows:', '    timeout-minutes: 5') })
+    expect(scope({ EVENT: 'pull_request', BASE: base }).expect).toEqual(withWorkflow(NO_MACOS))
   })
 
   it('a pull request that hands macos-tests a list asks for one part of it; without a list the whole suite runs in three', () => {
@@ -1438,7 +1533,7 @@ describe('scripts/ci-scope.mjs', () => {
     // The changed test file after the macOS-only ones (worfy-dev-speed ticket 17).
     expect(result.files).toEqual([...DARWIN_FILES, 'test/contract/ci-workflow.test.ts'])
     expect(result.stdout).toContain(
-      'no build input and no packaged path, so no macos-package; scripts/ci-scope.mjs is a macOS path, so macos-tests runs the 2 macOS-only test files and the 1 test files the pull request changes; no path of harness/, package.json or ci.yml, so no harness-standalone; no path that scripts/hermes-check.mjs checks, so no mobile; the changed lines of test/contract/ci-workflow.test.ts name no test, so linux-tests repeats none of it\n',
+      'no build input and no packaged path, so no macos-package; scripts/ci-scope.mjs is a macOS path, so macos-tests runs the 2 macOS-only test files and the 1 test files the pull request changes; no path of harness/, package.json or ci.yml, so no harness-standalone; no path of the phone app or of the code it shares, so no mobile; no path the Simulator or the real Hermes checks, so no mobile-ios; the changed lines of test/contract/ci-workflow.test.ts name no test, so linux-tests repeats none of it\n',
     )
   })
 
@@ -1470,7 +1565,7 @@ describe('scripts/ci-scope.mjs', () => {
     expect(result.status, result.stderr).toBe(0)
     // harness-standalone reads the Agent SDK version of package.json, mobile takes the compiler of Hermes from it; the other
     // build inputs leave both alone.
-    expect(result.expect).toEqual({ ...ALL, 'macos-tests': macos, 'harness-standalone': file === 'package.json', mobile: file === 'package.json' })
+    expect(result.expect).toEqual({ ...ALL, 'macos-tests': macos, 'harness-standalone': file === 'package.json', mobile: file === 'package.json', 'mobile-ios': false })
     expect(result.files).toEqual(macos ? DARWIN_FILES : [])
   })
 
@@ -1597,7 +1692,8 @@ describe('scripts/ci-scope.mjs', () => {
     commitTexts({ [CI_PATH]: text })
     const result = scope({ EVENT: 'pull_request', BASE: base })
     expect(result.status, result.stderr).toBe(0)
-    expect(result.expect).toEqual(ALL)
+    // mobile-ios is none of what packages the app: it runs for its own job of ci.yml, and when the jobs cannot be told apart.
+    expect(result.expect).toEqual({ ...ALL, 'mobile-ios': /YAML anchors|on both sides/.test(result.stdout) })
     expect(result.files).toEqual(DARWIN_FILES)
     expect(result.stdout).toContain(`${CI_PATH} changes what packages the app or runs the e2e tests (`)
   })
@@ -1648,7 +1744,7 @@ describe('scripts/ci-scope.mjs', () => {
     commitTexts({ [CI_PATH]: keyed.replace('          echo two', '          echo three') }, first)
     const result = scope({ EVENT: 'pull_request', BASE: first })
     expect(result.status, result.stderr).toBe(0)
-    expect(result.expect).toEqual(ALL)
+    expect(result.expect).toEqual({ ...ALL, 'mobile-ios': key.includes('&') })
   })
 
   // The first commit gives ci.yml a form of its own; the pull request changes `from` to `to` in it.
@@ -1793,7 +1889,7 @@ describe('scripts/ci-scope.mjs', () => {
     ['the dark SVG of the Map of worfy, which a test reads', 'docs/images/map-of-worfy-dark.svg', NO_MACOS],
     ['ci.yml, rewritten', '.github/workflows/ci.yml', ALL],
     ['a workflow that packages nothing', '.github/workflows/windows-tests.yml', NO_MACOS],
-    ['package.json', 'package.json', ALL],
+    ['package.json', 'package.json', { ...ALL, 'mobile-ios': false }],
   ])('%s next to documents runs the tests: every job on a push, the macOS jobs its path asks for on a pull request', (_name, file, pullRequest) => {
     commitOnBase(['docs/adr/0001-a.md', file])
     const push = scope({ EVENT: 'push', BASE: base })

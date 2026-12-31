@@ -25,10 +25,11 @@
 //   clients, so the broadcasts of `project` events reach the Linked machine; switching access off
 //   destroys it, and every hub, Terminal and Session that held it lets go (its `destroyed`). Any
 //   change of the level — `read` to `all` or back — destroys it too and makes a new one, so what the
-//   old one subscribed to is gone and the Linked machine subscribes again. A call already running
+//   old one subscribed to or followed (`agent.follow`, src/main/agent/follow.ts) is gone and the Linked machine
+//   subscribes again. A call already running
 //   finishes; the next one is checked by the new level. The connection itself stays.
 // A client sends on only the events of its own mark, looked up by name; a name no loaded module
-// declares is not sent. So `view.changed`, `notify.open`, `limits.changed` or `link.changed` never
+// declares is not sent. So `view.changed`, `notify.open` or `link.changed` never
 // leave over the connection, whoever broadcasts them. A read-only `project` client sends on only the
 // events marked `read`: `terminal.output` stays on this Machine.
 import { EventEmitter } from 'node:events'
@@ -99,6 +100,8 @@ export class LinkSender extends EventEmitter implements Client {
     private readonly deliverEvent?: NonNullable<LinkPeerOptions['deliver']>,
     /** LinkPeerOptions.takesPatches. */
     private readonly takes?: NonNullable<LinkPeerOptions['takesPatches']>,
+    /** LinkPeerOptions.isPhone. */
+    private readonly phone?: NonNullable<LinkPeerOptions['isPhone']>,
   ) {
     super()
     this.id = `link:${machineId}/${nextClientNumber++}`
@@ -122,6 +125,11 @@ export class LinkSender extends EventEmitter implements Client {
   /** Client.takesPatches: what the Linked machine said in its `hello` (worfy-polish ticket 248); false without a word of it. */
   takesPatches(watch: string): boolean {
     return this.takes?.(watch) ?? false
+  }
+
+  /** Whether the Linked machine says now that it is a phone (isPhone of src/shared/ipc/link.ts); false without a word of it. */
+  get isPhone(): boolean {
+    return this.phone?.() ?? false
   }
 
   /** The name an event goes out under; null — it stays on this Machine. */
@@ -159,6 +167,8 @@ export interface LinkPeerOptions {
   deliver?: (channel: string, payload: unknown, out: () => void) => boolean
   /** Whether the Machine takes the changes of the push subscription `watch` as patches (Client.takesPatches); never, without it. */
   takesPatches?: (watch: string) => boolean
+  /** Whether the Machine says now that it is a phone (LinkSender.isPhone); a computer, without it. */
+  isPhone?: () => boolean
   local: () => LocalMachine
   /** Adds the `project` client to main's clients (src/main/broadcast.ts); none in tests that do not need broadcasts. */
   addClient?: (client: Client) => void
@@ -200,8 +210,8 @@ export class LinkPeer {
       if (this.project.readOnly === readOnly) return
       this.dropProject()
     }
-    const { machineId, push, local, deliver, takesPatches } = this.options
-    const client = new LinkSender(machineId, 'project', push, local, readOnly, deliver, takesPatches)
+    const { machineId, push, local, deliver, takesPatches, isPhone } = this.options
+    const client = new LinkSender(machineId, 'project', push, local, readOnly, deliver, takesPatches, isPhone)
     this.project = client
     try {
       this.options.addClient?.(client)

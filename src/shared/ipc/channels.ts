@@ -28,7 +28,7 @@ export const IPC_CHANNEL_PREFIX = 'worfy:'
  * - `desktop` — needs the desktop of the Project machine (a native dialog, the OS shell); never
  *   open to a Linked machine;
  * - `local` — the state of the screen's own machine (the active Project, the menu, notifications,
- *   Limits, the link settings); never open to a Linked machine.
+ *   the link settings); never open to a Linked machine.
  * A channel the link adapter does not know counts as closed.
  */
 export const CHANNEL_ACCESS = ['link', 'project', 'desktop', 'local'] as const

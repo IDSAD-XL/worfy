@@ -37,7 +37,7 @@ function checked(name: string, text: string): ReturnType<typeof check> {
 }
 
 describe.runIf(COMPILER)('scripts/hermes-check.mjs', () => {
-  it('takes all of src/shared/ and what it imports', { timeout: ms(60_000) }, () => {
+  it('takes all of src/shared/ and of the app, and what they import', { timeout: ms(60_000) }, () => {
     const result = check()
     expect(result.stderr).toBe('')
     expect(result.status).toBe(0)
@@ -89,6 +89,38 @@ describe.runIf(COMPILER)('scripts/hermes-check.mjs', () => {
     expect(stderr).toContain('no flag v')
     expect(stderr).toContain('a name of its own for each group')
     expect(stderr).toContain('the header of scripts/hermes-check.mjs')
+  })
+
+  // Hermes takes these without an error and finds something else: mobile/hermes/check.mjs shows it in Hermes itself.
+  it.each([
+    ['\\P{...} in square brackets', 'class', 'export const WORD = /[^\\P{C}\\n]/u\n', '/[^\\P{C}\\n]/u', 'between square brackets'],
+    ['\\P{...} behind an escaped bracket in square brackets', 'escaped', 'export const WORD = /\\[[\\]\\P{C}]/u\n', '/\\[[\\]\\P{C}]/u', 'between square brackets'],
+    ['\\P{...} with i and u', 'flags', "export const WORD = new RegExp('^\\\\P{Lu}$', 'iu')\n", '/^\\P{Lu}$/iu', 'the flags i and u'],
+    ['groups in the body of a loop over matchAll', 'loop', 'export function all(text: string): void {\n  for (const match of text.matchAll(/(?<a>.)/g)) {\n    console.log(match.groups?.a)\n  }\n}\n', 'text.matchAll(/(?<a>.)/g)', 'no groups'],
+    ['groups taken apart in the head of a loop', 'head', 'export function all(text: string): void {\n  for (const { groups } of text.matchAll(/(?<a>.)/g)) console.log(groups)\n}\n', 'text.matchAll(/(?<a>.)/g)', 'no groups'],
+    ['groups read by its name as text', 'text-key', "export const all = (text: string) => [...text.matchAll(/(?<a>.)/g)].map((match) => match['groups'])\n", 'text.matchAll(/(?<a>.)/g)', 'no groups'],
+    ['groups in a function given the matches', 'mapped', 'export const all = (text: string) => [...text.matchAll(/(?<a>.)/g)].map((match) => match.indices?.groups)\n', 'text.matchAll(/(?<a>.)/g)', 'no groups'],
+  ])('refuses %s', { timeout: ms(30_000) }, (_what, name, text, shown, why) => {
+    const result = checked(name, text)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(`${name}.ts: ${shown}`)
+    expect(result.stderr).toContain(why)
+  })
+
+  it('takes \\P{...} alone, \\p{...} in square brackets, and matchAll without groups', { timeout: ms(30_000) }, () => {
+    const lines = [
+      'export const ALL = [/\\P{L}/u, /[\\p{L}\\n]/iu, /[a]\\P{L}/u, /[P{}]/]',
+      'export const words = (text: string): number[] => [...text.matchAll(/(?<a>.)/g)].map((match) => match.index)',
+      'export const first = (text: string): string | undefined => /(?<a>.)/.exec(text)?.groups?.a',
+    ]
+    expect(checked('good', `${lines.join('\n')}\n`)).toEqual({ status: 0, stdout: 'hermes-check: Hermes takes 6 regular expressions of 1 modules\n', stderr: '' })
+  })
+
+  it('looks at the app too, and leaves out the packages that load only in one', { timeout: ms(30_000) }, () => {
+    const text = ["import { StyleSheet } from 'react-native'", "import { requireNativeModule } from 'expo'", 'export const styles = StyleSheet.create({ row: {} }).row', "export const link = requireNativeModule('Link')", 'export const WORD = /(?i:port)/']
+    const result = checked('screen', `${text.join('\n')}\n`)
+    expect(result.status, result.stderr).toBe(1)
+    expect(result.stderr).toContain('1 of 1 regular expressions')
   })
 
   // The place of a created expression is read from the stack, where the address of its module may hold parentheses.

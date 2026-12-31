@@ -80,7 +80,7 @@ const { Transcript } = await import('../../src/renderer/session/Transcript')
 const { ProductSessionContext } = await import('../../src/renderer/session/product-session')
 const { Markdown } = await import('../../src/renderer/markdown/Markdown')
 const { rangesOf } = await import('../../src/renderer/session/transcript-find')
-const { quoteAnchor } = await import('../../src/renderer/session/quote-comments')
+const { quoteAnchor } = await import('../../src/shared/chat/quote-comments')
 const { resetToasts, toasts } = await import('../../src/renderer/toast/toasts')
 
 const fence = (code: string, info = 'bash') => `\`\`\`${info}\n${code}\n\`\`\``

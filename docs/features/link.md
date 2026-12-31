@@ -164,7 +164,12 @@ worfy is open on it, and leaves when that is closed.
   picked another, an iPhone that was away does not know it. It stays Offline until the new address is typed on it, for
   worfy does not call it.
 
-A Machine says of itself that it is an iPhone. No right depends on it.
+- **It can show the Assistant of this computer**, with Full access alone
+  ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
+
+A Machine says of itself that it is an iPhone. One right depends on it, the screen of the Assistant, and it adds nothing to
+Full access: a Machine with that level can start a Terminal here, and read by it what the Assistant reads. With one Assistant
+for two machines this screen also shows and does things of the other one, whatever access the iPhone has there.
 
 #### States of a Linked machine
 
@@ -253,7 +258,7 @@ the level rows are inactive and show Off, and the kept levels show again when th
 | Level | What the Linked machine gets |
 |---|---|
 | Off | Cannot see or change the Projects. Every call except the link's own ping is refused with "access is off". |
-| Read only | Sees the Projects, Sessions and notifications. Terminal output does not leave this Machine, and any change is refused. A Session transcript can show a secret, so this still means trust. |
+| Read only | Sees the Projects, Sessions, notifications and [Limits](transcripts-and-usage.md). Terminal output does not leave this Machine, and any change is refused. A Session transcript can show a secret, so this still means trust. |
 | Full access | Works with the Projects as the user here does: Sessions, Terminal, Autopilot. |
 
 A change takes effect at once and the connection stays. The Linked machine's subscriptions end, and a call already
@@ -271,7 +276,7 @@ when its last screen leaves, so one opened only from that Linked machine ends wi
   the Projects is refused by its text, before the file system is asked: asking would make Windows hand that host the
   user's credentials. A Project that is itself on a share or a mapped drive stays reachable.
 - Actions that need this desktop: a native dialog or the OS shell.
-- The state of this screen: the active Project, the menu, Limits, the link settings and the pairing code.
+- The state of this screen: the active Project, the menu, the link settings and the pairing code.
 - A Project local to this Machine (the Demo project). A Linked machine does not see it, and a call that names it is
   refused.
 
@@ -281,6 +286,30 @@ when its last screen leaves, so one opened only from that Linked machine ends wi
 display may go dark, while all of these hold: the switch is on, access is on, and at least one connected Linked
 machine has Read only or Full access. It is released the moment any of them stops holding, and on quit. With access
 off the switch is inactive and shows off, and the kept value shows again once access is on.
+
+"Keep this computer awake for my iPhone" stands under it while [an iPhone](#an-iphone) is linked. An iPhone is away most of
+the time and cannot wake the computer, so this one does not wait for a connection. It is on by default. The system does not
+sleep and the display may go dark, while all of these hold: the switch is on, at least one linked iPhone has Full access,
+and the computer is plugged in. One without a battery counts as plugged in. It is released the moment any of them stops
+holding, comes back with it, and ends on quit. The line under the switch says what holds now:
+
+| Line | When |
+|---|---|
+| "Awake while plugged in", and "A laptop with its lid closed may sleep all the same" | worfy keeps the computer awake |
+| "On battery: the computer may sleep, and the phone will not reach it" | It runs on battery |
+| "Works for an iPhone with Full access" | No linked iPhone has it, or access is off. The switch is inactive and shows off; the kept value shows again later |
+| "The computer may sleep, and the phone will not reach it" | The switch is off |
+
+The two switches, an Autopilot run and a scheduled run each keep the computer awake on their own; the end of one leaves
+the others. So a connected iPhone with Read only or Full access also counts for the first switch, on battery too.
+
+**A closed lid.** worfy only holds off the sleep that comes when nobody uses the computer. Closing the lid is a different
+one:
+
+- A Mac laptop goes to sleep, plugged in or not. It stays awake with an external display, power, and an external keyboard
+  and mouse.
+- A Windows laptop does what the power settings of Windows say ("Choose what closing the lid does"), often sleep. To keep
+  it reachable, choose "Do nothing" there for plugged in.
 
 #### Link through Tailscale
 
@@ -503,7 +532,7 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   their one Assistant works, or that the sender shares none with the other
   ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). The pair itself is made, moved and ended over IPC
   channels, `assistantHome.*` ([Assistant](assistant.md#one-assistant-for-two-machines)): what changes the other Machine
-  needs Full access there, what moves with the Assistant and what it asks of the Projects there are read with Read only too, and only the Machine of the pair gets it. `assistantHome.tell`, which asks the other Machine to show the Assistant's one
+  needs Full access there, what moves with the Assistant and what it asks of the Projects there are read with Read only too, and only the Machine of the pair gets it. The screen of the Assistant goes to a phone with Full access too ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)). `assistantHome.tell`, which asks the other Machine to show the Assistant's one
   notification, goes with Read only too. `hello` also carries the build version and,
   since worfy-acceptance ticket 07, the platform (`mac`, `windows` or `linux`; `ios` for a phone, since worfy-mobile
   ticket 02). Main keeps both for the connection the calls use while it is open, and windows get them with
@@ -519,6 +548,16 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   `claudeHome.watchSubagents` in its `patches` list (worfy-polish ticket 248). A build before sends no such list and
   is sent the whole answer each time, so the protocol version stays 3. A change too large for the connection goes as
   the whole answer, cut to fit. Either way the text is masked first.
+- **A Linked machine may ask to hear some Sessions only.** Every event of every live Session goes to each of them on
+  `agent.event`. A phone shows one chat: with `agent.follow { sessions, brief }` it hears the Sessions it names, 20 at most,
+  until the connection ends or its access level changes. Permission requests, questions and what became of them still come
+  from every Session, whole. No window of worfy asks for this, and a client that does not hears everything (worfy-mobile
+  ticket 18). A text still being written comes from its beginning after each such call and over each new connection. While a
+  Linked machine is connected, the events it does not hear are masked too, so a password an agent read in another chat is
+  hidden in the request that names it. What an agent reads while none is connected is not looked through.
+  `brief`, there and in `claudeHome.transcript` and `claudeHome.subagentTranscript`, cuts a tool's output, and the texts of
+  its input together, to 2,000 characters. The cut comes after Masking. A cut event carries `cut`, the number of characters
+  it lacks, and the reader gets the rest by the same read without `brief`, from the place of that event's line.
 - **An answer of a newer shape fails on an older build.** The calling side checks a call's answer against the
   channel's output schema (`src/main/link/remote-calls.ts`). When a newer build widens an answer, a window of an older
   build gets "answered outside the contract" for that call; the call itself has run. The protocol version stays: the
@@ -558,6 +597,7 @@ per retry.
 | Frames, protocol version, service messages | `src/main/link/messages.ts` |
 | The list of Linked machines; switches and levels | `src/main/link/store.ts`, `src/main/link/settings.ts` |
 | Calls from a Linked machine, its two clients | `src/main/link/ipc-adapter.ts` |
+| Which Sessions a Linked machine hears; the cut texts of tools | `src/main/agent/follow.ts`, `src/main/agent/brief.ts` (tests: `test/contract/agent-follow.test.ts`) |
 | Calls to a Linked machine, the epoch, the level it gave | `src/main/link/remote-calls.ts` |
 | Paths inside Projects; Projects local to this Machine | `src/main/link/caller.ts` |
 | Keep awake; sleep messages; the journal | `src/main/link/keep-awake.ts`, `src/main/link/sleep-notice.ts`, `src/main/link/log-file.ts` |
@@ -599,11 +639,13 @@ of everything it subscribed to there with a call that has a closing one, such as
   Windows firewall hint, "Certificate changed" and Health check), `test/contract/link-window-state.test.ts` (new
   addresses in an open window, the hint of another link protocol), `test/contract/link-phone.test.ts` and
   `test/contract/link-phone-app.test.ts` (an iPhone: linked without a port, never dialled, its addresses, older builds),
+  `test/contract/assistant-home-phone.test.ts` (an iPhone as a screen of the Assistant),
   `test/contract/linked-ipc.test.ts`,
   `test/contract/acceptance-linked.test.ts` (the queue and the decision over the link, the build from `hello`),
   `test/contract/schedules-linked.test.ts` (what a Linked machine sees of the Schedules, the pause at each level).
 - Unit: `test/unit/link-checks.test.ts` (address ranges, `Host`), `test/unit/link-discovery.test.ts`,
   `test/unit/link-caller.test.ts`, `test/unit/link-tailscale.test.ts`, `test/unit/linked-read-only.test.tsx`,
+  `test/unit/link-power.test.ts` (both keep-awakes and the sleep messages),
   `test/unit/acceptance-linked-build.test.ts`.
 - e2e: `test/e2e/linked-machines.spec.ts` (linking, revoke, Settings, opening a Project),
   `test/e2e/linked-reconnect.spec.ts`, `test/e2e/linked-read-only.spec.ts`, `test/e2e/linked-sleep.spec.ts`,

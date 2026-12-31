@@ -200,6 +200,14 @@ describe('a poll', () => {
     // A name keeps its letters, and so does a choice inside the sentence.
     for (const kept of ['Where?', 'iOS first?', 'package.json or a file of its own?', 'src/main or a package?', 'https://example.com or a copy?', 'snake_case or not?', 'e2e or unit?', '1 200 orders?', '(a) a card, (b) a balance?']) expect(body(kept)).toBe(kept)
     expect(body('`npm test` or make?')).toBe('npm test or make?')
+    // Tools whose names are small letters to the end, as ordinary words are.
+    for (const kept of ['npm or pnpm?', 'git worktree or a copy?', '**pnpm**, or npm?']) expect(body(kept)).toBe(kept.replaceAll('**', ''))
+    expect(body('github or a server of ours?')).toBe('Github or a server of ours?')
+  })
+
+  it('shows the name of an option as the agent wrote it', () => {
+    render(<Chat events={[SKILL, says('❓ **Q1** - **Tool**: Which?\n\n- (a) npm\n- (b) iPhone\n- (c) git worktree\n- (d) src/main\n- (e) `make all`\n- (f) card\n\n➡️ (a).')]} />)
+    expect(options(1).map((option) => option.querySelector('[data-find$=":label"]')?.textContent)).toEqual(['npm', 'iPhone', 'git worktree', 'src/main', 'make all', 'card'])
   })
 
   it('shows the reason under the option the advice names, whole, and nothing else of the advice', () => {

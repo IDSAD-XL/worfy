@@ -795,6 +795,59 @@ export const limitsViewSchema = z.object({
 })
 export type LimitsView = z.infer<typeof limitsViewSchema>
 
+/** Claude's state for a Linked machine: what limitBars draws, without the marks mergeLimits keeps for itself. */
+const linkedStateSchema = z.object({
+  windows: z.record(z.string(), limitWindowStateSchema.pick({ utilization: true, resetsAt: true, status: true, receivedAt: true, source: true })),
+  absent: limitsStateSchema.shape.absent,
+})
+/** A window of another Vendor for a Linked machine: what vendorLimitBars draws. */
+const linkedWindowSchema = limitWindowSchema.pick({
+  vendor: true,
+  id: true,
+  label: true,
+  usedPercent: true,
+  windowMinutes: true,
+  resetsAt: true,
+  state: true,
+  receivedAt: true,
+  source: true,
+})
+/** An account's number, written as its id and its label: limitSections names it `Claude Code · 2`. */
+const accountNumberSchema = z.string().regex(/^[1-9][0-9]*$/)
+
+/**
+ * The view a Linked machine gets (worfy-mobile ticket 21; ADR-0066, Amendment 2026-12-31): of an account its Vendor, its
+ * number and its Limits; never its id, its label or an e-mail. Every field that leaves is named here, so one added to the
+ * view above stays on this Machine until it is named too. It reads as a LimitsView.
+ */
+const linkedLimitsViewSchema = z.object({
+  claude: linkedStateSchema,
+  vendors: z.record(z.string(), z.array(linkedWindowSchema)),
+  accounts: z
+    .array(
+      z.object({
+        account: accountNumberSchema,
+        vendor: z.string(),
+        label: accountNumberSchema,
+        claude: linkedStateSchema.optional(),
+        windows: z.array(linkedWindowSchema).nullable().optional(),
+      }),
+    )
+    .optional(),
+})
+
+/** `view` as a Linked machine gets it; `numberOf` gives the number of an account (src/main/ipc/limits.ts keeps them). */
+export function linkedLimitsView(view: LimitsView, numberOf: (account: AccountLimitsEntry) => number): LimitsView {
+  return linkedLimitsViewSchema.parse({
+    claude: view.claude,
+    vendors: view.vendors,
+    accounts: view.accounts?.map((each) => {
+      const number = String(numberOf(each))
+      return { account: number, vendor: each.vendor, label: number, claude: each.claude, windows: each.windows }
+    }),
+  })
+}
+
 export const emptyLimitsView = (): LimitsView => ({ claude: emptyLimits(), vendors: {} })
 
 /** The Vendor whose Limits are the stored state; its section comes first. */

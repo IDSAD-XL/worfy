@@ -11,7 +11,7 @@ import type { ProductTopicState } from '../../src/shared/ipc/product'
 import { MindMap } from '../../src/renderer/product/MindMap'
 import { CHIPS_AT_END, messageQuote, quoteLabel, sessionTopicCall, showMessage, transcriptChips, useMindMapFocus } from '../../src/renderer/product/node-chips'
 import { invoke } from '../../src/renderer/ipc'
-import { foldTranscript } from '../../src/renderer/session/fold'
+import { foldTranscript } from '../../src/shared/chat/fold'
 import { ProductSessionContext, shownInProductChat } from '../../src/renderer/session/product-session'
 import { Transcript } from '../../src/renderer/session/Transcript'
 

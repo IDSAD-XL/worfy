@@ -63,7 +63,17 @@ afterEach(() => removeTestTree(here.root))
 
 describe('a call is in nobody\'s way', () => {
   it('with 80 % of the Limits used, no Autopilot and one Session at work', async () => {
-    expect(await nothingInTheWay(NOW)).toBe(true)
+    expect(await nothingInTheWay('claude-sonnet-5-6', NOW)).toBe(true)
+  })
+
+  it.each([
+    ['claude-sonnet-5-6', { seven_day_opus: used(1, { status: 'rejected' }), seven_day_haiku: used(1, { status: 'rejected' }) }, true],
+    ['claude-sonnet-5-6', { seven_day_sonnet: used(1, { status: 'rejected' }) }, false],
+    ['claude-haiku-5-5', { seven_day_sonnet: used(1, { status: 'rejected' }) }, true],
+    ['claude-haiku-5-5', { seven_day_haiku: used(1, { status: 'rejected' }) }, false],
+  ])('a call of %s goes by the week of its own model alone: %j', async (model, windows, free) => {
+    here.windows = windows
+    expect(await nothingInTheWay(model, NOW)).toBe(free)
   })
 
   it.each([
@@ -76,7 +86,7 @@ describe('a call is in nobody\'s way', () => {
     ['one works and one has a task in the background', () => here.sessions.push(session({ backgroundTasks: 1 }))],
   ] as [string, () => unknown][])('but not when %s', async (_name, happens) => {
     happens()
-    expect(await nothingInTheWay(NOW)).toBe(false)
+    expect(await nothingInTheWay('claude-sonnet-5-6', NOW)).toBe(false)
   })
 })
 

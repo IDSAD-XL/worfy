@@ -81,6 +81,7 @@ export const reconnectMachine = (id: string): Promise<string | undefined> => cha
 export const setProjectsAccess = (projectsAccess: boolean): Promise<string | undefined> => change(invoke('link.setAccess', { projectsAccess }))
 export const setMachineAccess = (id: string, access: AccessLevel): Promise<string | undefined> => change(invoke('link.setMachineAccess', { id, access }))
 export const setKeepAwake = (keepAwake: boolean): Promise<string | undefined> => change(invoke('link.setKeepAwake', { keepAwake }))
+export const setPhoneAwake = (phoneAwake: boolean): Promise<string | undefined> => change(invoke('link.setPhoneAwake', { phoneAwake }))
 export const setTailscale = (tailscale: boolean): Promise<string | undefined> => change(invoke('link.setTailscale', { tailscale }))
 
 /** Links with the worfy at `address`; the reason when it did not link. */

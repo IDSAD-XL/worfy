@@ -291,6 +291,13 @@ describe('the hint of the Autopilot button on a Linked machine', () => {
     expect((await button()).getAttribute('title')).toBe(BASE)
   })
 
+  // worfy-mobile ticket 21: that Machine answers limits.open too now; the toolbar and this hint keep this computer's.
+  it("reads the Limits of this computer, never that Machine's", async () => {
+    await button()
+    expect(there.map((call) => call.channel)).not.toContain('limits.open')
+    expect(listeners.map((listener) => listener.channel)).toContain('limits.changed')
+  })
+
   it('gives the forecast and the week that Machine sent; no mode, reserve, recommendation or window, which it did not', async () => {
     estimated = estimate()
     const autopilot = await button()

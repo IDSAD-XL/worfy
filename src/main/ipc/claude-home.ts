@@ -31,6 +31,7 @@
 // machine and as they are for a window.
 import { resolve } from 'node:path'
 import { imageRef } from '../agent/attachments'
+import { briefAnswer } from '../agent/brief'
 import { sessionStatesFolder } from '../agent/session-states'
 import { cutMasked, cutToLimits, EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, type HistoryShape } from '../agent/session/masking'
 import { historyTitles } from '../asks/session-titles'
@@ -763,14 +764,14 @@ export function claudeHomeHandlers(
       const client = clientOf(event)
       return { closed: client ? await subscriptions.unsubscribe(client.id, projectRoot) : false }
     }),
-    defineHandler(claudeHomeTranscript, async ({ projectRoot, sessionId, ...read }, { event }) => {
+    defineHandler(claudeHomeTranscript, async ({ projectRoot, sessionId, brief, ...read }, { event }) => {
       const root = await rootOf(projectRoot, event)
       const maskers = await maskersFor(event, root)
       const path = await registry.transcriptPath(root, sessionId)
-      if (path !== null) return maskedEvents(maskers, { vendor: 'claude', id: sessionId }, await readTranscript(path, read, forkableEvents))
+      if (path !== null) return briefAnswer(maskedEvents(maskers, { vendor: 'claude', id: sessionId }, await readTranscript(path, read, forkableEvents)), brief)
       // A Codex thread of the Project: only one the last list of its Codex Sessions named.
       const events = await codex.transcript(rootPath(root), sessionId)
-      return events === null ? notFound : maskedEvents(maskers, { vendor: 'codex', id: sessionId }, codexTranscriptAnswer(events, read))
+      return events === null ? notFound : briefAnswer(maskedEvents(maskers, { vendor: 'codex', id: sessionId }, codexTranscriptAnswer(events, read)), brief)
     }),
     defineHandler(claudeHomeSubagents, async ({ projectRoot, sessionId }, { event }) => {
       const root = await rootOf(projectRoot, event)
@@ -787,7 +788,7 @@ export function claudeHomeHandlers(
     defineHandler(claudeHomeHiddenSubagents, ({ projectId }) => hidden.list(projectId)),
     defineHandler(claudeHomeHideSubagents, ({ projectId, sessionId, ids }) => hidden.hide(projectId, sessionId, ids)),
     defineHandler(claudeHomeShowSubagents, ({ projectId, sessionId }) => hidden.show(projectId, sessionId)),
-    defineHandler(claudeHomeSubagentTranscript, async ({ projectRoot, sessionId, agentId, cursor, maxBytes, back, known, read }, { event }) => {
+    defineHandler(claudeHomeSubagentTranscript, async ({ projectRoot, sessionId, agentId, cursor, maxBytes, back, brief, known, read }, { event }) => {
       const name = read === undefined ? undefined : readName(event, read)
       const canceled = new AbortController()
       if (name !== undefined) reads.set(name, canceled)
@@ -798,7 +799,7 @@ export function claudeHomeHandlers(
         const path = session === null ? null : await subagentTranscriptPath(session, agentId)
         if (path === null) return notFound
         // A Subagent's records are masked by the table of the Session that started it.
-        return maskedEvents(maskers, { vendor: 'claude', id: sessionId }, await readTranscript(path, { cursor, maxBytes, back, known, signal: canceled.signal }, (entries) => entries.map(timedEvent)))
+        return briefAnswer(maskedEvents(maskers, { vendor: 'claude', id: sessionId }, await readTranscript(path, { cursor, maxBytes, back, known, signal: canceled.signal }, (entries) => entries.map(timedEvent))), brief)
       } finally {
         if (name !== undefined && reads.get(name) === canceled) reads.delete(name)
       }

@@ -17,7 +17,7 @@ import { ChangesScreen, ChangesView } from '../../src/renderer/changes/ChangesVi
 import { closeChanges, openChanges, useChangesView } from '../../src/renderer/changes/open'
 import { addSeenHeads, forgetSeenHeadsInMemory, seenHead, seenHeadsKey } from '../../src/renderer/changes/seen-heads'
 import { addSentLines, changeSentLines, forgetSentLinesInMemory, readSentLines, SENT_CODE_LINES, SENT_LINE_CHARS, SENT_LINES_KEPT, sentLinesKey, type SentLine } from '../../src/renderer/changes/sent-lines'
-import type { CodeComment, MessageComment } from '../../src/renderer/session/quote-comments'
+import type { CodeComment, MessageComment } from '../../src/shared/chat/quote-comments'
 import { setView, useNavigation } from '../../src/renderer/session/navigation'
 import { addDraft, bringCode, forgetQuotesInMemory, quoteKey, quotesRenamed, readQuotes, removeDrafts } from '../../src/renderer/session/quote-store'
 import { toasts } from '../../src/renderer/toast/toasts'

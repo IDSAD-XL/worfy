@@ -250,12 +250,23 @@ const signs = (text: string): string => text.replace(/[\uFF1F\u061F\u3002\uFF01\
 /** The question mark an option ends with, which may stand apart. */
 const ASKS = /\s*[?\uFF1F\u061F]$/
 
-/** «**Card** - money returns in 3 days» as a label and a note. */
+/**
+ * The answer to another question, named inside this one: «needed if Q1 is (a)», «Q1 = (a)», «Q1 (a)». Between the number and
+ * the letter stand at most two signs or words of a closed list, no comma and no end of a sentence: in «Q1 is unclear. (a) Card»
+ * the letter is an option. The Russian words are "this", "not", "answer", "option", "chosen", "they chose", "decided", "they took",
+ * "will be" and "equals". Group 1 is what stands between, group 2 the letter.
+ */
+const REFERENCE =
+  /(?<![\p{L}\p{N}])Q ?\d{1,2}(\*{0,2}(?:[^\S\n]{0,2}(?:(?:is|was|not|option|variant|answered|chosen|picked|equals|\u044d\u0442\u043e|\u043d\u0435|\u043e\u0442\u0432\u0435\u0442|\u0432\u0430\u0440\u0438\u0430\u043d\u0442|\u0432\u044b\u0431\u0440\u0430\u043d[\u043e\u0430\u044b]?|\u0432\u044b\u0431\u0440\u0430\u043b\u0438|\u0440\u0435\u0448\u0435\u043d\u043e|\u0432\u0437\u044f\u043b\u0438|\u0431\u0443\u0434\u0435\u0442|\u0440\u0430\u0432\u043d\u043e)(?!\p{L})|[=\-\u2013\u2014])){0,2}[^\S\n]{0,2}\*{0,2})\(([a-z\u0430-\u044f])\)/giu
+/** Stands in the place of a reference, sign for sign, while the letters of the options are looked for. */
+const COVER = '\uFFFC'
+
+/** «**Card** - money returns in 3 days» as a label and a note. The dash of «Disk, if Q1 - (a)» ends no name. */
 function optionOf(raw: string, letter: string | null = null): PollOption {
   const text = raw.replace(/\s+/g, ' ').trim().replace(/[;,.\u3002\uFF0C\u3001\u060C\uFF1B]$/, '').trim()
   const bold = /^\*\*([^*]+)\*\* ?[-–—:.,]? ?(.*)$/.exec(text)
   if (bold !== null) return { letter, label: withoutMarks(bold[1]!).replace(/[:.]$/, '').trim(), note: withoutMarks(bold[2]!).trim() }
-  const cut = /^(.{1,80}?)(?: [-–—] |: )(.+)$/.exec(text)
+  const cut = /^(.{1,80}?)(?!(?<=Q ?\d{1,2}\*{0,2}) [-–—] (?:[^\s(]{1,12} )?\*{0,2}\([a-z\u0430-\u044f]\))(?: [-–—] |: )(.+)$/i.exec(text)
   return cut === null ? { letter, label: withoutMarks(text), note: '' } : { letter, label: withoutMarks(cut[1]!).trim(), note: withoutMarks(cut[2]!).trim() }
 }
 
@@ -311,9 +322,22 @@ const YES_OR_NO = /^(?:yes|no|\u0434\u0430|\u043d\u0435\u0442)(?= ?(?:[-\u2013\u
 const AGAINST =
   /(?:^|[ ,:;(])(?:not(?! only)|never|without|than|unlike|instead of|against|drop|skip|avoid|except|[a-z]+n['\u2019]t|\u043d\u0435|\u0431\u0435\u0437|\u043a\u0440\u043e\u043c\u0435|\u0447\u0435\u043c|\u0432\u043c\u0435\u0441\u0442\u043e|\u043f\u0440\u043e\u0442\u0438\u0432|\u0432 \u043e\u0442\u043b\u0438\u0447\u0438\u0435 \u043e\u0442)(?: [^ ,:;.]{1,20}){0,2} $/u
 
+/**
+ * What the advice adds later to the option it takes: «(a), and add (b) later», «(a), we can add (b) later when …». Only with a
+ * word for adding and one for later, up to the end of the sentence or the reason: «(a), then (b)» takes both. The Russian ones
+ * are "add (b) later", "(b) we add later" and "later we add (b)", after "but" or "and".
+ */
+const ADDED_LATER = ((): RegExp => {
+  const option = '(?:(?:option|variant|\\u0432\\u0430\\u0440\\u0438\\u0430\\u043d\\u0442) )?\\([a-h\\u0430-\\u0437]\\)'
+  const add = '(?:\\u043c\\u043e\\u0436\\u043d\\u043e )?\\u0434\\u043e\\u0431\\u0430\\u0432(?:\\u0438\\u043c|\\u0438\\u0442\\u044c|\\u043b\\u044e|\\u044c|\\u044c\\u0442\\u0435)'
+  const later = '(?:\\u043f\\u043e\\u0437\\u0436\\u0435|\\u043f\\u043e\\u0442\\u043e\\u043c)'
+  const forms = [`(?:(?:we|you) )?(?:(?:can|could|will) )?(?:add ${option} later(?: on)?|later add ${option})`, `${add} ${option} ${later}`, `${option} ${add} ${later}`, `${later} ${add} ${option}`, `${option} ${later} ${add}`]
+  return new RegExp(`(?:,|,? (?:and|but|\\u0430|\\u0438|\\u043d\\u043e)) (?:${forms.join('|')})(?=[;:.!]|$|,? (?:when|if|once|because|\\u043a\\u043e\\u0433\\u0434\\u0430|\\u0435\\u0441\\u043b\\u0438|\\u043f\\u043e\\u0442\\u043e\\u043c\\u0443 \\u0447\\u0442\\u043e) )`, 'u')
+})()
+
 /** The options the first sentence of the advice names by a letter in brackets or after the word that says it is one («option b»), but for the ones it is set against. */
-function lettersIn(advice: string, options: readonly PollOption[]): number[] {
-  const sentence = signs(plain(advice).split(/[.?!](?=\s|$)|[\u3002\uFF1F\uFF01\u061F]/, 1)[0]!)
+function lettersIn(words: string, options: readonly PollOption[]): number[] {
+  const sentence = signs(words.split(/[.?!](?=\s|$)|[\u3002\uFF1F\uFF01\u061F]/, 1)[0]!)
   const named = [...sentence.matchAll(/\(([a-h\u0430-\u0437])\)|(?<!\p{L})(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) ([a-h\u0430-\u0437])(?![\p{L}\p{N}])/gu)].filter((mark) => !AGAINST.test(sentence.slice(0, mark.index)))
   return named.map((mark) => letterIndex((mark[1] ?? mark[2])!)).filter((i) => i < options.length)
 }
@@ -325,7 +349,9 @@ function lettersIn(advice: string, options: readonly PollOption[]): number[] {
  * against it.
  */
 function advised(advice: string, options: readonly PollOption[]): number | null {
-  const said = plain(signs(advice))
+  // A comma stays for what is added later, so nothing but a reason or an end follows the option.
+  const words = plain(advice).replace(ADDED_LATER, ',')
+  const said = signs(words)
   const names = options.map(({ label }) => plain(signs(label)))
   const named = (text: string): number | null => {
     const hits = names.flatMap((name, i) => (text.startsWith(name) && ENDS.test(text.slice(name.length)) ? [i] : []))
@@ -342,7 +368,7 @@ function advised(advice: string, options: readonly PollOption[]): number | null 
   }
 
   const lettered = options.every(({ letter }) => letter !== null)
-  const letters = lettered ? lettersIn(advice, options) : []
+  const letters = lettered ? lettersIn(words, options) : []
   const chosen = said.slice(CHOOSES.exec(said)?.[0].length ?? 0)
   const bracket = /^(?:(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) )?(?:\(([a-h\u0430-\u0437])\)|([a-h\u0430-\u0437])\)) ?|^(?:option|variant|\u0432\u0430\u0440\u0438\u0430\u043d\u0442) ([a-h\u0430-\u0437])(?=$|[ ,:;.])/u.exec(chosen)
   if (lettered && bracket !== null) {
@@ -392,10 +418,26 @@ function withoutJoiner(piece: string): string {
   return cut(cut(piece).replace(/(?:^|[\s,;])(?:or|and|\u0438\u043b\u0438|\u0438|\u043b\u0438\u0431\u043e)$/i, '')).trim()
 }
 
+const marksIn = (text: string): RegExpExecArray[] => [...text.matchAll(/(?:^|(?<=[\s*\u3001\uFF0C\u060C\uFF1A]))\(([a-z\u0430-\u044f])\)[ \t]*/gimu)]
+
+/**
+ * The text the letters of the options are looked for in: with the answers to other questions covered, where every letter that
+ * is left begins its own line. Any other letter beside one («only if Q1 is (a); with (c) there is none») may be a second answer:
+ * null where a word or «=» shows that Q1 has one. «Which quarter? (a) Q1 (b) Q2» shows none, and is read as it stands.
+ */
+function withoutAnswers(text: string): string | null {
+  const covered = text.replace(REFERENCE, (reference) => COVER.repeat(reference.length))
+  const marks = marksIn(covered)
+  if (marks.length > 1 && marks.every(({ index }) => index === 0 || covered[index - 1] === '\n')) return covered
+  return [...text.matchAll(REFERENCE)].some(([, between]) => /[\p{L}=]/u.test(between!)) ? null : text
+}
+
 /** «(a) … (b) …», in one paragraph or one a line. The letters run from the first one without a gap. */
 function lettered(body: string, lines: readonly string[], advice: string): Options | null {
   const text = lines.map((line) => letterLine(line) ?? line).join('\n')
-  const marks = [...text.matchAll(/(?:^|(?<=[\s*\u3001\uFF0C\u060C\uFF1A]))\(([a-z\u0430-\u044f])\)[ \t]*/gimu)]
+  const read = withoutAnswers(text)
+  if (read === null) return null
+  const marks = marksIn(read)
   const last = marks.at(-1)
   if (last === undefined || marks.length < 2 || marks.some((mark, i) => letterIndex(mark[1]!) !== i)) return null
   const lineOf = (mark: RegExpMatchArray): number => text.slice(0, mark.index).split('\n').length - 1
@@ -420,7 +462,7 @@ function lettered(body: string, lines: readonly string[], advice: string): Optio
   // «Two risks: (a) …, (b) …. Do we fix both?» asks something else than which one. Asked before them, by the last of them, or
   // after them by a letter («do we take «a»?») is what makes facts a choice, when the advice chooses none: a letter it only
   // names is no ground. Advice that says yes or no answers the last question, so one after them counts before the one above.
-  const [before, upTo, after] = [text.slice(0, marks[0]!.index), text.slice(0, end), text.slice(end)].map(signs) as [string, string, string]
+  const [before, upTo, after] = [read.slice(0, marks[0]!.index), read.slice(0, end), read.slice(end)].map(signs) as [string, string, string]
   const answersLast = after.includes('?') && YES_OR_NO.test(plain(signs(advice)))
   const asked = (!answersLast && /\?[^.!]*$/.test(before)) || /\?\s*$/.test(upTo) || /^\s*\?/.test(after) || /[(«"“'`][a-h\u0430-\u0437][)»"”'`][^.!?]*\?/iu.test(after)
   if (recommended === null && !asked) return null

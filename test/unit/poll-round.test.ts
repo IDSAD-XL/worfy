@@ -472,6 +472,132 @@ describe('options: the rows of the table in spec.md', () => {
     expect(labels(one('Which: (a) Phone\uff0c(b) SMS\u3002', '(a).'))).toEqual(['Phone', 'SMS'])
   })
 
+  // worfy-polish ticket 616. The Russian forms are "if", "chosen in Q1" and "the answer to Q1".
+  const IF_RU = '\u0435\u0441\u043b\u0438'
+  const REFERENCES = [
+    'if Q1 is (a)',
+    'if Q1 = (a)',
+    'if Q1 \u2014 (a)',
+    'if Q1 - (a)',
+    'if Q1(a)',
+    'if Q1 (a)',
+    'if Q1 is not (a)',
+    'if **Q1** is **(a)**',
+    'if Q12 is option (a)',
+    `${IF_RU} Q1 \u2014 (\u0430)`,
+    `${IF_RU} \u0432 Q1 \u0432\u044b\u0431\u0440\u0430\u043d\u043e (\u0430)`,
+    `${IF_RU} \u043e\u0442\u0432\u0435\u0442 \u043d\u0430 Q1 \u2014 \u0432\u0430\u0440\u0438\u0430\u043d\u0442 (\u0430)`,
+  ]
+
+  it.each(REFERENCES)('a letter that names the answer to another question is no option: %s', (reference) => {
+    const said = reference.replaceAll('**', '')
+    const note = one(`Where?\n\n- (a) S3 \u2014 no new server\n- (b) Disk \u2014 needed ${reference}\n- (c) Tape`, '(b): cheap.')
+    expect(note).toMatchObject({ listed: true, body: 'Where?', recommended: 1 })
+    expect(note.options).toEqual([
+      { letter: 'a', label: 'S3', note: 'no new server' },
+      { letter: 'b', label: 'Disk', note: `needed ${said}` },
+      { letter: 'c', label: 'Tape', note: '' },
+    ])
+    // In the name of an option, whose dash is no end of the name; before the options, and after them.
+    expect(one(`Where?\n\n- (a) S3\n- (b) Disk, ${reference}`, '(a).').options).toEqual([{ letter: 'a', label: 'S3', note: '' }, { letter: 'b', label: `Disk, ${said}`, note: '' }])
+    expect(one(`Where do they go, ${reference}?\n\n- (a) S3\n- (b) Disk`, 'Whatever is cheap.')).toMatchObject({ body: `Where do they go, ${reference}?`, options: [{ label: 'S3' }, { label: 'Disk' }] })
+    expect(one(`Where?\n\n- (a) S3\n- (b) Disk\n\nIt changes little ${reference}.`, '(a).')).toMatchObject({ options: [{ label: 'S3' }, { label: 'Disk' }], after: `It changes little ${reference}.` })
+  })
+
+  it('a letter after the number of a question and other words is an option as before', () => {
+    for (const [body, names] of [
+      ['Q1 is unclear. (a) Card (b) Balance', ['Card', 'Balance']],
+      ['Q1 is open: (a) Card (b) Balance', ['Card', 'Balance']],
+      ['The same as in Q1, (a) Card or (b) Balance?', ['Card', 'Balance']],
+      ['The same as Q1 but (a) Card or (b) Balance?', ['Card', 'Balance']],
+      ['The answer of FAQ1 is (a) Card or (b) Balance?', ['Card', 'Balance']],
+      ['Which: (a) Card, (b) as in Q1, (c) Balance?', ['Card', 'as in Q1', 'Balance']],
+      ['Which: (a) Card, (b) as in Q1 or (c) Balance?', ['Card', 'as in Q1', 'Balance']],
+    ] as const)
+      expect([body, labels(one(body, '(a).'))]).toEqual([body, names])
+  })
+
+  it('no options where another letter stands inside a line beside the answer to another question', () => {
+    const ways = 'Where do they go?\n\n(a) **S3** - survives a move of the server\n(b) **Disk** - free'
+    for (const body of [
+      `${ways}, only if Q1 is (a); with (c) there is no disk`,
+      `${ways}, needs Q1 (a). With (c) there is no disk.`,
+      `${ways}, only if Q1 is (a): (c) has no disk`,
+      `${ways}, if Q1 is (a) or (c) and the shop agrees`,
+      `${ways}\n\nDisk works only if Q1 is (a). If you take (c), S3 is the only way.`,
+      // The first one in Russian: "only if Q1 - (a); with (c) there is no disk".
+      '\u041a\u0443\u0434\u0430?\n\n(\u0430) **S3** \u2014 \u0434\u043e\u0440\u043e\u0436\u0435\n(\u0431) **\u0414\u0438\u0441\u043a** \u2014 \u0442\u043e\u043b\u044c\u043a\u043e \u0435\u0441\u043b\u0438 Q1 \u2014 (\u0430); \u043f\u0440\u0438 (\u0432) \u0434\u0438\u0441\u043a\u0430 \u043d\u0435\u0442',
+      // No options at all, and options in one paragraph.
+      'If Q1 is (b) we skip this. Under (a) who pays, and under (b) who signs?',
+      'Which: (a) Card, if Q1 is (a), (b) Balance?',
+      'Which: (a) Card, if Q1 is (a); (b) Balance?',
+      'What if Q1 = (a)? Is it (a) Card or (b) Balance?',
+      // The letters would run on through the answer to Q1.
+      'Which: (a) Card or (b) Balance, if Q1 is (c) and the shop agrees?',
+      'Which: (a) Card or (b) Balance, if Q1 = (c) and the shop agrees?',
+      'If Q1 is (a) we need a disk, and with (b) a bucket?',
+    ])
+      for (const advice of ['(a): the server moves in March.', 'Whatever is cheap.']) expect([body, one(body, advice)]).toMatchObject([body, { options: [], recommended: null, body, after: '' }])
+  })
+
+  it('options in one paragraph stay options where nothing but a space or a dash stands between the number and the letter', () => {
+    for (const [body, names] of [
+      ['Which quarter? (a) Q1 (b) Q2', ['Q1', 'Q2']],
+      ['If yes in Q1 \u2014 (a) keep or (b) drop?', ['keep', 'drop']],
+      ['After Q2 - (a) Card or (b) Balance?', ['Card', 'Balance']],
+      ['Release in Q3 (a) with sync or (b) without it?', ['with sync', 'without it']],
+      ['Which: (a) Card (b) as in Q1 (c) Balance?', ['Card', 'as in Q1', 'Balance']],
+    ] as const)
+      expect([body, labels(one(body, '(a).'))]).toEqual([body, names])
+    expect(labels(one('Which quarter?\n\n(a) Q1\n(b) Q2', '(a).'))).toEqual(['Q1', 'Q2'])
+    // One letter alone begins its line, and the text itself may begin with one.
+    expect(labels(one('Which quarter?\n\n(a) Q1 (b) Q2', '(a).'))).toEqual(['Q1', 'Q2'])
+    expect(labels(one('(a) S3\n(b) Disk, if Q1 is (a)', '(a).'))).toEqual(['S3', 'Disk, if Q1 is (a)'])
+  })
+
+  it('the answer to another question makes no choice out of facts', () => {
+    for (const reference of ['Q1 is (a)', 'Q1(a)']) expect(one(`Two risks:\n\n(a) the photos leak\n(b) the server dies\n\nDo we fix both if ${reference}?`, 'Both.').options).toEqual([])
+    expect(one('Two risks: (a) the photos leak, (b) the server dies. Do we fix both if Q1 is (a)?', 'Both.').options).toEqual([])
+  })
+
+  it('advice that takes one option and adds another one later marks the first', () => {
+    const ways = 'Which?\n\n(a) Phone\n(b) SMS\n(c) Push'
+    const LATER = '\u043f\u043e\u0437\u0436\u0435'
+    const THEN = '\u043f\u043e\u0442\u043e\u043c'
+    const ADD = '\u0434\u043e\u0431\u0430\u0432\u0438\u043c'
+    for (const advice of [
+      '(a), and add (b) later.',
+      '(a) and add (b) later',
+      '(a), we can add (b) later.',
+      '(a), and later add (b): it is cheap.',
+      '(a): everybody has one, and add option (b) later.',
+      '(a) Phone, and add (b) later when there are more of them.',
+      'Go with **(a)**, and add **(b)** later.',
+      `(a), \u0430 (b) ${ADD} ${LATER}.`,
+      `(\u0430), \u0430 (\u0431) ${ADD} ${LATER}.`,
+      `(\u0430), (\u0431) ${ADD} ${THEN}`,
+      `(\u0430), \u0430 ${THEN} ${ADD} (\u0431).`,
+      `(\u0430), \u0438 ${ADD} \u0432\u0430\u0440\u0438\u0430\u043d\u0442 (\u0431) ${LATER}, \u0435\u0441\u043b\u0438 \u043f\u043e\u043f\u0440\u043e\u0441\u044f\u0442.`,
+    ])
+      expect([advice, one(ways, advice).recommended]).toEqual([advice, 0])
+    for (const advice of [
+      '(a) and (b).',
+      '(a), then (b).',
+      '(a), and (b) later.',
+      '(a), and add (b).',
+      'Both.',
+      '(a) and (c), and add (b) later.',
+      '(a), and add (b) later, and (c) too.',
+      '(a), and add (b) later is too expensive.',
+      '(a) will not do, and add (b) later.',
+      'Not (a), and add (b) later.',
+      `(\u0430), ${THEN} (\u0431).`,
+      `(\u0430) \u0438 (\u0431).`,
+      `(\u0430), \u0430 (\u0431) ${LATER}.`,
+    ])
+      expect([advice, one(ways, advice).recommended]).toEqual([advice, null])
+  })
+
   it('says no advice where the advice names no option', () => {
     expect(one('Where to: (a) the card or (b) the balance?', 'A refund is rare, decide later.').recommended).toBeNull()
     expect(one('Where to: (a) the card or (b) the balance?', 'Neither.').options).toHaveLength(2)
@@ -522,13 +648,13 @@ describe('any text', () => {
   it('of 100,000 equal characters costs no more than any other', () => {
     const long = (part: string): string => part.repeat(Math.ceil(100_000 / part.length))
     const started = performance.now()
-    for (const part of ['❓', ' ', '*', '-', '(', '(a) ', '`', '> ', '\n', 'x', '**Q1** ', '❓ **Q1** ', ', or ', '"']) {
+    for (const part of ['❓', ' ', '*', '-', '(', '(a) ', '`', '> ', '\n', 'x', '**Q1** ', '❓ **Q1** ', ', or ', '"', 'Q1 \u2014 (a) ', 'Q1 is ', ', and add (b) later']) {
       parseRound(`${question(1)}\n\n${long(part)}`)
       parseRound(`❓ **Q1** - **Storage**: ${long(part).slice(0, 4_990)}\n\n➡️ ${long(part).slice(0, 4_990)}`)
       parseRound(`❓ **Q1** ${long(part)}`)
       parseRound(`❓ **${long(part)}`)
     }
-    // 56 texts, 100 KB each. One quadratic pattern alone takes minutes.
+    // 68 texts, 100 KB each. One quadratic pattern alone takes minutes.
     expect(performance.now() - started).toBeLessThan(20_000)
   })
 })

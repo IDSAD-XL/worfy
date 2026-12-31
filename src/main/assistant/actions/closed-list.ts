@@ -11,8 +11,8 @@
 // 4. the Session the action is for is there and may take a message: no Autopilot run owns it, it is idle, and for an
 //    Orchestrator no background task of it is alive; the Limits allow work (wake), or the wait for their reset is over
 //    (continue);
-// 5. a wake asked by main or the Assistant does not follow one that found another model's Limits used up, before they
-//    reset (`limits`, heldForModel), and is within WAKES_PER_DAY wakes of that Orchestrator in 24 hours (`cap`).
+// 5. a wake asked by main or the Assistant does not follow one that found other models' Limits used up, before one of
+//    those models is free (`limits`, model-resets.ts), and is within WAKES_PER_DAY wakes of that Orchestrator in 24 hours (`cap`).
 // In between, with the Session there: main and the Assistant start nothing in a paused Project (`paused`,
 // src/main/projects/pause.ts, worfy-polish ticket 183); the user's click does.
 // Then main sends its own text (wakeOrchestratorText(), continueSessionText()), never one the caller gives, and every
@@ -33,12 +33,14 @@ import {
   type ActionRequest,
   type ActionResult,
   type ClosedAction,
+  type ModelReset,
   type SessionLimitsWait,
 } from '../../../shared/assistant/actions'
 import type { DutyActionMode, ShownItem } from '../../../shared/assistant/duties'
 import { limitsCheck } from '../../agent/limits-gate'
 import type { SendOptions } from '../../agent/session/run'
 import type { ActionJournal } from './journal'
+import { afterWake, heldByResets, noteWaiting, resetsOfLine, type KnownReset } from './model-resets'
 
 /** What the closed list needs of a live Session (Session of src/main/agent/session.ts). */
 export interface ActionTarget {
@@ -123,6 +125,8 @@ export class ClosedList {
    * restart (restore()).
    */
   private wakes: Wake[] | null = null
+  /** By Session: the resets of other models its next wake waits for, since its last one by main or the Assistant. */
+  private readonly resets = new Map<string, KnownReset[]>()
   private readonly escalated = new Set<string>()
 
   constructor(private readonly deps: ClosedListDeps) {}
@@ -134,7 +138,10 @@ export class ClosedList {
     try {
       for (const line of this.deps.journal.lines()) {
         if (line.outcome === 'escalated') this.escalated.add(line.item)
-        else if (line.action === 'wake-orchestrator' && line.outcome === 'done' && line.by !== 'user' && line.sessionId !== null) this.wakes.push({ sessionId: line.sessionId, at: line.at, modelsWaitUntil: line.modelsWaitUntil })
+        else if (line.action === 'wake-orchestrator' && line.outcome === 'done' && line.by !== 'user' && line.sessionId !== null) {
+          this.wakes.push({ sessionId: line.sessionId, at: line.at, modelsWaitUntil: line.modelsWaitUntil })
+          this.resets.set(line.sessionId, resetsOfLine(line))
+        }
       }
     } catch (error) {
       console.warn('[assistant] the journal of actions could not be read back', error)
@@ -159,13 +166,17 @@ export class ClosedList {
     return this.deps.modelsWait?.(sessionId) ?? []
   }
 
-  /**
-   * Whether the last wake of the Orchestrator by main or the Assistant went while the Limits of another model were used up,
-   * and they still are: another one before the first of them resets would find its Subagents refused as that one did.
-   */
-  private heldForModel(sessionId: string, now: number): boolean {
-    const until = this.restore().findLast((wake) => wake.sessionId === sessionId)?.modelsWaitUntil
-    return until !== undefined && until > now && this.modelsWait(sessionId).length > 0
+  /** What the Limits say now of the models each woken Orchestrator waits for. main's pass asks it at every look, for a model may be used up and reset while no item is shown. */
+  noteLimits(): void {
+    this.restore()
+    for (const sessionId of this.resets.keys()) this.noted(sessionId, this.deps.now())
+  }
+
+  private noted(sessionId: string, now: number): KnownReset[] {
+    this.restore()
+    const resets = noteWaiting(this.resets.get(sessionId) ?? [], this.modelsWait(sessionId), now)
+    this.resets.set(sessionId, resets)
+    return resets
   }
 
   /** The verdict act() would give now; nothing is sent and nothing is written. */
@@ -196,9 +207,20 @@ export class ClosedList {
       return this.refused(request, verdict, 'failed')
     }
     if (action === 'continue-session') this.deps.waits.resume(sessionId)
-    else if (request.by !== 'user') this.restore().push({ sessionId, at: now, modelsWaitUntil: waiting[0]?.until })
-    const line = this.write(this.line(request, verdict, { outcome: 'done', text, ...(waiting[0] === undefined ? {} : { modelsWaitUntil: waiting[0].until }) }))
-    return { ok: true, line }
+    let modelResets: ModelReset[] = []
+    if (action === 'wake-orchestrator' && request.by !== 'user') {
+      modelResets = afterWake(this.noted(sessionId, now), waiting, now)
+      this.resets.set(sessionId, modelResets)
+      this.restore().push({ sessionId, at: now, modelsWaitUntil: waiting[0]?.until })
+    }
+    const others = { ...(waiting[0] === undefined ? {} : { modelsWaitUntil: waiting[0].until }), ...(modelResets.length === 0 ? {} : { modelResets }) }
+    return { ok: true, line: this.write(this.line(request, verdict, { outcome: 'done', text, ...others })) }
+  }
+
+  /** Whether the model of the Assistant was woken for item `itemId` already. */
+  isEscalated(itemId: string): boolean {
+    this.restore()
+    return this.escalated.has(itemId)
   }
 
   /**
@@ -246,7 +268,7 @@ export class ClosedList {
     if (request.action === 'wake-orchestrator') {
       if (session.backgroundTasks().length > 0 || this.deps.continuing?.(item.projectId) === true) return refuse('busy')
       if (!limitsCheck(this.deps.limits(item.subject.id), 'on-demand', now).ok) return refuse('limits')
-      if (request.by !== 'user' && this.heldForModel(item.subject.id, now)) return refuse('limits')
+      if (request.by !== 'user' && heldByResets(this.noted(item.subject.id, now), this.modelsWait(item.subject.id), now)) return refuse('limits')
       if (request.by !== 'user' && this.wakesWithinDay(item.subject.id, now) >= WAKES_PER_DAY) return refuse('cap')
       return verdict
     }
@@ -259,7 +281,7 @@ export class ClosedList {
     return { ok: false, reason, line: this.write(this.line(request, verdict, { outcome: 'refused', reason })) }
   }
 
-  private line(request: ActionRequest, verdict: Verdict, outcome: Pick<ActionJournalLine, 'outcome'> & Partial<Pick<ActionJournalLine, 'reason' | 'text' | 'modelsWaitUntil'>>): ActionJournalLine {
+  private line(request: ActionRequest, verdict: Verdict, outcome: Pick<ActionJournalLine, 'outcome'> & Partial<Pick<ActionJournalLine, 'reason' | 'text' | 'modelsWaitUntil' | 'modelResets'>>): ActionJournalLine {
     const item = verdict.shown?.item ?? null
     return {
       at: this.deps.now(),

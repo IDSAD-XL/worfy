@@ -56,6 +56,12 @@
         ".scratch/**"
       ],
       "why": "documents, tickets and design mock-ups: no unit or contract test reads them"
+    },
+    {
+      "paths": [
+        "mobile/**"
+      ],
+      "why": "the phone app: no part of worfy is built from it, and the jobs mobile and mobile-ios of ci.yml run its own tests"
     }
   ],
   "links": [
@@ -136,6 +142,16 @@
       ],
       "scan": true,
       "why": "it follows the imports of the e2e and contract files into src/ and test/, looking for a process started on load"
+    },
+    {
+      "paths": [
+        "src/shared/**"
+      ],
+      "files": [
+        "test/unit/shared-chat-imports.test.ts"
+      ],
+      "scan": true,
+      "why": "it follows the imports of the rules of the chat through src/shared/, looking for a package or a file the phone app cannot take"
     },
     {
       "paths": [

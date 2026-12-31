@@ -233,7 +233,7 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | --- | --- |
 | Разбор записей | `src/shared/transcript/parse.ts` |
 | Чтение файла от курсора | `src/main/claude-home/tail.ts` |
-| Fold, строки, окно отрисовки | `src/renderer/session/fold.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
+| Fold, строки, окно отрисовки | `src/shared/chat/fold.ts`, `src/renderer/session/row-window.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Таблицы | `src/renderer/markdown/DataTable.tsx`, `src/renderer/markdown/data-tables.ts`, `src/renderer/markdown/data-table.css`, `src/shared/markdown/table-number.ts` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
 | Compact и Detailed | `src/renderer/session/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
@@ -582,9 +582,14 @@ Chromium, который пишет туда постоянно, а на каж�
 `limits.changed` с новым видом целиком: состояние Claude и окна каждого другого Vendor-а, в который выполнен вход. Окно
 перерисовывается каждые 60 секунд, чтобы полоса устаревала и без нового значения.
 
+**По link.** Оба канала открыты [Linked machine](link.md) с Read only или Full access, и ни один не даёт ей писать в Limits. Об
+аккаунте они сообщают ей Vendor-а, номер и окна; номер стоит на месте метки и id аккаунта (`linkedLimitsView`), считается с 1 среди
+аккаунтов своего Vendor-а и не меняется, пока worfy работает, в том числе после удаления другого аккаунта. Поля, которые уходят,
+названы по одному. Toolbar окна на Linked machine показывает Limits своей Machine, с метками.
+
 **Главные test-ы.** `test/unit/limits.test.ts`, `test/unit/limits-usage.test.ts`, `test/contract/limits.test.ts`,
 `test/contract/limits-watch-root.test.ts`, `test/unit/limits-meter.test.tsx`, `test/contract/codex-session-limits.test.ts`,
 `test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`; Vendor account-ы: `test/contract/limits-accounts.test.ts`,
-`test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx`; доля недели на Canvas:
+`test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx`; Linked machine: `test/contract/limits-linked.test.ts`; доля недели на Canvas:
 `test/unit/limits-share.test.tsx`, `test/unit/ticket-card.test.tsx`, `test/unit/orchestrator-node.test.tsx`,
 `test/e2e/limits-share.spec.ts`.

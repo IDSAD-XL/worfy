@@ -110,8 +110,11 @@ describe('what a search finds', () => {
     search('tailscale')
     await settle()
     expect([left(), shownTitle()]).toEqual([[['App', 'Machines 1']], 'Machines'])
-    expect(shownRows()).toHaveLength(3)
+    expect(shownRows()).toHaveLength(4)
     expect(screen.getByTestId('settings-machines-level-row-22222222-2222-4222-8222-222222222222').hidden).toBe(false)
+    // The switch that is there while an iPhone is linked (worfy-mobile ticket 13), by what it depends on.
+    search('sleep battery')
+    expect(left()).toEqual([['App', 'Machines 1']])
     // A shortcut by its keys.
     search('⌘K')
     expect([left(), shownTitle()]).toEqual([[['App', 'Shortcuts 1']], 'Shortcuts'])

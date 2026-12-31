@@ -21,7 +21,9 @@ export type LinkPlatform = (typeof LINK_PLATFORMS)[number]
 /**
  * Whether a Machine of `platform` is a phone. One that named none is a computer: a build before worfy-acceptance ticket 07.
  * The platform is what the Machine says of itself: it decides whom worfy dials, waits for and offers, and what a row
- * says, never a right (ADR-0133).
+ * says (ADR-0133). One thing it opens: a phone with Full access is a screen of the Assistant, which a computer outside the
+ * pair is not (worfy-mobile ticket 07; ADR-0066, Amendment of 2026-12-31). A computer with Full access that calls itself a
+ * phone gains no more than its Terminal here gives it already.
  */
 export function isPhone(platform: LinkPlatform | undefined): boolean {
   return platform === 'ios'
@@ -46,7 +48,9 @@ export interface LinkAddress {
   port: number
 }
 
-const HOST_NAME = /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$/
+const HOST_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/
+/** A host name, with a full stop at its end or without. Label by label: one expression for all ran out of stack in Hermes (worfy-mobile ticket 01). */
+const isHostName = (host: string): boolean => host.length <= 253 && host.replace(/\.$/, '').split('.').every((label) => HOST_LABEL.test(label))
 const IPV6 = /^[0-9A-Fa-f:.]+(?:%[A-Za-z0-9._-]+)?$/
 
 /**
@@ -75,7 +79,7 @@ export function parseLinkAddress(text: string): { ok: true; address: LinkAddress
     const [first = '', second] = value.split(':')
     host = first
     portText = second
-    if (!HOST_NAME.test(host)) return { ok: false, error: `Not a host name or address: ${host === '' ? '(empty)' : host}` }
+    if (!isHostName(host)) return { ok: false, error: `Not a host name or address: ${host === '' ? '(empty)' : host}` }
   }
   if (portText === undefined) return { ok: false, error: 'Add the port: host:port' }
   if (!/^\d{1,5}$/.test(portText)) return { ok: false, error: `Not a port: ${portText === '' ? '(empty)' : portText}` }
@@ -120,7 +124,7 @@ export type AccessLevel = z.output<typeof accessLevelSchema>
 export const ACCESS_LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = { off: 'Off', read: 'Read only', all: 'Full access' }
 export const ACCESS_LEVEL_HINTS: Readonly<Record<AccessLevel, string>> = {
   off: 'Cannot see or change your Projects',
-  read: 'Sees your Projects, Sessions and notifications, not Terminal output, and changes nothing. Read only still means trust: a Session transcript can show a secret',
+  read: 'Sees your Projects, Sessions, Limits and notifications, not Terminal output, and changes nothing. Read only still means trust: a Session transcript can show a secret',
   all: 'Works with your Projects as you do: Sessions, Terminal, Autopilot',
 }
 /** The switch over all of them. */
@@ -178,6 +182,14 @@ export const discoveredMachineSchema = z.object({
 })
 export type DiscoveredMachineView = z.output<typeof discoveredMachineSchema>
 
+/**
+ * "Keep this computer awake for my iPhone" (worfy-mobile ticket 13): the switch, and what holds now. `awake`: this
+ * Machine does not go to sleep by itself; `battery`: it is on battery and may; `no-access`: no linked phone has Full
+ * access; `off`: the switch is off.
+ */
+export const phoneAwakeSchema = z.object({ on: z.boolean(), now: z.enum(['awake', 'battery', 'no-access', 'off']) })
+export type PhoneAwake = z.output<typeof phoneAwakeSchema>
+
 export const linkStateSchema = z.object({
   /** Grows with every change in main; a window keeps the state with the highest revision. */
   revision: z.number().int().nonnegative(),
@@ -216,6 +228,8 @@ export const linkStateSchema = z.object({
   projectsAccess: z.boolean(),
   /** "Keep this computer awake while linked machines are connected"; on by default (worfy-link ticket 14). */
   keepAwake: z.boolean(),
+  /** "Keep this computer awake for my iPhone"; absent while no phone is linked. */
+  phoneAwake: phoneAwakeSchema.optional(),
   /** "Link through Tailscale"; off by default (worfy-link ticket 27; ADR-0070, point 3). */
   tailscale: z.boolean(),
 })
@@ -277,6 +291,9 @@ export const linkSetMachineAccess = invokeChannel('link.setMachineAccess', z.obj
 /** Sets "Keep this computer awake while linked machines are connected". */
 export const linkSetKeepAwake = invokeChannel('link.setKeepAwake', z.object({ keepAwake: z.boolean() }), linkStateSchema, 'local')
 
+/** Sets "Keep this computer awake for my iPhone" (worfy-mobile ticket 13). */
+export const linkSetPhoneAwake = invokeChannel('link.setPhoneAwake', z.object({ phoneAwake: z.boolean() }), linkStateSchema, 'local')
+
 /** Sets "Link through Tailscale": off closes the connections from Tailscale addresses. */
 export const linkSetTailscale = invokeChannel('link.setTailscale', z.object({ tailscale: z.boolean() }), linkStateSchema, 'local')
 
@@ -314,6 +331,7 @@ declare module './channels' {
     'link.setAccess': typeof linkSetAccess
     'link.setMachineAccess': typeof linkSetMachineAccess
     'link.setKeepAwake': typeof linkSetKeepAwake
+    'link.setPhoneAwake': typeof linkSetPhoneAwake
     'link.setTailscale': typeof linkSetTailscale
     'link.tailscalePeers': typeof linkTailscalePeers
     'link.changed': typeof linkChanged

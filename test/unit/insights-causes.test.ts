@@ -211,7 +211,8 @@ describe('a model is asked', () => {
 
   it('a second model, once, when the first found nothing and the error came again; its answer is weak', async () => {
     answers = [NOT_FOUND, NOT_FOUND]
-    const made = causes()
+    const inTheWay = vi.fn(() => Promise.resolve(true))
+    const made = causes({ free: inTheWay })
     wanted(made)
     await made.look()
     now += DAY
@@ -225,6 +226,8 @@ describe('a model is asked', () => {
     made.keep(kept())
     await made.look()
     expect(asked.map(({ options }) => options.model)).toEqual(['claude-sonnet-5-6', 'claude-haiku-5-5'])
+    // Whether a call may go is asked for the model it goes to, before the work and right before the call (worfy-polish ticket 615).
+    expect(inTheWay.mock.calls).toEqual([['claude-sonnet-5-6'], ['claude-sonnet-5-6'], ['claude-haiku-5-5'], ['claude-haiku-5-5']])
     expect(diagnoses().map(({ outcome, weak }) => [outcome, weak]).sort()).toEqual([['not-found', true], ['not-found', undefined]].sort())
 
     now += DAY

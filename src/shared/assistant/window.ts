@@ -363,8 +363,8 @@ export const assistantViewSchema = z.object({
   /** The steps of the answer under way (worfy-polish ticket 558); absent before its first one, and when this worfy does not know one of them. */
   work: chatStripSchema.optional().catch(undefined),
   /**
-   * The Assistant works on the other Machine of a pair, and so many questions of its chat wait there. Only that Machine
-   * answers them, so what is asked stays there too.
+   * The Assistant works on the other Machine of a pair, and so many questions of its chat wait there. They are answered on
+   * that Machine, or on a phone linked with it, so what is asked does not come here.
    */
   asks: z.number().int().positive().optional(),
   /** Set while this Machine shares one Assistant with a Linked machine. */

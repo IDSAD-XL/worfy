@@ -682,7 +682,11 @@ the keyboard, and an edit of them makes them the answer again. "Clear answer" ta
 button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
 points of its own under a point, a code block, facts the question does not choose among. The skill `grilling` tells the agent
 to write each option of a real choice on a line of its own, `(a) …`, `(b) …`, a short name first, and to ask for a yes or a no
-where there is no alternative. The text of a question that begins with an ordinary word gets a capital letter in the poll; `package.json` or iOS stays.
+where there is no alternative. Where every option begins a line of its own, a letter that names the answer to another question, as in
+"needed if Q1 is (a)", "Q1 = (a)" or "Q1 (a)", is no option, and the options stay buttons. With one more letter inside a line, "only if Q1 is (a); with (c)
+there is none", or with the options in one paragraph, "Q1 is (a)" or "Q1 = (a)" in the question leaves it without buttons. Advice that takes
+one option and adds another one later, "(a), and add (b) later", marks the first; "(a) and (b)" or "(a), then (b)" marks none. The text of a question
+that begins with an ordinary word gets a capital letter in the poll; `package.json`, iOS or npm stays, and so does the name of every option.
 Nothing is chosen in advance.
 
 An answered question stays as it was, with all its options and the chosen one marked, and another option is one press away.
@@ -1202,7 +1206,7 @@ When that Project cannot be opened, an error toast says why.
   names the Node, and the Session or the Subagent when the tab shows a transcript worfy does not run. A saved row that does
   not read is no row, and an entry that does not read is left out. Only the row follows the states of the Sessions, so a
   change of a state does not draw the chat again.
-- **A status line is worked out from the events, not asked for.** One module, `src/renderer/session/agent-status.ts`,
+- **A status line is worked out from the events, not asked for.** One module, `src/shared/chat/agent-status.ts`,
   takes each new event of a Session and moves the line of its main thread and of each of its Subagents one step
   (`statusTracker`); it does not walk the list of events again. The window has one clock for every line on screen
   (`src/renderer/session/window-clock.ts`): it ticks once a second while a line is shown and stops with the last one. No
@@ -1263,7 +1267,7 @@ for a process also asks the system.
 | One Session: states, send, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
 | The question before an Interrupt while agents or commands work in the background | `src/renderer/session/useInterruptQuestion.tsx`, `src/renderer/session/InterruptQuestion.tsx`, `src/renderer/session/interrupt.ts` |
 | A quiet turn: the rule, the signs main reads, the chip and the line with Interrupt and Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
-| The status line of a running turn: the Session view and the Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
+| The status line of a running turn: the Session view and the Session Node | `src/shared/chat/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
 | The window's one clock of the status lines, and the form of their time | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |
 | The context meter and the Context Map: the parts in the `context` event, the figures, the popover and the colours of the parts | `src/shared/agent/events.ts` (`contextBreakdownSchema`), `src/shared/vendors/claude/events.ts` (`contextBreakdownOf`), `src/renderer/session/composer/ContextMeter.tsx`, `src/renderer/session/context-map.ts`, `src/renderer/session/ContextMap.tsx`, `src/renderer/session/context-map.css`, `src/renderer/theme/tokens.css` |
 | The registry of live Sessions, the test agent | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
@@ -1278,7 +1282,7 @@ for a process also asks the system.
 | Rules of Resume and closing | `src/main/agent/resume.ts`; the question: `src/renderer/session/EndTasksQuestion.tsx`; the wait for a closed process: `src/main/agent/session/registry.ts` |
 | Fork from here: the copy of the transcript in a worker thread, the new Node, the item | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
 | Move to background: the calls that can be moved, the buttons, the call to the agent | `src/renderer/session/move-to-background.ts`, `src/renderer/session/MoveToBackground.tsx`, `src/main/agent/session.ts` (`moveToBackground`), `src/main/vendors/claude/session.ts` |
-| Icons under a message: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
+| Icons under a message: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/shared/chat/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
 | Copy on a code block; the icons, the check and "Copied" | `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/markdown/copy-action.ts`, `src/renderer/markdown/markdown.css` (`.w-md__code`, `.w-icon-action`) |
 | Run on a command block, the Snippet terminal under it | `src/shared/terminal/snippet.ts` (which block, what runs), `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/session/SnippetTerminal.tsx`, `src/renderer/session/snippet-terminals.ts`, `src/main/terminal/snippets.ts` |
 | Live Session Nodes, Orchestrator | `src/main/agent/node-sessions.ts`, `src/main/agent/orchestrator.ts` |
@@ -1293,13 +1297,13 @@ for a process also asks the system.
 | The group "Finished" of the sidebar | `src/renderer/session/finished-sessions.ts`, `src/renderer/session/FinishedSessions.tsx`, `src/renderer/canvas/archive-now.ts` |
 | The row of tabs: the store and what is saved, what a tab draws, the row and "All Sessions" | `src/renderer/session/session-tabs.ts`, `src/renderer/session/session-tab-items.ts`, `src/renderer/session/session-picker.ts`, `src/renderer/session/SessionTabs.tsx`, `src/renderer/session/session-tabs.css`, `src/renderer/theme/kit/Tabs.tsx` (`focusOnly`) |
 | Project panel and «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
-| Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
+| Needs you of the Project panel: the Asks, the answers, «Sent», the toast it holds back | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/shared/chat/ticket-answer.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work of the Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | The tab Context: the Instructions main lists and opens, the Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
-| Drafts of the input fields, their attachments, the height of a field | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts`, `src/renderer/session/line-ends.ts`, `src/renderer/session/type-into.ts` |
+| Drafts of the input fields, their attachments, the height of a field | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts`, `src/shared/chat/line-ends.ts`, `src/renderer/session/type-into.ts` |
 | A message not sent that waits beside its field | `src/renderer/session/ApartMessage.tsx` |
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
-| Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
+| Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/shared/chat/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
 | Cards; why Claude Code asks, in plain words | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
 | Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat; the skill a Codex Session called | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; for find `src/renderer/polls/poll-find.ts`, for a click in Needs you `src/renderer/polls/poll-jump.ts`; for the skill `src/main/vendors/codex/items.ts`, `src/main/vendors/codex/history.ts` |
@@ -1316,7 +1320,7 @@ The modules of the Modes menu, of Auto-continue and of the countdown are on the
 message to the Session, keeping the order of one Session's messages. The Session passes it to its Vendor's SessionHandle, or to
 the queue during a turn. The driver of the Vendor turns its agent's messages into `AgentEvent`s, the shared schema that
 transcript files are parsed into ([Vendors](vendors.md)). The
-events go to every client on `agent.event`, and the renderer store keeps the newest 5000 per Session. A Subagent's events
+events go to every client on `agent.event` (a Linked machine may ask for [some Sessions only](link.md)), and the renderer store keeps the newest 5000 per Session. A Subagent's events
 (its calls, their answers, its text) are not among them: each Subagent keeps its own newest 100, so Subagents push none of
 the 5000 out. A list goes when the Subagent's task finishes or its tree says it ended (a live Codex Session sends no end of
 a Subagent's own Subagent); an end in the tree older than the Subagent's last start is of a task before, and the list stays. Every list goes when the Session closes or stops with an error; the lists of 20 Subagents are kept at most, the
@@ -1489,7 +1493,7 @@ draws the same lines from them, from the next step after it connected.
 - **The status line comes from the live events, not the files.** A Claude Code Subagent's steps carry the id of its Agent call
   (`parentToolUseId`), in the foreground and the background alike; a file is read every few seconds and would lag. A Codex
   Subagent's items come on the Session's own connection with its thread's id, and the Codex driver gives its commands, file
-  changes and MCP calls out as calls under that id. One module (`src/renderer/session/agent-status.ts`) turns the events into
+  changes and MCP calls out as calls under that id. One module (`src/shared/chat/agent-status.ts`) turns the events into
   lines, one event at a time, and the window's one clock moves their time. The line shows only while the tree says the
   Subagent runs, so a step that never got its answer does not outlive it.
 
@@ -1505,9 +1509,9 @@ draws the same lines from them, from the next step after it connected.
 | When it is read again and sent | `src/main/push/scheduler.ts`, `src/main/push/transcripts.ts`, `src/main/usage/transcript-index/changes.ts` |
 | The renderer's subscriptions | `src/renderer/push.ts` |
 | Renderer state, fold, labels | `src/renderer/claude-home/subagents.ts` |
-| The status line of a working Subagent | `src/renderer/session/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
-| The steps of a working Subagent | `src/renderer/session/store.ts` (`steps`), `src/renderer/session/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
-| The calls Auto-approval All let through | `src/renderer/session/approved-calls.ts`, `src/renderer/session/store.ts` (`approved`) |
+| The status line of a working Subagent | `src/shared/chat/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
+| The steps of a working Subagent | `src/renderer/session/store.ts` (`steps`), `src/shared/chat/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
+| The calls Auto-approval All let through | `src/shared/chat/approved-calls.ts`, `src/renderer/session/store.ts` (`approved`) |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 

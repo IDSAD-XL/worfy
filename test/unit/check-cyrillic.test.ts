@@ -197,6 +197,20 @@ describe('the command (files ESLint does not read)', () => {
     expect(run(tree({ 'push-server/deploy.sh': '#!/bin/bash\n# комментарий\n' })).lines).toEqual(['push-server/deploy.sh:2'])
   })
 
+  it('reads mobile/ as code: its Swift and C++ by the command, its TypeScript and scripts by the rule', async () => {
+    const files = {
+      'mobile/modules/worfy-link/ios/Link/Link.swift': 'let a = 1\n// Проба\n',
+      'mobile/hermes/host.cpp': 'int a;\n\n// Проба\n',
+      'mobile/src/App.tsx': "export const A = () => <a title='да' />\n",
+      'mobile/scripts/install.mjs': '// Проба\nexport const a = 1\n',
+      'mobile/README.md': 'Проба\n',
+    }
+    expect(run(tree(files)).lines).toEqual(['mobile/hermes/host.cpp:3', 'mobile/modules/worfy-link/ios/Link/Link.swift:2'])
+    expect(await eslintErrors(tree(files))).toEqual(['mobile/scripts/install.mjs:1', 'mobile/src/App.tsx:1'])
+    const [result] = await new ESLint({ cwd: REPO }).lintText('// Проба\nexport const a = 1\n', { filePath: join(REPO, 'mobile', 'src', 'zz-cyrillic-probe.ts') })
+    expect((result?.messages ?? []).filter((m) => m.ruleId === 'worfy/no-cyrillic').map((m) => m.line)).toEqual([1])
+  })
+
   it('exits 0 on a clean tree and on the same line in test/fixtures/', () => {
     const r = run(tree({ 'harness/hooks/a.sh': '#!/bin/bash\necho ok\n', 'test/fixtures/a.sh': '# комментарий\n' }))
     expect(r.lines).toEqual([])

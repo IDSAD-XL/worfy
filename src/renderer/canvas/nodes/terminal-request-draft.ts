@@ -18,6 +18,8 @@ export interface RequestDraft {
   text: string
   /** Why the last request put nothing into the line; null for no note. */
   message: string | null
+  /** When the note is over (ms): a refusal of the Limits, at their reset; null for one that stays. */
+  over: number | null
 }
 
 const drafts = new Map<string, RequestDraft & { pid: number | null }>()
@@ -29,7 +31,7 @@ export function requestDraftKey(view: 'canvas' | 'tile', projectId: string, node
 
 /** The panel opens over the shell `pid` (null while the view does not know it yet); a draft already there stays. */
 export function openRequestDraft(key: string, pid: number | null): void {
-  if (!drafts.has(key)) drafts.set(key, { pid, text: '', message: null })
+  if (!drafts.has(key)) drafts.set(key, { pid, text: '', message: null, over: null })
 }
 
 export function readRequestDraft(key: string): RequestDraft | undefined {

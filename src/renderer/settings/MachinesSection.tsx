@@ -14,14 +14,17 @@
 // Each Linked machine's row also says the access both ways and has "Remove" (worfy-link ticket 37),
 // which asks to confirm first (machines/MachineDialogs.tsx); Remove works with access off too. A phone's row says that it
 // is an iPhone, and when it was last connected (worfy-mobile ticket 02).
+//
+// "Keep this computer awake for my iPhone" (worfy-mobile ticket 13) is there while a phone is linked; main says what holds
+// now (src/main/link/keep-awake.ts, PhoneKeepAwake), and the line under the switch says it in words.
 import { useRef, useState } from 'react'
-import { ACCESS_HINT, ACCESS_LABEL, ACCESS_LEVEL_HINTS, ACCESS_LEVEL_LABELS, ACCESS_LEVELS, type AccessLevel } from '../../shared/ipc/link'
+import { ACCESS_HINT, ACCESS_LABEL, ACCESS_LEVEL_HINTS, ACCESS_LEVEL_LABELS, ACCESS_LEVELS, type AccessLevel, type PhoneAwake } from '../../shared/ipc/link'
 import { useNow } from '../limits/useLimits'
 import { askRemoveMachine } from '../machines/machine-dialogs'
 import '../machines/machines.css'
 import { useLinked } from '../projects/useProjects'
 import { Select, type SelectOption } from '../theme/Select'
-import { machineAccessLines, phoneLine, setKeepAwake, setMachineAccess, setProjectsAccess, setTailscale, useMachines } from '../machines/useMachines'
+import { linkStateNow, machineAccessLines, phoneLine, setKeepAwake, setMachineAccess, setPhoneAwake, setProjectsAccess, setTailscale, useMachines } from '../machines/useMachines'
 import { SettingRow, SettingSwitch } from './controls'
 import type { SettingsRows } from './search'
 import type { SettingsGroup, SettingsIconName } from './sections'
@@ -32,6 +35,14 @@ export const group: SettingsGroup = 'App'
 export const icon: SettingsIconName = 'monitor'
 
 const KEEP_AWAKE_LABEL = 'Keep this computer awake while linked machines are connected'
+const PHONE_AWAKE_LABEL = 'Keep this computer awake for my iPhone'
+/** What holds now, a line each. */
+const PHONE_AWAKE_LINES: Readonly<Record<PhoneAwake['now'], readonly string[]>> = {
+  awake: ['Awake while plugged in', 'A laptop with its lid closed may sleep all the same'],
+  battery: ['On battery: the computer may sleep, and the phone will not reach it'],
+  'no-access': [`Works for an iPhone with ${ACCESS_LEVEL_LABELS.all}`],
+  off: ['The computer may sleep, and the phone will not reach it'],
+}
 const NEEDS_ACCESS = `Turn on "${ACCESS_LABEL}" first`
 const TAILSCALE_LABEL = 'Link through Tailscale'
 const TAILSCALE_HINT = 'Lets a Linked machine reach this computer at its Tailscale address. Turn it on on both computers; for an iPhone, here is enough. Off closes the links that came through Tailscale'
@@ -42,6 +53,7 @@ export const searchWords = 'link linked computer remote access iPhone phone'
 export const searchRows = {
   access: { label: ACCESS_LABEL, description: ACCESS_HINT, words: 'off read only full access remove' },
   keepAwake: { label: KEEP_AWAKE_LABEL, words: 'sleep' },
+  phoneAwake: { label: PHONE_AWAKE_LABEL, words: 'sleep phone battery power plugged in lid', available: () => linkStateNow()?.phoneAwake !== undefined },
   tailscale: { label: TAILSCALE_LABEL, description: TAILSCALE_HINT, words: 'VPN network' },
 } satisfies SettingsRows
 
@@ -66,6 +78,8 @@ export default function MachinesSection() {
   // `wanted()`). With access off the switch is disabled and shows "off", which is what happens;
   // the value kept in main is not touched and shows again once access is on.
   const keepAwakeIdle = noMachine || !access
+  const phoneAwake = state?.phoneAwake
+  const phoneAwakeIdle = phoneAwake?.now === 'no-access'
 
   const run = (work: Promise<string | undefined>): void => {
     const click = ++clicks.current
@@ -134,6 +148,27 @@ export default function MachinesSection() {
           onChange={(on) => run(setKeepAwake(on))}
         />
       </SettingRow>
+      {phoneAwake === undefined ? null : (
+        <SettingRow
+          row={searchRows.phoneAwake}
+          description={PHONE_AWAKE_LINES[phoneAwake.now].map((line) => (
+            <span key={line} className="w-machines-settings__access">
+              {line}
+            </span>
+          ))}
+          disabled={phoneAwakeIdle}
+          testId="settings-machines-phone-awake-row"
+        >
+          <SettingSwitch
+            label={PHONE_AWAKE_LABEL}
+            testId="link-phone-awake-switch"
+            checked={phoneAwake.on && !phoneAwakeIdle}
+            disabled={phoneAwakeIdle}
+            title={!access ? NEEDS_ACCESS : phoneAwakeIdle ? PHONE_AWAKE_LINES['no-access'][0] : undefined}
+            onChange={(on) => run(setPhoneAwake(on))}
+          />
+        </SettingRow>
+      )}
       <SettingRow row={searchRows.tailscale} disabled={noMachine} testId="settings-machines-tailscale-row">
         <SettingSwitch label={TAILSCALE_LABEL} testId="link-tailscale-switch" checked={tailscale} disabled={noMachine} onChange={(on) => run(setTailscale(on))} />
       </SettingRow>

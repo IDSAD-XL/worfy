@@ -37,7 +37,7 @@ export interface FindText {
   masked?: boolean
 }
 
-/** A message with comments on quotes or on lines of code (agentText of src/renderer/session/quote-comments.ts): its bubble keeps the placeholders. */
+/** A message with comments on quotes or on lines of code (agentText of src/shared/chat/quote-comments.ts): its bubble keeps the placeholders. */
 const WITH_COMMENTS = /^Comments on (?:parts of your messages|lines of the diff) \(\d+\)/
 
 /** Whether the row of a user's message shows the real values of Masking. */

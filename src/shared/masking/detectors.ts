@@ -10,6 +10,7 @@
 // People: addresses, document numbers and birth dates after their keywords. Names in free text are not
 // looked for (owner decision Q6): a name is masked only when it is in the Project's own word list.
 // Identifiers: UUIDs and long hex strings, off on every level.
+import { execAll } from '../exec-all'
 import { type MaskingCategory, VALUE_TYPES, type ValueType } from './categories'
 import {
   AUTHORIZATION_SCHEME,
@@ -627,7 +628,7 @@ interface UrlPassword {
  * One with a placeholder in that part, or anywhere when it has none, is left out: a masked text gives nothing more to hide.
  */
 function urlPasswords(text: string): UrlPassword[] {
-  return [...text.matchAll(URL_PASSWORD)].flatMap(({ 0: url, indices }) => {
+  return [...execAll(text, URL_PASSWORD)].flatMap(({ 0: url, indices }) => {
     const [start, end] = indices?.groups?.value ?? [0, 0]
     const value = text.slice(start, end)
     if (value === '' || !isLiteral(value)) return []
@@ -976,6 +977,25 @@ const IP = byPattern(
   (value) => !value.startsWith('127.') && value !== '0.0.0.0',
 )
 
+/** What may be a name of a host: a run of letters, digits, dots and hyphens from its start on. */
+const HOST_RUN = /(?<![A-Za-z0-9.-])[a-z0-9][a-z0-9.-]*/gi
+const INTERNAL_DOMAIN = /\.(?:internal|intranet|intra|corp|lan|local|home\.arpa)$/i
+
+/**
+ * The hosts of internal domains. The labels are checked here and not in one expression: on five long ones that one ran out of
+ * stack in Hermes, the engine of the phone app, and the whole search failed (worfy-mobile ticket 01).
+ */
+function findHosts(text: string): Found[] {
+  const found: Found[] = []
+  for (const { 0: run, index: start } of text.matchAll(HOST_RUN)) {
+    // The name ends at a dot with no letter or digit behind it: the full stop of a sentence.
+    const dot = run.search(/\.(?![a-z0-9])/i)
+    const host = dot < 0 ? run : run.slice(0, dot)
+    if (INTERNAL_DOMAIN.test(host) && host.split('.').every((label) => label.length <= 63 && !label.endsWith('-'))) found.push({ start, end: start + host.length, type: 'HOST' })
+  }
+  return found
+}
+
 /**
  * The cards, emails and addresses of `text` for the phones, which are found before them and take nothing of theirs:
  * `+34 612 345 678 4111 1111 1111 1111`, `89123456789@example.com`. Asked for places in the order of the text.
@@ -1139,10 +1159,7 @@ const DETECTORS: readonly Detector[] = [
   CARD,
   EMAIL,
   IP,
-  byPattern(
-    'HOST',
-    /(?<![A-Za-z0-9.-])[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:internal|intranet|intra|corp|lan|local|home\.arpa)(?![A-Za-z0-9-]|\.[A-Za-z0-9])/dgi,
-  ),
+  { type: 'HOST', find: findHosts },
   PHONE_IN_GROUPS,
   { type: 'DOCUMENT', find: findDocuments },
   byPattern(
@@ -1181,7 +1198,7 @@ function findCommandForms(text: string, bareEnd: BareEnd): Found[] {
   const found = findUrlPasswords(text, false)
   /** `mayBeBare`: the value of the pattern is cut where it ends, unless a quote opens it or its user before it. */
   const add = (pattern: RegExp, typeOf: (value: string, name: string, before: string, end: number) => ValueType | null, mayBeBare = false): void => {
-    for (const { indices, groups, index } of text.matchAll(pattern)) {
+    for (const { indices, groups, index } of execAll(text, pattern)) {
       const span = indices?.groups?.value
       const type = span ? typeOf(groups?.value ?? '', groups?.name ?? '', text.slice(Math.max(0, index - 8), index), span[1]) : null
       if (!span || !type) continue

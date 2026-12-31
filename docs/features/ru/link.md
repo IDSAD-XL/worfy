@@ -163,7 +163,12 @@ worfy, и уходит, когда worfy закрыли.
   iPhone, которого в это время не было, об этом не знает. Он остаётся Offline, пока на нём не введут новый адрес: сам worfy
   ему не звонит.
 
-То, что она iPhone, Machine говорит о себе сама. Ни одно право от этого не зависит.
+- **Он может показывать Assistant-а этого компьютера**, но только с Full access
+  ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
+
+То, что она iPhone, Machine говорит о себе сама. От этого зависит одно право — экран Assistant-а, и к Full access оно ничего
+не добавляет: Machine с этим уровнем может запустить здесь Terminal и прочитать через него то, что читает Assistant. С одним
+Assistant-ом на две Machine на этом экране видно и делается и то, что относится к другой, какой бы доступ ни был там у iPhone.
 
 #### Состояния Linked machine
 
@@ -251,7 +256,7 @@ token-у. Сама строка никогда не открывает First run
 | Уровень | Что получает Linked machine |
 |---|---|
 | Off | Не может видеть и менять Project-ы. Любой вызов, кроме собственного ping самого link, получает отказ «access is off». |
-| Read only | Видит Project-ы, Session-ы и уведомления. Вывод Terminal не покидает эту Machine, а любое изменение получает отказ. В transcript Session может оказаться секрет, так что и это требует доверия. |
+| Read only | Видит Project-ы, Session-ы, уведомления и [Limits](transcripts-and-usage.md). Вывод Terminal не покидает эту Machine, а любое изменение получает отказ. В transcript Session может оказаться секрет, так что и это требует доверия. |
 | Full access | Работает с Project-ами так же, как пользователь здесь: Session-ы, Terminal, Autopilot. |
 
 Изменение действует сразу, и соединение остаётся. Подписки Linked machine заканчиваются, а вызов, который уже идёт,
@@ -269,7 +274,7 @@ token-у. Сама строка никогда не открывает First run
   Project-ов получает отказ по самому тексту, до обращения к файловой системе: при обращении Windows передала бы этому host
   учётные данные пользователя. Project, который сам лежит на сетевой папке или подключённом сетевом диске, остаётся доступным.
 - Действия, которым нужен этот рабочий стол: системный диалог или shell ОС.
-- Состояние этого экрана: активный Project, меню, Limits, настройки link и код связывания.
+- Состояние этого экрана: активный Project, меню, настройки link и код связывания.
 - Project, локальный для этой Machine (Demo project). Linked machine его не видит, а вызов с его именем получает отказ.
 
 #### Keep awake
@@ -279,6 +284,30 @@ token-у. Сама строка никогда не открывает First run
 Read only или Full access. Блокировка снимается, как только что-то из этого перестаёт выполняться, и при выходе. При
 выключенном доступе переключатель неактивен и показывает выключенное состояние, а сохранённое значение показывается снова,
 когда доступ включён.
+
+«Keep this computer awake for my iPhone» стоит под ним, пока связан [iPhone](#iphone). iPhone почти всегда не на связи и
+разбудить компьютер не может, поэтому этот переключатель соединения не ждёт. По умолчанию он включён. Система не засыпает,
+а дисплей может погаснуть, пока выполняется всё сразу: переключатель включён, хотя бы у одного связанного iPhone есть Full
+access и компьютер включён в сеть. Компьютер без батареи считается включённым в сеть. Блокировка снимается, как только
+что-то из этого перестаёт выполняться, возвращается вместе с ним и кончается при выходе. Строка под переключателем говорит,
+что сейчас:
+
+| Строка | Когда |
+|---|---|
+| «Awake while plugged in» и «A laptop with its lid closed may sleep all the same» | worfy не даёт компьютеру уснуть |
+| «On battery: the computer may sleep, and the phone will not reach it» | Компьютер работает от батареи |
+| «Works for an iPhone with Full access» | Ни у одного связанного iPhone его нет или доступ выключен. Переключатель неактивен и показывает выключенное состояние; сохранённое значение покажется снова |
+| «The computer may sleep, and the phone will not reach it» | Переключатель выключен |
+
+Два переключателя, Run Autopilot-а и запуск по Schedule держат компьютер каждый сам по себе: конец одного не снимает
+остальных. Поэтому подключённый iPhone с Read only или Full access считается и для первого переключателя, от батареи тоже.
+
+**Закрытая крышка.** worfy удерживает только тот сон, который наступает, когда компьютером никто не пользуется. Закрытая
+крышка — другой случай:
+
+- Ноутбук Mac засыпает и от сети, и от батареи. Он не уснёт с внешним дисплеем, питанием, внешней клавиатурой и мышью.
+- Ноутбук с Windows делает то, что выбрано в параметрах питания Windows («Choose what closing the lid does»), часто это
+  сон. Чтобы он оставался доступен, выберите там «Do nothing» для работы от сети.
 
 #### Link through Tailscale
 
@@ -497,7 +526,7 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   Machine работает их один Assistant, или что общего с другой у отправителя нет
   ([ADR-0129](../../adr/0129-one-assistant-for-a-pair-of-machines.md)). Сама пара создаётся, переезжает и кончается по
   каналам IPC `assistantHome.*` ([Assistant](assistant.md#one-assistant-for-two-machines)): то, что меняет другую Machine,
-  требует Full access на ней; то, что переезжает с Assistant-ом и что он спрашивает о Project-ах там, читается и с Read only, и только Machine пары. `assistantHome.tell`, который просит другую Machine показать
+  требует Full access на ней; то, что переезжает с Assistant-ом и что он спрашивает о Project-ах там, читается и с Read only, и только Machine пары. Экран Assistant-а получает ещё и телефон с Full access ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)). `assistantHome.tell`, который просит другую Machine показать
   единственное уведомление Assistant-а, тоже работает с Read only. `hello` несёт ещё
   версию сборки и, начиная с
   Ticket-а 07 Epic-а worfy-acceptance, платформу (`mac`, `windows` или `linux`; `ios` у телефона, начиная с Ticket-а 02 Epic-а
@@ -515,6 +544,17 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   `claudeHome.watchSubagents` в своём списке `patches` (worfy-polish ticket 248). Более ранняя сборка такого списка не шлёт и
   каждый раз получает весь ответ, поэтому версия протокола остаётся 3. Изменение, слишком большое для соединения, идёт как весь
   ответ, обрезанный до нужного размера. В обоих случаях текст сначала проходит masking.
+- **Linked machine может попросить события только некоторых Session-ов.** Каждое событие каждого живого Session-а идёт каждой
+  из них по `agent.event`. Телефон показывает один чат: с `agent.follow { sessions, brief }` он слышит названные Session-ы, не
+  больше 20, пока не кончится соединение или не изменится его уровень доступа. Запросы разрешений, вопросы и то, чем они
+  кончились, по-прежнему приходят от всех Session-ов, целиком. Окна worfy об этом не просят, а кто не попросил, слышит всё
+  (worfy-mobile ticket 18). Текст, который агент ещё пишет, приходит с начала после каждого такого вызова и по каждому новому
+  соединению. Пока Linked machine подключена, события, которых она не слышит, тоже проходят masking, поэтому пароль, который
+  агент прочитал в другом чате, скрыт и в запросе, где он назван. Что агент прочитал, пока никто не подключён, не
+  просматривается.
+  `brief`, там же и в `claudeHome.transcript` и `claudeHome.subagentTranscript`, обрезает вывод tool-а и тексты его входа, все
+  вместе, до 2 000 знаков. Обрезка идёт после Masking. Обрезанное событие несёт `cut` — сколько знаков в нём не хватает, а
+  остальное читатель получает тем же чтением без `brief`, с места строки этого события.
 - **Ответ новой формы падает на старой сборке.** Вызывающая сторона проверяет ответ вызова по output schema канала
   (`src/main/link/remote-calls.ts`). Когда новая сборка расширяет ответ, окно старой сборки получает для этого вызова
   «answered outside the contract»; сам вызов выполнен. Версия протокола остаётся прежней: остальной link работает. Пример:
@@ -552,6 +592,7 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
 | Frame-ы, версия протокола, служебные сообщения | `src/main/link/messages.ts` |
 | Список Linked machine; переключатели и уровни | `src/main/link/store.ts`, `src/main/link/settings.ts` |
 | Вызовы с Linked machine, её два client | `src/main/link/ipc-adapter.ts` |
+| Какие Session-ы слышит Linked machine; обрезанные тексты tool-ов | `src/main/agent/follow.ts`, `src/main/agent/brief.ts` (тесты: `test/contract/agent-follow.test.ts`) |
 | Вызовы на Linked machine, epoch, выданный ею уровень | `src/main/link/remote-calls.ts` |
 | Пути внутри Project-ов; Project-ы, локальные для этой Machine | `src/main/link/caller.ts` |
 | Keep awake; сообщения о сне; journal | `src/main/link/keep-awake.ts`, `src/main/link/sleep-notice.ts`, `src/main/link/log-file.ts` |
@@ -594,11 +635,13 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   `test/contract/link-window-state.test.ts` (новые адреса в открытом окне, подсказка о другом протоколе link),
   `test/contract/link-phone.test.ts` и `test/contract/link-phone-app.test.ts` (iPhone: связан без порта, без dial, его адреса,
   более старые сборки),
+  `test/contract/assistant-home-phone.test.ts` (iPhone как экран Assistant-а),
   `test/contract/linked-ipc.test.ts`,
   `test/contract/acceptance-linked.test.ts` (очередь и решение по связи, сборка из `hello`),
   `test/contract/schedules-linked.test.ts` (что Linked machine видит из Schedule-ов, пауза при каждом уровне).
 - Unit: `test/unit/link-checks.test.ts` (диапазоны адресов, `Host`), `test/unit/link-discovery.test.ts`,
   `test/unit/link-caller.test.ts`, `test/unit/link-tailscale.test.ts`, `test/unit/linked-read-only.test.tsx`,
+  `test/unit/link-power.test.ts` (обе блокировки сна и сообщения о сне),
   `test/unit/acceptance-linked-build.test.ts`.
 - e2e: `test/e2e/linked-machines.spec.ts` (соединение, отзыв, Settings, открытие Project-а),
   `test/e2e/linked-reconnect.spec.ts`, `test/e2e/linked-read-only.spec.ts`, `test/e2e/linked-sleep.spec.ts`,

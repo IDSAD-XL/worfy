@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest'
 import { accessOfMachine, shownAccess } from '../../src/main/assistant/home/access'
 import { olderOf } from '../../src/main/assistant/home/forward'
 import { digestOf, idOn, journalIdWith, outward, turn, type Names } from '../../src/main/assistant/home/ids'
-import { turnInput, turnScreen } from '../../src/main/assistant/home/screen'
+import { turnInput, turnScreen, withoutPaths } from '../../src/main/assistant/home/screen'
 import type { WindowItem } from '../../src/shared/assistant/window'
 import { HOME_OPS, homeScreenSchema, type HomeScreen } from '../../src/shared/ipc/assistant-home-view'
+import { ms } from '../time-scale'
 
 const [MAC, PC] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222']
 /** Both Machines have a Project of this id. */
@@ -58,6 +59,34 @@ const screen = (): HomeScreen => ({
   summary: { since: T, came: 2, done: 0, stopped: 0, waiting: 2, projects: [{ projectId: SAME, name: 'shop', came: 1, waiting: 1, urgent: 0 }, { projectId: null, name: 'This machine', came: 0, waiting: 0, urgent: 0 }], first: [ON_MAC, FAR], text: { shown: null, writing: false, problem: null, rating: null } },
   usage: { today: 0, week: 0, fiveHour: null, sevenDay: null, estimate: true },
   workHours: true,
+})
+
+// worfy-mobile ticket 07: what a phone reads of a failure names no folder of the computer, and with it the person.
+describe('an error for a phone', () => {
+  it.each([
+    ["EACCES: permission denied, open '/Users/user/Library/Application Support/worfy/window.json'", 'EACCES: permission denied, open [path]'],
+    ["ENOENT: no such file or directory, rename '/Users/user/Ann's notes/a.json' -> '/Users/user/b.json'", 'ENOENT: no such file or directory, rename [path]'],
+    ["EPERM: operation not permitted, open 'C:\\Users\\user\\App Data\\worfy\\window.json'", 'EPERM: operation not permitted, open [path]'],
+    ['"\\\\files\\ann\\notes.json" cannot be read', '[path] cannot be read'],
+    ['Could not read /Users/user/Application Support/home.json: it is broken', 'Could not read [path]: it is broken'],
+    ['Looked in ~/work/shop, then in D:/work/shop\nand gave up', 'Looked in [path], then in [path]\nand gave up'],
+    ['See file:///Users/user/a.html', 'See [path]'],
+    ['(/private/tmp/x.sock) is taken', '([path]'],
+  ])('%s', (said, heard) => {
+    expect(withoutPaths(said)).toBe(heard)
+  })
+
+  it.each(['Answer this on Mac', 'https://files.example.com/a/b: 404', 'Pick yes/no/later, or /clear', 'src/main/index.ts:12 and ../shared/a.ts', 'The Assistant is moving to PC. Last try: Update worfy on PC'])('%s: stays', (said) => {
+    expect(withoutPaths(said)).toBe(said)
+  })
+
+  it('a very long one costs a pass over it', () => {
+    const started = performance.now()
+    withoutPaths(`'/a/${'/b '.repeat(50_000)}`)
+    withoutPaths('/a/b: '.repeat(30_000))
+    withoutPaths("'/a/b ".repeat(5_000))
+    expect(performance.now() - started).toBeLessThan(ms(2_000))
+  })
 })
 
 describe('the access of the other Machine', () => {

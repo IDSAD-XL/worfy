@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore, type Dispatch, ty
 import { z } from 'zod'
 import { attachmentLines, baseName, MAX_ATTACHMENTS, messageText } from '../../shared/agent/attachments'
 import { personsQueued, type QueueSnapshot } from '../../shared/agent/events'
+import { lineFeeds } from '../../shared/chat/line-ends'
 import { messageMaskingSchema } from '../../shared/ipc/agent'
 import { MAY_HAVE_BEEN_SENT, PREVIOUS_MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
 import { PLACEHOLDER } from '../../shared/masking/placeholders'
@@ -11,7 +12,6 @@ import { invoke } from '../ipc'
 import { showToast } from '../toast/toasts'
 import { roomFor, WAIT_FOR_IMAGES, WAITS } from './attach-files'
 import { chipsFromStored, chipsToStored, chipOf, chipToken, goneChip, readChips, refsOf, type Chip } from './draft-attachments'
-import { lineFeeds } from './line-ends'
 
 // The draft of a chat input field (worfy-polish ticket 95): the text typed and not sent yet. It stays
 // when the field goes away — another Session picked in the Session view, another Project, a restart

@@ -8,7 +8,7 @@ import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { CLAUDE_CAPABILITIES } from '../../src/shared/vendors/capabilities'
 import { foregroundCalls } from '../../src/renderer/session/move-to-background'
-import type { QuoteComment } from '../../src/renderer/session/quote-comments'
+import type { QuoteComment } from '../../src/shared/chat/quote-comments'
 
 const readOnly = vi.hoisted(() => ({ hint: null as string | null }))
 vi.mock('../../src/renderer/projects/useProjects', async (importOriginal) => ({

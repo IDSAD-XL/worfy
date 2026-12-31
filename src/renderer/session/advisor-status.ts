@@ -1,5 +1,5 @@
 import type { AgentEvent } from '../../shared/agent/events'
-import { agentStatusLines, agentStatusOf, type AgentStatus, type AgentStatusLine } from './agent-status'
+import { agentStatusLines, agentStatusOf, type AgentStatus, type AgentStatusLine } from '../../shared/chat/agent-status'
 
 // The status line of a Product Session's chat (worfy-product-session ticket 29, owner 2026-11-09): the chat
 // hides tool calls, thinking and Subagents (product-session.ts, shownInProductChat), so while a turn runs one
@@ -7,7 +7,7 @@ import { agentStatusLines, agentStatusOf, type AgentStatus, type AgentStatusLine
 // main thread's line of the agent status module (agent-status.ts, worfy-agent-activity ticket 02), made from the
 // Session's events only; the model is not asked for it.
 
-export { toolStatus } from './agent-status'
+export { toolStatus } from '../../shared/chat/agent-status'
 
 /** What the advisor does now: the line, the step it belongs to, and when that step began (ms, null when unknown). */
 export type AdvisorStatusLine = AgentStatusLine

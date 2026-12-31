@@ -123,7 +123,7 @@ describe('the initial marks', () => {
   it('local: the state of the screen machine, every other link channel, the Harness and the first run', () => {
     const local = marked('local')
     // viewport.* (worfy-link ticket 06): the Canvas camera of the screen's own machine.
-    for (const name of ['projects.select', 'view.get', 'view.changed', 'notify.pending', 'notify.open', 'limits.open', 'limits.changed', 'app.version', 'viewport.get', 'viewport.set', 'shell.openExternal']) {
+    for (const name of ['projects.select', 'view.get', 'view.changed', 'notify.pending', 'notify.open', 'app.version', 'viewport.get', 'viewport.set', 'shell.openExternal']) {
       expect(local, name).toContain(name)
     }
     // A Browser's page is reached over CDP only on the Machine whose screen draws it (worfy-browser ticket 04, ADR-0078).
@@ -262,6 +262,15 @@ describe('the initial marks', () => {
     })
   })
 
+  // worfy-mobile ticket 21: a Linked machine sees the Limits and has no channel that writes them.
+  it('the Limits: limits.open and limits.changed are `project` and `read`, and the domain has no other channel', () => {
+    const limits = Object.fromEntries(channels.filter((channel) => channel.name.startsWith('limits.')).map((channel) => [channel.name, [channel.kind, channel.access, channel.use]]))
+    expect(limits).toEqual({
+      'limits.open': ['invoke', 'project', 'read'],
+      'limits.changed': ['event', 'project', 'read'],
+    })
+  })
+
   // worfy-polish ticket 208: Run at a code block runs a command with the owner's rights, so only a window of this Machine.
   it('Run at a code block: every terminal.snippet channel and event is `local`', () => {
     const snippet = channels.filter((channel) => channel.name.startsWith('terminal.snippet.'))
@@ -309,6 +318,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'agent.capabilities',
     'agent.commands',
     'agent.controls',
+    // Which Sessions the caller hears (worfy-mobile ticket 18): it narrows its own events and touches nobody else's.
+    'agent.follow',
     'agent.list',
     // The MCP servers of a Session and how each one is (worfy-mcp-live ticket 02): reading, as the Session's events.
     'agent.mcp',
@@ -426,6 +437,8 @@ describe('the read-or-write mark of `project` channels', () => {
     'ledger.read',
     // What the lines before a cache loss of a Session read (worfy-limits-ledger ticket 11): the same, for one Session.
     'ledger.cache',
+    // The Limits of this Machine (worfy-mobile ticket 21): a Linked machine gets a number in place of an account's label.
+    'limits.open',
     'orchestrator.view',
     // The Pinned Card of a Project (worfy-results ticket 09): pinned-card.json of its data folder is read.
     'pinnedCard.get',

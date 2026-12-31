@@ -18,9 +18,9 @@
 // the Project and the topic: a Mind map acts only on its own. The chat also tells the Mind map's cards how
 // to quote the messages it has loaded (publishQuotes): «#5 Advisor: “…”», as the prototype's card does.
 import { create } from 'zustand'
+import type { TranscriptItem } from '../../shared/chat/fold'
 import { mindMapNodeSchema, type MindMapNode } from '../../shared/product/mind-map'
 import { mindMapToolUseName, type MindMapToolName } from '../../shared/product/tools'
-import type { TranscriptItem } from '../session/fold'
 
 /**
  * What the calls under one message did to the node: `added` it, `changed` a node that was there, or

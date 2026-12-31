@@ -1,6 +1,6 @@
 import { IMAGE_LIMIT_BYTES, type AttachmentSource } from '../../shared/agent/attachments'
+import { scaledSize } from '../../shared/chat/quote-comments'
 import { base64Of } from './attach-files'
-import { scaledSize } from './quote-comments'
 
 // An image of a quote comment (worfy-polish ticket 102, owner's answer 3): its long side is scaled
 // down to IMAGE_EDGE px before it goes to main to be checked (agent.attach), so a Retina screenshot

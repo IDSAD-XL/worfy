@@ -5,7 +5,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { subagentLinesOf } from '../../src/renderer/claude-home/subagents'
-import { foldTranscript, subagentSteps } from '../../src/renderer/session/fold'
+import { foldTranscript, subagentSteps } from '../../src/shared/chat/fold'
 import { rowTime } from '../../src/renderer/session/row-time'
 import { acceptAgentEvent, useSessionLog, useSessionLogs } from '../../src/renderer/session/store'
 import { Transcript } from '../../src/renderer/session/Transcript'

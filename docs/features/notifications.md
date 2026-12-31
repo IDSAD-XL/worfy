@@ -81,7 +81,7 @@ a Dismiss button.
 | Kind | Stays | Buttons |
 |---|---|---|
 | `info`, `success` | 4 seconds | none |
-| `error` | until closed | none |
+| `error` | until closed; a refusal of the Limits also closes at their reset ([Terminal](terminal.md)) | none |
 | `action` | until closed | 1 to 3; a press runs the action and closes the toast |
 
 A toast without buttons is one row: the text, up to three lines, and Dismiss at its right. A toast with buttons puts them in
@@ -91,7 +91,7 @@ a second row under the text, at the right edge, so the text keeps the whole widt
   new one waits in a queue, and its time starts when it comes out.
 - A toast with a key replaces the one with the same key, in place, and its time starts again.
 - A toast of a Project shows only while that Project is active. An example is "Archived N finished sessions" with Undo.
-- The pointer or the keyboard focus on a toast stops its time. When both have left, the time starts again in full.
+- The pointer or the keyboard focus on a toast stops its time. When both have left, the time starts again in full; a refusal of the Limits whose reset has passed meanwhile closes then.
 - A toast never takes the focus. Tab reaches its buttons, and Esc on a toast in focus closes it and gives the focus back.
 - The stack moves out of the way. It goes into the first free band from the top of its column, clear of the toolbar, a view's
   header, the header of an Epic frame on the Canvas (its Run wave, Autopilot and Stop buttons), the minimap, an open dialog or menu, by a margin of 12 pixels. The place is measured again every 200 ms while a toast

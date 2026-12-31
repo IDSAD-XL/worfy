@@ -27,6 +27,7 @@
 // It errs on the side of hiding: a command that only looks like a secret loses a word, a secret that
 // does not look like one still goes out. Environment variables are never part of the context at all.
 
+import { execAll } from '../exec-all'
 import {
   AUTHORIZATION_SCHEME,
   COMMAND_START,
@@ -189,12 +190,12 @@ function isBase64Credential(word: string): boolean {
  * hidden when `text` has it after the escape or the scheme.
  */
 function hideTails(text: string, result: string): string {
-  const keys = new Set([...text.matchAll(AUTHORIZATION_SCHEME)].map((match) => match.groups?.value))
+  const keys = new Set([...execAll(text, AUTHORIZATION_SCHEME)].map((match) => match.groups?.value))
   let hidden = result.replace(/(\bauthorization[ \t]{0,8}[:=][ \t]{1,8}\[redacted\][ \t]{1,8})([^\s'"`,;\\]{1,512})/gi, (match, head: string, key: string) =>
     keys.has(key) ? `${head}${REDACTED}` : match,
   )
   for (const { whole, tail } of ESCAPED_VALUES) {
-    const tails = new Set([...text.matchAll(whole)].map(({ groups }) => `${groups?.name}=${groups?.tail}`))
+    const tails = new Set([...execAll(text, whole)].map(({ groups }) => `${groups?.name}=${groups?.tail}`))
     if (tails.size === 0) continue
     hidden = hidden.replace(new RegExp(String.raw`([A-Za-z_][A-Za-z0-9_]{0,127}=)\[redacted\]('?)(${tail})`, 'g'), (match, name: string, _quote: string, rest: string) =>
       tails.has(name + rest) ? name + REDACTED : match,

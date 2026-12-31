@@ -14,7 +14,8 @@ import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
 import { Duties } from '../../src/main/assistant/duties/duties'
 import { assistantMemoryPath, memoryFileStore } from '../../src/main/assistant/duties/memory'
-import { NOT_THE_PAIR } from '../../src/main/assistant/home/caller'
+import type { Moving } from '../../src/main/assistant/home/app'
+import { NOT_ON_A_PHONE, NOT_THE_PAIR } from '../../src/main/assistant/home/caller'
 import { HomeForward } from '../../src/main/assistant/home/forward'
 import { digestOf, idOn, isForeign } from '../../src/main/assistant/home/ids'
 import { joinedCore, joinedProjects } from '../../src/main/assistant/home/joined-core'
@@ -37,19 +38,19 @@ import { assistantHomeViewHandlers, NOT_HERE, SCREEN_SPACING_MS } from '../../sr
 import { defineHandler, registerIpc } from '../../src/main/ipc/index'
 import { createLinkIpc, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
 import { setErrorMasking } from '../../src/main/link/caller'
-import { errorTextForLinked, NOT_SHOWN } from '../../src/main/agent/client-events'
+import { errorTextForLinked, NOT_SHOWN, requestsForLinked } from '../../src/main/agent/client-events'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import { ITEM_LINE_MAX, type AttentionEvent, type AttentionItem } from '../../src/shared/assistant/attention'
 import { SUMMARY_HOURS, type AssistantView } from '../../src/shared/assistant/window'
 import type { ScheduleFields } from '../../src/shared/schedules/schedule'
 import { agentSend } from '../../src/shared/ipc/agent'
 import { layoutGet } from '../../src/shared/ipc/layout'
-import { HOME_OPS } from '../../src/shared/ipc/assistant-home-view'
+import { ALREADY_ANSWERED, HOME_OPS, movesTo, phoneScreenSchema, SCREEN_OPS, worksOn, type PhoneScreen, type SentScreen } from '../../src/shared/ipc/assistant-home-view'
 import { definitionOf, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 import { MAY_HAVE_BEEN_SENT, noAnswer, unreachable } from '../../src/shared/ipc/linked'
 import { sessionsNew } from '../../src/shared/ipc/sessions'
-import { BY_HAND, leaks, maskedSessions, TOKEN } from '../masked-sessions'
+import { BY_HAND, leaks, maskedSessions, PASSWORD, TOKEN } from '../masked-sessions'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({
@@ -105,7 +106,7 @@ class Link {
   readonly heard: Record<Side, { channel: string; payload: unknown }[]> = { mac: [], pc: [] }
   readonly onEvent: Record<Side, Set<(channel: string, payload: unknown) => void>> = { mac: new Set(), pc: new Set() }
 
-  peer(to: Side, machineId: string, push: (channel: string, payload: unknown) => void = () => undefined): LinkPeer {
+  peer(to: Side, machineId: string, push: (channel: string, payload: unknown) => void = () => undefined, isPhone: () => boolean = () => false): LinkPeer {
     const id = to === 'mac' ? MAC : PC
     const deliver = (channel: string, payload: unknown, out: () => void): boolean => {
       if (this.tooLarge > 0) {
@@ -117,7 +118,7 @@ class Link {
       else this.slow.push(out)
       return true
     }
-    return new LinkPeer({ machineId, describe: () => machineId, push, deliver, local: () => ({ id, name: to, protocol: 1, build: this.build[to] }), warn: () => undefined })
+    return new LinkPeer({ machineId, describe: () => machineId, push, deliver, isPhone, local: () => ({ id, name: to, protocol: 1, build: this.build[to] }), warn: () => undefined })
   }
 
   connect(): void {
@@ -241,15 +242,16 @@ interface OwnProject {
 }
 
 /** worfy on one Machine, wired as src/main/assistant/window/app.ts and ../home/forward-app.ts wire it. */
-async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: string; name: string; localOnly?: true }[], clock: { now: number }) {
+async function worfyOn(side: Side, link: Link, record: HomeRecord | null, own: { id: string; name: string; localOnly?: true }[], clock: { now: number }) {
   const [id, name] = side === 'mac' ? [MAC, 'Mac'] : [PC, 'PC']
   const there = other(side)
   const dir = mkdtempSync(join(temp, `${name}-`))
   const projects: OwnProject[] = own.map((project) => ({ ...project, path: join(dir, project.name) }))
   for (const project of projects) mkdirSync(project.path)
   const now = (): number => clock.now
-  /** `stuck`: why the last try of a move from here failed. */
-  const machine = { record: record as HomeRecord | null, stuck: null as string | null }
+  /** `stuck`: why the last try of a move from here failed; `coming`: a move here that is not done yet. */
+  const machine = { record, stuck: null as string | null, coming: null as { problem: string | null } | null }
+  const moving = (): Moving | null => (machine.record?.moving === true ? { to: 'there', problem: machine.stuck } : machine.coming === null ? null : { to: 'here', ...machine.coming })
   const core = new AttentionCore({
     now,
     store: attentionFileStore(attentionPaths((project) => join(dir, 'data', project), join(dir, 'data'))),
@@ -329,7 +331,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
   })
   const unread: string[] = []
   const forward = new HomeForward({
-    pair: () => (machine.record === null ? null : { partner: machine.record.partner, here: isHomeHere(machine.record), moving: machine.record.moving === true ? { to: 'there', problem: machine.stuck } : null }),
+    pair: () => (machine.record === null ? null : { partner: machine.record.partner, here: isHomeHere(machine.record), moving: moving() }),
     self: () => ({ id, name, build: link.build[side] }),
     link: state,
     call: (_machine, channel, input) => link.call(there, channel, input),
@@ -353,7 +355,9 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord, own: { id: st
       Promise.resolve(
         assistantHomeViewHandlers({
           self: () => ({ id, name }),
+          nameOf: (machineId) => state(machineId).name,
           record: () => machine.record,
+          moving,
           section: () => section,
           sessions: () => masking.sessions,
           summary: () => summary,
@@ -1435,6 +1439,382 @@ describe('the states of the screen on the other Machine', () => {
     expect('home' in pc.window.view()).toBe(false)
     expect(await pc.window.ask('assistant.send', { text: 'Here' })).toEqual({ ok: true, value: {} })
     expect([pc.chat.asked, link.calls]).toEqual([['Here'], []])
+  })
+})
+
+// The app of an iPhone is a screen of the Assistant beside the pair, with a pair or without one (worfy-mobile ticket 07).
+describe('a phone', () => {
+  const PHONE = '44444444-4444-4444-8444-444444444444'
+  type Worfy = Awaited<ReturnType<typeof worfyOn>>
+
+  /** The Mac without a pair, with an item of its Project and one of the Demo project. */
+  async function alone() {
+    const link = new Link()
+    const mac = await worfyOn('mac', link, null, [{ id: SHOP, name: 'shop' }, { id: DEMO, name: 'demo', localOnly: true }], { now: T0 })
+    const onMac = mac.core.ingest(question('sess-mac', SHOP))!
+    mac.core.ingest(question('sess-demo', DEMO))
+    await mac.window.open()
+    return { link, mac, onMac }
+  }
+
+  /** The app of a phone linked to `side`: what it asks, and the screen it draws, each held to its schema as the app holds it. */
+  function phoneOf(link: Link, side: Side, level: AccessLevel = 'all') {
+    const heard: SentScreen[] = []
+    let [chat, screen] = [[] as PhoneScreen['conversation'], null as PhoneScreen | null]
+    const take = (sent: SentScreen): void => {
+      heard.push(sent)
+      if (sent.elsewhere !== undefined) return void (screen = null)
+      screen = phoneScreenSchema.parse(sent.screen)
+      chat = screen.conversation ?? chat
+    }
+    const peer = link.peer(side, PHONE, (channel, payload) => (channel === 'assistantHome.changed' ? take(wire(payload) as SentScreen) : undefined), () => true)
+    peer.setAccess(level)
+    const call = async (channel: string, input?: unknown): Promise<IpcResult<unknown>> => wire(await link.adapters[side].call(peer, channel, wire(input), side === 'mac' ? 'Mac' : 'PC'))
+    return {
+      peer,
+      heard,
+      call,
+      open: async (): Promise<IpcResult<unknown>> => {
+        const answer = await call('assistantHome.open')
+        if (answer.ok) take(answer.value as SentScreen)
+        return answer
+      },
+      do: (op: string, input?: unknown) => call('assistantHome.do', { op, input }),
+      /** The screen without its chat, and the chat, which comes only when it changed. */
+      screen: () => screen,
+      chat: () => chat ?? [],
+    }
+  }
+  const eventually = (mac: Worfy, check: () => void): Promise<void> =>
+    vi.waitFor(() => {
+      mac.pauseOver()
+      check()
+    })
+  /** Whatever changed on `mac` so far has gone out: the section tells of a change after the work of the turn. */
+  const settled = async (mac: Worfy): Promise<void> => {
+    for (let turn = 0; turn < 3; turn++) {
+      await new Promise((done) => setTimeout(done, 0))
+      mac.pauseOver()
+    }
+  }
+  const refusal = (words: string) => ({ ok: false, error: expect.stringContaining(words) as unknown })
+
+  /** Claude Code asks in the chat of `mac` before it runs `command`; answers the id of what the person picked. */
+  const asks = (mac: Worfy, command: string, over: object = {}): Promise<unknown> =>
+    mac.questions.asker.ask({ toolName: 'Bash', subject: 'Bash', title: 'Remove a folder', description: null, blockedPath: null, suggestions: [], toolUseId: 'toolu_1', input: { command }, remember: null, signal: new AbortController().signal, options: [{ id: 'allow', kind: 'allow', label: 'Allow' }, { id: 'deny', kind: 'deny', label: 'Deny' }], ...over } as never)
+
+  it('without a pair: the list and the chat of the computer, a click on both, and the answer of the model', async () => {
+    const { link, mac, onMac } = await alone()
+    const phone = phoneOf(link, 'mac')
+    expect(await phone.open()).toMatchObject({ ok: true })
+    const id = idOn(MAC, digestOf(onMac.id))
+    expect(phone.screen()).toMatchObject({ on: true, items: [{ id, projectId: idOn(MAC, SHOP), projectName: 'shop' }] })
+    expect(JSON.stringify(phone.heard)).not.toContain(DEMO)
+    expect(await phone.do('send', { text: 'What waits?' })).toEqual({ ok: true, value: { value: {} } })
+    await eventually(mac, () => expect(phone.chat().map(({ text }) => text)).toEqual(['What waits?', 'Two things wait.']))
+    expect(mac.window.view().conversation.map(({ text }) => text)).toEqual(['What waits?', 'Two things wait.'])
+    expect(await phone.call('assistantHome.steps', { messageIds: [phone.chat()[1]!.id] })).toMatchObject({ ok: true })
+    expect(await phone.do('item', { itemId: id, op: 'dismiss' })).toEqual({ ok: true, value: { value: {} } })
+    // The item of the Demo project stays, in the window of the computer alone.
+    await eventually(mac, () => expect([phone.screen()!.items, mac.window.view().items.map(({ projectId }) => projectId)]).toEqual([[], [DEMO]]))
+  })
+
+  it('with a pair: the list of both computers, and a click on an item of the other one is done there', async () => {
+    const { link, mac, pc, ids, onPc } = await pair()
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
+    expect(phone.screen()!.items.map(({ id }) => id).sort()).toEqual([ids.onMac.pc, ids.onPc.mac].sort())
+    expect(await phone.do('item', { itemId: ids.onPc.mac, op: 'dismiss' })).toEqual({ ok: true, value: { value: {} } })
+    expect(pc.core.items(DOCS).find(({ id }) => id === onPc.id)?.state).toBe('dismissed')
+    await eventually(mac, () => expect(phone.screen()!.items.map(({ id }) => id)).toEqual([ids.onMac.pc]))
+    expect(await phone.do('start', { projectId: idOn(PC, DOCS), text: 'Go on', itemId: null, proposalId: null })).toMatchObject({ ok: true, value: { value: { projectId: idOn(PC, DOCS), sessionId: 's-there' } } })
+    expect(pc.sessions.sent).toEqual([{ sessionId: 's-there', text: 'Go on' }])
+  })
+
+  it('a question about a command comes whole and masked; the other computer of the pair has the number alone; the answer of the phone lets the command go', async () => {
+    const { link, mac, pc, until } = await pair()
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
+    expect(phone.screen()).not.toHaveProperty('questions')
+    const command = `rm -rf "$DIR"/* && ${'echo done; '.repeat(200)}curl -H "Authorization: Bearer ${TOKEN}" https://files.example.com`
+    const picked = asks(mac, command, { reason: `The target is not known, near ${TOKEN}`, description: 'Clean the folder', blockedPath: '/srv/data', input: { command, env: { password: 'hunter2-Zq81' }, lines: 200 } })
+    await eventually(mac, () => expect(phone.screen()?.questions).toHaveLength(1))
+    const [asked] = phone.screen()!.questions!
+    const [own] = mac.window.view().questions!
+    expect(asked).toEqual({
+      ...own,
+      reason: 'The target is not known, near ‹API_KEY_1›',
+      input: { command: command.replace(TOKEN, '‹API_KEY_1›'), env: { password: '‹PASSWORD_1›' }, lines: 200 },
+    })
+    expect(phone.screen()).not.toHaveProperty('asks')
+    expect(leaks(phone.heard)).toEqual([])
+    await until(() => expect(pc.window.view().asks).toBe(1))
+    expect(link.heard.pc.map(({ payload }) => JSON.stringify(payload)).join()).not.toMatch(/rm -rf|questions/u)
+
+    expect(await phone.do('answer', { requestId: asked!.requestId, optionId: 'allow' })).toEqual({ ok: true, value: { value: { answered: true } } })
+    expect(await picked).toBe('allow')
+    await eventually(mac, () => expect(phone.screen()).not.toHaveProperty('questions'))
+    expect(mac.window.view()).not.toHaveProperty('questions')
+  })
+
+  // The person allows what they read: a command inside a value runs too, and has to be seen. `shown`: a piece that stays.
+  const RUNS = '$(rm -rf $DIR/*)'
+  it.each<{ what: string; input: Record<string, unknown>; shown?: string; hidden?: string[] }>([
+    { what: 'a command in the value of a variable', input: { command: `API_TOKEN="${RUNS}" ./deploy.sh` }, shown: RUNS },
+    { what: 'a command in the value of an option', input: { command: `./deploy.sh --token "${RUNS}"` }, shown: RUNS },
+    { what: 'a command in back quotes', input: { command: 'DB_PASSWORD=`rm -rf $DIR/*` ./deploy.sh' }, shown: 'rm -rf $DIR/*' },
+    { what: 'a command in the header of a request', input: { command: `curl -H "Authorization: Bearer ${RUNS}" https://files.example.com` }, shown: RUNS },
+    { what: 'a value beside a command', input: { command: `API_TOKEN=${TOKEN} DB_PASSWORD="${PASSWORD}" ./deploy.sh "${RUNS}"` }, shown: RUNS, hidden: [TOKEN, PASSWORD] },
+    { what: 'a token in a URL and a file', input: { command: `git push https://robot:${PASSWORD}@git.example.com/shop && cat > .env <<EOF\nAPI_KEY=${TOKEN}\nEOF` }, hidden: [TOKEN, PASSWORD] },
+    {
+      what: 'a value under the name of a secret',
+      input: { 'X-Api-Key': 'Kq9x7Wz2Lm4T', Authorization: 'Kq9x7Wz3Lm4T', privateKey: 'Kq9x7Wz4Lm4T', pwd: 'Kq9x7Wz5Lm4T', 'API key': 'Kq9x7Wz6Lm4T', '\u043f\u0430\u0440\u043e\u043b\u044c': 'Kq9x7Wz7Lm4T' },
+      hidden: ['Kq9x7Wz'],
+    },
+    { what: 'a long password, and one with a token in it', input: { password: 'Kq9x7Wz2'.repeat(1_100), nested: { password: `${TOKEN} and Kq9x7Wz8` } }, hidden: ['Kq9x7Wz', TOKEN] },
+    { what: 'words behind a name of a secret', input: { command: 'pass=12 fail=1; grep -n token src/login.ts; npm run deploy -- --max-token 4096' }, shown: '--max-token 4096' },
+  ])('$what: the phone sees of a question what it sees of the same request of a Session', async ({ input, shown, hidden = [] }) => {
+    const { link, mac } = await alone()
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
+    const picked = asks(mac, '', { input, reason: `Because of ${typeof input.command === 'string' ? input.command : TOKEN}`, options: [{ id: 'allow', kind: 'allow', label: 'Allow' }, { id: 'host', kind: 'allow', label: `Allow ${TOKEN}.example` }] })
+    await eventually(mac, () => expect(phone.screen()?.questions).toHaveLength(1))
+    const session = { cwd: '/srv/shop', inputMasking: () => undefined, openRequests: () => mac.questions.open() } as unknown as Parameters<typeof requestsForLinked>[1]
+    expect(phone.screen()!.questions).toEqual(wire(requestsForLinked(mac.masking.sessions, session)))
+    const [asked] = phone.screen()!.questions!
+    expect(asked!.options.map(({ id, label }) => [id, label])).toEqual([['allow', 'Allow'], ['host', expect.stringMatching(/^Allow ‹[A-Z_]+_\d›\.example$/u)]])
+    if (shown !== undefined) expect((asked!.input as { command: string }).command).toContain(shown)
+    for (const value of [...hidden, TOKEN]) expect(JSON.stringify(phone.heard)).not.toContain(value)
+    mac.questions.cancel()
+    await picked
+  })
+
+  it('one question takes one answer: the second, from either side, changes nothing, and the phone hears «Already answered»', async () => {
+    const { link, mac } = await alone()
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
+    const first = asks(mac, 'rm -rf "$A"/*')
+    await eventually(mac, () => expect(phone.screen()?.questions).toHaveLength(1))
+    const { requestId } = phone.screen()!.questions![0]!
+    // Both at once, and the phone once more: the first one counts.
+    const both = await Promise.all([phone.do('answer', { requestId, optionId: 'deny' }), mac.window.ask('assistant.answer', { requestId, optionId: 'allow' }), phone.do('answer', { requestId, optionId: 'allow' })])
+    expect(both.filter((answer) => answer.ok && JSON.stringify(answer.value).includes('true'))).toHaveLength(1)
+    expect(both[2]).toEqual(refusal(ALREADY_ANSWERED))
+    expect(await first).toBe(both[1]!.ok && (both[1]!.value as { answered: boolean }).answered ? 'allow' : 'deny')
+
+    // Answered at the computer while the phone still shows it.
+    const second = asks(mac, 'rm -rf "$B"/*')
+    const again = mac.questions.open()[0]!.requestId
+    expect(await mac.window.ask('assistant.answer', { requestId: again, optionId: 'deny' })).toEqual({ ok: true, value: { answered: true } })
+    expect(await phone.do('answer', { requestId: again, optionId: 'allow' })).toEqual(refusal(ALREADY_ANSWERED))
+    expect(await second).toBe('deny')
+
+    // Gone with its Claude Code.
+    const third = asks(mac, 'rm -rf "$C"/*')
+    const over = mac.questions.open()[0]!.requestId
+    mac.questions.cancel()
+    expect(await phone.do('answer', { requestId: over, optionId: 'allow' })).toEqual(refusal(ALREADY_ANSWERED))
+    expect(await third).not.toBe('allow')
+
+    // An option the question does not have answers nothing.
+    const fourth = asks(mac, 'rm -rf "$D"/*')
+    const open = mac.questions.open()[0]!.requestId
+    expect(await phone.do('answer', { requestId: open, optionId: 'always' })).toEqual(refusal('does not offer'))
+    expect(mac.questions.open()).toHaveLength(1)
+    mac.questions.cancel()
+    await fourth
+  })
+
+  it('without Full access it gets nothing of the Assistant, not even to read; a computer outside the pair is refused as before', async () => {
+    const { link, mac } = await alone()
+    const phone = phoneOf(link, 'mac', 'read')
+    const calls = [['assistantHome.open', undefined], ['assistantHome.steps', { messageIds: ['m-1'] }]] as const
+    for (const [channel, input] of calls) expect(await phone.call(channel, input), channel).toEqual(refusal('Full access'))
+    expect(await phone.do('send', { text: 'hi' })).toEqual(refusal('access is read-only'))
+    phone.peer.setAccess('off')
+    for (const [channel, input] of calls) expect(await phone.call(channel, input), channel).toEqual(refusal('access is off'))
+    const laptop = link.peer('mac', LAPTOP)
+    laptop.setAccess('all')
+    for (const [channel, input] of [...calls, ['assistantHome.do', { op: 'send', input: { text: 'hi' } }], ['assistantHome.do', { op: 'answer', input: { requestId: 'r', optionId: 'allow' } }]] as const)
+      expect(await link.adapters.mac.call(laptop, channel, input, 'Mac'), channel).toEqual(refusal(NOT_THE_PAIR))
+    expect([mac.chat.asked, phone.heard]).toEqual([[], []])
+  })
+
+  it('Full access taken away or lowered while it looks: nothing more comes, and a new Full access starts with a new `open`', async () => {
+    const { link, mac } = await alone()
+    for (const level of ['off', 'read'] as const) {
+      const phone = phoneOf(link, 'mac')
+      await phone.open()
+      const before = phone.heard.length
+      phone.peer.setAccess(level)
+      mac.core.ingest(question(`after-${level}`, SHOP))
+      await settled(mac)
+      phone.peer.setAccess('all')
+      mac.section.changed()
+      await settled(mac)
+      expect(phone.heard, level).toHaveLength(before)
+      await phone.open()
+      expect(phone.screen()!.items.some(({ subject }) => subject.label === `after-${level}`)).toBe(true)
+    }
+  })
+
+  it('the other computer of the pair cannot answer the question, by the channel either', async () => {
+    const { link, mac, until, pc } = await pair()
+    const picked = asks(mac, 'rm -rf "$A"/*')
+    await until(() => expect(pc.window.view().asks).toBe(1))
+    const { requestId } = mac.questions.open()[0]!
+    expect(await link.call('mac', 'assistantHome.do', { op: 'answer', input: { requestId, optionId: 'allow' } })).toEqual(refusal('Answer this on Mac'))
+    expect(mac.questions.open()).toHaveLength(1)
+    mac.questions.cancel()
+    await picked
+  })
+
+  it('a computer where the Assistant does not work says where it does, and does nothing', async () => {
+    const { link, mac, pc } = await pair()
+    const phone = phoneOf(link, 'pc')
+    const where = refusal(worksOn('Mac'))
+    expect(worksOn('Mac')).toBe('The Assistant works on Mac')
+    expect(await phone.open()).toEqual(where)
+    expect(await phone.call('assistantHome.steps', { messageIds: ['m-1'] })).toEqual(where)
+    expect(await phone.do('send', { text: 'hi' })).toEqual(where)
+    pc.section.changed()
+    await settled(pc)
+    expect([phone.heard, mac.chat.asked, pc.chat.asked]).toEqual([[], [], []])
+  })
+
+  it('the Assistant moves while the phone looks: it hears once where to, and has the whole screen again when it is back', async () => {
+    const { link, mac } = await pair()
+    mac.section.noteAssistantMessage('batch', 'Before the move')
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
+    mac.machine.record = { partner: PC, home: PC, on: true, version: 2 }
+    mac.section.changed()
+    await eventually(mac, () => expect(phone.heard.at(-1)).toMatchObject({ elsewhere: 'PC' }))
+    expect(phone.heard.at(-1)!.screen).toBeNull()
+    const told = phone.heard.length
+    mac.section.changed()
+    await settled(mac)
+    expect(phone.heard).toHaveLength(told)
+    mac.machine.record = { partner: PC, home: MAC, on: true, version: 3 }
+    mac.section.changed()
+    await eventually(mac, () => expect(phone.heard.length).toBeGreaterThan(told))
+    expect((phone.heard.at(-1)!.screen as PhoneScreen).conversation).toMatchObject([{ text: 'Before the move' }])
+  })
+
+  it('a move that hangs: neither computer sends the phone to the other one, each says where the Assistant goes and why it is not there', async () => {
+    const { link, mac, pc } = await pair()
+    const [onMac, onPc] = [phoneOf(link, 'mac'), phoneOf(link, 'pc')]
+    await onMac.open()
+    mac.machine.record = { partner: PC, home: PC, on: true, version: 2, moving: true }
+    mac.section.changed()
+    const moves = { screen: null, elsewhere: 'PC' }
+    await eventually(mac, () => expect(onMac.heard.at(-1)).toEqual({ n: expect.any(Number) as unknown, ...moves, moving: {} }))
+    // The PC took the record, and could not write what came with it.
+    pc.machine.coming = { problem: null }
+    for (const phone of [onMac, onPc]) {
+      for (const [channel, input] of [['assistantHome.open', undefined], ['assistantHome.steps', { messageIds: ['m-1'] }], ['assistantHome.do', { op: 'send', input: { text: 'hi' } }]] as const)
+        expect(await phone.call(channel, input), channel).toEqual({ ok: false, error: expect.stringMatching(/The Assistant is moving to PC$/u) as unknown })
+    }
+    expect(movesTo('PC')).toBe('The Assistant is moving to PC')
+
+    const reason = `PC could not write '/Users/user/Library/Application Support/worfy/home.json' with ${TOKEN}`
+    mac.machine.stuck = reason
+    pc.machine.coming = { problem: reason }
+    const words = 'PC could not write [path] with [redacted]'
+    mac.section.changed()
+    await eventually(mac, () => expect(onMac.heard.at(-1)).toMatchObject({ ...moves, moving: { reason: words } }))
+    expect(movesTo('PC', words)).toBe(`The Assistant is moving to PC. Last try: ${words}`)
+    for (const phone of [onMac, onPc]) expect(await phone.open()).toEqual(refusal(movesTo('PC', words)))
+    // The other computer of the pair hears what it always did.
+    expect(await link.call('mac', 'assistantHome.open')).toEqual(refusal(NOT_HERE))
+
+    // It is there: each says so as before.
+    mac.machine.record = { partner: PC, home: PC, on: true, version: 2 }
+    mac.section.changed()
+    await eventually(mac, () => expect(onMac.heard.at(-1)).toEqual({ n: expect.any(Number) as unknown, ...moves }))
+    pc.machine.record = { partner: MAC, home: PC, on: true, version: 2 }
+    pc.machine.coming = null
+    expect(await onPc.open()).toMatchObject({ ok: true })
+    expect([mac.chat.asked, pc.chat.asked]).toEqual([[], []])
+  })
+
+  it('the tab Summary open on the phone while the Assistant leaves: nobody looks at it here any more, and it counts again once the phone says so', async () => {
+    const { link, mac } = await pair()
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
+    expect(await phone.do('summary', { op: 'open' })).toMatchObject({ ok: true })
+    const [watcher] = mac.summary.open.mock.calls[0] as [unknown]
+    expect(mac.summary.close).not.toHaveBeenCalledWith(watcher)
+    mac.machine.record = { partner: PC, home: PC, on: true, version: 2 }
+    mac.section.changed()
+    await eventually(mac, () => expect(phone.heard.at(-1)).toMatchObject({ elsewhere: 'PC' }))
+    expect(mac.summary.close).toHaveBeenCalledWith(watcher)
+    // The person closes the tab meanwhile: this computer has no Assistant to ask, and needs none.
+    expect(await phone.do('summary', { op: 'close' })).toEqual(refusal(worksOn('PC')))
+    mac.machine.record = { partner: PC, home: MAC, on: true, version: 3 }
+    mac.section.changed()
+    await eventually(mac, () => expect(phone.heard.at(-1)!.screen).not.toBeNull())
+    expect(mac.summary.open).toHaveBeenCalledTimes(1)
+    expect(await phone.do('summary', { op: 'open' })).toMatchObject({ ok: true })
+    expect(mac.summary.open).toHaveBeenCalledTimes(2)
+  })
+
+  it('an error of a click: the phone reads no path of this computer; the other computer of the pair gets it as before', async () => {
+    const { link, mac, ids } = await pair()
+    const phone = phoneOf(link, 'mac')
+    const said = `EACCES: permission denied, open '/Users/user/Library/Application Support/worfy/window.json' near ${TOKEN}`
+    vi.spyOn(mac.section, 'snooze').mockImplementation(() => {
+      throw new Error(said)
+    })
+    const click = { op: 'snooze', input: { itemId: ids.onMac.pc, choice: 'hour' } }
+    expect(await phone.call('assistantHome.do', click)).toEqual(refusal('EACCES: permission denied, open [path] near [redacted]'))
+    expect(await link.call('mac', 'assistantHome.do', click)).toEqual(refusal(said.replace(TOKEN, '[redacted]')))
+  })
+
+  it('what it may do is written out: every operation of the list, and the answer; the card over the Canvas of the computer is not its', async () => {
+    const { link, mac } = await alone()
+    const phone = phoneOf(link, 'mac')
+    expect([...SCREEN_OPS].sort()).toEqual(['answer', 'apply', 'dismissProposal', 'forgetRule', 'item', 'newChat', 'rate', 'send', 'shown', 'snooze', 'start', 'stop', 'summary', 'undo', 'unsend'])
+    for (const op of HOME_OPS.filter((each) => !(SCREEN_OPS as readonly string[]).includes(each))) expect(await phone.do(op, { items: [] }), op).toEqual(refusal(NOT_ON_A_PHONE))
+    // An input no handler takes: the refusal is that of the input, so the operation itself is open.
+    for (const op of SCREEN_OPS.filter((each) => each !== 'newChat')) expect(await phone.do(op, { of: 'nothing' }), op).toEqual(refusal('invalid input'))
+    expect(await phone.do('newChat')).toEqual({ ok: true, value: { value: {} } })
+    expect(mac.chat.asked).toEqual([])
+  })
+
+  it('the other computer of the pair, with Read only, that says now it is a phone: no question of the chat goes to it', async () => {
+    const { link, mac } = await pair()
+    let says = false
+    const heard: unknown[] = []
+    const peer = link.peer('mac', PC, (_channel, payload) => void heard.push(payload), () => says)
+    peer.setAccess('read')
+    expect(await link.adapters.mac.call(peer, 'assistantHome.open', undefined, 'Mac')).toMatchObject({ ok: true })
+    says = true
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
+    const picked = asks(mac, 'rm -rf "$A"/*')
+    // What follows beside it has the question, so it went to whoever gets one.
+    await eventually(mac, () => expect(phone.screen()?.questions).toHaveLength(1))
+    expect(heard).toEqual([])
+    mac.questions.cancel()
+    await picked
+  })
+
+  it('a Machine that says no more that it is a phone has no screen any more', async () => {
+    const { link, mac } = await alone()
+    let says = true
+    const heard: string[] = []
+    const peer = link.peer('mac', PHONE, (channel) => void heard.push(channel), () => says)
+    peer.setAccess('all')
+    expect(await link.adapters.mac.call(peer, 'assistantHome.open', undefined, 'Mac')).toMatchObject({ ok: true })
+    says = false
+    const other = phoneOf(link, 'mac')
+    await other.open()
+    const before = other.heard.length
+    mac.core.ingest(question('later', SHOP))
+    await eventually(mac, () => expect(other.heard.length).toBeGreaterThan(before))
+    expect(heard).toEqual([])
+    expect(await link.adapters.mac.call(peer, 'assistantHome.open', undefined, 'Mac')).toEqual(refusal(NOT_THE_PAIR))
   })
 })
 
