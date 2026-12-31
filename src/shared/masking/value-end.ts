@@ -20,7 +20,7 @@ export interface Span {
 /** How far behind a value, and into a substitution, is read. The bound keeps the time linear on a line of many values. */
 const LOOK = 500
 /** Whether a value may have an end inside it: most have none of these marks. */
-export const HAS_MARK =/[;&|<>()`]/
+export const HAS_MARK = /[;&|<>()`]/
 
 function matchesAt(text: string, pattern: RegExp, at: number): boolean {
   pattern.lastIndex = at
