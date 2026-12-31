@@ -20,10 +20,19 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 - [ ] push пришёл на iPhone при закрытом приложении и после перезагрузки с одной разблокировкой;
 - [ ] испорченный шифр показывает общую строку;
+  - evidence: test-run pass · `npm run swift --prefix mobile` exit 0 (testEverySampleOpensOrShowsTheGeneralLine) · mac - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
 - [ ] `expo prebuild --clean` даёт то же расширение, или в «Итог» — решение держать `ios/` в git;
+  - evidence: test-run pass · two runs of `expo prebuild --platform ios --no-install --clean` exit 0, `diff -r` of both ios folders exit 0 · mac - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
+  - evidence: test-run pass · `npm test --prefix mobile` exit 0 (push-extension.test.ts) · mac - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
 - [ ] записано, запускает ли расширение Simulator;
+  - evidence: commit pass · feat(mobile): the iPhone opens a sealed push while the app is closed (worfy-mobile/23) · - - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
 - [ ] нажатие на push открывает закрытое приложение и отдаёт ему id пункта.
+  - evidence: test-run pass · `npm run uitest --prefix mobile` exit 0 (testAPushOpensTheThingItIsAbout) · mac - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
+  - evidence: screenshot pass · `../evidence/23-pressed-light.png` · mac dev · 329ed1f18db4c1f875effa322d2be06ad595c3b2 · scrub: 2026-12-31
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+  - evidence: screenshot pass · `../evidence/23-allow-light.png` · mac dev · 329ed1f18db4c1f875effa322d2be06ad595c3b2 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/23-off-dark.png` · mac dev · 329ed1f18db4c1f875effa322d2be06ad595c3b2 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/23-allow-large.png` · mac dev · 329ed1f18db4c1f875effa322d2be06ad595c3b2 · scrub: 2026-12-31
 
 ## Проверка на настоящем iPhone
 
