@@ -1527,14 +1527,14 @@ describe('a phone', () => {
     await phone.open()
     expect(phone.screen()).not.toHaveProperty('questions')
     const command = `rm -rf "$DIR"/* && ${'echo done; '.repeat(200)}curl -H "Authorization: Bearer ${TOKEN}" https://files.example.com`
-    const picked = asks(mac, command, { reason: `The target is not known, near ${TOKEN}`, description: 'Clean the folder', blockedPath: '/srv/data', input: { command, env: { password: 'hunter2-Zq81' }, timeout: 600_000 } })
+    const picked = asks(mac, command, { reason: `The target is not known, near ${TOKEN}`, description: 'Clean the folder', blockedPath: '/srv/data', input: { command, env: { password: 'hunter2-Zq81' }, lines: 200 } })
     await eventually(mac, () => expect(phone.screen()?.questions).toHaveLength(1))
     const [asked] = phone.screen()!.questions!
     const [own] = mac.window.view().questions!
     expect(asked).toEqual({
       ...own,
       reason: 'The target is not known, near [redacted]',
-      input: { command: command.replace(TOKEN, '[redacted]'), env: { password: '[redacted]' }, timeout: 600_000 },
+      input: { command: command.replace(TOKEN, '[redacted]'), env: { password: '[redacted]' }, lines: 200 },
     })
     expect(phone.screen()).not.toHaveProperty('asks')
     expect(leaks(phone.heard)).toEqual([])
