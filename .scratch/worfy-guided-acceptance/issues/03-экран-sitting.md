@@ -113,6 +113,7 @@ Source: [spec.md](../spec.md), «Как это выглядит для чело�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
 - [ ] e2e: от Start checking до Send на трёх пунктах; снимки в обеих темах, 1280 и 700 px, сравнены с прототипом.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 · mac - · 6ac43f991ab2eaf8eba54649386808393261f0f1
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Итог
