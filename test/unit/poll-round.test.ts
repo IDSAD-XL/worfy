@@ -550,6 +550,9 @@ describe('options: the rows of the table in spec.md', () => {
     ] as const)
       expect([body, labels(one(body, '(a).'))]).toEqual([body, names])
     expect(labels(one('Which quarter?\n\n(a) Q1\n(b) Q2', '(a).'))).toEqual(['Q1', 'Q2'])
+    // One letter alone begins its line, and the text itself may begin with one.
+    expect(labels(one('Which quarter?\n\n(a) Q1 (b) Q2', '(a).'))).toEqual(['Q1', 'Q2'])
+    expect(labels(one('(a) S3\n(b) Disk, if Q1 is (a)', '(a).'))).toEqual(['S3', 'Disk, if Q1 is (a)'])
   })
 
   it('the answer to another question makes no choice out of facts', () => {
