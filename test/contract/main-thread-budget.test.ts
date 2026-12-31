@@ -36,6 +36,8 @@ import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
+import { homeHandlers } from '../../src/main/ipc/home'
+import { LinkSender } from '../../src/main/link/ipc-adapter'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import { touchSession } from '../../src/main/push/transcripts'
 import { DocsWatcher } from '../../src/main/docs/watch'
@@ -71,6 +73,8 @@ import { CARD_PICTURE_FILE_PATTERN } from '../../src/shared/images'
 import { CARD_FILE_CHUNK_BYTES } from '../../src/shared/ipc/cards'
 import type { AgentTurnAnswer } from '../../src/shared/ipc/claude-home'
 import { RESULT_FILE_LIMIT_BYTES } from '../../src/shared/ipc/results'
+import { doneTicket, HomeStandIn, said } from '../home-parts'
+import { maskedSessions } from '../masked-sessions'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -505,6 +509,67 @@ async function asksHub(): Promise<void> {
   expect(sent).toBeGreaterThan(0)
 }
 
+let homeRuns = 0
+
+/**
+ * The phone's answer for all Projects (worfy-mobile ticket 17, `home.watch`): 20 Projects of the sizes a usual computer
+ * has over stand-ins that answer from memory (test/home-parts.ts), a real hub of Asks and real Masking, and a phone that
+ * takes patches. The usual Projects have the 500 Tickets of the heavy model, and the first chat of each the transcript of
+ * the heavy Session, whose end is read once. Every 10 ms the chats of one Project take a step, every 50 ms a Ticket file
+ * of one changes, every 70 ms its Asks, every 90 ms its run. The push scheduler's clock runs ten times as fast.
+ */
+async function homeWatched(): Promise<void> {
+  const root = user.workflow.root
+  asksModel ??= (await readWorkflow({ root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(root), git: async (_cwd, args) => (args[0] === 'worktree' ? worktreeList() : '') }, async (_cwd, ref) => JSON.stringify({ ...user.workflow.epicStatus, ref: ref ?? 'main' }))).model
+  const { tickets } = asksModel
+  const dir = join(user.dataDir, `home-${++homeRuns}`)
+  const { sessions } = maskedSessions(dir)
+  const stand = new HomeStandIn(dir, { now: HEAVY_NOW, sessions, asksGapMs: 100 })
+  stand.addTwenty()
+  for (const project of stand.projects) {
+    if (project.chats.length === 0) continue
+    project.model = { ...project.model!, tickets: [...project.model!.tickets, ...tickets] }
+    stand.transcripts.set(project.chats[0]!.sessionId!, user.session.transcript)
+  }
+  const push = new PushScheduler({ now: () => performance.now() * 10, setTimeout: (run, after) => setTimeout(run, after / 10).unref(), clearTimeout: (timer) => clearTimeout(timer as NodeJS.Timeout) })
+  let sent = 0
+  let patches = 0
+  const phone = new LinkSender(
+    'phone',
+    'project',
+    () => undefined,
+    () => ({ id: 'desk', name: 'desk' }) as never,
+    true,
+    (_channel, payload, out) => {
+      sent += 1
+      if (JSON.stringify(payload).includes('"patch"')) patches += 1
+      setImmediate(out)
+      return true
+    },
+    () => true,
+    () => true,
+  )
+  const [watch] = homeHandlers(push, () => stand.parts())
+  try {
+    const first = (await watch!.handle({} as never, { event: { sender: phone } as never })) as { result: { ok: boolean; value: { projects: unknown[] } } }
+    expect(first.result.value.projects.length).toBe(20)
+    let tick = 0
+    await poll(10, POLL_FOR_MS, async () => {
+      tick += 1
+      const project = stand.projects[tick % stand.projects.length]!
+      for (const { sessionId } of project.chats) stand.event(sessionId!, said(`Step ${tick}: the refund of a split payment goes back to each card in its share`, HEAVY_NOW + tick))
+      if (tick % 5 === 0) stand.tickets(project.id, [doneTicket('returns', tick, `Ticket ${tick}`, HEAVY_NOW), ...project.model!.tickets.slice(-tickets.length)])
+      if (tick % 7 === 0) stand.ask(project.id, { ...project.asks, readyToCheck: [] })
+      if (tick % 9 === 0 && project.autopilot !== null) stand.run(project.id, { ...project.autopilot, revision: tick })
+    })
+  } finally {
+    phone.destroy()
+    push.dispose()
+  }
+  // The scenario measures Projects that were built again and sent, by their patches.
+  expect([sent > 3, patches > 3], `${sent} sent, ${patches} of them patches`).toEqual([true, true])
+}
+
 /** A PR of a Ticket branch as gh answers it: 20 commits, the Gate's comments, the agents' marks. */
 function ticketPr(branch: string, n: number): Record<string, unknown> {
   const at = (minutes: number) => new Date(HEAVY_NOW - 86_400_000 + minutes * 60_000).toISOString()
@@ -712,6 +777,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['docs-watch', docsWatch],
   ['session-fork', sessionFork],
   ['asks-hub', asksHub],
+  ['home', homeWatched],
   ['ticket-path', ticketPaths],
   ['results-list', resultsList],
   ['results-small-pictures', smallPictures],

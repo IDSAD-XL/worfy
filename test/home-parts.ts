@@ -115,6 +115,8 @@ export class HomeStandIn {
   timing: HomeParts['timing']
   readonly projectList = new Told<[]>()
   readonly chatViews = new Told<[ChatView & { projectId: string }]>()
+  /** A new name of a Session Node, an archive. */
+  readonly nodeChanges = new Told<[string]>()
   readonly events = new Told<[string, AgentEvent]>()
   readonly autopilots = new Told<[string]>()
   readonly lines = new Told<[JournalEvent]>()
@@ -146,7 +148,7 @@ export class HomeStandIn {
 
   /** How many listen to a source now. */
   get listening(): number {
-    const told = [this.projectList, this.chatViews, this.events, this.autopilots, this.lines, this.schedulesChanged, this.askChanges]
+    const told = [this.projectList, this.chatViews, this.nodeChanges, this.events, this.autopilots, this.lines, this.schedulesChanged, this.askChanges]
     return told.reduce((sum, { listeners }) => sum + listeners.size, 0) + this.workflows.size + this.hub.subscriberCount
   }
 
@@ -208,7 +210,7 @@ export class HomeStandIn {
       chats: (projectId) => this.of(projectId).chats,
       onChat: this.chatViews.on,
       orchestrator: (projectId) => this.of(projectId).orchestrator,
-      nodes: { name: (projectId, sessionId) => this.of(projectId).titles.get(sessionId) ?? null, saved: () => null },
+      nodes: { name: (projectId, sessionId) => this.of(projectId).titles.get(sessionId) ?? null, saved: () => null, onChange: this.nodeChanges.on },
       title: () => Promise.resolve(null),
       transcript: async (sessionId) => {
         await this.reading('transcript', sessionId)

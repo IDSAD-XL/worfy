@@ -12,7 +12,7 @@ import { homeProjectOf, NO_FACTS, type ChatFacts, type HomeFacts } from '../../s
 import { homeRunOf, placeInPlan, STOPPED_SHOWN_MS, type RunSources } from '../../src/main/home/run'
 import { homeSources } from '../../src/main/home/sources'
 import { LastMoves, lastMoveIn, stepOf } from '../../src/main/home/steps'
-import { homeSchema, HOME_MAX, HOME_NOW_MAX, HOME_TITLE_MAX, type Home } from '../../src/shared/ipc/home'
+import { homePatchOf, homeSchema, HOME_MAX, HOME_NOW_MAX, HOME_TITLE_MAX, type Home } from '../../src/shared/ipc/home'
 import type { Ask, AskVerb } from '../../src/shared/asks/asks'
 import { parseWavePlan } from '../../src/shared/workflow/wave-plan'
 import { autopilotState, doneTicket, HomeStandIn, HOUR, line, pastRun, said, schedule, ticket, toolUse } from '../home-parts'
@@ -258,6 +258,31 @@ describe('the answer for all Projects', () => {
     expect(project.finished[0]).toMatchObject({ epic: 'payments', num: 1, pr: 100 })
   })
 
+  it('for 20 Projects of a usual computer fits in 100 KB, and a change of one is a small part of it', async () => {
+    const stand = new HomeStandIn(dir)
+    stand.addTwenty()
+    const bench = keeping(stand)
+    await settled(stand, bench)
+    stand.speak()
+    bench.state.clock += MOTION_MS
+    const before = await bench.read()
+    const bytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value), 'utf8')
+    const of = (size: string): number => bytes(before.projects.find(({ id }) => id.startsWith(size)))
+    expect(before.projects.length).toBe(20)
+    expect(bytes(before)).toBeLessThanOrEqual(100 * 1024)
+    const patchAfter = async (id: string): Promise<number> => {
+      bench.state.clock += MOTION_MS
+      stand.event(stand.of(id).chats[0]!.sessionId!, said('The next step of the work on the refunds of split payments', NOW + bench.state.clock))
+      return bytes(homePatchOf(before, await bench.read()))
+    }
+    const [usual, busy] = [await patchAfter('usual-00000013'), await patchAfter('busy-00000018')]
+    expect(usual).toBeLessThan(6 * 1024)
+    // Both of them since `before`.
+    expect(busy).toBeLessThan(20 * 1024)
+    console.info(`[home] 20 Projects: ${bytes(before)} bytes; a quiet one ${of('quiet')}, a usual one ${of('usual')}, a busy one ${of('busy')}; the patch of a usual one ${usual}, of a usual and a busy one ${busy}`)
+    bench.keeper.closed()
+  })
+
   it('a Project of which one thing changed is built again, and no other', async () => {
     const stand = new HomeStandIn(dir)
     for (const n of [1, 2, 3]) stand.addSized('usual', n)
@@ -376,6 +401,28 @@ describe('the answer for all Projects', () => {
     stand.tickets(id, stand.of(id).model!.tickets, { source: { ref: 'refs/heads/main', sha: 'b2', updatedAt: null, notice: null } })
     await bench.read()
     expect(costly()).toEqual([`spec ${id}`])
+    bench.keeper.closed()
+  })
+
+  it('hears the new name of a chat, and an Orchestrator that takes its own id only after the event that told of it', async () => {
+    const stand = new HomeStandIn(dir)
+    const { id, orchestrator, titles } = stand.addSized('usual', 1)
+    const bench = keeping(stand)
+    await settled(stand, bench)
+    const { touches } = bench.state
+    titles.set(stand.of(id).chats[0]!.sessionId!, 'The returns page')
+    stand.nodeChanges.tell(id)
+    expect(bench.state.touches).toBe(touches + 1)
+    expect((await bench.read()).projects[0]!.live.map(({ title }) => title)).toContain('The returns page')
+
+    // The registry tells of the event before the Orchestrator's own view has the id.
+    stand.event('sdk-id', { type: 'renamed', from: orchestrator!.sessionId! } as never)
+    stand.of(id).orchestrator = { ...orchestrator!, sessionId: 'sdk-id', state: 'busy' }
+    await until(() => expect(bench.state.touches).toBe(touches + 2))
+    expect((await bench.read()).projects[0]!.orchestrator).toMatchObject({ sessionId: 'sdk-id', state: 'busy' })
+    bench.state.clock += MOTION_MS
+    stand.event('sdk-id', said('The Wave goes on', NOW))
+    expect((await bench.read()).projects[0]!.orchestrator!.now).toBe('The Wave goes on')
     bench.keeper.closed()
   })
 

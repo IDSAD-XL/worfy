@@ -68,7 +68,7 @@ export interface HomeParts {
   onChat: (listener: (view: ChatView & Pick<SessionNodeView, 'projectId'>) => void) => () => void
   orchestrator: (projectId: string) => OrchestratorNow | null
   /** The names of the chats' Nodes, and what the title of their history is read by. */
-  nodes: Pick<AskNodeParts, 'name' | 'saved'>
+  nodes: Pick<AskNodeParts, 'name' | 'saved' | 'onChange'>
   title: ReadSessionTitle
   /** The transcript of a live Session; null when its history is no file. */
   transcript: (sessionId: string) => Promise<string | null>
@@ -97,8 +97,8 @@ const TURNS_OF_A_CHAT: ReadonlySet<AgentEvent['type']> = new Set(['state', 'init
 /** What a listening keeps; all of it goes with it. */
 interface Heard {
   asks: Map<string, readonly Ask[]>
-  /** The Project of each Session asked for; null for one of no chat. */
-  projectOf: Map<string, string | null>
+  /** The Project of each Session that has told of itself. */
+  projectOf: Map<string, string>
   /** The last view of each Session Node (viewKey). */
   views: Map<string, string>
   runs: Map<string, Promise<JournalEvent[][]>>
@@ -190,9 +190,10 @@ export function homeSources(parts: HomeParts): HomeSources {
   const projectOf = (sessionId: string): string | null => {
     const known = heard.projectOf.get(sessionId)
     if (known !== undefined) return known
-    const found = projects().find(({ id }) => parts.orchestrator(id)?.sessionId === sessionId || parts.chats(id).some((view) => view.sessionId === sessionId))?.id ?? null
-    heard.projectOf.set(sessionId, found)
-    return found
+    const found = projects().find(({ id }) => parts.orchestrator(id)?.sessionId === sessionId || parts.chats(id).some((view) => view.sessionId === sessionId))?.id
+    // One of no chat may be of one a moment later: it is looked for again at its next step.
+    if (found !== undefined) heard.projectOf.set(sessionId, found)
+    return found ?? null
   }
 
   const chatsOf = async (project: HomeListed): Promise<Pick<HomeFacts, 'orchestrator' | 'chats'>> => {
@@ -339,14 +340,16 @@ export function homeSources(parts: HomeParts): HomeSources {
           changed(view.projectId)
         }),
         parts.sessions().observe((sessionId, event) => {
-          const turns = TURNS_OF_A_CHAT.has(event.type)
           const moved = moves.heard(sessionId, event)
-          if (!turns && !moved) return
-          // A Session that starts, or has a new id, may be of a chat since.
-          if (turns) heard.projectOf.delete(sessionId)
-          const projectId = projectOf(sessionId)
-          if (projectId !== null) changed(projectId, turns ? undefined : 'motion')
+          const tellOf = (motion?: 'motion'): void => {
+            const projectId = projectOf(sessionId)
+            if (projectId !== null) changed(projectId, motion)
+          }
+          // The Orchestrator's own view hears the event too, and may have the new id or state only after this listener.
+          if (TURNS_OF_A_CHAT.has(event.type)) setImmediate(() => tell !== null && tellOf())
+          else if (moved) tellOf('motion')
         }),
+        parts.nodes.onChange((projectId) => changed(projectId)),
         parts.onAutopilot((projectId) => changed(projectId)),
         parts.journal.onLine((event) => {
           heard.runAt.set(event.project, Date.parse(event.at))

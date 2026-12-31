@@ -728,6 +728,8 @@ describe('the list of subscribing calls (SUBSCRIBING, src/main/ipc/linked.ts)', 
   it('names every call open to a Linked machine that ends a subscription, so a window that goes ends each', () => {
     expect(channels.length).toBeGreaterThanOrEqual(100)
     expect(closing.length).toBeGreaterThanOrEqual(13)
-    expect(Object.values(SUBSCRIBING).map(({ close }) => close).sort()).toEqual(closing.sort())
+    // Only a phone may call it (src/main/ipc/home.ts, worfy-mobile ticket 17): no window subscribes through it.
+    const phoneOnly = ['home.unwatch']
+    expect([...Object.values(SUBSCRIBING).map(({ close }) => close), ...phoneOnly].sort()).toEqual(closing.sort())
   })
 })
