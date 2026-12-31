@@ -21,11 +21,13 @@ Source: замер 2026-12-31 на Mac владельца; нагрузка 290�
 
 1. `scripts/vitest-electron.mjs` на macOS один раз спрашивает `xcrun --find git` и ставит в начало PATH папку, где лежит только ссылка на этот git, а не весь набор программ Xcode. Не нашёл — PATH прежний, без отказа.
 2. То же для shell test-ов Harness-а, где они запускаются одним местом.
-3. Test, которому нужен PATH без git, продолжает получать его: он задаёт свой PATH сам.
+3. `WORFY_INSIGHTS_URL` не доходит до test-ов: `scripts/vitest-electron.mjs` убирает её из окружения. Session, которую запустила worfy с этим адресом, передаёт его дальше, и `test/unit/insights-start.test.ts` («a quit before that starts nothing») красный; а test не должен знать настоящий адрес сервера.
+4. Test, которому нужен PATH без git, продолжает получать его: он задаёт свой PATH сам.
 
 ## Готово, когда
 
 - [ ] Test: на macOS у дочернего процесса первый в PATH — папка с одним git; при отказе `xcrun` PATH прежний; на Windows и Linux ничего не меняется.
+- [ ] Test: `WORFY_INSIGHTS_URL` вызывающего нет в окружении test-ов.
 - [ ] Замер до и после на трёх файлах test-ов с git — в «Итог».
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
