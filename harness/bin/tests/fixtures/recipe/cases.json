@@ -235,5 +235,38 @@
     { "name": "the item's text is as it was", "item": "3f0c9a1be27d4410", "hash": "3f0c9a1be27d4410", "checked": false, "stale": false },
     { "name": "the item's text has changed", "item": "3f0c9a1be27d4410", "hash": "aaaaaaaaaaaaaaaa", "checked": false, "stale": true },
     { "name": "the item is closed: nobody opens the recipe again", "item": "3f0c9a1be27d4410", "hash": "aaaaaaaaaaaaaaaa", "checked": true, "stale": false }
+  ],
+  "sessions": [
+    { "name": "no Session", "text": "{\"version\":1,\"sessions\":[]}" },
+    { "name": "every field, with a byte order mark", "text": "\ufeff{\"version\":1,\"script\":\"turn\",\"sessions\":[{\"title\":\"Orchestrator\",\"kind\":\"orchestrator\",\"talk\":\"talks/long.jsonl\",\"repeat\":60,\"minutes_ago\":180},{\"title\":\"Ideas\",\"kind\":\"product\"},{\"title\":\"Lint\",\"kind\":\"session\",\"minutes_ago\":1}]}" },
+    { "name": "not JSON", "text": "{", "problems": [["form", "", "is not JSON"]] },
+    { "name": "a list", "text": "[]", "problems": [["form", "", "expected an object"]] },
+    { "name": "no version", "text": "{\"sessions\":[]}", "problems": [["form", "version", "is missing"]] },
+    { "name": "a version kept for later", "text": "{\"version\":2,\"rooms\":[]}", "problems": [["not-supported", "version", "2 is not supported yet"]] },
+    { "name": "no list, and a misspelt field", "text": "{\"version\":1,\"session\":[]}", "problems": [["form", "session", "no such field here"], ["form", "sessions", "is missing"]] },
+    { "name": "a script and a talk that lead elsewhere", "text": "{\"version\":1,\"script\":\"../turn\",\"sessions\":[{\"title\":\"A\",\"kind\":\"session\",\"talk\":\"../talks/a.jsonl\"}]}", "problems": [["form", "script", "expected the name of a file of agent/, without .jsonl"], ["form", "sessions[0].talk", "expected a file of talks/: \"talks/<name>.jsonl\""]] },
+    { "name": "values that do not fit", "text": "{\"version\":1,\"sessions\":[{\"title\":\"\",\"kind\":\"wave\",\"repeat\":0,\"minutes_ago\":1381},\"A\"]}", "problems": [["form", "sessions[0].kind", "expected one of orchestrator, session, product"], ["form", "sessions[0].minutes_ago", "expected a whole number from 1 to 1380"], ["form", "sessions[0].repeat", "expected a whole number from 1 to 500"], ["form", "sessions[0].title", "is empty"], ["form", "sessions[1]", "expected an object"]] },
+    { "name": "two Sessions of one title, and two Orchestrators", "text": "{\"version\":1,\"sessions\":[{\"title\":\"A\",\"kind\":\"orchestrator\"},{\"title\":\"A\",\"kind\":\"orchestrator\"}]}", "problems": [["form", "sessions[1].kind", "there is one orchestrator at most"], ["form", "sessions[1].title", "another Session has this title"]] }
+  ],
+  "talks": [
+    { "name": "a message, a call and its result, a Subagent; blank lines are nothing", "text": "{\"type\":\"user\",\"at\":0,\"content\":\"Hello\"}\r\n\r\n{\"type\":\"assistant\",\"at\":1.5,\"content\":[{\"type\":\"text\",\"text\":\"Hi\"}]}\n{\"type\":\"user\",\"at\":2,\"content\":[{\"type\":\"tool_result\"}],\"result\":{\"status\":\"completed\"}}\n{\"type\":\"user\",\"at\":2,\"content\":\"Find it\",\"agent\":\"a1\"}\n", "lines": 4 },
+    { "name": "no line", "text": "\n", "problem": ["form", "", "holds no line"] },
+    { "name": "a line that is not JSON", "text": "{\"type\":\"user\",\"at\":0,\"content\":\"Hello\"}\n{", "problem": ["form", "line 2", "is not JSON"] },
+    { "name": "a line that is not an object", "text": "null", "problem": ["form", "line 1", "expected an object"] },
+    { "name": "another type", "text": "{\"type\":\"system\",\"at\":0,\"content\":\"x\"}", "problem": ["form", "line 1", "type: expected one of user, assistant"] },
+    { "name": "a time below zero", "text": "{\"type\":\"user\",\"at\":-1,\"content\":\"x\"}", "problem": ["form", "line 1", "at: expected the seconds from the start of the talk"] },
+    { "name": "no content", "text": "{\"type\":\"user\",\"at\":0,\"content\":[]}", "problem": ["form", "line 1", "content: expected text or a list of blocks"] },
+    { "name": "an agent that is a path", "text": "{\"type\":\"user\",\"at\":0,\"content\":\"x\",\"agent\":\"../a\"}", "problem": ["form", "line 1", "agent: expected letters, digits, - and _"] },
+    { "name": "a misspelt field", "text": "{\"type\":\"user\",\"at\":0,\"content\":\"x\",\"timestamp\":\"now\"}", "problem": ["form", "line 1", "timestamp: no such field here"] }
+  ],
+  "folders": [
+    { "name": "a project alone", "open": { "view": "canvas" }, "files": { "project/README.md": "# A" }, "sessions": 0 },
+    { "name": "a Session by its title, with its talk and a script", "open": { "view": "session", "session": "Lint" }, "files": { "sessions.json": "{\"version\":1,\"script\":\"slow\",\"sessions\":[{\"title\":\"Lint\",\"kind\":\"session\",\"talk\":\"talks/lint.jsonl\"}]}", "talks/lint.jsonl": "{\"type\":\"user\",\"at\":0,\"content\":\"Hello\"}", "agent/slow.jsonl": "{\"fake\":\"wait_message\"}" }, "sessions": 1 },
+    { "name": "an Orchestrator needs no talk", "open": { "view": "session", "session": "Orchestrator" }, "files": { "sessions.json": "{\"version\":1,\"sessions\":[{\"title\":\"Orchestrator\",\"kind\":\"orchestrator\"}]}" }, "sessions": 1 },
+    { "name": "a Session nobody has made, without a folder of data too", "open": { "view": "session", "session": "Lint" }, "files": {}, "problems": [["form", "open.session", "no Session of the data has this title"]] },
+    { "name": "a Session without a talk has nothing to open", "open": { "view": "session", "session": "Lint" }, "files": { "sessions.json": "{\"version\":1,\"sessions\":[{\"title\":\"Lint\",\"kind\":\"session\"}]}" }, "problems": [["form", "open.session", "this Session has no talk to show"]] },
+    { "name": "a file that does not read", "open": { "view": "canvas" }, "files": { "sessions.json": "{\"version\":1}" }, "problems": [["form", "data", "sessions.json: sessions is missing"]] },
+    { "name": "a version of a newer worfy", "open": { "view": "canvas" }, "files": { "sessions.json": "{\"version\":2}" }, "problems": [["not-supported", "data", "sessions.json: version 2 is not supported yet"]] },
+    { "name": "a talk and a script that are not there, and a talk that is broken", "open": { "view": "canvas" }, "files": { "sessions.json": "{\"version\":1,\"script\":\"slow\",\"sessions\":[{\"title\":\"A\",\"kind\":\"session\",\"talk\":\"talks/a.jsonl\"},{\"title\":\"B\",\"kind\":\"session\",\"talk\":\"talks/b.jsonl\"}]}", "talks/b.jsonl": "{" }, "problems": [["missing", "data", "there is no agent/slow.jsonl"], ["missing", "data", "there is no talks/a.jsonl"], ["form", "data", "talks/b.jsonl: line 1 is not JSON"]] }
   ]
 }

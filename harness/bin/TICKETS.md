@@ -319,6 +319,17 @@ rules, the worfy app a copy of them; the shared cases are `bin/tests/fixtures/re
 | `pictures` | `{"files": [{"path": "../evidence/x-light.png", "theme": "light"}]}`, 1 to 4 pictures (png, jpg, webp, gif) of the `evidence/` folder of the epic; `theme` is `light` or `dark` |
 | `app` | `{"view": "canvas"}`, a view of the window (`session`, `pipeline`, `history`, `pull-requests`, `jira`, `acceptance`, `schedules`, `story`, `changes`, `epic-overview`, `week`) or `settings`; with `session` also `"session"`, its title |
 
+The folder of `data` is what the copy shows; every part is optional, and nothing of it is run:
+
+- `project/` — the files of its one project. The app makes a git repository of them itself.
+- `sessions.json` — `{"version": 1, "sessions": [{"title": "Orchestrator", "kind": "orchestrator", "talk": "talks/long.jsonl"}]}`: up to 12
+  sessions, of the kind `orchestrator` (one at most), `session` or `product`. `open.session` is one of these titles.
+  `minutes_ago`: when the talk began, 10 without it; `repeat`: how many times over the talk is said, 1 without it. `script`
+  beside `sessions` names the script of the stand-in agent, `agent/<script>.jsonl`; without it the stand-in says that no model answers.
+- `talks/<name>.jsonl` — one message in a line: `{"type": "user", "at": 0, "content": "Hello"}`. `type` is `user` or `assistant`, `at`
+  the seconds from the start of the talk, `content` the text or the blocks as Claude Code keeps them; `result` is the
+  `toolUseResult` of a tool's answer, `agent` the id of the subagent whose talk the line is of.
+
 A field that is not of the table is an error, so a misspelt one does not pass in silence. The file is JSON up to 64 KB. Paths are
 relative, with `/`, and lead to a file or a folder, never through a symbolic link.
 

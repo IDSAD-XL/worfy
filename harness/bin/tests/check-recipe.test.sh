@@ -74,6 +74,8 @@ Status: open
   - check: ../checks/11-8.json
 EOF
 printf 'PNG' >"$D/evidence/x-light.png"; printf 'PNG' >"$D/evidence/x-dark.png"; printf 'a\n' >"$C/data/half-full/project/a.txt"
+SESSIONS="$C/data/half-full/sessions.json"
+printf '{"version":1,"sessions":[{"title":"Half full","kind":"orchestrator"}]}\n' >"$SESSIONS"
 # recipe <file> <item hash> <the fields after the title, as JSON members>
 LOOK='"look":[{"do":"Read it","see":"It is so"}],"written_for":"3f2a1b9c"'
 recipe() { printf '{"version":1,"item":"%s","title":"A check",%s}\n' "$2" "$3" >"$C/$1"; }
@@ -118,7 +120,7 @@ recipe 11-2.json "$H_METER" '"place":"page"'
 finds "a place kept for later: not supported yet" "demo/checks/11-2.json: not-supported: place: page is not supported yet"
 printf '{"version":2}' >"$C/11-2.json"
 finds "a newer version: not supported yet" "demo/checks/11-2.json: not-supported: version: 2 is not supported yet"
-recipe 11-2.json bbbbbbbbbbbbbbbb "$APP"
+recipe 11-2.json bbbbbbbbbbbbbbbb "\"data\":\"data/half-full\",$APP"
 finds "hash: the words of the item have changed" \
     "demo/checks/11-2.json: hash: item: the words of item 2 of ticket $N11 have changed since: look whether the recipe still fits, its hash is $H_METER now"
 rm -f "$D/evidence/x-dark.png"
@@ -127,7 +129,7 @@ git -C "$R" mv .scratch/demo/evidence/x-dark.png .scratch/demo/evidence/X-Dark.p
 finds "missing: a picture under a name of other letter case" "demo/checks/11-3.json: missing: open.files[1].path: there is no demo/evidence/x-dark.png"
 rm -rf "$C/data"
 finds "missing: the folder of the data" "demo/checks/11-2.json: missing: data: there is no folder demo/checks/data/half-full"
-rm -f "$C/data/half-full/project/a.txt"
+rm -f "$C/data/half-full/project/a.txt" "$SESSIONS"
 finds "missing: a folder of data that holds no file" "demo/checks/11-2.json: missing: data: holds no file"
 recipe 11-5.json "$(hash_of "(by hand) A decision of this ticket.")" "$(text '{"from":"ticket","ticket":6,"section":"## The order"}')"
 finds "missing: a ticket" "demo/checks/11-5.json: missing: open.ticket: there is no ticket 6"
@@ -149,7 +151,7 @@ sed 's/11-3.json/11-2.json/' "$D/issues/11-meter.md" >"$T/m" && cp "$T/m" "$D/is
 finds "link: the recipe of another item" "demo/issues/11-meter.md:12: link: 11-2.json is the recipe of another item: this one is 11-3.json" \
     "demo/checks/11-2.json: hash: item: the words of item 3 of ticket $N11 have changed since: look whether the recipe still fits, its hash is $H_PICTURES now"
 sed 's/(by hand) The meter/The meter/' "$D/issues/11-meter.md" >"$T/m" && cp "$T/m" "$D/issues/11-meter.md"
-recipe 11-2.json "$(hash_of "The meter reads well in both themes.")" "$APP"
+recipe 11-2.json "$(hash_of "The meter reads well in both themes.")" "\"data\":\"data/half-full\",$APP"
 finds "link: an item that is not manual" "demo/issues/11-meter.md:10: link: item 2 is not a manual item"
 printf '{}' >"$C/meter.json"; git -C "$R" add .scratch
 finds "link: a file name that is none of a recipe" "demo/checks/meter.json: link: the name is not <NN>-<item>.json, the ticket and the number of its item" \
@@ -159,9 +161,19 @@ finds "missing: the ticket of a recipe" "demo/checks/12-1.json: missing: there i
 awk '/11-2.json/ { print "  - check: checks/11-2.json"; print } { print }' "$D/issues/11-meter.md" >"$T/m" && cp "$T/m" "$D/issues/11-meter.md"
 finds "a check line that is no path, and a second one" "demo/issues/11-meter.md:10: link: the check line is no path of a recipe: expected \"../checks/<NN>-<item>.json\"" \
     "demo/issues/11-meter.md:12: link: a second check line"
+# What the files of the data say: the rules are the shared cases, here one of each kind comes out, with a file it names.
+printf '{"version":1,"sessions":[{"title":"Half empty","kind":"orchestrator"}]}\n' >"$SESSIONS"
+finds "form: the Session of the recipe is not one of the data" "demo/checks/11-2.json: form: open.session: no Session of the data has this title"
+printf '{"version":1,"sessions":[{"title":"Half full","kind":"session","talk":"talks/a.jsonl"}]}\n' >"$SESSIONS"
+finds "missing: a talk of the data" "demo/checks/11-2.json: missing: data: there is no talks/a.jsonl"
+printf '{"version":1,"sessions":[{"title":"Half full","kind":"session","talk":"talks/a.jsonl"}]}\n' >"$SESSIONS"
+mkdir -p "$C/data/half-full/talks"; printf '{"type":"user"}\n' >"$C/data/half-full/talks/a.jsonl"; git -C "$R" add -A
+finds "form: a line of a talk" "demo/checks/11-2.json: form: data: talks/a.jsonl: line 1 at: expected the seconds from the start of the talk"
+recipe 11-2.json "$H_METER" "$APP"
+finds "form: a Session with no data at all" "demo/checks/11-2.json: form: open.session: no Session of the data has this title"
 # The data: 50 files and 2 MB are right, one more of either is not.
-i=1; while [ $i -le 49 ]; do : >"$C/data/half-full/$i"; i=$((i + 1)); done
-node -e 'require("fs").writeFileSync(process.argv[1], Buffer.alloc(2 * 1024 * 1024 - 2))' "$C/data/half-full/1"
+i=1; while [ $i -le 48 ]; do : >"$C/data/half-full/$i"; i=$((i + 1)); done
+node -e 'const fs = require("fs"); fs.writeFileSync(process.argv[1], Buffer.alloc(2 * 1024 * 1024 - 2 - fs.statSync(process.argv[2]).size))' "$C/data/half-full/1" "$SESSIONS"
 git -C "$R" add -A
 run "$R" demo
 [ "$rc" -eq 0 ] && ok "data of 50 files and 2 MB: exit 0" || bad "data at its limits: exit $rc $(cat "$T/out" "$T/err")"
