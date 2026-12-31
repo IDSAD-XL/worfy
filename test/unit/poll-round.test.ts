@@ -510,31 +510,51 @@ describe('options: the rows of the table in spec.md', () => {
       ['Q1 is open: (a) Card (b) Balance', ['Card', 'Balance']],
       ['The same as in Q1, (a) Card or (b) Balance?', ['Card', 'Balance']],
       ['The same as Q1 but (a) Card or (b) Balance?', ['Card', 'Balance']],
-      ['See FAQ1 (a) Card or (b) Balance?', ['Card', 'Balance']],
+      ['The answer of FAQ1 is (a) Card or (b) Balance?', ['Card', 'Balance']],
       ['Which: (a) Card, (b) as in Q1, (c) Balance?', ['Card', 'as in Q1', 'Balance']],
       ['Which: (a) Card, (b) as in Q1 or (c) Balance?', ['Card', 'as in Q1', 'Balance']],
     ] as const)
       expect([body, labels(one(body, '(a).'))]).toEqual([body, names])
   })
 
-  it('no options where a letter after the number of a question may be either', () => {
+  it('no options where another letter stands inside a line beside the answer to another question', () => {
+    const ways = 'Where do they go?\n\n(a) **S3** - survives a move of the server\n(b) **Disk** - free'
     for (const body of [
-      // The next option, or the answer (c) of Q1.
-      'Which: (a) Card (b) as in Q1 (c) Balance?',
-      'Which: (a) Card (b) as in Q1 \u2014 (c) Balance?',
-      'As in Q1 \u2014 (a) Card or (b) Balance?',
-      // The next option, or a second answer to Q1.
-      'Which?\n\n(a) Card\n(b) Balance, if Q1 is (a) or (c) and the shop agrees',
+      `${ways}, only if Q1 is (a); with (c) there is no disk`,
+      `${ways}, needs Q1 (a). With (c) there is no disk.`,
+      `${ways}, only if Q1 is (a): (c) has no disk`,
+      `${ways}, if Q1 is (a) or (c) and the shop agrees`,
+      `${ways}\n\nDisk works only if Q1 is (a). If you take (c), S3 is the only way.`,
+      // The first one in Russian: "only if Q1 - (a); with (c) there is no disk".
+      '\u041a\u0443\u0434\u0430?\n\n(\u0430) **S3** \u2014 \u0434\u043e\u0440\u043e\u0436\u0435\n(\u0431) **\u0414\u0438\u0441\u043a** \u2014 \u0442\u043e\u043b\u044c\u043a\u043e \u0435\u0441\u043b\u0438 Q1 \u2014 (\u0430); \u043f\u0440\u0438 (\u0432) \u0434\u0438\u0441\u043a\u0430 \u043d\u0435\u0442',
+      // No options at all, and options in one paragraph.
+      'If Q1 is (b) we skip this. Under (a) who pays, and under (b) who signs?',
       'Which: (a) Card, if Q1 is (a), (b) Balance?',
+      'Which: (a) Card, if Q1 is (a); (b) Balance?',
+      'What if Q1 = (a)? Is it (a) Card or (b) Balance?',
+      // The letters would run on through the answer to Q1.
+      'Which: (a) Card or (b) Balance, if Q1 is (c) and the shop agrees?',
+      'Which: (a) Card or (b) Balance, if Q1 = (c) and the shop agrees?',
+      'If Q1 is (a) we need a disk, and with (b) a bucket?',
     ])
-      expect([body, one(body, '(a).')]).toMatchObject([body, { options: [], body }])
-    // The sentence that names the answer has ended.
-    expect(labels(one('Which: (a) Card, if Q1 is (a); (b) Balance?', '(a).'))).toEqual(['Card, if Q1 is (a)', 'Balance'])
-    expect(labels(one('What if Q1 is (a)? Is it (a) Card or (b) Balance?', '(a).'))).toEqual(['Card', 'Balance'])
+      for (const advice of ['(a): the server moves in March.', 'Whatever is cheap.']) expect([body, one(body, advice)]).toMatchObject([body, { options: [], recommended: null, body, after: '' }])
+  })
+
+  it('options in one paragraph stay options where nothing but a space or a dash stands between the number and the letter', () => {
+    for (const [body, names] of [
+      ['Which quarter? (a) Q1 (b) Q2', ['Q1', 'Q2']],
+      ['If yes in Q1 \u2014 (a) keep or (b) drop?', ['keep', 'drop']],
+      ['After Q2 - (a) Card or (b) Balance?', ['Card', 'Balance']],
+      ['Release in Q3 (a) with sync or (b) without it?', ['with sync', 'without it']],
+      ['Which: (a) Card (b) as in Q1 (c) Balance?', ['Card', 'as in Q1', 'Balance']],
+    ] as const)
+      expect([body, labels(one(body, '(a).'))]).toEqual([body, names])
+    expect(labels(one('Which quarter?\n\n(a) Q1\n(b) Q2', '(a).'))).toEqual(['Q1', 'Q2'])
   })
 
   it('the answer to another question makes no choice out of facts', () => {
-    for (const reference of ['Q1 is (a)', 'Q1(a)']) expect(one(`Two risks: (a) the photos leak, (b) the server dies. Do we fix both if ${reference}?`, 'Both.').options).toEqual([])
+    for (const reference of ['Q1 is (a)', 'Q1(a)']) expect(one(`Two risks:\n\n(a) the photos leak\n(b) the server dies\n\nDo we fix both if ${reference}?`, 'Both.').options).toEqual([])
+    expect(one('Two risks: (a) the photos leak, (b) the server dies. Do we fix both if Q1 is (a)?', 'Both.').options).toEqual([])
   })
 
   it('advice that takes one option and adds another one later marks the first', () => {

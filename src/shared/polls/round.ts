@@ -418,20 +418,28 @@ function withoutJoiner(piece: string): string {
   return cut(cut(piece).replace(/(?:^|[\s,;])(?:or|and|\u0438\u043b\u0438|\u0438|\u043b\u0438\u0431\u043e)$/i, '')).trim()
 }
 
+const marksIn = (text: string): RegExpExecArray[] => [...text.matchAll(/(?:^|(?<=[\s*\u3001\uFF0C\u060C\uFF1A]))\(([a-z\u0430-\u044f])\)[ \t]*/gimu)]
+
 /**
- * «(a) … (b) …», in one paragraph or one a line. The letters run from the first one without a gap; one that names the answer
- * to another question is none of them.
+ * The text the letters of the options are looked for in: with the answers to other questions covered, where every letter that
+ * is left begins its own line. Any other letter beside one («only if Q1 is (a); with (c) there is none») may be a second answer:
+ * null where a word or «=» shows that Q1 has one. «Which quarter? (a) Q1 (b) Q2» shows none, and is read as it stands.
  */
+function withoutAnswers(text: string): string | null {
+  const covered = text.replace(REFERENCE, (reference) => COVER.repeat(reference.length))
+  const marks = marksIn(covered)
+  if (marks.length > 1 && marks.every(({ index }) => index === 0 || covered[index - 1] === '\n')) return covered
+  return [...text.matchAll(REFERENCE)].some(([, between]) => /[\p{L}=]/u.test(between!)) ? null : text
+}
+
+/** «(a) … (b) …», in one paragraph or one a line. The letters run from the first one without a gap. */
 function lettered(body: string, lines: readonly string[], advice: string): Options | null {
   const text = lines.map((line) => letterLine(line) ?? line).join('\n')
-  const covered = text.replace(REFERENCE, (reference) => COVER.repeat(reference.length))
-  const marks = [...covered.matchAll(/(?:^|(?<=[\s*\u3001\uFF0C\u060C\uFF1A]))\(([a-z\u0430-\u044f])\)[ \t]*/gimu)]
+  const read = withoutAnswers(text)
+  if (read === null) return null
+  const marks = marksIn(read)
   const last = marks.at(-1)
   if (last === undefined || marks.length < 2 || marks.some((mark, i) => letterIndex(mark[1]!) !== i)) return null
-  // «if Q1 is (a) or (c)»: up to the end of the sentence a letter may be a second answer to Q1.
-  if (marks.some((mark) => covered.slice(0, mark.index).split(/\n|[.?!;:]\s/).at(-1)!.includes(COVER))) return null
-  // «(a) Card (b) as in Q1 (c) Balance»: with no word before it, the letter after the last option may be one more option.
-  if ([...text.matchAll(REFERENCE)].some(([, between, letter]) => /^[^\p{L}=]+$/u.test(between!) && letterIndex(letter!) === marks.length)) return null
   const lineOf = (mark: RegExpMatchArray): number => text.slice(0, mark.index).split('\n').length - 1
   if (hasPoints(lines, lineOf(marks[0]!), lineOf(last))) return null
   let end = text.length
@@ -454,7 +462,7 @@ function lettered(body: string, lines: readonly string[], advice: string): Optio
   // «Two risks: (a) …, (b) …. Do we fix both?» asks something else than which one. Asked before them, by the last of them, or
   // after them by a letter («do we take «a»?») is what makes facts a choice, when the advice chooses none: a letter it only
   // names is no ground. Advice that says yes or no answers the last question, so one after them counts before the one above.
-  const [before, upTo, after] = [covered.slice(0, marks[0]!.index), covered.slice(0, end), covered.slice(end)].map(signs) as [string, string, string]
+  const [before, upTo, after] = [read.slice(0, marks[0]!.index), read.slice(0, end), read.slice(end)].map(signs) as [string, string, string]
   const answersLast = after.includes('?') && YES_OR_NO.test(plain(signs(advice)))
   const asked = (!answersLast && /\?[^.!]*$/.test(before)) || /\?\s*$/.test(upTo) || /^\s*\?/.test(after) || /[(«"“'`][a-h\u0430-\u0437][)»"”'`][^.!?]*\?/iu.test(after)
   if (recommended === null && !asked) return null

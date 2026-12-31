@@ -682,8 +682,9 @@ the keyboard, and an edit of them makes them the answer again. "Clear answer" ta
 button only where the message shows where each option begins and ends; otherwise the options stay in the text: a list with
 points of its own under a point, a code block, facts the question does not choose among. The skill `grilling` tells the agent
 to write each option of a real choice on a line of its own, `(a) …`, `(b) …`, a short name first, and to ask for a yes or a no
-where there is no alternative. A letter that names the answer to another question, as in "needed if Q1 is (a)", "Q1 = (a)" or "Q1 (a)", is no
-option, and the options around it stay buttons; where such a letter could also be one more option, there are no buttons. Advice that takes
+where there is no alternative. Where every option begins a line of its own, a letter that names the answer to another question, as in
+"needed if Q1 is (a)", "Q1 = (a)" or "Q1 (a)", is no option, and the options stay buttons. With one more letter inside a line, "only if Q1 is (a); with (c)
+there is none", or with the options in one paragraph, "Q1 is (a)" or "Q1 = (a)" in the question leaves it without buttons. Advice that takes
 one option and adds another one later, "(a), and add (b) later", marks the first; "(a) and (b)" or "(a), then (b)" marks none. The text of a question
 that begins with an ordinary word gets a capital letter in the poll; `package.json`, iOS or npm stays, and so does the name of every option.
 Nothing is chosen in advance.
