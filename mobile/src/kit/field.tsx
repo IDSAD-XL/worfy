@@ -1,12 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, TextInput, type TextInputProps, View } from 'react-native'
 import { size, useTheme } from './theme'
+import { noteTyped } from './typed'
 import { Words } from './words'
 
 /** One line to type into, with its name above it. */
-export function Field({ label, ...input }: { label: string } & Omit<TextInputProps, 'style' | 'accessibilityLabel' | 'onFocus' | 'onBlur'>) {
+export function Field({ label, onChangeText, ...input }: { label: string } & Omit<TextInputProps, 'style' | 'accessibilityLabel' | 'onFocus' | 'onBlur'>) {
   const theme = useTheme()
   const [focused, setFocused] = useState(false)
+  const self = useRef({}).current
+  useEffect(() => () => noteTyped(self, ''), [self])
+  function change(text: string) {
+    noteTyped(self, text)
+    onChangeText?.(text)
+  }
   return (
     <View style={styles.field}>
       <Words look="small" color="text2">
@@ -14,6 +21,7 @@ export function Field({ label, ...input }: { label: string } & Omit<TextInputPro
       </Words>
       <TextInput
         {...input}
+        onChangeText={change}
         accessibilityLabel={label}
         placeholderTextColor={theme.muted}
         onFocus={() => setFocused(true)}
