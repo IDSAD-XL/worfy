@@ -505,6 +505,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         <SequenceView
           events={events}
           earlier={earlier}
+          history={read}
           session={turnFiles}
           awaitsFile={turnFiles === null}
           onShowInTranscript={modes.showInTranscript}

@@ -22,6 +22,8 @@ import {
 import { LINK_NO_ANSWER, NOT_KNOWN_THERE } from '../shared/ipc/linked'
 import { showToast } from './toast/toasts'
 
+export { readableReason } from '../shared/ipc/channels'
+
 // Every domain file declares its channels with their marks when it loads; loaded here, the marks
 // are known before the first call, whichever modules of the renderer happen to import which file.
 import.meta.glob('../shared/ipc/*.ts', { eager: true })
@@ -230,15 +232,6 @@ export async function followed<T>(asked: Promise<IpcResult<T>>, again: () => Pro
     result = next
   }
   return result
-}
-
-/**
- * The reason without the channel's name in front when a Linked machine cannot be reached
- * ("claudeHome.live: Mini is unreachable" reads as "Mini is unreachable"; worfy-link ticket 09);
- * any other reason as it is.
- */
-export function readableReason(error: string): string {
-  return error.replace(/^[\w.]+: (?=.+ (is unreachable|did not answer in time)$)/, '')
 }
 
 /**

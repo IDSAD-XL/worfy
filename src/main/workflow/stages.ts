@@ -35,7 +35,7 @@ import type { PathRules } from '../remote-links'
 import { ancestryFor, type GitAncestry } from './git-ancestry'
 import { gitEnv } from './main-ref'
 import { marksFromStatuses, SilentMarks } from './marks'
-import type { PipelineProfile } from './profile'
+import type { PipelineProfile, ProfileMiss } from './profile'
 import { isTopLevel, ticketBranches } from './reader'
 import type { ReleaseReader } from './release'
 import type { WorkflowSubscriber } from './watch'
@@ -65,8 +65,8 @@ export interface StageSources {
   }
   /** The app's one PR tracker (sharedPrTracker). */
   prs: { read(root: string, branches: readonly string[]): Promise<PrRead> }
-  /** The Profile's Pipeline, mode, name and lock (readPipelineProfile), or why there is none. */
-  profile: (root: string) => Promise<{ ok: true; profile: PipelineProfile } | { ok: false; reason: string }>
+  /** The Profile's Pipeline, mode, name and lock (readPipelineProfile), or why there is none: the folder has no Profile, or it was not read. */
+  profile: (root: string) => Promise<{ ok: true; profile: PipelineProfile } | { ok: false; reason: string; miss: ProfileMiss }>
   deployments: Pick<DeploymentReader, 'environment' | 'deployMarks'>
   /** The tags and published versions of the `Release:` lines (ReleaseReader); without it every line is not checked. */
   release?: Pick<ReleaseReader, 'peek'>
@@ -148,7 +148,8 @@ export class StageReader {
     let profile: PipelineProfile
     if (profileRead.ok) profile = profileRead.profile
     else {
-      problems.push(`the Profile could not be read, the default Pipeline stands in: ${profileRead.reason}`)
+      // A folder without a Profile is an ordinary one: the default Pipeline is its own, and nothing is missing (worfy-polish 622).
+      if (profileRead.miss === 'failed') problems.push(`the Profile could not be read, the default Pipeline stands in: ${profileRead.reason}`)
       profile = { name: '', mode: 'full', finish: null, pipeline: DEFAULT_PIPELINE, pipelineReason: null, e2eLock: null, repos: [] }
     }
     if (profile.pipelineReason !== null) problems.push(`the default Pipeline stands in: ${profile.pipelineReason}`)

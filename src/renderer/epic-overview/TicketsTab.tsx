@@ -26,6 +26,7 @@ import { useProjects } from '../projects/useProjects'
 import { localDate } from '../session/format'
 import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import { ensureProject } from '../session/node-sessions'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { ticketPrUrl, type ProjectRepositories } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { useEpicFile } from './edits-store'
@@ -153,7 +154,7 @@ function TicketText({ projectId, epic, ticket, read, id, labelledBy }: { project
     <div className="w-eo-t__text" role="region" id={id} aria-labelledby={labelledBy}>
       {(text.text === undefined && text.error === undefined) || (text.path !== undefined && file === undefined) ? (
         <p className="w-eo__muted" role="status">
-          Reading the Ticket…
+          <SpinnerWords>Reading the Ticket…</SpinnerWords>
         </p>
       ) : file != null ? (
         <div className="w-ticket__body" data-testid="ticket-body" data-path={file.path}>

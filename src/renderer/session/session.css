@@ -788,22 +788,6 @@
   }
 }
 
-@keyframes w-session-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.w-session__spin {
-  animation: w-session-spin 0.9s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .w-session__spin {
-    animation: none;
-  }
-}
-
 /* The chat of a Product Session as in the owner's prototype (Transcript.tsx, worfy-product-session ticket
    19): its own heading, the messages as bubbles under a meta line with the role and the time — the owner's
    at the right edge, the advisor's at the left — the chips under them on the same side, and «Advisor is

@@ -40,13 +40,14 @@
 // - Which PR, its file and Show new commits live in the store of the view (useReviewMode): another tab and back keeps them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ChangesPrRef, ChangesScope } from '../../shared/changes/types'
-import { failureReason } from '../../shared/ipc/channels'
+import { failureReason, readableReason } from '../../shared/ipc/channels'
 // The channels must be declared in this window too: a `project` channel goes to the Machine of the Project (ipc.ts).
 import '../../shared/ipc/changes'
 import type { PrInboxRow } from '../../shared/ipc/pr-inbox'
 import '../../shared/ipc/pr-review'
 import { DRAFT_RETRY_MS, emptyReview, REVIEW_FILES_MAX, submitPending, unwrittenRunDraft, type PrReviewDraftAnswer, type PrReviewSubmitAnswer, type ReviewDraft, type ReviewEvent } from '../../shared/ipc/pr-review'
 import { type DiffPaneHandle } from '../changes/DiffPane'
+import { ChangesFailed, DiffScreenLoading } from '../changes/DiffLoading'
 import { DiffScreen } from '../changes/DiffScreen'
 import { orderedFiles, toggledWith, type DiffLayout, type FileEntry, type RepoFiles } from '../changes/diff-window'
 import '../changes/changes.css'
@@ -134,7 +135,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const readDraft = useCallback(() => {
     void invoke('prReview.draft', { projectId, repo, number }).then((answer) => {
       if (answer.ok) takeAnswer(answer.value)
-      else setDraftRead({ draft: null, problem: failureReason('prReview.draft', answer.error) })
+      else setDraftRead({ draft: null, problem: readableReason(answer.error) })
     })
   }, [projectId, repo, number, takeAnswer])
   useEffect(() => {
@@ -167,7 +168,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const [hideWhitespace, setHideWhitespace] = useState(false)
   const [filter, setFilter] = useState('')
   const [workflowOpen, setWorkflowOpen] = useState(false)
-  // Kept here, not in DiffScreen: «Reading…» stands in its place while a read runs (Hide whitespace, Refresh, a new head).
+  // Kept here, not in DiffScreen: outlines stand in its place while a read runs (Hide whitespace, Refresh, a new head).
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set())
   const [generation, setGeneration] = useState(0)
   const listFor = JSON.stringify([projectId, subject, scope, hideWhitespace, generation])
@@ -577,9 +578,8 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const value = list?.value
   const files = allEntries.length
   let body: ReactNode
-  if (subject === null) body = <p className="w-changes__message w-changes__muted">Reading the commits of {repo}#{number}…</p>
-  else if (list === null) body = <p className="w-changes__message w-changes__muted">Reading the changes of {repo}#{number}…</p>
-  else if (list.error !== null) body = <p className="w-changes__message">{list.error}</p>
+  if (subject === null || list === null) body = <DiffScreenLoading />
+  else if (list.error !== null) body = <ChangesFailed reason={list.error} onRetry={refresh} />
   else
     body = (
       <DiffScreen

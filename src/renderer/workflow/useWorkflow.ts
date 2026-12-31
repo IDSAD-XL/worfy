@@ -99,20 +99,24 @@ function ensureSubscribed(): void {
   }
 }
 
+function read(root: string, visiting: () => boolean): void {
+  void invoke('workflow.open', { root }).then((result) => {
+    // Everyone left while main was reading; the close below already went out.
+    if (!visiting()) return
+    const pending = early.get(root) ?? []
+    early.delete(root)
+    if (result.ok) setEntry(root, { model: pending.reduce(applyWorkflowDelta, result.value), error: undefined })
+    else {
+      console.error(`workflow.open ${root} failed:`, result.error)
+      setEntry(root, { model: undefined, error: result.error })
+    }
+  })
+}
+
 const copies = keepCopies({
   open(root, visiting) {
     ensureSubscribed()
-    void invoke('workflow.open', { root }).then((result) => {
-      // Everyone left while main was reading; the close below already went out.
-      if (!visiting()) return
-      const pending = early.get(root) ?? []
-      early.delete(root)
-      if (result.ok) setEntry(root, { model: pending.reduce(applyWorkflowDelta, result.value), error: undefined })
-      else {
-        console.error(`workflow.open ${root} failed:`, result.error)
-        setEntry(root, { model: undefined, error: result.error })
-      }
-    })
+    read(root, visiting)
   },
   close(root) {
     early.delete(root)
@@ -131,6 +135,14 @@ const copies = keepCopies({
       return { byRoot: rest }
     }),
 })
+
+/** Retry of a read that failed, for every view that shows the Project at `root`. */
+export function readWorkflowAgain(root: string): void {
+  const visit = copies.visit(root)
+  if (visit === undefined) return
+  setEntry(root, EMPTY)
+  read(root, () => copies.visit(root) === visit)
+}
 
 /** The workflow model of the Project at `root`, kept current while the calling component is mounted. */
 export function useWorkflow(root: string | undefined): WorkflowEntry {

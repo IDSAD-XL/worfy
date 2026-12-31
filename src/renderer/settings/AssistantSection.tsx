@@ -41,6 +41,7 @@ import { tokensFine } from '../../shared/usage/tokens-text'
 import { forgetRule } from '../assistant/useAssistant'
 import { useNow } from '../limits/useLimits'
 import { useKeptFocus } from '../theme/kept-focus'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { Select, type SelectOption } from '../theme/Select'
@@ -617,7 +618,7 @@ export default function AssistantSection() {
       <div hidden={first === undefined}>
         {away === undefined ? null : (
           <p className="w-asst-set__note w-asst-set__note--home" role="status" data-testid="settings-assistant-home-note">
-            {home !== null ? `Change these on ${home.machine}` : away.reason === undefined ? `Reading the settings of ${away.machine}…` : `The settings of ${away.machine} cannot be shown now: ${away.reason}`}
+            {home !== null ? `Change these on ${home.machine}` : away.reason === undefined ? <SpinnerWords>{`Reading the settings of ${away.machine}…`}</SpinnerWords> : `The settings of ${away.machine} cannot be shown now: ${away.reason}`}
           </p>
         )}
         {away !== undefined && home === null ? (

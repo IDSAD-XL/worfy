@@ -49,7 +49,17 @@ function acquire(projectId: string): void {
   ensureSubscribed()
   const count = users.get(projectId) ?? 0
   users.set(projectId, count + 1)
-  if (count > 0) return
+  if (count === 0) read(projectId)
+}
+
+/** Retry of a read that failed, for every view that shows the Project. */
+export function readDocsAgain(projectId: string): void {
+  if (!users.has(projectId)) return
+  setEntry(projectId, EMPTY)
+  read(projectId)
+}
+
+function read(projectId: string): void {
   void invoke('docs.open', { projectId }).then((result) => {
     // Everyone left while main was reading; the close below already went out.
     if (!users.has(projectId)) return

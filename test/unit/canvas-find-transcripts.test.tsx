@@ -1,7 +1,7 @@
 // ⌘F on the Canvas (src/renderer/find/CanvasFind.tsx) searches the live transcripts of the Session Nodes, each read
 // from the store by its Session (worfy-perf ticket 06). Drawn in React Flow in jsdom; only main (ipc), the Project
 // and the Layout are faked.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ReactFlow, ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CanvasFind from '../../src/renderer/find/CanvasFind'
@@ -19,8 +19,11 @@ const main = vi.hoisted(() => ({
   transcript: (() => ({ ok: false, error: 'no transcript is faked' })) as (sessionId: string, before: number | undefined) => unknown,
 }))
 
-// The workflow model of the Project; by default none, as before main answers.
-const workflow = vi.hoisted(() => ({ entry: { model: undefined, error: undefined } as WorkflowEntry }))
+// The workflow model of the Project; by default one without Tickets.
+const workflow = vi.hoisted(() => {
+  const empty = { model: { error: null, epics: [], tickets: [] }, error: undefined } as unknown as WorkflowEntry
+  return { empty, entry: empty }
+})
 vi.mock('../../src/renderer/workflow/useWorkflow', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/renderer/workflow/useWorkflow')>()),
   useWorkflow: () => workflow.entry,
@@ -71,7 +74,7 @@ describe('⌘F over the live transcripts', () => {
     if (!hadObserver) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
     act(() => closeFind())
     useSessionLogs.setState({ logs: {} })
-    workflow.entry = { model: undefined, error: undefined }
+    workflow.entry = workflow.empty
   })
 
   const openBar = () => {
@@ -124,6 +127,22 @@ describe('⌘F over the live transcripts', () => {
     expect(shown()).toEqual(['1 of 1', 'node-a'])
     fireEvent.change(input, { target: { value: 'plum' } })
     expect(shown()).toEqual(['1 match', ''])
+  })
+
+  // worfy-polish ticket 622.
+  it('says No matches only when the Tickets are read, or cannot be', () => {
+    const said = (entry: WorkflowEntry): string | null => {
+      workflow.entry = entry
+      const input = openBar()
+      fireEvent.change(input, { target: { value: 'quince' } })
+      const count = screen.getByTestId('find-count').textContent
+      act(() => closeFind())
+      cleanup()
+      return count
+    }
+    expect(said({ model: undefined, error: undefined })).toBe('Searching…')
+    expect(said(workflow.empty)).toBe('No matches')
+    expect(said({ model: undefined, error: 'no such folder' })).toBe('No matches')
   })
 
   it('finds the title of a Ticket of the workflow model', () => {

@@ -27,6 +27,7 @@ import { useMachineName } from '../machines/useMachines'
 import { inWork } from '../pipeline/board'
 import { usePipeline } from '../pipeline/usePipeline'
 import { activeProject, useProjects } from '../projects/useProjects'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { Select, type SelectOption } from '../theme/Select'
 import type { SettingsGroup, SettingsIconName } from './sections'
 import { useSettingsUnsaved, useUnsavedEdits } from './settings-window'
@@ -226,7 +227,12 @@ export function PipelineEditor({ root, linkedMachine }: PipelineEditorProps) {
   const changed = read !== undefined && 'available' in read && read.available && linkedMachine === null && JSON.stringify(stages) !== JSON.stringify(read.pipeline)
   useUnsavedEdits(changed ? rows : null)
 
-  if (read === undefined) return <p style={styles.lead}>Reading the Pipeline…</p>
+  if (read === undefined)
+    return (
+      <p style={styles.lead}>
+        <SpinnerWords>Reading the Pipeline…</SpinnerWords>
+      </p>
+    )
   if ('error' in read) {
     return (
       <p style={styles.problem} role="alert" data-testid="pipeline-read-error">

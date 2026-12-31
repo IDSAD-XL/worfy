@@ -17,12 +17,14 @@ import { useMemo, useState } from 'react'
 import { shareText } from '../../shared/autopilot/share-percent'
 import type { Span } from '../../shared/flight-recorder/spans'
 import { stageRowOfTicket } from '../../shared/flight-recorder/ticket-path'
+import { readableReason } from '../../shared/ipc/channels'
 import type { LedgerView } from '../../shared/ipc/ledger'
 import type { RunView } from '../../shared/ipc/runs'
 import type { CacheLossCause } from '../../shared/usage/cache-loss'
 import { shareOf } from '../../shared/usage/share-estimate.mjs'
 import { openOrchestratorModes } from '../autopilot/start-modal'
 import { approxShare, tokensShort } from '../session/format'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { displayName } from './span-words'
 import { StageRowView } from './StageRow'
@@ -304,8 +306,13 @@ export function LimitsBlock({ view }: { view: RunView }) {
   const limits = useRunHistory((state) => state.limits)
   const mine = limits !== undefined && limits.run === view.run ? limits : undefined
   let body
-  if (mine === undefined) body = <p className="w-fr-muted">Counting the tokens of the Run…</p>
-  else if (mine.ledger === null) body = <p className="w-fr-muted">The Limits of the Run could not be read: {mine.error}</p>
+  if (mine === undefined)
+    body = (
+      <p className="w-fr-muted">
+        <SpinnerWords>Counting the tokens of the Run…</SpinnerWords>
+      </p>
+    )
+  else if (mine.ledger === null) body = <p className="w-fr-muted">The Limits of the Run could not be read: {readableReason(mine.error)}</p>
   // A Run of its own: the tab chosen for another Run does not carry over.
   else body = <Body key={view.run} ledger={mine.ledger} view={view} />
   return (

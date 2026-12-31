@@ -56,6 +56,7 @@ import { ensureProject, useSessionNodeViews } from '../session/node-sessions'
 import { askOpenRequests, REQUEST_UNREAD } from '../session/open-requests'
 import { ensureAgentEvents, useSessionLog } from '../session/store'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskingView } from '../session/transcript-view'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { AskProblem } from './AskProblem'
 import { chooseAsk, useAskDrafts, useAskProblem, useAskSending, useAskWords } from './ask-drafts'
@@ -178,7 +179,7 @@ function TicketDetails({ projectId, ticket }: { projectId: string; ticket: Ticke
   return (
     <div className="w-needs-you__details" data-testid="ticket-details">
       {read.text === undefined ? (
-        <p className="w-needs-you__note">{read.error === undefined ? 'Reading the Ticket…' : `The Ticket could not be read: ${read.error}`}</p>
+        <p className="w-needs-you__note">{read.error === undefined ? <SpinnerWords>Reading the Ticket…</SpinnerWords> : `The Ticket could not be read: ${read.error}`}</p>
       ) : (
         <p className="w-needs-you__happens">{details?.happens ?? 'The Ticket says nothing under «What happens».'}</p>
       )}

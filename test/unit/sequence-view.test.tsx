@@ -11,6 +11,7 @@ import { agentTurns } from '../../src/shared/agent-turn/model'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import type { AgentTurnAnswer, AgentTurnRead } from '../../src/shared/ipc/claude-home'
+import type { HistoryRead } from '../../src/renderer/claude-home/useClaudeHome'
 import { argumentParts, lifelinesOf, sequenceOf, type Lane, type SequenceRow } from '../../src/renderer/agent-turn/sequence'
 
 const T0 = Date.UTC(2026, 11, 1, 10, 0, 0)
@@ -204,6 +205,25 @@ describe('the Sequence view of a turn', () => {
     await mount([say('hello', s(0))])
     expect(screen.getByTestId('sequence-empty').textContent).toBe('No message of yours in this Session yet')
     expect(screen.queryByTestId('sequence-load-earlier')).toBeNull()
+  })
+
+  // worfy-polish ticket 622.
+  it('says nothing of the Session’s messages while its history is read, nor when it was not read', async () => {
+    const { SequenceView } = await import('../../src/renderer/agent-turn/SequenceView')
+    const retry = vi.fn()
+    const over = (history: HistoryRead | undefined) => <SequenceView events={[]} session={null} history={history} onShowInTranscript={() => undefined} />
+    const view = render(over({ state: 'reading' }))
+    expect(screen.getByTestId('sequence-reading')).toBeTruthy()
+    expect(screen.queryByTestId('sequence-empty')).toBeNull()
+    view.rerender(over({ state: 'failed', reason: 'the file is gone', retry }))
+    expect(screen.queryByTestId('sequence-reading')).toBeNull()
+    expect(screen.queryByText(/No message of yours/u)).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('The transcript was not read: the file is gone')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledTimes(1)
+    view.rerender(over(undefined))
+    expect(screen.queryByTestId('sequence-reading')).toBeNull()
+    expect(screen.getByTestId('sequence-empty').textContent).toBe('No message of yours in this Session yet')
   })
 
   it('offers «Load earlier» when the person’s last message lies before the part of the transcript read', async () => {

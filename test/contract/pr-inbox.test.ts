@@ -1610,6 +1610,92 @@ describe('the read on opening the view (worfy-polish 125)', () => {
   })
 })
 
+// Retry (worfy-polish 622): a person asks again, so neither the 30 seconds nor worfy's own backoff holds the read; a
+// pause GitHub gave does.
+describe('the read a person asks for again (worfy-polish 622)', () => {
+  /** A reader whose gh refuses with `refused`, and its first read, which failed so. */
+  async function failed(reason: string) {
+    const gh = world([stubPull(API, 1)])
+    const state: { refused: string | null } = { refused: reason }
+    const run: PrInboxOptions['run'] = async (args, cwd, env) => {
+      if (state.refused !== null && args[0] === 'api') throw new Error(state.refused)
+      return gh.run(args, cwd, env)
+    }
+    const inbox = reader(gh, [project('p1', [API])], { run })
+    await inbox.ensureRead('p1')
+    expect(inbox.snapshot('p1')).toMatchObject({ readAt: null, error: reason })
+    return { gh, inbox, state }
+  }
+
+  it.each([
+    ['a refused sign-in', 'HTTP 401: Bad credentials (https://api.github.com/graphql)'],
+    ['an error GitHub answered', 'HTTP 500: Internal Server Error (https://api.github.com/graphql)'],
+    ['no answer at all', 'error connecting to api.github.com'],
+  ])('reads GitHub at once after %s, a second after the failed read too', async (_, reason) => {
+    const { inbox, state } = await failed(reason)
+    state.refused = null
+    clock = START + 1000
+    await inbox.readAgain('p1')
+    expect(inbox.snapshot('p1')).toMatchObject({ error: null, readAt: new Date(clock).toISOString() })
+    expect(rowsOf(inbox.snapshot('p1'))).toEqual([`${API}#1`])
+  })
+
+  it('waits for the next search when GitHub refused for its rate limit: the reason says so', async () => {
+    const reason = 'API rate limit exceeded for user ID 1. (HTTP 403)'
+    const { gh, inbox, state } = await failed(reason)
+    state.refused = null
+    clock = START + MINUTE
+    await inbox.readAgain('p1')
+    expect(searches(gh)).toEqual([])
+    expect(inbox.snapshot('p1').error).toBe(reason)
+    clock = Date.parse(inbox.snapshot('p1').nextSearchAt!)
+    await inbox.readAgain('p1')
+    expect(inbox.snapshot('p1').error).toBeNull()
+  })
+
+  it("reads nothing during the account's rate-limit pause, nor for a Project whose switch is off", async () => {
+    const reset = new Date(START + 22 * MINUTE).toISOString()
+    const gh = world([stubPull(API, 1)], { rateLimit: { limit: 5000, remaining: 400, resetAt: reset } })
+    const inbox = reader(gh, [project('p1', [API]), project('off', [API], { actionTemplates: {}, prInbox: false })])
+    await inbox.ensureRead('p1')
+    const calls = gh.calls().length
+    clock = START + 21 * MINUTE
+    await inbox.readAgain('p1')
+    await inbox.readAgain('off')
+    expect(gh.calls()).toHaveLength(calls)
+    expect(inbox.snapshot('p1').error).toContain(reset)
+  })
+
+  it('presses that fail leave the time of the next search and the backoff of the timer as they were', async () => {
+    const { gh, inbox, state } = await failed('HTTP 500: Internal Server Error (https://api.github.com/graphql)')
+    const next = inbox.snapshot('p1').nextSearchAt
+    for (let press = 1; press <= 5; press += 1) {
+      clock = START + press * 1000
+      await inbox.readAgain('p1')
+      expect(inbox.snapshot('p1').nextSearchAt).toBe(next)
+    }
+    // The timer's own read fails once more: its pause doubles once, not once for each press.
+    const first = Date.parse(next!) - START
+    clock = Date.parse(next!)
+    await inbox.tick()
+    expect(Date.parse(inbox.snapshot('p1').nextSearchAt!) - clock).toBe(Math.min(first * 2, 30 * MINUTE))
+    // GitHub's own refusal for the rate limit is a pause it gave: that press puts the next search off.
+    const later = Date.parse(inbox.snapshot('p1').nextSearchAt!)
+    state.refused = 'API rate limit exceeded for user ID 1. (HTTP 403)'
+    clock = later - 1000
+    await inbox.readAgain('p1')
+    expect(Date.parse(inbox.snapshot('p1').nextSearchAt!)).toBeGreaterThan(later)
+    expect(searches(gh)).toEqual([])
+  })
+
+  it('two at once give one read', async () => {
+    const { gh, inbox, state } = await failed('error connecting to api.github.com')
+    state.refused = null
+    await Promise.all([inbox.readAgain('p1'), inbox.readAgain('p1')])
+    expect(searches(gh)).toHaveLength(1)
+  })
+})
+
 describe('the prInbox IPC handlers', () => {
   it('prInbox.get answers the snapshot in the contract and reads a Project never read; markSeen answers the new one', async () => {
     const gh = world([stubPull(API, 1)])
@@ -1660,6 +1746,10 @@ describe('the prInbox IPC handlers', () => {
     // Again within 30 seconds: the snapshot, no read.
     await call({ projectId: 'p1', opened: true })
     expect(searches(gh)).toHaveLength(2)
+    // Retry: a read all the same (worfy-polish 622).
+    // `opened` beside `again` is for a Machine that does not know `again`.
+    await call({ projectId: 'p1', opened: true, again: true })
+    expect(searches(gh)).toHaveLength(3)
   })
 })
 

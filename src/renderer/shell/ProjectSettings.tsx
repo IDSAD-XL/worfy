@@ -29,6 +29,7 @@ import { localDate } from '../session/format'
 import { SettingSwitch } from '../settings/controls'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { Select } from '../theme/Select'
 import { showToast } from '../toast/toasts'
@@ -427,7 +428,11 @@ export function ProjectSettings({ project, machine, initialTab = 'general', onCl
               </div>
             )
           })
-        : !failure && <p style={styles.hint}>Loading…</p>}
+        : !failure && (
+            <p style={styles.hint}>
+              <SpinnerWords>Loading…</SpinnerWords>
+            </p>
+          )}
 
       {templates && shells.length > 0 ? (
         <div style={styles.field}>
@@ -929,7 +934,7 @@ function TeamReviewerSection({ projectId, machine, readOnly, edited, state, onSt
     <section style={styles.field} aria-label="Team reviewer" data-testid="team-reviewer">
       <span style={styles.label}>Team reviewer</span>
       <span data-testid="team-reviewer-state" data-status={state?.status}>
-        {state === undefined ? (failure === undefined ? 'Loading…' : '') : teamReviewerText(state)}
+        {state === undefined ? (failure === undefined ? <SpinnerWords>Loading…</SpinnerWords> : '') : teamReviewerText(state)}
       </span>
       <span style={styles.hint}>A review skill in your team&apos;s voice, built from the pull request history. Its files stay in the Profile folder on {machineWords(machine)}.</span>
       {buttons && !confirming ? (

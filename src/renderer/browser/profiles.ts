@@ -20,18 +20,25 @@ const reads = new Map<string, number>()
  */
 const current = new Set<string>()
 
+/** Why the last read of a Project failed, by Project id; null while a read runs and once one was answered. */
+const useFailures = create<Record<string, string | null>>(() => ({}))
+
 /** Reads the Project's profiles from main again. */
 export function reloadBrowserProfiles(projectId: string): void {
   const read = (reads.get(projectId) ?? 0) + 1
   reads.set(projectId, read)
   current.delete(projectId)
+  useFailures.setState({ [projectId]: null })
   void invoke('browser.profiles.list', { projectId }).then(
     (result) => {
       if (reads.get(projectId) !== read) return
       if (result.ok) {
         current.add(projectId)
         useProfiles.setState({ [projectId]: result.value.profiles })
-      } else console.error('browser.profiles.list failed:', result.error)
+      } else {
+        console.error('browser.profiles.list failed:', result.error)
+        useFailures.setState({ [projectId]: result.error })
+      }
     },
     (error: unknown) => console.error('browser.profiles.list failed:', error),
   )
@@ -48,6 +55,9 @@ export function reloadBrowserProfiles(projectId: string): void {
 export function browserProfilesNow(projectId: string): readonly BrowserProfile[] | undefined {
   return current.has(projectId) ? useProfiles.getState()[projectId] : undefined
 }
+
+/** Why the Project's profiles were not read; null while they are read and once they were. */
+export const useBrowserProfilesFailure = (projectId: string): string | null => useFailures((failures) => failures[projectId] ?? null)
 
 /** The Project's profiles, kept current while the caller is mounted; undefined until the first answer. */
 export function useBrowserProfiles(projectId: string | undefined): readonly BrowserProfile[] | undefined {

@@ -424,11 +424,13 @@ describe('the Projects of Linked machines', () => {
     expect(url.searchParams.has('project')).toBe(false)
   })
 
-  it('the Sessions section words an unreachable Machine without the channel name, and leaves other reasons whole', async () => {
+  it('a reason is worded without the channel name: an unreachable Machine and a handler that threw (worfy-polish 622)', async () => {
     const { readableReason } = await import('../../src/renderer/ipc')
     expect(readableReason('claudeHome.live: Mini (dev) is unreachable')).toBe('Mini (dev) is unreachable')
     expect(readableReason('claudeHome.live: Mini did not answer in time')).toBe('Mini did not answer in time')
-    expect(readableReason('claudeHome.live failed: EACCES')).toBe('claudeHome.live failed: EACCES')
+    expect(readableReason('claudeHome.live failed: EACCES')).toBe('EACCES')
+    expect(readableReason('settings.json: Unexpected end of JSON input')).toBe('settings.json: Unexpected end of JSON input')
+    expect(readableReason('epic-status failed: exit 1')).toBe('epic-status failed: exit 1')
   })
 
   it("the palette's Switch to project in a window on M opens M's Project in this window, without projects.select", async () => {

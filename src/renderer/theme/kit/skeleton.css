@@ -6,7 +6,8 @@
 .w-skeleton__block {
   display: block;
   border-radius: var(--radius-button);
-  background: var(--border);
+  /* A place on the sidebar's colour takes --border-strong: the border's own cannot be seen there in the light theme. */
+  background: var(--w-skeleton-colour, var(--border));
 }
 /* All of a picture's frame, which cuts its corners. */
 .w-skeleton__block--fill {
@@ -19,6 +20,20 @@
   display: inline-block;
   height: 0.75em;
   border-radius: var(--radius-chip);
+}
+.w-skeleton__line {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  white-space: nowrap;
+}
+/* A row of a list whose rows have no class to borrow. */
+.w-skeleton__row + .w-skeleton__row {
+  margin-top: var(--space-2);
+}
+/* Outlines in the classes of the rows to come do not light up under the pointer. */
+.w-skeleton__shapes {
+  pointer-events: none;
 }
 /* The place moves as one, not each outline by itself. */
 .w-skeleton__shapes,

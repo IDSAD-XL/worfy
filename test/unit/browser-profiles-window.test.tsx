@@ -16,8 +16,12 @@ const profiles: BrowserProfile[] = [
   { id: 'admin-aaaaaa', name: 'admin', origins: [], autopilot: false },
 ]
 
+/** What the store has when a test says so: nothing read yet, and why not. */
+const store = vi.hoisted(() => ({ unread: false, failure: null as string | null, reload: vi.fn<(projectId: string) => void>() }))
 vi.mock('../../src/renderer/browser/profiles', () => ({
-  useBrowserProfiles: (projectId: string | undefined) => (projectId === PROJECT.id ? profiles : undefined),
+  useBrowserProfiles: (projectId: string | undefined) => (projectId === PROJECT.id && !store.unread ? profiles : undefined),
+  useBrowserProfilesFailure: () => store.failure,
+  reloadBrowserProfiles: store.reload,
 }))
 
 /** Why the screen is read-only, when a test says so. */
@@ -69,6 +73,24 @@ describe('the window «Browser profiles…»', () => {
     if (!hadObserver) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
     main.invoke.mockClear()
     screenState.readOnly = null
+    Object.assign(store, { unread: false, failure: null })
+    store.reload.mockClear()
+  })
+
+  // worfy-polish ticket 622.
+  it('says that it loads until the profiles are read, and why they were not, with Retry', async () => {
+    store.unread = true
+    const { window } = await openWindow([])
+    expect(window.textContent).toContain('Loading…')
+    expect(window.textContent).not.toContain('No Browser profile yet')
+    cleanup()
+    store.failure = 'the file is damaged'
+    const { window: refused } = await openWindow([])
+    expect(within(refused).getByRole('alert').textContent).toContain('The Browser profiles were not read: the file is damaged')
+    expect(refused.textContent).not.toContain('Loading…')
+    expect(refused.textContent).not.toContain('No Browser profile yet')
+    fireEvent.click(within(refused).getByRole('button', { name: 'Retry' }))
+    expect(store.reload.mock.calls).toEqual([[PROJECT.id]])
   })
 
   it('takes the focus when it opens, so Escape closes it before anything is clicked', async () => {

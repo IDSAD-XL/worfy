@@ -1,6 +1,6 @@
 // The window comes back to a Project it has shown (worfy-polish ticket 506): before main has answered anything of this
 // visit, the conversation of the Orchestrator, the Epics, the Pipeline and the Sessions of the sidebar and the section
-// In work show what they showed last, with no «Starting the Orchestrator…» and no «Reading epics…» between; the fresh
+// In work show what they showed last, with no «Starting the Orchestrator…» and no outlines between; the fresh
 // answers take their place. The views, the stores and the Project list are the real ones, over a fake bridge.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -201,7 +201,7 @@ describe('the window comes back to a Project', () => {
     expect(conversation()).toContain('The cart is built')
     expect(seen()).toEqual(before)
     expect(screen.queryByText('Starting the Orchestrator…')).toBeNull()
-    expect(screen.queryByText('Reading epics…')).toBeNull()
+    expect(screen.queryByTestId('section-reading')).toBeNull()
     expect(document.body.textContent).not.toContain('feed')
 
     holding = false

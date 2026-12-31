@@ -300,6 +300,19 @@ The version chip of the footer keeps working.
   row "View buttons", inactive while the layout is the default one; when main does not save the reset, the row says
   "Not saved: …" with the reason.
 
+**While a view is read.** Every view, and every section of the sidebar, that waits for its first answer shows the grey
+outlines of what comes: rows, columns with cards, lanes, the lines of a diff. They are seen after 150 ms, so a quick answer
+does not blink, and after 5 seconds "Still loading…" stands over them, with the name of the Linked machine in its window. A
+short read inside a view — a line of Settings, a popover, a button — has a small ring and its words instead, such as
+"Reading the plan…". A view says that it has nothing, "No Schedules yet" for one, only when it has read that. One that was
+not read says why, with "Retry", which reads it again and shows the outlines meanwhile. A section of the sidebar and the
+Schedules view say the same of the list of the Projects when that was not read. What was read before stays on the
+screen while it is read again, and under the reason when that later read failed. The outlines and the ring stand still in a hidden window and when the system asks for less
+motion; a screen reader hears one message, for example "Loading the Pipeline…". The chat and Results follow the same rules
+(see [Transcripts and usage](transcripts-and-usage.md) and [Results](results.md)). The Acceptance view says with words
+that it is reading. Acceptance, the view and the section of the sidebar, the text of
+one ADR and a search for pull requests give the reason without "Retry"; the button of the Jira view is "Try again".
+
 #### Windows
 
 Alt+← and Alt+→, and Alt+↑ and Alt+↓ on the rail, move a button. Shift+F10 and the menu key open its menu under the
@@ -343,8 +356,9 @@ no drag events.
 | One button in the look of its zone | `src/renderer/shell/ViewButton.tsx`, `src/renderer/shell/shell.css` |
 | Where the zones are drawn | The toolbar `src/renderer/shell/Toolbar.tsx`, the rail `src/renderer/shell/Sidebar.tsx`, the footer `src/renderer/shell/footer/Footer.tsx` |
 | Reset layout in Settings | `src/renderer/settings/GeneralSection.tsx` |
+| The outlines of a view, the ring with words, a read that failed | `src/renderer/theme/kit/Skeleton.tsx`, `src/renderer/theme/kit/Spinner.tsx`, `src/renderer/theme/kit/loading.ts`; in a section of the sidebar `src/renderer/shell/sidebar/SectionLoading.tsx` |
 
-Main tests: `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`, `test/unit/view-zones.test.tsx`,
+Main tests: `test/unit/views-loading.test.tsx`, `test/unit/kit-skeleton.test.tsx`, `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`, `test/unit/view-zones.test.tsx`,
 `test/unit/settings-reset-layout.test.tsx`, `test/unit/toolbar-runs.test.tsx`, `test/contract/app-settings.test.ts`,
 `test/e2e/view-buttons.spec.ts`, `test/e2e/toolbar.spec.ts`.
 
@@ -857,6 +871,9 @@ pressed, also when the list moved under the pointer before the button was releas
 The palette is modal. Tab and Shift+Tab stay inside it. While it is open, the window's own ⌘ shortcuts (⌘F, ⌘↩) do
 nothing; the items of the app menu still work. On closing, the focus goes back where it was before the palette opened. Settings opened over the palette with ⌘, lies on
 top of it and takes the keys; when Settings closes, the focus goes back to the palette's field, with the query kept.
+
+When no row fits the query the palette says "Nothing matches", but "Reading the Project…" while the Tickets or the documents
+of the Project are not read yet: their rows may still come.
 
 A command that worked closes the palette. A command that failed leaves it open with the reason at the bottom, until the
 next typing or pick. While a command runs, its row is grey and says "Running…", and another pick does nothing.

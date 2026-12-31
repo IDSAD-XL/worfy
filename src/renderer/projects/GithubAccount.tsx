@@ -25,6 +25,7 @@ import { writeReplay } from '../canvas/nodes/terminal-replay'
 import { watchUserInput } from '../canvas/nodes/terminal-user-input'
 import { invoke, invokeOn, subscribe } from '../ipc'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
+import { SpinnerWords } from '../theme/kit/Spinner'
 
 export interface GithubAccountProps {
   root: string
@@ -140,7 +141,7 @@ export function GithubAccount({ root, machine, machineName, disabled, initial, p
     content = (
       <p style={styles.secondary} data-testid="connect-github-loading">
         <span className="w-chip" style={styles.chipWorking}>
-          Reading…
+          <SpinnerWords>Reading…</SpinnerWords>
         </span>{' '}
         The accounts of gh and their access to origin
       </p>

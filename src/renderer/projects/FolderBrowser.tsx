@@ -23,6 +23,7 @@ import type { BrowseAnswer } from '../../shared/ipc/projects'
 import { invokeOn, readableReason } from '../ipc'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { ListRow } from '../theme/primitives'
 
 export interface FolderBrowserProps {
@@ -124,7 +125,7 @@ export function FolderBrowser({ machine, machineName, title, hint, onChoose, onC
       </p>
     )
   } else if (answer === null) {
-    content = <p style={styles.muted}>Reading the folders of {machineName}…</p>
+    content = <p style={styles.muted}><SpinnerWords>Reading the folders of {machineName}…</SpinnerWords></p>
   } else if (!answer.ok) {
     content = (
       <p role="alert" style={styles.error} data-testid="folder-browser-error">

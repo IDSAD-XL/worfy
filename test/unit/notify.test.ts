@@ -108,7 +108,7 @@ vi.mock('../../src/main/ipc/pipeline', async () => {
     },
     profile: async () => {
       appHubs.calls.profile += 1
-      return { ok: false, reason: 'stub' }
+      return { ok: false, reason: 'stub', miss: 'none' }
     },
     deployments: {} as never,
     harnessHome: '/nonexistent/harness',
@@ -1542,7 +1542,7 @@ describe('a Ticket that comes to wait for the owner (worfy-pipeline tickets 06 a
       },
       profile: async () => {
         calls.profile += 1
-        return { ok: false, reason: 'stub' }
+        return { ok: false, reason: 'stub', miss: 'none' }
       },
       deployments: {
         environment: async () => {

@@ -101,6 +101,8 @@ let scopesOf: ('all' | 'uncommitted' | 'commit' | 'compare')[]
 let calls: { channel: string; input: Record<string, unknown> }[]
 /** The handler of each event the renderer subscribed to: a subscription is made once per file, so they outlive a test. */
 const events = new Map<string, (payload: unknown) => void>()
+/** The channels main refuses now, each with its reason. */
+let refused: Record<string, string>
 /** Holds an answer of the bridge until it is released (holdOnce); undefined — answered at once. */
 let gate: ((channel: string, input: Record<string, unknown>) => Promise<void> | undefined) | null
 
@@ -170,6 +172,7 @@ function answer(channel: string, input: Record<string, unknown>): unknown {
 
 beforeEach(() => {
   calls = []
+  refused = {}
   gate = null
   held.on = false
   held.waiting = []
@@ -187,7 +190,8 @@ beforeEach(() => {
   const bridge = {
     invoke: (channel: string, input: Record<string, unknown>) => {
       calls.push({ channel, input })
-      const result = { ok: true, value: answer(channel, input) }
+      const reason = refused[channel]
+      const result = reason === undefined ? { ok: true, value: answer(channel, input) } : { ok: false, error: reason }
       const wait = gate?.(channel, input)
       return wait === undefined ? Promise.resolve(result) : wait.then(() => result)
     },
@@ -513,14 +517,14 @@ describe('a late answer of a read gone by (round 1 of the review)', () => {
     expect(screen.getByTestId('changes-meta').textContent).toBe('origin/main ← demo/03 · base 4f9c2e1 · 4 files + 2 workflow · +1269 −3')
   })
 
-  it('the scopes read for another Ticket that answers after this Ticket’s is dropped, not shown as «Reading…»', async () => {
+  it('the scopes read for another Ticket that answers after this Ticket’s is dropped, not shown as outlines', async () => {
     const release = holdOnce('changes.scopes')
     const { rerender } = render(view({ epic: 'demo', num: 3 }))
     await vi.waitFor(() => expect(calls.some((call) => call.channel === 'changes.scopes')).toBe(true))
     rerender(view({ epic: 'demo', num: 4 }))
     await screen.findAllByTestId('changes-line')
     await release()
-    expect(screen.queryByText(/Reading the changes/u)).toBeNull()
+    expect(screen.queryByTestId('changes-diff-reading')).toBeNull()
     expect(paths()).toHaveLength(4)
   })
 
@@ -779,6 +783,43 @@ describe('the diff of a pull request', () => {
 })
 
 // worfy-changes-view ticket 08: the Changes of a Ticket over the whole window, with one button back.
+// worfy-polish ticket 622.
+describe('before the changes are read', () => {
+  const outlines = () => [screen.queryAllByTestId('changes-tree-reading').length, screen.queryAllByTestId('changes-diff-reading').length]
+  const nothing = () => screen.queryByText('No files to show')
+
+  it.each(['changes.scopes', 'changes.list'])('%s on its way: the outlines of the tree and of the diff, and no word of an empty diff', async (channel) => {
+    const release = holdOnce(channel)
+    files = []
+    render(view())
+    await settle()
+    expect(outlines()).toEqual([1, 1])
+    expect(nothing()).toBeNull()
+    await release()
+    expect(outlines()).toEqual([0, 0])
+    expect(nothing()).not.toBeNull()
+  })
+
+  it.each(['changes.scopes', 'changes.list'])('%s refused: the reason, no word of an empty diff, and Retry shows that it reads again', async (channel) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    refused = { [channel]: 'the branch is gone' }
+    render(view())
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('The changes were not read: ')
+    expect(alert.textContent).toContain('the branch is gone')
+    expect(outlines()).toEqual([0, 0])
+    expect(nothing()).toBeNull()
+    refused = {}
+    const release = holdOnce(channel)
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(outlines()).toEqual([1, 1])
+    await release()
+    await screen.findAllByTestId('changes-line')
+  })
+})
+
 describe('the view over the window', () => {
   const screenOf = (activeProjectId: string = PROJECT) => <ChangesScreen activeProjectId={activeProjectId} />
 

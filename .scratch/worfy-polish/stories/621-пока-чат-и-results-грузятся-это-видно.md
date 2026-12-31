@@ -33,7 +33,7 @@ export function useWait(since?: number): WaitPhase {
 
 ## 3. Контуры держат место, а где может не быть ничего — только когда видны
 
-Code: `src/renderer/theme/kit/Skeleton.tsx:29-39` · key lines: 30, 33, 34
+Code: `src/renderer/theme/kit/Skeleton.tsx:32-44` · key lines: 33, 36, 37
 
 ```tsx
   return (
@@ -44,9 +44,11 @@ Code: `src/renderer/theme/kit/Skeleton.tsx:29-39` · key lines: 30, 33, 34
           {held && late ? null : children}
         </div>
       </div>
-      <p className="w-skeleton__said" role="status">
-        {held ? '' : `Loading ${what}\u2026`}
-      </p>
+      {silent ? null : (
+        <p className="w-skeleton__said" role="status">
+          {held ? '' : `Loading ${what}\u2026`}
+        </p>
+      )}
 ```
 
 - Что делает: до 150 ms контуры невидимы, но уже занимают место; с `late` (Results в Project panel) не занимают и его. Screen reader слышит одно сообщение из status region, который стоит вне `aria-busy`.
@@ -57,7 +59,7 @@ Code: `src/renderer/theme/kit/Skeleton.tsx:29-39` · key lines: 30, 33, 34
 
 ## 4. Пустая история отличается от непрочитанной
 
-Code: `src/renderer/claude-home/useClaudeHome.ts:792-796` · key lines: 794, 795
+Code: `src/renderer/claude-home/useClaudeHome.ts:798-802` · key lines: 800, 801
 
 ```ts
 export function historyRead(state: TranscriptState, root: string, sessionId: string, agentId?: string): HistoryRead | undefined {
@@ -125,7 +127,7 @@ function read(projectId: string, visiting: () => boolean): void {
 
 - Почему чтение долгое, решает ticket 619.
 - Остальные экраны, в их числе Materials в Epic overview, — ticket 622.
-- Кольцо работающего tool-а в чате осталось своим: это состояние работы агента, а не загрузка.
+- Кольцо работающего tool-а в чате здесь не трогали: на `Spinner` его переводит ticket 622.
 
 - Требование: [Что делаем](../issues/621-пока-чат-и-results-грузятся-это-видно.md#что-делаем)
 
@@ -141,10 +143,10 @@ function read(projectId: string, visiting: () => boolean): void {
 
 1. Почему в чате контуры до 150 ms невидимы, а в Results их нет вовсе?
    - Ответ: в чате место под ними и так пустое, и занять его заранее ничего не стоит. В Results под ними стоит In work, а плиток может не быть: занятое место пришлось бы отдать обратно.
-   - Строки: `src/renderer/theme/kit/Skeleton.tsx:34`
+   - Строки: `src/renderer/theme/kit/Skeleton.tsx:37`
 2. Почему прочитанная, но пустая копия прошлого показа всё ещё считается чтением?
    - Ответ: `kept` значит «так было в прошлый раз». С тех пор могли появиться сообщения, и «No messages yet» могло бы оказаться неправдой.
-   - Строки: `src/renderer/claude-home/useClaudeHome.ts:795`
+   - Строки: `src/renderer/claude-home/useClaudeHome.ts:801`
 3. Почему отказ `results.get` иногда не показывается?
    - Ответ: если main уже прислал список в этом показе, он свежий, и отказ раннего запроса его не отменяет.
    - Строки: `src/renderer/project-panel/results-store.ts:58`

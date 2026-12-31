@@ -25,7 +25,7 @@ import { useProjects } from '../projects/useProjects'
 import { HealthHere } from '../settings/OpenHealthCheck'
 import { openHealthCheck } from '../settings/settings-window'
 import { LoadFailed } from '../theme/kit/Skeleton'
-import { Spinner as LoadingRing } from '../theme/kit/Spinner'
+import { Spinner } from '../theme/kit/Spinner'
 import { showToast } from '../toast/toasts'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { WorkStrip, type OpenSteps } from '../work-strip/WorkStrip'
@@ -269,15 +269,6 @@ function Cross() {
   )
 }
 
-function Spinner() {
-  return (
-    <svg className="w-session__spin" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.5" strokeOpacity="0.3" />
-      <path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" />
-    </svg>
-  )
-}
-
 function Chevron({ open }: { open: boolean }) {
   return (
     <svg className="w-tr__chevron" data-open={open} width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -449,14 +440,14 @@ function SubagentStatus({ run, callId }: { run: SubagentRun; callId?: string | u
     if (step !== undefined) {
       return (
         <span className="w-tr__status w-tr__status--working" style={STEP_STATUS}>
-          <Spinner />
+          <Spinner inText />
           <SubagentStatusLine line={step} testId="transcript-subagent-line" />
         </span>
       )
     }
     return (
       <span className="w-tr__status w-tr__status--working">
-        <Spinner />
+        <Spinner inText />
         running
       </span>
     )
@@ -494,7 +485,7 @@ function StepOutcome({ outcome }: { outcome: SubagentStep['outcome'] }) {
   if (outcome === 'running') {
     return (
       <span className="w-tr__status w-tr__status--working" role="img" aria-label="running">
-        <Spinner />
+        <Spinner inText />
       </span>
     )
   }
@@ -592,7 +583,7 @@ function ToolStatus({ call }: { call: ToolCall }) {
   if (call.result === null) {
     return (
       <span className="w-tr__status w-tr__status--working" data-testid="tool-running">
-        <Spinner />
+        <Spinner inText />
         running
       </span>
     )
@@ -770,7 +761,7 @@ function HookRow({ item, find, reveal }: { item: Extract<TranscriptItem, { kind:
     <span className="w-tr__hook-line">
       {running ? (
         <span className="w-tr__status w-tr__status--working" data-testid="hook-running">
-          <Spinner />
+          <Spinner inText />
         </span>
       ) : (
         <span className={failed ? 'w-tr__status--blocked' : 'w-tr__status--ready'}>{failed ? <Cross /> : <Check />}</span>
@@ -1728,7 +1719,7 @@ export function Transcript(props: TranscriptProps) {
         {earlier !== undefined && (items.length > 0 || read === undefined) ? (
           <div className="w-tr__earlier" data-transcript-earlier="">
             <button type="button" className="w-tr__earlier-button" data-testid="transcript-load-earlier" disabled={earlier.loading} aria-busy={earlier.loading} onClick={loadEarlier}>
-              {earlier.loading ? <LoadingRing /> : null}
+              {earlier.loading ? <Spinner /> : null}
               {earlier.loading ? 'Loading earlier…' : 'Load earlier'}
             </button>
           </div>
