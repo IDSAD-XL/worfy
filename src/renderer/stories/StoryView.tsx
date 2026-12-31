@@ -37,6 +37,7 @@ import { Markdown } from '../markdown/Markdown'
 import { leaveReturnable, setView, useNavigation } from '../session/navigation'
 import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { Tab, TabList, TabPanel, Tabs } from '../theme/kit/Tabs'
 import { layerOf, openLayers } from '../theme/open-layers'
 import { JunctionsDiagram } from './JunctionsDiagram'
@@ -355,7 +356,7 @@ function FragmentBlock({ fragment, head, pr, place, context }: { fragment: Story
       ) : code?.fromHead === true ? (
         <p className="w-story-code__note">{code.reason === 'no-anchor' ? NO_ANCHOR_NOTE : CHANGED_NOTE}</p>
       ) : null}
-      {code === null ? <p className="w-story-code__note">Reading the code…</p> : <Markdown text={storyCodeMarkdown(code)} story storySelected={asking} storyAside={aside} />}
+      {code === null ? <p className="w-story-code__note"><SpinnerWords>Reading the code…</SpinnerWords></p> : <Markdown text={storyCodeMarkdown(code)} story storySelected={asking} storyAside={aside} />}
       <StrayAnswers answers={stray} context={context} testId="story-code-answers" />
     </div>
   )

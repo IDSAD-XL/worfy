@@ -15,10 +15,12 @@ export interface SkeletonProps {
   className?: string
   /** This Machine itself reads it, whatever Machine the window shows. */
   here?: boolean
+  /** Outlines beside others that say it already: no message and no words of their own. */
+  silent?: boolean
   testId?: string
 }
 
-export function Skeleton({ what, children, className, here = false, testId = 'skeleton' }: SkeletonProps) {
+export function Skeleton({ what, children, className, here = false, silent = false, testId = 'skeleton' }: SkeletonProps) {
   const phase = useWait()
   const words = useLongWords(here)
   return (
@@ -29,11 +31,13 @@ export function Skeleton({ what, children, className, here = false, testId = 'sk
           {children}
         </div>
       </div>
-      <p className="w-skeleton__said" role="status">
-        {phase === 'held' ? '' : `Loading ${what}\u2026`}
-      </p>
+      {silent ? null : (
+        <p className="w-skeleton__said" role="status">
+          {phase === 'held' ? '' : `Loading ${what}\u2026`}
+        </p>
+      )}
       {/* Over the outlines, so nothing moves when the words come. */}
-      {phase === 'long' ? (
+      {phase === 'long' && !silent ? (
         <p className="w-skeleton__long" data-testid="loading-long">
           <span>{words}</span>
         </p>
@@ -45,6 +49,46 @@ export function Skeleton({ what, children, className, here = false, testId = 'sk
 /** One outline. Its size comes from `style` or the place's own class. */
 export function SkeletonBlock({ className, style }: { className?: string; style?: CSSProperties }) {
   return <span className={className === undefined ? 'w-skeleton__block' : `w-skeleton__block ${className}`} style={style} />
+}
+
+/** The outline of a line of text, `width` percent of its place: the line keeps the height of the text there. */
+export function SkeletonLine({ width }: { width: number }) {
+  return (
+    <span className="w-skeleton__line">
+      <SkeletonBlock className="w-skeleton__block--line" style={{ width: `${width}%` }} />
+      {'\u00a0'}
+    </span>
+  )
+}
+
+/** The rows of a list are not of one length. */
+const LENGTHS = [1, 0.78, 0.9, 0.66]
+
+export interface SkeletonRowsProps extends Omit<SkeletonProps, 'children'> {
+  count: number
+  /** The lines of a row, each in percent of the row's width. */
+  lines?: readonly number[]
+  /** The class of a row of the list to come, for its frame and its height. */
+  row?: string
+  /** The class of that list, for the room between its rows. */
+  list?: string
+}
+
+/** The outlines of a list of rows (worfy-polish ticket 622), in the classes of the place: as large as the rows to come. */
+export function SkeletonRows({ count, lines = [70], row = 'w-skeleton__row', list, ...props }: SkeletonRowsProps) {
+  return (
+    <Skeleton {...props}>
+      <div className={list}>
+        {Array.from({ length: count }, (_, at) => (
+          <div key={at} className={row}>
+            {lines.map((width, line) => (
+              <SkeletonLine key={line} width={Math.round(width * LENGTHS[(at + line) % LENGTHS.length]!)} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </Skeleton>
+  )
 }
 
 const MESSAGES: readonly CSSProperties[] = [
@@ -89,7 +133,15 @@ export function LoadFailed({ text, reason, onRetry }: { text: string; reason: st
       <p className="w-load-failed__text">
         {text}: {reason}
       </p>
-      <Button onClick={onRetry}>Retry</Button>
+      <Button
+        onClick={(event) => {
+          // Retry goes away with its press: the focus goes to the view it stands in, when that takes one, not to the page.
+          event.currentTarget.parentElement?.closest<HTMLElement>('[tabindex]')?.focus({ preventScroll: true })
+          onRetry()
+        }}
+      >
+        Retry
+      </Button>
     </div>
   )
 }

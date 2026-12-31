@@ -37,6 +37,8 @@ import { useHeldSubagentSteps, useSessionLog, useStepsEndedWhileHeld } from '../
 import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import type { EarlierControl } from '../session/Transcript'
 import { useWindowClock } from '../session/window-clock'
+import type { HistoryRead } from '../claude-home/useClaudeHome'
+import { LoadFailed, Skeleton, SkeletonBlock } from '../theme/kit/Skeleton'
 import { liveSubagentSteps, liveWaits } from './live'
 import { AGENT, argumentParts, lifelinesOf, ownDuration, sequenceOf, subagentName, YOU, type Lane, type SequenceRow, type Step, type SubagentSteps } from './sequence'
 import { useAgentTurn, type TurnKey } from './turn-store'
@@ -54,6 +56,8 @@ export interface SequenceViewProps {
   events: readonly AgentEvent[]
   /** The Transcript has events before these it has not read: «Load earlier» of the Transcript. */
   earlier?: EarlierControl | undefined
+  /** The history of the chat is read now, or was not read: until then no message says nothing of the Session. */
+  history?: HistoryRead | undefined
   /** Where a turn is read: the Session's files, through `claudeHome.agentTurn`; null — from `events` (a Subagent's window). */
   session: Omit<TurnKey, 'at'> | null
   /** A Session whose turns are read from its files has none yet (no Project folder, no id of its Vendor yet). */
@@ -92,7 +96,7 @@ const since = (at: number, start: number): string => {
 }
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
-export function SequenceView({ events, earlier, session, awaitsFile = false, vendor, onShowInTranscript, aim = null, onAimed, back }: SequenceViewProps) {
+export function SequenceView({ events, earlier, history, session, awaitsFile = false, vendor, onShowInTranscript, aim = null, onAimed, back }: SequenceViewProps) {
   const turnVendor = vendor ?? (session?.codex === true ? 'codex' : undefined)
   // The waits of the stream go into the model: a turn read from a file has none of these events.
   const turns = useMemo(() => agentTurns(events, { ...(turnVendor === undefined ? {} : { vendor: turnVendor }), waits: liveWaits(events) }), [events, turnVendor])
@@ -178,7 +182,15 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
             )}
           </div>
         )}
-        <Empty>{earlier === undefined ? 'No message of yours in this Session yet' : 'No message of yours in the part of the transcript read yet'}</Empty>
+        {history?.state === 'failed' ? (
+          <Empty>
+            <LoadFailed text="The transcript was not read" reason={history.reason} onRetry={history.retry} />
+          </Empty>
+        ) : history !== undefined || readEarlier || loading ? (
+          <TurnLoading what="the messages" />
+        ) : (
+          <Empty>{earlier === undefined ? 'No message of yours in this Session yet' : 'No message of yours in the part of the transcript read yet'}</Empty>
+        )}
       </div>
     )
   }
@@ -196,7 +208,7 @@ export function SequenceView({ events, earlier, session, awaitsFile = false, ven
     next = null
   } else if (awaitsFile) state = <Empty>The Session has no transcript yet: its turns are read from there</Empty>
   else if (session === null) turn = chosen
-  else if (read.status === 'loading') state = <Empty>Reading the turn…</Empty>
+  else if (read.status === 'loading') state = <TurnLoading what="the turn" />
   else if (read.status === 'failed') state = <Empty>The turn could not be read: {read.error}</Empty>
   else if (!read.answer.found || read.answer.turn === null) state = <Empty>This turn is not in the Session’s transcript yet</Empty>
   else {
@@ -319,6 +331,29 @@ function Empty({ children }: { children: ReactNode }) {
     <div className="w-seq__empty" data-testid="sequence-empty">
       {children}
     </div>
+  )
+}
+
+/** The outlines of the steps of a turn (worfy-polish ticket 622): from which lane each goes and over how many. */
+const STEPS = [
+  [0, 1],
+  [1, 1],
+  [1, 2],
+  [1, 1],
+  [1, 3],
+  [1, 2],
+  [0, 1],
+] as const
+
+function TurnLoading({ what }: { what: string }) {
+  return (
+    <Skeleton what={what} testId="sequence-reading">
+      {STEPS.map(([lane, lanes], row) => (
+        <div key={row} style={{ height: ROW_HEIGHT, paddingTop: 8, boxSizing: 'border-box' }}>
+          <SkeletonBlock style={{ marginLeft: laneX(lane), width: lanes * LANE_WIDTH, height: 10 }} />
+        </div>
+      ))}
+    </Skeleton>
   )
 }
 

@@ -6,6 +6,7 @@ import { GROUP_TITLES, useAcceptance, waitsForOwner } from '../../acceptance/use
 import { activeProject, useProjects } from '../../projects/useProjects'
 import { projectsInScope, setRailBadge, useSidebarScope } from '../sidebar-scope'
 import { SidebarSection } from '../SidebarSection'
+import { SectionLoading } from './SectionLoading'
 import '../../pr-inbox/pr-inbox.css'
 
 /**
@@ -77,6 +78,7 @@ export default function AcceptanceSection() {
           Acceptance could not be read: {error}
         </p>
       ) : null}
+      {state === null && error === null ? <SectionLoading what="Acceptance" count={2} /> : null}
       {unread.map(({ projectId, projectName, reason, kept }) => (
         <p key={projectId} className="w-pr-inbox-section__message w-pr-inbox-section__message--error" title={reason} data-testid="acceptance-section-unread">
           {kept === true ? `The last read of the Tickets of ${projectName} failed` : `The Tickets of ${projectName} could not be read`}

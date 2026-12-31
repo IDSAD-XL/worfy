@@ -19,6 +19,7 @@ import { useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { useBrowserProfiles } from './profiles'
 
 export interface BrowserProfilesProps {
@@ -280,7 +281,7 @@ export function BrowserProfiles({ project, selected, onClose }: BrowserProfilesP
         </h2>
         <p style={styles.subtitle}>{project.name} · each Browser profile keeps its own cookies and logins. You log in yourself, in a Browser.</p>
 
-        {profiles === undefined ? <p style={styles.muted}>Loading…</p> : null}
+        {profiles === undefined ? <p style={styles.muted}><SpinnerWords>Loading…</SpinnerWords></p> : null}
         <ul style={styles.list} aria-label="Browser profiles">
           {(profiles ?? []).map((profile) => (
             <li key={profile.id}>

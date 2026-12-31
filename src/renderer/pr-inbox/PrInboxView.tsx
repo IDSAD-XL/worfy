@@ -39,12 +39,15 @@ import { ticketRef } from '../pipeline/board'
 import { activeProject, useProjects, useReadOnly } from '../projects/useProjects'
 import { useNavigation } from '../session/navigation'
 import { OpenHealthCheck } from '../settings/OpenHealthCheck'
+import { LoadFailed } from '../theme/kit/Skeleton'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { layerOf } from '../theme/open-layers'
 import { Chip, type ChipVariant } from '../theme/Chip'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { ApprovalsChip } from './ApprovalsChip'
 import { CommentBody } from './CommentBody'
 import { DraftRepliesButton, PrDrafts } from './DraftThread'
+import { PanesLoading } from './PanesLoading'
 import { PrFollowButton } from './PrFollowButton'
 import { SearchBar } from './SearchBar'
 import { SearchResults } from './SearchResults'
@@ -75,6 +78,7 @@ import {
   threadsText,
   unreadText,
   ticketOfRow,
+  readPrInboxAgain,
   readPrInboxOnOpen,
   usePrInbox,
   usePrInboxFocus,
@@ -720,6 +724,8 @@ export interface SearchPanes {
   onPick?: (row: PrInboxRow) => void
   /** The search's answer is in: none runs, and it did not fail. Until then its rows say nothing of what left. */
   settled?: boolean
+  /** The search runs: nothing is said to be missing yet. */
+  running?: boolean
 }
 
 /**
@@ -807,6 +813,8 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
         <ReviewMode key={rowKey(reviewRow)} projectId={snapshot.projectId} row={reviewRow} readOnly={reviewAway()} onRefresh={() => onRefreshPr?.(reviewRow)} viewer={snapshot.viewer} />
       </>
     ) : null
+  // GitHub has not been read once: the outlines stand where the panes will, and say it in place of the status line.
+  const firstRead = readingNow && snapshot.readAt === null && groups.length === 0 && results === null && review === null
   const pane =
     current !== undefined ? (
       // Keyed by the PR: another one starts with its own drafts, typed texts and scroll.
@@ -831,8 +839,10 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
         <p role="status" className="w-pr-inbox__status" data-testid="pr-inbox-status">
           {!snapshot.enabled ? (
             <span data-testid="pr-inbox-off">Pull requests are not read for this Project: reading is off in Project settings, or none of its repositories is on GitHub.</span>
-          ) : readingNow ? (
-            <span data-testid="pr-inbox-reading">Reading pull requests…</span>
+          ) : readingNow && !firstRead ? (
+            <span data-testid="pr-inbox-reading">
+              <SpinnerWords>Reading pull requests…</SpinnerWords>
+            </span>
           ) : null}
           {readingNow && snapshot.readAt !== null ? (
             <span data-testid="pr-inbox-read-at" title={new Date(snapshot.readAt).toLocaleString()}>
@@ -871,6 +881,7 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
           {missingText(missing, snapshot)}
         </p>
       ) : null}
+      {firstRead ? <PanesLoading /> : null}
       {snapshot.enabled && empty && review === null ? (
         <div className="w-pr-inbox-empty" data-testid="pr-inbox-empty">
           <span className="w-pr-inbox-empty__icon">
@@ -931,7 +942,7 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
           {results.list}
           {pane ?? (
             <div className="w-pr-inbox-pane" data-testid="pr-search-no-pane">
-              <p className="w-pr-inbox__message w-pr-inbox__message--padded">Nothing selected: no pull request found to show here.</p>
+              {results.running === true ? null : <p className="w-pr-inbox__message w-pr-inbox__message--padded">Nothing selected: no pull request found to show here.</p>}
             </div>
           )}
         </div>
@@ -1273,11 +1284,19 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
   let content: ReactNode
   if (error !== undefined && snapshot === undefined)
     content = (
-      <p role="alert" className="w-pr-inbox__message w-pr-inbox__message--padded">
-        Pull requests could not be read: {readableReason(error)}
-      </p>
+      <div className="w-pr-inbox__message--padded">
+        <LoadFailed text="Pull requests could not be read" reason={readableReason(error)} onRetry={() => readPrInboxAgain(project.id)} />
+      </div>
     )
-  else if (snapshot === undefined) content = <p className="w-pr-inbox__message w-pr-inbox__message--padded">Reading pull requests…</p>
+  else if (snapshot === undefined)
+    content = (
+      <div className="w-pr-inbox">
+        <header className="w-pr-inbox__head">
+          <h2 className="w-pr-inbox__heading">{project.name}</h2>
+        </header>
+        <PanesLoading />
+      </div>
+    )
   else
     content = (
       <PrInboxBody
@@ -1327,6 +1346,7 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
                 single: resultRows.length === 1,
                 rows: resultRows,
                 settled: !search.running && search.result !== null,
+                running: search.running,
                 onPick: (row) => {
                   const found = resultRows.find((each) => rowKey(each) === rowKey(row))
                   if (found !== undefined) selectResult(found)

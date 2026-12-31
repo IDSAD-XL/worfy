@@ -131,6 +131,13 @@ export function readPrInboxOnOpen(projectId: string): void {
   if (users.has(projectId)) load(projectId, true)
 }
 
+/** Retry of a first read that failed, for every view that shows the Project. */
+export function readPrInboxAgain(projectId: string): void {
+  if (!users.has(projectId)) return
+  setEntry(projectId, EMPTY)
+  load(projectId)
+}
+
 /** Whether the read on opening the view is under way for the Project: the view says it is reading. */
 export function usePrInboxReading(projectId: string): boolean {
   return usePrInboxStore((store) => store.reading[projectId] !== undefined)

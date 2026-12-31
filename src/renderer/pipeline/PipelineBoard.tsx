@@ -14,9 +14,10 @@ import { ApprovalsChip } from '../pr-inbox/ApprovalsChip'
 import { usePrInbox } from '../pr-inbox/usePrInbox'
 import { setView } from '../session/navigation'
 import { useNow } from '../limits/useLimits'
+import { LoadFailed, Skeleton, SkeletonLine } from '../theme/kit/Skeleton'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { answersOf, answersText, approvalsByTicket, mergedText, pullRowText, releaseLines, stuckLine, ticketKeyOf, ticketRef, titlesOf, waitsText } from './board'
-import { usePipeline } from './usePipeline'
+import { readPipelineAgain, usePipeline } from './usePipeline'
 import { returnsText, useTicketReturns } from './useTicketReturns'
 import './pipeline.css'
 
@@ -265,6 +266,41 @@ export function PipelineBoardView({ name, snapshot, titles, answers = NO_ANSWERS
   )
 }
 
+/** The cards of each column while the board is read: a board as it usually stands. */
+const CARDS = [3, 2, 1, 1, 2]
+
+/** The outlines of the columns and their cards under the Project's name (worfy-polish ticket 622). */
+function BoardLoading({ name }: { name: string }) {
+  return (
+    <div className="w-pipeline">
+      <h2 className="w-pipeline__heading">{name}</h2>
+      <Skeleton what="the Pipeline" testId="pipeline-reading">
+        <div className="w-pipeline__columns">
+          {CARDS.map((cards, column) => (
+            <div key={column} className="w-pipeline-column">
+              <div className="w-pipeline-column__header">
+                <SkeletonLine width={52} />
+              </div>
+              <div className="w-pipeline-column__cards">
+                {Array.from({ length: cards }, (_, card) => (
+                  <div key={card} className="w-pipeline-card">
+                    <span className="w-pipeline-card__ref">
+                      <SkeletonLine width={48} />
+                    </span>
+                    <span className="w-pipeline-card__title">
+                      <SkeletonLine width={card % 2 === 0 ? 90 : 72} />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Skeleton>
+    </div>
+  )
+}
+
 const styles = {
   message: { margin: 0, padding: 'var(--space-4)', fontSize: 'var(--text-13)', color: 'var(--text-muted)' },
 } satisfies Record<string, CSSProperties>
@@ -291,11 +327,11 @@ export function PipelineBoard({ project }: PipelineBoardProps) {
   if (project === undefined) return <p style={styles.message}>No project</p>
   if (error !== undefined)
     return (
-      <p role="alert" style={styles.message}>
-        The Pipeline could not be read: {error}
-      </p>
+      <div style={styles.message}>
+        <LoadFailed text="The Pipeline could not be read" reason={error} onRetry={() => readPipelineAgain(project.path)} />
+      </div>
     )
-  if (snapshot === undefined) return <p style={styles.message}>Reading the Pipeline…</p>
+  if (snapshot === undefined) return <BoardLoading name={project.name} />
   // Keyed by the root: another Project starts with its Done folded.
   return <PipelineBoardView key={snapshot.root} name={project.name} snapshot={snapshot} titles={titlesOf(model)} answers={answers} approvals={approvals} returns={returns} onOpenTicket={(ticket) => openTicketCard(project.id, ticket)} />
 }

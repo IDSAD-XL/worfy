@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { ADR_DIR, type AdrEntry } from '../../../shared/ipc/docs'
 import type { ProjectView } from '../../../shared/ipc/projects'
-import { useDocs, useDocText } from '../../docs/useDocs'
+import { readDocsAgain, useDocs, useDocText } from '../../docs/useDocs'
 import { markAdrHandled, openAdr, useCanvasRequests } from '../../find/canvas-requests'
 import { invoke, readableReason, windowMachine } from '../../ipc'
 import { openProjectFile } from '../../machines/open-project-file'
@@ -10,9 +10,11 @@ import { useFileElsewhere } from '../../machines/useFileElsewhere'
 import { Markdown } from '../../markdown/Markdown'
 import { isLeaving } from '../../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../../projects/useProjects'
+import { SkeletonRows } from '../../theme/kit/Skeleton'
 import { projectsInScope, showSidebarSection, useSidebarScope } from '../sidebar-scope'
 import { useSectionOnScreen } from '../sidebar-visibility'
 import { NoProjectSection, SidebarSection } from '../SidebarSection'
+import { SectionFailed, SectionLoading } from './SectionLoading'
 
 /**
  * The ADRs (docs/adr/NNNN-*.md) of the Projects the Project switcher shows (worfy-polish ticket 99,
@@ -164,7 +166,9 @@ function AdrPanel({ projectId, adr, onClose }: AdrPanelProps) {
           <Markdown text={text} projectId={projectId} baseDir={ADR_DIR} />
         ) : error !== undefined ? (
           <p style={styles.message}>The ADR could not be read: {error}</p>
-        ) : null}
+        ) : (
+          <SkeletonRows what="the ADR" testId="adr-reading" count={3} lines={[96, 88, 60]} />
+        )}
       </div>
     </section>,
     document.body,
@@ -273,8 +277,9 @@ export default function AdrSection() {
   }
 
   let body
-  if (error !== undefined || state?.readError !== undefined) body = <p style={styles.message}>The ADRs could not be read: {error ?? state?.readError}</p>
-  else if (state === undefined) body = null
+  const why = error ?? state?.readError
+  if (why !== undefined) body = <SectionFailed text="The ADRs could not be read" reason={why} onRetry={() => readDocsAgain(project.id)} />
+  else if (state === undefined) body = <SectionLoading what="the ADRs" />
   else if (!adrs.length) body = <p style={styles.message}>No ADRs in {ADR_DIR}/</p>
   else
     body = (

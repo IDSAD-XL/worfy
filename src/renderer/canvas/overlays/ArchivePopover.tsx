@@ -19,6 +19,7 @@ import { useSessionsWait, useTicketsWait } from '../../projects/confirmed'
 import { writeAction } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { Popover } from '../../theme/kit/Popover'
+import { SpinnerWords } from '../../theme/kit/Spinner'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import {
   archivedSessionNodes,
@@ -179,7 +180,9 @@ function Archive({ projectId, root }: { projectId: string; root: string }) {
         {found.length === 0 ? <div className="w-archive__empty">No Session matches</div> : null}
         {pending.length > 0 ? (
           <div className="w-archive__empty" data-testid="archive-pending">
-            Reading the Bindings of {pending.length} more {pending.length === 1 ? 'Session' : 'Sessions'}…
+            <SpinnerWords>
+              Reading the Bindings of {pending.length} more {pending.length === 1 ? 'Session' : 'Sessions'}…
+            </SpinnerWords>
           </div>
         ) : null}
         <Rows sessions={found} action="Restore" readOnly={readOnly} now={openedAt} run={(session) => void restoreFrom([session])} />

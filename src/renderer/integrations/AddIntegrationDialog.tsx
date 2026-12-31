@@ -51,6 +51,7 @@ import { Button } from '../theme/Button'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
 import { RadioGroup, RadioOption } from '../theme/kit/RadioGroup'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { costText } from './cost'
 import { AddToClaudeAi } from './dialogs'
 import { addressProblem, basicPair, catalogueView, claudeAiAccountText, firstWay, keepSecrets, offered, pluginAddress, sameLabel, wayName } from './model'
@@ -662,7 +663,7 @@ function ServiceForm({ entry, project, labels, question, onTyped, onAdded, onLat
           <span className="w-int-field__label">Sign-in</span>
           {fromServer && told === null ? (
             <span className="w-int__note" data-testid="add-integration-asking">
-              Asking the server how it signs in…
+              <SpinnerWords>Asking the server how it signs in…</SpinnerWords>
             </span>
           ) : null}
           {ways.map((way) => (

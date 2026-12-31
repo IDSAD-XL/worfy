@@ -42,6 +42,8 @@ interface ProjectsStore {
   state: ProjectsState | undefined
   /** The Project a window on a Linked machine shows; null in a window on this Machine. */
   shown: string | null
+  /** Why the last question for the list failed. */
+  error?: string | undefined
 }
 
 const initialShown = (): string | null => (windowMachine() === null ? null : new URLSearchParams(globalThis.location?.search ?? '').get(PROJECT_PARAM))
@@ -76,7 +78,19 @@ export function acceptProjectsState(state: ProjectsState): void {
 export async function refreshProjects(): Promise<void> {
   const result = await invoke('projects.list')
   if (result.ok) acceptProjectsState(result.value)
-  else console.error('projects.list failed:', result.error)
+  else {
+    console.error('projects.list failed:', result.error)
+    useProjectsStore.setState({ error: result.error })
+  }
+}
+
+/** Why the list of the window's Machine could not be read, while there is none; undefined otherwise. */
+export const useProjectsFailure = (): string | undefined => useProjectsStore((store) => (store.state === undefined ? store.error : undefined))
+
+/** Retry of that read: the reason goes, and the views say that they read. */
+export function readProjectsAgain(): void {
+  useProjectsStore.setState({ error: undefined })
+  void refreshProjects()
 }
 
 let started = false
@@ -413,6 +427,8 @@ export interface ProjectGroup {
   selectedId: string | null
   /** Why the list could not be read. */
   error: string | null
+  /** The list is asked for and has not come: `projects` says nothing yet. */
+  unread?: true
 }
 
 export interface GroupInput {
@@ -448,6 +464,7 @@ export function groupProjects({ windowMachine: shownMachine, windowState, link, 
       projects: own.state?.projects ?? [],
       selectedId: shownMachine === null ? (own.state?.activeId ?? null) : null,
       error: own.error ?? null,
+      ...(own.state === undefined && own.error === undefined ? { unread: true } : {}),
     },
   ]
   const others = [...linkedMachines].sort((a, b) => a.name.localeCompare(b.name))
@@ -465,6 +482,7 @@ export function groupProjects({ windowMachine: shownMachine, windowState, link, 
       projects: online && sharing ? (list.state?.projects ?? []) : [],
       selectedId: machine.id === shownMachine ? (list.state?.activeId ?? null) : null,
       error: online && sharing ? (list.error ?? null) : null,
+      ...(online && sharing && list.state === undefined && list.error === undefined ? { unread: true } : {}),
     })
   }
   return groups

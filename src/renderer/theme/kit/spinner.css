@@ -21,3 +21,17 @@
     animation: none;
   }
 }
+/* The words of a short read with the ring before them. The delay is in SpinnerWords: a quick answer comes before they are
+   seen. Nothing moves: they appear. */
+.w-spinner-words {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  animation: w-spinner-words-seen 1ms linear backwards;
+}
+@keyframes w-spinner-words-seen {
+  from {
+    opacity: 0;
+  }
+}

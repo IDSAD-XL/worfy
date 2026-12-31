@@ -12,6 +12,7 @@ import { useEffect, useId, useState, type CSSProperties, type ReactNode } from '
 import { heldWorkflowFolder, type ProjectsState, type ProjectView, type RemovalPreview } from '../../shared/ipc/projects'
 import { invoke, readableReason } from '../ipc'
 import { Dialog } from '../theme/kit/Dialog'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { mayRemove } from './leave-question'
 import { CANVAS_LOSS, REMOVE_AND_LOSE } from './RemoveUnsaved'
 
@@ -150,7 +151,7 @@ export function RemoveProject({ project, onCancel, onRemoveFromList, onRemoved }
         </h2>
       </div>
       <div style={styles.body}>
-        {phase.kind === 'reading' ? <p style={styles.muted}>Reading what the Harness of this Machine holds for it…</p> : null}
+        {phase.kind === 'reading' ? <p style={styles.muted}><SpinnerWords>Reading what the Harness of this Machine holds for it…</SpinnerWords></p> : null}
         {phase.kind === 'failed' ? (
           <p role="alert" style={styles.error} data-testid="remove-project-refused">
             {phase.reason}

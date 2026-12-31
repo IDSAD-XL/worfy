@@ -9,6 +9,8 @@ import type { PrSearchNotice, PrSearchRow, SavedSearch } from '../../shared/ipc/
 import { invoke } from '../ipc'
 import { OpenHealthCheck } from '../settings/OpenHealthCheck'
 import { Button } from '../theme/Button'
+import { SpinnerWords } from '../theme/kit/Spinner'
+import { ResultsLoading } from './PanesLoading'
 import { searchedText, type PrSearch } from './usePrInbox'
 
 /** The notices that say why the results are missing: no «No pull requests match» beside them. */
@@ -88,6 +90,7 @@ export function SearchResults({ search, rows, savedHit, pullNotices, renderRow, 
       {notices.map((notice) => (
         <Notice key={`${notice.kind}:${notice.text}`} notice={notice} />
       ))}
+      {result === null && running ? <ResultsLoading /> : null}
       {rows.length > 0 ? <ul className="w-pr-inbox-group__rows">{rows.map(renderRow)}</ul> : null}
       {result !== null && rows.length === 0 && !blocked ? (
         <div className="w-pr-search-results__empty" data-testid="pr-search-empty">
@@ -109,7 +112,7 @@ export function SearchResults({ search, rows, savedHit, pullNotices, renderRow, 
       {result !== null && result.cursor !== null ? (
         <div className="w-pr-search-results__more">
           <Button data-testid="pr-search-load-more" className="w-pr-search__button" disabled={running || result.pausedUntil !== null} onClick={search.loadMore}>
-            {running ? 'Loading…' : 'Load more'}
+            {running ? <SpinnerWords>Loading…</SpinnerWords> : 'Load more'}
           </Button>
         </div>
       ) : null}

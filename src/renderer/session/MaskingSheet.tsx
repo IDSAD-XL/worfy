@@ -4,6 +4,7 @@ import { MAX_SENT_AS_IS } from '../../shared/ipc/agent'
 import { invoke } from '../ipc'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { asIsIn, CATEGORY_LABELS, maskedPieces, type HeldPaste, type InputMasking } from './composer/masking-input'
 import './composer/masking.css'
 
@@ -162,7 +163,7 @@ export function MaskingSheet({ sessionId, paste, around, masking, onInsert, onCl
       <div className="w-masking__sheet-top">
         <span className="w-masking__heading">Review the paste</span>
         <span className="w-masking__note" data-testid="masking-sheet-summary">
-          {shown === null ? 'Looking for values…' : `${lines(paste.text)} · found ${shown.found.length} · masked ${hidden}`}
+          {shown === null ? <SpinnerWords>Looking for values…</SpinnerWords> : `${lines(paste.text)} · found ${shown.found.length} · masked ${hidden}`}
         </span>
       </div>
       {shown?.ownWordsLost === undefined ? null : (

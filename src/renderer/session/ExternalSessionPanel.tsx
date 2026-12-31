@@ -303,6 +303,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
             <SequenceView
               events={transcript.events}
               earlier={earlierControl(transcript, root, sessionId, agentId)}
+              history={read}
               session={agentId !== undefined || root === undefined ? null : { projectRoot: root, sessionId, codex: vendor === 'codex' }}
               awaitsFile={agentId === undefined && root === undefined}
               {...(vendor !== undefined && isVendorId(vendor) ? { vendor } : {})}

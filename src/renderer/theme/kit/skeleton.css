@@ -20,6 +20,20 @@
   height: 0.75em;
   border-radius: var(--radius-chip);
 }
+.w-skeleton__line {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  white-space: nowrap;
+}
+/* A row of a list whose rows have no class to borrow. */
+.w-skeleton__row + .w-skeleton__row {
+  margin-top: var(--space-2);
+}
+/* Outlines in the classes of the rows to come do not light up under the pointer. */
+.w-skeleton__shapes {
+  pointer-events: none;
+}
 /* The place moves as one, not each outline by itself. */
 .w-skeleton__shapes,
 .w-skeleton-picture > .w-skeleton__block {

@@ -8,7 +8,7 @@ import { showNodeSaid } from '../../canvas/show-node'
 import { useLayout } from '../../canvas/useLayout'
 import { focusSessionNode } from '../../claude-home/focus'
 import { sessionNodeId, sessionRow, worfySessionIds, worfySessions } from '../../claude-home/session-nodes'
-import { useClaudeHome } from '../../claude-home/useClaudeHome'
+import { refreshClaudeHome, useClaudeHome } from '../../claude-home/useClaudeHome'
 import { readableReason, windowMachine } from '../../ipc'
 import { useNow } from '../../limits/useLimits'
 import { useSessionsWait } from '../../projects/confirmed'
@@ -28,6 +28,7 @@ import { StatusChip } from '../../theme/primitives'
 import { clearSessionRequest, forgetSessionRefusal, requestLive, requestSession, useSessionRequest } from '../session-request'
 import { projectsInScope, setRailBadge, useSidebarScope } from '../sidebar-scope'
 import { NoProjectSection, SidebarSection } from '../SidebarSection'
+import { SectionFailed, SectionLoading } from './SectionLoading'
 
 /**
  * The live Sessions of the Projects the Project switcher shows (worfy-polish ticket 99, sidebar-scope.ts),
@@ -277,8 +278,9 @@ function Sessions({ project, others }: SessionsProps) {
   }
 
   let body = null
-  if (error !== undefined) body = <p style={styles.message}>The Sessions could not be read: {readableReason(error)}</p>
-  else if (ownLive !== undefined && ownLive.length > 0)
+  if (error !== undefined) body = <SectionFailed text="The Sessions could not be read" reason={readableReason(error)} onRetry={() => refreshClaudeHome(project.path)} />
+  else if (ownLive === undefined) body = <SectionLoading what="the Sessions" />
+  else if (ownLive.length > 0)
     body = (
       <ul style={styles.list}>
         {ownLive.map((session) => {
@@ -319,9 +321,12 @@ function Sessions({ project, others }: SessionsProps) {
       title="Sessions"
       scope="filtered"
       meta={
-        <span style={styles.count} data-testid="sidebar-sessions-live">
-          {liveShown} live
-        </span>
+        // Before the live list is read, "0 live" would not be known to be so.
+        ownLive === undefined && liveShown === 0 ? null : (
+          <span style={styles.count} data-testid="sidebar-sessions-live">
+            {liveShown} live
+          </span>
+        )
       }
       trailing={
         <HistoryButton

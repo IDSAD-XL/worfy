@@ -9,6 +9,8 @@ import type { JiraPlaceNow, JiraState } from '../../shared/jira/state'
 import type { JiraEpic, JiraRow } from '../../shared/jira/types'
 import { invoke, readableReason } from '../ipc'
 import { Button } from '../theme/Button'
+import { SkeletonRows } from '../theme/kit/Skeleton'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { SegmentedControl, type SegmentOption } from '../theme/primitives'
 import { JiraStateLine } from './JiraState'
 
@@ -216,9 +218,9 @@ export function OpenEpics({ projectId, shown, round, whose, onWhose, search, onC
         </h2>
         {search === null ? <SegmentedControl label="Whose epics" options={WHOSE} value={whose} onChange={onWhose} /> : null}
         <div className="w-jira-open__links">
-          {reading === 'list' ? (
+          {reading === 'list' && visible.length > 0 ? (
             <span className="w-jira-muted" role="status">
-              Reading…
+              <SpinnerWords>Reading…</SpinnerWords>
             </span>
           ) : null}
           <Button ref={refresh} variant="link" aria-disabled={reading !== undefined} onClick={() => void read(null)}>
@@ -248,12 +250,13 @@ export function OpenEpics({ projectId, shown, round, whose, onWhose, search, onC
           ) : null}
         </div>
       ) : null}
+      {reading === 'list' && visible.length === 0 ? <SkeletonRows what={search === null ? 'the open epics' : 'what was found'} testId="jira-epics-reading" count={4} lines={[82, 54]} list="w-jira__rows" row="w-jira-row" /> : null}
       <ul className="w-jira__rows">{visible.map((epic) => row(epic, () => onOpen(epic)))}</ul>
       {more ? trouble : null}
       {looked === undefined ? null : <p className="w-jira-muted">worfy looked at your {looked} newest open issues, and there are more. An epic that has only older ones is not here: look in All.</p>}
       {next !== null && state.kind === 'ready' ? (
         <Button className="w-jira-open__more" aria-disabled={reading !== undefined} onClick={() => void read(next)}>
-          {reading === 'more' ? 'Reading…' : 'Show more'}
+          {reading === 'more' ? <SpinnerWords>Reading…</SpinnerWords> : 'Show more'}
         </Button>
       ) : null}
     </section>

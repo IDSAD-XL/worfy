@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useId, useRef, useState, type CSSProperties } from 'react'
 import type { ProjectView } from '../../../shared/ipc/projects'
 import type { WorkflowSourceView } from '../../../shared/workflow/types'
 import { epicsOlderAfterOf } from '../../../shared/settings/app-settings'
@@ -13,11 +13,12 @@ import { activeProject, openProject, useProjects } from '../../projects/useProje
 import { setView, useNavigation } from '../../session/navigation'
 import { setAppSettings, useAppSettings } from '../../settings/useAppSettings'
 import { Chip } from '../../theme/Chip'
-import { useWorkflow } from '../../workflow/useWorkflow'
+import { readWorkflowAgain, useWorkflow } from '../../workflow/useWorkflow'
 import { projectsInScope, useSidebarScope } from '../sidebar-scope'
 import type { ShellView } from '../Toolbar'
 import { NoProjectSection, SidebarSection } from '../SidebarSection'
 import { arrangeEpics, olderFoldKey, type EpicRow } from './epics-order'
+import { SectionFailed, SectionLoading } from './SectionLoading'
 import '../../canvas/epic-frame.css'
 
 /**
@@ -89,30 +90,6 @@ const styles = {
     textAlign: 'left',
   },
 } satisfies Record<string, CSSProperties>
-
-/**
- * How long a read must run before "Reading epics…" shows. The first read of an app run waits for
- * the login shell's environment, up to 10 s; every later one answers in about 25 ms, and a row
- * shown for that long only flickers on each opening of a Project.
- */
-export const READING_ROW_DELAY_MS = 300
-
-/**
- * True once `reading` has stayed true for READING_ROW_DELAY_MS; false again as soon as it is not.
- * A switch from one Project being read to another keeps it as it is: the section is still reading.
- */
-function useReadingRow(reading: boolean): boolean {
-  const [shown, setShown] = useState(false)
-  useEffect(() => {
-    if (!reading) return
-    const timer = setTimeout(() => setShown(true), READING_ROW_DELAY_MS)
-    return () => {
-      clearTimeout(timer)
-      setShown(false)
-    }
-  }, [reading])
-  return reading && shown
-}
 
 const chevron = (folded: boolean) => (
   <svg width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -211,18 +188,19 @@ interface ProjectEpicsProps {
 /** One Project's Epics: the order, the age and the «Older» fold of polish 98, per Project. */
 function ProjectEpics({ project, active, named, onFocus, onOpen }: ProjectEpicsProps) {
   const { model, error } = useWorkflow(project.path)
-  const readingRow = useReadingRow(model === undefined && error === undefined)
   const after = useAppSettings(epicsOlderAfterOf)
   const now = useNow()
   const [folded, toggleOlder] = useOlderFold(project.id)
   const olderId = useId()
 
-  // The message stands in a live region that is always there, so a screen reader announces
-  // "Reading epics…" and whatever replaces it; the list itself is not announced.
+  // The message stands in a live region that is always there, so a screen reader announces it when it replaces the
+  // outlines, which have a message of their own; the list itself is not announced.
   let message: string | null = null
   let list = null
-  if (error !== undefined) message = `The epics could not be read: ${error}`
-  else if (model === undefined) message = readingRow ? 'Reading epics…' : null
+  let unread = null
+  if (error !== undefined) unread = <SectionFailed text="The epics could not be read" reason={error} onRetry={() => readWorkflowAgain(project.path)} />
+  // The first read of an app run waits for the login shell's environment, up to 10 s; a later one answers in about 25 ms.
+  else if (model === undefined) unread = <SectionLoading what="the Epics" count={4} two />
   else if (model.error !== null) message = model.error.message
   else if (!model.epics.length) message = 'No epics in .scratch/'
   else {
@@ -259,6 +237,7 @@ function ProjectEpics({ project, active, named, onFocus, onOpen }: ProjectEpicsP
         </div>
       ) : null}
       {active ? <div role="status">{message === null ? null : <p style={styles.message}>{message}</p>}</div> : null}
+      {active ? unread : null}
       {model?.source?.notice == null ? null : <SourceLine source={model.source} now={now} />}
       {list}
     </div>
@@ -331,8 +310,8 @@ export default function EpicsSection() {
   return (
     <SidebarSection id="EpicsSection" title="Epics" scope="filtered" notice={failure === null ? null : <p style={styles.message} role="alert">{failure}</p>}>
       {projects.map((each) => (
-        // The open Project's block keeps its key across a switch: "Reading epics…" stays without a gap
-        // when the next Project is still being read (useReadingRow).
+        // The open Project's block keeps its key across a switch: the outlines stay without a gap when the next Project is
+        // still being read.
         <ProjectEpics key={each.id === project.id ? '' : each.id} project={each} active={each.id === project.id} named={named} onFocus={onFocus} onOpen={onOpen} />
       ))}
     </SidebarSection>

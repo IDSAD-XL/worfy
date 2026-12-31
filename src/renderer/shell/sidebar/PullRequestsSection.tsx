@@ -3,10 +3,11 @@ import { PR_INBOX_GROUP_TITLES, PR_NEED_YOU, type PrInboxGroup } from '../../../
 import type { ProjectView } from '../../../shared/ipc/projects'
 import { readableReason } from '../../ipc'
 import { openPrInboxOf } from '../../pr-inbox/open'
-import { groupCounts, usePrInbox } from '../../pr-inbox/usePrInbox'
+import { groupCounts, readPrInboxAgain, usePrInbox } from '../../pr-inbox/usePrInbox'
 import { activeProject, useProjects } from '../../projects/useProjects'
 import { projectsInScope, setRailBadge, useSidebarScope } from '../sidebar-scope'
 import { SidebarSection } from '../SidebarSection'
+import { SectionFailed, SectionLoading } from './SectionLoading'
 import '../../pr-inbox/pr-inbox.css'
 
 /**
@@ -32,10 +33,10 @@ export function RailIcon() {
 interface ProjectPullsProps {
   project: ProjectView
   /**
-   * Says whether this Project shows anything (a group, or why its inbox could not be read), once it
-   * knows, and how many of its pull requests need you.
+   * Says whether this Project shows anything (a group, or why its inbox could not be read), undefined
+   * until it knows, and how many of its pull requests need you.
    */
-  onShown: (projectId: string, shown: boolean, needYou: number) => void
+  onShown: (projectId: string, shown: boolean | undefined, needYou: number) => void
   onOpen: (project: ProjectView, group: PrInboxGroup) => void
 }
 
@@ -44,12 +45,11 @@ function ProjectPulls({ project, onShown, onOpen }: ProjectPullsProps) {
   const { snapshot, error } = usePrInbox(project.id)
   const counts = groupCounts(snapshot)
   const failed = snapshot === undefined && error !== undefined
-  const known = failed || snapshot !== undefined
+  // A snapshot from before the first read of GitHub holds no pull request yet.
+  const known = failed || (snapshot !== undefined && (!snapshot.enabled || snapshot.readAt !== null || snapshot.error !== null))
   const shown = failed || counts.length > 0
   const needYou = counts.reduce((sum, { group, count }) => sum + (PR_NEED_YOU.has(group) ? count : 0), 0)
-  useEffect(() => {
-    if (known) onShown(project.id, shown, needYou)
-  }, [known, shown, needYou, project.id, onShown])
+  useEffect(() => onShown(project.id, known ? shown : undefined, needYou), [known, shown, needYou, project.id, onShown])
   if (!shown) return null
   return (
     <li>
@@ -57,7 +57,7 @@ function ProjectPulls({ project, onShown, onOpen }: ProjectPullsProps) {
         {project.name}
       </div>
       {failed ? (
-        <p className="w-pr-inbox-section__message w-pr-inbox-section__message--error">Pull requests could not be read: {readableReason(error)}</p>
+        <SectionFailed text="Pull requests could not be read" reason={readableReason(error)} onRetry={() => readPrInboxAgain(project.id)} />
       ) : (
         <ul className="w-pr-inbox-section__list">
           {counts.map(({ group, count }) => (
@@ -89,10 +89,10 @@ export default function PullRequestsSection() {
   const activeId = activeProject(state)?.id
   const projects = projectsInScope(state?.projects ?? [], useSidebarScope((store) => store.scope), activeId)
   // Which Projects show anything, by id, once each knows: "No pull requests" needs all of them.
-  const [shown, setShown] = useState<Readonly<Record<string, boolean>>>({})
+  const [shown, setShown] = useState<Readonly<Record<string, boolean | undefined>>>({})
   const [needing, setNeeding] = useState<Readonly<Record<string, number>>>({})
   const [failure, setFailure] = useState<string | null>(null)
-  const onShown = useCallback((projectId: string, value: boolean, needYou: number) => {
+  const onShown = useCallback((projectId: string, value: boolean | undefined, needYou: number) => {
     setShown((current) => (current[projectId] === value ? current : { ...current, [projectId]: value }))
     setNeeding((current) => (current[projectId] === needYou ? current : { ...current, [projectId]: needYou }))
   }, [])
@@ -110,6 +110,8 @@ export default function PullRequestsSection() {
   }
 
   const nothing = state !== undefined && projects.every((project) => shown[project.id] === false)
+  // The rows of the Projects read first are not kept back; the outlines stand while there is none.
+  const reading = state === undefined || (projects.some((project) => shown[project.id] === undefined) && !projects.some((project) => shown[project.id] === true))
   return (
     <SidebarSection
       id="PullRequestsSection"
@@ -122,6 +124,7 @@ export default function PullRequestsSection() {
           <ProjectPulls key={project.id} project={project} onShown={onShown} onOpen={onOpen} />
         ))}
       </ul>
+      {reading ? <SectionLoading what="the pull requests" /> : null}
       {nothing ? (
         <p className="w-pr-inbox-section__message" data-testid="pr-inbox-section-empty">
           No pull requests

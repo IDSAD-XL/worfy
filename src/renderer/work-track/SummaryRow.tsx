@@ -18,6 +18,7 @@ import { NO_EPIC, OTHER_PROJECTS } from '../../shared/usage/ledger'
 import { WORK_SOURCE_LABELS } from '../../shared/work-track/facts'
 import { NO_EPIC as NO_EPIC_NAME } from '../../shared/work-track/lanes'
 import { useKeptFocus } from '../theme/kept-focus'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { LimitsPanel } from './LimitsPanel'
 import { hoursText, NO_WEIGHT, notEnoughText, percentText, shareOfWeight, spreadText, tokensText, unweighed, useWorkTrack } from './store'
 
@@ -151,7 +152,12 @@ export function SummaryRow({ summary }: { summary: WorkTrackView['summary'] }) {
   let limitsPart: ReactNode
   if (limits !== undefined) limitsPart = <LimitsByEpic limits={limits} open={open} toggle={toggle} />
   else if (limitsError !== null) limitsPart = <span className="w-wt-summary__none">The Limits could not be read: {limitsError}</span>
-  else limitsPart = <span className="w-wt-summary__none">Reading the Limits…</span>
+  else
+    limitsPart = (
+      <span className="w-wt-summary__none">
+        <SpinnerWords>Reading the Limits…</SpinnerWords>
+      </span>
+    )
 
   return (
     <>

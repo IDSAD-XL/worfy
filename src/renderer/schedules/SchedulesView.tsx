@@ -11,10 +11,11 @@ import { useMachineName } from '../machines/useMachines'
 import { useProjects } from '../projects/useProjects'
 import { useNavigation } from '../session/navigation'
 import { Button } from '../theme/Button'
+import { LoadFailed, SkeletonRows } from '../theme/kit/Skeleton'
 import { leaveAsked, useAskedSchedule } from './open'
 import { ScheduleCard } from './ScheduleCard'
 import './schedules.css'
-import { useSchedules } from './useSchedules'
+import { readSchedulesAgain, useSchedules } from './useSchedules'
 
 export interface SchedulesViewProps {
   onNew?: (() => void) | undefined
@@ -87,12 +88,13 @@ export function SchedulesView({ onNew, onEdit, onRemoveWorktree }: SchedulesView
           </Button>
         ) : null}
       </header>
-      {error !== null ? (
+      {error !== null && schedules !== null ? (
         <p className="w-sch-error" role="alert">
           {error}
         </p>
       ) : null}
-      {!read && error === null ? <p className="w-sch-muted">Reading the Schedules…</p> : null}
+      {error !== null && schedules === null ? <LoadFailed text="The Schedules were not read" reason={error} onRetry={readSchedulesAgain} /> : null}
+      {!read && (error === null || schedules !== null) ? <SkeletonRows what="the Schedules" testId="schedules-reading" count={3} lines={[40, 66, 34]} row="w-sch-card" list="w-sch__project" /> : null}
       {read && schedules.length === 0 ? <p className="w-sch-muted">No Schedules yet</p> : null}
       {read
         ? byProject(schedules, projects).map((group) => (

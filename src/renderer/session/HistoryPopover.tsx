@@ -14,6 +14,7 @@ import { useSessionsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
 import { useReadOnly } from '../projects/useProjects'
 import { Popover } from '../theme/kit/Popover'
+import { LoadFailed, SkeletonRows } from '../theme/kit/Skeleton'
 import { openSession, setView, useNavigation } from './navigation'
 import { sessionSource, useKnownSessions, type KnownSessions } from './session-source'
 import './session.css'
@@ -207,7 +208,9 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
   }
 
   let body
-  if (error !== undefined) body = <p style={styles.message}>The history could not be read: {shownReason('claudeHome.sessions', error)}</p>
+  if (error !== undefined) body = <LoadFailed text="The history could not be read" reason={shownReason('claudeHome.sessions', error)} onRetry={() => refreshClaudeHome(project.path)} />
+  // Main tells the live Sessions with the history: without them neither is read yet.
+  else if (rows.length === 0 && live === undefined) body = <SkeletonRows what="the history" testId="history-reading" count={6} lines={[72, 46]} />
   else if (rows.length === 0) body = <p style={styles.message}>No Sessions in this Project yet</p>
   else
     body = (

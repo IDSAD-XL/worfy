@@ -27,6 +27,7 @@ import { Button } from '../theme/Button'
 import { useWorkflow } from '../workflow/useWorkflow'
 import { type DiffPaneHandle } from './DiffPane'
 import { useDiffKeys } from './diff-keys'
+import { ChangesFailed, DiffScreenLoading } from './DiffLoading'
 import { DiffScreen } from './DiffScreen'
 import { orderedFiles, scopeKey, toggledWith, type DiffLayout, type RepoFiles } from './diff-window'
 import { useLineComments } from './line-comments'
@@ -139,8 +140,9 @@ export function ChangesView({ projectId, root, subject, back, active }: ChangesV
 
   const ref = `${subject.epic}/${nn(subject.num)}`
   let content
-  if (scopes?.error != null) content = <p className="w-changes__message">{scopes.error}</p>
-  else if (scopes === null) content = <p className="w-changes__message w-changes__muted">Reading the changes of {ref}…</p>
+  const again = (): void => setGeneration((value) => value + 1)
+  if (scopes?.error != null) content = <ChangesFailed reason={scopes.error} onRetry={again} />
+  else if (scopes === null) content = <DiffScreenLoading />
   else if (!hasRepos)
     content = (
       <p className="w-changes__message" data-testid="changes-none">
@@ -156,7 +158,7 @@ export function ChangesView({ projectId, root, subject, back, active }: ChangesV
           lists={list?.value ?? undefined}
           scope={scope}
           onScope={setScope}
-          onRefresh={() => setGeneration((value) => value + 1)}
+          onRefresh={again}
           layout={layout}
           onLayout={setLayout}
           wrap={wrap}
@@ -164,8 +166,9 @@ export function ChangesView({ projectId, root, subject, back, active }: ChangesV
           hideWhitespace={hideWhitespace}
           onHideWhitespace={setHideWhitespace}
         />
-        {list?.error != null ? <p className="w-changes__message">{list.error}</p> : null}
+        {list?.error != null ? <ChangesFailed reason={list.error} onRetry={again} /> : null}
         <DiffScreen
+          unread={list === null ? 'reading' : list.error !== null ? 'failed' : undefined}
           tree={{ repos, filter, onFilter: setFilter, selected: chosen, onSelect: select, workflowOpen, onWorkflowOpen: setWorkflowOpen, toggled, onToggle: (key) => setToggled((set) => toggledWith(set, key)) }}
           diff={{
             ref: pane,
