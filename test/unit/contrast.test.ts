@@ -105,8 +105,29 @@ for (const [scheme, tokens] of [['light', light], ['dark', dark]] as const) {
       expect(contrast(thumb, plain), `${thumb} on ${ground} ${plain}`).toBeGreaterThanOrEqual(1.5)
       expect(contrast(hover, plain), `${hover} on ${ground} ${plain}`).toBeGreaterThan(contrast(thumb, plain))
     })
+
+    // The outlines of what a view waits for (theme/kit/skeleton.css) are quiet, not unseen (worfy-polish ticket 622): the
+    // border's colour is 1.07:1 on the light sidebar, so the places on that colour take the stronger one.
+    it.each([
+      ['--border', '--bg'],
+      ['--border', '--surface'],
+      ['--border-strong', '--sidebar'],
+    ])('outlines of %s show on %s', (shape, ground) => {
+      expect(contrast(tokens[shape] ?? '', tokens[ground] ?? '')).toBeGreaterThanOrEqual(1.2)
+    })
   })
 }
+
+it('the outlines on the sidebar\u2019s colour, in a section and in the list of pull requests, take the stronger colour', () => {
+  const renderer = join(import.meta.dirname, '../../src/renderer')
+  for (const [file, marker] of [
+    ['shell/sidebar-section.css', '\n.w-sidebar-section {'],
+    ['pr-inbox/pr-inbox.css', '\n.w-pr-inbox-list {'],
+  ] as const) {
+    expect(blockAfter(marker, 0, readFileSync(join(renderer, file), 'utf8')), file).toContain('--w-skeleton-colour: var(--border-strong);')
+  }
+  expect(readFileSync(join(renderer, 'theme/kit/skeleton.css'), 'utf8')).toContain('background: var(--w-skeleton-colour, var(--border));')
+})
 
 // The hover veil (--hover-veil, laid over every control under the pointer by the control rules of
 // tokens.css): a hovered control must look different from the ground it stands on, and its text

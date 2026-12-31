@@ -49,7 +49,9 @@ function ProjectPulls({ project, onShown, onOpen }: ProjectPullsProps) {
   const known = failed || (snapshot !== undefined && (!snapshot.enabled || snapshot.readAt !== null || snapshot.error !== null))
   const shown = failed || counts.length > 0
   const needYou = counts.reduce((sum, { group, count }) => sum + (PR_NEED_YOU.has(group) ? count : 0), 0)
-  useEffect(() => onShown(project.id, known ? shown : undefined, needYou), [known, shown, needYou, project.id, onShown])
+  useEffect(() => {
+    onShown(project.id, known ? shown : undefined, needYou)
+  }, [known, shown, needYou, project.id, onShown])
   if (!shown) return null
   return (
     <li>

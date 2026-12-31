@@ -299,6 +299,17 @@ toolbar-а после тонкой линии, и там их закрывает
   в строке «View buttons», неактивная, пока layout по умолчанию; когда main не сохраняет сброс, строка пишет «Not saved: …»
   с причиной.
 
+**Пока вид читается.** Каждый вид и каждая секция sidebar, которые ждут первого ответа, показывают серые контуры того, что
+придёт: строки, колонки с карточками, дорожки, строки diff-а. Они видны через 150 ms, поэтому быстрый ответ не мигает, а
+через 5 секунд поверх них появляется «Still loading…», в окне Linked machine — с её именем. У короткого чтения внутри вида —
+строки в Settings, popover-а, кнопки — вместо контуров маленькое кольцо и слова, например «Reading the plan…». Вид говорит,
+что в нём ничего нет, например «No Schedules yet», только когда он это прочитал. Вид, который не прочитался, говорит почему,
+рядом «Retry»: он читает заново, и на это время контуры возвращаются. Прочитанное раньше остаётся на экране, пока читается
+снова. Контуры и кольцо стоят неподвижно в скрытом окне и когда система просит меньше движения; screen reader слышит одно
+сообщение, например «Loading the Pipeline…». У чата и Results правила те же (см.
+[Transcripts and usage](transcripts-and-usage.md) и [Results](results.md)). Вид Acceptance говорит о чтении словами.
+Acceptance, и вид, и секция в sidebar, даёт причину без «Retry».
+
 #### Windows
 
 Alt+← и Alt+→, а на rail Alt+↑ и Alt+↓ двигают кнопку. Shift+F10 и клавиша меню открывают её меню под кнопкой. Окно там
@@ -342,8 +353,9 @@ Drag — нативный HTML5 drag and drop, без библиотеки, ка
 | Одна кнопка в облике её зоны | `src/renderer/shell/ViewButton.tsx`, `src/renderer/shell/shell.css` |
 | Где рисуются зоны | toolbar — `src/renderer/shell/Toolbar.tsx`, rail — `src/renderer/shell/Sidebar.tsx`, footer — `src/renderer/shell/footer/Footer.tsx` |
 | Reset layout в Settings | `src/renderer/settings/GeneralSection.tsx` |
+| Контуры вида, кольцо со словами, чтение, которое не удалось | `src/renderer/theme/kit/Skeleton.tsx`, `src/renderer/theme/kit/Spinner.tsx`, `src/renderer/theme/kit/loading.ts`; в секции sidebar — `src/renderer/shell/sidebar/SectionLoading.tsx` |
 
-Главные test-ы: `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`, `test/unit/view-zones.test.tsx`,
+Главные test-ы: `test/unit/views-loading.test.tsx`, `test/unit/kit-skeleton.test.tsx`, `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`, `test/unit/view-zones.test.tsx`,
 `test/unit/settings-reset-layout.test.tsx`, `test/unit/toolbar-runs.test.tsx`, `test/contract/app-settings.test.ts`,
 `test/e2e/view-buttons.spec.ts`, `test/e2e/toolbar.spec.ts`.
 
@@ -878,6 +890,9 @@ Command palette модальная. Tab и Shift+Tab остаются внутр
 ничего не делают; пункты меню приложения по-прежнему работают. При закрытии фокус возвращается туда, где был до открытия
 Command palette. Settings, открытые поверх неё по ⌘,, лежат над ней и забирают клавиши; когда Settings закрываются, фокус
 возвращается в поле Command palette, и запрос сохраняется.
+
+Когда под запрос не подходит ни одна строка, Command palette пишет «Nothing matches», а пока Ticket-ы или документы Project-а ещё
+не прочитаны, — «Reading the Project…»: их строки ещё могут прийти.
 
 Команда, которая сработала, закрывает Command palette. Команда, которая не сработала, оставляет её открытой с причиной внизу, до
 следующего ввода или выбора. Пока команда выполняется, её строка серая и пишет «Running…», а другой выбор ничего не делает.

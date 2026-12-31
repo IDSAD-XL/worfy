@@ -6,7 +6,8 @@
 .w-skeleton__block {
   display: block;
   border-radius: var(--radius-button);
-  background: var(--border);
+  /* A place on the sidebar's colour takes --border-strong: the border's own cannot be seen there in the light theme. */
+  background: var(--w-skeleton-colour, var(--border));
 }
 /* All of a picture's frame, which cuts its corners. */
 .w-skeleton__block--fill {

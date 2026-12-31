@@ -379,7 +379,8 @@ Project and is kept on the Machine, with nothing in the repository. Its sign-ins
 
 **The window "Browser profiles…"** opens from the profile's name in a frame's header and from the menu of "Choose a
 profile". It lists the Project's profiles with the number of Browsers on the Canvas that use each one, and creates a new
-one from a name. Only the user creates, changes and deletes profiles, and no Session tool does.
+one from a name. When the profiles were not read, the window says why, with "Retry". Only the user creates, changes and
+deletes profiles, and no Session tool does.
 
 | Field | Rules |
 |---|---|

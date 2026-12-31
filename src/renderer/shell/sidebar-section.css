@@ -19,6 +19,7 @@
 .w-sidebar-section {
   /* The popovers of a section are placed against it. */
   position: relative;
+  --w-skeleton-colour: var(--border-strong);
   flex: 1;
   min-height: 0;
   min-width: 0;

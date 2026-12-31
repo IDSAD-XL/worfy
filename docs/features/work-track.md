@@ -46,7 +46,8 @@ One row, left to right:
 - **Density**: `compact` (the default) or `comfortable`. Comfortable has taller bars, writes the name in every bar wide
   enough for it except a run's, and writes the hours in the cells of a Month. Compact writes only the names of Waves.
 
-Main answers at once with what the quick sources gave. While the transcripts and GitHub are still read, a line in
+Main answers at once with what the quick sources gave; until then the outlines of the summary and of the lanes stand
+in their places. While the transcripts and GitHub are still read, a line in
 the row says `Reading transcripts, GitHub…`, and the view fills in when they come. If the whole read fails, a notice
 says "The Work track could not be read: <reason>" with **Retry**. If a followed Day or Week cannot be read again for
 its slow sources, the line goes and each of them is a gap "Work track could not read again: <reason>".

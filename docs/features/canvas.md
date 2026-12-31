@@ -384,7 +384,8 @@ know that the window has its whole text: also when another program writes on in 
 **Try again**. worfy does not read them by itself: dozens of long transcripts take seconds.
 
 **The query.** It ignores case, trims, and collapses whitespace. Two characters are the minimum. The count reads "No
-matches", "N matches" or "k of N", with "1000+" at the limit of 1000. Every occurrence counts. If Nodes were selected at
+matches", "N matches" or "k of N", with "1000+" at the limit of 1000, and "Searching…" while nothing matches and the Tickets are not
+read yet. Every occurrence counts. If Nodes were selected at
 the last ⌘F, the search is only in them and their children, and the bar says so.
 
 **Moving through.** Enter and ⇧Enter or the ↑ ↓ buttons go to the next and previous match and wrap. Esc or × closes.

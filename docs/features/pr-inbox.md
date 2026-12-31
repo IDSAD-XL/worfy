@@ -488,7 +488,8 @@ draft file then says `sent` and the comment's URL.
   every 5 minutes";
 - "Mark seen failed: <reason>" when main could not record a look.
 
-Before the first answer the view says "Reading pull requests…". A Project that reads no pull requests — the switch is off
+Before the first read of GitHub the outlines of the list and of the pane stand in their places
+([While a view is read](app-shell.md#view-buttons)); a read that failed says why, with **Retry**. A Project that reads no pull requests — the switch is off
 in Project settings, or none of its repositories is on GitHub — shows one line saying so and no panes. A read without a
 single PR shows, instead of the panes, a calm note: "No open pull requests and no review requests."
 

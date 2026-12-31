@@ -53,7 +53,9 @@ function ProjectInWork({ project, onShown, onOpen }: ProjectInWorkProps) {
   const shown = error !== undefined || tickets.length > 0
   // A Ticket an agent works on calls nobody: the dot counts those that wait for a person (worfy-polish ticket 140).
   const waiting = tickets.filter(waitsForPerson).length
-  useEffect(() => onShown(project.id, known ? shown : undefined, waiting), [known, shown, waiting, project.id, onShown])
+  useEffect(() => {
+    onShown(project.id, known ? shown : undefined, waiting)
+  }, [known, shown, waiting, project.id, onShown])
   if (!shown) return null
 
   const titles = titlesOf(model)

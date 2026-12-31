@@ -519,7 +519,8 @@ Project's GitHub account could not be read from its Profile: <причина> �
 - notice читателя, если он есть, например «GitHub notifications unavailable for this token — checking every 5 minutes»;
 - «Mark seen failed: <причина>», если main не смог записать взгляд.
 
-До первого ответа вид пишет «Reading pull requests…». Project, который не читает pull request-ы — переключатель выключен
+До первого чтения GitHub на местах списка и панели стоят их контуры ([Пока вид читается](app-shell.md#view-buttons));
+чтение, которое не удалось, говорит почему, рядом **Retry**. Project, который не читает pull request-ы — переключатель выключен
 в Project settings или ни один его репозиторий не на GitHub, — показывает об этом одну строку и ни одной панели. Чтение
 без единого PR показывает вместо панелей спокойную заметку «No open pull requests and no review requests.»
 

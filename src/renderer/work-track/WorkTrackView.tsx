@@ -117,7 +117,8 @@ function LanesLoading() {
       </div>
       {BARS.map(([left, width]) => (
         <div key={left} className="w-wt-lane">
-          <span className="w-wt-name">
+          {/* Where a lane's title begins: after its toggle and its colour. */}
+          <span className="w-wt-name" style={{ paddingLeft: 30 }}>
             <SkeletonLine width={60} />
           </span>
           <span className="w-wt-track">
