@@ -16,6 +16,7 @@ import { guardCountText } from '../../shared/autopilot/guard-deny'
 import { RUN_MODE_LABELS } from '../../shared/autopilot/run-mode'
 import { shareRangeText, shareText } from '../../shared/autopilot/share-percent'
 import type { Span } from '../../shared/flight-recorder/spans'
+import { readableReason } from '../../shared/ipc/channels'
 import type { RunListItem, RunView } from '../../shared/ipc/runs'
 import { leaveReturnable, setView, useNavigation } from '../session/navigation'
 import { LoadFailed, Skeleton, SkeletonBlock, SkeletonLine } from '../theme/kit/Skeleton'
@@ -271,7 +272,7 @@ export function RunHistoryView({ activeProjectId }: { activeProjectId?: string }
         <Header view={view} runs={runs} run={run} />
         {view.error !== null ? (
           <div className="w-fr-notice" role="status">
-            The timeline stopped following the Run: {view.error}
+            The timeline stopped following the Run: {readableReason(view.error)}
           </div>
         ) : null}
         <GithubNotice view={view} />

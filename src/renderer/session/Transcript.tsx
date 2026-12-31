@@ -439,14 +439,14 @@ function SubagentStatus({ run, callId }: { run: SubagentRun; callId?: string | u
     if (step !== undefined) {
       return (
         <span className="w-tr__status w-tr__status--working" style={STEP_STATUS}>
-          <Spinner />
+          <Spinner inText />
           <SubagentStatusLine line={step} testId="transcript-subagent-line" />
         </span>
       )
     }
     return (
       <span className="w-tr__status w-tr__status--working">
-        <Spinner />
+        <Spinner inText />
         running
       </span>
     )
@@ -484,7 +484,7 @@ function StepOutcome({ outcome }: { outcome: SubagentStep['outcome'] }) {
   if (outcome === 'running') {
     return (
       <span className="w-tr__status w-tr__status--working" role="img" aria-label="running">
-        <Spinner />
+        <Spinner inText />
       </span>
     )
   }
@@ -582,7 +582,7 @@ function ToolStatus({ call }: { call: ToolCall }) {
   if (call.result === null) {
     return (
       <span className="w-tr__status w-tr__status--working" data-testid="tool-running">
-        <Spinner />
+        <Spinner inText />
         running
       </span>
     )
@@ -760,7 +760,7 @@ function HookRow({ item, find, reveal }: { item: Extract<TranscriptItem, { kind:
     <span className="w-tr__hook-line">
       {running ? (
         <span className="w-tr__status w-tr__status--working" data-testid="hook-running">
-          <Spinner />
+          <Spinner inText />
         </span>
       ) : (
         <span className={failed ? 'w-tr__status--blocked' : 'w-tr__status--ready'}>{failed ? <Cross /> : <Check />}</span>

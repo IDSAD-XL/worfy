@@ -1,6 +1,8 @@
 // The hook row of the Session view (src/renderer/session/Transcript.tsx, worfy-daily ticket 25):
 // a cross only for an outcome that is an error and for a non-zero exit code; the output of a
 // successful hook (a SessionStart systemMessage, its additionalContext) under a check.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
@@ -111,6 +113,16 @@ describe('the row of a Codex hook run (worfy-multi-vendor ticket 47)', () => {
     expect(within(row()).getByTestId('hook-running').querySelector('.w-spinner')).not.toBeNull()
     expect(row().textContent).toContain('Stop hook')
     expect(row().textContent).toContain('running')
+  })
+
+  // worfy-polish ticket 622: the rings of the chat are the kit's, as large as before and in the colour of the state.
+  it('every ring beside a state of the chat takes the size and the colour of its line', () => {
+    const source = readFileSync(join(import.meta.dirname, '../../src/renderer/session/Transcript.tsx'), 'utf8')
+    const rings = [...source.matchAll(/w-tr__status--working"[^>]*>\s*<Spinner([^/]*)\/>/gu)].map(([, props]) => props!.trim())
+    expect(rings).toEqual(['inText', 'inText', 'inText', 'inText', 'inText'])
+    const sheet = readFileSync(join(import.meta.dirname, '../../src/renderer/session/session.css'), 'utf8')
+    // The size of its text is the ring's: 11 px, as the ring that was there.
+    expect(sheet).toMatch(/\.w-tr__status \{[^}]*font-size: var\(--text-11\);/u)
   })
 
   it('a silent end of the run takes its row away', () => {

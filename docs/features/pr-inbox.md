@@ -489,7 +489,9 @@ draft file then says `sent` and the comment's URL.
 - "Mark seen failed: <reason>" when main could not record a look.
 
 Before the first read of GitHub the outlines of the list and of the pane stand in their places
-([While a view is read](app-shell.md#view-buttons)); a read that failed says why, with **Retry**. A Project that reads no pull requests — the switch is off
+([While a view is read](app-shell.md#view-buttons)); a read that failed says why, with **Retry**: in the status line, and in
+the sidebar section. Retry reads GitHub at once, whatever the wait after a failed read is; only a rate limit of GitHub is
+waited for, and the reason says so. A Project that reads no pull requests — the switch is off
 in Project settings, or none of its repositories is on GitHub — shows one line saying so and no panes. A read without a
 single PR shows, instead of the panes, a calm note: "No open pull requests and no review requests."
 
@@ -518,7 +520,8 @@ since; a view hidden at that moment does it when it is shown again.
 **The sidebar section.** **Pull requests**, a section of the sidebar's rail. For each Project of the window's Machine that
 holds a PR — of the active Project alone while the sidebar's Project switcher is on one Project:
 its name, then a row per group that holds one, with the count. A Project that reads no pull requests, or holds none,
-shows nothing. With nothing anywhere, the section says "No pull requests". A Project whose inbox cannot be read says why.
+shows nothing. With nothing anywhere, the section says "No pull requests". A Project whose inbox was not read yet says why, with
+**Retry**, when the first read failed.
 Its rail icon counts the pull requests that need you: Needs my review, Needs my answer and Needs a fix.
 
 **The switch.** Project settings has **Read pull requests from GitHub**, on by default. Off, worfy runs no gh for that
@@ -568,7 +571,8 @@ draft: Start review is inactive there, and Review mode opens read only through *
 - The renderer keeps one copy of each Project's inbox for the view and the section. It asks main again when main says
   the inbox changed, and when the Project's settings change, so the switch shows at once.
 - Main reads one Project at a time: the timer's reads and the read a request asks for (a Project shown for the first
-  time, or turned on again, or the view just opened: `prInbox.get` with `opened`) wait for each other in one queue.
+  time, or turned on again, or the view just opened: `prInbox.get` with `opened`, or Retry: with `again`) wait for each
+  other in one queue.
 - Drafts and Send: the four channels `prInbox.drafts`, `prInbox.saveDraft`, `prInbox.discard` and `prInbox.send` are
   `local`, so the link adapter refuses them to a Linked machine before any handler runs. Main writes into a draft file
   only the user's text (`edited`), a discard, the mark of a Send in flight and the reason a Send failed (both in

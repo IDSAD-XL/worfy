@@ -3,15 +3,15 @@ import { waitsForPerson } from '../../../shared/ipc/project-pulse'
 import type { ProjectView } from '../../../shared/ipc/projects'
 import { readableReason } from '../../ipc'
 import { useNow } from '../../limits/useLimits'
-import { inWork, stuckLine, ticketKeyOf, ticketRef, titlesOf, waitsText } from '../../pipeline/board'
+import { inWork, shortOfFacts, stuckLine, ticketKeyOf, ticketRef, titlesOf, waitsText } from '../../pipeline/board'
 import { openPipelineOf } from '../../pipeline/open'
 import { readPipelineAgain, usePipeline } from '../../pipeline/usePipeline'
-import { activeProject, readProjectsAgain, useProjects, useProjectsFailure } from '../../projects/useProjects'
+import { activeProject, useProjects } from '../../projects/useProjects'
 import { StatusChip } from '../../theme/primitives'
 import { useWorkflow } from '../../workflow/useWorkflow'
 import { projectsInScope, setRailBadge, useSidebarScope } from '../sidebar-scope'
 import { SidebarSection } from '../SidebarSection'
-import { SectionFailed, SectionLoading } from './SectionLoading'
+import { SectionFailed, SectionOfProjects } from './SectionLoading'
 import '../../pipeline/pipeline.css'
 
 /**
@@ -36,7 +36,7 @@ export function RailIcon() {
 interface ProjectInWorkProps {
   project: ProjectView
   /**
-   * Says whether this Project shows anything (a row, or why its Pipeline could not be read), undefined
+   * Says whether this Project shows anything (a row, or why its Pipeline or a part of it could not be read), undefined
    * until it knows, and how many of its Tickets wait (blocked, or waiting for a person: waitsForPerson).
    */
   onShown: (projectId: string, shown: boolean | undefined, waiting: number) => void
@@ -49,8 +49,11 @@ function ProjectInWork({ project, onShown, onOpen }: ProjectInWorkProps) {
   const { model } = useWorkflow(project.path)
   const now = useNow()
   const tickets = snapshot?.tickets.filter(inWork) ?? []
+  // Main read what it could: a Ticket in work may be missing, so an empty list is not "Nothing in work". It computes the
+  // Stages again by itself, and a press of Retry would get the same answer.
+  const short = snapshot?.error ?? null
   const known = error !== undefined || snapshot !== undefined
-  const shown = error !== undefined || tickets.length > 0
+  const shown = error !== undefined || short !== null || tickets.length > 0
   // A Ticket an agent works on calls nobody: the dot counts those that wait for a person (worfy-polish ticket 140).
   const waiting = tickets.filter(waitsForPerson).length
   useEffect(() => {
@@ -65,8 +68,13 @@ function ProjectInWork({ project, onShown, onOpen }: ProjectInWorkProps) {
       <div className="w-pipeline-section__project" title={project.path}>
         {project.name}
       </div>
+      {short !== null ? (
+        <p role="status" className="w-pipeline-section__message">
+          {shortOfFacts(short)}
+        </p>
+      ) : null}
       {error !== undefined ? (
-        <SectionFailed text="The Pipeline could not be read" reason={readableReason(error)} onRetry={() => readPipelineAgain(project.path)} />
+        <SectionFailed text="The Pipeline could not be read" reason={error} onRetry={() => readPipelineAgain(project.path)} />
       ) : (
         <ul className="w-pipeline-section__list">
           {tickets.map((ticket) => {
@@ -138,10 +146,9 @@ export default function PipelineSection() {
     })
   }
 
-  const nothing = state !== undefined && projects.every((project) => shown[project.id] === false)
-  const unread = useProjectsFailure()
+  const nothing = projects.every((project) => shown[project.id] === false)
   // The rows of the Projects read first are not kept back; the outlines stand while there is none.
-  const reading = unread === undefined && (state === undefined || (projects.some((project) => shown[project.id] === undefined) && !projects.some((project) => shown[project.id] === true)))
+  const reading = projects.some((project) => shown[project.id] === undefined) && !projects.some((project) => shown[project.id] === true)
   return (
     <SidebarSection
       id="PipelineSection"
@@ -154,9 +161,9 @@ export default function PipelineSection() {
           <ProjectInWork key={project.id} project={project} onShown={onShown} onOpen={onOpen} />
         ))}
       </ul>
-      {unread !== undefined ? <SectionFailed text="The Projects could not be read" reason={readableReason(unread)} onRetry={readProjectsAgain} /> : null}
-      {reading ? <SectionLoading what="the Pipeline" two /> : null}
-      {nothing ? <p className="w-pipeline-section__message">Nothing in work</p> : null}
+      <SectionOfProjects what="the Pipeline" two reading={reading}>
+        {nothing ? <p className="w-pipeline-section__message">Nothing in work</p> : null}
+      </SectionOfProjects>
     </SidebarSection>
   )
 }

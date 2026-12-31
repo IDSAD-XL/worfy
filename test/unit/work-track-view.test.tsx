@@ -729,6 +729,8 @@ describe('the live Work track (worfy-agent-turn ticket 10)', () => {
       options.fail = 'the data folder is gone'
       await tickAt(new Date(2026, 10, 6, 0, 0, 5).getTime())
       expect(screen.getByTestId('work-track-error').textContent).toContain('the data folder is gone')
+      // What was read before stays under the reason.
+      expect(laneTitles()).toContain('Autopilot Runs')
       const asked = main.reads.length
       await tickAt(new Date(2026, 10, 6, 0, 1).getTime())
       expect(main.reads).toHaveLength(asked)

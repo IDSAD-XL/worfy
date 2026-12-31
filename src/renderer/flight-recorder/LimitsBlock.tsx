@@ -17,6 +17,7 @@ import { useMemo, useState } from 'react'
 import { shareText } from '../../shared/autopilot/share-percent'
 import type { Span } from '../../shared/flight-recorder/spans'
 import { stageRowOfTicket } from '../../shared/flight-recorder/ticket-path'
+import { readableReason } from '../../shared/ipc/channels'
 import type { LedgerView } from '../../shared/ipc/ledger'
 import type { RunView } from '../../shared/ipc/runs'
 import type { CacheLossCause } from '../../shared/usage/cache-loss'
@@ -311,7 +312,7 @@ export function LimitsBlock({ view }: { view: RunView }) {
         <SpinnerWords>Counting the tokens of the Run…</SpinnerWords>
       </p>
     )
-  else if (mine.ledger === null) body = <p className="w-fr-muted">The Limits of the Run could not be read: {mine.error}</p>
+  else if (mine.ledger === null) body = <p className="w-fr-muted">The Limits of the Run could not be read: {readableReason(mine.error)}</p>
   // A Run of its own: the tab chosen for another Run does not carry over.
   else body = <Body key={view.run} ledger={mine.ledger} view={view} />
   return (

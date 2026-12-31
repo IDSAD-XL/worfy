@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
+import { readableReason } from '../../../shared/ipc/channels'
 import { Button } from '../Button'
 import { useLongWords, useStill, useWait } from './loading'
 import './skeleton.css'
@@ -131,12 +132,12 @@ export function SkeletonPicture() {
   )
 }
 
-/** A read that failed: what was not read, why, and Retry, which reads it again. */
+/** A read that failed: what was not read, why, without the name of a channel, and Retry, which reads it again. */
 export function LoadFailed({ text, reason, onRetry }: { text: string; reason: string; onRetry: () => void }) {
   return (
     <div className="w-load-failed" role="alert" data-testid="load-failed">
       <p className="w-load-failed__text">
-        {text}: {reason}
+        {text}: {readableReason(reason)}
       </p>
       <Button onClick={onRetry}>Retry</Button>
     </div>

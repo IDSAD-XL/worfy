@@ -39,6 +39,7 @@ import { ticketRef } from '../pipeline/board'
 import { activeProject, useProjects, useReadOnly } from '../projects/useProjects'
 import { useNavigation } from '../session/navigation'
 import { OpenHealthCheck } from '../settings/OpenHealthCheck'
+import { Button } from '../theme/Button'
 import { LoadFailed } from '../theme/kit/Skeleton'
 import { SpinnerWords } from '../theme/kit/Spinner'
 import { layerOf } from '../theme/open-layers'
@@ -705,6 +706,8 @@ export interface PrInboxBodyProps {
   results?: SearchPanes | null
   /** The read on opening the view is under way (worfy-polish 125): the status line says it reads, with the last read's time. */
   reading?: boolean
+  /** Reads GitHub again when its first read failed (worfy-polish 622); absent — no Retry. */
+  onRetry?: () => void
   /** Reads the PR Review mode shows again (worfy-pr-review ticket 09); absent — Review mode reads only its diff. */
   onRefreshPr?: (row: PrInboxRow) => void
   /** The review drafts of the Project on this machine, by draftKey (worfy-pr-review ticket 10): the chip `Review draft`. */
@@ -764,7 +767,7 @@ function ReviewColumn({ rows, current, viewer, results, onPick }: { rows: readon
 }
 
 /** The view over one snapshot, without IPC. */
-export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now, selected, focusedGroup, missing, failure, readOnly, onSelect, onMarkSeen, searchBar = null, results = null, reading = false, onRefreshPr, reviewDrafts }: PrInboxBodyProps) {
+export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now, selected, focusedGroup, missing, failure, readOnly, onSelect, onMarkSeen, searchBar = null, results = null, reading = false, onRetry, onRefreshPr, reviewDrafts }: PrInboxBodyProps) {
   const status = statusLines(snapshot, now)
   // Before the first read, or while the read on opening runs: the rows of the last read stay, with its time.
   const readingNow = snapshot.enabled && (reading || (snapshot.readAt === null && status.error === null))
@@ -854,7 +857,7 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
               {status.next}
             </span>
           ) : null}
-          {status.error !== null ? (
+          {status.error !== null && !firstRead ? (
             snapshot.signInFailed === true ? (
               // GitHub refused the sign-in (worfy-auth-check ticket 07): the reason of the Project's GitHub access row, and Health check one click away.
               <span className="w-pr-inbox__status-error" data-testid="pr-inbox-error" data-sign-in="true">
@@ -866,6 +869,12 @@ export function PrInboxBody({ name, snapshot, tickets, epics = EMPTY_EPICS, now,
                 {status.error}
               </span>
             )
+          ) : null}
+          {/* Nothing was read yet, so there are no rows to go on with; after a good read the next search is enough. */}
+          {onRetry !== undefined && snapshot.enabled && snapshot.readAt === null && snapshot.error !== null && !readingNow ? (
+            <Button variant="link" data-testid="pr-inbox-retry" onClick={onRetry}>
+              Retry
+            </Button>
           ) : null}
           {status.notice !== null ? <span data-testid="pr-inbox-notice">{status.notice}</span> : null}
           {failure !== null ? (
@@ -1282,10 +1291,12 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
   }, [selected, found])
 
   let content: ReactNode
-  if (error !== undefined && snapshot === undefined)
+  // Main refused, and what it said before has nothing to show: no pull request, and no reason of its own.
+  const unread = snapshot === undefined || (snapshot.enabled && snapshot.readAt === null && snapshot.error === null && !openRead)
+  if (error !== undefined && unread)
     content = (
       <div className="w-pr-inbox__message--padded">
-        <LoadFailed text="Pull requests could not be read" reason={readableReason(error)} onRetry={() => readPrInboxAgain(project.id)} />
+        <LoadFailed text="Pull requests could not be read" reason={error} onRetry={() => readPrInboxAgain(project.id)} />
       </div>
     )
   else if (snapshot === undefined)
@@ -1313,6 +1324,7 @@ function ProjectPrInbox({ project }: { project: Pick<ProjectView, 'id' | 'name' 
         onSelect={select}
         onMarkSeen={markSeen}
         reading={openRead}
+        onRetry={() => readPrInboxAgain(project.id)}
         onRefreshPr={refreshPr}
         reviewDrafts={reviewDrafts}
         searchBar={<SearchBar search={search} authors={authorsOf(resultRows ?? listOrder(snapshot).map(({ row }) => row), viewer)} readOnly={readOnly} invalid={invalid} savedHit={savedHit} fieldRef={field} />}

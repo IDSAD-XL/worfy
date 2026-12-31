@@ -40,7 +40,7 @@
 // - Which PR, its file and Show new commits live in the store of the view (useReviewMode): another tab and back keeps them.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ChangesPrRef, ChangesScope } from '../../shared/changes/types'
-import { failureReason } from '../../shared/ipc/channels'
+import { failureReason, readableReason } from '../../shared/ipc/channels'
 // The channels must be declared in this window too: a `project` channel goes to the Machine of the Project (ipc.ts).
 import '../../shared/ipc/changes'
 import type { PrInboxRow } from '../../shared/ipc/pr-inbox'
@@ -135,7 +135,7 @@ export function ReviewMode({ projectId, row, readOnly, onRefresh, viewer = null 
   const readDraft = useCallback(() => {
     void invoke('prReview.draft', { projectId, repo, number }).then((answer) => {
       if (answer.ok) takeAnswer(answer.value)
-      else setDraftRead({ draft: null, problem: failureReason('prReview.draft', answer.error) })
+      else setDraftRead({ draft: null, problem: readableReason(answer.error) })
     })
   }, [projectId, repo, number, takeAnswer])
   useEffect(() => {

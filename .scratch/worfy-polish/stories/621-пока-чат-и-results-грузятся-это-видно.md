@@ -33,7 +33,7 @@ export function useWait(since?: number): WaitPhase {
 
 ## 3. Контуры держат место, а где может не быть ничего — только когда видны
 
-Code: `src/renderer/theme/kit/Skeleton.tsx:31-43` · key lines: 32, 35, 36
+Code: `src/renderer/theme/kit/Skeleton.tsx:32-44` · key lines: 33, 36, 37
 
 ```tsx
   return (
@@ -143,7 +143,7 @@ function read(projectId: string, visiting: () => boolean): void {
 
 1. Почему в чате контуры до 150 ms невидимы, а в Results их нет вовсе?
    - Ответ: в чате место под ними и так пустое, и занять его заранее ничего не стоит. В Results под ними стоит In work, а плиток может не быть: занятое место пришлось бы отдать обратно.
-   - Строки: `src/renderer/theme/kit/Skeleton.tsx:36`
+   - Строки: `src/renderer/theme/kit/Skeleton.tsx:37`
 2. Почему прочитанная, но пустая копия прошлого показа всё ещё считается чтением?
    - Ответ: `kept` значит «так было в прошлый раз». С тех пор могли появиться сообщения, и «No messages yet» могло бы оказаться неправдой.
    - Строки: `src/renderer/claude-home/useClaudeHome.ts:801`

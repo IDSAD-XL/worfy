@@ -40,15 +40,16 @@ export interface PrReplyDraftsAccess {
 
 /** The handlers over a reader, the drafts and the morning digest; tests pass their own. */
 export function prInboxHandlers(
-  inbox: () => Pick<PrInbox, 'ensureRead' | 'readOnOpen' | 'snapshot' | 'markSeen' | 'refresh'>,
+  inbox: () => Pick<PrInbox, 'ensureRead' | 'readOnOpen' | 'readAgain' | 'snapshot' | 'markSeen' | 'refresh'>,
   drafts: PrReplyDraftsAccess = sharedDrafts,
   digest: () => Pick<PrInboxDigest, 'ask'> = sharedPrInboxDigest,
 ): HandlerModule {
   return [
     defineHandler(prInboxDigest, async () => digest().ask()),
-    defineHandler(prInboxGet, async ({ projectId, opened }) => {
-      // The view was opened (worfy-polish 125): a read out of turn, within the limits of readOnOpen.
-      if (opened === true) await inbox().readOnOpen(projectId)
+    defineHandler(prInboxGet, async ({ projectId, opened, again }) => {
+      // Retry (worfy-polish 622), or the view was opened (worfy-polish 125): a read out of turn, each within its limits.
+      if (again === true) await inbox().readAgain(projectId)
+      else if (opened === true) await inbox().readOnOpen(projectId)
       else await inbox().ensureRead(projectId)
       return inbox().snapshot(projectId)
     }),

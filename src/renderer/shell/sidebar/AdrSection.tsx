@@ -165,7 +165,7 @@ function AdrPanel({ projectId, adr, onClose }: AdrPanelProps) {
         {text !== undefined ? (
           <Markdown text={text} projectId={projectId} baseDir={ADR_DIR} />
         ) : error !== undefined ? (
-          <p style={styles.message}>The ADR could not be read: {error}</p>
+          <p style={styles.message}>The ADR could not be read: {readableReason(error)}</p>
         ) : (
           <SkeletonRows what="the ADR" testId="adr-reading" count={3} lines={[96, 88, 60]} />
         )}

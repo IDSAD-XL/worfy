@@ -421,7 +421,8 @@ CI, Agent review, Gate & merge, Closing, Done.
 - **Секция Pipeline в sidebar:** Ticket-ы каждого Project-а этой Machine, которые не стоят ни на Queued, ни на Done; только
   активного Project-а, пока Project switcher sidebar-а стоит на одном Project-е. На её иконке в rail есть точка, пока один
   из них заблокирован или ждёт человека (владельца, команду, названного по имени), но не пока он ждёт агента.
-  Клик открывает board этого Project-а. Без таких Ticket-ов она пишет «Nothing in work».
+  Клик открывает board этого Project-а. Без таких Ticket-ов она пишет «Nothing in work», а если
+  фактов не хватает, — ту же заметку, что и board.
 
 **Правило.** Stage-ы идут в порядке Pipeline, и Ticket стоит на первом непройденном. Статус `done` проходит все Stage-ы, кроме Done,
 а влитый PR проходит все Stage-ы до merge включительно. Ticket, который `open` или без статуса, стоит на Queued, что бы ни было ещё:

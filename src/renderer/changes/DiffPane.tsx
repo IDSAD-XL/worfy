@@ -21,7 +21,7 @@
 // of a diff read from GitHub has «View file on GitHub» in its header (no context past the hunks GitHub sent).
 import { Fragment, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from 'react'
 import type { ChangesScope, ChangesSubjectRef, DiffHunk, DiffLine, FileDiff } from '../../shared/changes/types'
-import { failureReason } from '../../shared/ipc/channels'
+import { readableReason } from '../../shared/ipc/channels'
 import type { PrInboxThread } from '../../shared/ipc/pr-inbox'
 import { invoke } from '../ipc'
 import { FILE_GAP, FILE_HEADER_HEIGHT, NOTE_HEIGHT, count, lineNumber, hunkHeight, offsetsOf, sideBySideRows, sizeLabel, unreadHeight, windowOf, type DiffLayout, type FileEntry } from './diff-window'
@@ -550,7 +550,7 @@ export function DiffPane({ projectId, subject, scope, hideWhitespace, layout, wr
           // An answer for a `readFor` gone by is dropped: it would replace the patches of the current one, which are
           // already asked for and so not asked again.
           if (asked.current.of !== of) return
-          const state: FileState = result.ok ? { kind: 'ready', diff: result.value.file } : { kind: 'error', message: failureReason('changes.file', result.error) }
+          const state: FileState = result.ok ? { kind: 'ready', diff: result.value.file } : { kind: 'error', message: readableReason(result.error) }
           setFiles((previous) => ({ of, map: new Map(previous.of === of ? previous.map : []).set(key, state) }))
           if (result.ok) readListener.current?.(entry, result.value.file, { scope, hideWhitespace, generation })
           startReads.current()

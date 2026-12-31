@@ -16,7 +16,7 @@ import { setView } from '../session/navigation'
 import { useNow } from '../limits/useLimits'
 import { LoadFailed, Skeleton, SkeletonLine } from '../theme/kit/Skeleton'
 import { useWorkflow } from '../workflow/useWorkflow'
-import { answersOf, answersText, approvalsByTicket, mergedText, pullRowText, releaseLines, stuckLine, ticketKeyOf, ticketRef, titlesOf, waitsText } from './board'
+import { answersOf, answersText, approvalsByTicket, mergedText, pullRowText, releaseLines, shortOfFacts, stuckLine, ticketKeyOf, ticketRef, titlesOf, waitsText } from './board'
 import { readPipelineAgain, usePipeline } from './usePipeline'
 import { returnsText, useTicketReturns } from './useTicketReturns'
 import './pipeline.css'
@@ -254,7 +254,7 @@ export function PipelineBoardView({ name, snapshot, titles, answers = NO_ANSWERS
       <h2 className="w-pipeline__heading">{name}</h2>
       {snapshot.error !== null ? (
         <p role="status" className="w-pipeline__notice">
-          Some Stages may be short of facts: {snapshot.error}
+          {shortOfFacts(snapshot.error)}
         </p>
       ) : null}
       <div className="w-pipeline__columns">

@@ -27,6 +27,7 @@
 // nothing), never «not enough data» and never «≈0%».
 import { useEffect, useRef, useState } from 'react'
 import { agentSubkind } from '../../shared/flight-recorder/spans'
+import { readableReason } from '../../shared/ipc/channels'
 import type { LedgerScope, LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
 import { WORK_SOURCE_LABELS, type WorkFact, type WorkFactKind } from '../../shared/work-track/facts'
@@ -166,7 +167,7 @@ function SpanLimits({ projectId, kind, epic, ticket, run, session, periodKind, p
         <SpinnerWords>Reading the Limits…</SpinnerWords>
       </p>
     )
-  else if ('error' in answer) body = <p className="w-wt-panel__limits-what">The Limits could not be read: {answer.error}</p>
+  else if ('error' in answer) body = <p className="w-wt-panel__limits-what">The Limits could not be read: {readableReason(answer.error)}</p>
   else {
     const { total } = answer.view.ledger
     body = (
@@ -310,7 +311,7 @@ export function SpanPanel({ projectId, span, view, onClose }: SpanPanelProps) {
             if (prUrl === null) return
             setProblem(null)
             void invoke('shell.openExternal', { url: prUrl }).then((result) => {
-              if (!result.ok) setProblem(`The page could not be opened: ${result.error}`)
+              if (!result.ok) setProblem(`The page could not be opened: ${readableReason(result.error)}`)
             })
           }}
         >

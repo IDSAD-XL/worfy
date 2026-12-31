@@ -15,7 +15,7 @@
 // The spec and the Tickets are edited in place by section (ticket 12, SectionEditor.tsx): «Edit» on each `##` section,
 // «Save» in the header in Full mode, and under it the edits whose file main no longer has (GoneEdits.tsx). The view reads again after each edit, Undo and Save.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react'
-import { failureReason } from '../../shared/ipc/channels'
+import { readableReason } from '../../shared/ipc/channels'
 import type { EpicMaterial, EpicRead } from '../../shared/ipc/epic'
 import { KindIcon } from '../canvas/kind-icons'
 import { invoke, subscribe } from '../ipc'
@@ -479,7 +479,7 @@ function useEpicRead(projectId: string | null, epic: string | null, active: bool
       void invoke('epic.read', { projectId, epic }).then((result) => {
         if (!live || ask !== asked) return
         if (result.ok) setState({ key, read: result.value })
-        else setState((before) => ({ key, ...(before?.key === key && before.read !== undefined ? { read: before.read } : {}), error: failureReason('epic.read', result.error) }))
+        else setState((before) => ({ key, ...(before?.key === key && before.read !== undefined ? { read: before.read } : {}), error: readableReason(result.error) }))
       })
     }
     const unsubscribe = subscribe('epic.changed', (payload) => {

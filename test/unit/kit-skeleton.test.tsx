@@ -201,6 +201,17 @@ describe('LoadFailed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(retry).toHaveBeenCalledTimes(1)
   })
+
+  // worfy-polish ticket 622: whoever draws it, the name of a channel is not a word for a person.
+  it.each([
+    ['docs.open failed: the folder is gone', 'the folder is gone'],
+    ['pipeline.get: Mini is unreachable', 'Mini is unreachable'],
+    ['claudeHome.sessions: Mini did not answer in time', 'Mini did not answer in time'],
+    ['settings.json: Unexpected end of JSON input', 'settings.json: Unexpected end of JSON input'],
+  ])('«%s» is said as «%s»', (reason, said) => {
+    render(<LoadFailed text="Not read" reason={reason} onRetry={() => undefined} />)
+    expect(screen.getByRole('alert').querySelector('p')!.textContent).toBe(`Not read: ${said}`)
+  })
 })
 
 describe('Spinner', () => {
@@ -210,6 +221,18 @@ describe('Spinner', () => {
     expect([ring.getAttribute('aria-hidden'), ring.style.width, ring.style.height]).toEqual(['true', '8px', '8px'])
     hide(true)
     expect(ring.hasAttribute('data-still')).toBe(true)
+  })
+
+  // worfy-polish ticket 622.
+  it('`inText`: takes the size and the colour from the line it stands in', () => {
+    const { container } = render(<Spinner inText />)
+    const ring = container.firstElementChild as HTMLElement
+    expect(ring.classList.contains('w-spinner--in-text')).toBe(true)
+    expect([ring.style.width, ring.style.height]).toEqual(['', ''])
+    const rule = /\.w-spinner--in-text \{([^}]*)\}/u.exec(css('spinner.css'))?.[1]
+    // The ring and the room around it are as wide as the letters are high.
+    expect(rule).toMatch(/width: calc\(1em - 2px\);\s*height: calc\(1em - 2px\);\s*margin: 1px;/u)
+    expect(rule).toMatch(/border-color: color-mix\(in srgb, currentColor 30%, transparent\);\s*border-top-color: currentColor;/u)
   })
 
   it('SpinnerWords has the ring before the words, which are in the page at once and seen after 150 ms', () => {

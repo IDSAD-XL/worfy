@@ -5,10 +5,12 @@ import './spinner.css'
 /**
  * The ring that turns beside the words of a short action under way (worfy-polish ticket 621). The words say what goes on:
  * a screen reader does not hear the ring, and with reduced motion it stands still. Where something is read that will fill
- * the place, its outlines show instead (Skeleton.tsx).
+ * the place, its outlines show instead (Skeleton.tsx). `inText`: the ring is a letter of its line and takes the size and
+ * the colour from there, as beside a state of the chat.
  */
-export function Spinner({ size = 10, className }: { size?: number; className?: string }) {
-  return <span className={className === undefined ? 'w-spinner' : `w-spinner ${className}`} style={{ width: size, height: size }} data-still={useStill()} aria-hidden="true" />
+export function Spinner({ size = 10, inText = false, className }: { size?: number; inText?: boolean; className?: string }) {
+  const classes = ['w-spinner', inText ? 'w-spinner--in-text' : null, className].filter(Boolean).join(' ')
+  return <span className={classes} style={inText ? undefined : { width: size, height: size }} data-still={useStill()} aria-hidden="true" />
 }
 
 /**

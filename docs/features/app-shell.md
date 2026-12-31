@@ -305,8 +305,9 @@ outlines of what comes: rows, columns with cards, lanes, the lines of a diff. Th
 does not blink, and after 5 seconds "Still loading…" stands over them, with the name of the Linked machine in its window. A
 short read inside a view — a line of Settings, a popover, a button — has a small ring and its words instead, such as
 "Reading the plan…". A view says that it has nothing, "No Schedules yet" for one, only when it has read that. One that was
-not read says why, with "Retry", which reads it again and shows the outlines meanwhile. What was read before stays on the
-screen while it is read again. The outlines and the ring stand still in a hidden window and when the system asks for less
+not read says why, with "Retry", which reads it again and shows the outlines meanwhile. A section of the sidebar and the
+Schedules view say the same of the list of the Projects when that was not read. What was read before stays on the
+screen while it is read again, and under the reason when that later read failed. The outlines and the ring stand still in a hidden window and when the system asks for less
 motion; a screen reader hears one message, for example "Loading the Pipeline…". The chat and Results follow the same rules
 (see [Transcripts and usage](transcripts-and-usage.md) and [Results](results.md)). The Acceptance view says with words
 that it is reading. Acceptance, the view and the section of the sidebar, the text of

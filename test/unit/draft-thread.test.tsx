@@ -512,18 +512,19 @@ describe('the drafts of a PR', () => {
 
   it('a refusal of the whole Send shows under the reply, and a read of the file does not wipe it', async () => {
     await drafts([item(0)])
-    const error = "prInbox.send failed: Not sent: the Project's Profile names no GitHub account (github.account)"
+    const reason = "Not sent: the Project's Profile names no GitHub account (github.account)"
     const bridge = (globalThis as { worfy?: WorfyBridge }).worfy!
     const invoke = bridge.invoke
     bridge.invoke = ((channel: string, input: unknown) => {
       if (channel !== 'prInbox.send') return invoke(channel as never, input as never)
       main.calls.push({ channel, input })
-      return Promise.resolve({ ok: false, error })
+      return Promise.resolve({ ok: false, error: `prInbox.send failed: ${reason}` })
     }) as WorfyBridge['invoke']
     fireEvent.click(sendButton(0))
-    await waitFor(() => expect(within(draftAt(0)).getByTestId('pr-draft-result').textContent).toBe(error))
+    // Without the name of the channel (readableReason, worfy-polish 622).
+    await waitFor(() => expect(within(draftAt(0)).getByTestId('pr-draft-result').textContent).toBe(reason))
     await reread([item(0)])
-    expect(within(draftAt(0)).getByTestId('pr-draft-result').textContent).toBe(error)
+    expect(within(draftAt(0)).getByTestId('pr-draft-result').textContent).toBe(reason)
     expect(screen.queryByTestId('pr-drafts-error')).toBeNull()
     // Not posted: Send stays on for another try.
     expect(sendButton(0).disabled).toBe(false)

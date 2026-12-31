@@ -16,6 +16,7 @@
 // in the width of the track (positions are percents, no side scroll), so the line never leaves the frame. The same timer
 // has the store read the period again once «today» is another day (catchUpPeriod).
 import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { readableReason } from '../../shared/ipc/channels'
 import type { WorkTrackSlowSource } from '../../shared/ipc/work-track'
 import type { PeriodKind } from '../../shared/work-track/facts'
 import { buildSpans } from '../../shared/work-track/lanes'
@@ -224,7 +225,7 @@ export function WorkTrackView({ projectId, active, switcher }: { projectId: stri
       </div>
       {error !== null ? (
         <div className="w-wt-notice" role="alert" data-testid="work-track-error">
-          The Work track could not be read: {error}
+          The Work track could not be read: {readableReason(error)}
           <button type="button" className="w-wt-retry" onClick={() => void readWorkTrack()}>
             Retry
           </button>

@@ -8,6 +8,14 @@
   border-radius: 50%;
   animation: w-spinner-turn 0.9s linear infinite;
 }
+/* A letter of its line: as high as the text with a pixel around it, and in the colour of the text. */
+.w-spinner--in-text {
+  width: calc(1em - 2px);
+  height: calc(1em - 2px);
+  margin: 1px;
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+}
 @keyframes w-spinner-turn {
   to {
     transform: rotate(360deg);
