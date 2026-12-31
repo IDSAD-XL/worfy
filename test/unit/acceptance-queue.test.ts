@@ -4,8 +4,8 @@
 // `Waits: owner` (the same rule as Autopilot's Epic queue, `ownersOwn`). The groups come in the spec's order,
 // and inside a group the rows go by Project, Epic, Ticket number and item number.
 import { describe, expect, it } from 'vitest'
-import { acceptanceQueue, itemWaitsForOwner, OLDER_AFTER_DAYS, type QueueProject } from '../../src/shared/acceptance/queue'
-import { ACCEPTANCE_GROUPS, type AcceptanceGroup, type AcceptanceRow, type AcceptanceStable } from '../../src/shared/ipc/acceptance'
+import { acceptanceQueue, canBeChecked, itemWaitsForOwner, OLDER_AFTER_DAYS, type QueueProject } from '../../src/shared/acceptance/queue'
+import { ACCEPTANCE_GROUPS, type AcceptanceGroup, type AcceptanceRecipe, type AcceptanceRow, type AcceptanceStable } from '../../src/shared/ipc/acceptance'
 import type { EvidenceItem, EvidenceLine, Ticket } from '../../src/shared/workflow/types'
 
 const NOW = Date.parse('2026-11-23T12:00:00Z')
@@ -279,5 +279,64 @@ describe('acceptanceQueue', () => {
     const old = ticket('e', 1, 'done', [])
     delete old.evidence
     expect(queue([project('p', [old])]).flatMap((group) => group.rows)).toEqual([])
+  })
+})
+
+// worfy-guided-acceptance ticket 03: whether what a Ticket made can be looked at now.
+describe('canBeChecked', () => {
+  const own = item(1, { check: '../checks/09-1.json' })
+  const accept = (extra: Partial<Ticket> = {}, evidence = [own]): Ticket => ticket('e', 9, 'open', evidence, { blockedNums: [1, 2], ...extra })
+  const built = [ticket('e', 1, 'done', []), ticket('e', 2, 'done', [])]
+  const can = (each: Ticket, others = built): boolean => canBeChecked(each, [...others, each])
+
+  it('a merged Ticket can; one done only in its branch cannot', () => {
+    expect(can(ticket('e', 3, 'done', [own]))).toBe(true)
+    expect(can(ticket('e', 3, 'done', [own], { fromBranch: 'e/03' }))).toBe(false)
+  })
+
+  it('a Ticket blocked on the owner can; one blocked on somebody else cannot', () => {
+    expect(can(ticket('e', 3, 'blocked', [own], { waits: 'owner' }))).toBe(true)
+    expect(can(ticket('e', 3, 'blocked', [own], { waits: 'team' }))).toBe(false)
+  })
+
+  it('an acceptance Ticket that is open can once its blockers are done and only checks of the owner are left', () => {
+    expect(can(accept())).toBe(true)
+    expect(can(accept({}, [own, item(2, { manual: false, checked: true })]))).toBe(true)
+    expect(can(accept({}, [own, item(2, { manual: false })]))).toBe(false)
+  })
+
+  it('not while a blocker is open, is done only in its branch, is not there, or could not be read', () => {
+    expect(can(accept(), [built[0]!, ticket('e', 2, 'work', [])])).toBe(false)
+    expect(can(accept(), [built[0]!, ticket('e', 2, 'done', [], { fromBranch: 'e/02' })])).toBe(false)
+    expect(can(accept(), [built[0]!])).toBe(false)
+    // The same number in another Epic is another Ticket.
+    expect(can(accept(), [built[0]!, ticket('f', 2, 'done', [])])).toBe(false)
+    expect(can(accept({ blockedParsed: false, blockedNums: [] }))).toBe(false)
+  })
+
+  it('not while somebody works on it', () => {
+    expect(can(accept({ state: 'work' }))).toBe(false)
+    expect(can(accept({ state: 'work', fromBranch: 'e/09' }))).toBe(false)
+  })
+
+  it('leaves the groups as they are: an open acceptance Ticket stays in In work, with its recipe', () => {
+    const recipe: AcceptanceRecipe = { state: 'cannot', title: 'A week of use', reason: 'time', why: 'Seven days' }
+    const projects = [project('p', [...built, accept(), ticket('e', 3, 'done', [own]), ticket('e', 4, 'open', [own], { blockedNums: [9] })])]
+    const without = queue(projects)
+    const withRecipes = queue(projects, { recipe: () => recipe })
+    expect(shape(withRecipes)).toEqual(shape(without))
+    expect(shape(without)).toMatchObject({ ready: ['p e 03.1'], work: ['p e 04.1', 'p e 09.1'] })
+    expect(without.flatMap((group) => group.rows).every((row) => !('recipe' in row))).toBe(true)
+    expect(withRecipes.flatMap((group) => group.rows).filter((row) => row.kind === 'item' && row.recipe !== undefined).map((row) => row.ticket.num)).toEqual([3, 9])
+  })
+
+  it('asks for no recipe of an item without one, a failed one, or one whose decision is on its way', () => {
+    const asked: string[] = []
+    const items = [own, item(2), item(3, { check: '../checks/03-3.json', state: 'failed', evidence: [line('owner-check', 'fail')] }), item(4, { check: '../checks/03-4.json' }), item(5, { check: '../checks/03-5.json' })]
+    queue([project('p', [ticket('e', 3, 'done', items)])], {
+      recipe: (_projectId, _ticket, each) => void asked.push(String(each.index)) as undefined,
+      sent: (_projectId, _ticket, each) => (each.index === 4 ? { verdict: 'pass', at: '2026-11-23T11:00:00.000Z', state: 'sent' } : each.index === 5 ? { verdict: 'pass', at: '2026-11-20T11:00:00.000Z', state: 'not-recorded' } : null),
+    })
+    expect(asked).toEqual(['1', '5'])
   })
 })
