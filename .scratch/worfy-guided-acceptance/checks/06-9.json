@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "8c2b6116b9e71133",
+  "title": "Второе окно worfy для проверки экрана",
+  "cannot": "system",
+  "why": "Нужна сама Stable worfy: открывает ли она второе окно и не спрашивает ли macOS о разрешении",
+  "written_for": "bc89a74b"
+}

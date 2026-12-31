@@ -85,15 +85,103 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
 
 - [ ] Unit test: окружение копии — ровно перечень; токен, `CLAUDE_CONFIG_DIR` и `ANTHROPIC_BASE_URL` родителя в него не попали.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-env.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
 - [ ] Contract test: с признаком `updateEnabled` и `runsFromStableCopy` — «нет» даже по пути Stable copy и при `WORFY_UPDATE=1`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-mode.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
 - [ ] Contract test: каждая служба таблицы не стартовала; новая служба без строки в таблице делает test красным.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-services.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
 - [ ] e2e на упакованной сборке: рядом работает «настоящая» worfy; за всю проверку её папка данных, её Claude home и файл рядом со Stable copy не изменились.
 - [ ] e2e: копия открыла вид, ответ дошёл, папка удалена, процессов не осталось — на macOS и на Windows.
 - [ ] Contract test: `ready` не пришёл; окно закрыто; родитель убит; pid занят чужой программой.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-process.test.ts test/contract/check-copy-side.test.ts test/contract/check-copy-driver.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
 - [ ] Contract test: снимок удалён после Pass и через 30 дней; в Ticket-е нет пути.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-pictures.test.ts test/contract/acceptance-sitting.test.ts test/contract/actions-owner-check.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
 - [ ] Каждый recipe `app` открыт агентом; `check-recipe` — exit 0; снимки обеих тем посмотрены.
 - [ ] (вручную) Сделай: в Stable worfy пройди один пункт об экране → Должно быть: открылось второе окно с полосой «Check copy», после ответа твоя worfy
       показывает его в подходе, в конце второе окно закрылось само; macOS ничего не спросила.
   - needs: mac stable
+  - check: ../checks/06-9.json
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
+- [ ] Полоса копии и её место во вкладке Acceptance сняты с настоящих компонентов в 1280 и 700 px в обеих темах и посмотрены (дописан при работе: пункт 8 ждёт сборки, а
+      снимкам нужна строка).
+  - evidence: screenshot pass · `../evidence/06-strip-1280-light.png` · mac dev · b798377c5ea2cd76977adbdc4c57e8b398f48028 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/06-wrong-700-dark.png` · mac dev · b798377c5ea2cd76977adbdc4c57e8b398f48028 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/06-tab-700-dark.png` · mac dev · b798377c5ea2cd76977adbdc4c57e8b398f48028 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/06-settings-700-light.png` · mac dev · b798377c5ea2cd76977adbdc4c57e8b398f48028 · scrub: 2026-12-31
+
+## Итог
+
+У проверки экрана во вкладке Acceptance есть кнопка **Open the check window**: открывается вторая worfy на выдуманных данных, сразу на нужном месте. Внизу её окна полоса «Check copy» с
+шагами и теми же ответами. Ответ, данный в любом из двух окон, сразу виден в другом, и окно само переходит к следующей проверке экрана, а в конце закрывается. При «Something is wrong» с ответом
+идёт снимок окна.
+
+**Ещё не проверено на настоящей worfy.** e2e написаны, но не запускались: их запускает Orchestrator на сборке (macOS) и CI (Windows). Поэтому пункты 4, 5 и 8 открыты.
+
+### Что поменялось против текста Ticket-а
+
+Владелец решил 2026-12-31: список, шаги и ответы остаются во вкладке, копия показывает полосу. Значит, весь подход в копию не переезжает.
+
+- **Следующая копия заранее не готовится.** Одна копия за раз надёжнее: нечего завершать, если человек ушёл. Проверка с теми же данными открывается в той же копии.
+- **Recipe-ов `app` пять, папок данных две.** Семь из десяти проверок, которые назвал Ticket 01, владелец уже закрыл: `agent-turn` 3.4 и 5.4, `polish` 75.10, 191.3, 206.5 и 221.6,
+  `product-session` 26.5. Открываются `agent-turn` 13.2 и 13.3, `product-session` 27.6 и 27.8, `ui` 3.4. `habits` 10.2 и `auth-check` 10.34 оказались `cannot: live`: им нужна настоящая модель. У
+  `product-session` 26.6 и 27.9 уже записан Fail.
+- **Виды одного Epic-а** (`story`, `changes`, `epic-overview`) в копии не открываются: у выдуманного Project-а нет Epic-а. Это сказано в `TICKETS.md`.
+- **Пункт 12 дописан**, чтобы у снимков была строка: под пункт 8 её ставить нельзя, он ждёт открытых recipe-ов.
+
+### Почему настоящие данные в безопасности
+
+- **Окружение** пишется с нуля, перечнем. Из родителя берётся только нужное системе; домашняя папка у копии своя.
+- **Отказ старта.** С признаком worfy стартует, только если названы все папки и все stand-in и ни одна папка не настоящая. Проверка стоит в первом загруженном модуле, до хранилищ и до
+  single-instance lock. Причина идёт в stderr, exit code 1, без окна.
+- **Службы** — таблица `CHECK_COPY_SERVICES`: 27 выключены, 21 работает с причиной. Ticket называл не все: добавлены отчёт об ошибках, Limits, login item Windows, предупреждения о памяти, перенос Assistant-а,
+  дни использования Stable copy и другие. Служба без строки не компилируется, а запущенная мимо таблицы делает test красным.
+- **macOS.** Имя программы у копии то же, поэтому macOS открыла бы в ней окна настоящей worfy, а после сбоя настоящая спросила бы о чужих окнах. Копия получает `-ApplePersistenceIgnoreState YES`.
+- **После сбоя.** Копия видит, что родителя нет, и выходит; остальное завершает следующий старт. Чужой процесс не тронут: копию узнают по command line, а не по pid.
+- **Может ли признак навредить пользователю?** Нет. Он только выключает службы и не даёт ни права, ни канала, ни пути. Кто может задать worfy окружение, получит worfy, которая не стартует или сразу
+  выходит: без `ask.json` копия завершается на первом же чтении.
+
+### Решено без владельца
+
+- **`copy` у ответа** — какая worfy открыла проверку: `stable`, `installed` или `dev`; commit — её сборки. Yes закрывает `needs: mac stable`, только если это Stable copy и пункт о виде или поведении экрана.
+- **Проверка, чьей правки ещё нет в запущенной сборке**, ждёт Update и не предлагается.
+- **После копии, которая не открылась,** следующая сама не открывается: иначе окна мелькали бы одно за другим.
+- **Не дал macOS снимка за 3 секунды** — поле для слов всё равно появляется, без снимка.
+- **Поправка к ADR-0005** записана: оба места и срок. Новый ADR не нужен.
+- **qmd** (один запрос до работы) привёл к ADR-0005, ADR-0023, `storage-and-diagnostics.md` и `worfy-daily/03`; запрета второй worfy над другой папкой там нет.
+
+### Что остаётся, и это известно
+
+- Временная папка Chromium может остаться после `SIGKILL`; её убирает система.
+- На Windows `taskkill` не ждут при выходе worfy: папка копии может дожить до следующего старта. Если pid родителя за секунду занял другой процесс, копию тоже закроет следующий старт.
+- Terminal в копии — настоящий shell человека, в папке копии. Link можно включить в Settings копии руками: он останется на этом компьютере.
+- Путь снимка виден в разговоре с Orchestrator-ом, в том числе с Linked machine и телефона; сам снимок им никто не отдаёт. Агент, прочитавший снимок, кладёт его в свой transcript.
+- Codex, старый Harness и свой шаблон получают ответы по одному, без снимка.
+- Предупреждение «репозиторий публичный» стоит только во вкладке; полоса говорит «Your words go into the Ticket».
+
+### Найдено при самопроверке
+
+На снимках полосы: вопрос «Is it as the steps say?» стоял над полем для слов, отказ не отличался от обычной строки, у обрезанного названия не было tooltip-а. Среди test-ов всего
+репозитория было пять красных: три читают `src/main/index.ts` или имена `WORFY_*`, у recipe-ов trial-а данные были в старом виде, а два процесса в моих test-ах шли на Electron вместо node. В
+документации было неточно сказано, когда удаляется снимок. Всё исправлено.
+
+### Mutant-ы
+
+По одному изменению в файле, потом восстановлено; `git status` чист. 20 из 20 красные.
+
+| Что сломано | Красный test |
+|---|---|
+| в окружение попал `CLAUDE_CONFIG_DIR` | `check-copy-env`, «on macOS is this list and nothing else» |
+| `runsFromStableCopy`, `updateEnabled` не смотрят на признак | `check-copy-mode`, «looks for no Update and is not the Stable copy…» |
+| `WORFY_AGENT` не требуется | `check-copy-services`, «without WORFY_AGENT it does not start…» |
+| настоящая папка разрешена | `check-copy-mode`, «refuses the real folder of the account…» |
+| `startPrInbox` запущен мимо таблицы | `check-copy-services`, «starts not one service that the table has off…» |
+| нет срока в 60 секунд | `check-copy-process`, «that never says it shows the check is late…» |
+| программа в command line не сверяется | `check-copy-process`, «another program with the mark» |
+| папка удалена, хотя процесс не ушёл | `check-copy-process`, «stays when the processes could not be listed…» |
+| копия не замечает смерть родителя: вообще; только на Windows | `check-copy-side`, «ends when the worfy that started it was killed…» |
+| закрытое окно считается поломкой recipe-а | `check-copy-driver`, «a window closed while it opens is no fault of the recipe» |
+| окно, закрытое с ответом, открывается снова | `check-copy-driver`, «a window that is closed right after the answer…» |
+| права 0600 сняты: у копии; у worfy | `check-copy-side`, «is a file only when it goes with the words…»; `acceptance-pictures`, «is for its user alone…» |
+| снимок не уходит: после Pass; через 30 дней; с Project-ом; когда ответ не принят | `acceptance-pictures`, `acceptance-sitting` |
+| в Ticket идёт путь, а не имя | `acceptance-sitting`, «its path goes to the agent below the decisions…» |
