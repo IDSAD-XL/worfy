@@ -80,15 +80,23 @@ Source: [spec.md](../spec.md), «Что это даст, честно»; «Кт�
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал. Компоненты только свои (`src/renderer/theme/`, `theme/kit/`).
 
 - [ ] `check-recipe` по всем Epic-ам с новыми recipe-ами — exit 0; `evidence-check --changed` — exit 0.
+  - evidence: test-run pass · `harness/bin/check-recipe` exit 0; `harness/bin/evidence-check --changed` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] Таблица «пункт — recipe — причина» в «Итоге»; сумма равна пересчитанному числу пунктов.
+  - evidence: commit pass · docs(acceptance): a Check recipe for 91 waiting checks of the owner · - - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] Через неделю Ticket-а 01 прошло; число сломанных recipe-ов названо и меньше половины, иначе работа остановлена и вопрос у владельца.
 - [ ] Contract test: пять ответов двух Project-ов — два сообщения; `fail` несёт `state`, `pass` нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] Contract test: отказ одного пункта — он в итоге с причиной, остальных в файле подхода нет.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] Contract test: «Ask the agent» — одно сообщение с выбранными пунктами; во время Run-а ничего.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] Component test: двадцать первый пункт не отметить; окно работает с клавиатуры; фраза о Limits видна до нажатия.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-prepare.test.tsx` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] `link-access.test.ts`: новый канал — `local`, поимённо.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] e2e на fixture-ах с recipe-ами: решение, строка «принял Epic» и `cannot` стоят каждый в своей группе; снимки в обеих темах, 1280 и 700 px.
 - [ ] `node scripts/check-feature-docs.mjs` — exit 0.
+  - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
 
@@ -186,3 +194,6 @@ trial-а. Сегодня на `32fef14af` первая команда говор
 - e2e написан и не запущен: `node_modules/.bin/playwright test test/e2e/acceptance-sitting.spec.ts --workers=1`. До него настоящая клавиатура и снимки собранной worfy не проверены; окно и список посмотрены на
   снимках без Electron, 1280 и 700 px, обе темы.
 - Настоящий агент по этой просьбе recipe-ов ещё не писал.
+- **`gate fast` красный, три run-а подряд на `fb30a51fc`**: lint и typecheck — exit 0, в test-ах 47 719 прошли и один упал, все три раза один и тот же: `test/contract/docs-folder-later.test.ts`, «full mode: the documents are read
+  again…». Watcher не узнаёт, что папку Project-а убрали; третий run был с `WORFY_TEST_TIMEOUT_SCALE=6`. Отдельно файл проходит. Тот же test так же упал утром на `d8adaf3ce`, это предок базы, без
+  изменений этого Ticket-а. Правок здесь не делал: это чужой код.
