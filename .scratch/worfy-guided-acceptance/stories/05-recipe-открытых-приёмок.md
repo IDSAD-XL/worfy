@@ -138,7 +138,7 @@ Code: `src/main/acceptance/sitting.ts:251-268` · key lines: 252, 253, 255, 259,
 ## 8. Как проверено
 
 - `node scripts/vitest-electron.mjs test/unit/acceptance-prepare.test.tsx test/contract/acceptance-sitting.test.ts test/unit/acceptance-queue.test.ts test/unit/link-access.test.ts --repeats 9` — exit 0.
-- `harness/bin/check-recipe` — exit 0, 91 recipe; `harness/bin/evidence-check --changed` — exit 0.
+- `harness/bin/check-recipe` — exit 0, 97 recipe; `harness/bin/evidence-check --changed` — exit 0.
 - 23 нарочные поломки, все красные; перечень — в «Итоге» Ticket-а.
 - e2e написан и не запущен.
 

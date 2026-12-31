@@ -95,9 +95,15 @@ Source: [spec.md](../spec.md), «Что это даст, честно»; «Кт�
 - [ ] `link-access.test.ts`: новый канал — `local`, поимённо.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] e2e на fixture-ах с recipe-ами: решение, строка «принял Epic» и `cannot` стоят каждый в своей группе; снимки в обеих темах, 1280 и 700 px.
+  - evidence: test-run pass · `playwright test test/e2e/acceptance-sitting.spec.ts --workers=1` exit 0, 2 passed · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937
+  - evidence: screenshot pass · `../evidence/05-groups-1280-light.png` · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/05-groups-700-dark.png` · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/05-prepare-1280-dark.png` · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/05-prepare-700-light.png` · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937 · scrub: 2026-12-31
 - [ ] `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: gate pass · `gate fast` exit 0 (lint, typecheck, every test); after the review the changed tests, types and lint exit 0 · mac - · 3bf1360d1545a5fc4331e149ffa4e4f8ee42bc7d
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Итог
@@ -197,9 +203,5 @@ Reviewer открыл каждый recipe. Поправлено: `dev-speed` 11.
 
 ### Не проверено
 
-- e2e написан и не запущен: `node_modules/.bin/playwright test test/e2e/acceptance-sitting.spec.ts --workers=1`. До него настоящая клавиатура и снимки собранной worfy не проверены; окно и список посмотрены на
-  снимках без Electron, 1280 и 700 px, обе темы.
 - Настоящий агент по этой просьбе recipe-ов ещё не писал.
-- **`gate fast` красный, три run-а подряд на `fb30a51fc`**: lint и typecheck — exit 0, в test-ах 47 719 прошли и один упал, все три раза один и тот же: `test/contract/docs-folder-later.test.ts`, «full mode: the documents are read
-  again…». Watcher не узнаёт, что папку Project-а убрали; третий run был с `WORFY_TEST_TIMEOUT_SCALE=6`. Отдельно файл проходит. Тот же test так же упал утром на `d8adaf3ce`, это предок базы, без
-  изменений этого Ticket-а. Правок здесь не делал: это чужой код.
+- **`gate fast`** у автора был красным три раза из-за `docs-folder-later.test.ts` (watcher macOS). Orchestrator повторил его на том же head — exit 0. e2e тоже запустил он: 2 passed, снимки в `evidence/05-*.png`.
