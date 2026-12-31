@@ -4,7 +4,7 @@
 // Session that waits, «Sent» and «Not recorded yet» of an answer to a Ticket; the step of each Stage of the Pipeline.
 import { describe, expect, it } from 'vitest'
 import { acceptanceQueue, type QueueProject } from '../../src/shared/acceptance/queue'
-import { ANSWER_RECORD_MS, answerSent, ASK_KINDS, ASK_TEXT_MAX, askListSchema, asksOf, needYouCount, STOP_REASON_WORDS, ticketForm, waitingTickets, type AskSources, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
+import { ANSWER_RECORD_MS, answerSent, ASK_KINDS, ASK_TEXT_MAX, askListSchema, askSize, asksOf, needYouCount, STOP_REASON_WORDS, ticketForm, waitingTickets, type AskSources, type AskSourceSession, type ProductTurn } from '../../src/shared/asks/asks'
 import { stepOf } from '../../src/shared/asks/stage-step'
 import { whoWaits } from '../../src/shared/asks/who-waits'
 import { ownersOwn } from '../../src/shared/autopilot/epic-queue'
@@ -270,6 +270,16 @@ describe('a Ticket with a question and a check (worfy-polish ticket 565)', () =>
       ['checks', '1 check is ready', null],
     ])
     expect(needYouCount(asks)).toBe(2)
+  })
+
+  // worfy-mobile ticket 17: the phone says how many pull requests and checks wait at the computer.
+  it('askSize: the one Ask of all pull requests and the one of all checks stand for as many as there are, any other for one', () => {
+    const asks = asksWith([both], { pullRequests: [{ group: 'needs-fix', rows: Array.from({ length: 12 }, () => ({})) }] })
+    expect(asks.map((ask) => [ask.kind, askSize(ask)])).toEqual([
+      ['ticket', 1],
+      ['pull-requests', 12],
+      ['checks', 1],
+    ])
   })
 
   it('an answer that was sent leaves the check, and a Pass that was sent leaves the question', () => {

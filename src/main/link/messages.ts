@@ -80,7 +80,7 @@ export const MAX_ADDRESSES = 50
  * pushPatchFields): its main parses the patch form of their events, and its windows make the answer of it
  * (src/renderer/push.ts). `patches` of `hello` names them (worfy-polish ticket 248).
  */
-export const PATCHED_PUSHES: readonly string[] = ['claudeHome.watchSubagents']
+export const PATCHED_PUSHES: readonly string[] = ['claudeHome.watchSubagents', 'home.watch']
 
 /** Who this Machine is, sent by both sides as the first frame of every connection. */
 export const helloMessage = defineLinkMessage(
