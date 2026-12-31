@@ -88,6 +88,9 @@ export const SCENES: Record<string, Scene> = {
   dropped: { linked: [STUDIO], home: { [STUDIO.id]: 'dropped' } },
   vanishes: { linked: [STUDIO], home: { [STUDIO.id]: 'vanishes' } },
   still: { linked: [STUDIO], home: { [STUDIO.id]: 'still' } },
+  // The person said no to notifications: push.ts beside this file.
+  muted: { linked: [STUDIO] },
+  lively: { linked: [STUDIO], home: { [STUDIO.id]: 'lively' } },
 }
 export const holdOf = (name: string): number | undefined => SCENES[name]?.hold
 const homeOf = (scene: Scene, { id }: Made): MadeKind | 'none' => scene.home?.[id] ?? (id === ATTIC.id ? 'other' : 'usual')

@@ -26,10 +26,10 @@ class Hands: XCTestCase {
 
   func given(_ name: String) throws -> String { try XCTUnwrap(ProcessInfo.processInfo.environment[name], "\(name) is not given") }
 
-  /** A picture of the screen in the folder SHOTS; without the folder none is taken. */
-  func shot(_ name: String) throws {
+  /** A picture of the app in the folder SHOTS, or of the whole `screen` while the app is closed; without the folder none is taken. */
+  func shot(_ name: String, screen: Bool = false) throws {
     guard let folder = ProcessInfo.processInfo.environment["SHOTS"] else { return }
-    try app.screenshot().pngRepresentation.write(to: URL(filePath: "\(folder)/\(name).png"))
+    try (screen ? XCUIScreen.main.screenshot() : app.screenshot()).pngRepresentation.write(to: URL(filePath: "\(folder)/\(name).png"))
   }
 
   /** Goes to the tab Projects. A phone without a computer has no tabs, and stays where it is. */

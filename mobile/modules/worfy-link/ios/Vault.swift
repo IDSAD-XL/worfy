@@ -5,6 +5,10 @@ import Security
 /**
  * What the Keychain of this phone keeps: the phone's own key, and of each computer its token and certificate. Only on this phone,
  * only while it is unlocked, in no backup. iOS keeps it when the app is deleted (README.md, "What stays on the phone").
+ *
+ * No query here names a group. iOS then adds an item to the first group of the entitlements (app.config.ts), which is the app's own
+ * id: where it was before the app shared a group with its extension, and where the extension cannot read. Push/PushKey.swift has the
+ * one item of the shared group.
  */
 enum Vault {
   struct Computer: Codable {
@@ -36,7 +40,7 @@ enum Vault {
   static func all() throws -> [(id: String, computer: Computer)] {
     var found: CFTypeRef?
     let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: computers, kSecMatchLimit: kSecMatchLimitAll, kSecReturnAttributes: true, kSecReturnData: true]
-    let status = SecItemCopyMatching(query as CFDictionary, &found)
+    let status = KeychainCalls.now.copy(query as CFDictionary, &found)
     if status == errSecItemNotFound { return [] }
     guard status == errSecSuccess, let items = found as? [[CFString: Any]] else { throw unread(status) }
     return try items.compactMap { item in
@@ -46,7 +50,7 @@ enum Vault {
   }
 
   static func drop(_ id: String) throws {
-    let status = SecItemDelete(item(computers, id) as CFDictionary)
+    let status = KeychainCalls.now.delete(item(computers, id) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else { throw failed("The phone could not delete the link", status) }
   }
 
@@ -61,7 +65,7 @@ enum Vault {
 
   private static func read(_ service: String, _ account: String) throws -> Data? {
     var found: CFTypeRef?
-    let status = SecItemCopyMatching(item(service, account).merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
+    let status = KeychainCalls.now.copy(item(service, account).merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
     if status == errSecItemNotFound { return nil }
     guard status == errSecSuccess, let data = found as? Data else { throw unread(status) }
     return data
@@ -69,8 +73,8 @@ enum Vault {
 
   private static func write(_ service: String, _ account: String, _ data: Data) throws {
     let query = item(service, account)
-    var status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
-    if status == errSecItemNotFound { status = SecItemAdd(query.merging([kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 } as CFDictionary, nil) }
+    var status = KeychainCalls.now.update(query as CFDictionary, [kSecValueData: data] as CFDictionary)
+    if status == errSecItemNotFound { status = KeychainCalls.now.add(query.merging([kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 } as CFDictionary, nil) }
     guard status == errSecSuccess else { throw failed("The phone could not keep the link", status) }
   }
 }

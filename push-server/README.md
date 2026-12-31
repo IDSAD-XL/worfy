@@ -8,7 +8,7 @@ What Apple and Cloudflare see is under "Who sees what".
 
 ## Does it work at all: before you pay Apple
 
-Apple takes a push over HTTP/2 only, and Cloudflare does not say whether a Worker speaks it. On 2026-12-30 one did: Apple answered it. One command finds out whether that still holds; it needs no account at Apple.
+Apple takes a push over HTTP/2 only, and Cloudflare does not say whether a Worker speaks it. On 2026-12-30 one did: `npm run try-apns` ended with exit code 0 and Apple's own answer, `403 MissingProviderToken`. One command finds out whether that still holds; it needs no account at Apple. A first server was deployed by the steps below on 2026-12-31, for Sandbox.
 
 You need Node.js 24.2 or newer and an account at Cloudflare (the plan Free is enough). Commands go into Terminal, in the folder `push-server/`.
 
@@ -69,7 +69,7 @@ You need a paid membership in the Apple Developer Program, as the Account Holder
     ```
 
     You see: `{"result":"gone"}`. Apple knows no such phone, and has taken your key to say so. For any other answer see "When it does not work".
-15. Run `unset SENDER_KEY`.
+15. Run `unset SENDER_KEY`. With the app on a phone, `npm run push-check` in the folder `mobile/` sends it a real push ([mobile/README.md](../mobile/README.md), "Pushes").
 16. In Workers & Pages → `worfy-push` → **Observability** look at a record, once there is one: the Worker writes one only when something went wrong. You see: no headers of a request (`cf-connecting-ip`, `authorization`).
     If it has them, set `logs: { enabled: false }` in `cloudflare.config.ts` and deploy again.
 

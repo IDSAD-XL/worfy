@@ -10,7 +10,7 @@
 // A phone needs mobile/local.json with the bundle id and the Team ID of your own Apple account (app.config.ts reads it). A
 // Simulator needs neither: nothing is signed for it. ios/ is written anew each time: change app.config.ts, never ios/.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -30,7 +30,8 @@ export function commandsFor({ simulator, device, buildOnly = false }, bundleId) 
   const kind = simulator === undefined ? 'iphoneos' : 'iphonesimulator'
   const app = join(built, 'Build', 'Products', `Release-${kind}`, 'worfy.app')
   const destination = simulator === undefined ? 'generic/platform=iOS' : simulatorDestination(simulator)
-  // Xcode makes a profile for the bundle id by the Apple account it knows.
+  // The app and its extension have a bundle id each (plugins/push-extension.ts). By the Apple account it knows, Xcode registers
+  // what is not registered yet, pushes for the app too, and makes a profile for each.
   const signing = simulator === undefined ? ['-allowProvisioningUpdates'] : []
   // Without it a Release build for a Simulator is made twice, for the Macs with Intel too.
   const archs = simulator === undefined ? [] : ['ONLY_ACTIVE_ARCH=YES']
@@ -45,14 +46,23 @@ export function commandsFor({ simulator, device, buildOnly = false }, bundleId) 
   return commands
 }
 
+/** The iPhones of what `devicectl list devices` says. It names each Simulator too, as an iPhone that is paired with this Mac. */
+export const phonesOf = ({ result }) =>
+  result.devices.filter(({ hardwareProperties, connectionProperties }) => hardwareProperties.deviceType === 'iPhone' && hardwareProperties.reality !== 'simulated' && connectionProperties.pairingState === 'paired').map(({ identifier }) => identifier)
+
 /** The one phone this Mac sees; with none or several the person has to say which. */
-function connectedPhone() {
-  const file = join(mkdtempSync(join(tmpdir(), 'worfy-devices-')), 'devices.json')
-  const { status, stderr } = spawnSync('xcrun', ['devicectl', 'list', 'devices', '--json-output', file], { encoding: 'utf8' })
-  if (status !== 0) throw new Error(`the phones cannot be listed: ${stderr.trim()}`)
-  const phones = JSON.parse(readFileSync(file, 'utf8')).result.devices.filter(({ hardwareProperties, connectionProperties }) => hardwareProperties.deviceType === 'iPhone' && connectionProperties.pairingState === 'paired')
-  if (phones.length !== 1) throw new Error(`${phones.length} phones are paired with this Mac: name one with --device`)
-  return phones[0].identifier
+export function connectedPhone() {
+  const folder = mkdtempSync(join(tmpdir(), 'worfy-devices-'))
+  try {
+    const file = join(folder, 'devices.json')
+    const { status, stderr } = spawnSync('xcrun', ['devicectl', 'list', 'devices', '--json-output', file], { encoding: 'utf8' })
+    if (status !== 0) throw new Error(`the phones cannot be listed: ${stderr.trim()}`)
+    const phones = phonesOf(JSON.parse(readFileSync(file, 'utf8')))
+    if (phones.length !== 1) throw new Error(`${phones.length} phones are paired with this Mac: name one with --device`)
+    return phones[0]
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
 }
 
 function main() {

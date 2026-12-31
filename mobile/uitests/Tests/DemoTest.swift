@@ -31,6 +31,24 @@ final class DemoTest: DemoHands {
     }
   }
 
+  func testNotificationsAreAskedForWithTheReason() throws {
+    openComputers("1")
+    reach(element("why-notifications"))
+    XCTAssertFalse(element("notifications-note").exists)
+    try shot("notifications-ask")
+    press("Allow notifications")
+    appears(element("notifications-note"))
+    XCTAssertEqual(element("notifications-note").label, "On")
+    XCTAssertFalse(app.buttons["Allow notifications"].exists)
+    try shot("notifications-on")
+
+    openComputers("muted")
+    reach(app.buttons["Open the settings of iOS"])
+    XCTAssertEqual(element("notifications-note").label, "Off. iOS asks only once: allow them in its settings")
+    XCTAssertFalse(app.buttons["Allow notifications"].exists)
+    try shot("notifications-off")
+  }
+
   func testTwoComputersAreAList() throws {
     openComputers("two")
     appears(row("Attic PC, Not reachable, last seen "))
@@ -38,7 +56,7 @@ final class DemoTest: DemoHands {
     try shot("two-list")
     press("Link another computer")
     appears(app.textFields["address"])
-    app.navigationBars.buttons["Computers"].tap()
+    app.navigationBars.buttons["Back"].tap()
     appears(row("Studio Mac, Connected, read only"))
   }
 

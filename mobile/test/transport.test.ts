@@ -139,6 +139,7 @@ describe('the made-up computers', () => {
     taken: { computers: [{ state: 'on' }] },
     broken: { computers: [{ state: 'on' }] },
     refuses: { computers: [{ state: 'on' }] },
+    lively: { computers: [{ state: 'on' }] },
   }
   it.each(Object.keys(SCENES))('show the state of the scene "%s"', async (scene) => {
     const computers = await app(scene)

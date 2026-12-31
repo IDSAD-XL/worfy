@@ -1,7 +1,7 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
-import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native'
+import { DarkTheme, DefaultTheme, NavigationContainer, useNavigationContainerRef } from '@react-navigation/native'
 import { createNativeStackNavigator, type NativeStackScreenProps } from '@react-navigation/native-stack'
-import type { ComponentType } from 'react'
+import { type ComponentType, useState } from 'react'
 import { useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import type { Act } from './data/autopilot'
@@ -13,6 +13,7 @@ import { sheetOptions } from './kit/sheet'
 import { OverviewSign, ProjectsSign } from './kit/tab-sign'
 import { useTheme } from './kit/theme'
 import { computers, useLinkLife, useLinks } from './link/use-computers'
+import { usePresses } from './push/use-push'
 import { AutopilotScreen } from './screens/autopilot'
 import { ChatScreen } from './screens/chat'
 import { ComputerScreen, ForgetScreen } from './screens/computer'
@@ -43,11 +44,13 @@ export type Pages = {
   Need: Place & { ask: string }
 }
 const Stack = createNativeStackNavigator<Pages>()
+/** The way back is a sign without words: iOS 27 draws one with words a second time once the page is gone (uitests/Tests/BackTest.swift). */
+const BARS = { headerLargeTitleEnabled: true, headerBackButtonDisplayMode: 'minimal' } as const
 const Tab = createBottomTabNavigator<{ OverviewTab: undefined; ProjectsTab: undefined }>()
 
 /** The pages of a tab: its first one, and that of a Project, which keeps the tabs in sight. Both have the way to the computers. */
 const tabOf = (name: 'Overview' | 'Projects', first: ComponentType<NativeStackScreenProps<Pages, 'Overview'>> | ComponentType<NativeStackScreenProps<Pages, 'Projects'>>) => () => (
-  <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
+  <Stack.Navigator screenOptions={BARS}>
     <Stack.Screen name={name} component={first as ComponentType} options={({ navigation }) => ({ headerRight: () => <BarButton title="Computers" onPress={() => navigation.navigate('Computers')} /> })} />
     <Stack.Screen name="Project" component={ProjectScreen} options={({ route }) => ({ title: route.params.name })} />
   </Stack.Navigator>
@@ -75,6 +78,9 @@ export function App() {
   useLinkLife()
   useHomeLife()
   useNeedsLife()
+  const pages = useNavigationContainerRef<Pages>()
+  const [ready, setReady] = useState(false)
+  usePresses(pages, ready)
   const links = useLinks()
   const theme = useTheme()
   const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme
@@ -84,9 +90,9 @@ export function App() {
   const colors = { ...base.colors, primary: theme.accent, background: theme.bg, card: theme.bg, text: theme.text, border: theme.hair }
   return (
     <SafeAreaProvider>
-      <NavigationContainer theme={{ ...base, colors }}>
-        <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
-          {title === '' ? <Stack.Screen name="Home" component={TabsScreen} options={{ headerShown: false, title: 'Back' }} /> : <Stack.Screen name="Home" component={HomeScreen} options={{ title }} />}
+      <NavigationContainer ref={pages} onReady={() => setReady(true)} theme={{ ...base, colors }}>
+        <Stack.Navigator screenOptions={BARS}>
+          {title === '' ? <Stack.Screen name="Home" component={TabsScreen} options={{ headerShown: false, title: 'worfy' }} /> : <Stack.Screen name="Home" component={HomeScreen} options={{ title }} />}
           <Stack.Screen name="Chat" component={ChatScreen} options={({ route }) => ({ title: route.params.title })} />
           <Stack.Screen name="Need" component={NeedScreen} options={{ title: 'Waits for you', headerLargeTitleEnabled: false }} />
           <Stack.Screen name="Autopilot" component={AutopilotScreen} options={sheetOptions(theme)} />

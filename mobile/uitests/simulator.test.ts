@@ -4,7 +4,7 @@
 //   npm run simulator     (in mobile/) builds the app and puts it into the Simulator
 //   npm run uitest        runs these tests on the app that is there
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, realpathSync } from 'node:fs'
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
@@ -12,9 +12,11 @@ import { ClientRegistry } from '../../src/main/clients'
 import { homeHandlers } from '../../src/main/ipc/home'
 import { RemoteCalls } from '../../src/main/link/remote-calls'
 import { PushScheduler } from '../../src/main/push/scheduler'
+import { OPEN_TEXT } from '../../src/shared/phone-push'
 import { LinkBench } from '../../test/contract/link-bench'
 import { autopilotState, HomeStandIn } from '../../test/home-parts'
 import { removeTestTree } from '../../test/remove'
+import { madeUp, secretsOf } from '../scripts/push-check.mjs'
 import { buildHands, hands, SIMULATOR } from './hands'
 
 vi.mock('electron', () => ({
@@ -28,6 +30,7 @@ vi.mock('electron', () => ({
 
 /** Where npm run simulator built it. */
 const APP = join(import.meta.dirname, '..', 'build', 'xcode', 'Build', 'Products', 'Release-iphonesimulator', 'worfy.app')
+const APP_ID = 'com.example.worfy'
 
 beforeAll(async () => {
   const { status, output } = await buildHands()
@@ -46,7 +49,7 @@ it('says every state of the link with the made-up computers', async () => {
   const { status, output } = await hands('DemoTest')
   if (process.env.SHOTS !== undefined) process.stdout.write(`${output.split('\n').filter((line) => line.includes('PAIRING')).join('\n')}\n`)
   expect(status, output).toBe(0)
-  expect(output).toContain('Executed 9 tests, with 0 failures')
+  expect(output).toContain('Executed 10 tests, with 0 failures')
 })
 
 it('shows the Projects of the made-up computers, their chats, and what can be done with Autopilot', async () => {
@@ -67,24 +70,31 @@ it('shows what waits on all made-up computers in one list, two presses from the 
   expect(output).toContain('Executed 7 tests, with 0 failures')
 })
 
+it('goes back from every page by a sign without words, which iOS draws once, and with the finger from the edge', async () => {
+  const { status, output } = await hands('BackTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 2 tests, with 0 failures')
+})
+
 /** What `simctl` does to the app in the Simulator of these tests. */
 function simctl(...args: string[]): void {
   const { status, stderr } = spawnSync('xcrun', ['simctl', ...args], { encoding: 'utf8' })
   expect(status, stderr).toBe(0)
 }
 
-/** Runs one test of LinkTest, which has to pass, and gives what it printed. */
-async function phone(test: string, given: Record<string, string>): Promise<string> {
-  const { status, output } = await hands(`LinkTest/${test}`, given)
+/** Runs one test of a class, which has to pass, and gives what it printed. */
+async function phone(test: string, given: Record<string, string>, of = 'LinkTest'): Promise<string> {
+  const { status, output } = await hands(`${of}/${test}`, given)
   expect(status, output).toBe(0)
   expect(output).toContain('Executed 1 test, with 0 failures')
   return output
 }
 
-it('reads the Projects of a real LinkService, and has them from its own file once the computer is gone', async () => {
+/** A real LinkService with the Projects of `add`, linked with the app, which may read them. */
+async function readable(add: (stand: HomeStandIn) => void) {
   folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-uitest-')))
   const stand = new HomeStandIn(folder)
-  stand.add('lantern', { autopilot: autopilotState('lantern') })
+  add(stand)
   const push = new PushScheduler()
   const registry = new ClientRegistry(() => [])
   bench = new LinkBench({ ipcModules: { './home.ts': () => Promise.resolve(homeHandlers(push, () => stand.parts())) }, addClient: (client) => registry.add(client) })
@@ -94,9 +104,46 @@ it('reads the Projects of a real LinkService, and has them from its own file onc
   const code = await bench.codeOf(desk)
   await phone('testTheAppIsLinkedAndFindsTheComputerAgain', { ADDRESS: `127.0.0.1:${bench.portOf(desk)}`, CODE: code, NAME: 'attic-desk', WORDS: 'Access is off' })
   desk.service.settings.setLevel(desk.service.linkedMachines()[0]!.id, 'read')
+  return { desk, push }
+}
+
+it('reads the Projects of a real LinkService, and has them from its own file once the computer is gone', async () => {
+  const { desk, push } = await readable((stand) => stand.add('lantern', { autopilot: autopilotState('lantern') }))
   await phone('testAProjectIsListed', { ROW: 'lantern, Works, Autopilot' })
   await desk.service.stop()
   await phone('testAProjectIsListed', { ROW: 'lantern, attic-desk is not connected, Autopilot' })
+  push.dispose()
+})
+
+/** Hands the Simulator a push for the app, as if it had come from Apple. */
+function deliver(payload: object): void {
+  const file = join(folder!, 'push.json')
+  writeFileSync(file, JSON.stringify(payload))
+  simctl('push', SIMULATOR, APP_ID, file)
+}
+
+// A Simulator does not start the extension of the app for a push of simctl (iOS 27.3). So the first push here is as the extension leaves
+// one (PushNotice.swift, held by PushTests.swift), and the second is one it was not started for.
+it('opens the closed app at the thing a pressed push is about, and at the Projects for the general line', async () => {
+  const text = 'Which plan do you want?'
+  const { desk, push } = await readable((stand) => {
+    stand.add('lantern')
+    stand.ask('lantern', { sessions: [{ id: 's1', title: 'Plans', requests: [{ requestId: 'r1', type: 'question', at: stand.now, text }], error: null, restart: null, product: null, poll: null }] })
+  })
+  await phone('testNotificationsAreAllowedByAPress', {}, 'PushTest')
+  // The key of the phone, as scripts/push-check.mjs gets it, which also sees that its file is gone. No token: a Simulator would go to Apple.
+  const { key, device } = await secretsOf({ simulator: SIMULATOR }, APP_ID)
+  expect(key).toMatch(/^[0-9a-f]{64}$/)
+  expect(device).toBe('')
+  simctl('terminate', SIMULATOR, APP_ID)
+
+  for (const test of ['testAPushOpensTheThingItIsAbout', 'testAPushLeadsFromAnotherPageToTheThing', 'testAPushTakesNobodyFromWhatTheyType']) {
+    deliver({ aps: { alert: { title: 'lantern on attic-desk', body: text }, badge: 3 }, computer: desk.service.machine.id, project: 'lantern', ask: 'session:s1:request:r1', kind: 'answer' })
+    await phone(test, { TITLE: 'lantern on attic-desk', BODY: text }, 'PushTest')
+  }
+
+  deliver({ aps: { alert: { body: OPEN_TEXT }, 'mutable-content': 1 }, text: await madeUp(key, 1, { broken: true }) })
+  await phone('testAPushThatDidNotOpenLeadsToTheProjects', { BODY: OPEN_TEXT }, 'PushTest')
   push.dispose()
 })
 
@@ -112,7 +159,7 @@ it('is linked with a real LinkService, outlives a new installation, and is gone 
   expect(desk.service.linkedMachines()).toMatchObject([{ platform: 'ios' }])
 
   // iOS keeps the Keychain of an app that is deleted, and not its files.
-  simctl('uninstall', SIMULATOR, 'com.example.worfy')
+  simctl('uninstall', SIMULATOR, APP_ID)
   simctl('install', SIMULATOR, APP)
   await run('testTheLinkOutlivesTheApp')
   expect(desk.service.linkedMachines()).toHaveLength(1)

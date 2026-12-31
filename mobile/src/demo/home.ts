@@ -20,9 +20,9 @@ import { OTHER_ASKS, OTHER_TICKETS, STILL_ASKS, TICKET_ASKS, TICKETS } from './t
  * `closed`: a chat ends soon after its request was read. `tickets`: Tickets of every form wait beside a permission. `markless`: the
  * same, and it cannot keep that an answer was sent. `dropped`: the connection ends in the middle of the answer to one. `vanishes`:
  * the oldest one is answered at the computer soon after it was read. `folded`: one Ticket waits. `still`: one thing of every kind
- * stands still.
+ * stands still. `lively`: its list changes five times in a second.
  */
-export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed' | 'tickets' | 'markless' | 'dropped' | 'vanishes' | 'folded' | 'still'
+export type MadeKind = 'usual' | 'lively' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed' | 'tickets' | 'markless' | 'dropped' | 'vanishes' | 'folded' | 'still'
 
 /** What the computer answers on a channel; it does not know one that is not here. An error it throws is its answer too. */
 export type Answers = Map<string, (input: Record<string, unknown>) => unknown>
@@ -188,6 +188,7 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
     return answer
   }
   const stopped: HomeRun = { ...RUN, status: 'stopped', stoppedByYou: true, endsBy: null, tickets: [] }
+  if (kind === 'lively') setInterval(() => list((one) => ({ ...one, live: one.live.map((each) => (each.state === 'busy' ? { ...each, now: `Reads file ${version}.` } : each)) })), 200)
   let asked = 0
   const node = (nodeId: string, sessionId: string): z.input<typeof sessionNodeViewSchema> => ({ projectId: 'returns-shop', nodeId, sessionId, sdkSessionId: null, state: 'closed', error: null, cwd: '/Users/user/work/returns-shop', model: null, version: 1 })
   const channels = {

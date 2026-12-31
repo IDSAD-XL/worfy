@@ -209,6 +209,9 @@ worfy is open on it, and leaves when that is closed.
   Undo and need Full access. A paused Schedule, what is to review and to accept, and the pull requests and checks are listed or
   counted, and dealt with on the computer.
 - **A chat** has a page, which for now says how it is and where to open it: on the computer.
+- **It asks for notifications only when you press "Allow notifications"** on its page Computers, which says why first. iOS asks
+  once; after a no the same page opens the settings of iOS. worfy does not send notifications to an iPhone yet: the iPhone can
+  already open a sealed one, and a press on it leads to the thing it is about.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
