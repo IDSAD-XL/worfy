@@ -32,7 +32,7 @@ const SESSIONS_FLOW_SPEC: SceneSpec = {
     { id: 'reader', x: 408, y: 280, group: 'agents' },
     { id: 'subagents', x: 408, y: 400, group: 'agents' },
     // The Vendor's agent and Claude home.
-    { id: 'process', x: 800, y: 160, group: 'agents' },
+    { id: 'process', x: 794, y: 160, group: 'agents', width: 166 },
     { id: 'home', x: 800, y: 340, group: 'machine' },
   ],
   edges: [
@@ -45,7 +45,7 @@ const SESSIONS_FLOW_SPEC: SceneSpec = {
     { from: 'session', to: 'tracker', label: 'rateLimit' },
     { from: 'tracker', to: 'bars', label: 'changed' },
     { from: 'store', to: 'view', label: 'live' },
-    { from: 'process', to: 'home', label: 'writes' },
+    { from: 'process', to: 'home', label: 'writes', fromShift: 3 },
     { from: 'home', to: 'reader', label: 'lines', fromShift: -10 },
     { from: 'reader', to: 'view', label: 'transcript', toShift: 10 },
     { from: 'home', to: 'subagents', label: 'appended', fromShift: 10 },

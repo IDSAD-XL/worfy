@@ -11,6 +11,7 @@ import type { InstructionFileView } from '../../shared/ipc/project-instructions'
 import { CLAUDE_MEMORY_ELSEWHERE, ClaudeMemoryPanel } from '../claude-memory/ClaudeMemoryPanel'
 import { invoke, readableReason, windowMachine } from '../ipc'
 import { formatSize } from '../session/attachment-format'
+import { SpinnerWords } from '../theme/kit/Spinner'
 
 /** What a window on a Project of a Linked machine shows in place of the Instructions. */
 export const INSTRUCTIONS_ELSEWHERE = 'The Instructions are shown in worfy on the Machine of the Project: they are that machine’s files.'
@@ -45,7 +46,12 @@ function Instructions({ projectId }: { projectId: string }): ReactElement {
     setProblem(null)
     void invoke('projectInstructions.open', { projectId, id: file.id }).then((result) => (result.ok ? undefined : setProblem(readableReason(result.error))))
   }
-  if (load.state === 'loading') return <p className="w-project-panel__note">Reading…</p>
+  if (load.state === 'loading')
+    return (
+      <p className="w-project-panel__note">
+        <SpinnerWords>Reading…</SpinnerWords>
+      </p>
+    )
   if (load.state === 'failed') {
     return (
       <p role="alert" className="w-project-panel__problem">

@@ -1,8 +1,8 @@
-// The icons of a step of an agent's work (steps.ts, worfy-polish ticket 559): one for each kind, 16 × 16 strokes of one
+// The icons of a step of an agent's work (src/shared/chat/steps.ts, worfy-polish ticket 559): one for each kind, 16 × 16 strokes of one
 // width in the current colour. A glyph the app already draws is that glyph: the prompt is a Session's own (canvas/kind-icons.tsx),
 // the magnifier the search of Pull requests, the globe and the plug those of Settings, the page and the bolt the Assistant's.
 import type { ReactElement } from 'react'
-import type { StepKind } from './steps'
+import type { StepKind } from '../../shared/chat/steps'
 
 /** A bolt: something that went off by itself. The Assistant's icon of that name too (assistant/icons.tsx). */
 export const BOLT = 'M9 1.8L3.5 9h4l-1 5.2L12.5 7h-4z'

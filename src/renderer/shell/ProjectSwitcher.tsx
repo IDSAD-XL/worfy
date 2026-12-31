@@ -4,6 +4,7 @@ import { readableReason, windowMachine } from '../ipc'
 import { isAskedForAnother, useComingProject, useOpeningProject } from '../projects/switch-hold'
 import { activeProject, openProject, useProjects } from '../projects/useProjects'
 import { Menu, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '../theme/kit/Menu'
+import { Spinner } from '../theme/kit/Spinner'
 import { ALL_PROJECTS, setSidebarScope, useSidebarScope } from './sidebar-scope'
 
 const allIcon = (
@@ -106,7 +107,7 @@ export function ProjectSwitcher() {
       data-testid="project-switcher"
       data-scope={one ? 'project' : 'all'}
     >
-      <span className="w-project-switcher__icon">{opening !== null ? <span className="w-project-switcher__opening" aria-hidden="true" /> : one ? folderIcon : allIcon}</span>
+      <span className="w-project-switcher__icon">{opening !== null ? <Spinner size={13} /> : one ? folderIcon : allIcon}</span>
       <span className="w-project-switcher__name">{opening ?? shown}</span>
       {chevron}
     </button>

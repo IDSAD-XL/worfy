@@ -13,6 +13,8 @@ const projects: { state: ProjectsState | undefined } = { state: undefined }
 
 vi.mock('../../src/renderer/projects/useProjects', () => ({
   useProjects: () => projects.state,
+  useProjectsFailure: () => undefined,
+  readProjectsAgain: () => undefined,
   activeProject: (state: ProjectsState | undefined) => state?.projects.find((project) => project.id === state.activeId),
 }))
 

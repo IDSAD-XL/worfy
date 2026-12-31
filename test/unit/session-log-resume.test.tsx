@@ -3,7 +3,8 @@ import type { AgentEvent, AgentEventEnvelope } from '../../src/shared/agent/even
 import { sdkMessageToEvents } from '../../src/shared/vendors/claude/events'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { foldTranscript } from '../../src/shared/chat/fold'
-import { acceptAgentEvent, joinPastAndLive, useSessionLogs } from '../../src/renderer/session/store'
+import { joinPastAndLive } from '../../src/shared/chat/past-and-live'
+import { acceptAgentEvent, useSessionLogs } from '../../src/renderer/session/store'
 
 // The turns a resumed Session had before (its transcript file) joined with the live events of the
 // Session (worfy-daily ticket 22): a turn that is in both shows once.

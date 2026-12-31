@@ -14,12 +14,14 @@ import { useStore, type InternalNode, type ReactFlowState } from '@xyflow/react'
 import { readOrigins, readSignIn, type BrowserProfile } from '../../shared/browser/profiles'
 import { BROWSER_KIND, browserProfileUsage } from '../canvas/nodes/browser-frame'
 import type { CanvasFlowNode } from '../canvas/nodes'
-import { invoke } from '../ipc'
+import { invoke, readableReason } from '../ipc'
 import { useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Checkbox } from '../theme/kit/Checkbox'
 import { Dialog } from '../theme/kit/Dialog'
-import { useBrowserProfiles } from './profiles'
+import { LoadFailed } from '../theme/kit/Skeleton'
+import { SpinnerWords } from '../theme/kit/Spinner'
+import { reloadBrowserProfiles, useBrowserProfiles, useBrowserProfilesFailure } from './profiles'
 
 export interface BrowserProfilesProps {
   project: { id: string; name: string }
@@ -247,6 +249,7 @@ function ProfileEditor({ projectId, profile, usedBy, readOnly, onDeleted }: { pr
 
 export function BrowserProfiles({ project, selected, onClose }: BrowserProfilesProps) {
   const profiles = useBrowserProfiles(project.id)
+  const unread = useBrowserProfilesFailure(project.id)
   const usage = JSON.parse(useStore(usageKey(profiles))) as Record<string, number>
   const readOnly = useReadOnly()
   const [current, setCurrent] = useState<string | null>(selected)
@@ -280,7 +283,8 @@ export function BrowserProfiles({ project, selected, onClose }: BrowserProfilesP
         </h2>
         <p style={styles.subtitle}>{project.name} · each Browser profile keeps its own cookies and logins. You log in yourself, in a Browser.</p>
 
-        {profiles === undefined ? <p style={styles.muted}>Loading…</p> : null}
+        {profiles === undefined && unread !== null ? <LoadFailed text="The Browser profiles were not read" reason={readableReason(unread)} onRetry={() => reloadBrowserProfiles(project.id)} /> : null}
+        {profiles === undefined && unread === null ? <p style={styles.muted}><SpinnerWords>Loading…</SpinnerWords></p> : null}
         <ul style={styles.list} aria-label="Browser profiles">
           {(profiles ?? []).map((profile) => (
             <li key={profile.id}>

@@ -4,12 +4,13 @@
 // icons. A call and the hooks that ran for it stand in one thin frame (worfy-polish ticket 579). An icon opens its steps
 // under the line, the chevron all of them. While the agent works, the line says beside the last icon what goes on now.
 //
-// It gets the steps and knows nothing of where they come from (steps.ts): the Session view passes those of its transcript.
+// It gets the steps and knows nothing of where they come from (src/shared/chat/steps.ts): the Session view passes those of
+// its transcript, and draws the ones opened (`draw`).
 // What is open belongs to the caller, which may keep it while the line is off the screen, or open a step for find.
 import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { countText, firstShown, frameName, frameSteps, groupHint, groupName, groupWidth, iconWidth, moreWidth, stepsWord, stripName, workTime, type StepFrame, type StepKind, type WorkStep } from '../../shared/chat/steps'
 import { hintProps } from '../theme/kit/hint'
 import { StepIcon } from './step-icons'
-import { countText, firstShown, frameName, frameSteps, groupHint, groupName, groupWidth, iconWidth, moreWidth, stepsWord, stripName, workTime, type StepFrame, type StepKind, type WorkStep } from './steps'
 import './work-strip.css'
 
 /** What is open under the line: nothing, every step, the icon that stands for the step `id`, or that one step of it alone. */
@@ -17,6 +18,8 @@ export type OpenSteps = null | 'all' | { id: string; only?: true }
 
 export interface WorkStripProps {
   steps: readonly WorkStep[]
+  /** Draws a step opened under the line. `alone`: it is the one step opened, and shows its content at once. */
+  draw: (step: WorkStep, alone: boolean) => ReactNode
   /** How long the whole work took, ms; null when it is not known. */
   ms: number | null
   open: OpenSteps
@@ -79,7 +82,7 @@ function useFirstShown(ref: RefObject<HTMLElement | null>, frames: readonly Step
 const ALL_STOP = '*all'
 const MORE_STOP = '*more'
 
-export function WorkStrip({ steps, ms, open, onOpen, now, coming, aside }: WorkStripProps) {
+export function WorkStrip({ steps, draw, ms, open, onOpen, now, coming, aside }: WorkStripProps) {
   const frames = useMemo(() => frameSteps(steps), [steps])
   const groups = frames.flatMap((frame) => frame.groups)
   const middle = useRef<HTMLDivElement>(null)
@@ -212,7 +215,7 @@ export function WorkStrip({ steps, ms, open, onOpen, now, coming, aside }: WorkS
         <div className="w-work__steps" id={detailsId} data-testid="work-steps">
           {opened.map((step) => (
             <div key={step.id} className="w-work__opened" data-step={step.id}>
-              {step.draw(opened.length === 1)}
+              {draw(step, opened.length === 1)}
             </div>
           ))}
         </div>

@@ -1,6 +1,6 @@
 # Transcripts and usage
 
-> Перевод [английской версии](../transcripts-and-usage.md), commit `41e0de09`.
+> Перевод [английской версии](../transcripts-and-usage.md), commit `same-pr`.
 
 Четыре Feature вокруг [Session](sessions.md). **Transcript** — запись Session на экране. **Claude home** — то, что worfy читает
 из собственной папки Claude Code. **Memory** — объём памяти собственных процессов worfy, а не память Claude. **Limits** — окна
@@ -25,6 +25,16 @@
 дважды. Сообщение, которое Claude Code взял в уже идущий ход, есть в файле только как queued command, а не как сообщение
 пользователя. Файл читается с ним как с prompt-ом пользователя, поэтому сообщение остаётся на экране, когда view читает эту
 часть из файла: после перезапуска worfy или когда Autopilot снова запускает Orchestrator.
+
+**Пока история читается.** Чат, который читается дольше 150 ms, показывает серые контуры сообщений внизу, где встанут
+последние. Через 5 секунд поверх них появляются слова: «Still loading…», а в окне Linked machine с именем Studio — «Still
+loading from Studio…». Когда строки приходят, конец чата остаётся на месте. «No messages yet» значит, что история прочитана и
+пуста; если сообщений нет только в последней прочитанной части, там стоит «Load earlier». История, которая не
+прочиталась, говорит почему, а «Retry» читает её снова. Чат, который уже показывали, сразу
+открывается на последней копии, без контуров. Пока читается история уже работающей Session, её новые сообщения видны, а
+над верхом чата стоит «Loading earlier…»; «Load earlier» во время чтения крутит то же маленькое кольцо. То же в чате
+Subagent-а и Product Session, а в секции Assistant-а — пока не пришёл его экран. В скрытом окне и когда система просит
+меньше движения, контуры не двигаются. Screen reader слышит одно сообщение, «Loading the messages…».
 
 **Compact и Detailed.** Transcript открывается в виде Compact: всё, что агент делал между двумя сообщениями (thinking, вызовы
 tools, hooks, «Added by Claude Code»), — одна строка значков по порядку. Слева время первого шага, справа число шагов и сколько
@@ -233,10 +243,11 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | --- | --- |
 | Разбор записей | `src/shared/transcript/parse.ts` |
 | Чтение файла от курсора | `src/main/claude-home/tail.ts` |
+| Контуры, маленькое кольцо, неудавшееся чтение; когда и с какими словами | `src/renderer/theme/kit/Skeleton.tsx`, `src/renderer/theme/kit/Spinner.tsx`, `src/renderer/theme/kit/loading.ts`, `src/renderer/session/ChatRead.tsx` |
 | Fold, строки, окно отрисовки | `src/shared/chat/fold.ts`, `src/renderer/session/row-window.ts`, `src/renderer/session/Transcript.tsx`, `src/renderer/session/rows/` |
 | Таблицы | `src/renderer/markdown/DataTable.tsx`, `src/renderer/markdown/data-tables.ts`, `src/renderer/markdown/data-table.css`, `src/shared/markdown/table-number.ts` |
 | Find | `src/shared/transcript/find.ts`, `src/main/claude-home/transcript-find.ts`, `src/renderer/session/transcript-find.ts`, `src/renderer/session/SessionFind.tsx` |
-| Compact и Detailed | `src/renderer/session/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/renderer/work-strip/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
+| Compact и Detailed | `src/shared/chat/work-rows.ts`, `src/shared/agent/hook-calls.ts`, `src/renderer/work-strip/WorkStrip.tsx`, `src/shared/chat/steps.ts`, `src/renderer/session/transcript-view.ts`, `src/renderer/session/DetailedButton.tsx` |
 | Sequence | `src/renderer/agent-turn/SequenceView.tsx`, `src/renderer/agent-turn/sequence.ts`, `src/renderer/agent-turn/live.ts`, `src/renderer/session/store.ts`, `src/renderer/agent-turn/turn-store.ts`, `src/renderer/agent-turn/ViewSwitch.tsx`, `src/renderer/agent-turn/session-mode.ts`, `src/shared/agent-turn/model.ts`, `src/shared/agent-turn/time.ts`, `src/main/usage/transcript-index/turns.ts` |
 | Masked values | `src/renderer/session/transcript-view.ts`, `src/shared/masking/shown.ts`, `src/shared/ipc/agent.ts`, `src/main/ipc/agent.ts`, `src/main/masking/store.ts`, `src/main/ipc/claude-home.ts`, `src/main/ipc/bindings.ts`, `src/main/agent/session/masking.ts` |
 | Поиск по Project | `src/main/claude-home/search.ts`, `src/renderer/palette/CommandPalette.tsx` |
@@ -245,8 +256,8 @@ Subagent-а, стрелка назад или ⌘[ ведёт к тому, кт�
 | Загрузка файла и слежение за ним | `src/renderer/claude-home/useClaudeHome.ts` |
 
 **Поток данных.** Renderer просит у `claudeHome.transcript` последнее окно. Main читает строки, разбирает их и отвечает событиями и
-курсором. Следующие чтения продолжают от курсора, а «Load earlier» читает назад от начала загруженного. `joinPastAndLive` соединяет
-события файла с live-событиями, а `foldTranscript` превращает их в строки.
+курсором. Следующие чтения продолжают от курсора, а «Load earlier» читает назад от начала загруженного. `joinPastAndLive`
+(`src/shared/chat/past-and-live.ts`) соединяет события файла с live-событиями, а `foldTranscript` превращает их в строки.
 
 **Главные test-ы.** `test/contract/transcript-parse.test.ts`, `test/contract/transcript-find.test.ts`,
 `test/unit/transcript-find.test.ts`, `test/unit/transcript-compact.test.tsx`, `test/unit/work-strip.test.tsx`, `test/unit/sequence-view.test.tsx`, `test/contract/agent-turn-run-history.test.ts`, `test/unit/sequence-live.test.tsx`, `test/unit/sequence-live-script.test.ts`, `test/contract/main-thread-budget.test.ts` (большой ход), `test/e2e/frame-budget.spec.ts` (части `sequence` и `live-turn`, report-only: печатаются, но не оцениваются), `test/unit/session-find.test.tsx`, `test/unit/data-table.test.tsx`, `test/unit/table-number.test.ts`, `test/unit/session-find-masked.test.tsx`, `test/unit/session-read-only-resume.test.tsx`,

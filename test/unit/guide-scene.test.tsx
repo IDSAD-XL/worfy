@@ -295,6 +295,17 @@ describe('frames, tabs, chips and areas (worfy-guide ticket 05)', () => {
     expect(within(chip).getByText('Topic folder')).toBeTruthy()
     expect(within(chip).queryByText('texts and a diagram')).toBeNull()
   })
+
+  // worfy-polish ticket 617: a Node whose title does not fit names a width of its own.
+  it('a Node is drawn as wide as it says: its border, its header and the line under the header', () => {
+    const wide = FRAMED.blocks.map((block) => (block.id === 'guide' ? { ...block, width: 182 } : block))
+    render(<LivingScene spec={{ ...FRAMED, blocks: wide }} labels={FRAMED_LABELS} strings={strings} />)
+    const node = blockOf('Guide')
+    expect(node.querySelector('.w-guide-scene__node')?.getAttribute('width')).toBe('182')
+    expect(node.querySelector('.w-guide-scene__header')?.getAttribute('d')).toMatch(/ h 166 .* h -182 z$/)
+    expect(node.querySelector('.w-guide-scene__rule')?.getAttribute('x2')).toBe('182')
+    expect(blockOf('Help menu').querySelector('.w-guide-scene__node')?.getAttribute('width')).toBe('160')
+  })
 })
 
 describe('the step player', () => {

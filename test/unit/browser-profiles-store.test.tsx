@@ -2,6 +2,7 @@
 // 14): «New browser» reads them with browserProfilesNow and writes the only one into the new Node.
 // A list kept from an earlier read must not be given out while a new read is unanswered or after it
 // failed: the Project may have more profiles by now, and the Node would be put under the wrong one.
+import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserProfile } from '../../src/shared/browser/profiles'
 
@@ -14,7 +15,7 @@ vi.mock('../../src/renderer/ipc', () => ({
   hasPreloadBridge: () => (globalThis as { worfy?: unknown }).worfy !== undefined,
 }))
 
-const { browserProfilesNow, reloadBrowserProfiles } = await import('../../src/renderer/browser/profiles')
+const { browserProfilesNow, reloadBrowserProfiles, useBrowserProfilesFailure } = await import('../../src/renderer/browser/profiles')
 
 const profile = (id: string): BrowserProfile => ({ id, name: id, origins: [], autopilot: false })
 const answer = (...ids: string[]): Answer => ({ ok: true, value: { profiles: ids.map(profile) } })
@@ -63,6 +64,19 @@ describe('the profiles «New browser» reads (browserProfilesNow)', () => {
     expect(browserProfilesNow('c'), 'the older of two reads answered').toBeUndefined()
     await reply(answer('x-aaaaaa', 'y-bbbbbb'))
     expect(browserProfilesNow('c')?.map(({ id }) => id)).toEqual(['x-aaaaaa', 'y-bbbbbb'])
+  })
+
+  // worfy-polish ticket 622.
+  it('says why the last read failed until the next one starts', async () => {
+    const { result } = renderHook(() => useBrowserProfilesFailure('f'))
+    expect(result.current).toBeNull()
+    reloadBrowserProfiles('f')
+    await act(() => reply({ ok: false, error: 'main said no' }))
+    expect(result.current).toBe('main said no')
+    act(() => reloadBrowserProfiles('f'))
+    expect(result.current).toBeNull()
+    await act(() => reply(answer('default')))
+    expect(result.current).toBeNull()
   })
 
   it('keeps each Project apart: a read of one leaves the other\'s list given out', async () => {

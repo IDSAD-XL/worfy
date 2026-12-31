@@ -21,6 +21,8 @@ import { activeProject, useProjects } from '../projects/useProjects'
 import { Button } from '../theme/Button'
 import { Chip } from '../theme/Chip'
 import { Dialog } from '../theme/kit/Dialog'
+import { SkeletonRows } from '../theme/kit/Skeleton'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { dismissToast, showToast } from '../toast/toasts'
 import { ContextList } from './ContextList'
 import { JiraStateLine } from './JiraState'
@@ -264,7 +266,15 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
     clear()
   }
 
-  if (screen === undefined) return <div className="w-jira" />
+  if (screen === undefined)
+    return (
+      <div className="w-jira">
+        <section className="w-jira__list" aria-label="Jira epics">
+          <h1 className="w-jira__title">Jira</h1>
+          <SkeletonRows what="the epics" testId="jira-reading" count={4} lines={[82, 54]} list="w-jira__rows" row="w-jira-row" />
+        </section>
+      </div>
+    )
   const { epic, inWork, newer, missed, again = () => void refresh(true) } = screen
   const linked = epic !== null && inWork.some((row) => row.id === epic.id)
   const reads = epic !== null && readings.some(({ id }) => id === epic.id)
@@ -319,7 +329,7 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
           ) : null}
         </form>
         <h2 className="w-jira__label">In work</h2>
-        {inWork.length === 0 ? <p className="w-jira-empty">No epic yet. Open one and press Start work: it stays here.</p> : null}
+        {inWorkNow === undefined ? <p className="w-jira-muted">Not read</p> : inWork.length === 0 ? <p className="w-jira-empty">No epic yet. Open one and press Start work: it stays here.</p> : null}
         <ul className="w-jira__rows">
           {inWork.map((row) => (
             <Row key={row.id} issue={row} current={row.id === epic?.id} now={now} onOpen={() => void run('show', row.key, () => invoke('jira.show', { projectId, id: row.id }))} />
@@ -361,7 +371,7 @@ function ProjectJira({ project, shown, whose, onWhose }: { project: ProjectView;
         <ReadingLines projectId={projectId} readings={readings} onCancel={() => (heading.current ?? field.current)?.focus()} />
         {(doing === 'open' || doing === 'start') && readings.length === 0 ? (
           <p className="w-jira-muted w-jira__reading" role="status">
-            {doing === 'open' ? 'Reading Jira…' : 'Reading the epic, its stories and comments…'}
+            <SpinnerWords>{doing === 'open' ? 'Reading Jira…' : 'Reading the epic, its stories and comments…'}</SpinnerWords>
           </p>
         ) : null}
         {epic === null ? null : (

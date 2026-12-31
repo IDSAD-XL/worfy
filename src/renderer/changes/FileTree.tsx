@@ -8,6 +8,7 @@
 import type { ReactNode } from 'react'
 import type { ChangedFile } from '../../shared/changes/types'
 import { count, MANY_FILES, nameOf, treeOf, type FileEntry, type RepoFiles } from './diff-window'
+import { TreeLoading, type Unread } from './DiffLoading'
 
 /** «+12 −3», «binary», or «—» when the lines could not be counted; the counts without a separator of thousands. */
 export function FileStats({ file }: { file: Pick<ChangedFile, 'additions' | 'deletions' | 'binary'> }) {
@@ -53,9 +54,11 @@ export interface FileTreeProps {
   truncatedAt?: number | null
   /** What stands at the end of a file's row: the counts and Viewed of Review mode (worfy-pr-review ticket 09); nothing by default. */
   renderRowEnd?: (entry: FileEntry) => ReactNode
+  /** `repos` is not read yet, or was not read: no count and no word about the filter. */
+  unread?: Unread | undefined
 }
 
-export function FileTree({ repos, filter, onFilter, selected, onSelect, workflowOpen, onWorkflowOpen, toggled, onToggle, truncatedAt, renderRowEnd }: FileTreeProps) {
+export function FileTree({ repos, filter, onFilter, selected, onSelect, workflowOpen, onWorkflowOpen, toggled, onToggle, truncatedAt, renderRowEnd, unread }: FileTreeProps) {
   const total = repos.reduce((sum, repo) => sum + repo.files.length, 0)
   const tree = treeOf(repos, filter)
   const filtering = filter.trim() !== ''
@@ -101,11 +104,12 @@ export function FileTree({ repos, filter, onFilter, selected, onSelect, workflow
           GitHub lists the first {truncatedAt.toLocaleString('en-US')} files
         </p>
       ) : null}
-      {filtering ? (
+      {filtering && unread === undefined ? (
         <p className="w-changes__filtered" data-testid="changes-filter-count">
           {count(left)} of {count(total)} files
         </p>
       ) : null}
+      {unread === 'reading' ? <TreeLoading /> : null}
       <ul className="w-changes__list nodrag nowheel" aria-label="Changed files" data-testid="changes-tree">
         {tree.repos.map((repo) => (
           <li key={repo.repo}>
@@ -157,7 +161,7 @@ export function FileTree({ repos, filter, onFilter, selected, onSelect, workflow
           </li>
         ) : null}
       </ul>
-      {filtering && left === 0 ? (
+      {filtering && left === 0 && unread === undefined ? (
         <p className="w-changes__empty" data-testid="changes-filter-empty">
           No files match “{filter.trim()}”
         </p>

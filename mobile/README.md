@@ -1,7 +1,7 @@
 # worfy on an iPhone
 
 A remote control for the worfy of a computer: React Native and Expo, written in TypeScript with a small Swift module for the connection. The app
-talks to a computer over worfy Link, as a second computer does, and keeps nothing but the key of that link. Why it is built this way:
+talks to computers over worfy Link, as a second computer does, and keeps nothing but the keys of those links. Why it is built this way:
 `docs/adr/0135-react-native-and-the-shared-code.md`.
 
 This folder has its own `package.json` and `package-lock.json` and is no part of the desktop app: a commit that changes only `mobile/` is not a
@@ -12,10 +12,11 @@ new Update and starts none of the jobs that test the window.
 | Folder | What it holds |
 |---|---|
 | `src/screens/` | one file for each page; `src/App.tsx` puts them together |
-| `src/kit/` | colours and sizes (`theme.ts`), text, row, card, button, field, page, sheet. A screen takes its parts from here |
-| `src/link/` | `transport.ts` calls a channel of worfy and checks both sides of it; `computer.ts` holds which computer is linked and whether it is there; `use-computer.ts` gives it to a screen |
-| `src/demo/` | a made-up computer inside the app, for the UI tests and the pictures |
-| `modules/worfy-link/` | the Swift module: pairing, the encrypted connection, the key in the Keychain; `Tests/` are its own tests |
+| `src/kit/` | colours and sizes (`theme.ts`), text, row, card, button, field, page, sheet, and `Problem`: an error that VoiceOver reads aloud. A screen takes its parts from here |
+| `src/link/` | the link, without React Native: `computers.ts` holds the linked computers, finds each and keeps its connection; `transport.ts` calls a channel of worfy and checks both sides of it; `words.ts` says how a computer is; `pairing.ts`, `connection.ts` and `sockets.ts` are what the two sides say to each other. `wire.ts` is all they need from the phone, and `use-computers.ts` gives them to a screen |
+| `src/data/` | what the phone remembers in a file: `seen.ts` |
+| `src/demo/` | made-up computers inside the app, for the UI tests and the pictures |
+| `modules/worfy-link/` | the Swift module behind `wire.ts`: the encrypted connection and its certificate check, the keys in the Keychain, Bonjour, scrypt; `Tests/` are its own tests |
 | `hermes/` | runs the shared code in the engine of the app and compares its answers with those of Node |
 | `scripts/` | `install.mjs` builds and installs, `bundle.mjs` bundles |
 | `test/` | tests in Node, without a Mac |
@@ -37,6 +38,34 @@ So a new package of the shared code is added here too, in the same version.
 The engine is Hermes, not V8, and it reads some regular expressions in another way or not at all. `node scripts/hermes-check.mjs` in the root names
 each such expression and what to write instead; `npm run hermes` compares the answers.
 
+## How a screen reads a computer
+
+`useLinks()` gives every linked computer with its state, `useComputer(id)` one of them, `wordsFor(computer)` the words for it. `transport` asks:
+
+```ts
+const projects = await transport.call(id, projectsList, undefined)
+const stop = transport.on(id, linkState, (state) => show(state))
+```
+
+- **`epoch` of a computer** grows when what was subscribed there is gone: after a drop of more than ten seconds, and when the computer changed the access. A
+  screen that names it in its effect (`[id, epoch]`) reads and subscribes again then, and only then.
+- A call made while the phone is connecting waits. One to a computer that is away ends at once with `NotConnected`: it was not sent.
+- A call that only reads is asked again after each drop while `epoch` is as it was, ten times at most: so a screen gets its answer also when it
+  has no reason to read again. When `epoch` has grown, the call fails, and the screen reads anew itself. A call that changes something ends with
+  `MaybeDone`: nobody knows whether it was done.
+- A listener that throws takes nothing from the others: the log of the app names its channel and the kind of the error, and no word of what came.
+- A call without an answer ends alone after 30 seconds. The connection ends only when the computer gives no sign of life at all.
+
+## What stays on the phone
+
+| Where | What | When the app is deleted |
+|---|---|---|
+| Keychain, only on this phone and only while it is unlocked | the phone's own key and id; of each computer its token, certificate, name and addresses | **stays**: iOS keeps it |
+| `seen.json` of the app, encrypted, in no backup | when each computer was last there, which ones removed this phone and what was left after "Forget" until the person has read it, when the app was last put away | goes |
+
+So an app that finds links and no `seen.json` was deleted and is back. It names the computers and connects to none until the person says "Go on with
+them" or "Delete them and link anew". The phone's own key stays in both cases: linked again, it is the same phone to the computer and not a second one.
+
 ## Work on it
 
 Once: `pnpm install` in the root, then `npm ci` here. The iPhone part needs a Mac with Xcode 27 and CocoaPods.
@@ -44,12 +73,13 @@ Once: `pnpm install` in the root, then `npm ci` here. The iPhone part needs a Ma
 | Command, in this folder | What it does |
 |---|---|
 | `npm run check` | the types of the app |
-| `npm test` | the tests in Node, two of them against the real link service of worfy; `npm test -- mobile/test/transport.test.ts` runs one file |
+| `npm test` | the tests in Node, those of `links.test.ts` against the real link service of worfy; `npm test -- mobile/test/transport.test.ts` runs one file |
 | `npm run bundle` | bundles the app and lets Hermes compile it |
 | `npm run hermes` | the shared code in Hermes against Node; the first run downloads the engine, 25 MB |
 | `npm run swift` | the tests of the Swift module |
 | `npm run simulator` | builds the app and starts it in the Simulator "iPhone 17"; `npm run simulator -- "iPhone Air"` in another one |
 | `npm run uitest` | the UI tests on the app that is in the Simulator. `SIMULATOR` names it, `SHOTS=<folder>` keeps pictures |
+| in the root: `npx playwright test --config mobile/uitests/window.config.ts` | the phone beside a real window of worfy (`window.spec.ts`); first `pnpm build` in the root and `npm run simulator` here |
 | `npm run phone` | builds the app, signs it and puts it on the iPhone connected to this Mac |
 
 `ios/` is written anew by each build: change `app.config.ts`, never `ios/`.
@@ -69,16 +99,15 @@ xcrun simctl ui "iPhone 17" appearance dark
 xcrun simctl ui "iPhone 17" content_size accessibility-extra-large
 ```
 
-The app opens with the made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456. With `WORFY_HITCH=1` too the
-app stands still for half a second after the first letter in a field, as a slow phone does: a UI test types into it so.
+The app opens with a made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456. Other values show other states: `off`, `read`,
+`away`, `two`, `found` and the rest of `SCENES` in `src/demo/computer.ts`.
 
-React Native 0.88.2 loses letters there by itself; `modules/worfy-link/ios/TypedText.swift` mends it for every field of the app. A new version of
-React Native needs a look at that file.
+With `WORFY_HITCH=1` beside it the app stands still for half a second after the first letter in a field, as a slow phone does: a UI test types into
+it so. React Native 0.88.2 loses letters there by itself; `modules/worfy-link/ios/TypedText.swift` mends it for every field of the app. A new version
+of React Native needs a look at that file.
 
 ## What it does not do yet
 
-- It is linked by an address and a code typed by hand, and shows the name of the computer. The other pages come with their own tickets.
-- The mathematics of the pairing (`P256Math.swift`) does not run in constant time. worfy-mobile ticket 03 replaces it.
-- A computer that falls silent is noticed within about 30 seconds (a ping every 20, 10 for its pong), and the person presses "Try again": the app does
-  not connect again by itself while it is in front. "Forget this computer" is told to the phone alone, so the computer still lists it. Ticket 03 too.
+- It links computers and shows how each is. The other pages come with their own tickets.
+- On the road it does not learn a new port of worfy, which worfy takes only when its own was taken at its start: the person types the address once.
 - It was never signed or put on a phone from this folder: only a Simulator ran it.

@@ -1,5 +1,5 @@
 // What the Assistant did for an answer in its chat, above the answer: the strip of icons of a Session (worfy-polish ticket
-// 558; ../work-strip/WorkStrip.tsx), made by the Session's own rules (../session/work-rows.ts and agent-status.ts in
+// 558; ../work-strip/WorkStrip.tsx), made by the Session's own rules (work-rows.ts and agent-status.ts in
 // src/shared/chat/), with the Session's own rows for the steps opened under it. The chat has one strip for each answer, so a
 // call that started a Subagent is an icon too.
 //
@@ -10,10 +10,10 @@ import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { ChatQuestion, ChatStrip } from '../../shared/assistant/window'
 import { agentStatusLines, EMPTY_AGENT_STATUS, nextAgentStatus } from '../../shared/chat/agent-status'
 import { foldTranscript, rowOrder } from '../../shared/chat/fold'
+import { toolKind } from '../../shared/chat/steps'
+import { allParts, partRuns, workStepOf, type WorkPart } from '../../shared/chat/work-rows'
 import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import { PartRow } from '../session/Transcript'
-import { allParts, partRuns, workStepOf, type WorkPart } from '../session/work-rows'
-import { toolKind } from '../work-strip/steps'
 import { WorkStrip, type OpenSteps } from '../work-strip/WorkStrip'
 import { wholeStep } from './useChatStrips'
 
@@ -74,7 +74,8 @@ export function ChatSteps({ strip, live, questions }: { strip: ChatStrip; live: 
     return agentStatusLines(status).main
   }, [live, questions, events, first])
   const thinks = line?.key.startsWith('thinking') === true
-  const steps = parts.map((part) => workStepOf(part, live && partRuns(part, true), (alone) => <Step key={`${part.key}:${alone}`} messageId={messageId} part={part} live={live} alone={alone} bare={bare} />))
+  const byId = new Map(parts.map((part) => [part.key, part]))
+  const steps = parts.map((part) => workStepOf(part, live && partRuns(part, true)))
   const starts = parts.flatMap(({ start }) => (start === null ? [] : [start]))
   const ends = parts.flatMap(({ end, call }) => call?.subagent?.endedAt ?? end ?? [])
   // An answer kept from before ticket 579 may have only thinking without its text.
@@ -84,6 +85,7 @@ export function ChatSteps({ strip, live, questions }: { strip: ChatStrip; live: 
     <div className="w-asst-steps" aria-live="off" data-testid="assistant-steps">
       <WorkStrip
         steps={steps}
+        draw={({ id }, alone) => <Step key={`${id}:${alone}`} messageId={messageId} part={byId.get(id)!} live={live} alone={alone} bare={bare} />}
         ms={starts.length === 0 || ends.length === 0 ? null : Math.max(...ends) - Math.min(...starts)}
         open={open}
         onOpen={setOpen}

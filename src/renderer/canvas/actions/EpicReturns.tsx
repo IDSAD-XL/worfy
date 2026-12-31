@@ -3,6 +3,7 @@ import { NEW_COMMIT_REASON } from '../../../shared/flight-recorder/ticket-path'
 import type { EpicReturnsRead } from '../../../shared/ipc/epic-returns'
 import { invoke } from '../../ipc'
 import { Popover } from '../../theme/kit/Popover'
+import { Spinner } from '../../theme/kit/Spinner'
 import type { SlotProps } from '../badges'
 import './epic-returns.css'
 
@@ -106,7 +107,7 @@ function EpicReturnsBody({ view, count }: { view: View; count: number }) {
     <>
       {view.reading ? (
         <div role="status" className="w-returns__reading" data-testid="epic-returns-reading">
-          <span className="w-returns__spinner" aria-hidden="true" />
+          <Spinner />
           Reading the paths of {plural(count, 'Ticket')}
           {again}…
         </div>

@@ -3,6 +3,7 @@ import { failureReason } from '../../shared/ipc/channels'
 import { UPDATE_REPO_PAGE, type WhatsNew as WhatsNewAnswer } from '../../shared/ipc/update'
 import { invoke } from '../ipc'
 import { Popover } from '../theme/kit/Popover'
+import { SpinnerWords } from '../theme/kit/Spinner'
 
 // "What's new" (worfy-update ticket 10, spec item 6, R13): a popover under the version chip
 // (src/renderer/update/UpdateChip.tsx), opened from its menu. Main answers `update.whatsNew` with
@@ -106,7 +107,7 @@ export default function WhatsNew({ version, label = (each) => each, anchor, acti
   if (reading.kind === 'reading') {
     body = (
       <p role="status" style={mutedStyle}>
-        Reading the pull requests on GitHub…
+        <SpinnerWords>Reading the pull requests on GitHub…</SpinnerWords>
       </p>
     )
   } else if (reading.kind === 'failed') {

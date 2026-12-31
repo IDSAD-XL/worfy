@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "item": "094b50c2a736bade",
+  "title": "Resume оживляет сохранённую Product Session",
+  "place": "app",
+  "data": "data/saved-product-session",
+  "open": {
+    "view": "session",
+    "session": "Product Session"
+  },
+  "look": [
+    {
+      "do": "Посмотри на низ окна",
+      "see": "«Not running — Resume to continue» и кнопка Resume."
+    },
+    {
+      "do": "Нажми Resume",
+      "see": "На кнопке «Resuming…», потом внизу поле ввода, а строки «Not running…» нет."
+    }
+  ],
+  "prepared": [
+    "Запускает вторую копию worfy с отдельными данными",
+    "Кладёт в неё Product Session, сохранённую до перезапуска"
+  ],
+  "not_real": "Агент в этой копии — stub: модель не отвечает, и отвечает он сразу: «Resuming…» видно меньше, чем с настоящим Claude Code. Твоих Project-ов в ней нет.",
+  "written_for": "17d05410"
+}

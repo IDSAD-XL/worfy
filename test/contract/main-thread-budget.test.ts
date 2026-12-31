@@ -20,14 +20,16 @@
 // Everything runs in the fixture's folders: HOME, CLAUDE_CONFIG_DIR and WORFY_CLAUDE_HOME are the
 // fixture's, and the last test checks that nothing was written into its Projects or its Claude home
 // (ADR 0005). git, ps, epic-status and gh are stand-ins wherever a service takes one.
+import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { appendFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { serialize } from 'node:v8'
+import { deserialize, serialize } from 'node:v8'
 import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { HistoryMasking } from '../../src/main/agent/session/masking'
 import { AsksHub } from '../../src/main/asks/hub'
 import { askSources, type AppAskParts } from '../../src/main/asks/sources'
 import { ScheduleStore } from '../../src/main/schedules/store'
@@ -35,7 +37,10 @@ import { CardStore } from '../../src/main/cards/store'
 import { BindingSignalReader } from '../../src/main/claude-home/binding-signals'
 import { ClaudeHomeRegistry } from '../../src/main/claude-home/registry'
 import { SubagentReader } from '../../src/main/claude-home/subagents'
+import { MOTION_MS } from '../../src/main/home/keeper'
 import { ClaudeHomeSubscriptions, claudeHomeHandlers } from '../../src/main/ipc/claude-home'
+import { homeHandlers } from '../../src/main/ipc/home'
+import { LinkSender } from '../../src/main/link/ipc-adapter'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import { touchSession } from '../../src/main/push/transcripts'
 import { DocsWatcher } from '../../src/main/docs/watch'
@@ -65,12 +70,16 @@ import { appendToSession, appendToSubagent, writeLongSession, type LongSession }
 import { allowance, bestOf, block, BUDGET, budgetMode, budgetScale, checksP99, judge, machineSpeedMs, measureBlocks, medianOf, NOISE_MARGIN, noiseDecision, NOISE_RUNS, readKnown, RECORDED_NOISE, REFERENCE, reportLine, SCENARIO_RUNS, SPEED_SCALE, speedScale, type Blocks, type KnownViolation, type NoiseDecision, type Verdict } from './perf/budget'
 import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './perf/heavy-user'
 import { BIG_TURN, writeBigTurn, type BigTurn } from './perf/big-turn'
+import { LINKED_ANSWER, linkedAnswer, linkedTable, type LinkedAnswer } from './perf/linked-answer'
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { localTurnIndex } from '../../src/main/usage/transcript-index/turns'
 import { CARD_PICTURE_FILE_PATTERN } from '../../src/shared/images'
 import { CARD_FILE_CHUNK_BYTES } from '../../src/shared/ipc/cards'
-import type { AgentTurnAnswer } from '../../src/shared/ipc/claude-home'
+import { claudeHomeWatchSubagents, type AgentTurnAnswer } from '../../src/shared/ipc/claude-home'
+import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { RESULT_FILE_LIMIT_BYTES } from '../../src/shared/ipc/results'
+import { doneTicket, HomeStandIn, keeping, said, settled } from '../home-parts'
+import { maskedSessions } from '../masked-sessions'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
 
@@ -505,6 +514,116 @@ async function asksHub(): Promise<void> {
   expect(sent).toBeGreaterThan(0)
 }
 
+let homeRuns = 0
+
+/** How often the cost of one Project is measured; the lowest is taken, which the load of the machine moves least. */
+const HOME_BUILDS = 60
+/**
+ * The most one busy Project may cost, in round trips of the whole answer of 20 Projects through JSON on the same machine.
+ * Measured on a Mac, quiet and loaded: 8 to 11, and 48 to 53 with each Project made ten times. The speed of the machine
+ * is in both parts of the ratio.
+ */
+const HOME_COST_MAX = 25
+
+/**
+ * What the phone's answer costs when one Project changed (worfy-mobile ticket 17). The blocks alone do not tell: a Project
+ * is built in a few ms, so one ten times as dear, or all 20 at every read, stay under 50 ms.
+ */
+async function homeBuildCost(stand: HomeStandIn): Promise<void> {
+  stand.reads.length = 0
+  const kept = keeping(stand)
+  try {
+    await settled(stand, kept)
+    // Each chat says what it does: what is masked is most of the cost.
+    stand.speak()
+    kept.state.clock += MOTION_MS
+    const { id } = stand.projects.at(-1)!
+    const answer = await kept.keeper.read(false)
+    stand.reads.length = 0
+    const [builds, trips]: [number[], number[]] = [[], []]
+    const timed = async (into: number[], run: () => unknown): Promise<void> => {
+      const from = performance.now()
+      await run()
+      into.push(performance.now() - from)
+    }
+    for (let n = 0; n < HOME_BUILDS; n += 1) {
+      stand.nodeChanges.tell(id)
+      await timed(builds, () => kept.keeper.read(false))
+      await timed(trips, () => JSON.parse(JSON.stringify(answer)))
+    }
+    expect(stand.reads.filter((what) => what.startsWith('model ')), 'a read builds the one Project that changed').toEqual(Array.from({ length: HOME_BUILDS }, () => `model ${id}`))
+    const [build, trip] = [Math.min(...builds), Math.min(...trips)]
+    console.info(`[perf] home: one busy Project ${build.toFixed(2)} ms, the answer through JSON ${trip.toFixed(3)} ms: ${(build / trip).toFixed(1)} times (limit ${HOME_COST_MAX})`)
+    expect(build / trip, 'one busy Project, in round trips of the answer through JSON').toBeLessThan(HOME_COST_MAX)
+  } finally {
+    kept.keeper.closed()
+  }
+}
+
+/**
+ * The phone's answer for all Projects (worfy-mobile ticket 17, `home.watch`): 20 Projects of the sizes a usual computer
+ * has over stand-ins that answer from memory (test/home-parts.ts), a real hub of Asks and real Masking, and a phone that
+ * takes patches. The usual Projects have the 500 Tickets of the heavy model, and the first chat of each the transcript of
+ * the heavy Session, whose end is read once. Every 10 ms the chats of one Project take a step, every 50 ms a Ticket file
+ * of one changes, every 70 ms its Asks, every 90 ms its run, and every 110 ms a chat answers with 100,000 characters, the
+ * most that is masked at once. The clock of the push scheduler and of the keeper runs ten times as fast.
+ */
+async function homeWatched(): Promise<void> {
+  const root = user.workflow.root
+  asksModel ??= (await readWorkflow({ root, claudeHome: user.claudeHome, env: async () => ({}), layout: fullLayout(root), git: async (_cwd, args) => (args[0] === 'worktree' ? worktreeList() : '') }, async (_cwd, ref) => JSON.stringify({ ...user.workflow.epicStatus, ref: ref ?? 'main' }))).model
+  const { tickets } = asksModel
+  const dir = join(user.dataDir, `home-${++homeRuns}`)
+  const { sessions } = maskedSessions(dir)
+  const clock = (): number => performance.now() * 10
+  const stand = new HomeStandIn(dir, { now: HEAVY_NOW, sessions, asksGapMs: 100, timing: { clock } })
+  stand.addTwenty()
+  const longAnswer = 'The refund of a split payment goes back to each card in its share, the unit tests pass.\n'.repeat(1_200).slice(0, 99_900)
+  for (const project of stand.projects) {
+    if (project.chats.length === 0) continue
+    project.model = { ...project.model!, tickets: [...project.model!.tickets, ...tickets] }
+    stand.transcripts.set(project.chats[0]!.sessionId!, user.session.transcript)
+  }
+  const push = new PushScheduler({ now: clock, setTimeout: (run, after) => setTimeout(run, after / 10).unref(), clearTimeout: (timer) => clearTimeout(timer as NodeJS.Timeout) })
+  let sent = 0
+  let patches = 0
+  const phone = new LinkSender(
+    'phone',
+    'project',
+    () => undefined,
+    () => ({ id: 'desk', name: 'desk' }) as never,
+    true,
+    (_channel, payload, out) => {
+      sent += 1
+      if (JSON.stringify(payload).includes('"patch"')) patches += 1
+      setImmediate(out)
+      return true
+    },
+    () => true,
+    () => true,
+  )
+  const [watch] = homeHandlers(push, () => stand.parts())
+  try {
+    const first = (await watch!.handle({} as never, { event: { sender: phone } as never })) as { result: { ok: boolean; value: { projects: unknown[] } } }
+    expect(first.result.value.projects.length).toBe(20)
+    let tick = 0
+    await poll(10, POLL_FOR_MS, async () => {
+      tick += 1
+      const project = stand.projects[tick % stand.projects.length]!
+      for (const { sessionId } of project.chats) stand.event(sessionId!, said(`Step ${tick}: the refund of a split payment goes back to each card in its share`, HEAVY_NOW + tick))
+      if (tick % 11 === 0 && project.chats.length > 0) stand.event(project.chats[0]!.sessionId!, said(`${longAnswer}Step ${tick}`, HEAVY_NOW + tick))
+      if (tick % 5 === 0) stand.tickets(project.id, [doneTicket('returns', tick, `Ticket ${tick}`, HEAVY_NOW), ...project.model!.tickets.slice(-tickets.length)])
+      if (tick % 7 === 0) stand.ask(project.id, { ...project.asks, readyToCheck: [] })
+      if (tick % 9 === 0 && project.autopilot !== null) stand.run(project.id, { ...project.autopilot, revision: tick })
+    })
+  } finally {
+    phone.destroy()
+    push.dispose()
+  }
+  // The scenario measures Projects that were built again and sent, by their patches.
+  expect([sent > 3, patches > 3], `${sent} sent, ${patches} of them patches`).toEqual([true, true])
+  await homeBuildCost(stand)
+}
+
 /** A PR of a Ticket branch as gh answers it: 20 commits, the Gate's comments, the agents' marks. */
 function ticketPr(branch: string, n: number): Record<string, unknown> {
   const at = (minutes: number) => new Date(HEAVY_NOW - 86_400_000 + minutes * 60_000).toISOString()
@@ -712,6 +831,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
   ['docs-watch', docsWatch],
   ['session-fork', sessionFork],
   ['asks-hub', asksHub],
+  ['home', homeWatched],
   ['ticket-path', ticketPaths],
   ['results-list', resultsList],
   ['results-small-pictures', smallPictures],
@@ -735,8 +855,9 @@ it('has a scenario for every file in test/perf/known/', async () => {
 if (!RUNS_SCENARIOS) console.info('[perf] the budget scenarios are skipped: they run on Linux in CI and under pnpm test:perf')
 
 // On Linux in CI every scenario must have run: a wrong RUNS_SCENARIOS would skip them all, the ADR 0005 check with them, and stay green.
+// Not where CI runs the changed tests again by their names (WORFY_TESTS_BY_NAME, set by that step of ci.yml): it skips the scenarios on purpose.
 afterAll(() => {
-  if (process.env.CI === 'true' && process.platform === 'linux' && results.size < SCENARIOS.length) {
+  if (process.env.WORFY_TESTS_BY_NAME === undefined && process.env.CI === 'true' && process.platform === 'linux' && results.size < SCENARIOS.length) {
     throw new Error(`[perf] ${results.size} of ${SCENARIOS.length} budget scenarios ran on Linux in CI`)
   }
 })
@@ -894,6 +1015,70 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
       expect(Math.min(...runs)).toBeLessThanOrEqual(limit)
       // The window is sent what changed: the one Subagent, the others by their index (src/main/push/handlers.ts).
       expect(counts.bytes).toBeLessThan(counts.whole / 100)
+    })
+  })
+
+  // worfy-polish ticket 619: the same push for a Linked machine, with 3000 Subagents, 25 000 signals and 60 MB of text
+  // (test/contract/perf/linked-answer.ts). Each text goes through Masking in main, and all of them did in one go: the main
+  // thread stood 15-17 s at each read, and the link broke for it. No block is longer than the budget's 200 ms (scaled by
+  // the machine's speed) at the first answer, and after a restart of the transcript index, whose objects are all new.
+  // Each read takes its answer from bytes, as main takes one from the worker of the index; the read of the files is not here.
+  describe('the Subagents push of a long Session for a Linked machine', () => {
+    const input = { projectRoot: '', sessionId: '61900000-0000-4000-8000-000000000619' }
+    let bytes: Buffer
+    let table: PlaceholderTable
+    let handlers: HandlerModule
+    const push = new PushScheduler()
+
+    beforeAll(async () => {
+      input.projectRoot = join(base, 'linked-session')
+      await mkdir(input.projectRoot)
+      bytes = serialize(linkedAnswer())
+      table = linkedTable(300)
+      const reader = new SubagentReader()
+      reader.session = async () => deserialize(bytes) as LinkedAnswer
+      const registry = new ClaudeHomeRegistry({ home: join(input.projectRoot, 'home'), listWorktrees: async (root) => [root], isAlive: async () => true })
+      registry.transcriptPath = async () => join(input.projectRoot, 'session.jsonl')
+      const masking: HistoryMasking = {
+        settings: () => ({ level: 'secrets' }),
+        store: { table: () => PlaceholderTable.restore(table.snapshot()), saveTable: (_session, next) => void (table = PlaceholderTable.restore(next.snapshot())) },
+      }
+      handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), reader, () => [{ path: input.projectRoot }], undefined, undefined, undefined, undefined, push, async () => masking)
+    })
+
+    afterAll(() => push.dispose())
+
+    /** The Linked machine subscribes and is answered, as the IPC wrapper checks the answer and the link writes it. */
+    async function answered(): Promise<{ value: LinkedAnswer & { truncated?: boolean }; blocks: Blocks }> {
+      let value: LinkedAnswer | undefined
+      const blocks = await measureBlocks(async () => {
+        // The meter counts from its first tick on: a block that begins before it would not be seen.
+        await delay(50)
+        const client = Object.assign(new EventEmitter(), { id: `link:${randomUUID()}`, isDestroyed: () => false, send: () => undefined, deliver: () => true })
+        const handler = handlers.find(({ channel }) => channel.name === 'claudeHome.watchSubagents')!
+        const answer = (await handler.handle(input, { event: { sender: client } as never })) as { result: { ok: true; value: LinkedAnswer } }
+        const parsed = await claudeHomeWatchSubagents.output.safeParseAsync(answer)
+        expect(parsed.success).toBe(true)
+        expect(JSON.stringify({ t: 'result', id: 1, result: parsed.data }).length).toBeGreaterThan(1_000_000)
+        value = answer.result.value
+        client.emit('destroyed')
+        await delay(20)
+      })
+      return { value: value!, blocks }
+    }
+
+    it('holds the main thread at most 200 ms at the first answer, when the table grew, and after a restart of the index', { timeout: ms(120_000) }, async () => {
+      const speeds = [speedMs]
+      const longest: Record<string, number> = {}
+      for (const name of ['the first answer', 'the next one, the table grown by the first', 'after a restart of the index']) {
+        speeds.push(machineSpeedMs())
+        const { value, blocks } = await answered()
+        expect(value.files).toHaveLength(LINKED_ANSWER.agents)
+        longest[name] = blocks.maxMs
+        console.info(`[perf] the Subagents of a long Session for a Linked machine, ${name}: longest block ${blocks.maxMs} ms, p99 ${blocks.p99Ms} ms, ${(blocks.durationMs / 1000).toFixed(1)} s in all`)
+      }
+      const limit = BUDGET.maxMs * budgetScale(medianOf(speeds))
+      expect(Object.entries(longest).filter(([, maxMs]) => maxMs > limit)).toEqual([])
     })
   })
 

@@ -299,6 +299,19 @@ toolbar-а после тонкой линии, и там их закрывает
   в строке «View buttons», неактивная, пока layout по умолчанию; когда main не сохраняет сброс, строка пишет «Not saved: …»
   с причиной.
 
+**Пока вид читается.** Каждый вид и каждая секция sidebar, которые ждут первого ответа, показывают серые контуры того, что
+придёт: строки, колонки с карточками, дорожки, строки diff-а. Они видны через 150 ms, поэтому быстрый ответ не мигает, а
+через 5 секунд поверх них появляется «Still loading…», в окне Linked machine — с её именем. У короткого чтения внутри вида —
+строки в Settings, popover-а, кнопки — вместо контуров маленькое кольцо и слова, например «Reading the plan…». Вид говорит,
+что в нём ничего нет, например «No Schedules yet», только когда он это прочитал. Вид, который не прочитался, говорит почему,
+рядом «Retry»: он читает заново, и на это время контуры возвращаются. Секция sidebar и вид Schedules говорят то же о списке
+Project-ов, если не прочитался он. Прочитанное раньше остаётся на экране, пока читается снова, и под причиной, если это
+повторное чтение не удалось. Контуры и кольцо стоят неподвижно в скрытом окне и когда система просит меньше движения; screen reader слышит одно
+сообщение, например «Loading the Pipeline…». У чата и Results правила те же (см.
+[Transcripts and usage](transcripts-and-usage.md) и [Results](results.md)). Вид Acceptance говорит о чтении словами.
+Acceptance (и вид, и секция в sidebar), текст одного ADR и поиск pull request-ов дают причину без «Retry», а в виде Jira кнопка
+называется «Try again».
+
 #### Windows
 
 Alt+← и Alt+→, а на rail Alt+↑ и Alt+↓ двигают кнопку. Shift+F10 и клавиша меню открывают её меню под кнопкой. Окно там
@@ -342,8 +355,9 @@ Drag — нативный HTML5 drag and drop, без библиотеки, ка
 | Одна кнопка в облике её зоны | `src/renderer/shell/ViewButton.tsx`, `src/renderer/shell/shell.css` |
 | Где рисуются зоны | toolbar — `src/renderer/shell/Toolbar.tsx`, rail — `src/renderer/shell/Sidebar.tsx`, footer — `src/renderer/shell/footer/Footer.tsx` |
 | Reset layout в Settings | `src/renderer/settings/GeneralSection.tsx` |
+| Контуры вида, кольцо со словами, чтение, которое не удалось | `src/renderer/theme/kit/Skeleton.tsx`, `src/renderer/theme/kit/Spinner.tsx`, `src/renderer/theme/kit/loading.ts`; в секции sidebar — `src/renderer/shell/sidebar/SectionLoading.tsx` |
 
-Главные test-ы: `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`, `test/unit/view-zones.test.tsx`,
+Главные test-ы: `test/unit/views-loading.test.tsx`, `test/unit/kit-skeleton.test.tsx`, `test/unit/view-buttons.test.ts`, `test/unit/view-registry.test.tsx`, `test/unit/view-zones.test.tsx`,
 `test/unit/settings-reset-layout.test.tsx`, `test/unit/toolbar-runs.test.tsx`, `test/contract/app-settings.test.ts`,
 `test/e2e/view-buttons.spec.ts`, `test/e2e/toolbar.spec.ts`.
 
@@ -879,6 +893,9 @@ Command palette модальная. Tab и Shift+Tab остаются внутр
 Command palette. Settings, открытые поверх неё по ⌘,, лежат над ней и забирают клавиши; когда Settings закрываются, фокус
 возвращается в поле Command palette, и запрос сохраняется.
 
+Когда под запрос не подходит ни одна строка, Command palette пишет «Nothing matches», а пока Ticket-ы или документы Project-а ещё
+не прочитаны, — «Reading the Project…»: их строки ещё могут прийти.
+
 Команда, которая сработала, закрывает Command palette. Команда, которая не сработала, оставляет её открытой с причиной внизу, до
 следующего ввода или выбора. Пока команда выполняется, её строка серая и пишет «Running…», а другой выбор ничего не делает.
 
@@ -1376,7 +1393,9 @@ worfy его не загружает. В первом chunk-е лежит тол
 Диаграмма — SVG, который рисует собственный набор компонентов сцены Guide (`src/renderer/guide/scene/`), без библиотеки анимации.
 Точки идут по пути, который рисует их линию, кадр за кадром (`requestAnimationFrame`); кадры останавливаются, пока страница скрыта или
 диаграмма вне видимости, и заканчиваются, когда Guide закрывается. Цвета блоков следуют группе блока: три группы берут цвета видов
-Node-ов, а у Machine, Project и Tools собственные цвета Guide, отделённые от цветов статуса.
+Node-ов, а у Machine, Project и Tools собственные цвета Guide, отделённые от цветов статуса. Каждый заголовок и каждая подпись стоят
+внутри своего блока на обоих языках: блоку, чей заголовок не помещается в обычную ширину, в описании диаграммы задана своя, больше.
+`test/unit/guide-autopilot.test.tsx` оценивает ширину каждого текста по его символам и падает, когда текст выходит за блок.
 
 Каждый Topic — папка с `topic.json` (страницы `docs/features/`, с которыми он сверен, каждая с commit-ом, и его главные файлы),
 `en.json` и `ru.json` (каждый текст, одни и те же ключи в обоих) и его диаграммой. Test падает, когда у строки есть только одна из

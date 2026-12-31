@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactElement } fr
 import type { SessionVendors } from '../../shared/ipc/sessions'
 import { invoke } from '../ipc'
 import { Menu, MenuItem } from '../theme/kit/Menu'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { VendorBadge } from './VendorBadge'
 
 // The Vendor picker of "New session" (worfy-multi-vendor ticket 24): "New session" in the sidebar is its
@@ -102,7 +103,9 @@ function Vendors({ projectId, onPick }: { projectId: string; onPick: (vendor: st
         New session on
       </p>
       {vendors === undefined ? (
-        <p style={styles.quiet}>Checking the Vendors…</p>
+        <p style={styles.quiet}>
+          <SpinnerWords>Checking the Vendors…</SpinnerWords>
+        </p>
       ) : (
         vendors.choices.map(({ vendor, refusal }, index) => (
           <MenuItem

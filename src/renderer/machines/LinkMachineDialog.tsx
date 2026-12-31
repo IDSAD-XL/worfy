@@ -3,6 +3,7 @@ import { formatLinkAddress, isPhone, isTailscaleHost, parseLinkAddress, type Dis
 import { invoke } from '../ipc'
 import { Button } from '../theme/Button'
 import { Dialog } from '../theme/kit/Dialog'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { closeLinking, openLinking, pairWith, useMachines } from './useMachines'
 
 export interface LinkMachineDialogProps {
@@ -336,7 +337,7 @@ export function LinkMachineDialog({ onClose }: LinkMachineDialogProps) {
                 {`Linking is paused until ${new Date(linking.pausedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} after repeated failed attempts. Restart worfy to link sooner.`}
               </p>
             ) : (
-              <p style={{ ...styles.hint, margin: 'var(--space-2) 0' }}>{problem ? '' : 'Opening…'}</p>
+              <p style={{ ...styles.hint, margin: 'var(--space-2) 0' }}>{problem ? '' : <SpinnerWords>Opening…</SpinnerWords>}</p>
             )}
             {state && state.addresses.length > 0 ? (
               <p style={styles.caption}>
@@ -387,7 +388,9 @@ export function LinkMachineDialog({ onClose }: LinkMachineDialogProps) {
                     {foundLinked.map(linkedRow)}
                   </ul>
                 ) : (
-                  <p style={{ ...styles.hint, margin: '0 0 var(--space-3)' }}>Looking for worfy in the local network…</p>
+                  <p style={{ ...styles.hint, margin: '0 0 var(--space-3)' }}>
+                    <SpinnerWords>Looking for worfy in the local network…</SpinnerWords>
+                  </p>
                 )
               ) : (
                 <p style={{ ...styles.hint, margin: '0 0 var(--space-3)' }}>Search in the network is off. Type the address the other worfy shows.</p>

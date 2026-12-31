@@ -14,6 +14,7 @@ import type { PlanPresetRead } from '../../shared/ipc/plan-preset'
 import { autopilotBudgetOf } from '../../shared/settings/app-settings'
 import { invoke, readableReason, windowMachine } from '../ipc'
 import { activeProject, useProjects } from '../projects/useProjects'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { useAppSettings } from './useAppSettings'
 import type { SettingsGroup, SettingsIconName } from './sections'
 
@@ -78,7 +79,12 @@ export function PlanOffer({ root }: PlanOfferProps) {
     setGeneration((count) => count + 1)
   }
 
-  if (read === undefined) return <p style={styles.lead}>Reading the plan…</p>
+  if (read === undefined)
+    return (
+      <p style={styles.lead}>
+        <SpinnerWords>Reading the plan…</SpinnerWords>
+      </p>
+    )
   if ('error' in read) {
     return (
       <p style={styles.problem} role="alert" data-testid="plan-read-failed">

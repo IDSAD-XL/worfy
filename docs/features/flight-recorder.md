@@ -401,8 +401,8 @@ Autopilot works on its Epic and it is the Project's newest run.
   computed again from the facts kept; only the reading is limited to the new lines. The window gets what
   changed (`runs.patched`) and the number of the view it changes; a window that has another view opens the run again.
   The window of an older worfy gets the whole view (`runs.changed`), and so does every window after the worker was started again.
-- A worker that stopped is asked once more; when that fails too, the next step, 5 seconds later, asks again. When the
-  worker cannot start at all, the index runs in the main process, and the timeline is made there.
+- A worker that stopped is asked once more; when that fails too, the next step, 5 seconds later, asks again. So it does
+  when a worker that works on did not answer within 5 minutes. When the worker cannot start at all, the index runs in the main process, and the timeline is made there.
 - The threads of a run on Codex are read whole in the main process: see "A run on Codex" above.
 - A run that is over is read whole, once per computation, and kept nowhere. Of each transcript only what the timeline
   needs is held while it is read, never the whole file. What was kept of a live run goes when it

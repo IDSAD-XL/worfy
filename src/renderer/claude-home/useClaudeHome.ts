@@ -66,6 +66,12 @@ export interface ClaudeHomeEntry {
   error: string | undefined
   /** Where a Codex thread the history lacks may be (`codexElsewhere` of `claudeHome.sessions`). */
   codexElsewhere?: string | undefined
+  /**
+   * Main's last answer about the history on this visit, a new object each time: why it refused, null when it gave the
+   * history. Undefined until the first: a live list that came before it says nothing of the history. `error` is not
+   * enough for that, a live list clears it.
+   */
+  historyAnswer?: { readonly refused: string | null } | undefined
   /** The history, and the live list until main sends one, are what an earlier visit left. */
   unconfirmed?: true
 }
@@ -204,7 +210,7 @@ async function refreshAll(root: string): Promise<void> {
     applied.set(root, { live: newerLive ? shown.live : request, history: request })
     const read = readFor(root)
     for (const session of result.value.live) read.add(session.sessionId)
-    setEntry(root, { ...(newerLive ? {} : { live: result.value.live }), history: result.value.history, codexElsewhere: result.value.codexElsewhere, error: undefined, unconfirmed: undefined })
+    setEntry(root, { ...(newerLive ? {} : { live: result.value.live }), history: result.value.history, historyAnswer: { refused: null }, codexElsewhere: result.value.codexElsewhere, error: undefined, unconfirmed: undefined })
     for (const { sessionId, vendor, modifiedAt } of result.value.history) if (vendor !== undefined) readers.get(transcriptKey(root, sessionId))?.recorded(modifiedAt)
     scheduleCodexPoll(root, result.value.codex === true)
     scheduleCodexRetry(root, result.value.codexLoading === true)
@@ -213,7 +219,7 @@ async function refreshAll(root: string): Promise<void> {
     applied.set(root, { ...shown, history: request })
     // What an earlier visit left does not hide that this one could not read; a live list main sent since is current.
     const old = useClaudeHomeStore.getState().byRoot[root]?.unconfirmed === true
-    setEntry(root, { ...(old ? { history: [], unconfirmed: undefined, ...(shown.live === 0 ? { live: undefined } : {}) } : {}), error: result.error })
+    setEntry(root, { ...(old ? { history: [], unconfirmed: undefined, ...(shown.live === 0 ? { live: undefined } : {}) } : {}), historyAnswer: { refused: result.error }, error: result.error })
   }
 }
 
@@ -372,7 +378,7 @@ const copies = keepCopies({
   },
   keep(root) {
     if (useClaudeHomeStore.getState().byRoot[root]?.live === undefined) return false
-    setEntry(root, { error: undefined, unconfirmed: true })
+    setEntry(root, { historyAnswer: undefined, error: undefined, unconfirmed: true })
     return true
   },
   drop: (root) =>
@@ -621,7 +627,7 @@ function transcriptReader(root: string, sessionId: string, agentId?: string): Tr
     }
     cursor = at
     const shown = current()
-    if (events.length === 0 && shown.found && shown.error === undefined) return
+    if (events.length === 0 && shown.found && shown.loaded && shown.error === undefined) return
     setTranscript(key, { ...capped({ ...shown, events: [...shown.events, ...events], offsets: [...shown.offsets, ...offsets] }), loaded: true, found: true, error: undefined })
   }
 
@@ -779,6 +785,30 @@ export function earlierControl(
 ): { load: () => void; loading: boolean } | undefined {
   if (root === undefined || sessionId === undefined || state.earlier === null || state.earlier === 0) return undefined
   return { load: load ?? (() => void loadEarlierTranscript(root, sessionId, agentId)), loading: state.loadingEarlier }
+}
+
+/** What a chat has in place of its history: it is read now, `since` when, or it was not read (../session/ChatRead.tsx). */
+export type HistoryRead = { state: 'reading'; since?: number } |{ state: 'failed'; reason: string; retry: () => void }
+
+/**
+ * The read of a history that has no event to show yet; none once it has one, and none once it was read and is empty: that
+ * alone is a chat without messages (worfy-polish ticket 621). What an earlier visit left and is empty is not known to be so
+ * now.
+ */
+export function historyRead(state: TranscriptState, root: string, sessionId: string, agentId?: string): HistoryRead | undefined {
+  if (state.events.length > 0) return undefined
+  if (state.error !== undefined) return { state: 'failed', reason: readableReason(state.error), retry: () => readTranscriptAgain(root, sessionId, agentId) }
+  return state.loaded && state.kept !== true ? undefined : { state: 'reading' }
+}
+
+/** Reads a transcript that was not read once more; until it answers, a chat with no event of it is one being read. */
+export function readTranscriptAgain(root: string, sessionId: string, agentId?: string): void {
+  const key = transcriptKey(root, sessionId, agentId)
+  const reader = readers.get(key)
+  if (reader === undefined) return
+  const state = transcriptNow(key)
+  setTranscript(key, { ...state, error: undefined, loaded: state.events.length > 0 })
+  reader.follow()
 }
 
 /** The root, the Session and the Subagent a transcriptKey names. */

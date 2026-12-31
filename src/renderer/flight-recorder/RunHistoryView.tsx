@@ -16,11 +16,13 @@ import { guardCountText } from '../../shared/autopilot/guard-deny'
 import { RUN_MODE_LABELS } from '../../shared/autopilot/run-mode'
 import { shareRangeText, shareText } from '../../shared/autopilot/share-percent'
 import type { Span } from '../../shared/flight-recorder/spans'
+import { readableReason } from '../../shared/ipc/channels'
 import type { RunListItem, RunView } from '../../shared/ipc/runs'
 import { leaveReturnable, setView, useNavigation } from '../session/navigation'
+import { LoadFailed, Skeleton, SkeletonBlock, SkeletonLine } from '../theme/kit/Skeleton'
 import { layerOf, openLayers } from '../theme/open-layers'
 import { Select } from '../theme/Select'
-import { actualNote, chooseRun, formatDuration, formatLocal, leaveRunHistory, returnToRunHistory, useRunHistory } from './store'
+import { actualNote, chooseRun, formatDuration, formatLocal, leaveRunHistory, readRunsAgain, returnToRunHistory, useRunHistory } from './store'
 import { DetailPanel, GithubNotice } from './DetailPanel'
 import { LimitsBlock } from './LimitsBlock'
 import { epicsText, stopReasonText } from './span-words'
@@ -157,6 +159,40 @@ function Header({ view, runs, run: chosen }: { view: RunView | undefined; runs: 
   )
 }
 
+/** The outlines of a timeline: how deep each row stands, then where its bar begins and how long it is, in percent. */
+const ROWS = [
+  [0, 2, 92],
+  [1, 2, 40],
+  [2, 4, 14],
+  [2, 12, 28],
+  [1, 44, 48],
+  [2, 46, 18],
+  [2, 58, 30],
+  [2, 80, 12],
+] as const
+
+/** The outlines of the summary and of the rows: the timeline is not here yet (worfy-polish ticket 622). */
+function TimelineLoading({ what }: { what: string }) {
+  return (
+    <Skeleton what={what} testId="run-history-reading">
+      <div className="w-fr-summary">
+        <SkeletonBlock style={{ width: 320, height: 56 }} />
+        <SkeletonBlock style={{ width: 240, height: 56 }} />
+      </div>
+      {ROWS.map(([depth, left, width]) => (
+        <div key={`${depth}-${left}`} className="w-fr-row">
+          <div className="w-fr-row__tree" style={{ paddingLeft: 20 + depth * 14 }}>
+            <SkeletonLine width={64} />
+          </div>
+          <div className="w-fr-row__bars">
+            <SkeletonBlock style={{ position: 'absolute', top: 5, bottom: 5, left: `${left}%`, width: `${width}%` }} />
+          </div>
+        </div>
+      ))}
+    </Skeleton>
+  )
+}
+
 /**
  * The screen of the view `history`. `activeProjectId` is the Project the window shows: when it changes,
  * the screen of another Project's Runs gives way to the Canvas.
@@ -215,13 +251,19 @@ export function RunHistoryView({ activeProjectId }: { activeProjectId?: string }
 
   let body
   if (projectId === null) body = <p className="w-fr-empty">No Run is open. Run history opens from a stopped Run, an Epic or the Command palette.</p>
-  else if (runs === undefined) body = <p className="w-fr-empty">Reading the Runs of the Project…</p>
+  else if (runs === undefined) body = <TimelineLoading what="the Runs of the Project" />
   else if (runs.length === 0 && error === null) body = <p className="w-fr-empty">This Project has no Autopilot Runs yet.</p>
   else if (view === undefined || view.run !== run)
     body = (
       <>
         {runs.length > 0 && run !== null ? <Header view={view} runs={runs} run={run} /> : null}
-        <p className="w-fr-empty">{error === null ? 'Computing the timeline of the Run…' : `The Run could not be read: ${error}`}</p>
+        {error === null ? (
+          <TimelineLoading what="the timeline of the Run" />
+        ) : (
+          <div className="w-fr-empty">
+            <LoadFailed text="The Run could not be read" reason={error} onRetry={() => void readRunsAgain()} />
+          </div>
+        )}
       </>
     )
   else
@@ -230,7 +272,7 @@ export function RunHistoryView({ activeProjectId }: { activeProjectId?: string }
         <Header view={view} runs={runs} run={run} />
         {view.error !== null ? (
           <div className="w-fr-notice" role="status">
-            The timeline stopped following the Run: {view.error}
+            The timeline stopped following the Run: {readableReason(view.error)}
           </div>
         ) : null}
         <GithubNotice view={view} />

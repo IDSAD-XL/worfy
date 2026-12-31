@@ -420,7 +420,7 @@ const callsOf = (thread: Thread | null): ReadonlySet<string> => new Set(thread?.
 const threadsOfSteps = new WeakMap<readonly AgentEvent[], { base: Thread | null; thread: Thread | null }>()
 
 /**
- * A Subagent's thread from its own kept events (store.ts, `steps`), after `base`, what the Session's events say of it:
+ * A Subagent's thread from its own kept events (session-log.ts, `steps`), after `base`, what the Session's events say of it:
  * its call's start, from which the first «Thinking…» counts. The list is short (KEEP_SUBAGENT_EVENTS); a step's place is
  * its place in the list, and a live event always has its time, which keys the line.
  */
@@ -530,7 +530,7 @@ export function statusTracker(): (events: readonly AgentEvent[], first?: number)
   }
 }
 
-/** Whether `now` is the delta `seen` with more text joined to it by the store (store.ts, joined). */
+/** Whether `now` is the delta `seen` with more text joined to it by the log (session-log.ts, joined). */
 function joinedDelta(seen: AgentEvent | undefined, now: AgentEvent | undefined): boolean {
   return seen?.type === 'delta' && now?.type === 'delta' && now.kind === seen.kind && now.parentToolUseId === seen.parentToolUseId && now.at === seen.at
 }

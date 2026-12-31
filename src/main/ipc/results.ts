@@ -25,7 +25,7 @@ import {
 import type { Result } from '../../shared/results/result'
 import { SNAPSHOT_PARTITION, VIEWER_PARTITION } from '../browser/attach-policy'
 import { cardDataStore, onCardDataSet } from '../cards/data'
-import { cardStore } from '../cards/store'
+import { CardStore, cardStore } from '../cards/store'
 import { ClientHolders, clientOf } from '../clients'
 import { appOffMainOnlyResizer } from '../images/protocol'
 import { appImageStore } from '../images/stores'
@@ -41,7 +41,7 @@ import { ResultsHub } from '../results/hub'
 import { fetchLinkedMaterialPrototype, fetchLinkedPrototype, linkedPrototypesDir } from '../results/linked-prototypes'
 import { installPrototypeViewers, PrototypeViewers } from '../results/prototype-viewer'
 import { readResultFileChunk, type ResultFileRequest } from '../results/result-files'
-import { newestChange, ResultSources } from '../results/sources'
+import { newestChange, ResultSources, type ResultsParts } from '../results/sources'
 import { dataRoot } from '../storage/paths'
 import { linkedTitles } from '../stories/linked'
 import { projectLayouts } from '../workflow/folder'
@@ -156,25 +156,39 @@ export function appCardPictures(): CardPictures {
   return pictures
 }
 
+/** What the list of Results is read from in the app, its Cards from `cards`; without their pictures. */
+const appResultsParts = (cards: CardStore): ResultsParts => ({
+  project: (id) => {
+    const project = projectStore().get(id)
+    return { id: project.id, root: project.path, dataDir: projectStore().dataDir(project.id) }
+  },
+  layout: (root) => projectLayouts().get(root),
+  cards,
+  nodes: (projectId) => layoutStore().get(projectId).layout.nodes,
+  workflow: workflowHub,
+})
+
 let shared: ResultsHub | undefined
 
 /** The app's one hub, made at the first call. */
 export function appResults(): ResultsHub {
-  shared ??= new ResultsHub(
-    new ResultSources({
-      project: (id) => {
-        const project = projectStore().get(id)
-        return { id: project.id, root: project.path, dataDir: projectStore().dataDir(project.id) }
-      },
-      layout: (root) => projectLayouts().get(root),
-      cards: cardStore(),
-      nodes: (projectId) => layoutStore().get(projectId).layout.nodes,
-      workflow: workflowHub,
-      pictures: appCardPictures(),
-      onCardDataSet,
-    }),
-  )
+  shared ??= new ResultsHub(new ResultSources({ ...appResultsParts(cardStore()), pictures: appCardPictures(), onCardDataSet }))
   return shared
+}
+
+let unfollowed: ResultSources | undefined
+
+/**
+ * The Results of a Project now, the newest first, as a Linked machine gets them, for the phone's list of all Projects
+ * (worfy-mobile ticket 17, src/main/home/sources.ts). Nothing is followed for it: the Card store of the app watches the
+ * Cards of each Project it reads one of, so this has one that does not. And no picture is taken or deleted: they are of
+ * the lists a window shows.
+ */
+export async function appResultsNow(projectId: string): Promise<Result[]> {
+  unfollowed ??= new ResultSources(
+    appResultsParts(new CardStore({ dataDirOf: (id) => projectStore().dataDir(projectStore().get(id).id), projectIds: () => projectStore().list().map(({ id }) => id), watch: false })),
+  )
+  return appResultsForLinked(projectId, await unfollowed.read(projectId))
 }
 
 /** A file of a Result of a Project of this Machine, for a Linked machine's window (`results.file`, result-files.ts). */

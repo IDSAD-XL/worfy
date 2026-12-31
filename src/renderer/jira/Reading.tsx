@@ -3,6 +3,7 @@
 import type { JiraReading } from '../../shared/jira/context'
 import { invoke, readableReason } from '../ipc'
 import { Button } from '../theme/Button'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { showToast } from '../toast/toasts'
 
 const wordsOf = ({ key, what, at, total }: JiraReading): string => (total === 0 ? `Reading ${key}…` : `Reading ${at} of ${total} ${what} of ${key}`)
@@ -31,7 +32,7 @@ export function ReadingLines({ projectId, readings, onCancel }: ReadingLinesProp
         aria-valuetext={wordsOf(reading)}
         {...(reading.total === 0 ? {} : { 'aria-valuemin': 0, 'aria-valuemax': reading.total, 'aria-valuenow': reading.at })}
       >
-        {wordsOf(reading)}
+        <SpinnerWords>{wordsOf(reading)}</SpinnerWords>
       </div>
       <Button onClick={() => void cancel(reading.id)}>Cancel</Button>
     </div>

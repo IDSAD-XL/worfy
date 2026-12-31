@@ -29,7 +29,7 @@ export const HARNESS_SCENE: SceneSpec = {
   blocks: [
     // The two places worfy installs to: Codex, and the Harness home.
     { id: 'codex', x: 16, y: 40, group: 'agents', topic: 'vendors', page: page('vendors') },
-    { id: 'installed', x: 16, y: 140, group: 'harness' },
+    { id: 'installed', x: 16, y: 140, group: 'harness', width: 182 },
     { id: 'profile', x: 16, y: 240, group: 'harness' },
     // worfy, and the Sessions below it.
     { id: 'app', x: 408, y: 40, group: 'machine' },

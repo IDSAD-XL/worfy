@@ -27,7 +27,7 @@ const SESSIONS_SPEC: SceneSpec = {
     { id: 'productSession', x: 256, y: 52, group: 'agents', topic: 'product-session', page: 'docs/features/product-session.md' },
     // Outside the Canvas: the Vendor's agent and what it writes, left; what the person sees and the other
     // programs that start Sessions, right.
-    { id: 'vendor', x: 520, y: 200, group: 'agents', topic: 'vendors', page: 'docs/features/vendors.md' },
+    { id: 'vendor', x: 517, y: 200, group: 'agents', width: 166, topic: 'vendors', page: 'docs/features/vendors.md' },
     { id: 'claudeHome', x: 520, y: 380, group: 'machine' },
     { id: 'limits', x: 800, y: 80, group: 'machine' },
     { id: 'transcript', x: 800, y: 200, group: 'project' },

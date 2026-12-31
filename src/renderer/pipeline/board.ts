@@ -16,6 +16,9 @@ export const ticketRef = (ticket: { epic: string; num: number }): string => `${t
 /** Who the Ticket waits for, as its `Waits:` line says it: `owner`, `team`, `agent` or a Machine's name. */
 export const waitsText = (waits: string): string => `Waits: ${waits}`
 
+/** What stands over the Stages when main could not read a part of what they are computed from (`error` of the snapshot). */
+export const shortOfFacts = (error: string): string => `Some Stages may be short of facts: ${error}`
+
 /**
  * «Waits: 2 answers» on a card on Human review whose PRs hold review threads that wait for the user's answer (the PR
  * inbox, worfy-pr-inbox ticket 06; summed over the PRs of a Ticket over several repositories); null on any other Stage

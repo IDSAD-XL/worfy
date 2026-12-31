@@ -187,6 +187,14 @@ export class MaskingStore {
   }
 
   /**
+   * What tells the table of `session`, as it is now, from any before: another one once anybody saved or held it. Undefined
+   * without a table. Costs nothing, unlike table(): a long masking asks at each of its steps (worfy-polish ticket 619).
+   */
+  stamp(session: MaskedSession): string | undefined {
+    return this.entry(tableKey(session))
+  }
+
+  /**
    * The real value of each placeholder in the table of `session`, to read alone. The same map while the values are the same,
    * for what is kept by the map: the texts of a transcript read with it, on each letter of a find (worfy-polish ticket 524).
    */

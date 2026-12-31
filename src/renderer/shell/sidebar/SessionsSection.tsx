@@ -9,6 +9,7 @@ import { useLayout } from '../../canvas/useLayout'
 import { focusSessionNode } from '../../claude-home/focus'
 import { sessionNodeId, sessionRow, worfySessionIds, worfySessions } from '../../claude-home/session-nodes'
 import { useClaudeHome } from '../../claude-home/useClaudeHome'
+import { useRetry } from '../../claude-home/useRetry'
 import { readableReason, windowMachine } from '../../ipc'
 import { useNow } from '../../limits/useLimits'
 import { useSessionsWait } from '../../projects/confirmed'
@@ -28,6 +29,7 @@ import { StatusChip } from '../../theme/primitives'
 import { clearSessionRequest, forgetSessionRefusal, requestLive, requestSession, useSessionRequest } from '../session-request'
 import { projectsInScope, setRailBadge, useSidebarScope } from '../sidebar-scope'
 import { NoProjectSection, SidebarSection } from '../SidebarSection'
+import { SectionFailed, SectionLoading } from './SectionLoading'
 
 /**
  * The live Sessions of the Projects the Project switcher shows (worfy-polish ticket 99, sidebar-scope.ts),
@@ -132,7 +134,9 @@ interface SessionsProps {
 }
 
 function Sessions({ project, others }: SessionsProps) {
-  const { live, history, error } = useClaudeHome(project.path)
+  const home = useClaudeHome(project.path)
+  const { live, history } = home
+  const { error, retry } = useRetry(project.path, home)
   const layout = useLayout(project.id).state
   const orchestrators = useOrchestratorViews()
   const sessionNodes = useSessionNodeViews()
@@ -276,10 +280,13 @@ function Sessions({ project, others }: SessionsProps) {
     })
   }
 
-  let body = null
-  if (error !== undefined) body = <p style={styles.message}>The Sessions could not be read: {readableReason(error)}</p>
-  else if (ownLive !== undefined && ownLive.length > 0)
-    body = (
+  // Above the Sessions read before: a later read that failed takes none of them away.
+  let unread = null
+  if (error !== undefined) unread = <SectionFailed text="The Sessions could not be read" reason={error} onRetry={retry} />
+  else if (ownLive === undefined) unread = <SectionLoading what="the Sessions" />
+  let list = null
+  if (ownLive !== undefined && ownLive.length > 0)
+    list = (
       <ul style={styles.list}>
         {ownLive.map((session) => {
           const title = session.name ?? history.find((each) => each.sessionId === session.sessionId)?.title ?? `Session ${session.sessionId.slice(0, 8)}`
@@ -319,9 +326,12 @@ function Sessions({ project, others }: SessionsProps) {
       title="Sessions"
       scope="filtered"
       meta={
-        <span style={styles.count} data-testid="sidebar-sessions-live">
-          {liveShown} live
-        </span>
+        // Before the live list is read, "0 live" would not be known to be so.
+        ownLive === undefined && liveShown === 0 ? null : (
+          <span style={styles.count} data-testid="sidebar-sessions-live">
+            {liveShown} live
+          </span>
+        )
       }
       trailing={
         <HistoryButton
@@ -358,10 +368,11 @@ function Sessions({ project, others }: SessionsProps) {
             {project.name}
           </div>
         ) : null}
-        {body}
+        {unread}
+        {list}
         <FinishedSessions
           projectId={project.id}
-          rows={error === undefined ? finished : []}
+          rows={finished}
           now={now}
           readOnly={readOnly ?? waits}
           onOpen={(row) => {

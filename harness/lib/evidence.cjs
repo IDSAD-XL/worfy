@@ -13,8 +13,9 @@
 //     - evidence: screenshot pass · `../evidence/16-canvas.webp` · windows installed · bacbbcef · scrub: 2026-11-04
 //
 // `- evidence: <kind> <verdict> · <ref> · <platform> <copy> · <sha>[ · scrub: <YYYY-MM-DD>]`, fields split by
-// " · ". `- needs: <platform> [<copy>]` is the item's requirement, written by the ticket's author. Every checkbox
-// item of the section, at any depth, gets a number in file order from 1; an Evidence or needs line belongs to
+// " · ". `- needs: <platform> [<copy>]` is the item's requirement, written by the ticket's author.
+// `- check: ../checks/<NN>-<item>.json` names the item's Check recipe (lib/recipe.cjs). Every checkbox
+// item of the section, at any depth, gets a number in file order from 1; an Evidence, needs or check line belongs to
 // the nearest checkbox item above it. Code blocks are skipped by lib/code-fence.cjs.
 //
 // Pure functions, no fs: the caller reads and writes the file. CommonJS, like pipeline.cjs.
@@ -49,6 +50,8 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
 const CHECKBOX = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s+(.*)$/
 const EVIDENCE = /^\s*[-*+]\s+evidence:(.*)$/
 const NEEDS = /^\s*[-*+]\s+needs:(.*)$/
+const CHECK = /^\s*[-*+]\s+check:(.*)$/
+const RECIPE_PATH = /^\.\.\/checks\/\d{2,}-[1-9]\d*\.json$/
 const HEADING = /^(#{1,6})\s/
 
 /** The values to look for: the given one and, while the old one is read, the old one. */
@@ -151,11 +154,14 @@ function formatEvidence(f) {
 /**
  * The checkbox items of the "done" section of `markdown`, in file order:
  * { index, text, checked, manual, needs, evidence: [{kind, verdict, ref, platform, copy, sha, scrub, line}], errors,
- *   line, end, indent }.
+ *   check?, checkLine?, checkProblems: [{line, text}], line, end, indent }.
  * `index` counts from 1; `text` is the item's text after the checkbox with its continuation lines joined by one
- * space; `line` is the item's line and `end` the last line of its block — continuation, Evidence and needs lines
+ * space; `line` is the item's line and `end` the last line of its block — continuation, Evidence, needs and check lines
  * (both 1-based), where a new Evidence line goes after; `indent` is the indentation of a line nested under it.
- * `errors` are "line N: why" for lines that do not read. The section heading is `doneSection` (the profile's
+ * `errors` are "line N: why" for lines that do not read. `check` is the path of the item's Check recipe, from its first
+ * check line that names one, and `checkLine` that line; what is wrong with a check line is in `checkProblems` and never
+ * in `errors`: it says nothing about the item's proof, so it must not take the state `verified` from it (bin/check-recipe
+ * tells it). The section heading is `doneSection` (the profile's
  * tickets.done_section, `## Done when` without one) and the old Russian one; the manual marks are those of manualMarks.
  */
 function parseDoneSection(markdown, { doneSection, manualMark } = {}) {
@@ -190,6 +196,7 @@ function parseDoneSection(markdown, { doneSection, manualMark } = {}) {
                 needs: null,
                 evidence: [],
                 errors: [],
+                checkProblems: [],
                 line: no,
                 end: no,
                 // The content column of the item: its leading whitespace, then spaces under the list marker.
@@ -201,13 +208,22 @@ function parseDoneSection(markdown, { doneSection, manualMark } = {}) {
         const owner = items[items.length - 1]
         const ev = EVIDENCE.exec(line)
         const nd = ev ? null : NEEDS.exec(line)
-        if ((ev || nd) && owner) {
+        const ck = ev || nd ? null : CHECK.exec(line)
+        if ((ev || nd || ck) && owner) {
             current = null
             owner.end = no
             if (ev) {
                 const r = parseEvidenceLine(ev[1])
                 if (r.error) owner.errors.push(`line ${no}: ${r.error}`)
                 else owner.evidence.push({ ...r.fields, line: no })
+            } else if (ck) {
+                const named = ck[1].trim()
+                if (!RECIPE_PATH.test(named)) owner.checkProblems.push({ line: no, text: 'the check line is no path of a recipe: expected "../checks/<NN>-<item>.json"' })
+                else if (owner.check !== undefined) owner.checkProblems.push({ line: no, text: "a second check line" })
+                else {
+                    owner.check = named
+                    owner.checkLine = no
+                }
             } else {
                 const r = parseNeeds(nd[1])
                 if (r.error) owner.errors.push(`line ${no}: ${r.error}`)

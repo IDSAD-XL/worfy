@@ -70,8 +70,12 @@ async function read(epic: string): Promise<EpicRead> {
   return result.value as EpicRead
 }
 
+const specOf = async (epic: string): Promise<string | null> =>
+  (await import('../../src/main/ipc/epic')).epicSpec(repo, epic, { layout: () => Promise.resolve(layout), model: () => Promise.resolve(model), home: join(scratch, 'home') })
+
 function git(args: string[]): string {
-  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' })
+  // No maintenance after a commit: it packs the objects in the background, under the snapshots of the folder below.
+  return execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' })
 }
 
 function write(path: string, text: string): void {
@@ -259,6 +263,8 @@ describe('Full mode: the commit of the main branch', () => {
     // The text as the commit stores it: on Windows the checkout of the fixture may have CRLF (core.autocrlf), the blob LF.
     expect(answer.spec).toBe(git(['cat-file', 'blob', `${main}:.scratch/demo-shop/spec.md`]))
     expect(answer.spec).toContain(MATERIALS.trim())
+    // The spec alone, for the plan of a run (worfy-mobile ticket 17).
+    expect([await specOf('demo-shop'), await specOf('no-such-epic')]).toEqual([answer.spec, null])
     expect(answer.overview.header).toMatchObject({ name: 'demo-shop', sourceLine: `read from main · ${main.slice(0, 7)}`, progressText: '2 of 5' })
     expect(answer.overview.missing).toStrictEqual([])
     // A result of main, dated by the commit that last changed the Ticket.
@@ -419,6 +425,8 @@ describe('Silent mode: the Workflow folder', () => {
     const before = [snapshot(repo), snapshot(workflow)]
     const answer = await read('demo-sync')
     expect(answer.spec).toContain('Critic-free notes')
+    // Not of an Epic by a name that leads out of the Workflow folder.
+    expect([await specOf('demo-sync'), await specOf('no-such-epic'), await specOf('../../outside')]).toEqual([answer.spec, null, null])
     expect(answer.overview.header.sourceLine).toBe('Workflow folder')
     expect(answer.overview.tickets.find((each) => each.num === 1)!.result).toMatchObject({ atFrom: 'mtime' })
     const byShown = Object.fromEntries(answer.materials.map((each) => [each.shown, [each.kind, each.found]]))

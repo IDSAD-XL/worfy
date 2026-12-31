@@ -24,6 +24,7 @@ import { invoke } from '../ipc'
 import { useProjects } from '../projects/useProjects'
 import { openSessionInProject } from '../session/open-in-project'
 import { epicStoryPath, openStoryFile, ticketStoryPath } from '../stories/open'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { evidenceRepoOf, ticketPrUrl, type ProjectRepositories } from '../workflow/pr-url'
 import { useWorkflow } from '../workflow/useWorkflow'
 import './work-tab.css'
@@ -219,7 +220,7 @@ function Evidence({ id, projectId, root, tickets, modelTickets, reading }: { id:
     <Section id={id} title="Evidence" testId="epic-work-evidence">
       {reading ? (
         <p className="w-eo__muted w-eo-work__empty" role="status">
-          Reading the Evidence…
+          <SpinnerWords>Reading the Evidence…</SpinnerWords>
         </p>
       ) : rows.length === 0 || root === undefined ? (
         <Empty>No Evidence: no Ticket has items in its done section.</Empty>

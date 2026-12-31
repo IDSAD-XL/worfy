@@ -1304,7 +1304,9 @@ for a process also asks the system.
 | A message not sent that waits beside its field | `src/renderer/session/ApartMessage.tsx` |
 | Lines before a cache loss: the rules, the line over the field, the cache hooks, what the ledger gives | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Comments on quotes: the model and the agent's text, the store, the layer and the bubble | `src/shared/chat/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
-| Renderer store, the join of past and live events | `src/renderer/session/store.ts` |
+| Renderer store: the live events of each Session, the timers, the steps a Sequence view holds | `src/renderer/session/store.ts` |
+| What an event makes of the state of a chat; the join of past and live events | `src/shared/chat/session-log.ts`, `src/shared/chat/past-and-live.ts` |
+| A chat of a client that was away: the events heard since `agent.follow` and the reads of the file, each event once | `src/shared/chat/followed-chat.ts` (tests: `test/unit/followed-chat.test.ts`) |
 | Cards; why Claude Code asks, in plain words | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
 | Polls: the round, the answer's text and its reading back; which messages are polls and their state; the poll in the chat; the skill a Codex Session called | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; for find `src/renderer/polls/poll-find.ts`, for a click in Needs you `src/renderer/polls/poll-jump.ts`; for the skill `src/main/vendors/codex/items.ts`, `src/main/vendors/codex/history.ts` |
 | Items under the input field, found by glob | `src/renderer/session/composer/` |
@@ -1510,8 +1512,8 @@ draws the same lines from them, from the next step after it connected.
 | The renderer's subscriptions | `src/renderer/push.ts` |
 | Renderer state, fold, labels | `src/renderer/claude-home/subagents.ts` |
 | The status line of a working Subagent | `src/shared/chat/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
-| The steps of a working Subagent | `src/renderer/session/store.ts` (`steps`), `src/shared/chat/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
-| The calls Auto-approval All let through | `src/shared/chat/approved-calls.ts`, `src/renderer/session/store.ts` (`approved`) |
+| The steps of a working Subagent | `src/shared/chat/session-log.ts` (`steps`), `src/renderer/session/store.ts` (`holdSubagentSteps`), `src/shared/chat/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
+| The calls Auto-approval All let through | `src/shared/chat/approved-calls.ts`, `src/shared/chat/session-log.ts` (`approved`) |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 
@@ -1530,12 +1532,15 @@ thread of the transcript index, which keeps a cursor in each file and reads only
 the file system's events say changed; it notes when each Subagent file last changed. An answer with nothing changed comes back
 as the one the main process already has, so the main process lists, states and reads no Subagent file. An answer nobody asked
 about for 15 minutes is let go, and the next question reads it whole. `SubagentReader` adds
-`session-closed` when the Session's process is gone, and `buildSubagentTree` makes the tree.
+`session-closed` when the Session's process is gone, and `buildSubagentTree` makes the tree. For a Linked machine, a computer or a
+phone, the texts are masked first ([Masking](masking.md)), a few milliseconds of work at a time, so the windows of this Machine go on
+while a Session of thousands of Subagents is masked. The answer leaves when all of it is masked.
 
 **Main tests.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
 `test/unit/subagent-tree-places.test.tsx` (their places on the Canvas), `test/unit/push-scheduler.test.ts`,
-`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/e2e/subagent-tree.spec.ts`. The status
+`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/contract/main-thread-budget.test.ts` (a long
+Session for a window and for a Linked machine), `test/e2e/subagent-tree.spec.ts`. The status
 line and the steps of a working Subagent: `test/unit/subagent-nodes.test.tsx`
 (its Node, the rail, its row of the transcript), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` and
 `test/contract/codex-session.test.ts` (the steps of a Codex Subagent's thread).

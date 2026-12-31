@@ -28,10 +28,7 @@ import { OpenedRoots, workflowHub } from './workflow'
 
 /** The Profile's Pipeline through `bin/profile --json`, with the Harness scripts' environment of the app. */
 export function pipelineProfileSource(home: string, env: HarnessScriptEnvSource): StageSources['profile'] {
-  return async (root) => {
-    const read = await readPipelineProfile({ root, claudeHome: home, env: await env() })
-    return read.ok ? read : { ok: false, reason: read.reason }
-  }
+  return async (root) => readPipelineProfile({ root, claudeHome: home, env: await env() })
 }
 
 /** The app's Stages: one computation per Project, shared by the windows that asked for it. */

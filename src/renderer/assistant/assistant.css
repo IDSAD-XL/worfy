@@ -37,6 +37,10 @@
   font-size: var(--text-13);
   color: var(--text);
 }
+/* Before its screen came: the outlines of it, or why it did not. */
+.w-asst-reading {
+  padding: var(--space-2);
+}
 /* The Assistant's screen, over the box to write. */
 .w-asst-screen {
   flex: 1;

@@ -1451,6 +1451,22 @@ ev "$IM" "implementer, the Evidence lines, the exception for a fixture clip" \
 ev "$IM" "implementer, the Evidence lines, when a picture" \
     'an item about how something looks gets a screenshot of the app'"'"'s window in both themes (`screenshot`), an item about motion a clip with its contact sheet (`video`), any other item none, since a test with its exit code proves it'
 ev "$IM" "implementer, the Evidence lines, when a picture" 'Which build, and when `scrub:` goes on the line: the manual GUI checks of `/worfy:ship-ticket`, step 6.'
+# A Check recipe: the skill and the finish of the implementer send to its paragraph for any manual item, a decision too;
+# one is written only where worfy reads it; and the picture of one is the agent's to check, under an item that is not
+# manual, so that its line never closes the manual item without the owner. Both places on screenshots say the exception.
+for f in "$SK/ship-ticket/SKILL.md" "$FINISH"; do
+    ev "$f" "$(basename "$f"), a manual item" 'The ticket has an item with the manual mark, a decision too:'
+    ev "$f" "$(basename "$f"), a manual item" 'read "A Check recipe for a manual item"'
+done
+for p in '**A Check recipe for a manual item.**' \
+    'write one only when worfy runs this session: `printenv WORFY_STATUS_BY_APP` prints `1`' \
+    'and so it may for a picture of such a build that a Check recipe shows' 'any other screenshot, and a clip of anything else, waits for a person' \
+    'no Machine, host or user name, no path of a home folder, no terminal text that must not be public' \
+    '`<item>` is an item **without** the manual mark, the one the picture or the recipe serves' \
+    'Never under the manual item itself: that line would prove it, and the owner would not be asked.' \
+    'The one exception is a picture of a Check recipe from your own build with fixture data'; do
+    ev "$GUI" "ship-ticket step 6, a Check recipe" "$p"
+done
 EC_RUN='node "${CLAUDE_PLUGIN_ROOT}/bin/evidence-check" --changed; echo "EXIT=$?"'
 for f in "$CLOSE" "$EWS"; do
     for p in 'Before the push of a documents PR the session makes by hand' "$EC_RUN" \

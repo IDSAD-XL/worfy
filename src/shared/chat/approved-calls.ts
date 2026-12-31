@@ -1,6 +1,6 @@
 // The calls of a live Session that Auto-approval All let through (worfy-polish ticket 497), for the marks on their rows in
 // the transcript. They come as `auto_approval` events (src/shared/agent/events.ts), one for each call that asked, so the
-// store (store.ts, SessionLog.approved) keeps them here, beside the events: in the list of the main thread they would halve
+// log (session-log.ts, SessionLog.approved) keeps them here, beside the events: in the list of the main thread they would halve
 // the history it keeps, and a wave of Subagents would push the first messages of the chat out of it. fold.ts puts them on
 // the rows, whichever came first: the approval, its call or its Subagent.
 import type { AgentEvent } from '../agent/events'

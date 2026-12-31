@@ -30,7 +30,7 @@ const EMPTY: PrInboxEntry = { snapshot: undefined, error: undefined }
 
 const usePrInboxStore = create<{
   byProject: Readonly<Record<string, PrInboxEntry>>
-  /** The Projects whose read on opening the view is under way (worfy-polish 125), by the number of its request. */
+  /** The Projects whose read on opening the view (worfy-polish 125) or by Retry is under way, by the number of its request. */
   reading: Readonly<Record<string, number>>
 }>(() => ({ byProject: {}, reading: {} }))
 
@@ -55,13 +55,17 @@ function newest(projectId: string, request: number): boolean {
   return true
 }
 
-/** Asks main for the Project's inbox; `opened` — the view was just shown, and main reads GitHub first (worfy-polish 125). */
-function load(projectId: string, opened = false): void {
+/**
+ * Asks main for the Project's inbox. Main reads GitHub first when the view was just shown (`opened`, worfy-polish 125) and
+ * when the person asks for a read again (`again`, worfy-polish 622); `opened` goes beside it for a Linked machine whose
+ * worfy does not know `again` yet: it then reads by the rules of the open.
+ */
+function load(projectId: string, first?: 'opened' | 'again'): void {
   const request = ++requests
-  if (opened) usePrInboxStore.setState(({ reading }) => ({ reading: { ...reading, [projectId]: request } }))
-  void invoke('prInbox.get', opened ? { projectId, opened } : { projectId }).then((result) => {
+  if (first !== undefined) usePrInboxStore.setState(({ reading }) => ({ reading: { ...reading, [projectId]: request } }))
+  void invoke('prInbox.get', first === undefined ? { projectId } : { projectId, opened: true, ...(first === 'again' ? { again: true } : {}) }).then((result) => {
     // The reading line ends with its own answer, even when a later request's answer is the one kept.
-    if (opened && usePrInboxStore.getState().reading[projectId] === request) {
+    if (first !== undefined && usePrInboxStore.getState().reading[projectId] === request) {
       usePrInboxStore.setState(({ reading }) => {
         const rest = { ...reading }
         delete rest[projectId]
@@ -128,10 +132,21 @@ export function usePrInbox(projectId: string | undefined): PrInboxEntry {
  * readOnOpen) — and answers the new snapshot. For a Project the window holds (usePrInbox); nothing otherwise.
  */
 export function readPrInboxOnOpen(projectId: string): void {
-  if (users.has(projectId)) load(projectId, true)
+  if (users.has(projectId)) load(projectId, 'opened')
 }
 
-/** Whether the read on opening the view is under way for the Project: the view says it is reading. */
+/**
+ * Retry of a first read that failed, for every view that shows the Project: of main, which gave no snapshot, or of GitHub,
+ * whose refusal is the snapshot's `error`. Main then reads GitHub at once, but for a pause GitHub gave (readAgain).
+ */
+export function readPrInboxAgain(projectId: string): void {
+  if (!users.has(projectId)) return
+  const answered = usePrInboxStore.getState().byProject[projectId]?.snapshot !== undefined
+  if (!answered) setEntry(projectId, EMPTY)
+  load(projectId, answered ? 'again' : undefined)
+}
+
+/** Whether the read on opening the view, or a Retry, is under way for the Project: the view says it is reading. */
 export function usePrInboxReading(projectId: string): boolean {
   return usePrInboxStore((store) => store.reading[projectId] !== undefined)
 }

@@ -26,7 +26,7 @@ export const RUN_HISTORY_SCENE: SceneSpec = {
     { id: 'summary', x: 724, y: 40, group: 'workflow' },
     { id: 'timeline', x: 724, y: 150, group: 'workflow' },
     { id: 'detail', x: 724, y: 260, group: 'workflow' },
-    { id: 'blocks', x: 724, y: 370, group: 'workflow' },
+    { id: 'blocks', x: 712, y: 370, group: 'workflow', width: 172 },
   ],
   edges: [
     { from: 'autopilot', to: 'journal', label: 'writes' },
@@ -75,7 +75,7 @@ export const RUN_HISTORY_FLOW: SceneSpec = {
     { id: 'service', x: 290, y: 150, group: 'workflow' },
     { id: 'ledgerService', x: 290, y: 420, group: 'machine' },
     // The worker thread of the transcript index.
-    { id: 'worker', x: 540, y: 420, group: 'machine' },
+    { id: 'worker', x: 534, y: 420, group: 'machine', width: 172 },
     // The sources, all only read.
     { id: 'journal', x: 800, y: 40, group: 'machine' },
     { id: 'gateLogs', x: 800, y: 150, group: 'harness' },

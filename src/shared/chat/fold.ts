@@ -374,7 +374,7 @@ export interface SubagentStep {
 export const SHOWN_STEPS = 10
 
 /**
- * The latest steps of a Subagent from its kept events (store.ts, `steps`), oldest first: each call it made, from its
+ * The latest steps of a Subagent from its kept events (session-log.ts, `steps`), oldest first: each call it made, from its
  * `tool_use` to its `tool_result`. A task Claude Code reports (`subagent`) is no step.
  */
 export function subagentSteps(events: readonly AgentEvent[], most = SHOWN_STEPS): SubagentStep[] {

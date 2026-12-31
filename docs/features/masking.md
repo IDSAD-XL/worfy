@@ -592,6 +592,12 @@ this version, the table counts as an old one.
   Session, what became of a chat command for Autopilot, the list of what waits for the person, the Assistant's items with
   the title of the rule each came by, and the texts of Autopilot, of Schedules and of
   the Flight Recorder; what still goes there as it is stands under "What Masking does not cover".
+- **A long history is masked in steps.** The Subagents of a long Session may hold tens of MB of text. For a Linked machine they are
+  masked a few milliseconds at a time, and nothing of the answer leaves before all of it is masked. When the table gets new
+  values meanwhile, the masking goes on, and what was masked before is looked at again for them. When values come faster than that, the
+  answer leaves after five such looks, with every value the table had when the last look began; the next answer is masked with the rest. Changed settings, or a table
+  that lost a value, start the masking anew. A masked Subagent is kept by its content for as long as somebody asks about
+  the Session, and 15 minutes more. It is masked again when it may hold a value the table got since.
 - **One value, one placeholder.** Within a Session a value keeps its placeholder, and a placeholder is never masked
   again: a repeated text reaches the model byte for byte the same, so the prompt cache holds. A word hidden with «Mask»
   and then put on the own word list, with «Always mask» or in Project settings, keeps the placeholder of «Mask» in any
@@ -650,9 +656,10 @@ this version, the table counts as an old one.
 | Categories, levels and the engine, shared by main and the renderer | `src/shared/masking/categories.ts`, `src/shared/masking/engine.ts`, `src/shared/masking/detectors.ts`, `src/shared/masking/pairs.ts`, `src/shared/masking/command-forms.ts`, `src/shared/masking/dumps.ts`, `src/shared/masking/names.ts`, `src/shared/masking/words.ts`, `src/shared/masking/encoded.ts`, `src/shared/masking/placeholders.ts` |
 | Masking of a Session's message and its attachments, the field's channels | `src/main/agent/session/masking.ts`, `src/main/ipc/agent.ts` |
 | Settings and own words that cannot be read: the refusal, and a file set aside | `src/shared/masking/unreadable.ts`, `src/main/agent/session/masking.ts` (`settingsNow`, `settingsToShow`, `wordsMissing`), `src/main/masking/store.ts` (`lostWords`), `src/main/projects/settings.ts` (`projectMaskingSettings`, `savedByHand`), `src/main/storage/json-file.ts` (`readAgain`, `setAsidesOf`) |
-| The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
+| The line for the model and its cut from the history the chat reads | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/shared/chat/session-log.ts`, `src/shared/flight-recorder/from-transcript.ts` |
 | The live events, side answers, open requests, errors and other texts of a Session for a Linked machine, and the answers from there | `src/main/agent/client-events.ts` |
 | What a Linked machine reads of the history: the values of the table, the finds around them, the keys of an object | `src/main/agent/session/masking.ts` (`HistoryMasker`, `maskedData`) |
+| The Subagents of a Session for a Linked machine: masked in steps, kept by their content | `src/main/agent/session/masked-records.ts` (`MaskedRecords`) |
 | The list of what waits for the person and the notifications for a Linked machine | `src/main/asks/linked.ts`, `src/main/notify.ts` |
 | The Assistant's items, Autopilot, Schedules and the live Sessions of a terminal for a Linked machine | `src/main/ipc/assistant.ts`, `src/shared/assistant/linked.ts`, `src/main/agent/app-orchestrators.ts`, `src/main/ipc/autopilot.ts`, `src/main/ipc/schedules.ts`, `src/main/ipc/claude-home.ts` |
 | The list of Projects, the Work track and the Start Autopilot window for a Linked machine | `src/main/ipc/project-pulse.ts`, `src/main/ipc/work-track.ts`, `src/main/ipc/autopilot-prepare.ts` |
@@ -688,7 +695,7 @@ the table of a Node's next Session in `test/contract/masking-next-session.test.t
 settings that cannot be read in `test/contract/masking-unreadable.test.ts`;
 the words that are no secret, plain words and what a person hid in `test/unit/masking-plain-words.test.ts`;
 the history as a Linked machine reads it in `test/unit/masking-history.test.ts`, with the values of `.env` lines in
-`test/unit/masking-history-env.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
+`test/unit/masking-history-env.test.ts`, and a long one masked in steps in `test/contract/masked-records.test.ts`; the store in `test/contract/masking-store.test.ts`; the settings and the default
 in `test/contract/masking-settings.test.ts`; a Linked machine in `test/contract/masking-link.test.ts`,
 the three senders of live events and the views of Sessions in `test/contract/client-events-senders.test.ts`, the list of
 what waits and the notifications in `test/contract/linked-texts.test.ts`, the other lists, runs and errors in

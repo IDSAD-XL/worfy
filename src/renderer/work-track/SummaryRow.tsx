@@ -12,12 +12,14 @@
 // yet», its tooltip why. Codex work has tokens and no weight (the ledger weighs only Claude responses): an Epic worked
 // only by Codex carries its tokens, never «≈0%». A click on the total opens the period's panel (LimitsPanel.tsx) under the row, a second click closes it.
 import { useCallback, useState, type ReactNode } from 'react'
+import { readableReason } from '../../shared/ipc/channels'
 import type { LedgerView } from '../../shared/ipc/ledger'
 import type { WorkTrackView } from '../../shared/ipc/work-track'
 import { NO_EPIC, OTHER_PROJECTS } from '../../shared/usage/ledger'
 import { WORK_SOURCE_LABELS } from '../../shared/work-track/facts'
 import { NO_EPIC as NO_EPIC_NAME } from '../../shared/work-track/lanes'
 import { useKeptFocus } from '../theme/kept-focus'
+import { SpinnerWords } from '../theme/kit/Spinner'
 import { LimitsPanel } from './LimitsPanel'
 import { hoursText, NO_WEIGHT, notEnoughText, percentText, shareOfWeight, spreadText, tokensText, unweighed, useWorkTrack } from './store'
 
@@ -150,8 +152,13 @@ export function SummaryRow({ summary }: { summary: WorkTrackView['summary'] }) {
 
   let limitsPart: ReactNode
   if (limits !== undefined) limitsPart = <LimitsByEpic limits={limits} open={open} toggle={toggle} />
-  else if (limitsError !== null) limitsPart = <span className="w-wt-summary__none">The Limits could not be read: {limitsError}</span>
-  else limitsPart = <span className="w-wt-summary__none">Reading the Limits…</span>
+  else if (limitsError !== null) limitsPart = <span className="w-wt-summary__none">The Limits could not be read: {readableReason(limitsError)}</span>
+  else
+    limitsPart = (
+      <span className="w-wt-summary__none">
+        <SpinnerWords>Reading the Limits…</SpinnerWords>
+      </span>
+    )
 
   return (
     <>

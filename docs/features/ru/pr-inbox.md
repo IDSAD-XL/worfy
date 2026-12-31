@@ -519,7 +519,9 @@ Project's GitHub account could not be read from its Profile: <причина> �
 - notice читателя, если он есть, например «GitHub notifications unavailable for this token — checking every 5 minutes»;
 - «Mark seen failed: <причина>», если main не смог записать взгляд.
 
-До первого ответа вид пишет «Reading pull requests…». Project, который не читает pull request-ы — переключатель выключен
+До первого чтения GitHub на местах списка и панели стоят их контуры ([Пока вид читается](app-shell.md#view-buttons));
+чтение, которое не удалось, говорит почему, рядом **Retry**: в строке состояния и в разделе sidebar. Retry читает GitHub
+сразу, каким бы ни было ожидание после упавшего чтения; ждёт он только rate limit GitHub, и причина об этом говорит. Retry, который тоже не удался, не сдвигает следующий поиск. Project, который не читает pull request-ы — переключатель выключен
 в Project settings или ни один его репозиторий не на GitHub, — показывает об этом одну строку и ни одной панели. Чтение
 без единого PR показывает вместо панелей спокойную заметку «No open pull requests and no review requests.»
 
@@ -547,7 +549,8 @@ it.» («The inbox has not been read yet, …» до первого удачно
 **Раздел sidebar.** **Pull requests** — раздел rail-а sidebar-а. Для каждого Project-а Machine окна, у которого есть PR, —
 только активного Project-а, пока Project switcher sidebar-а стоит на одном Project-е: его имя, потом строка на каждую
 непустую группу со счётчиком. Project, который не читает pull request-ы или не имеет их, не показывает ничего. Если нигде
-ничего нет, раздел пишет «No pull requests». Project, чей inbox не читается, пишет почему. Его иконка в rail считает pull
+ничего нет, раздел пишет «No pull requests». Project, чей inbox ещё не прочитан, пишет почему, рядом **Retry**, если
+первое чтение не удалось. Его иконка в rail считает pull
 request-ы, которые ждут пользователя: Needs my review, Needs my answer и Needs a fix.
 
 **Переключатель.** В Project settings — **Read pull requests from GitHub**, по умолчанию включён. Выключенный, worfy не
@@ -596,7 +599,7 @@ Project читается сразу, не дожидаясь следующег�
 - Renderer держит одну копию inbox каждого Project-а для вида и раздела. Он спрашивает main снова, когда main сообщает
   об изменении inbox и когда меняются настройки Project-а, — так переключатель виден сразу.
 - Main читает Project-ы по одному: чтения по таймеру и чтение по запросу (Project показан впервые или включён снова,
-  или вид только что открыт: `prInbox.get` с `opened`) ждут друг друга в одной очереди.
+  или вид только что открыт: `prInbox.get` с `opened`, или нажали Retry: с `again`) ждут друг друга в одной очереди.
 - Черновики и Send: четыре канала `prInbox.drafts`, `prInbox.saveDraft`, `prInbox.discard` и `prInbox.send` —
   `local`, поэтому адаптер link отказывает в них Linked machine раньше, чем запустится любой handler. Main пишет в файл
   черновиков только текст пользователя (`edited`), отказ от ответа, отметку идущего Send и причину, по которой Send

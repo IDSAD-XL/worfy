@@ -72,12 +72,16 @@ export interface UseLayout {
   state: LayoutState | undefined
   /** Why the Layout could not be loaded. */
   error: string | undefined
+  /** Asks main once more: `error` goes until it answers. */
+  readAgain: () => void
 }
 
 /** The Project's Layout; `state` is undefined until main has answered once. */
 export function useLayout(projectId: string): UseLayout {
   const state = useLayoutsStore((store) => store.byProject[projectId])
   const [error, setError] = useState<{ projectId: string; message: string }>()
+  // Each readAgain asks again; the effect's own run is the first ask.
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     ensureSubscribed()
@@ -93,9 +97,13 @@ export function useLayout(projectId: string): UseLayout {
     return () => {
       active = false
     }
-  }, [projectId])
+  }, [projectId, attempt])
 
-  return { state, error: error?.projectId === projectId ? error.message : undefined }
+  const readAgain = () => {
+    setError(undefined)
+    setAttempt((count) => count + 1)
+  }
+  return { state, error: error?.projectId === projectId ? error.message : undefined, readAgain }
 }
 
 /** Sends one operation; resolves to the reason when main refused it, without the channel's name. */

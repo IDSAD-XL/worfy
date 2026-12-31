@@ -3026,6 +3026,7 @@ describe('ci.yml: linux-tests runs the tests a pull request adds or changes ten 
       'WORFY_TEST_FILES: ${{ needs.changes.outputs.changed-tests }}',
       `WORFY_TEST_EXCLUDE: ${HARNESS_SCRIPTS_FILES.join(' ')}`,
       'NAMES: ${{ needs.changes.outputs.changed-test-names }}',
+      "WORFY_TESTS_BY_NAME: 'yes'",
       'run: |',
       ...RUN,
     ])

@@ -3,11 +3,24 @@ import CryptoKit
 import Foundation
 import Security
 
-struct PhoneIdentity {
+public struct PhoneIdentity {
   let key: P256.Signing.PrivateKey
   let certificate: Data
 
-  static func fresh(id: String, now: Date = Date()) throws -> PhoneIdentity {
+  /** The SHA-256 of the certificate: how a computer knows the phone. */
+  public var fingerprint: Data { Data(SHA256.hash(data: certificate)) }
+
+  /** What the Keychain keeps. */
+  public var stored: [Data] { [key.x963Representation, certificate] }
+
+  public init(stored: [Data]) throws {
+    guard stored.count == 2 else { throw LinkError("The key of the phone cannot be read") }
+    self.init(key: try P256.Signing.PrivateKey(x963Representation: stored[0]), certificate: stored[1])
+  }
+
+  private init(key: P256.Signing.PrivateKey, certificate: Data) { (self.key, self.certificate) = (key, certificate) }
+
+  public static func fresh(id: String, now: Date = Date()) throws -> PhoneIdentity {
     let key = P256.Signing.PrivateKey()
     let algorithm = der(0x30, der(0x06, Data([0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02])))
     let name = der(0x30, der(0x31, der(0x30, der(0x06, Data([0x55, 0x04, 0x03])) + der(0x0c, Data("worfy phone \(id)".utf8)))))

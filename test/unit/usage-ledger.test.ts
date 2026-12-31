@@ -404,3 +404,65 @@ describe('the turn of a response', () => {
     expect(took).toBeLessThan(5_000)
   })
 })
+
+// worfy-polish ticket 619: the round of an implementer's response asked every REJECTED Subagent for its Ticket, and each
+// of those looked its Binding up by a pass over all the Bindings. A Session of 3000 Subagents held the worker of the
+// transcript index for more than ten minutes in one piece, past the deadline of every question it had.
+describe('the round and the Binding of a response', () => {
+  const minute = (offset: number): string => new Date(at('09:00') + offset * 60_000).toISOString()
+  const bound = (session: string, agentId: string | null, num: number): NonNullable<LedgerInput['bindings']>[number] => ({ session, subagent: agentId, target: { kind: 'ticket', epic: 'e', num } })
+
+  it('looks at each Binding once, whatever the number of responses and REJECTED Subagents', () => {
+    const AGENTS = 300
+    let looks = 0
+    const bindings = Array.from({ length: AGENTS }, (_, n) => {
+      const { subagent: agentId, target } = bound('S', `a${n}`, Math.floor(n / 2))
+      return {
+        get session() {
+          looks++
+          return 'S'
+        },
+        subagent: agentId,
+        target,
+      }
+    })
+    // An implementer and its verifier in turn; every verifier ends REJECTED.
+    const workTrack = Array.from({ length: AGENTS }, (_, n) =>
+      subagent('S', `a${n}`, n % 2 === 0 ? 'impl-01' : 'verify-01', '09:00', '09:00', { start: minute(n), end: minute(n + 1), outcome: n % 2 === 0 ? 'ok' : 'rejected' }),
+    )
+    const responses = Array.from({ length: AGENTS * 10 }, (_, n) => ({ ...response('S', `a${n % AGENTS}`, '09:00', 1), ts: Date.parse(minute(n % AGENTS)) + 1000 }))
+    const built = ledger({ workTrack, bindings, responses })
+    expect(built.total.responses).toBe(AGENTS * 10)
+    expect(built.tickets).toHaveLength(AGENTS / 2)
+    expect(looks).toBeLessThanOrEqual(AGENTS * 4)
+  })
+
+  it('says now and then that it goes on, also over responses it leaves out', () => {
+    let steps = 0
+    const responses = Array.from({ length: 10_000 }, (_, n) => ({ ...response('S', null, '10:00', 1), ts: n < 5000 ? 0 : at('10:00') }))
+    expect(ledger({ responses, onStep: () => void steps++ }).total.responses).toBe(5000)
+    expect(steps).toBeGreaterThanOrEqual(5)
+    expect(steps).toBeLessThan(100)
+  })
+
+  it('takes the first of two Bindings of one agent, and a Session apart from its Subagents', () => {
+    const built = ledger({ bindings: [bound('S', 'a', 1), bound('S', 'a', 2), bound('S', null, 3)], responses: [response('S', 'a', '10:00', 1), response('S', null, '10:00', 10), response('S', 'b', '10:00', 100)] })
+    expect(tokensBy(built.tickets)).toEqual({ 'e/01': 1, 'e/03': 10, [NO_TICKET.key]: 100 })
+  })
+
+  it('counts a rework from the end of the first REJECTED of the Ticket on, whatever their order', () => {
+    const built = ledger({
+      workTrack: [
+        subagent('S', 'before', 'impl-01', '10:00', '10:10'),
+        subagent('S', 'after', 'impl-01', '11:00', '11:10'),
+        subagent('S', 'other', 'impl-02', '11:00', '11:10'),
+        subagent('S', 'late', 'verify-01', '12:00', '12:10', { outcome: 'rejected' }),
+        subagent('S', 'first', 'verify-01', '10:50', '11:00', { outcome: 'rejected' }),
+        subagent('S', 'broken', 'verify-02', '10:00', '10:10', { outcome: 'rejected', end: 'not a time' }),
+      ],
+      bindings: [bound('S', 'before', 1), bound('S', 'after', 1), bound('S', 'other', 2), bound('S', 'late', 1), bound('S', 'first', 1), bound('S', 'broken', 2)],
+      responses: [response('S', 'before', '10:05', 1), response('S', 'after', '11:05', 10), response('S', 'other', '11:05', 100)],
+    })
+    expect(tokensBy(built.rounds)).toEqual({ first: 101, 'rework:rejected': 10 })
+  })
+})

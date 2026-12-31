@@ -599,9 +599,37 @@ describe('Library: opening a Result', () => {
     expect(asked.filter((each) => each.channel === 'results.prototype.close').map((each) => each.input)).toEqual([{ token: 'viewer-1' }])
   })
 
-  it('until main\'s list is read, Library says so', () => {
+  // worfy-polish ticket 621.
+  it('until main\'s list is read, Library shows the outlines of its tiles', () => {
     mountLibrary(null)
-    expect(within(library()!).getByText('Reading the Results…')).not.toBeNull()
+    const outlines = within(library()!).getByTestId('library-loading')
+    expect(outlines.querySelectorAll('.w-library__tiles .w-results__frame').length).toBeGreaterThanOrEqual(4)
+    // Over them the room of a day's title, so the tiles do not move down when it comes.
+    expect(outlines.querySelector('.w-library__day-title')).not.toBeNull()
+    expect(within(library()!).queryByText('No Results yet.')).toBeNull()
+    cleanup()
+    mountLibrary([])
+    expect(within(library()!).queryByTestId('library-loading')).toBeNull()
+    expect(within(library()!).getByText('No Results yet.')).not.toBeNull()
+  })
+
+  it('a list that was not read says why, and Retry reads it again', async () => {
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const { invoke } = bridge
+    bridge.invoke = (channel, input) => (channel === 'results.get' ? Promise.resolve({ ok: false, error: 'the disk is full' }) : invoke(channel, input))
+    render(<LibraryHost />)
+    act(() => openLibrary(PROJECT))
+    await settle()
+    expect(within(library()!).getByRole('alert').textContent).toContain('The Results were not read: the disk is full')
+    bridge.invoke = invoke
+    list = [card('c1', HOUR)]
+    const retry = within(library()!).getByRole('button', { name: 'Retry' })
+    retry.focus()
+    fireEvent.click(retry)
+    // The button pressed is gone: the keyboard stays in the window, on its search.
+    expect(document.activeElement).toBe(within(library()!).getByRole('searchbox'))
+    await settle()
+    expect([within(library()!).queryByRole('alert'), libraryTiles().length]).toEqual([null, 1])
   })
 })
 

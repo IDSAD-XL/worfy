@@ -261,6 +261,14 @@ export async function chooseRun(run: string): Promise<void> {
   await openRun(projectId, run)
 }
 
+/** Retry of a read that failed: of the list, or of the timeline of the chosen Run. */
+export async function readRunsAgain(): Promise<void> {
+  const { projectId, runs, run, epic } = useRunHistory.getState()
+  if (projectId === null) return
+  if (run === null || runs === undefined || runs.length === 0) await showRuns(projectId, run ?? undefined, epic ?? undefined)
+  else await chooseRun(run)
+}
+
 /**
  * The window left the view: main stops sending this Run's timeline, and a list or a timeline main
  * answers later opens nothing. What is on screen stays, for returnToRunHistory.

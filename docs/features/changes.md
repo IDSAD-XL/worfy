@@ -31,7 +31,9 @@ rebase goes on. A worktree with a detached `HEAD` and no rebase belongs to no Ti
 A repository git could not read — a folder of another owner, a run that did not finish in time, a folder that is gone —
 is not left out: its answer has no files and carries the words of git («git worktree failed: fatal: detected dubious
 ownership…»), and the Ticket's other repositories are shown. The view says «Ticket … has no worktree or branch to read»
-only when git answered in every repository and the Ticket has neither there.
+only when git answered in every repository and the Ticket has neither there. While the list of files is read, the outlines of
+the tree and of the diff stand in their places, in Review mode too; when it was not read at all, the view says "The changes
+were not read: <reason>" with **Retry**.
 
 #### The base
 

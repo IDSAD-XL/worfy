@@ -975,15 +975,17 @@ describe('the status line', () => {
     expect(screen.queryByTestId('pr-inbox-next')).toBeNull()
   })
 
-  it('before the first read the view says it is reading, not that there are no pull requests', async () => {
+  it('before the first read the view shows the outlines of the list and the pane, not that there are no pull requests', async () => {
     await body(snapshotOf('web-00000001', { groups: [], readAt: null }))
-    expect(screen.getByTestId('pr-inbox-status').textContent).toContain('Reading pull requests…')
+    expect(screen.getByTestId('pr-inbox-loading').textContent?.trim()).toBe('')
+    expect(screen.queryByText(/Reading pull requests/u)).toBeNull()
     expect(screen.queryByText('No open pull requests and no review requests.')).toBeNull()
   })
 
   it('an empty inbox after a read says so calmly, with no list and no pane', async () => {
     await body(snapshotOf('web-00000001', { groups: [] }))
     expect(screen.getByTestId('pr-inbox-empty').textContent).toContain('No open pull requests and no review requests.')
+    expect(screen.queryByTestId('pr-inbox-loading')).toBeNull()
     expect(screen.queryAllByTestId('pr-inbox-group')).toHaveLength(0)
     expect(screen.queryByTestId('pr-inbox-pane')).toBeNull()
   })

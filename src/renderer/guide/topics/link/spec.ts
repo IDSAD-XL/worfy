@@ -96,6 +96,6 @@ export const LINK_FLOW: SceneSpec = {
     // The missed events come down into RemoteCalls' top, right of the Edges to the linked handlers,
     // so their label stands clear of the request's.
     { from: 'remote', to: 'stream', label: 'goOn', fromShift: -14, toShift: 10 },
-    { from: 'stream', to: 'remote', label: 'missed', fromShift: -10, toSide: 'top', toShift: 70 },
+    { from: 'stream', to: 'remote', label: 'missed', fromShift: -10, toSide: 'top', toShift: 70, labelAt: 0.44 },
   ],
 }

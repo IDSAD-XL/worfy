@@ -11,11 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { DetailedButton } from '../../src/renderer/session/DetailedButton'
 import { foldTranscript, rowOrder } from '../../src/shared/chat/fold'
+import { compactRows, type TranscriptRow } from '../../src/shared/chat/work-rows'
 import { acceptAgentEvent } from '../../src/renderer/session/store'
 import { Transcript } from '../../src/renderer/session/Transcript'
 import { extensionTypes, findItems, rowMatches } from '../../src/renderer/session/transcript-find'
 import { detailedKey, detailedRenamed, useDetailed, useSessionDetailed } from '../../src/renderer/session/transcript-view'
-import { compactRows, type TranscriptRow } from '../../src/renderer/session/work-rows'
 
 const T0 = Date.parse('2026-12-28T06:51:00.000Z')
 /** `events` one second apart. */

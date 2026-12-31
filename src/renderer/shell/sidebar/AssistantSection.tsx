@@ -2,7 +2,8 @@ import { useEffect } from 'react'
 import { AssistantPanel } from '../../assistant/AssistantPanel'
 import { showsAssistant, worksOn } from '../../assistant/home'
 import { Spark } from '../../assistant/icons'
-import { followAssistant, useAssistant } from '../../assistant/useAssistant'
+import { followAssistant, readAssistantAgain, useAssistant } from '../../assistant/useAssistant'
+import { LoadFailed, SkeletonMessages } from '../../theme/kit/Skeleton'
 import { SidebarSection } from '../SidebarSection'
 import '../../assistant/assistant.css'
 
@@ -25,6 +26,7 @@ export function RailIcon() {
 
 export default function AssistantSection() {
   const view = useAssistant((state) => state.view)
+  const failed = useAssistant((state) => state.failed)
   useEffect(() => { return followAssistant() }, [])
   const there = worksOn(view?.home)
   const scope = view === null ? null : view.home?.trouble !== undefined ? `On ${there ?? 'another machine'}` : view.on ? (there === null ? 'This machine' : `On ${there}`) : `Off on ${there ?? 'this machine'}`
@@ -33,7 +35,14 @@ export default function AssistantSection() {
       {!showsAssistant(view) ? (
         <p className="w-sidebar-section__empty">Assistant works with the Projects of its own machine. Open it there.</p>
       ) : view === null ? (
-        <p className="w-sidebar-section__empty">Loading…</p>
+        <div className="w-asst-reading">
+          {failed === null ? (
+            // Main of this Machine keeps the Assistant's screen, whatever Machine the window shows.
+            <SkeletonMessages what="Assistant" here testId="chat-loading" />
+          ) : (
+            <LoadFailed text="Assistant was not read" reason={failed} onRetry={readAssistantAgain} />
+          )}
+        </div>
       ) : (
         <AssistantPanel view={view} />
       )}

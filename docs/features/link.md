@@ -148,7 +148,8 @@ An iPhone with the worfy app can be a Linked machine. It has the same code, the 
 levels, Off at first, and the same Remove as a computer. It is a screen without Projects: it connects by itself while
 worfy is open on it, and leaves when that is closed.
 
-- **It is linked from the iPhone.** Type there the address and the code that "Link a machine" shows here. The iPhone
+- **It is linked from the iPhone.** Open "Link a machine" here. In its own network the iPhone lists this computer by name;
+  elsewhere type the address shown here. Then type the code. The iPhone
   shows no code and needs no port. The window then says `Linked with <name>. Choose what this iPhone may do in Settings →
   Machines.`
 - **worfy does not call it.** No dial, no Bonjour search, no question about its Autopilot runs or about what waits on
@@ -160,9 +161,17 @@ worfy is open on it, and leaves when that is closed.
 - **It learns the addresses of this computer.** Once connected it gets the local-network addresses and the Tailscale
   ones, and gets them again when they change, so an iPhone linked at home finds the computer on the road too. No other
   Linked machine gets that list, and no log has it. "Link through Tailscale" has to be on here for a connection over
-  Tailscale; the iPhone has no such setting. Known limit: when the port of worfy was taken at its start and the system
-  picked another, an iPhone that was away does not know it. It stays Offline until the new address is typed on it, for
-  worfy does not call it.
+  Tailscale; the iPhone has no such setting. When the port of worfy was taken at its start and the system
+  picked another, the iPhone finds the new one by itself in the network of this computer. Known limit: on the road it does not.
+  It stays Offline until it is back in this network, or until the new address is typed on it ("Change address"): worfy does not call it.
+- **A drop of less than ten seconds goes unnoticed**, as between two computers: the iPhone goes on where it was. After a longer one it reads
+  again. While worfy is in front on it, it keeps trying, and it says which it is: not reachable and when it was last there, asleep, access off, read
+  only, or one of the two needs an Update.
+- **Forgetting works from both sides.** Remove here deletes the key on the iPhone the next time it connects. "Forget this computer" on the
+  iPhone asks first and takes it off the list here. When this computer cannot be reached then, the iPhone says that it stays in the list here until it
+  is removed. Linked again, it is the same iPhone, not a second one.
+- **An app that was deleted** leaves its links on the iPhone, for iOS keeps them. Installed again, the app names the computers and asks: go on with
+  them, or delete them and link anew.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
@@ -558,6 +567,19 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   `brief`, there and in `claudeHome.transcript` and `claudeHome.subagentTranscript`, cuts a tool's output, and the texts of
   its input together, to 2,000 characters. The cut comes after Masking. A cut event carries `cut`, the number of characters
   it lacks, and the reader gets the rest by the same read without `brief`, from the place of that event's line.
+- **A phone reads all Projects at once.** `home.watch` answers what the first pages of the phone show of every Project in
+  one message: the Asks it can answer here, how many things wait at the computer, the run of Autopilot, the chats that live
+  and what each does, the Tickets done last, the newest Results and the runs of Schedules within 24 hours (worfy-mobile
+  ticket 17). Then it sends `home.pushed`, at most once a second, with only the Projects that changed; a Project whose
+  chats merely take their next step goes at most once in 5 seconds. For 20 Projects of a usual computer the answer is
+  about 55 KB. A phone with Read only gets it too; a computer and a window are refused, they have the channels of each
+  Project. Each field stands in the schema by name, each list has a longest length, and texts are masked. A Project kept on
+  this Machine only is not in the answer, and nothing counts it. While no phone is subscribed, main reads, follows and times
+  nothing for it. Results are not followed even then: they are read at the subscription and every 5 minutes, one Project
+  after another, so a new one comes up to 5 minutes late. An answer waits for its sources for 2 seconds in all. What one that
+  takes longer, or cannot be read, told last stands until it answers; its fields are empty only while it never did. An answer
+  of a chat, or the input of a call, over 100,000 characters is not shown: it is too long to be masked whole each time. A
+  Project that does not fit the schema goes by its name alone, and the log says so once.
 - **An answer of a newer shape fails on an older build.** The calling side checks a call's answer against the
   channel's output schema (`src/main/link/remote-calls.ts`). When a newer build widens an answer, a window of an older
   build gets "answered outside the contract" for that call; the call itself has run. The protocol version stays: the
@@ -598,6 +620,7 @@ per retry.
 | The list of Linked machines; switches and levels | `src/main/link/store.ts`, `src/main/link/settings.ts` |
 | Calls from a Linked machine, its two clients | `src/main/link/ipc-adapter.ts` |
 | Which Sessions a Linked machine hears; the cut texts of tools | `src/main/agent/follow.ts`, `src/main/agent/brief.ts` (tests: `test/contract/agent-follow.test.ts`) |
+| All Projects for a phone: the contract, the state and the line of a Project, the reading of a newer answer; the sources in main | `src/shared/ipc/home.ts`, `src/shared/home/`, `src/main/ipc/home.ts`, `src/main/home/` (tests: `test/contract/link-home.test.ts`, `test/contract/home-app.test.ts`, `test/unit/home-read.test.ts`, `test/unit/home-limits.test.ts`, `test/unit/home-shared.test.ts`) |
 | Calls to a Linked machine, the epoch, the level it gave | `src/main/link/remote-calls.ts` |
 | Paths inside Projects; Projects local to this Machine | `src/main/link/caller.ts` |
 | Keep awake; sleep messages; the journal | `src/main/link/keep-awake.ts`, `src/main/link/sleep-notice.ts`, `src/main/link/log-file.ts` |

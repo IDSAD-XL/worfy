@@ -56,6 +56,9 @@ the plugin, where `lib/` lies next to `bin/` and `hooks/`.
   the worfy app keeps a copy (`src/shared/workflow/verdict.mjs`) held to it by the shared fixtures
   `bin/tests/fixtures/verdict/cases.json`.
 - `evidence.cjs` — the Evidence lines of a ticket's "done" section, their grammar and the state of an item, read and written by `bin/ticket` (`bin/TICKETS.md`, "Evidence").
+- `recipe.cjs` — the Check recipes of manual items: the form of a recipe, the paths it may name and the section of a document
+  it quotes, read by `bin/check-recipe` (`bin/TICKETS.md`, "Check recipe"); the worfy app keeps a copy held to it by
+  `bin/tests/fixtures/recipe/cases.json`.
 - `privacy.cjs` — the privacy rules (home folder paths with a user name, host names, Tailscale addresses,
   UUIDs, email addresses, tokens, the personal deny list) and the masking of what they find:
   `bin/evidence-check` runs them over what a branch adds; the API is in the header of the file.

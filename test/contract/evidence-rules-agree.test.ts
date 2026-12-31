@@ -23,6 +23,8 @@ interface HarnessItem {
   evidence: { kind: string; verdict: string; ref: string; platform: string; copy: string; sha: string; scrub: string | null; line: number }[]
   errors: string[]
   line: number
+  end: number
+  check?: string
 }
 
 interface HarnessEvidenceRules {
@@ -73,6 +75,7 @@ function harnessItems(markdown: string, headings?: { doneSection?: string; manua
       evidence: item.evidence,
       errors: item.errors,
       line: item.line,
+      ...(item.check === undefined ? {} : { check: item.check }),
       state: state.state,
       reason: state.reason ?? null,
     }
@@ -147,6 +150,37 @@ describe('the Evidence rules of the Harness and of worfy agree', () => {
       expect(ours).toEqual(harnessItems(markdown, headings))
       expect(ours).toMatchObject(expected)
     }
+  })
+
+  // worfy-guided-acceptance ticket 02: the line that names the item's Check recipe. A wrong one is `check-recipe`'s to
+  // tell: as an unreadable line it would take the proof from an item that has one.
+  it('both read the check line of an item: the first that names a recipe, and no other', () => {
+    const markdown = readFileSync(join(FIXTURES, 'en', '02-check-lines.md'), 'utf8')
+    const ours = evidenceItems(markdown)
+    expect(ours).toStrictEqual(harnessItems(markdown))
+    expect(ours.map((item) => item.check)).toEqual(['../checks/02-1.json', '../checks/02-2.json', '../checks/02-3.json', '../checks/02-4.json', undefined, '../checks/02-6.json', undefined])
+    expect(ours.map((item) => 'check' in item)).toEqual([true, true, true, true, false, true, false])
+    expect(ours.map((item) => item.errors)).toEqual(ours.map(() => []))
+    expect(ours.map((item) => item.state)).toEqual(['not-verified', 'verified', 'failed', 'verified', 'verified', 'not-verified', 'not-verified'])
+  })
+
+  it('a check line changes no text, hash, state or number of an item', () => {
+    const markdown = readFileSync(join(FIXTURES, 'en', '02-check-lines.md'), 'utf8')
+    const without = markdown.replace(/^[ \t]*- check:.*\n/gmu, '')
+    expect(without).not.toContain('- check:')
+    // The lines of the file move up, so the numbers of the lines are left out.
+    const plain = (text: string): unknown[] =>
+      evidenceItems(text).map((item) => ({ ...item, check: undefined, line: 0, hash: itemTextHash(item.text), evidence: item.evidence.map((fact) => ({ ...fact, line: 0 })) }))
+    expect(plain(markdown)).toEqual(plain(without))
+    expect(evidenceItems(markdown)[0]!.text).toBe('(manual) The page reads well in both themes, its text goes on on a continuation line.')
+  })
+
+  it('the Harness counts a check line, a wrong one too, to the block of the item: `ticket evidence` writes after it', () => {
+    const markdown = readFileSync(join(FIXTURES, 'en', '02-check-lines.md'), 'utf8')
+    const lines = markdown.split('\n')
+    const items = harness.parseDoneSection(markdown)
+    expect(lines[items[0]!.end - 1]).toBe('  - check: ../checks/02-1.json')
+    expect(harness.parseDoneSection('## Done when\n\n- [ ] One\n  - check: nothing\n')[0]!.end).toBe(4)
   })
 
   // The app sends the hash of the item the owner decided on, and the skill owner-check compares it with its own.

@@ -218,6 +218,15 @@ export function shownReason(channel: string, error: string): string {
 }
 
 /**
+ * An `error` whose channel the place that shows it does not know, without the channel's name: "docs.open failed: the
+ * folder is gone" of a handler that threw, "claudeHome.live: Mini is unreachable" of the link (worfy-link ticket 09). Any
+ * other text as it is: "settings.json: ..." names a file.
+ */
+export function readableReason(error: string): string {
+  return error.replace(/^(?:[a-z]\w*(?:\.\w+)+ failed: |[\w.]+: (?=.+ (?:is unreachable|did not answer in time)$))/u, '')
+}
+
+/**
  * What the preload exposes as `window.worfy`. It is untyped by channel on purpose: the preload
  * does not know the channel list. Typed wrappers live in src/renderer/ipc.ts.
  */

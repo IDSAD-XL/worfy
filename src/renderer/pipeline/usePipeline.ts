@@ -51,20 +51,24 @@ function ensureSubscribed(): void {
   }
 }
 
+function read(root: string, visiting: () => boolean): void {
+  void invoke('pipeline.get', { root }).then((result) => {
+    // Everyone left while main was computing; the close below already went out.
+    if (!visiting()) return
+    const newer = early.get(root)
+    early.delete(root)
+    if (result.ok) setEntry(root, { snapshot: newer ?? result.value, error: undefined })
+    else {
+      console.error(`pipeline.get ${root} failed:`, result.error)
+      setEntry(root, { snapshot: undefined, error: result.error })
+    }
+  })
+}
+
 const copies = keepCopies({
   open(root, visiting) {
     ensureSubscribed()
-    void invoke('pipeline.get', { root }).then((result) => {
-      // Everyone left while main was computing; the close below already went out.
-      if (!visiting()) return
-      const newer = early.get(root)
-      early.delete(root)
-      if (result.ok) setEntry(root, { snapshot: newer ?? result.value, error: undefined })
-      else {
-        console.error(`pipeline.get ${root} failed:`, result.error)
-        setEntry(root, { snapshot: undefined, error: result.error })
-      }
-    })
+    read(root, visiting)
   },
   close(root) {
     early.delete(root)
@@ -83,6 +87,14 @@ const copies = keepCopies({
       return { byRoot: rest }
     }),
 })
+
+/** Retry of a read that failed, for every view that shows the Project at `root`. */
+export function readPipelineAgain(root: string): void {
+  const visit = copies.visit(root)
+  if (visit === undefined) return
+  setEntry(root, EMPTY)
+  read(root, () => copies.visit(root) === visit)
+}
 
 /** The Pipeline and Stages of the Project at `root`, kept current while the calling component is mounted. */
 export function usePipeline(root: string | undefined): PipelineEntry {

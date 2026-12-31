@@ -408,6 +408,8 @@ jobs:
           WORFY_TEST_FILES: ${{ needs.changes.outputs.changed-tests }}
           WORFY_TEST_EXCLUDE: test/contract/harness-scripts-1.test.ts test/contract/harness-scripts-2.test.ts test/contract/harness-scripts-3.test.ts test/contract/harness-scripts-4.test.ts
           NAMES: ${{ needs.changes.outputs.changed-test-names }}
+          # Tells main-thread-budget.test.ts that its scenarios are left out on purpose.
+          WORFY_TESTS_BY_NAME: 'yes'
         run: |
           pnpm test "--shard=$SHARD" --repeats 9 -t "$NAMES" --reporter=default --reporter=github-actions --reporter=json "--outputFile.json=$RUNNER_TEMP/repeated.json"
           node scripts/ci-scope.mjs --repeated "$RUNNER_TEMP/repeated.json" "$NAMES"

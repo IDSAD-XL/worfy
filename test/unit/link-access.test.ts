@@ -271,6 +271,16 @@ describe('the initial marks', () => {
     })
   })
 
+  // worfy-mobile ticket 17: a phone alone is answered (src/main/ipc/home.ts, test/contract/link-home.test.ts).
+  it('the Projects of a phone: home.watch, home.unwatch and home.pushed are `project` and `read`, and the domain has no other channel', () => {
+    const home = Object.fromEntries(channels.filter((channel) => channel.name.startsWith('home.')).map((channel) => [channel.name, [channel.kind, channel.access, channel.use]]))
+    expect(home).toEqual({
+      'home.watch': ['invoke', 'project', 'read'],
+      'home.unwatch': ['invoke', 'project', 'read'],
+      'home.pushed': ['event', 'project', 'read'],
+    })
+  })
+
   // worfy-polish ticket 208: Run at a code block runs a command with the owner's rights, so only a window of this Machine.
   it('Run at a code block: every terminal.snippet channel and event is `local`', () => {
     const snippet = channels.filter((channel) => channel.name.startsWith('terminal.snippet.'))
@@ -424,6 +434,9 @@ describe('the read-or-write mark of `project` channels', () => {
     'integrations.tools',
     // Read-only gh, as checks.get: the cross-machine gate queue (worfy-windows ticket 17).
     'gateQueue.get',
+    // The Projects of the computer in one masked answer for a phone (worfy-mobile ticket 17): what the calls of each Project read.
+    'home.unwatch',
+    'home.watch',
     // A stored image for the window of a Linked machine that shows it (worfy-canvas ticket 24): reading, as cards.file.
     'images.file',
     // The candidates of «Archive finished sessions now»: the registry and the transcripts are read;

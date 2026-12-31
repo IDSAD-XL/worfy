@@ -43,6 +43,12 @@ export function readSchedules(): Promise<void> {
   return asking
 }
 
+/** Retry of a read that failed: the reason goes, and the view says that it reads. */
+export function readSchedulesAgain(): void {
+  useSchedulesStore.setState({ error: null })
+  void readSchedules()
+}
+
 let started = false
 
 /** Subscribes to the changes and reads the list, once per window load: the badge needs it before the view opens. */
