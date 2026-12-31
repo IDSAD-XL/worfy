@@ -48,6 +48,12 @@ Source: владелец, 2026-12-31: «Непонятно, это баг или
   - evidence: screenshot pass · `../evidence/621-chat-results-dark.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/621-library-light.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/621-library-dark.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/621-long-wait-light.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/621-long-wait-dark.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/621-failed-light.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/621-failed-dark.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/621-panel-narrow-light.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
+  - evidence: screenshot pass · `../evidence/621-panel-narrow-dark.png` · mac dev · 7119d2712435a1a15f7e0da43dda266354ba6d51 · scrub: 2026-12-31
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Где в коде
@@ -66,7 +72,7 @@ Source: владелец, 2026-12-31: «Непонятно, это баг или
 - **Свои кольца убраны** у Epic returns, Ticket path, Update и pull request review, а заодно у Health и переключателя Project-ов: они стояли на том же стиле, что и Update.
 - **Сверх текста ticket-а.** Id прошлой Session Orchestrator-а лежит в Layout Canvas-а. Пока Layout не пришёл, чат тоже показывает контуры, а не прочитался — причину и Retry.
 - **Mutant-ы, все шесть пойманы, 14 красных:** чтение не сообщается; чат говорит «пусто», не зная Session; отказ `results.get` не запоминается; отказ `assistant.open` не запоминается; имя Linked machine стоит и там, где читает эта машина; контуры видны сразу.
-- **Картинки.** Сняты в headless Chrome с настоящими стилями, без окна worfy; просмотрел их агент. Кроме четырёх в Evidence: долгое ожидание (`621-long-wait-*`), отказ (`621-failed-*`), панель в 220 px (`621-panel-narrow-*`), каждая в двух темах. Results при ширине 287 px занимают 283,9 px и с контурами, и с плитками. В панели 220 px заголовок плитки занимает две строки, и Results при ответе растут на 34 px.
+- **Картинки.** Сняты в headless Chrome с настоящими стилями, без окна worfy; просмотрел их агент. Кроме чата с Results и библиотеки сняты долгое ожидание (`621-long-wait-*`), отказ (`621-failed-*`), панель в 220 px (`621-panel-narrow-*`), каждая в двух темах. Results при ширине 287 px занимают 283,9 px и с контурами, и с плитками. В панели 220 px заголовок плитки занимает две строки, и Results при ответе растут на 34 px.
 - **Проверки.** Типы, eslint изменённых папок, проверки docs и личных данных, test-ы стилей и все test-ы, которые называют изменённые файлы renderer-а, — exit 0. Каждый изменённый файл test-ов прошёл отдельно с `--repeats 9`, кроме `session-view.test.tsx`: с девятью повторами процессу не хватило памяти, с двумя — exit 0. Без правки это не сравнивалось.
 - **Замечено, не тронуто.** `src/renderer/epic-overview/MaterialsTab.tsx` ещё пишет «Reading the Results…» (ticket 622). Если в последнем прочитанном куске нет ни одного сообщения, чат пишет «No messages yet» и не предлагает «Load earlier».
 - **Не проверено.** Окно Electron, e2e (два спека изменены только в имени класса кольца), Windows, весь `pnpm test`, весь `pnpm lint` и gate fast: весь набор test-ов на этом Mac агентам запрещён, его держит `ci-ok`.
