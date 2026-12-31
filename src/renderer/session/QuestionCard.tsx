@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
-import { pickAnswers, type Question, type QuestionPick } from '../../shared/agent/questions'
+import { EMPTY_PICK as EMPTY, pickAnswers, picksToSend as sent, pickWithOther as withOther, type Question, type QuestionPick, toggledPick as toggled } from '../../shared/agent/questions'
 import { answerProblem } from '../../shared/ipc/linked'
 import { isNotMasked } from '../../shared/masking/unreadable'
 import { invoke, windowMachine } from '../ipc'
@@ -66,8 +66,6 @@ const OUTCOME: Record<Resolution['outcome'], string> = {
   cancelled: 'Cancelled',
 }
 
-const EMPTY: QuestionPick = { selected: [], other: null }
-
 /** How a request was resolved, from the Session's events; null while it is open. */
 function useResolution(sessionId: string | null, requestId: string): Resolution | null {
   const { events } = useSessionLog(sessionId)
@@ -79,21 +77,6 @@ function useResolution(sessionId: string | null, requestId: string): Resolution 
     return null
   }, [events, requestId])
 }
-
-/** A pick with `label` chosen: the only one of a single-choice question (the "Other" text goes), one more of a multiSelect one. */
-function toggled(question: Question, pick: QuestionPick, label: string): QuestionPick {
-  if (!question.multiSelect) return { selected: [label], other: null }
-  return { ...pick, selected: pick.selected.includes(label) ? pick.selected.filter((each) => each !== label) : [...pick.selected, label] }
-}
-
-/** A pick with the "Other" text typed: for a single-choice question it replaces the option picked. */
-function withOther(question: Question, pick: QuestionPick, text: string): QuestionPick {
-  if (!question.multiSelect && text.trim() !== '') return { selected: [], other: text }
-  return { ...pick, other: text }
-}
-
-/** The picks as main takes them: blank "Other" text is none. */
-const sent = (picks: readonly QuestionPick[]): QuestionPick[] => picks.map(({ selected, other }) => ({ selected, other: other !== null && other.trim() !== '' ? other : null }))
 
 /** The inside of the option at `index`: 1–4 pick the first four. */
 const optionText = ({ label, description }: Question['options'][number], index: number, multi: boolean): ReactNode => <AnswerOption sign={index < 4 ? `${index + 1}` : ''} label={label} description={description} multi={multi} />
