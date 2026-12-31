@@ -1,17 +1,21 @@
 // The Projects of a made-up computer (computer.ts), with invented names: what waits, works, is stopped and is quiet, an Autopilot
 // that can be told things, and a history. A press changes the list and tells the phone, as worfy does; never the other way.
 import type { z } from 'zod'
+import type { OpenRequestEvent } from '../../../src/shared/agent/events'
 import type { Ask } from '../../../src/shared/asks/asks'
+import type { agentPermission, agentRequests } from '../../../src/shared/ipc/agent'
 import { type autopilotDiscard, type autopilotForceStop, type autopilotResume, type autopilotStart, type autopilotStop } from '../../../src/shared/ipc/autopilot'
 import type { claudeHomeClose, claudeHomeSessions, HistorySession } from '../../../src/shared/ipc/claude-home'
 import { type Home, type HomeChat, type homePushed, type HomeProject, type HomeRun, type homeWatch } from '../../../src/shared/ipc/home'
+import { REQUESTS } from './needs'
 
 /**
  * `usual`, or what is special about it. `waits`: its run waits for a busy Orchestrator. `stuck`: its run was cut off and cannot be
  * discarded. `lost`: the connection ends in the middle of Stop. `unread`: it cannot read its lists until it is asked for a history
- * the second time.
+ * the second time. `asks`: its agents ask for each kind of thing, one of them twice. `taken`: somebody at the computer is always
+ * faster with an answer. `broken`: the connection ends in the middle of one. `refuses`: it refuses each.
  */
-export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many'
+export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses'
 
 /** What the computer answers on a channel; `undefined`: it does not know the channel. An error it throws is its answer too. */
 export type Answers = Map<string, (input: Record<string, unknown>) => unknown>
@@ -45,7 +49,7 @@ const RETURNS = project('returns-shop', {
   asks: [
     ask('o1', { title: 'Orchestrator', text: 'A return after 30 days: refuse it, or let the shop decide each time?', target: { kind: 'session', sessionId: 'live-returns-orchestrator' } }),
     ask('a1', { verb: 'Allow', kind: 'permission', title: 'Print the return label', text: 'Bash: npm install label-printer@4', since: ago(3), target: { kind: 'session', sessionId: 'live-label', requestId: 'r1' } }),
-    ask('q1', { title: 'Words of the refund mail', text: 'Two texts are ready, a short one and one that names the day the money comes. Which one goes out?', since: ago(47), target: { kind: 'session', sessionId: 'live-mail' } }),
+    ask('q1', { title: 'Words of the refund mail', text: 'Two texts are ready, a short one and one that names the day the money comes. Which one goes out?', since: ago(47), target: { kind: 'session', sessionId: 'live-mail', requestId: 'q1' } }),
   ],
   counts: { review: 2, accept: 1, waits: 5 },
   run: RUN,
@@ -59,6 +63,16 @@ const RETURNS = project('returns-shop', {
   ],
   finished: [{ epic: 'returns', num: 17, title: 'A refund goes to the card', at: ago(33), pr: 212 }],
 })
+
+const permission = { verb: 'Allow', kind: 'permission' } as const
+/** More of what waits: a second request of one chat, several questions at once, a proposal, one this app does not know, and one that is over. */
+const MORE_ASKS = [
+  ask('a2', { ...permission, title: 'Print the return label', text: 'Bash: cat > labels/table.csv <<EOF', target: { kind: 'session', sessionId: 'live-label', requestId: 'r2' } }),
+  ask('q2', { title: 'A return is undone by the customer', text: 'Until when can a customer undo a return?', target: { kind: 'session', sessionId: 'live-undo', requestId: 'q2' } }),
+  ask('p1', { ...permission, title: 'The list of returns', text: 'Profile change proposed: commands.test', target: { kind: 'session', sessionId: 'live-list', requestId: 'p1' } }),
+  ask('s1', { ...permission, title: 'The form takes a photo', text: 'Signs the build', target: { kind: 'session', sessionId: 'live-photo', requestId: 's1' } }),
+  ask('g1', { ...permission, title: 'The basket keeps its goods', text: 'Bash: npm test', target: { kind: 'session', sessionId: 'live-photo', requestId: 'g1' } }),
+]
 
 const QUIET = ['orchard', 'tide-table', 'paper-boat', 'kite-club', 'night-train', 'salt-map']
 const usual = (): HomeProject[] => [
@@ -84,6 +98,8 @@ function made(kind: MadeKind): HomeProject[] {
     case 'cut':
     case 'stuck':
       return [lantern, { ...quietly, run: { ...RUN, status: 'stopped', cutOff: true, endsBy: null, tickets: [] } }, ...rest]
+    case 'asks':
+      return [lantern, { ...returns, asks: [...returns.asks, ...MORE_ASKS], counts: { ...returns.counts, waits: returns.counts.waits + MORE_ASKS.length } }, ...rest]
     case 'many':
       return Array.from({ length: 20 }, (_, n) => {
         const one = n % 4 === 0 ? returns : n % 4 === 1 ? lantern : project(QUIET[n % QUIET.length]!, { at: ago(60 * n), finished: rest[0]!.finished })
@@ -107,10 +123,25 @@ type Answer<C extends { output: z.ZodType }> = z.input<C['output']>
 export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: string, payload: unknown) => void; lose: () => void }): Answers {
   let home: Home = { projects: made(kind) }
   let version = 1
-  const change = (id: unknown, run: HomeRun | null): void => {
-    home = { projects: home.projects.map((one) => (one.id === id ? { ...one, run, orchestrator: run?.status === 'running' ? one.orchestrator : (one.orchestrator && { ...one.orchestrator, state: 'idle', tasks: 0 }) } : one)) }
+  const list = (next: (project: HomeProject) => HomeProject): void => {
+    home = { projects: home.projects.map(next) }
     version += 1
     push('home.pushed', { version, result: { ok: true, value: home } } satisfies z.input<(typeof homePushed)['payload']>)
+  }
+  const change = (id: unknown, run: HomeRun | null): void =>
+    list((one) => (one.id === id ? { ...one, run, orchestrator: run?.status === 'running' ? one.orchestrator : (one.orchestrator && { ...one.orchestrator, state: 'idle', tasks: 0 }) } : one))
+  /** What was answered: each counts once, also here. */
+  const over = new Set<string>()
+  const waiting = (sessionId: unknown): readonly OpenRequestEvent[] => (REQUESTS[String(sessionId)] ?? []).filter(({ requestId }) => !over.has(requestId))
+  function takes({ sessionId, requestId }: Record<string, unknown>): Answer<typeof agentPermission> | undefined {
+    if (kind === 'broken') return void lose()
+    if (kind === 'refuses') throw new Error('agent.permission: worfy closes and takes no answers')
+    const waits = waiting(sessionId).some((each) => each.requestId === requestId)
+    over.add(String(requestId))
+    const isIt = ({ target }: Ask): boolean => target.kind === 'session' && target.requestId === requestId
+    // The list is told later, as at a real computer.
+    setTimeout(() => list((one) => (one.asks.some(isIt) ? { ...one, asks: one.asks.filter((each) => !isIt(each)), counts: { ...one.counts, waits: one.counts.waits - 1 }, live: one.live.map((each) => (each.sessionId === sessionId && waiting(sessionId).length === 0 ? { ...each, state: 'busy', now: 'It goes on.' } : each)) } : one)), 700)
+    return { answered: waits && kind !== 'taken' }
   }
   /** The state of the run as worfy answers it; what the list shows comes after it. */
   const state = (projectId: unknown, over: object = {}): Answer<typeof autopilotStop> => ({
@@ -130,7 +161,10 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
       if (kind === 'unread') setTimeout(() => change(null, null), 700)
       return { live: [], history: history(kind === 'many' ? 200 : String(projectRoot).endsWith('returns-shop') ? 9 : 2) }
     },
-    'claudeHome.close': (): Answer<typeof claudeHomeClose> => ({ closed: true }),
+    'agent.requests': ({ sessionId }: Record<string, unknown>): Answer<typeof agentRequests> => ({ requests: [...waiting(sessionId)] }),
+    'agent.permission': takes,
+    'agent.answerQuestion': takes,
+    'claudeHome.close':(): Answer<typeof claudeHomeClose> => ({ closed: true }),
     'autopilot.stop': ({ projectId }: Record<string, unknown>): Answer<typeof autopilotStop> | undefined => {
       if (kind === 'lost') return void lose()
       // Without a Ticket in work there is nothing to wait for.

@@ -1,0 +1,405 @@
+// An answer given on the phone (src/data/needs.ts). First against a real link service of worfy, its own handlers and its own gate
+// of requests: each kind of answer arrives and counts once, the first of two sides wins, and a connection that breaks off
+// sends nothing twice. Then the four seconds of Undo and what is said, over a computer the test answers for.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PermissionGate } from '../../src/main/agent/permissions'
+import type { SessionRegistry } from '../../src/main/agent/session'
+import { ClientRegistry } from '../../src/main/clients'
+import { agentHandlers } from '../../src/main/ipc/agent'
+import { RemoteCalls } from '../../src/main/link/remote-calls'
+import type { PermissionAsk } from '../../src/main/vendors/session'
+import type { AgentEvent, OpenRequestEvent, PermissionOption } from '../../src/shared/agent/events'
+import type { Question, QuestionPick } from '../../src/shared/agent/questions'
+import type { HomeAsk } from '../../src/shared/home/read'
+import { type BenchMachine, LinkBench } from '../../test/contract/link-bench'
+import { ms } from '../../test/time-scale'
+import { type Answer, createNeeds, HOLD_MS, LATE_MS, type NeedPlace, needsOf, type Needs, pieces, waitsOn } from '../src/data/needs'
+import { type Computers, createComputers, NotConnected } from '../src/link/computers'
+import { Unanswered, WAITS } from '../src/link/connection'
+import { createTransport, type Transport } from '../src/link/transport'
+import { type NodeWire, nodeWire } from './node-wire'
+
+vi.mock('electron', () => ({
+  app: { on: () => undefined, isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', getPath: () => '/' },
+  BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null, fromWebContents: () => null },
+  Notification: class {},
+  dialog: {},
+  shell: {},
+  powerSaveBlocker: { start: () => 0, stop: () => undefined, isStarted: () => false },
+}))
+
+const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: ms(15_000), interval: 10 })
+
+const OPTIONS: PermissionOption[] = [
+  { id: 'allow', label: 'Allow', kind: 'allow' },
+  { id: 'always_allow', label: 'Always allow this command', kind: 'allow_always' },
+  { id: 'deny', label: 'Deny', kind: 'deny' },
+]
+const TEXTS: Question = { question: 'Which text goes out?', header: 'Text', multiSelect: false, options: [{ label: 'The short one', description: 'Two lines', preview: null }, { label: 'The long one', description: '', preview: null }] }
+const DAYS: Question = { question: 'On which days?', header: 'Days', multiSelect: true, options: ['Monday', 'Friday', 'Sunday'].map((label) => ({ label, description: '', preview: null })) }
+const SESSION = 'live-1'
+
+describe('with a real link service', () => {
+  let bench: LinkBench
+  let desk: BenchMachine
+  let wire: NodeWire
+  let computers: Computers
+  let needs: Needs
+  let transport: Transport
+  let gate: PermissionGate
+  let said: AgentEvent[]
+  /** Every answer that reached the computer, whatever became of it, and how often the phone read what waits. */
+  let answered: string[]
+  let reads: number
+  /** Called before the computer takes an answer. */
+  let before: () => void
+
+  beforeEach(async () => {
+    said = []
+    answered = []
+    reads = 0
+    before = () => undefined
+    gate = new PermissionGate((event) => void said.push(event), () => undefined)
+    const session = {
+      id: SESSION,
+      openRequests: () => (reads++, gate.openRequests()),
+      answerPermission: (id: string, option: string) => gate.answer(id, option),
+      answerQuestion: (id: string, picks: readonly QuestionPick[] | null) => gate.answerQuestion(id, picks),
+      maskedAnswer: (text: string | null) => text,
+    }
+    const registry = {
+      get: (id: string) => {
+        if (id !== SESSION) throw new Error(`No Session ${id}`)
+        return session
+      },
+      find: () => session,
+      vendorOf: () => 'claude',
+      masking: null,
+      noteInput: (_id: string, what: string) => (answered.push(what), before()),
+    } as unknown as SessionRegistry
+    const clients = new ClientRegistry(() => [])
+    bench = new LinkBench({ ipcModules: { './agent.ts': () => Promise.resolve(agentHandlers(() => registry)) }, addClient: (client) => clients.add(client) })
+    desk = await bench.machine('desk', { platform: 'mac' })
+    desk.service.settings.set({ projectsAccess: true })
+    new RemoteCalls(desk.service)
+    wire = await nodeWire()
+    computers = createComputers(wire, { build: '1.0.0', waits: { ...WAITS, retry: 20, longest: 100 } })
+    transport = createTransport(computers)
+    needs = createNeeds({ transport, nameOf: () => 'desk', hold: 40 })
+    computers.front(true)
+    await computers.start()
+    const code = await bench.codeOf(desk)
+    expect(await computers.pair(`127.0.0.1:${bench.portOf(desk)}`, code)).toBe('')
+    await until(() => expect(computers.get().computers[0]).toMatchObject({ state: 'on', access: 'off' }))
+    desk.service.settings.setLevel(desk.service.linkedMachines()[0]!.id, 'all')
+    await until(() => expect(computers.get().computers[0]).toMatchObject({ access: 'all' }))
+  })
+  afterEach(async () => {
+    computers.front(false)
+    wire.stop()
+    const leaked = bench.leakedSecrets()
+    await bench.close()
+    expect(leaked).toEqual([])
+  })
+
+  const idOf = (): string => desk.service.machine.id
+  const place = (request: string): NeedPlace => ({ computer: idOf(), session: SESSION, request })
+  const reply = (request: string) => needs.reply(place(request))
+  /** The agent asks to run a command; resolves with what it was told. */
+  function ask(command: string): { id: string; told: Promise<unknown> } {
+    const request: PermissionAsk = { subject: 'Bash', remember: `Bash ${command}`, toolName: 'Bash', toolUseId: command, input: { command }, title: null, description: null, blockedPath: null, suggestions: [], options: OPTIONS, signal: new AbortController().signal }
+    const told = gate.ask(request)
+    return { id: gate.openRequests().at(-1)!.requestId, told }
+  }
+  function question(...questions: Question[]): { id: string; told: Promise<unknown> } {
+    const told = gate.askQuestions({ toolUseId: 't', questions, signal: new AbortController().signal })
+    return { id: gate.openRequests().at(-1)!.requestId, told }
+  }
+
+  it.each<[string, () => { id: string; told: Promise<unknown> }, Answer, string, unknown]>([
+    ['Allow', () => ask('npm test'), { kind: 'option', id: 'allow' }, 'answered a permission request', 'allow'],
+    ['Always allow', () => ask('npm test'), { kind: 'option', id: 'always_allow' }, 'answered a permission request', 'always_allow'],
+    ['Deny', () => ask('npm test'), { kind: 'option', id: 'deny' }, 'answered a permission request', 'deny'],
+    ['one option', () => question(TEXTS), { kind: 'picks', picks: [{ selected: ['The long one'], other: null }] }, 'answered a question', { outcome: 'answered', answers: { [TEXTS.question]: 'The long one' } }],
+    ['own words', () => question(TEXTS), { kind: 'picks', picks: [{ selected: [], other: 'Neither: ask the shop' }] }, 'answered a question', { outcome: 'answered', answers: { [TEXTS.question]: 'Neither: ask the shop' } }],
+    [
+      'several questions, several options and own words',
+      () => question(TEXTS, DAYS),
+      { kind: 'picks', picks: [{ selected: ['The short one'], other: ' ' }, { selected: ['Sunday', 'Monday'], other: 'and holidays' }] },
+      'answered a question',
+      { outcome: 'answered', answers: { [TEXTS.question]: 'The short one', [DAYS.question]: 'Monday, Sunday, and holidays' } },
+    ],
+    ['Decline', () => question(TEXTS), { kind: 'decline' }, 'declined a question', { outcome: 'declined' }],
+  ])('%s arrives, and counts once', async (_what, asks, answer, note, told) => {
+    const one = asks()
+    needs.answer(place(one.id), answer, 'words')
+    needs.answer(place(one.id), answer, 'words')
+    expect(reply(one.id)).toMatchObject({ state: 'held' })
+    expect(await one.told).toEqual(told)
+    await until(() => expect(reply(one.id)).toEqual({ state: 'sent', words: 'words' }))
+    needs.answer(place(one.id), answer, 'words')
+    needs.leave()
+    await new Promise((done) => setTimeout(done, 80))
+    expect(answered).toEqual([note])
+    expect(said.filter(({ type }) => type.endsWith('_resolved'))).toHaveLength(1)
+  })
+
+  it('of two sides the first counts, and the other hears that it is answered: before the phone sends, and while it does', async () => {
+    const [early, late] = [ask('npm test'), ask('npm run build')]
+    needs.answer(place(early.id), { kind: 'option', id: 'allow' }, 'Allow')
+    gate.answer(early.id, 'deny')
+    await until(() => expect(reply(early.id)).toEqual({ state: 'already', words: 'Allow' }))
+    // It read that the request is gone, so nothing was sent.
+    expect(answered).toEqual([])
+
+    before = () => void gate.answer(late.id, 'deny')
+    needs.answer(place(late.id), { kind: 'option', id: 'allow' }, 'Allow')
+    await until(() => expect(reply(late.id)).toEqual({ state: 'already', words: 'Allow' }))
+    expect(answered).toHaveLength(1)
+    expect(await Promise.all([early.told, late.told])).toEqual(['deny', 'deny'])
+  })
+
+  it('two requests of one Session are answered each by itself', async () => {
+    const [first, second] = [ask('npm test'), question(TEXTS)]
+    expect((await needsOf(transport, idOf(), SESSION)).map(({ id, request }) => [id, request?.type])).toEqual([[first.id, 'permission_request'], [second.id, 'question_request']])
+    needs.answer(place(second.id), { kind: 'picks', picks: [{ selected: ['The short one'], other: null }] }, 'The short one')
+    needs.answer(place(first.id), { kind: 'option', id: 'deny' }, 'Deny')
+    expect(await Promise.all([first.told, second.told])).toEqual(['deny', { outcome: 'answered', answers: { [TEXTS.question]: 'The short one' } }])
+  })
+
+  it('Undo sends nothing, and the request can be answered another way', async () => {
+    const one = ask('npm test')
+    needs.answer(place(one.id), { kind: 'option', id: 'allow' }, 'Allow')
+    needs.undo(place(one.id))
+    expect(reply(one.id)).toBeUndefined()
+    await new Promise((done) => setTimeout(done, 120))
+    expect([answered, reads]).toEqual([[], 0])
+    needs.answer(place(one.id), { kind: 'option', id: 'deny' }, 'Deny')
+    expect(await one.told).toBe('deny')
+  })
+
+  it('an app that leaves the front sends what it holds at once, and once', async () => {
+    const slow = createNeeds({ transport, nameOf: () => 'desk', hold: 60_000 })
+    const one = ask('npm test')
+    slow.answer(place(one.id), { kind: 'option', id: 'allow' }, 'Allow')
+    computers.front(false)
+    slow.leave()
+    slow.leave()
+    expect(await one.told).toBe('allow')
+    await until(() => expect(slow.reply(place(one.id))).toMatchObject({ state: 'sent' }))
+    computers.front(true)
+    slow.leave()
+    expect(answered).toHaveLength(1)
+  })
+
+  it('a connection that breaks off before the answer of the computer: nobody knows, nothing is sent twice, and then the computer is asked', async () => {
+    const [taken, lost] = [ask('npm test'), ask('npm run build')]
+    // The computer takes it, and its word does not come through.
+    before = () => {
+      wire.cut()
+      before = () => undefined
+    }
+    needs.answer(place(taken.id), { kind: 'option', id: 'allow' }, 'Allow')
+    const states: unknown[] = []
+    needs.subscribe(() => states.push(reply(taken.id)?.state))
+    expect(await taken.told).toBe('allow')
+    await until(() => expect(reply(taken.id)).toEqual({ state: 'unknown', words: 'Allow', problem: 'It does not wait any more. The connection was lost while your answer was on its way, so the phone cannot say whether it was yours that counted: the chat shows it.' }))
+    expect(states).toContain('unknown')
+    expect(answered).toHaveLength(1)
+
+    // Here the word of the phone does not come through: it breaks off with the sending.
+    const send = wire.send
+    wire.send = (socket, text) => {
+      if (!text.includes('agent.permission')) return send(socket, text)
+      wire.send = send
+      wire.cut()
+    }
+    needs.answer(place(lost.id), { kind: 'option', id: 'allow' }, 'Allow')
+    await until(() => expect(reply(lost.id)).toEqual({ state: 'failed', words: 'Allow', problem: 'desk still waits: your answer did not arrive. Answer again.' }))
+    await new Promise((done) => setTimeout(done, 100))
+    expect(answered).toHaveLength(1)
+    needs.answer(place(lost.id), { kind: 'option', id: 'deny' }, 'Deny')
+    expect(await lost.told).toBe('deny')
+  })
+
+  it('a phone that may only read sees the request whole, and its answer is refused in words', async () => {
+    const command = `echo ${'long '.repeat(2_000)}end`
+    const one = ask(command)
+    desk.service.settings.setLevel(desk.service.linkedMachines()[0]!.id, 'read')
+    await until(() => expect(computers.get().computers[0]).toMatchObject({ state: 'on', access: 'read' }))
+    const [need] = await needsOf(transport, idOf(), SESSION)
+    expect(need!.request).toMatchObject({ type: 'permission_request', input: { command }, options: OPTIONS })
+    needs.answer(place(one.id), { kind: 'option', id: 'allow' }, 'Allow')
+    await until(() => expect(reply(one.id)).toMatchObject({ state: 'failed', problem: expect.stringMatching(/^Not sent: .*read/i) as string }))
+    expect(gate.pending).toBe(1)
+  })
+})
+
+// ---------- What a person is told, and when
+
+type Reply = Awaited<ReturnType<Computers['call']>>
+const REQUEST: OpenRequestEvent = { type: 'permission_request', requestId: 'r1', subject: 'Bash', toolName: 'Bash', toolUseId: 't1', input: { command: 'npm test' }, title: null, description: null, blockedPath: null, suggestions: [], options: OPTIONS }
+
+describe('the four seconds and after', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  const settle = (): Promise<void> => vi.advanceTimersByTimeAsync(0).then(() => undefined)
+  const at: NeedPlace = { computer: 's', session: SESSION, request: 'r1' }
+
+  function stand() {
+    const calls: { channel: string; input: unknown; again: boolean; done(value: unknown): void; refuse(error: string): void; fail(error: Error): void }[] = []
+    const awake: boolean[] = []
+    const transport = createTransport({
+      call: (_id, channel, input, again) => new Promise<Reply>((resolve, reject) => calls.push({ channel, input, again, done: (value) => resolve({ ok: true, value }), refuse: (error) => resolve({ ok: false, error }), fail: reject })),
+      hear: () => () => undefined,
+    })
+    const needs = createNeeds({ transport, nameOf: () => 'Studio Mac', awake: (on) => awake.push(on) })
+    return { needs, calls, awake, allow: () => needs.answer(at, { kind: 'option', id: 'allow' }, 'Allow'), names: () => calls.map(({ channel }) => channel) }
+  }
+
+  it('holds for four seconds, reads the request again, and sends then', async () => {
+    const { needs, calls, awake, allow, names } = stand()
+    expect(HOLD_MS).toBe(4_000)
+    allow()
+    expect(awake).toEqual([true])
+    await vi.advanceTimersByTimeAsync(HOLD_MS - 1)
+    expect([calls, needs.reply(at)?.state]).toEqual([[], 'held'])
+    await vi.advanceTimersByTimeAsync(1)
+    expect([names(), needs.reply(at)?.state]).toEqual([['agent.requests'], 'sending'])
+    // Too late to take back.
+    needs.undo(at)
+    expect(needs.reply(at)?.state).toBe('sending')
+    calls[0]!.done({ requests: [REQUEST] })
+    await settle()
+    expect(calls[1]).toMatchObject({ channel: 'agent.permission', input: { sessionId: SESSION, requestId: 'r1', decision: 'allow' }, again: false })
+    expect(awake).toEqual([true])
+    calls[1]!.done({ answered: true })
+    await settle()
+    expect([needs.reply(at), awake]).toEqual([{ state: 'sent', words: 'Allow' }, [true, false]])
+  })
+
+  it('iOS is asked for time as long as one of several is under way', () => {
+    const { needs, awake, allow } = stand()
+    allow()
+    needs.answer({ ...at, request: 'r2' }, { kind: 'decline' }, 'Decline')
+    needs.undo(at)
+    expect(awake).toEqual([true])
+    needs.undo({ ...at, request: 'r2' })
+    expect(awake).toEqual([true, false])
+  })
+
+  it.each<[string, (call: ReturnType<typeof stand>['calls'][number]) => void, string]>([
+    ['it is away', (call) => call.fail(new NotConnected('Studio Mac is not reachable')), 'Not sent: Studio Mac is not connected. Answer again once it is.'],
+    ['it was lost while the request was read again', (call) => call.fail(new Unanswered('The connection is closed', true)), 'Not sent: Studio Mac is not connected. Answer again once it is.'],
+    ['it refuses', (call) => call.refuse('agent.requests: the disk does not answer'), 'Not sent: the disk does not answer'],
+  ])('nothing is sent when the computer cannot be asked: %s', async (_why, fails, problem) => {
+    const { needs, calls, allow, names } = stand()
+    allow()
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    fails(calls[0]!)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(needs.reply(at)).toEqual({ state: 'failed', words: 'Allow', problem })
+    expect(names()).toEqual(['agent.requests'])
+    // The person may answer again, and once the page is left its words are read.
+    needs.read(at)
+    expect(needs.reply(at)).toBeUndefined()
+  })
+
+  it('an answer that could not be sent for long is not sent at all: the person has gone on since', async () => {
+    const { needs, calls, allow, names } = stand()
+    allow()
+    needs.leave()
+    // iOS put the app to sleep in the middle of it.
+    await vi.advanceTimersByTimeAsync(LATE_MS + 1)
+    calls[0]!.done({ requests: [REQUEST] })
+    await settle()
+    expect(names()).toEqual(['agent.requests'])
+    expect(needs.reply(at)).toEqual({ state: 'failed', words: 'Allow', problem: 'Not sent in time. It still waits for you.' })
+  })
+
+  it('one the computer did not confirm stays unknown until the computer has said what waits', async () => {
+    const { needs, calls, allow } = stand()
+    allow()
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done({ requests: [REQUEST] })
+    await settle()
+    calls[1]!.fail(new Unanswered('The connection is closed', true))
+    await settle()
+    const words = 'The connection was lost while your answer was on its way. The phone does not know whether it arrived, and does not send it twice.'
+    expect(needs.reply(at)).toEqual({ state: 'unknown', words: 'Allow', problem: words })
+    // A press meanwhile would be the second one.
+    allow()
+    expect(needs.reply(at)?.state).toBe('unknown')
+    calls[2]!.fail(new NotConnected('away'))
+    await settle()
+    expect(needs.reply(at)).toMatchObject({ state: 'unknown', problem: words })
+    // The page has read what waits, over the next connection.
+    needs.learned({ computer: 's', session: SESSION }, [{ id: 'r1', request: REQUEST }])
+    expect(needs.reply(at)).toMatchObject({ state: 'failed' })
+    expect(calls).toHaveLength(3)
+  })
+
+  it('one the computer refuses says why', async () => {
+    const { needs, calls, allow } = stand()
+    allow()
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done({ requests: [REQUEST] })
+    await settle()
+    calls[1]!.refuse('agent.permission: This request does not offer "allow"')
+    await settle()
+    expect(needs.reply(at)).toEqual({ state: 'failed', words: 'Allow', problem: 'Not sent: This request does not offer "allow"' })
+  })
+
+  it('what is picked and typed stays until it is sent', async () => {
+    const { needs, calls } = stand()
+    const picks = [{ selected: [], other: 'both' }]
+    needs.pick(at, picks)
+    expect(needs.picks(at)).toBe(picks)
+    needs.answer(at, { kind: 'picks', picks }, 'both')
+    needs.undo(at)
+    expect(needs.picks(at)).toBe(picks)
+    needs.answer(at, { kind: 'picks', picks }, 'both')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done({ requests: [REQUEST] })
+    await settle()
+    calls[1]!.done({ answered: true })
+    await settle()
+    expect(needs.picks(at)).toBeUndefined()
+  })
+
+  it('a request of a newer worfy is there without its content, and takes none of the others along', async () => {
+    const { calls } = stand()
+    const transport = createTransport({ call: () => Promise.resolve({ ok: true, value: { requests: [{ type: 'signature_request', requestId: 'r9' }, { type: 'nothing' }, REQUEST] } }), hear: () => () => undefined })
+    expect(await needsOf(transport, 's', SESSION)).toEqual([{ id: 'r9', request: null }, { id: 'r1', request: REQUEST }])
+    expect(calls).toEqual([])
+  })
+})
+
+describe('what a thing that waits is', () => {
+  const ask = (over: object): HomeAsk => ({ known: true, id: 'a', verb: 'Answer', kind: 'session-question', title: '', text: '', since: null, target: { kind: 'session', sessionId: SESSION }, answerHere: true, sent: null, ...over }) as HomeAsk
+  it.each<[string, HomeAsk, object]>([
+    ['a permission', ask({ kind: 'permission', target: { kind: 'session', sessionId: SESSION, requestId: 'r1' } }), { kind: 'request', session: SESSION, request: 'r1' }],
+    ['a question', ask({ target: { kind: 'session', sessionId: SESSION, requestId: 'q1' } }), { kind: 'request', session: SESSION, request: 'q1' }],
+    ['a poll has no request', ask({ answerHere: false }), { kind: 'poll' }],
+    ['a Session in an error', ask({ kind: 'session-error', verb: 'Resume' }), { kind: 'other' }],
+    ['a Ticket', ask({ kind: 'ticket', target: { kind: 'ticket', epic: 'returns', num: 3 } }), { kind: 'other' }],
+    ['one of a newer worfy', { known: false, id: 'a', title: '', text: '', since: null }, { kind: 'other' }],
+  ])('%s', (_what, one, what) => {
+    expect(waitsOn(one)).toEqual(what)
+  })
+})
+
+describe('a long command', () => {
+  it('is cut into pieces a phone can draw, and loses nothing', () => {
+    const lines = Array.from({ length: 300 }, (_, n) => `line ${n} ${'x'.repeat(n)}`).join('\n')
+    const cut = pieces(lines)
+    expect(cut.join('\n')).toBe(lines)
+    expect(Math.max(...cut.map((piece) => piece.length))).toBeLessThanOrEqual(2_000)
+    // One endless line, with a letter of two halves right at the edge.
+    const long = `${'y'.repeat(1_999)}\u{1f9ea}${'z'.repeat(3_000)}`
+    expect(pieces(long).join('')).toBe(long)
+    // It throws for half a letter.
+    expect(() => pieces(long).map(encodeURIComponent)).not.toThrow()
+    expect(pieces('')).toEqual([''])
+  })
+})
