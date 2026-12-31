@@ -31,9 +31,12 @@
 // takes it: one missed right before the follow may come after the two reads of that call, so read on from the cursor once
 // more when the turn ends. A message that was heard, with no word of the agent heard before the hole after it, goes with the
 // older events until the file holds it. The end of a turn heard between two holes may stand one turn off until the file holds
-// it, which that of Claude never does. And an answer that a read begins with shows no row: its call went with the older events.
+// it, which that of Claude never does. An answer that a read begins with shows no row, for its call went with the older events;
+// when the read holds nothing else, the chat is empty until more comes. And one order is wrong and stays so: a person sent the
+// same words twice, the link was lost before each of the two, and the next read begins right there. The words then stand once,
+// with what the agent did after them, above what is older. A read that begins earlier, or on from the cursor, has it right.
 //
-// The join costs one walk over the log and the file, whatever they hold: call it once for a frame, not for each event.
+// The join costs one walk over the log and the file, as they are in a real Session: call it once for a frame, not for each event.
 import type { AgentEvent } from '../agent/events'
 import { identity, typed } from './past-and-live'
 import { EMPTY_LOG, holdsRequest, logAfter, type Keep, type SessionLog, type SubagentSteps, type TimedEvent } from './session-log'
