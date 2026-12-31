@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "c1dbf6cf7a36fb78",
+  "title": "Tools сервиса видны и в Claude, и в Codex",
+  "cannot": "account",
+  "why": "Нужен сервис, в который уже вошли, и Session-ы Claude и Codex с ним",
+  "written_for": "32fef14af"
+}

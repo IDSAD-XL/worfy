@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "f562146caa970024",
+  "title": "Две Jira в одной Session",
+  "cannot": "account",
+  "why": "Нужны две настоящие Jira, подключённые к одному Project-у",
+  "written_for": "32fef14af"
+}

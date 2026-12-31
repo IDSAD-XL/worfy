@@ -14,6 +14,7 @@ import { ShownFile, type EvidenceFile } from '../canvas/nodes/EvidencePreview'
 import { linkFolderOf } from '../canvas/nodes/ticket-text'
 import { invoke } from '../ipc'
 import { Markdown } from '../markdown/Markdown'
+import { currentPlatform } from '../platform'
 import { ImageOverlay } from '../session/MessageAttachments'
 import { LoadFailed, Skeleton, SkeletonBlock, SkeletonPicture } from '../theme/kit/Skeleton'
 import { useWorkflow } from '../workflow/useWorkflow'
@@ -159,7 +160,7 @@ function whyWaits(item: EvidenceItem, ticket: Ticket, tickets: readonly Ticket[]
   if (item.state === 'failed') return `Failed: ${item.evidence.findLast(({ verdict }) => verdict === 'fail')?.ref ?? 'no words'}`
   const notYet = whyNotChecked(ticket, tickets)
   if (notYet !== null) return notYet
-  if (row?.recipe?.state === 'cannot') return reasonText(row.recipe.reason, item.needs?.platform)
+  if (row?.recipe?.state === 'cannot') return reasonText(row.recipe.reason, item.needs?.platform, currentPlatform())
   return row?.recipe?.state === 'broken' ? 'Could not be prepared' : 'Waits for you'
 }
 

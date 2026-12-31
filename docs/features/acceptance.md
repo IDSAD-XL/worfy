@@ -359,8 +359,9 @@ line says only **merged #N** (or **merged** for a Ticket done without a PR) or *
 
 ## A Sitting
 
-A Sitting is one go of the owner through their checks: worfy opens what to look at, says where to look, takes the answer
-and opens the next one. It works on the items that have a [Check recipe](evidence.md#check-recipes). Without one recipe in
+A Sitting is checking one by one, one go of the owner through their checks: worfy opens what to look at, says where to look,
+takes the answer and opens the next one. It works on the items that have a [Check recipe](evidence.md#check-recipes); for the
+older ones without a recipe the owner can ask an agent (**Prepare older checks**, below). Without one recipe in
 the queue there is no strip, and the view is as described above; any item can still be passed or failed in the panes.
 
 ### Behaviour
@@ -372,8 +373,8 @@ the queue there is no strip, and the view is as described above; any item can st
   waits for the owner; or it is open, nobody has taken it, everything it is blocked by is done, and each of its items
   that is not manual is ticked. So the acceptance Ticket of an Epic is offered once the Epic is ready for it. The groups of the
   queue stay as they are;
-- **These need more than a screen**, with the reason: "Needs the PC" (or the Mac, the Linux machine), "Needs your
-  sign-in", "Needs a week", "Needs macOS itself", "Needs a real Session". A check of worfy's own screens stands here too, "A
+- **These need more than a screen**, with the reason: "Needs the PC" (or the Mac, the Linux machine; "another machine" when it is a second one beside this), "Needs your
+  sign-in", "Needs time", "Needs macOS itself", "Needs a real Session". A check of worfy's own screens stands here too, "A
   screen of worfy": worfy cannot open those yet; so does a recipe for a newer worfy;
 - **Could not be prepared**: the recipe is broken or was written for another text of the item, or its place is not there. **Ask
   the agent to fix it** sends the Orchestrator of the Project the item, the file, the step and the error. While Autopilot runs in
@@ -420,18 +421,33 @@ is a toast, and the check stays on the screen with its words. Two windows show o
 behind is refused. A check asked for from elsewhere, by a notification or the palette, opens the list on its row, and the words typed stay.
 
 **The summary** lists every answer with **Change** and says what they do: "After you send: 4 checks are closed, 1 rework
-Ticket is made from your words, 1 check stays in the list." Nothing goes before **Send 5 answers**. Then each answer goes to the Orchestrator of its Project
-as one "Record owner check": a Yes as Pass with the words `yes (prepared data: <what was shown>)`, a "Something is wrong" as
-Fail with the owner's words and the place. An answer whose item has other words by now does not go: "This check changed: look
-again"; nor does one whose item got a Pass or a Fail in the panes meanwhile. A Yes on the Epic as a whole goes last, and does not go while another check of the Epic is open. An answer that did not go stays in
+Ticket is made from your words, 1 check stays in the list." Nothing goes before **Send 5 answers**. Then the answers of each Project go to its
+Orchestrator as "Record owner check", all in one message: a Yes as Pass with the words `yes (prepared data: <what was shown>)`, a "Something is wrong" as
+Fail with the owner's words and the place, which the rework Ticket gets as its state. A Codex Orchestrator, an older Harness and a
+template of the owner's own take one decision at a time: there it is a message for each. An answer whose item has other words by now does not go: "This check changed: look
+again"; nor does one whose item got a Pass or a Fail in the panes meanwhile. A Yes on the Epic as a whole goes last, and does not go while another check of the Epic is open or
+was refused on the way. An answer that did not go holds back no other: it stays in
 the summary with the reason and is not counted as sent.
 
 **While Autopilot runs** in a Project the owner can answer and press Send. The answers of that Project wait: "3 answers of
-<Project> go when Autopilot stops". They go by themselves once the Run has ended, each once, also when worfy was restarted
+<Project> go when Autopilot stops". They go by themselves once the Run has ended, in one message and each once, also when worfy was restarted
 in between; until then **Change** takes one back. When worfy stopped at the very moment an answer was on its way and nothing tells
 whether it arrived, the answer stays in the summary and says so, and worfy does not send it again by itself.
 
-A window on a Linked machine has neither the strip nor the three groups: a Sitting and its words belong to the Machine
+**What worfy does not prepare.** worfy opens a text or a picture that lies in the repository, and nothing else. It does not sign in to an account,
+does not work on another machine, does not wait a week, does not press a button of macOS and does not judge work a real agent did: such a check
+has a recipe that says which of these it is, and stands under These need more than a screen. The owner does it and answers in the panes.
+
+**Prepare older checks** stands under the groups while a check that can be looked at now has no recipe at all, with their
+number beside it. A check whose Ticket is not ready yet is not counted. The window lists them for one Project at a time, the acceptance of an Epic first and
+ticked, the others below; up to twenty can be ticked. Beside the button stands how much it is before it is pressed: "The agent
+reads 12 Tickets. This spends Limits." **Ask the agent** sends the Orchestrator of the Project one message: which checks, each by Epic, Ticket,
+number and the hash of its text, and the request to write their recipes in one docs PR. A check that a test proves needs no
+recipe: the agent closes it by a Delegated check. The message holds no text of the checks and no word of the owner. While
+Autopilot runs in the Project the button is inactive, and says why. A check that was asked about is marked "Asked today" and cannot be
+ticked again until its recipe is there or worfy was restarted; if one of the ticked checks has changed meanwhile nothing goes, and worfy says so.
+
+A window on a Linked machine has neither the strip nor the three groups nor this button: a Sitting and its words belong to the Machine
 the owner sits at.
 
 ### How it works
@@ -451,6 +467,10 @@ says so. An answer is written before the window sees it taken. Each change has a
 number it saw. No log and no error text holds the words, and the calls of a Sitting are closed for the Assistant and for a
 Linked machine.
 
+Send marks every answer of a message in the file before the message goes, and takes those that went out of it once the
+call has returned, with their words. So a worfy that stops in between sends none of them twice. Which checks an Orchestrator was asked to
+prepare lies in the memory of the main process alone, for every window; nothing of it is written to the disk.
+
 ### Implementation
 
 - `src/shared/acceptance/queue.ts` (`canBeChecked`), `src/shared/acceptance/sitting.ts` (the order, the texts of both sides),
@@ -458,13 +478,15 @@ Linked machine.
 - `src/main/acceptance/recipes.ts` (reading the recipes), `src/main/acceptance/sitting.ts` (the answers and their way out),
   `src/main/acceptance/sitting-store.ts` (the file).
 - `src/renderer/acceptance/Sitting.tsx` (the strip, the groups and one check), `CheckPlace.tsx` (the place),
-  `SittingSummary.tsx`, `useSitting.ts` (the Sitting in the window), `sitting.css`.
-- Channels `acceptance.sitting.*` and `acceptance.askToFix` (`src/shared/ipc/acceptance.ts`), all `local`.
+  `SittingSummary.tsx`, `PrepareChecks.tsx` (the button and window of Prepare older checks), `useSitting.ts` (the Sitting in the window), `sitting.css`.
+- `src/main/actions/launch.ts` (`ownerChecks`): the message with the decisions of one Project.
+- Channels `acceptance.sitting.*`, `acceptance.askToFix` and `acceptance.askToPrepare` (`src/shared/ipc/acceptance.ts`), all `local`.
 - Tests: `test/unit/acceptance-queue.test.ts`, `test/unit/acceptance-sitting-rules.test.ts`,
   `test/contract/acceptance-recipes.test.ts` (a commit, the disk, a symbolic link),
-  `test/contract/acceptance-sitting.test.ts` (kept across a restart, exactly once, Autopilot),
-  `test/unit/acceptance-sitting.test.tsx` (the screens), `test/e2e/acceptance-sitting.spec.ts` (from Start checking to Send in the
-  built app, screenshots at 1280 and 700 px in both themes).
+  `test/contract/acceptance-sitting.test.ts` (kept across a restart, exactly once, one message per Project, Autopilot, the request),
+  `test/unit/acceptance-sitting.test.tsx` (the screens), `test/unit/acceptance-prepare.test.tsx` (Prepare older checks),
+  `test/e2e/acceptance-sitting.spec.ts` (from Start checking to Send in the built app, the groups and Prepare older checks from the
+  keyboard, screenshots at 1280 and 700 px in both themes).
 
 ## Accept by use
 

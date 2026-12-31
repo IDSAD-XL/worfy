@@ -4,7 +4,7 @@
 import { useEffect, type MouseEvent } from 'react'
 import { create } from 'zustand'
 import { countOf, itemRows, rowCheckKey, checkKeyOf, type CheckKey, type RowWith, type SeenItem } from '../../shared/acceptance/sitting'
-import type { AcceptanceState, SittingCheck, SittingState } from '../../shared/ipc/acceptance'
+import type { AcceptanceItemRow, AcceptanceState, SittingCheck, SittingState } from '../../shared/ipc/acceptance'
 import type { InvokeInput } from '../../shared/ipc/channels'
 import { invoke, readableReason, subscribe, windowMachine } from '../ipc'
 import { showToast } from '../toast/toasts'
@@ -188,6 +188,14 @@ export async function askToFix(row: RowWith<'broken'>): Promise<void> {
   if (!result.ok) return refused(result.error)
   useSittingStore.setState(({ asked }) => ({ asked: new Set([...asked, faultKey(row)]) }))
   showToast({ kind: 'success', text: 'The Orchestrator has the fault and where it is' })
+}
+
+/** Asks the Project's Orchestrator to prepare these checks; false when main refused, with a toast. main says in the Sitting which were asked about. */
+export async function askToPrepare(projectId: string, rows: readonly AcceptanceItemRow[]): Promise<boolean> {
+  const result = await invoke('acceptance.askToPrepare', { projectId, items: rows.map(({ ticket: { epic, num }, item }) => ({ epic, num, item: item.index, itemText: item.text })) })
+  if (!result.ok) refused(result.error)
+  else showToast({ kind: 'success', text: `The Orchestrator has the request for ${countOf(rows.length, 'check')}` })
+  return result.ok
 }
 
 /** The words go by the text of the item, never by its number: an item added above takes the number (worfy-polish ticket 457). */

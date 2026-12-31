@@ -50,6 +50,7 @@ Source: «Готово, когда» Epic-а worfy-update ([spec.md](../spec.md)
 - [ ] (вручную) `~/Applications/worfy-stable.previous` есть; Settings → General → Updates «Roll back to
       previous version» — подтверждение, перезапуск, прежняя версия; автоматический Update молчит;
       «Check now» снова показывает новую.
+  - check: ../checks/12-5.json
 - [x] (вручную) «What's new» — заголовки PR между двумя версиями.
   - evidence: screenshot pass · `../evidence/acc1124-12-6-1.jpg` · mac dev · 2e96e91ac62a3c679526aaa613a069ed60803763 · scrub: 2026-11-24
   - evidence: owner-check pass · 2026-11-24: Delegated by the owner 2026-11-24 («Проведи приемку всего что можешь сам»); checked by the Orchestrator on a dev build of 2e96e91ac: update-toolbar.spec: "What's new" listed PR titles of the version comparison, newest first, linked #1130 and #1124; a push with no PR left out. Data from the local GitHub stub, not real GitHub. · mac dev · 2e96e91ac62a3c679526aaa613a069ed60803763

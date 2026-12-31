@@ -62,6 +62,7 @@ Source: сообщение владельца, 2026-12-24 («ежедневно�
   - evidence: review pass · PR #3367 · - - · cf387abb9b488ed728999dbc7ff40580e7a07519
 - [ ] (вручную) Mac Stable: расписание с `/human-review`, Run now; черновики видны в PR inbox.
   - needs: mac stable
+  - check: ../checks/372-8.json
 
 ## Где в коде
 

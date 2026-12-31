@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "f1615bd2e1e63e6a",
+  "title": "CI одного PR укладывается в 15 минут",
+  "cannot": "account",
+  "why": "Нужна страница настоящего CI run-а на GitHub",
+  "written_for": "32fef14af"
+}

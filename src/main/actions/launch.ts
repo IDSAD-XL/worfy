@@ -73,6 +73,7 @@
 // The Ticket's status is changed by the agent and the `ticket` script inside the skill, never here;
 // worfy sees the change through its watch on `.scratch` (ticket 10).
 import { dayOf } from '../../shared/acceptance/by-use'
+import { openOthersText } from '../../shared/acceptance/sitting'
 import { emptyTemplateHint, OWNER_CHECK_AUTOPILOT_HINT, ownerCheckListText, ownerChecksMessages, ownerCheckState, prFollowState, prReplyState, runWaveState, shipTicketState, ticketNumber, type OwnerCheckDecision, type OwnerCheckPlace } from '../../shared/actions/render-template'
 import type { SkippedTicket } from '../../shared/workflow/waves'
 import { waveWithContinuation } from '../../shared/autopilot/continuation'
@@ -347,10 +348,15 @@ export interface OwnerCheckListResult extends OwnerCheckResult {
 }
 
 /** A decision of ownerChecks: with where the owner looked, for the rework Ticket of a Fail. */
-export type PlacedOwnerCheck = SeenOwnerCheck & { state?: OwnerCheckPlace | undefined }
+export type PlacedOwnerCheck = SeenOwnerCheck & {
+  state?: OwnerCheckPlace | undefined
+  /** The Epic as a whole: the other checks of the Epic it goes after. One of them refused holds it back. */
+  after?: readonly CheckedItem[] | undefined
+}
 type ListedDecision = PlacedOwnerCheck & { itemHash: string }
 
 type CheckedItem = Pick<OwnerCheckDecision, 'epic' | 'num' | 'item'>
+const sameItem = (a: CheckedItem, b: CheckedItem): boolean => a.epic === b.epic && a.num === b.num && a.item === b.item
 
 export interface OwnerChecksResult {
   /** The decisions that went. */
@@ -731,7 +737,7 @@ export class ActionLauncher {
     const { acceptance } = this.deps
     if (acceptance === undefined) throw new Error('The Acceptance queue is not running: the decision has nowhere to be kept')
     const at = ({ epic, num, item }: PlacedOwnerCheck): CheckedItem => ({ epic, num, item })
-    const twice = decisions.find((each, index) => decisions.findIndex((other) => other.epic === each.epic && other.num === each.num && other.item === each.item) !== index)
+    const twice = decisions.find((each, index) => decisions.findIndex((other) => sameItem(other, each)) !== index)
     if (twice !== undefined) throw new Error(`Two decisions are on item ${twice.item} of ${twice.epic} ${ticketNumber(twice.num)}: nothing was sent`)
     const template = this.deps.settings(projectId).actionTemplates.ownerCheck
     if (!isActionConfigured(template)) throw new Error(emptyTemplateHint('ownerCheck'))
@@ -740,11 +746,17 @@ export class ActionLauncher {
     const date = dayOf(this.deps.now?.() ?? Date.now())
     const messagesOf = (listed: readonly ListedDecision[]): ReturnType<typeof ownerChecksMessages<ListedDecision>> => ownerChecksMessages({ template, date, decisions: listed })
     const refused: OwnerChecksResult['refused'] = []
+    const othersFirst = ({ after = [] }: PlacedOwnerCheck): void => {
+      const open = after.filter((other) => refused.some((each) => sameItem(each, other))).length
+      if (open > 0) throw new Error(openOthersText(open))
+    }
     // Asked once it is open: the Vendor it runs on is settled then.
     if (messagesOf([]) === null || (await this.deps.readsOwnerChecks?.(projectId)) !== true) {
       const sent: CheckedItem[] = []
       for (const each of decisions) {
         try {
+          // With a Run on, ownerCheck refuses each for the Run, the Epic as a whole too.
+          if (this.autopilot?.running(projectId) !== true) othersFirst(each)
           await this.ownerCheck(projectId, each)
           sent.push(at(each))
         } catch (error) {
@@ -760,6 +772,7 @@ export class ActionLauncher {
       const taken: PlacedOwnerCheck[] = []
       for (const each of decisions) {
         try {
+          othersFirst(each)
           const { epic, num, item, itemText, verdict } = each
           await acceptance.check(projectId, { epic, num, item, itemText, verdict })
           taken.push(each)

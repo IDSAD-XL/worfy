@@ -127,7 +127,8 @@ export function acceptanceQueue(projects: readonly QueueProject[], options: Queu
   projects.forEach((project, at) => {
     const recipeOf = (ticket: Ticket, item: EvidenceItem, ask: NonNullable<QueueOptions['recipe']>): AcceptanceRecipe | undefined => {
       const why = whyNotChecked(ticket, project.model.tickets)
-      return why === null ? ask(project.projectId, ticket, item) : { state: 'later', why }
+      if (why !== null) return { state: 'later', why }
+      return item.check === undefined ? undefined : ask(project.projectId, ticket, item)
     }
     for (const ticket of project.model.tickets) {
       const items = ticket.evidence ?? []
@@ -143,7 +144,7 @@ export function acceptanceQueue(projects: readonly QueueProject[], options: Queu
       for (const item of waiting) {
         const group = groupOf(ticket, item, options.now, stable)
         const sent = options.sent?.(project.projectId, ticket, item) ?? null
-        const recipe = item.check !== undefined && group !== 'failed' && sent?.state !== 'sent' && options.recipe !== undefined ? recipeOf(ticket, item, options.recipe) : undefined
+        const recipe = group !== 'failed' && sent?.state !== 'sent' && options.recipe !== undefined ? recipeOf(ticket, item, options.recipe) : undefined
         const row: AcceptanceRow = {
           kind: 'item',
           ticket: ticketOf(project, ticket),

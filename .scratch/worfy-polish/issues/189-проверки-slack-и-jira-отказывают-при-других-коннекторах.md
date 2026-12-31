@@ -71,6 +71,7 @@ Claude in Chrome, ClickHouse, Datadog, Figma, GitHub, LaunchDarkly, Slack. Ра�
 - [ ] (вручную) Сделай: на Stable после обновления открой Settings → Assistant → Checks и подожди проверку Slack и
       Jira → Должно быть: у обеих есть успешная проверка, нет «failures in a row».
   - needs: mac stable
+  - check: ../checks/189-5.json
 - [ ] Все unit- и contract-test-ы модуля assistant зелёные — exit code в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs` over 40 files of the module, 663 tests, exit 0 · mac - · f14978672b150efc3fd43c64512deca29a103cb3
   - evidence: review pass · PR #2545 · - - · 6e38ad1a85428eb0d1180209ec7c1f356297ac2c

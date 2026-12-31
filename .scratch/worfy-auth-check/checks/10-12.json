@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "d1bdeaefcc6eb85c",
+  "title": "Согласие на 20 минут с токеном в окружении Mac",
+  "cannot": "system",
+  "why": "Меняет окружение самой macOS и перезапускает worfy: нужно твоё согласие и время",
+  "written_for": "32fef14af"
+}

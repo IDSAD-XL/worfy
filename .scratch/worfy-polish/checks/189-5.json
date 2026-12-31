@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "cf6bdd23f73e5658",
+  "title": "Проверки Slack и Jira проходят",
+  "cannot": "account",
+  "why": "Нужны твои настоящие Slack и Jira, подключённые на claude.ai",
+  "written_for": "32fef14af"
+}

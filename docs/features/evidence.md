@@ -191,7 +191,8 @@ JSON file, `<epic>/checks/<NN>-<item>.json` in the Tickets root, named by a line
 
 The implementer writes it with the Ticket and checks it before the PR, when worfy runs the Session: in a Project that is not
 opened in worfy nobody would read it. The [Acceptance](acceptance.md#a-sitting) view opens the texts and the pictures one check
-after another; `app` it does not open yet.
+after another; `app` it does not open yet. For an item of an older Ticket without a recipe the owner asks the agent there:
+**Prepare older checks**.
 
 | The recipe says | How |
 |---|---|
