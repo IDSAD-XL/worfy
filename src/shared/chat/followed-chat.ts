@@ -118,6 +118,16 @@ export function chatRead(chat: FollowedChat, events: readonly AgentEvent[], from
   return { log: { ...chat.log, events: chat.log.events.slice(older), first: chat.log.first + older }, holes: chat.holes, file, read: true, begins: null }
 }
 
+/**
+ * The chat begins where the file that was read does: what was heard before that goes. For a client that begins anew with the end
+ * of the file though it heard the chat all the time: it reads the file above that end later, and the log must not hold it too.
+ */
+export function chatFromFile(chat: FollowedChat): FollowedChat {
+  const { log, file } = chat
+  const begins = exactPlaces(log.events, file).find((place) => place >= 0) ?? 0
+  return begins === 0 ? chat : { ...chat, log: { ...log, events: log.events.slice(begins), first: log.first + begins } }
+}
+
 /** The events of the chat in the order of the conversation, each once, and the place of the first in the whole Session, as in a SessionLog. */
 export function chatEvents(chat: FollowedChat): Pick<SessionLog, 'events' | 'first'> {
   const { events, first } = joined(chat)

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import { foldTranscript, type TranscriptItem } from '../../src/shared/chat/fold'
-import { chatEvents, chatFollowed, chatHeard, chatRead, EMPTY_CHAT, type FollowedChat } from '../../src/shared/chat/followed-chat'
+import { chatEvents, chatFollowed, chatFromFile, chatHeard, chatRead, EMPTY_CHAT, type FollowedChat } from '../../src/shared/chat/followed-chat'
 import type { Keep } from '../../src/shared/chat/session-log'
 
 const KEEP: Keep = { events: 5000, steps: 100, lists: 20, allSteps: Infinity, ended: false }
@@ -460,6 +460,24 @@ describe('the text being written', () => {
     const step = (event: object): AgentEvent => ({ ...event, parentToolUseId: 'agent-1' }) as AgentEvent
     const chat = chatFollowed(hear(chatFollowed(EMPTY_CHAT), [step(call('s1')), step(delta('half a '))]))
     expect(chat.log.steps?.['agent-1']?.map((each) => each.type)).toEqual(['tool_use'])
+  })
+})
+
+describe('a chat that begins anew with the end of its file', () => {
+  it('holds nothing from above that end, whatever of it was heard, and loses nothing after it', () => {
+    const heard = hear(chatFollowed(EMPTY_CHAT), live(0, 13))
+    for (let from = 1; from < 10; from += 1) {
+      const chat = chatFromFile(chatRead(heard, file(from, 12), 'end', KEEP))
+      // As one that was opened only now.
+      expect(rows(chat), String(from)).toEqual(rows(hear(chatRead(chatFollowed(EMPTY_CHAT), file(from, 12), 'end', KEEP), live(12, 13))))
+      expect(rows(hear(chat, live(13, 15))).slice(-2), String(from)).toEqual(['t3', 'Done.'])
+    }
+  })
+
+  it('keeps all that was heard when the file does not hold any of it yet', () => {
+    const chat = chatRead(hear(chatFollowed(EMPTY_CHAT), live(5, 7)), file(0, 4), 'end', KEEP)
+    expect(chatFromFile(chat)).toBe(chat)
+    expect(rows(chat)).toEqual(['> look at it', 'I read two files.', 't1', 'Both are fine.'])
   })
 })
 

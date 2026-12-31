@@ -14,7 +14,7 @@ import { defineHandler, emit, type HandlerModule } from '../../src/main/ipc/inde
 import { RemoteCalls } from '../../src/main/link/remote-calls'
 import { MaskingStore, maskingFile } from '../../src/main/masking/store'
 import { PushScheduler } from '../../src/main/push/scheduler'
-import { NO_CODEX_SESSIONS } from '../../src/main/vendors/codex/sessions-on-canvas'
+import { CodexSessionsOnCanvas } from '../../src/main/vendors/codex/sessions-on-canvas'
 import type { AgentEvent, OpenRequestEvent, QueueSnapshot } from '../../src/shared/agent/events'
 import { homePushed, homeWatch, type HomeChat, type HomeProject } from '../../src/shared/ipc/home'
 import { orchestratorOpen, type OrchestratorView } from '../../src/shared/ipc/orchestrator'
@@ -147,18 +147,35 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
     undefined,
     () => store,
   )
-  const files = claudeHomeHandlers(claudeHome, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, { ...NO_CODEX_SESSIONS }, undefined, push, async () => ({ settings, store }))
+  /** The threads of Codex by their ids. It lists them a moment after it is asked, and worfy gives only one it has listed. */
+  const threads = new Map<string, AgentEvent[]>()
+  const codex = new CodexSessionsOnCanvas({
+    history: {
+      list: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        return [...threads.keys()].map((id) => ({ id, cwd: repo, title: 'A chat of Codex', updatedAt: 5, origin: 'worfy' as const }))
+      },
+      read: async (id) => (threads.get(id) ?? []).map((event) => ({ event, sidechain: false })),
+    },
+    roots: async () => [repo],
+    pollMs: 100,
+  })
+  const files = claudeHomeHandlers(claudeHome, subscriptions, undefined, () => [{ path: repo }], undefined, undefined, codex, undefined, push, async () => ({ settings, store }))
   /** Every handler counts its calls, and waits for `held` when the test holds its channel. */
   const held = new Map<string, Promise<void>>()
   /** What a channel answers in place of its handler. */
   const answers = new Map<string, unknown>()
+  /** What happens at the computer when a channel has its answer and it is not on its way yet. */
+  const late = new Map<string, () => unknown>()
   const counted = (module: HandlerModule): HandlerModule =>
     module.map((one) => ({
       ...one,
       handle: async (...given: Parameters<typeof one.handle>) => {
         counts.set(one.channel.name, (counts.get(one.channel.name) ?? 0) + 1)
         await held.get(one.channel.name)
-        return answers.has(one.channel.name) ? (answers.get(one.channel.name) as never) : one.handle(...given)
+        const answer = answers.has(one.channel.name) ? (answers.get(one.channel.name) as never) : await one.handle(...given)
+        await late.get(one.channel.name)?.()
+        return answer
       },
     }))
   const bench = new LinkBench({
@@ -189,6 +206,8 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
     counts,
     held,
     answers,
+    late,
+    threads,
     show,
     set onSend(act: (text: string, live: Live) => void) {
       onSend = act
@@ -201,6 +220,13 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
       const live: Live = { id, sdk, requests: [], queue: { items: [], paused: false }, busy: false }
       add(live)
       return live
+    },
+    /** The Session with the id `id` of either kind ends, and says so. */
+    end(id: string): void {
+      const live = find(id)
+      if (live === undefined) throw new Error(`No live Session ${id}`)
+      sink?.(live.id, { type: 'state', state: 'closed', error: null })
+      for (const [name, one] of lives) if (one === live) lives.delete(name)
     },
     /** The Session gets another id, and says so. */
     rename(live: Live, to: string, newConversation = false): void {

@@ -5,7 +5,7 @@ import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { OpenRequestEvent } from '../../src/shared/agent/events'
+import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
 import { removeTestTree } from '../../test/remove'
 import { ms } from '../../test/time-scale'
 import type { ChatLine } from '../src/data/chat-lines'
@@ -48,13 +48,18 @@ let desk: ChatDesk
 let wire: NodeWire
 let id: string
 
-function app(over: NodeWire, waits: Partial<Waits> = {}): Phone {
+/** `retry`: after a call that failed. `most`: how many reads go on from a place in the file. */
+interface How {
+  retry?: number
+  most?: number
+}
+function app(over: NodeWire, waits: Partial<Waits> = {}, how: How = {}): Phone {
   const computers = createComputers(over, { build: '1.0.0', waits: { ...WAITS, retry: 20, longest: 50, ...waits } })
   const transport = createTransport(computers)
   const home = createHome({ computers, transport, wire: over, waits: { retry: 50, save: 20 } })
   const folders = createFolders(transport)
   const drafts = createDrafts({ computers, transport, wire: over, wait: 5 })
-  const chats = createChats({ computers, transport, home, folders, drafts, pace: 5, retry: 50 })
+  const chats = createChats({ computers, transport, home, folders, drafts, pace: 5, retry: 50, ...how })
   const ends = [home.start(), drafts.start(), chats.start()]
   computers.front(true)
   void computers.start()
@@ -66,8 +71,8 @@ function app(over: NodeWire, waits: Partial<Waits> = {}): Phone {
   stops.push(end)
   return { computers, chats, drafts, folders, transport, end }
 }
-async function linked(waits: Partial<Waits> = {}, level: 'read' | 'all' = 'all'): Promise<Phone> {
-  const phone = app(wire, waits)
+async function linked(waits: Partial<Waits> = {}, level: 'read' | 'all' = 'all', how: How = {}): Promise<Phone> {
+  const phone = app(wire, waits, how)
   await until(() => expect(phone.computers.get().loaded).toBe(true))
   const code = await desk.bench.codeOf(desk.machine)
   expect(await phone.computers.pair(`127.0.0.1:${desk.bench.portOf(desk.machine)}`, code)).toBe('')
@@ -102,6 +107,8 @@ async function sends(phone: Phone, text: string, at = place()): Promise<void> {
   phone.drafts.type(at, text)
   await phone.chats.send(at)
 }
+/** 20 KB: some fifty of them are more than one read holds. */
+const LONG = 'word '.repeat(4_000)
 /** The phone has no network, and its connections broke off without a word. */
 function goOffline(): void {
   wire.offline = true
@@ -215,7 +222,7 @@ describe('a chat worfy runs', () => {
     await until(() => expect(shown(phone)).toEqual(['me: Sort the list', 'I begin.', 'me: And the names', 'Both are sorted.']))
   })
 
-  it('that went on longer than one read holds begins anew with its end, and never has a hole', async () => {
+  it('that went on longer than one read holds is read on in pieces, and nothing of it is missing', async () => {
     desk.run(ONE)
     desk.show([live(ONE)])
     desk.write(ONE, asks('Sort the list'), says('The first answer.'))
@@ -224,8 +231,225 @@ describe('a chat worfy runs', () => {
     await settled(phone)
     goOffline()
     await until(() => expect(phone.chats.get(place()).fresh).toBe(false))
-    const long = 'word '.repeat(4_000)
-    const many = Array.from({ length: Math.ceil((READ.on * 1.5) / long.length) }, (_, n) => says(`${n} ${long}`))
+    const many = Array.from({ length: Math.ceil((READ.on * 1.5) / LONG.length) }, (_, n) => `${n} ${LONG}`)
+    desk.write(ONE, ...many.map((text) => says(text)), says('The last answer.'))
+    wire.offline = false
+    await settled(phone)
+    await until(() => expect(shown(phone).at(-1)).toBe('The last answer.'))
+    expect(shown(phone)).toEqual(['me: Sort the list', 'The first answer.', ...many, 'The last answer.'])
+    expect(phone.chats.get(place()).above).toBe('nothing')
+  })
+
+  // 'whole': the reads that go on from where the phone was reach the end. 'anew': they do not, and the chat begins with its end.
+  it.each([
+    ['is read on when it ends', 4],
+    ['begins anew when that is more than the phone reads on', 1],
+  ])('a turn of many tools with long outputs %s: nothing stands twice, or before what it follows', async (_what, most) => {
+    desk.run(ONE)
+    desk.show([live(ONE)])
+    desk.write(ONE, asks('Sort the list'), says('The first answer.'))
+    const phone = await linked({}, 'all', { most })
+    phone.chats.open(place())
+    await settled(phone)
+    const count = Math.ceil((READ.on * 1.5) / LONG.length)
+    desk.both(ONE, asks('Go'))
+    for (let n = 0; n < count; n += 1) desk.both(ONE, calls(`t${n}`, 'Bash', { command: `c${n}` }), gives(`t${n}`, LONG))
+    desk.both(ONE, says('Ready.'))
+    const page = (): string[] => phone.chats.get(place()).lines.map((line) => (line.kind === 'steps' ? line.steps.map(({ detail }) => detail).join(' ') : read(line)))
+    const steps = Array.from({ length: count }, (_, n) => `c${n}`).join(' ')
+    await until(() => expect(page()).toEqual(['me: Sort the list', 'The first answer.', 'me: Go', steps, 'Ready.']))
+    // This one is in the file alone: it shows that the file was read.
+    desk.write(ONE, says('Missed on the phone.'))
+    desk.tell(ONE, DONE)
+    await until(() => expect(page().at(-1)).toBe('Missed on the phone.'))
+    if (most === 1) {
+      await until(() => expect(phone.chats.get(place()).above).toBe('more'))
+      const [some, ...rest] = page()
+      expect(steps.endsWith(` ${some}`)).toBe(true)
+      expect(rest).toEqual(['Ready.', 'Missed on the phone.'])
+      while (phone.chats.get(place()).above === 'more') await phone.chats.earlier(place())
+    }
+    expect(page()).toEqual(['me: Sort the list', 'The first answer.', 'me: Go', steps, 'Ready.', 'Missed on the phone.'])
+    // What comes from now on stands under it.
+    desk.both(ONE, asks('And now?'), says('Nothing more.'))
+    await until(() => expect(page().slice(-2)).toEqual(['me: And now?', 'Nothing more.']))
+    expect(page()).toHaveLength(8)
+  })
+
+  it('whose file is another one begins anew, and nothing of the old one stays', async () => {
+    desk.run(ONE)
+    desk.show([live(ONE)])
+    desk.write(ONE, asks('Sort the list'), says('The first answer.'))
+    const phone = await linked()
+    phone.chats.open(place())
+    await settled(phone)
+    desk.both(ONE, says('The second answer.'))
+    await until(() => expect(shown(phone)).toHaveLength(3))
+    desk.replace(ONE, asks('Sort the names'), says('They are sorted.'))
+    desk.tell(ONE, DONE)
+    await until(() => expect(shown(phone)).toEqual(['me: Sort the names', 'They are sorted.']))
+    desk.both(ONE, says('Said since.'))
+    await until(() => expect(shown(phone)).toEqual(['me: Sort the names', 'They are sorted.', 'Said since.']))
+  })
+
+  it('with more events in one turn than the phone keeps begins later, says so, and has no hole', async () => {
+    desk.run(ONE)
+    desk.show([live(ONE)])
+    desk.write(ONE, asks('Sort the list'), says('The first answer.'))
+    const phone = await linked()
+    phone.chats.open(place())
+    await settled(phone)
+    const parts = Array.from({ length: 27 }, (_, n) => `Part ${n}`)
+    for (const [n, part] of parts.entries()) {
+      desk.both(ONE, says(part), ...Array.from({ length: 100 }, (_, step) => [calls(`t${n}-${step}`, 'Bash', { command: 'npm test' }), gives(`t${n}-${step}`, 'ok')]).flat())
+      await until(() => expect(shown(phone).some((line) => line === part)).toBe(true))
+    }
+    desk.both(ONE, says('Still at it.'))
+    const texts = (): string[] => phone.chats.get(place()).lines.flatMap((line) => (line.kind === 'steps' ? [] : [read(line)]))
+    await until(() => expect(texts().at(-1)).toBe('Still at it.'))
+    expect(phone.chats.get(place()).above).toBe('cut')
+    const all = ['me: Sort the list', 'The first answer.', ...parts, 'Still at it.']
+    expect(texts()).toEqual(all.slice(-texts().length))
+    expect(texts().length).toBeGreaterThan(20)
+    // So it stays when the turn is over and the file was read.
+    desk.write(ONE, says('Missed on the phone.'))
+    desk.tell(ONE, DONE)
+    await until(() => expect(texts().at(-1)).toBe('Missed on the phone.'))
+    expect(texts()).toEqual([...all, 'Missed on the phone.'].slice(-texts().length))
+    expect(phone.chats.get(place()).above).toBe('cut')
+  })
+
+  it.each<[string, (phone: Phone, leave: () => void) => Promise<void>]>([
+    ['while its page is open', async (phone) => {
+      desk.show([live(ONE, { state: 'closed', sessionId: null })])
+      await until(() => expect(phone.chats.get(place()).runs).toBe(false))
+      desk.show([live(ONE)])
+    }],
+    ['while nobody looks at it', async (phone, leave) => {
+      desk.show([live(ONE, { state: 'closed', sessionId: null })])
+      await until(() => expect(phone.chats.get(place()).runs).toBe(false))
+      leave()
+      desk.show([live(ONE)])
+      phone.chats.open(place())
+    }],
+    ['while the phone is away', async (phone) => {
+      desk.show([live(ONE, { state: 'closed', sessionId: null })])
+      await until(() => expect(phone.chats.get(place()).runs).toBe(false))
+      goOffline()
+      await until(() => expect(phone.computers.get().computers[0]!.state).not.toBe('on'))
+      desk.show([live(ONE)])
+      wire.offline = false
+    }],
+  ])('that was closed at the computer and runs again there under the same id is followed again, %s', async (_when, act) => {
+    desk.run(ONE)
+    desk.show([live(ONE)])
+    desk.write(ONE, asks('Sort the list'), says('The first answer.'))
+    const phone = await linked({ short: 0 })
+    const leave = phone.chats.open(place())
+    await settled(phone)
+    await act(phone, leave)
+    await until(() => expect(phone.chats.get(place())).toMatchObject({ runs: true, fresh: true }))
+    desk.both(ONE, says('Said now.'))
+    await until(() => expect(shown(phone)).toEqual(['me: Sort the list', 'The first answer.', 'Said now.']))
+  })
+
+  it('of Codex is read though the computer has to look for it first, and is not taken for read before', async () => {
+    desk.threads.set(ONE, [{ type: 'notice', kind: 'user', text: 'Sort the list' }, says('Sorted by Codex.', 'cx1').event])
+    desk.run(ONE)
+    desk.show([live(ONE)])
+    const phone = await linked()
+    phone.chats.open(place())
+    let early: string[] | null = null
+    const stop = phone.chats.subscribe(() => {
+      if (early === null && phone.chats.get(place()).fresh) early = shown(phone)
+    })
+    await until(() => expect(shown(phone)).toEqual(['me: Sort the list', 'Sorted by Codex.']))
+    await settled(phone)
+    stop()
+    expect(early).toEqual(['me: Sort the list', 'Sorted by Codex.'])
+    const more = says('Said live.', 'cx2').event
+    desk.threads.get(ONE)!.push(more)
+    desk.tell(ONE, more, DONE)
+    await until(() => expect(shown(phone)).toEqual(['me: Sort the list', 'Sorted by Codex.', 'Said live.']))
+  })
+
+  it('whose file is not there yet has the first message of the person once it is', async () => {
+    desk.run(ONE)
+    desk.show([live(ONE, { state: 'busy' })])
+    // Nothing is asked again by the clock here, and nothing waits for Codex any more.
+    const phone = await linked({}, 'all', { retry: 600_000 })
+    await vi.waitFor(async () => expect((await phone.folders.read(id, desk.repo)).loading).toBe(false), { timeout: ms(10_000) })
+    // What the person said was told before the phone followed.
+    let answered = 0
+    desk.late.set('claudeHome.transcript', () => (answered += 1))
+    phone.chats.open(place())
+    // Before the folder was read and after it.
+    await until(() => expect(answered).toBe(2))
+    desk.tell(ONE, piece('I look.\n'), piece('Now.\n'))
+    await until(() => expect(shown(phone)).toEqual(['I look.\n']))
+    expect(phone.chats.get(place())).toMatchObject({ read: false, fresh: false, problem: '' })
+    desk.write(ONE, asks('Sort the list'))
+    desk.both(ONE, says('I look.\nNow.'))
+    // Before the turn ends: the computer tells of the new file.
+    await until(() => expect(shown(phone)).toEqual(['me: Sort the list', 'I look.\nNow.']))
+    await until(() => expect(phone.chats.get(place())).toMatchObject({ read: true, fresh: true }))
+  })
+
+  it.each<[string, Partial<Waits>]>([
+    ['short', {}],
+    ['long', { short: 0 }],
+  ])('has the end of a turn that failed while the phone was away or asked for the events: a %s drop', async (_what, waits) => {
+    desk.run(ONE)
+    desk.show([live(ONE)])
+    desk.write(ONE, asks('Sort the list'), says('The first answer.'))
+    const phone = await linked(waits)
+    phone.chats.open(place())
+    await settled(phone)
+    const failed: AgentEvent = { ...DONE, subtype: 'error', isError: true, error: 'The limit is reached' } as AgentEvent
+    goOffline()
+    await until(() => expect(phone.chats.get(place()).fresh).toBe(false))
+    if (waits.short === undefined) desk.tell(ONE, failed)
+    // Told while the call is on its way: the computer sends the events of this Session already, and the phone waits for its answer.
+    else desk.late.set('agent.follow', () => (desk.late.clear(), desk.tell(ONE, failed)))
+    wire.offline = false
+    await settled(phone)
+    await until(() => expect(shown(phone)).toEqual(['me: Sort the list', 'The first answer.', 'The limit is reached']))
+  })
+
+  it('has what was written between the first read and the second', async () => {
+    desk.run(ONE)
+    desk.show([live(ONE)])
+    desk.write(ONE, asks('Sort the list'))
+    const phone = await linked()
+    desk.late.set('claudeHome.transcript', () => (desk.late.clear(), desk.write(ONE, says('Written a moment later.'))))
+    phone.chats.open(place())
+    await settled(phone)
+    expect(shown(phone)).toEqual(['me: Sort the list', 'Written a moment later.'])
+  })
+
+  it('does not wait for a request that was answered while the phone asked what waits', async () => {
+    const one = desk.run(ONE)
+    one.requests = [{ type: 'permission_request', requestId: 'r1', subject: 'Bash', toolName: 'Bash', toolUseId: 't1', input: { command: 'npm install' }, title: null, description: null, blockedPath: null, suggestions: [], options: [{ id: 'allow', label: 'Allow', kind: 'allow' }] }]
+    desk.show([live(ONE, { state: 'needs_permission' })])
+    desk.write(ONE, asks('Install it'), calls('t1', 'Bash', { command: 'npm install' }))
+    const phone = await linked()
+    desk.late.set('agent.requests', () => (desk.late.clear(), desk.tell(ONE, { type: 'permission_resolved', requestId: 'r1', decision: 'allow' })))
+    phone.chats.open(place())
+    await settled(phone)
+    expect(desk.calls('agent.requests')).toBe(1)
+    expect(phone.chats.requests(place())).toEqual([])
+  })
+
+  it('that went on longer than the phone reads on begins anew with its end, and never has a hole', async () => {
+    desk.run(ONE)
+    desk.show([live(ONE)])
+    desk.write(ONE, asks('Sort the list'), says('The first answer.'))
+    const phone = await linked({ short: 0 }, 'all', { most: 1 })
+    phone.chats.open(place())
+    await settled(phone)
+    goOffline()
+    await until(() => expect(phone.chats.get(place()).fresh).toBe(false))
+    const many = Array.from({ length: Math.ceil((READ.on * 1.5) / LONG.length) }, (_, n) => says(`${n} ${LONG}`))
     desk.write(ONE, ...many, says('The last answer.'))
     wire.offline = false
     await settled(phone)
@@ -262,9 +486,19 @@ describe('a chat worfy runs', () => {
     await until(() => expect(shown(phone, at)).toEqual(['me: Something else', 'Yes.']))
     // The list of the Project comes later, once with the old id still.
     desk.show([{ nodeId: 'node-new', sessionId: ONE, sdkSessionId: ONE }])
+    desk.both(TWO, says('Meanwhile.'))
+    await until(() => expect(shown(phone, at)).toEqual(['me: Something else', 'Yes.', 'Meanwhile.']))
+    expect(phone.chats.get(at).session).toBe(TWO)
     desk.show([{ nodeId: 'node-new', sessionId: TWO, sdkSessionId: TWO }])
     desk.both(TWO, says('And more.'))
-    await until(() => expect(shown(phone, at)).toEqual(['me: Something else', 'Yes.', 'And more.']))
+    await until(() => expect(shown(phone, at)).toEqual(['me: Something else', 'Yes.', 'Meanwhile.', 'And more.']))
+    // The first conversation is taken up again in the same place: now it is no old list that says so.
+    desk.show([{ nodeId: 'node-new', sessionId: null, sdkSessionId: TWO, state: 'closed' }])
+    await until(() => expect(phone.chats.get(at).runs).toBe(false))
+    desk.run(ONE)
+    desk.show([{ nodeId: 'node-new', sessionId: ONE, sdkSessionId: ONE }])
+    await until(() => expect(phone.chats.get(at)).toMatchObject({ runs: true, fresh: true, session: ONE }))
+    expect(shown(phone, at)).toEqual(['me: Sort the list', 'Sorted.'])
   })
 
   it('shows what waits for the person, and what is queued; both go when they are over', async () => {
@@ -290,13 +524,13 @@ describe('a chat worfy runs', () => {
     desk.run(ONE)
     desk.run(TWO)
     desk.show([live(ONE), live(TWO)])
+    desk.write(ONE, says('In one.'))
+    desk.write(TWO, says('In two.'))
     const phone = await linked()
     phone.chats.open(place(ONE))
     const leave = phone.chats.open(place(TWO))
     await settled(phone, place(ONE))
     await settled(phone, place(TWO))
-    desk.both(ONE, says('In one.'))
-    desk.both(TWO, says('In two.'))
     await until(() => expect([shown(phone, place(ONE)), shown(phone, place(TWO))]).toEqual([['In one.'], ['In two.']]))
     leave()
     leave()
@@ -312,10 +546,10 @@ describe('a chat worfy runs', () => {
   it('is read again when the access changes: the computer forgot what the phone follows', async () => {
     desk.run(ONE)
     desk.show([live(ONE)])
+    desk.write(ONE, says('Read only.'))
     const phone = await linked({}, 'read')
     phone.chats.open(place())
     await settled(phone)
-    desk.both(ONE, says('Read only.'))
     await until(() => expect(shown(phone)).toEqual(['Read only.']))
     allow('all')
     desk.both(ONE, says('Said in between.'))
@@ -370,6 +604,38 @@ describe('a chat worfy does not run', () => {
     desk.show([])
     await until(() => expect(phone.chats.get(to)).toMatchObject({ runs: false, fresh: true }))
     expect(shown(phone, to)).toEqual(['me: Sort the list', 'Sorted.'])
+  })
+
+  it.each<[string, (phone: Phone) => Promise<void>]>([
+    ['and the phone hears it', async () => desk.end(ONE)],
+    ['while the phone is away', async (phone) => {
+      goOffline()
+      await until(() => expect(phone.computers.get().computers[0]!.state).not.toBe('on'))
+      desk.end(ONE)
+      wire.offline = false
+    }],
+  ])('started by Continue is closed again when its Session ends before any list named it, %s', async (_when, ends) => {
+    desk.write(ONE, asks('Sort the list'), says('Sorted.'))
+    const phone = await linked({ short: 0 })
+    const at = place(ONE, null)
+    phone.chats.open(at)
+    await settled(phone, at)
+    const to = await phone.chats.resume(at)
+    await until(() => expect(phone.chats.get(to)).toMatchObject({ runs: true, fresh: true }))
+    await ends(phone)
+    await until(() => expect(phone.chats.get(to)).toMatchObject({ runs: false, fresh: true, problem: '' }))
+    expect(shown(phone, to)).toEqual(['me: Sort the list', 'Sorted.'])
+  })
+
+  it('gives the folder back to the computer when its page is left', async () => {
+    desk.write(ONE, asks('Sort the list'), says('Sorted.'))
+    const phone = await linked()
+    const at = place(ONE, null)
+    const leave = phone.chats.open(at)
+    await settled(phone, at)
+    expect(desk.calls('claudeHome.close')).toBe(0)
+    leave()
+    await until(() => expect(desk.calls('claudeHome.close')).toBe(1))
   })
 
   it('is the Orchestrator again when it was the Orchestrator, and no Session of its own', async () => {
@@ -502,6 +768,38 @@ describe('a message', () => {
     later.drafts.settle(place(), 'back')
     expect(field(later)).toMatchObject({ text: 'Sort the list', sent: null })
     await until(() => expect(shown(later)).toEqual(['me: Yes', 'What next?']))
+  })
+
+  it('is written down before it goes: iOS may end the app any moment', async () => {
+    const phone = await chat()
+    let kept = ''
+    desk.onSend = () => (kept = wire.files.get('drafts.json') ?? '')
+    await sends(phone, 'Sort the list')
+    expect(JSON.parse(kept)).toMatchObject([{ text: '', sent: { text: 'Sort the list' } }])
+  })
+
+  it('with the words of another one that waits already is not taken for that one', async () => {
+    const one = desk.run(ONE)
+    one.busy = true
+    one.queue = { items: [{ id: 'q1', text: 'Yes' }], paused: false }
+    desk.show([live(ONE, { state: 'busy' })])
+    desk.write(ONE, asks('Sort the list'), says('Shall I go on?'))
+    const phone = await linked({ short: 0 })
+    phone.chats.open(place())
+    await settled(phone)
+    desk.held.set('agent.send', new Promise(() => undefined))
+    void sends(phone, 'Yes')
+    await until(() => expect(desk.calls('agent.send')).toBe(1))
+    goOffline()
+    await until(() => expect(field(phone).sent).toMatchObject({ state: 'unknown' }))
+    wire.offline = false
+    await settled(phone)
+    await until(() => expect(shown(phone)).toEqual(['me: Sort the list', 'Shall I go on?', 'me (queued): Yes', 'me (unknown): Yes']))
+    // The second one is there: now it is.
+    one.queue = { items: [{ id: 'q1', text: 'Yes' }, { id: 'q2', text: 'Yes' }], paused: false }
+    desk.tell(ONE, { type: 'queue', ...one.queue })
+    await until(() => expect(shown(phone)).toEqual(['me: Sort the list', 'Shall I go on?', 'me (queued): Yes', 'me (queued): Yes']))
+    expect(field(phone).sent).toBeNull()
   })
 
   it('in the queue has arrived too', async () => {

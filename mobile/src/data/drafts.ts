@@ -59,7 +59,8 @@ interface Entry extends DraftPlace {
   draft: Draft
 }
 
-const idOf = (event: AgentEvent): string | null => {
+/** The id by which the file and the stream tell of the same words or call of the agent. */
+export const idOf = (event: AgentEvent): string | null => {
   if (event.type === 'tool_use') return event.parentToolUseId === null ? event.id : null
   return event.type === 'text' && event.parentToolUseId === null && event.messageId !== '' ? event.messageId : null
 }
