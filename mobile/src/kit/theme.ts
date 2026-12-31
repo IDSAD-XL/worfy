@@ -18,6 +18,17 @@ const light = {
   working: '#0071e3',
   blocked: '#ff9f0a',
   critical: '#d70015',
+  workingText: '#0062cc',
+  blockedText: '#a84b00',
+  /** Letters on blockedText. */
+  onBadge: '#ffffff',
+  /** Under a field to search in, and what is not ready yet in a bar. */
+  track: '#e4e4e9',
+  /** The Orchestrator. */
+  orch: '#a0527f',
+  orchTint: '#f6eaf1',
+  orchText: '#84406a',
+  orchInner: '#ffffff',
 }
 export type Theme = typeof light
 const dark: Theme = {
@@ -37,6 +48,14 @@ const dark: Theme = {
   working: '#5e9bff',
   blocked: '#ffae5c',
   critical: '#ff6b5e',
+  workingText: '#5e9bff',
+  blockedText: '#ffae5c',
+  onBadge: '#121110',
+  track: '#35322e',
+  orch: '#cc79a7',
+  orchTint: '#2d2028',
+  orchText: '#e3a3c5',
+  orchInner: '#3a2a33',
 }
 
 export const useTheme = (): Theme => (useColorScheme() === 'dark' ? dark : light)
@@ -48,5 +67,5 @@ export const size = {
   button: 12,
   row: 48,
   touch: 44,
-  letter: { title: 28, section: 19, body: 16, small: 14 },
+  letter: { title: 28, section: 19, name: 18, body: 16, line: 15, small: 14, tiny: 13 },
 }

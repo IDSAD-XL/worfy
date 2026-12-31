@@ -1,8 +1,6 @@
-// The first page of the app: the linked computers, or how to link the first one. The pages of the Projects take the place of
-// the list (worfy-mobile ticket 04).
-import type { NativeStackScreenProps } from '@react-navigation/native-stack'
+// The first page of the app: the Projects of the linked computers (projects.tsx), or how to link the first one, and over both
+// what became of a link.
 import { useState } from 'react'
-import type { Pages } from '../App'
 import { Button } from '../kit/button'
 import { Card } from '../kit/card'
 import { Page } from '../kit/page'
@@ -12,38 +10,37 @@ import { Words } from '../kit/words'
 import type { Links } from '../link/computers'
 import { wordsOf } from '../link/sockets'
 import { computers, useLinks } from '../link/use-computers'
-import { forgottenWords, wordsFor } from '../link/words'
+import { forgottenWords } from '../link/words'
 import { LinkForm } from './link'
+import { Projects } from './projects'
 
+export const PROJECTS = 'Projects'
 /** The title of the page, by what stands on it. */
-export const homeTitle = (links: Links): string => (links.error !== '' ? 'worfy' : links.found ? 'Linked before' : links.computers.length === 0 ? 'Link your computer' : 'Computers')
+export const homeTitle = (links: Links): string => (links.error !== '' ? 'worfy' : links.found ? 'Linked before' : links.computers.length === 0 ? 'Link your computer' : PROJECTS)
 
-export function HomeScreen({ navigation }: NativeStackScreenProps<Pages, 'Home'>) {
+export function HomeScreen() {
   const links = useLinks()
   if (links.error !== '') return <Unread why={links.error} />
   if (links.found) return <Found links={links} />
+  if (links.computers.length > 0) return <Projects notices={<Notices links={links} />} />
   return (
     <Page>
+      <Notices links={links} />
+      <LinkForm />
+    </Page>
+  )
+}
+
+function Notices({ links }: { links: Links }) {
+  return (
+    <>
       {links.removed.map(({ id, name }) => (
         <Notice key={id} id={id} testID="removed" title={`${name} removed this phone`} note="What the phone had of it is deleted. To go on, link it again with a new code." dot="critical" />
       ))}
       {links.forgotten.map((one) => (
         <Notice key={one.id} id={one.id} testID="forgotten" {...forgottenWords(one)} dot="blocked" />
       ))}
-      {links.computers.length === 0 ? (
-        <LinkForm />
-      ) : (
-        <>
-          <Card>
-            {links.computers.map((computer) => {
-              const { dot, short } = wordsFor(computer)
-              return <Row key={computer.id} testID="computer" title={computer.name} note={short} dot={dot} onPress={() => navigation.navigate('Computer', { id: computer.id })} />
-            })}
-          </Card>
-          <Button title="Link another computer" look="plain" onPress={() => navigation.navigate('Link')} />
-        </>
-      )}
-    </Page>
+    </>
   )
 }
 

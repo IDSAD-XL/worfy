@@ -6,15 +6,24 @@ import XCTest
  */
 final class LinkTest: Hands {
   private func row() throws -> XCUIElement { try app.buttons["\(given("NAME")), \(given("WORDS"))"] }
+  /** The computers stand one page behind the Projects. */
+  private func openComputers() throws {
+    appears(app.buttons["Computers"], 40)
+    press("Computers")
+    try appears(row(), 40)
+  }
 
   /** A Simulator keeps the Keychain of the run before, also when the app was deleted meanwhile. */
   private func startEmpty() {
     app.launch()
     let first = app.textFields["address"]
     let found = app.buttons["Delete them and link anew"]
+    let computers = app.buttons["Computers"]
     let computer = app.buttons.matching(identifier: "computer").firstMatch
     for _ in 0..<20 where !first.exists {
-      if found.exists { found.tap() } else if computer.waitForExistence(timeout: 2) {
+      if found.exists { found.tap() } else if computers.waitForExistence(timeout: 2) {
+        computers.tap()
+        appears(computer)
         computer.tap()
         press("Forget this computer")
         press("Forget")
@@ -29,13 +38,13 @@ final class LinkTest: Hands {
     try type(given("ADDRESS"), into: "address")
     try type(given("CODE"), into: "code")
     press("Link")
-    try appears(row(), 40)
+    try openComputers()
     try shot("real-worfy")
 
     // The link is kept: the app finds the computer again by itself, also after it was away from the front.
     app.terminate()
     app.launch()
-    try appears(row(), 40)
+    try openComputers()
     XCUIDevice.shared.press(.home)
     app.activate()
     try appears(row(), 40)
@@ -48,19 +57,31 @@ final class LinkTest: Hands {
     appears(app.staticTexts[try given("NAME")])
     try shot("real-found")
     press("Go on with them")
-    try appears(row(), 40)
+    try openComputers()
   }
 
   /** The person at the computer changed what the phone may do. */
   func testTheComputerIsShownAsItIs() throws {
     app.launch()
-    try appears(row(), 40)
+    try openComputers()
     try shot("real-\(given("WORDS"))")
+  }
+
+  /** ROW: how the row of a Project begins. The app is started anew, so without its computer it shows what it wrote down. */
+  func testAProjectIsListed() throws {
+    app.launch()
+    let words = try given("ROW")
+    appears(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch, 40)
+    try shot("real-\(words)")
+    // The app writes the list down when it leaves the front.
+    XCUIDevice.shared.press(.home)
+    XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
+    sleep(2)
   }
 
   func testForgetEndsTheLink() throws {
     app.launch()
-    try appears(row(), 40)
+    try openComputers()
     try row().tap()
     press("Forget this computer")
     press("Forget")

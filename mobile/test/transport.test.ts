@@ -3,9 +3,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { eventChannel, invokeChannel } from '../../src/shared/ipc/channels'
+import { homeShown } from '../../src/shared/home/read'
+import { autopilotDiscard, autopilotForceStop, autopilotResume, autopilotStart, autopilotStop } from '../../src/shared/ipc/autopilot'
+import { claudeHomeClose, claudeHomeSessions } from '../../src/shared/ipc/claude-home'
+import { homePushed, homeWatch } from '../../src/shared/ipc/home'
 import { linkPing } from '../../src/shared/ipc/link'
 import { ms } from '../../test/time-scale'
 import { createDemo, DEMO_CODE, SCENES } from '../src/demo/computer'
+import { keptHome, madeHome } from '../src/demo/home'
 import { type Computers, createComputers } from '../src/link/computers'
 import { Unanswered } from '../src/link/connection'
 import { WRONG_CODE } from '../src/link/pairing'
@@ -114,9 +119,33 @@ describe('the made-up computers', () => {
     stranger: { computers: [{ state: 'away', why: 'Something else answers at the address of Studio Mac. The phone told it nothing' }] },
     found: { found: true, computers: [{ name: 'Attic PC' }, { name: 'Studio Mac' }] },
     locked: { error: 'The Keychain of the phone cannot be read' },
+    both: { computers: [{ name: 'Attic PC', state: 'on' }, { name: 'Studio Mac', state: 'on' }] },
+    empty: { computers: [{ state: 'on' }] },
+    old: { computers: [{ state: 'on' }] },
+    stopped: { computers: [{ state: 'on' }] },
+    cut: { computers: [{ state: 'on' }] },
+    elsewhere: { computers: [{ state: 'on' }] },
+    lost: { computers: [{ state: 'on' }] },
+    many: { computers: [{ state: 'on' }] },
   }
   it.each(Object.keys(SCENES))('show the state of the scene "%s"', async (scene) => {
     const computers = await app(scene)
     await vi.waitFor(() => expect(computers.get()).toMatchObject(STATES[scene] ?? {}), { timeout: ms(10_000) })
+  })
+
+  /** The app reads leniently, so a made-up answer that worfy would never send has to be found here. */
+  it.each(['usual', 'other', 'empty', 'stopped', 'cut', 'elsewhere', 'many'] as const)('answer about the Projects of "%s" as worfy does, and tell of what a press changed', async (kind) => {
+    const told: unknown[] = []
+    const answers = madeHome(kind, { push: (channel, payload) => told.push([channel, homePushed.payload.parse(payload)]), lose: () => undefined })
+    const given = { projectId: 'returns-shop', projectRoot: '/Users/user/work/returns-shop' }
+    for (const channel of [homeWatch, claudeHomeSessions, claudeHomeClose, autopilotStop, autopilotForceStop, autopilotStart, autopilotResume, autopilotDiscard]) expect(channel.output.safeParse(answers.get(channel.name)?.(given)).error?.message, channel.name).toBeUndefined()
+    expect(homeShown.parse(keptHome(kind)).projects.map(({ id }) => id)).toEqual(keptHome(kind).projects.map(({ id }) => id))
+    await vi.waitFor(() => expect(told).toHaveLength(kind === 'elsewhere' ? 4 : 5), { timeout: ms(10_000) })
+  })
+
+  it('end the connection in the middle of Stop in the scene "lost"', () => {
+    const lose = vi.fn()
+    expect(madeHome('lost', { push: () => undefined, lose }).get('autopilot.stop')!({ projectId: 'returns-shop' })).toBeUndefined()
+    expect(lose).toHaveBeenCalledOnce()
   })
 })

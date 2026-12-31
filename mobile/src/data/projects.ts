@@ -1,14 +1,14 @@
 // What stands on the page of the Projects and on the page of one: the lists of all computers put together, found by what the
 // person typed, and the chats of a Project by what they need. Every word comes from src/shared/home/, so that this file only
 // chooses and orders. Pure: no React, no clock.
-import { askSessionTitle } from '../../../src/shared/asks/asks'
+import { askSessionTitle, needYouCount } from '../../../src/shared/asks/asks'
 import type { HomeAsk, HomeProjectShown } from '../../../src/shared/home/read'
 import { chatWorks, homeLine, homeState } from '../../../src/shared/home/state'
-import { askWord, chatWord, projectWord, tasksWords } from '../../../src/shared/home/words'
+import { askWord, atComputerWords, chatWord, projectWord, tasksWords } from '../../../src/shared/home/words'
 import type { HomeChat } from '../../../src/shared/ipc/home'
 import type { ComputerView } from '../link/computers'
 import { seemsOn } from '../link/words'
-import { type Homes, NO_HOME } from './home'
+import { type ComputerHome, type Homes, NO_HOME } from './home'
 
 /** How a row looks: the shape of its sign and the colour of its word go together (kit/sign.tsx). */
 export type Tone = 'waits' | 'stopped' | 'works' | 'quiet'
@@ -43,14 +43,30 @@ export interface NeedRow extends ChatRow {
   ask: string | null
 }
 
-const TONES = { Waits: 'waits', Stopped: 'stopped', Works: 'works', Quiet: 'quiet' } as const
+export const TONES = { Waits: 'waits', Stopped: 'stopped', Works: 'works', Quiet: 'quiet' } as const
 const chatTone = (chat: HomeChat): Tone => (chat.state === 'needs_permission' ? 'waits' : chat.state === 'error' ? 'stopped' : chatWorks(chat) ? 'works' : 'quiet')
 const askTone = (ask: HomeAsk): Tone => (ask.known && ask.verb === 'Resume' ? 'stopped' : 'waits')
 const later = (a: { at: number | null }, b: { at: number | null }): number => (b.at ?? 0) - (a.at ?? 0)
 const sentence = (parts: readonly string[]): string => parts.filter((part) => part !== '').join(', ')
 
-/** Whether what stands there is as it is now. For two seconds after a loss nothing changes, as with the computer's own words. */
-export const isNow = (computer: ComputerView): boolean => seemsOn(computer)
+/** The phone looks for the computer, and most often finds it in a moment: at the start of the app no row says yet that it is not there. */
+const looks = ({ state, slow, sleeping }: ComputerView): boolean => state === 'connecting' && !slow && !sleeping
+/** Of a Project of a computer that is not there; empty when it is, or when that is not known yet. */
+export const awayWord = (computer: ComputerView): string => (seemsOn(computer) || looks(computer) ? '' : `${computer.name} is not connected`)
+
+/** Whether the first page says how the computer is, over the Projects: only when that explains what stands there. */
+export const isNamed = (computer: ComputerView, { problem }: ComputerHome): boolean => awayWord(computer) !== '' || computer.access === 'off' || problem !== ''
+
+/** What the page of the Projects says in place of rows; empty while there is nothing to say. */
+export function emptyWords(homes: Homes, computers: readonly ComputerView[], typed: string): string {
+  const lists = computers.map((computer) => ({ computer, home: homes.get(computer.id) ?? NO_HOME }))
+  if (typed.trim() !== '' && lists.some(({ home }) => (home.projects ?? []).length > 0)) return `No Project and no open chat has \u201c${typed.trim()}\u201d in its name.`
+  if (lists.some(({ computer, home }) => home.projects === null && !isNamed(computer, home))) return 'Reading the Projects\u2026'
+  const empty = lists.filter(({ home }) => home.projects?.length === 0).map(({ computer }) => computer.name)
+  if (empty.length > 0) return `No Projects on ${empty.join(' and ')} yet. Add one there: in worfy press Add project.`
+  const never = lists.filter(({ computer, home }) => home.projects === null && computer.access !== 'off').map(({ computer }) => computer.name)
+  return never.length > 0 ? `The phone has read no Projects of ${never.join(' and ')} yet.` : ''
+}
 
 /** The Orchestrator first: it has no name of its own in the list of a search. */
 const chatsIn = ({ orchestrator, live }: Pick<HomeProjectShown, 'orchestrator' | 'live'>): HomeChat[] => [...(orchestrator === null ? [] : [{ ...orchestrator, title: 'Orchestrator' }]), ...live]
@@ -90,7 +106,7 @@ export function projectsPage(homes: Homes, computers: readonly ComputerView[], t
   const names = new Map<string, number>()
   for (const { project } of all) names.set(project.name, (names.get(project.name) ?? 0) + 1)
   const placed = all.map(({ computer, project }) => {
-    const now = isNow(computer)
+    const away = awayWord(computer)
     const where = (names.get(project.name) ?? 0) > 1 ? `on ${computer.name}` : ''
     const row: ProjectRow = {
       key: `${computer.id} ${project.id}`,
@@ -98,11 +114,11 @@ export function projectsPage(homes: Homes, computers: readonly ComputerView[], t
       project: project.id,
       title: project.name,
       tone: TONES[homeState(project)],
-      word: now ? sentence([projectWord(project), where]) : `${computer.name} is not connected`,
+      word: away === '' ? sentence([projectWord(project), where]) : away,
       line: homeLine(project),
       at: project.at,
       count: project.counts.waits,
-      pale: !now,
+      pale: !seemsOn(computer),
     }
     return { computer, project, row }
   })
@@ -136,8 +152,10 @@ export const EARLIER_MAX = 200
 export interface ChatsPage {
   orchestrator: { chat: ChatRow; needs: NeedRow[] } | null
   needs: NeedRow[]
-  /** How many more things wait than came, or than `needs` shows. */
-  more: number
+  /** How many things wait in the Project, without those of the Orchestrator. */
+  waits: number
+  /** What waits at the computer beside `needs`: what is reviewed and accepted there, and how many Asks did not come. */
+  there: string
   working: ChatRow[]
   earlier: ChatRow[]
   /** How many older ones are not in `earlier`. */
@@ -146,7 +164,7 @@ export interface ChatsPage {
 
 /** The chats of `project`, each in one place. `history` is null until it was read. */
 export function chatsPage(project: HomeProjectShown, history: readonly Earlier[] | null, pale = false): ChatsPage {
-  const { orchestrator, live, asks, asksMore } = project
+  const { orchestrator, live, asks, asksMore, counts } = project
   const chats = chatsIn(project)
   const chatOf = (ask: HomeAsk): HomeChat | undefined => {
     const target = ask.known ? ask.target : null
@@ -180,7 +198,8 @@ export function chatsPage(project: HomeProjectShown, history: readonly Earlier[]
   return {
     orchestrator: orchestrator === null ? null : { chat: chatRow({ ...orchestrator, title: 'Orchestrator' }, pale), needs: asked.filter(isOrchestrators).map(needOf) },
     needs: [...asked.filter((one) => !isOrchestrators(one)).map(needOf), ...bare.map((chat) => ({ ...chatRow(chat, pale), ask: null }))],
-    more: Math.max(0, asksMore - bare.length),
+    waits: Math.max(0, counts.waits - needYouCount(asked.filter(isOrchestrators).flatMap(({ ask }) => (ask.known ? [ask] : [])))),
+    there: sentence([atComputerWords(counts), asksMore > bare.length ? `${asksMore - bare.length} more to answer` : '']),
     working: rest.filter(chatWorks).map((chat) => chatRow(chat, pale)),
     earlier: earlier.slice(0, EARLIER_MAX),
     older: Math.max(0, earlier.length - EARLIER_MAX),

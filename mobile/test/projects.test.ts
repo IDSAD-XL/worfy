@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { HomeAsk, HomeProjectShown } from '../../src/shared/home/read'
 import type { HomeChat, HomeRun } from '../../src/shared/ipc/home'
 import type { ComputerHome } from '../src/data/home'
-import { chatsPage, EARLIER_MAX, projectsPage } from '../src/data/projects'
+import { chatsPage, EARLIER_MAX, emptyWords, isNamed, projectsPage } from '../src/data/projects'
 import type { ComputerView } from '../src/link/computers'
 
 const computer = (id: string, name: string, over: Partial<ComputerView> = {}): ComputerView => ({ id, name, state: 'on', slow: false, justLost: false, why: '', access: 'all', sleeping: false, lastSeen: 1, address: '', build: '1', nearby: false, epoch: 1, ...over })
@@ -42,8 +42,28 @@ describe('the Projects', () => {
     }
     expect(words(ATTIC)).toEqual(['s lantern: Works, on Studio Mac', 'a kite: Works', 'a lantern: Nothing runs, on Attic PC'])
     expect(words({ ...ATTIC, state: 'away' })).toEqual(['s lantern: Works, on Studio Mac', 'a kite: Attic PC is not connected (pale)', 'a lantern: Attic PC is not connected (pale)'])
-    // For two seconds after a loss nothing changes.
+    // For two seconds after a loss nothing changes. At the start of the app the rows are pale, and nothing is said of the computer yet.
     expect(words({ ...ATTIC, state: 'connecting', justLost: true })).toEqual(words(ATTIC))
+    expect(words({ ...ATTIC, state: 'connecting' })).toEqual(['s lantern: Works, on Studio Mac', 'a kite: Works (pale)', 'a lantern: Nothing runs, on Attic PC (pale)'])
+    expect(words({ ...ATTIC, state: 'connecting', slow: true })[1]).toBe('a kite: Attic PC is not connected (pale)')
+  })
+
+  it('a computer is named over the list only when it is not plainly there', () => {
+    const read = home(project('lantern'))
+    for (const view of [STUDIO, { ...STUDIO, access: 'read' as const }, { ...STUDIO, state: 'connecting' as const }]) expect(isNamed(view, read)).toBe(false)
+    for (const view of [{ ...STUDIO, access: 'off' as const }, { ...STUDIO, state: 'away' as const }, { ...STUDIO, state: 'connecting' as const, slow: true }, { ...STUDIO, state: 'connecting' as const, sleeping: true }]) expect(isNamed(view, read)).toBe(true)
+    expect(isNamed(STUDIO, { ...read, problem: 'worfy on Studio Mac is older than this app' })).toBe(true)
+  })
+
+  it.each<[string, Map<string, ComputerHome>, ComputerView[], string]>([
+    ['No Project and no open chat has \u201czebra\u201d in its name.', new Map([['s', home(project('lantern'))]]), [STUDIO], ' zebra '],
+    ['Reading the Projects\u2026', new Map(), [STUDIO], ''],
+    ['Reading the Projects\u2026', new Map([['s', home()]]), [STUDIO, ATTIC], 'x'],
+    ['No Projects on Studio Mac yet. Add one there: in worfy press Add project.', new Map([['s', home()]]), [STUDIO, { ...ATTIC, state: 'away' }], ''],
+    ['The phone has read no Projects of Attic PC yet.', new Map(), [{ ...ATTIC, state: 'away' }], ''],
+    ['', new Map(), [{ ...STUDIO, access: 'off' }], ''],
+  ])('in place of rows it says "%s"', (words, homes, computers, typed) => {
+    expect(emptyWords(homes, computers, typed)).toBe(words)
   })
 
   it('a computer without a list has no rows, and rows of two computers have keys of their own', () => {
@@ -78,6 +98,7 @@ describe('the chats of a Project', () => {
         live: [chat('asks', { state: 'needs_permission' }), chat('polls', { tasks: 2 }), chat('works', { state: 'busy', now: 'pnpm test', tasks: 1 }), chat('idle', { at: 40 }), chat('late', { state: 'needs_permission' }), chat('broken', { state: 'error' })],
         asks: [ask('of-o', 'o'), ask('1', 'asks', { verb: 'Allow', kind: 'permission' }), ask('2', 'polls'), ask('run', null, { verb: 'Resume', kind: 'run-failed' }), { known: false, id: 'budget:1', title: 'Budget', text: 'Raise it?', since: null }],
         asksMore: 3,
+        counts: { review: 2, accept: 1, waits: 10 },
       }),
       [{ id: 'sdk-idle', title: 'The same chat', at: 1, codex: false }, { id: 'sdk-old', title: 'An older one', at: 30, codex: true }, { id: '0d6f4c9e-aa', title: null, at: 50, codex: false }],
     )
@@ -91,7 +112,7 @@ describe('the chats of a Project', () => {
       ['Chat late', 'Waits for you', '', 'waits', null, 'late', 'sdk-late'],
       ['Chat broken', 'Ended in an error', '', 'stopped', null, 'broken', 'sdk-broken'],
     ])
-    expect(page.more).toBe(1)
+    expect([page.waits, page.there]).toEqual([9, '2 to review, 1 to accept, 1 more to answer'])
     expect(page.working.map(({ title, word, line }) => [title, word, line])).toEqual([['Chat works', '1 background task', 'pnpm test']])
     expect(page.earlier.map(({ title, word, line, node, session }) => [title, word, line, node, session])).toEqual([
       ['Session 0d6f4c9e', '', '', null, '0d6f4c9e-aa'],
@@ -107,7 +128,7 @@ describe('the chats of a Project', () => {
   it('without the Orchestrator and without anything open there is only the history, and of a long one the newest', () => {
     const history = Array.from({ length: EARLIER_MAX + 7 }, (_, n) => ({ id: `s-${n}`, title: `Session ${n}`, at: n, codex: false }))
     const page = chatsPage(project('lantern'), history, true)
-    expect(page).toMatchObject({ orchestrator: null, needs: [], working: [], more: 0, older: 7 })
+    expect(page).toMatchObject({ orchestrator: null, needs: [], working: [], waits: 0, there: '', older: 7 })
     expect(page.earlier).toHaveLength(EARLIER_MAX)
     expect(page.earlier[0]).toMatchObject({ title: `Session ${EARLIER_MAX + 6}`, pale: true })
     expect(names(chatsPage(project('lantern'), null).earlier)).toEqual([])

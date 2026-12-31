@@ -7,7 +7,9 @@ import { createDemo } from '../demo/computer'
 import { type ComputerView, createComputers, type Links } from './computers'
 import { createTransport } from './transport'
 
-export const computers = createComputers(nativeLink.demo === '' ? nativeLink : createDemo(nativeLink.demo, (password, salt, bytes) => nativeLink.scrypt(password, salt, bytes)), { build: version })
+/** The device: also where data/use-home.ts keeps its file. */
+export const wire = nativeLink.demo === '' ? nativeLink : createDemo(nativeLink.demo, (password, salt, bytes) => nativeLink.scrypt(password, salt, bytes))
+export const computers = createComputers(wire, { build: version })
 export const transport = createTransport(computers)
 
 export const useLinks = (): Links => useSyncExternalStore(computers.subscribe, computers.get)

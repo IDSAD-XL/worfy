@@ -1,20 +1,39 @@
 // Text in the sizes and colours of the prototype. It wraps and grows with the text size of the phone.
 import type { PropsWithChildren } from 'react'
-import { StyleSheet, Text } from 'react-native'
+import { PixelRatio, StyleSheet, Text } from 'react-native'
 import { size, type Theme, useTheme } from './theme'
 
 const LOOKS = {
   title: { fontSize: size.letter.title, fontWeight: '700', letterSpacing: -0.6 },
   section: { fontSize: size.letter.section, fontWeight: '700', letterSpacing: -0.3 },
+  /** The name of a Project in the list of them. */
+  name: { fontSize: size.letter.name, fontWeight: '600', letterSpacing: -0.2 },
   strong: { fontSize: size.letter.body, fontWeight: '600' },
   body: { fontSize: size.letter.body },
+  /** What goes on, under a name. */
+  line: { fontSize: size.letter.line },
+  /** The word of a state. */
+  state: { fontSize: size.letter.small, fontWeight: '600' },
+  /** That word inside a line. */
+  gist: { fontSize: size.letter.line, fontWeight: '600' },
   small: { fontSize: size.letter.small },
+  /** An age: its digits keep their places. */
+  tiny: { fontSize: size.letter.tiny, fontVariant: ['tabular-nums'] },
+  badge: { fontSize: size.letter.small, fontWeight: '600', fontVariant: ['tabular-nums'] },
 } as const
 
-export function Words({ look = 'body', color = 'text', testID, children }: PropsWithChildren<{ look?: keyof typeof LOOKS; color?: keyof Theme; testID?: string }>) {
+interface Props {
+  look?: keyof typeof LOOKS
+  color?: keyof Theme
+  /** The most lines that are shown, with larger letters as many more: what a row leaves out, its page has. */
+  lines?: number
+  testID?: string
+}
+
+export function Words({ look = 'body', color = 'text', lines, testID, children }: PropsWithChildren<Props>) {
   const theme = useTheme()
   return (
-    <Text testID={testID} accessibilityRole={look === 'title' || look === 'section' ? 'header' : undefined} style={[styles.words, LOOKS[look], { color: theme[color] }]}>
+    <Text testID={testID} accessibilityRole={look === 'title' || look === 'section' ? 'header' : undefined} numberOfLines={lines === undefined ? undefined : Math.ceil(lines * PixelRatio.getFontScale())} style={[styles.words, LOOKS[look], { color: theme[color] }]}>
       {children}
     </Text>
   )

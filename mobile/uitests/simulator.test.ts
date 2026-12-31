@@ -4,10 +4,26 @@
 //   npm run simulator     (in mobile/) builds the app and puts it into the Simulator
 //   npm run uitest        runs these tests on the app that is there
 import { spawnSync } from 'node:child_process'
+import { mkdtempSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeAll, expect, it } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import { ClientRegistry } from '../../src/main/clients'
+import { homeHandlers } from '../../src/main/ipc/home'
+import { RemoteCalls } from '../../src/main/link/remote-calls'
+import { PushScheduler } from '../../src/main/push/scheduler'
 import { LinkBench } from '../../test/contract/link-bench'
+import { autopilotState, HomeStandIn } from '../../test/home-parts'
 import { buildHands, hands, SIMULATOR } from './hands'
+
+vi.mock('electron', () => ({
+  app: { on: () => undefined, isPackaged: false, getAppPath: () => '/nowhere', getVersion: () => '0.0.0', getPath: () => '/' },
+  BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null, fromWebContents: () => null },
+  Notification: class {},
+  dialog: {},
+  shell: {},
+  powerSaveBlocker: { start: () => 0, stop: () => undefined, isStarted: () => false },
+}))
 
 /** Where npm run simulator built it. */
 const APP = join(import.meta.dirname, '..', 'build', 'xcode', 'Build', 'Products', 'Release-iphonesimulator', 'worfy.app')
@@ -30,11 +46,43 @@ it('says every state of the link with the made-up computers', async () => {
   expect(output).toContain('Executed 9 tests, with 0 failures')
 })
 
+it('shows the Projects of the made-up computers, their chats, and what can be done with Autopilot', async () => {
+  const { status, output } = await hands('ProjectsTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 7 tests, with 0 failures')
+})
+
 /** What `simctl` does to the app in the Simulator of these tests. */
 function simctl(...args: string[]): void {
   const { status, stderr } = spawnSync('xcrun', ['simctl', ...args], { encoding: 'utf8' })
   expect(status, stderr).toBe(0)
 }
+
+/** Runs one test of LinkTest, which has to pass, and gives what it printed. */
+async function phone(test: string, given: Record<string, string>): Promise<string> {
+  const { status, output } = await hands(`LinkTest/${test}`, given)
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 1 test, with 0 failures')
+  return output
+}
+
+it('reads the Projects of a real LinkService, and has them from its own file once the computer is gone', async () => {
+  const stand = new HomeStandIn(realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-uitest-'))))
+  stand.add('lantern', { autopilot: autopilotState('lantern') })
+  const push = new PushScheduler()
+  const registry = new ClientRegistry(() => [])
+  bench = new LinkBench({ ipcModules: { './home.ts': () => Promise.resolve(homeHandlers(push, () => stand.parts())) }, addClient: (client) => registry.add(client) })
+  const desk = await bench.machine('attic-desk', { platform: 'mac' })
+  desk.service.settings.set({ projectsAccess: true })
+  new RemoteCalls(desk.service)
+  const code = await bench.codeOf(desk)
+  await phone('testTheAppIsLinkedAndFindsTheComputerAgain', { ADDRESS: `127.0.0.1:${bench.portOf(desk)}`, CODE: code, NAME: 'attic-desk', WORDS: 'Access is off' })
+  desk.service.settings.setLevel(desk.service.linkedMachines()[0]!.id, 'read')
+  await phone('testAProjectIsListed', { ROW: 'lantern, Works, Autopilot' })
+  await desk.service.stop()
+  await phone('testAProjectIsListed', { ROW: 'lantern, attic-desk is not connected, Autopilot' })
+  push.dispose()
+})
 
 it('is linked with a real LinkService, outlives a new installation, and is gone from the list of the computer after Forget', async () => {
   bench = new LinkBench()
@@ -42,12 +90,7 @@ it('is linked with a real LinkService, outlives a new installation, and is gone 
   const code = await bench.codeOf(desk)
   const given = { ADDRESS: `127.0.0.1:${bench.portOf(desk)}`, CODE: code, NAME: 'attic-desk', WORDS: 'Connected' }
   const outputs: string[] = []
-  const run = async (test: string): Promise<void> => {
-    const { status, output } = await hands(`LinkTest/${test}`, given)
-    outputs.push(output)
-    expect(status, output).toBe(0)
-    expect(output).toContain('Executed 1 test, with 0 failures')
-  }
+  const run = async (test: string): Promise<void> => void outputs.push(await phone(test, given))
   await run('testTheAppIsLinkedAndFindsTheComputerAgain')
   // What the phone said of itself reached worfy.
   expect(desk.service.linkedMachines()).toMatchObject([{ platform: 'ios' }])

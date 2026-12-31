@@ -2,19 +2,41 @@ import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
+import type { Act } from './data/autopilot'
+import { type Place, useHomeLife } from './data/use-home'
+import { BarButton } from './kit/bar-button'
 import { sheetOptions } from './kit/sheet'
 import { useTheme } from './kit/theme'
 import { computers, useLinkLife, useLinks } from './link/use-computers'
+import { AutopilotScreen } from './screens/autopilot'
+import { ChatScreen } from './screens/chat'
 import { ComputerScreen, ForgetScreen } from './screens/computer'
-import { HomeScreen, homeTitle } from './screens/home'
+import { ComputersScreen } from './screens/computers'
+import { HomeScreen, homeTitle, PROJECTS } from './screens/home'
 import { LinkScreen } from './screens/link'
+import { NeedScreen } from './screens/need'
+import { ProjectScreen } from './screens/project'
 
 /** The pages and what each is opened with. */
-export type Pages = { Home: undefined; Link: undefined; Computer: { id: string }; Forget: { id: string; name: string } }
+export type Pages = {
+  Home: undefined
+  Computers: undefined
+  Link: undefined
+  Computer: { id: string }
+  Forget: { id: string; name: string }
+  /** `name` and `title`: the title until the page has its own. */
+  Project: Place & { name: string }
+  Autopilot: Place & { act: Act }
+  /** `node`: of a chat worfy runs now. `session`: the id its history is read by. A chat has one of them at least, most often both. */
+  Chat: Place & { node: string | null; session: string | null; title: string }
+  /** `ask`: the id of one thing that waits. */
+  Need: Place & { ask: string }
+}
 const Stack = createNativeStackNavigator<Pages>()
 
 export function App() {
   useLinkLife()
+  useHomeLife()
   const links = useLinks()
   const theme = useTheme()
   const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme
@@ -25,7 +47,12 @@ export function App() {
     <SafeAreaProvider>
       <NavigationContainer theme={{ ...base, colors }}>
         <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
-          <Stack.Screen name="Home" component={HomeScreen} options={{ title: homeTitle(links) }} />
+          <Stack.Screen name="Home" component={HomeScreen} options={({ navigation }) => ({ title: homeTitle(links), headerRight: homeTitle(links) === PROJECTS ? () => <BarButton title="Computers" onPress={() => navigation.navigate('Computers')} /> : undefined })} />
+          <Stack.Screen name="Project" component={ProjectScreen} options={({ route }) => ({ title: route.params.name })} />
+          <Stack.Screen name="Chat" component={ChatScreen} options={({ route }) => ({ title: route.params.title })} />
+          <Stack.Screen name="Need" component={NeedScreen} options={{ title: 'Waits for you' }} />
+          <Stack.Screen name="Autopilot" component={AutopilotScreen} options={sheetOptions(theme)} />
+          <Stack.Screen name="Computers" component={ComputersScreen} />
           <Stack.Screen name="Link" component={LinkScreen} options={{ title: 'Link a computer' }} />
           <Stack.Screen name="Computer" component={ComputerScreen} options={({ route }) => ({ title: computers.get().computers.find(({ id }) => id === route.params.id)?.name ?? '' })} />
           <Stack.Screen name="Forget" component={ForgetScreen} options={sheetOptions(theme)} />
