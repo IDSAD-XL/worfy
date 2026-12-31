@@ -98,7 +98,7 @@ Code: `harness/bin/check-recipe:137-154` · key lines: 141, 145, 147, 152
 ```js
 function gitHas(root) {
     let known = null
-    return (files, folder) => {
+    return (files, folder, beside = "the recipe") => {
         if (known === null) {
             const listed = git(root, ["ls-files", "-z"])
             if (!listed.ok) die(`git ls-files failed: ${listed.err}`)
@@ -111,7 +111,7 @@ function gitHas(root) {
         const which = one ? `${lacking[0]} is` : `${folder} holds ${lacking.length} files that are`
         const first = one ? "" : `, the first is ${lacking[0].slice(folder.length + 1)}`
         const them = one ? "it" : "them"
-        return `${which} on this disk alone${first}${ignored ? ", git ignores it" : ""}: \`git add${ignored ? " -f" : ""}\` ${them} and commit ${them} with the recipe`
+        return `${which} on this disk alone${first}${ignored ? ", git ignores it" : ""}: \`git add${ignored ? " -f" : ""}\` ${them} and commit ${them} with ${beside}`
     }
 }
 ```
