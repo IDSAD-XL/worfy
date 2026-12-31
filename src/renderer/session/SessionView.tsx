@@ -3,6 +3,7 @@ import { typedText } from '../../shared/agent/attachments'
 import { sideQuestionIn } from '../../shared/agent/side-question'
 import { chatCommandToast } from '../../shared/autopilot/chat-command'
 import { promptHistory } from '../../shared/chat/history'
+import { joinPastAndLive, keepsTurnBeforeResume } from '../../shared/chat/past-and-live'
 import { failureReason } from '../../shared/ipc/channels'
 import { ORCHESTRATOR_KIND, readOrchestratorData } from '../../shared/ipc/orchestrator'
 import { isArchived } from '../../shared/layout/types'
@@ -50,7 +51,7 @@ import { useSessionNodeView } from './node-sessions'
 import { railBlocks, type RailBlock } from './rail/index'
 import { SessionRail } from './SessionRail'
 import { useShowSession } from './shown-session'
-import { ensureAgentEvents, joinPastAndLive, keepsTurnBeforeResume, useSessionControls, useSessionLog, useSessionLogs } from './store'
+import { ensureAgentEvents, useSessionControls, useSessionLog, useSessionLogs } from './store'
 import { Transcript } from './Transcript'
 import { VendorBadge } from './VendorBadge'
 import { DetailedButton } from './DetailedButton'
@@ -78,7 +79,7 @@ import './session.css'
 // A Session that already has a transcript file — resumed on its Node, or the Orchestrator's saved
 // Session after a restart of worfy — shows the turns the file holds first, read as the read-only
 // view reads them (ExternalSessionPanel.tsx), and its live events after them, no turn twice
-// (store.ts, joinPastAndLive; worfy-daily ticket 22).
+// (src/shared/chat/past-and-live.ts, joinPastAndLive; worfy-daily ticket 22).
 //
 // A Product Session (a Session Node of kind `product`, worfy-product-session ticket 07) is headed
 // «Product Session» and has its own body (ProductSessionPanel.tsx): the Mind map, a divider and the
@@ -277,7 +278,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   }
   const pastControl = earlierControl(past, root, transcriptId, undefined, loadPast)
   const earlier = pastControl && { ...pastControl, loading: pastControl.loading || readingPast }
-  // Rows are keyed by position (store.ts, SessionLog.first): counted back from the live events, so
+  // Rows are keyed by position (session-log.ts, SessionLog.first): counted back from the live events, so
   // a live event keeps its row as the turns before it grow or shrink.
   const firstIndex = log.first - (events.length - live.length)
   // Of the whole chat, not of this run of worfy alone: ↑ brings back a message sent before a restart too (worfy-polish ticket 524).

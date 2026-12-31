@@ -2,8 +2,9 @@
 // hold the text the model got, MODEL_LINE with it; the store compares them with the message the person sent without it,
 // so the message shows once. The cut itself and the history readers: test/unit/masking-model-line-history.test.ts.
 import { beforeEach, describe, expect, it } from 'vitest'
-import { acceptAgentEvent, joinPastAndLive, typed, useSessionLogs } from '../../src/renderer/session/store'
+import { acceptAgentEvent, useSessionLogs } from '../../src/renderer/session/store'
 import type { AgentEvent } from '../../src/shared/agent/events'
+import { joinPastAndLive, typed } from '../../src/shared/chat/past-and-live'
 import { MODEL_LINE } from '../../src/shared/masking/model-line'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 

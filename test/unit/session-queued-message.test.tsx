@@ -3,7 +3,8 @@ import type { AgentEvent, AgentEventEnvelope } from '../../src/shared/agent/even
 import { sdkMessageToEvents } from '../../src/shared/vendors/claude/events'
 import { mainThreadEvents, parseTranscriptLines } from '../../src/shared/transcript/parse'
 import { foldTranscript } from '../../src/shared/chat/fold'
-import { acceptAgentEvent, joinPastAndLive, useSessionLogs } from '../../src/renderer/session/store'
+import { joinPastAndLive } from '../../src/shared/chat/past-and-live'
+import { acceptAgentEvent, useSessionLogs } from '../../src/renderer/session/store'
 
 // worfy-polish ticket 114: a message the user sent while Claude Code was still in a turn worfy did
 // not count as one (the turn a background task's task-notification started) is given to Claude

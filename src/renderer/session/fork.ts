@@ -7,10 +7,10 @@
 // view follows while the Session runs (withRecords): by what both carry, never by its place.
 import { useCallback, useRef } from 'react'
 import type { AgentEvent } from '../../shared/agent/events'
+import { identity, typed } from '../../shared/chat/past-and-live'
 import { invoke } from '../ipc'
 import { showToast } from '../toast/toasts'
 import { openSession, useNavigation } from './navigation'
-import { identity, typed } from './store'
 
 /** The records of a transcript file, for the live events that stand for them. */
 export interface TranscriptRecords {

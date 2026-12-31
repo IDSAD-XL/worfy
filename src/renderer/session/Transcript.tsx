@@ -6,6 +6,7 @@ import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine
 import { askingKey, beforeQuestion, trailingQuestion } from '../../shared/chat/asking'
 import { copyText, foldTranscript, ROW_ESTIMATE, rowFor, rowOrder, subagentSteps, type SubagentRun, type SubagentStep, type ToolCall, type TranscriptItem } from '../../shared/chat/fold'
 import { parseQuoted } from '../../shared/chat/quote-comments'
+import type { NarrationLines, SubagentSteps } from '../../shared/chat/session-log'
 import type { StepKind } from '../../shared/chat/steps'
 import { compactRows, hookFailed, partRuns, sameWork, workStepOf, type TranscriptRow, type WorkPart, type WorkRow } from '../../shared/chat/work-rows'
 import { clipText as clip, hookOutput, toolSummary } from '../../shared/transcript/find'
@@ -41,7 +42,7 @@ import { NowContext, rowTimeOf, useRowTime, useToday } from './row-time'
 import { DRAW_ALL_UP_TO, FIRST_DRAWN, RowHeights, rowWindow, spanOf, stepOf } from './row-window'
 import { RowTime } from './RowTime'
 import { rowTypes } from './rows/index'
-import { useApprovedCalls, useSubagentSteps, type NarrationLines, type SubagentSteps } from './store'
+import { useApprovedCalls, useSubagentSteps } from './store'
 import { SubagentStatusLine } from './SubagentStatusLine'
 import { clearMatches, extensionTypes, paintMatches, partId, scrollToMatch, type TranscriptFind } from './transcript-find'
 import { MaskingContext, maskedText, maskingView, placeholdersIn, questionTexts, unmask, useMaskedValues, type MaskedSessionRef, type MaskingView } from './transcript-view'
@@ -102,7 +103,7 @@ export interface TranscriptProps {
    */
   queued?: ChatQueue | null | undefined
   /**
-   * The live summary of the running turn (store.ts, `narration`; ticket 32): a Product Session's chat shows these
+   * The live summary of the running turn (session-log.ts, `narration`; ticket 32): a Product Session's chat shows these
    * lines under the status line while the turn runs. They are no rows of the transcript.
    */
   narration?: NarrationLines | null | undefined
@@ -464,7 +465,7 @@ function SubagentStatus({ run, callId }: { run: SubagentRun; callId?: string | u
 }
 
 /**
- * The latest events of each working Subagent of a live Session (store.ts, `steps`; worfy-agent-activity ticket 05): a
+ * The latest events of each working Subagent of a live Session (session-log.ts, `steps`; worfy-agent-activity ticket 05): a
  * working Subagent's row opens into its steps. Null for a transcript read from a file: its Subagent rows are as they were.
  */
 const SubagentStepsOf = createContext<SubagentSteps | null>(null)
@@ -1206,7 +1207,7 @@ export function Transcript(props: TranscriptProps) {
   const agentStatus = useMemo(() => (live || (inProduct && working) ? trackStatus(events, firstIndex) : null), [live, inProduct, working, events, firstIndex, trackStatus])
   const status = useMemo(() => (inProduct && working && agentStatus !== null ? advisorLine(agentStatus) : null), [inProduct, working, agentStatus])
   // A row's line redraws only when its own text or step changes (SubagentStatusLine).
-  // A live Session keeps each Subagent's steps apart from its main thread (store.ts, `steps`): they make its line and its
+  // A live Session keeps each Subagent's steps apart from its main thread (session-log.ts, `steps`): they make its line and its
   // open row (worfy-agent-activity ticket 05).
   const steps = useSubagentSteps(sessionId)
   const subagentLines = useMemo(() => (live && agentStatus !== null ? agentStatusLines(agentStatus, steps).subagents : NO_SUBAGENT_LINES), [live, agentStatus, steps])
