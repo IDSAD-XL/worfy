@@ -8,6 +8,7 @@
 // Run by src/main/actions/launch.ts, handled in src/main/ipc/actions.ts (ADR-0006). "Open PR" needs
 // no channel of its own: it is `shell.openExternal`.
 import { z } from 'zod'
+import { RECIPE_PLACES, recipeNameOf } from '../acceptance/recipe'
 import { epicNameSchema, ticketNumSchema } from '../binding/resolve'
 import { OWNER_CHECK_COPIES, OWNER_CHECK_PLATFORMS, OWNER_CHECK_SHA, OWNER_CHECK_VERDICTS, PR_FOLLOW_ACTIONS } from '../projects/action-templates'
 import { eventChannel, invokeChannel } from './channels'
@@ -180,6 +181,35 @@ export const actionsOwnerCheck = invokeChannel(
   'write',
 )
 
+/** The folder a `check:` line leads to, beside the Ticket's own. */
+const RECIPES = '../checks/'
+
+/** Where the owner looked, for the block "State" of a rework Ticket (OwnerCheckPlace): each part has a form of its own. */
+export const ownerCheckPlaceSchema = z.object({
+  place: z.enum(RECIPE_PLACES).optional(),
+  recipe: z.string().refine((path) => path.startsWith(RECIPES) && recipeNameOf(path.slice(RECIPES.length)) !== null).optional(),
+  step: z.number().int().min(1).max(3).optional(),
+  build: z.string().regex(/^[0-9a-fA-F]{7,40}$/).optional(),
+  /** A name alone: a Ticket and a message never hold a path of worfy's data folder here. */
+  picture: z.string().max(100).regex(/^[A-Za-z0-9][A-Za-z0-9_-]*\.(?:png|jpe?g|webp)$/).optional(),
+})
+
+const checkedItem = ownerCheckDecisionSchema.pick({ epic: true, num: true, item: true })
+
+/**
+ * Several decisions of the owner at once (worfy-guided-acceptance ticket 04): one message to the Project's Orchestrator in
+ * place of one for each, or one for each where its Harness or the template does not know the list
+ * (src/main/actions/launch.ts, ownerChecks). All of them are refused, with an error, where actions.ownerCheck refuses for a
+ * reason that is not the item's own, and when two are on one item. A decision whose item is not taken is in `refused` with
+ * its reason and holds back no other; `sent` names those that went. `local`: a Linked machine sends each through actions.ownerCheck.
+ */
+export const actionsOwnerChecks = invokeChannel(
+  'actions.ownerChecks',
+  z.object({ projectId, decisions: z.array(ownerCheckDecisionSchema.extend({ state: ownerCheckPlaceSchema.optional() })).min(1).max(10) }),
+  z.object({ sent: z.array(checkedItem), refused: z.array(checkedItem.extend({ reason: z.string() })) }),
+  'local',
+)
+
 /**
  * The Tickets of a Project that "Ship ticket" has a live Session for. Main keeps them from the
  * launch until that Session closes: the Ticket stays open until the launched agent runs
@@ -206,6 +236,7 @@ declare module './channels' {
     'actions.prReply': typeof actionsPrReply
     'actions.prFollow': typeof actionsPrFollow
     'actions.ownerCheck': typeof actionsOwnerCheck
+    'actions.ownerChecks': typeof actionsOwnerChecks
     'actions.launches': typeof actionsLaunches
     'actions.launches.changed': typeof actionsLaunchesChanged
   }

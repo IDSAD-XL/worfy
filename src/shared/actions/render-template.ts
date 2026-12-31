@@ -261,7 +261,7 @@ export function ownerCheckState(input: { template: string; decision: OwnerCheckD
   return { enabled: true, text: `${rendered.text.trim()}${hash}\n\n${ownerWordsParagraph(decision.words)}` }
 }
 
-/** How a message with a list of checks begins (ownerCheckListText). */
+/** How a message with a list of checks begins (ownerCheckListText, ownerChecksText). */
 const OWNER_CHECK_LIST = '/worfy:owner-check list'
 
 /** Whether a message is a list of checks: only a Harness with the skill's list form understands it. */
@@ -278,6 +278,58 @@ export function ownerCheckListText(input: { template: string; file: string; item
   if (template.trim() !== PLUGIN_HARNESS_TEMPLATES.ownerCheck) return null
   const named = items.map(({ epic, num, item }) => `${epic} ${ticketNumber(num)} item ${item}`).join(', ')
   return `${OWNER_CHECK_LIST} ${file}\n\nThe list has ${items.length} checks: ${named}.\n\n${ownerWordsParagraph(words)}`
+}
+
+/** Where the owner looked when they gave the decision (worfy-guided-acceptance ticket 04): a Fail puts it into its rework Ticket. */
+export interface OwnerCheckPlace {
+  place?: string | undefined
+  /** The path of the item's Check recipe, as its `check:` line has it. */
+  recipe?: string | undefined
+  /** The step of the recipe, from 1. */
+  step?: number | undefined
+  /** The commit of the build the place was opened in. */
+  build?: string | undefined
+  /** The name of the picture's file, without its folder: a Ticket never names worfy's data folder. */
+  picture?: string | undefined
+}
+
+/** A decision of a message with several: its words as the agent may read them, and the hash of the item's text. */
+export type ListedOwnerCheck = OwnerCheckDecision & { itemHash: string; state?: OwnerCheckPlace | undefined }
+
+/** A message with several decisions is split past this many characters. */
+export const OWNER_CHECKS_TEXT_MAX = 40_000
+
+/**
+ * Several decisions in one message (worfy-guided-acceptance ticket 04): `/worfy:owner-check list <how many>`, then one line of
+ * JSON in a code block, which the skill records with harness/skills/owner-check/record-list.cjs. Each decision has its own
+ * verdict and words: they stay inside a JSON string, and the fence is longer than any run of backticks in it, so no word
+ * ends the block or starts a line. `date` is the day of the click: the same message sent again asks for the same lines.
+ */
+function ownerChecksText(date: string, decisions: readonly ListedOwnerCheck[]): { text: string; json: string } {
+  const json = JSON.stringify({
+    version: 1,
+    date,
+    count: decisions.length,
+    decisions: decisions.map(({ epic, num, item, verdict, platform, copy, sha, itemHash, words, state }) => ({ epic, num, item, verdict, platform, copy, sha, hash: itemHash, words, ...(state === undefined ? {} : { state }) })),
+  })
+  const fence = '`'.repeat(Math.max(3, ...[...json.matchAll(/`+/g)].map(([run]) => run.length + 1)))
+  return { text: `${OWNER_CHECK_LIST} ${decisions.length}\n\n${fence}json\n${json}\n${fence}`, json }
+}
+
+/**
+ * The messages for `decisions`, in their order: one, or more when it would be longer than OWNER_CHECKS_TEXT_MAX. `json`: the
+ * line of the block. Null for a template of the owner's own, as ownerCheckListText.
+ */
+export function ownerChecksMessages<T extends ListedOwnerCheck>(input: { template: string; date: string; decisions: readonly T[] }): { text: string; json: string; decisions: T[] }[] | null {
+  if (input.template.trim() !== PLUGIN_HARNESS_TEMPLATES.ownerCheck) return null
+  const messages: { text: string; json: string; decisions: T[] }[] = []
+  for (const decision of input.decisions) {
+    const last = messages.at(-1)
+    const joined = last === undefined ? null : { ...ownerChecksText(input.date, [...last.decisions, decision]), decisions: [...last.decisions, decision] }
+    if (joined !== null && joined.text.length <= OWNER_CHECKS_TEXT_MAX) messages[messages.length - 1] = joined
+    else messages.push({ ...ownerChecksText(input.date, [decision]), decisions: [decision] })
+  }
+  return messages
 }
 
 /**
