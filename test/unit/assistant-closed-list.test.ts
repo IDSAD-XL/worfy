@@ -427,13 +427,15 @@ describe('wake an Orchestrator while the week of another model is used up', () =
   /**
    * `minutes` of main's pass, a look a minute; answers the minutes of the wakes. Woken, the Orchestrator ends its turn at
    * once: `continues`, after it sent its Subagents on, which are refused again until minute `free` and work on after it.
+   * `at`: what happens at a minute, before the look.
    */
-  const pass = (w: World, minutes: number, { continues, free, restartAt }: { continues: boolean; free: number; restartAt?: number }): number[] => {
+  const pass = (w: World, minutes: number, { continues, free, restartAt, at = {} }: { continues: boolean; free: number; restartAt?: number; at?: Record<number, () => void> }): number[] => {
     const from = w.now()
     const woken: number[] = []
     let loop = auto(w)
     for (let minute = 1; minute <= minutes; minute += 1) {
       w.set(from + minute * MIN)
+      at[minute]?.()
       if (minute === restartAt) {
         loop.stop()
         loop = auto(w, w.makeList())
@@ -554,15 +556,8 @@ describe('wake an Orchestrator while the week of another model is used up', () =
       const w = standing()
       usedUp(w, { sonnet: 180 })
       expect(pass(w, 60, { continues: false, free: 180 })).toEqual([15])
-      const woken: number[][] = []
-      for (const minutes of [119, 117]) {
-        w.setLimits({ windows: {} })
-        woken.push(pass(w, 1, { continues: false, free: minutes }))
-        usedUp(w, { sonnet: minutes })
-        woken.push(pass(w, 1, { continues: false, free: minutes }))
-      }
-      expect(woken).toEqual([[1], [], [], []])
-      expect(pass(w, 600, { continues: false, free: 116, ...restart })).toEqual([116])
+      const at = { 1: () => w.setLimits({ windows: {} }), 2: () => usedUp(w, { sonnet: 118 }), 40: () => w.setLimits({ windows: {} }), 41: () => usedUp(w, { sonnet: 79 }) }
+      expect(pass(w, 600, { continues: false, free: 120, at, ...restart })).toEqual([1, 120])
     })
   })
 
@@ -590,7 +585,7 @@ describe('wake an Orchestrator while the week of another model is used up', () =
 
   it('a line of the journal of before the names: held until its time, or until the first model is free (worfy-polish ticket 615)', () => {
     const kept = memoryActionJournal()
-    const old: ActionJournal = { append: (line) => kept.append(line), lines: () => kept.lines().map(({ modelResets: _names, ...line }) => line) }
+    const old: ActionJournal = { append: (line) => kept.append(line), lines: () => kept.lines().map((line) => ({ ...line, modelResets: undefined })) }
     const w = standing({ journal: old })
     usedUp(w, { sonnet: 180, haiku: 1000 })
     expect(pass(w, 60, { continues: false, free: 1000 })).toEqual([15])
