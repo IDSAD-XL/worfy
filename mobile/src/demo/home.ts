@@ -35,7 +35,7 @@ const chat = (nodeId: string, title: string, over: Partial<HomeChat> = {}): Home
 const lead = (id: string, over: Partial<HomeChat>): HomeChat => chat(`${id}-orchestrator`, '', { kind: 'orchestrator', ...over })
 const ask = (id: string, over: Partial<Ask> & Pick<Ask, 'title' | 'text' | 'target'>): Ask => ({ id, verb: 'Answer', kind: 'session-question', since: ago(5), answerHere: true, sent: null, ...over })
 const project = (name: string, over: Partial<HomeProject> = {}): HomeProject => ({
-  id: name, name, path: `/Users/user/work/${name}`, paused: false, at: ago(60 * 26), asks: [], asksMore: 0, counts: { review: 0, accept: 0, waits: 0 },
+  id: name, name, path: `/Users/user/work/${name}`, paused: false, at: ago(60 * 26), asks: [], asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: 0 },
   run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over,
 })
 

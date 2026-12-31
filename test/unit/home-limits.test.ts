@@ -271,6 +271,37 @@ describe('a source that takes long, or fails', () => {
     bench.keeper.closed()
   })
 
+  it('the answer says whether its Asks were read for it: a list that is empty, or one of before, says nothing of what is missing in it', async () => {
+    const { stand, bench } = await two()
+    const read = async (fresh = false): Promise<[number, boolean]> => {
+      const { asks, asksRead } = named(await bench.read(fresh), BUSY)
+      return [asks.length, asksRead]
+    }
+    const open = hold(stand, `asks ${BUSY}`)
+    expect(await read()).toEqual([0, false])
+    open()
+    await until(async () => expect(await read()).toEqual([4, true]))
+    // They are read anew and take long: those of before stand, and may lack what the phone was told of since.
+    stand.hub.close()
+    const again = hold(stand, `asks ${BUSY}`)
+    expect(await read(true)).toEqual([4, false])
+    again()
+    bench.keeper.closed()
+  })
+
+  it('the answer says so too when the hub could read only some of what is asked', async () => {
+    const { stand, busy, bench } = await two()
+    await settled(stand, bench)
+    const asksRead = async (): Promise<boolean> => named(await bench.read(), BUSY).asksRead
+    expect(await asksRead()).toBe(true)
+    stand.ask(BUSY, { ...busy.asks, unread: true })
+    await until(async () => expect(await asksRead()).toBe(false))
+    // The same Asks, and now they are all: the phone hears it.
+    stand.ask(BUSY, { ...busy.asks, unread: false })
+    await until(async () => expect(await asksRead()).toBe(true))
+    bench.keeper.closed()
+  })
+
   it('a list of Tickets that came with an error leaves the last one', async () => {
     const { stand, busy, bench } = await two()
     await settled(stand, bench)

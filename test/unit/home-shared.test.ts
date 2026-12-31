@@ -7,7 +7,7 @@ import { homePatchOf, homePushed, homeWatch, patchedHome, type HomeChat, type Ho
 
 const chat = (over: Partial<HomeChat> = {}): HomeChat => ({ nodeId: 'n1', sessionId: 's1', sdkSessionId: 's1', kind: 'session', title: 'Fix the login', state: 'idle', at: 5, now: null, tasks: 0, ...over })
 const run = (over: Partial<HomeRun> = {}): HomeRun => ({ epic: 'returns', status: 'running', stopping: false, stoppedByYou: false, cutOff: false, waitingFor: null, resumesAt: null, wave: 4, waves: 6, done: 3, total: 8, endsBy: null, tickets: [], ...over })
-const project = (over: Partial<HomeProject> = {}): HomeProject => ({ id: 'p1', name: 'shop', path: '/home/user/shop', paused: false, at: 5, asks: [], asksMore: 0, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over })
+const project = (over: Partial<HomeProject> = {}): HomeProject => ({ id: 'p1', name: 'shop', path: '/home/user/shop', paused: false, at: 5, asks: [], asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over })
 /** As the phone has it. */
 const shown = (over: Partial<HomeProject> = {}): HomeProjectShown => {
   const answer = homeWatchShown.output.parse({ version: 1, result: { ok: true, value: { projects: [project(over)] } } })
@@ -65,6 +65,12 @@ describe('the line about a Project', () => {
 
 describe('the phone reads an answer of a newer worfy', () => {
   const answer = (one: object): unknown => ({ version: 1, result: { ok: true, value: { projects: [one, project({ id: 'p2' })] } } })
+
+  it('of a computer that does not say whether the Asks were read nobody knows it', () => {
+    const { asksRead: _said, ...older } = project()
+    const read = homeWatchShown.output.parse(answer(older))
+    expect(read.result).toMatchObject({ ok: true, value: { projects: [{ asksRead: false }, { asksRead: true }] } })
+  })
 
   it('an Ask of a kind it does not know is kept with its words, and the others stay whole', () => {
     const strange = { ...ASK, id: 'budget:1', verb: 'Decide', kind: 'budget', title: 'Budget', text: 'Raise it?', target: { kind: 'budget' } }

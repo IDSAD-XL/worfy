@@ -8,7 +8,7 @@ import type { ComputerView } from '../src/link/computers'
 import type { Transport } from '../src/link/transport'
 import { createPresses, pageOf } from '../src/push/push'
 
-const project = (id: string, asks: string[], asksMore = 0): HomeProjectShown => ({ id, name: id, path: `/home/user/${id}`, paused: false, at: 5, asks: asks.map((ask) => ({ id: ask }) as HomeAsk), asksMore, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [] })
+const project = (id: string, asks: string[], asksMore = 0): HomeProjectShown => ({ id, name: id, path: `/home/user/${id}`, paused: false, at: 5, asks: asks.map((ask) => ({ id: ask }) as HomeAsk), asksMore, asksRead: true, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [] })
 const homes = (fresh: boolean, ...projects: HomeProjectShown[]): Homes => new Map([['studio', { projects, fresh, at: null, problem: '' } satisfies ComputerHome]])
 const place = { computer: 'studio', project: 'lantern', ask: 'a1' }
 

@@ -280,12 +280,13 @@ export function askSources(parts: AppAskParts): AsksHubSources {
   })
   /** Whether the sources are listened to: only then does an event clear what a read keeps. */
   let listening = false
-  /** What `read` answers; `otherwise` when that source cannot be read, which the log says: the other sources still give their Asks. */
-  const orElse = async <T,>(what: string, read: () => T | Promise<T>, otherwise: T): Promise<T> => {
+  /** What `read` answers; `otherwise` when that source cannot be read, which the log and `failed` hear: the other sources still give their Asks. */
+  const orElse = async <T,>(what: string, read: () => T | Promise<T>, otherwise: T, failed?: () => void): Promise<T> => {
     try {
       return await read()
     } catch (error) {
       log(`[asks] ${what} could not be read`, error)
+      failed?.()
       return otherwise
     }
   }
@@ -433,7 +434,8 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     journalAgain.set(projectId, timer)
   }
 
-  const lastRun = async (projectId: string): Promise<AskSourceRun | null> => {
+  /** `unsure`: told when a newer run than the answered one may have ended. */
+  const lastRun = async (projectId: string, unsure: () => void): Promise<AskSourceRun | null> => {
     if (!runs.has(projectId)) {
       const refused: true[] = []
       const events = await parts.journal.newest(projectId, () => refused.push(true))
@@ -442,6 +444,7 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         const run = events === null ? null : runOf(events)
         if (refused.length > 0) {
           readJournalAgain(projectId)
+          unsure()
           return run
         }
         runs.set(projectId, run)
@@ -493,11 +496,13 @@ export function askSources(parts: AppAskParts): AsksHubSources {
     log,
     read: async (project) => {
       const { id } = project
+      let unread = false
+      const failed = (): void => void (unread = true)
       const [model, run, state, planned] = await Promise.all([
         orElse(`the Tickets of ${id}`, () => parts.workflow.model(project.path), null),
-        orElse(`the journal of ${id}`, () => lastRun(id), null),
-        orElse(`the state of Autopilot of ${id}`, () => parts.autopilot(id), null),
-        orElse(`the Schedules of ${id}`, () => schedulesOf(id), []),
+        orElse(`the journal of ${id}`, () => lastRun(id, failed), null, failed),
+        orElse(`the state of Autopilot of ${id}`, () => parts.autopilot(id), null, failed),
+        orElse(`the Schedules of ${id}`, () => schedulesOf(id), [], failed),
       ])
       if (model !== null && model.error == null) tickets.set(project.id, model.tickets)
       const read = {
@@ -507,6 +512,8 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         pullRequests: pullRequestsOf(project.id),
         readyToCheck: ready.filter((row) => row.ticket.projectId === project.id),
         schedules: planned,
+        // Those of the last good read stand for Tickets that cannot be read now.
+        unread: unread || !tickets.has(project.id),
       }
       // A read with no listener (the hub's list or markSent with no window): no event would clear what it kept.
       if (!listening) forget()

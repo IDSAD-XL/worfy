@@ -29,7 +29,10 @@ export interface AsksProject {
 }
 
 /** What one Project's Asks are built from, but for the time and the hub's own records. */
-export type ProjectAskSources = Omit<AskSources, 'now' | 'dismissedRuns' | 'ticketAnswers'>
+export type ProjectAskSources = Omit<AskSources, 'now' | 'dismissedRuns' | 'ticketAnswers'> & {
+  /** One of them could not be read, so an Ask that waits may be missing. */
+  unread?: boolean
+}
 
 export interface AsksHubSources {
   /** The Projects of this Machine, in the order of its list. */
@@ -67,10 +70,12 @@ const nn = (num: number): string => String(num).padStart(2, '0')
 interface Kept {
   /** The list the subscribers have; null before the first build. */
   list: AskList | null
-  /** The Asks of `list` as JSON: what tells a new list from the same one. */
+  /** The Asks of `list` and `whole` as JSON: what tells a new list from the same one. */
   key: string | null
   /** What the last build was made of, and it gave the Asks of `list`: the texts are made from it again for a reader with words of its own. */
   made: AskSources | null
+  /** Whether every source of `list` could be read. */
+  whole: boolean
   /** The sources of the last build: an answer sent is taken against the Ticket they hold. */
   sources: ProjectAskSources | null
   /** The hub's records of the Project, read from its file at the first need. */
@@ -149,6 +154,14 @@ export class AsksHub {
   }
 
   /**
+   * Whether the list of a Project has every Ask that waits: false when a source of it could not be read, and before there is one.
+   * What is missing in another list may wait all the same. A list is sent anew when this alone changes.
+   */
+  whole(projectId: string): boolean {
+    return this.kept.get(projectId)?.whole === true
+  }
+
+  /**
    * Keeps an answer the owner sent to a Ticket that waits for them: its Ask reads «Sent», out of the count, until the
    * Ticket's `Status:`, `Blocked reason:` or question changes, and «Not recorded yet» after ANSWER_RECORD_MS without a change.
    * A second answer replaces the first. Throws when the Ticket does not wait for the owner's answer.
@@ -188,7 +201,7 @@ export class AsksHub {
   private keep(projectId: string): Kept {
     let kept = this.kept.get(projectId)
     if (kept === undefined) {
-      kept = { list: null, key: null, made: null, sources: null, records: null, builtAt: Number.NEGATIVE_INFINITY, timer: null, building: null, refused: false, again: false, recheck: null }
+      kept = { list: null, key: null, made: null, whole: false, sources: null, records: null, builtAt: Number.NEGATIVE_INFINITY, timer: null, building: null, refused: false, again: false, recheck: null }
       this.kept.set(projectId, kept)
     }
     return kept
@@ -291,8 +304,10 @@ export class AsksHub {
       const made: AskSources = { ...sources, now, dismissedRuns: records.dismissedRuns, ticketAnswers: records.ticketAnswers }
       const asks = asksOf(made)
       this.recheckAt(projectId, kept, asks)
-      const key = JSON.stringify(asks)
+      const whole = sources.unread !== true
+      const key = JSON.stringify([whole, asks])
       kept.made = made
+      kept.whole = whole
       if (key === kept.key) return
       const awaited = kept.list !== null || kept.refused
       kept.refused = false

@@ -900,6 +900,8 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     const { first } = await start(h)
     expect(first.asks.map((ask) => ask.kind)).toEqual(['permission', 'session-cut-off'])
     if (_name !== 'the pull requests') expect(told).toContain('EACCES')
+    // Of these four an Ask may be missing that a phone would show, so nobody may take it for gone (worfy-mobile ticket 19).
+    expect(hub.whole(ALPHA)).toBe(!['the journal of Autopilot', 'the state of Autopilot', 'the Tickets', 'the Schedules'].includes(_name))
   })
 
   it("the journal of Autopilot is read again at the next build after a read that failed (worfy-polish ticket 518)", async () => {

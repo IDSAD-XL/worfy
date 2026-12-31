@@ -16,7 +16,7 @@ import { Unanswered } from '../src/link/connection'
 import { createTransport } from '../src/link/transport'
 
 const run: HomeRun = { epic: 'returns', status: 'running', stopping: false, stoppedByYou: false, cutOff: false, waitingFor: null, resumesAt: null, wave: 4, waves: 6, done: 3, total: 8, endsBy: null, tickets: [] }
-const project = (id: string, now: HomeRun | null): HomeProjectShown => ({ id, name: id, path: '/home/user/shop', paused: false, at: 5, asks: [], asksMore: 0, counts: { review: 0, accept: 0, waits: 0 }, run: now, orchestrator: null, live: [], finished: [], results: [], next: [] })
+const project = (id: string, now: HomeRun | null): HomeProjectShown => ({ id, name: id, path: '/home/user/shop', paused: false, at: 5, asks: [], asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: 0 }, run: now, orchestrator: null, live: [], finished: [], results: [], next: [] })
 const STOPPED: HomeRun = { ...run, status: 'stopped', stoppedByYou: true }
 const CUT: HomeRun = { ...run, status: 'stopped', cutOff: true }
 

@@ -44,7 +44,7 @@ const ask = (kind: AskKind, over: Partial<Ask> = {}): Ask & { known: true } => (
 })
 const QUESTION = ask('ticket', { verb: 'Answer', form: 'question' })
 const project = (over: Partial<HomeProjectShown> = {}): HomeProjectShown => ({
-  id: 'shop', name: 'shop', path: '/home/user/shop', paused: false, at: 5, asks: [QUESTION], asksMore: 0, counts: { review: 0, accept: 0, waits: 1 }, run: null, live: [], finished: [], results: [], next: [],
+  id: 'shop', name: 'shop', path: '/home/user/shop', paused: false, at: 5, asks: [QUESTION], asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: 1 }, run: null, live: [], finished: [], results: [], next: [],
   orchestrator: { nodeId: 'n-o', sessionId: 'live-o', sdkSessionId: 'sdk-o', kind: 'orchestrator', title: '', state: 'idle', at: 5, now: null, tasks: 0 }, ...over,
 })
 /** The list the phone has, which the test changes. */
