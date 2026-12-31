@@ -302,6 +302,9 @@ describe('Results in the Project panel', () => {
     const video = within(tiles()[0]!).getByTestId('result-clip').querySelector('video')!
     expect(video.getAttribute('src')).toBe(src('worfy-memory/evidence/09-typing.webm'))
     expect(video.getAttribute('preload')).toBe('metadata')
+    // Until its first frame is there, the outline and the words of a long wait have the middle of the tile.
+    expect(within(tiles()[0]!).queryByTestId('result-play')).toBeNull()
+    fireEvent.loadedMetadata(video)
     expect(within(tiles()[0]!).getByTestId('result-play').textContent).toBe('▶')
   })
 
@@ -455,20 +458,22 @@ describe('Results: while the list is read', () => {
   it('the heading and the outlines of the tiles, seen after 150 ms, until the list is there', async () => {
     const answer = await mountReading()
     expect(within(section()!).getByRole('heading', { name: 'Results' })).toBeTruthy()
-    // As many as the tiles of the grid, in its place, so nothing under them moves when they come.
-    expect(shapes().querySelectorAll('.w-results__frame')).toHaveLength(4)
-    expect([shapes().style.visibility, shapes().querySelector('.w-results__tiles')!.getAttribute('data-layout')]).toEqual(['hidden', 'grid'])
+    // Nobody knows yet whether there will be a tile: no room is held before the outlines are seen, then that of one row.
+    expect([section()!.querySelector('.w-results__frame'), outlines()!.style.position]).toEqual([null, 'absolute'])
     wait(150)
-    expect(shapes().style.visibility).toBe('')
+    expect(shapes().querySelectorAll('.w-results__frame')).toHaveLength(2)
+    expect(outlines()!.style.position).toBe('')
     expect(within(outlines()!).getByRole('status').textContent).toBe('Loading the Results\u2026')
     expect(tiles()).toEqual([])
     await answer({ ok: true, value: { projectId: PROJECT, results: [card('c1', HOUR)] } })
     expect([outlines(), tiles().length]).toEqual([null, 1])
   })
 
-  it('one row of outlines while more than one Ask waits, as the tiles then stand', async () => {
-    await mountReading([ask('a1'), ask('a2')])
-    expect(shapes().querySelectorAll('.w-results__frame')).toHaveLength(2)
+  it('a quick answer with nothing to show moves nothing: no outline had a room', async () => {
+    const answer = await mountReading()
+    const before = section()!.querySelectorAll('.w-results__frame').length
+    await answer({ ok: true, value: { projectId: PROJECT, results: [] } })
+    expect([before, outlines(), tiles().length]).toEqual([0, null, 0])
   })
 
   it('a refusal is said with its reason, and Retry reads the list again', async () => {

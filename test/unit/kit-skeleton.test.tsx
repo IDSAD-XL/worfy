@@ -50,6 +50,36 @@ describe('Skeleton', () => {
     expect(shapes().style.visibility).toBe('')
   })
 
+  it('`late`: takes no room before the outlines are seen', () => {
+    render(
+      <Skeleton what="the Results" late>
+        <SkeletonBlock />
+      </Skeleton>,
+    )
+    const place = screen.getByTestId('skeleton')
+    later(LOADING_SHOWN_MS - 1)
+    // Out of the flow, so the gap of the column it stands in is not there either.
+    expect([place.querySelector('.w-skeleton__block'), place.style.position]).toEqual([null, 'absolute'])
+    later(1)
+    expect([place.querySelector('.w-skeleton__block') !== null, place.style.position]).toEqual([true, ''])
+    expect(screen.getByRole('status').textContent).toBe('Loading the Results\u2026')
+  })
+
+  it('`since`: goes on with a wait that another component began', () => {
+    const open = (since: number) => render(<SkeletonMessages what="the messages" since={since} />)
+    open(performance.now() - 1000)
+    expect(shapes().style.visibility).toBe('')
+    later(LOADING_LONG_MS - 1001)
+    expect(screen.queryByTestId('loading-long')).toBeNull()
+    later(1)
+    expect(screen.queryByTestId('loading-long')).not.toBeNull()
+    cleanup()
+    open(performance.now() - LOADING_LONG_MS)
+    expect(screen.queryByTestId('loading-long')).not.toBeNull()
+    later(LOADING_LONG_MS)
+    expect(screen.queryByTestId('loading-long')).not.toBeNull()
+  })
+
   it('after 5 seconds says that it still loads, and from which Linked machine', () => {
     open('Studio')
     expect(LOADING_LONG_MS).toBe(5000)

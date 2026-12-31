@@ -29,10 +29,11 @@ A tile shows a copy of its screenshot no wider than 480 pixels — a `.png`, `.j
 which worfy makes once per file, as a JPEG (a PNG when the picture has transparent pixels). Opened, the screenshot is the
 whole one.
 
-**While the list is read.** The outlines of the tiles stand in their place, as large as the tiles, from 150 ms on; after 5
-seconds "Still loading…" stands over them, with the name of the Linked machine in its window. A list that was not read
-says why, with "Retry". A tile whose picture is on its way shows an outline in the place of the picture. The rules are
-those of a [Transcript](transcripts-and-usage.md).
+**While the list is read.** After 150 ms the outlines of one row of tiles stand in their place, as large as the tiles; before
+that they take no room, and a Project with nothing to show has only its heading. After 5 seconds "Still loading…" stands over
+them, with the name of the Linked machine in its window. A list that was not read says why, with "Retry". A tile whose
+picture is on its way shows an outline in the place of the picture, and a clip its ▶ once its first frame is there. The rules
+are those of a [Transcript](transcripts-and-usage.md).
 
 **Seven days of quiet.** When nothing with a picture came in the last 7 days, no tiles show. The heading with "View all"
 stays, and so does the line of Code stories.

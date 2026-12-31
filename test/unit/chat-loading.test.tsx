@@ -166,6 +166,80 @@ describe('the chat of a Session', () => {
     await answerRead(file('the last answer'))
     expect(chat()).toContain('the last answer')
   })
+
+  it('Retry of a file that holds no message and did not change says again that there are none', async () => {
+    // The file of a Subagent is read again every few seconds, from the end of the last read: the second one fails.
+    await VIEWS['a Subagent']()
+    await settle()
+    await answerRead(file())
+    for (let second = 0; second < 60 && reads.length === 0; second += 1) later(1000)
+    await answerRead(FAILED)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(outlines()).not.toBeNull()
+    await answerRead({ ok: true, value: { found: true, events: [], offsets: [], cursor: { offset: 0, fileId: 'dev:ino' }, reset: false, more: false } })
+    expect([outlines(), chat().includes(EMPTY_WORDS)]).toEqual([null, true])
+  })
+})
+
+/** The Orchestrator of a Linked machine that shares its Projects read-only: its Node comes with the Layout. */
+async function openReadOnly(): Promise<void> {
+  vi.doMock('../../src/renderer/projects/useProjects', async (original) => ({ ...(await original<object>()), useReadOnly: () => 'Studio gives this Machine read-only access' }))
+  const { SessionView } = await import('../../src/renderer/session/SessionView')
+  render(<SessionView projectId={PROJECT.id} projectName="demo" />)
+  await settle()
+}
+
+describe.each([
+  ['the Orchestrator', async () => void (await VIEWS['the Orchestrator']())],
+  ['the Orchestrator on a read-only screen', openReadOnly],
+])('the Canvas and then the history of %s are one wait', (_name, open) => {
+  let layouts: ((reply: Reply) => void)[]
+  let layout: Reply
+  const answerLayout = async (reply: Reply): Promise<void> => {
+    layouts.shift()!(reply)
+    // Of more than one part that asked, each has its answer.
+    for (const rest of layouts.splice(0)) rest(reply)
+    await settle()
+  }
+  beforeEach(async () => {
+    layout = await answers['layout.get']!()
+    layouts = []
+    answers['layout.get'] = () => new Promise((done) => layouts.push(done))
+  })
+  afterEach(() => void vi.doUnmock('../../src/renderer/projects/useProjects'))
+
+  it('the outlines stay as the Canvas answers, and the words come five seconds after the first moment', async () => {
+    await open()
+    later(1000)
+    expect(seen()).toBe(true)
+    await answerLayout(layout)
+    expect(seen()).toBe(true)
+    later(LOADING_LONG_MS - 1001)
+    expect(screen.queryByTestId('loading-long')).toBeNull()
+    later(1)
+    expect(screen.queryByTestId('loading-long')).not.toBeNull()
+  })
+
+  it('Retry of a Canvas that was not read shows the outlines, a second refusal is seen, and its wait is a new one', async () => {
+    await open()
+    later(LOADING_LONG_MS)
+    await answerLayout(FAILED)
+    expect([outlines(), screen.queryAllByTestId('load-failed').length]).toEqual([null, 1])
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect([seen(), screen.queryByTestId('load-failed')]).toEqual([false, null])
+    later(LOADING_SHOWN_MS)
+    expect([seen(), screen.queryByTestId('loading-long')]).toEqual([true, null])
+    await answerLayout({ ok: false, error: 'still no folder' })
+    expect(outlines()).toBeNull()
+    expect(screen.getByTestId('load-failed').textContent).toContain('still no folder')
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await settle()
+    await answerLayout(layout)
+    await answerRead(file('the last answer'))
+    expect(chat()).toContain('the last answer')
+  })
 })
 
 describe('the Transcript', () => {
@@ -188,6 +262,19 @@ describe('the Transcript', () => {
     expect(retry).toHaveBeenCalledTimes(1)
     rerender(<Transcript events={rows} />)
     expect(screen.queryByTestId('load-failed')).toBeNull()
+  })
+
+  it('offers "Load earlier", and does not say that there are no messages, when the part read last has none', async () => {
+    const { Transcript } = await import('../../src/renderer/session/Transcript')
+    const load = vi.fn()
+    const { rerender } = render(<Transcript events={[]} earlier={{ load, loading: false }} />)
+    expect(chat()).toBe('Load earlier')
+    fireEvent.click(screen.getByTestId('transcript-load-earlier'))
+    expect(load).toHaveBeenCalledTimes(1)
+    rerender(<Transcript events={rows} firstIndex={-1} earlier={{ load, loading: false }} />)
+    expect(chat()).toContain('said now')
+    rerender(<Transcript events={[]} />)
+    expect(chat()).toBe(EMPTY_WORDS)
   })
 
   it('"Load earlier" turns a Spinner while it reads', async () => {

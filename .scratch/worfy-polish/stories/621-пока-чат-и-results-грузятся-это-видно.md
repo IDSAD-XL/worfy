@@ -10,52 +10,50 @@ Kind: pr · Epic: worfy-polish · Ticket: 621 · PR: - · Language: ru
 
 ## 2. Когда показывать ожидание, решает одно место
 
-Code: `src/renderer/theme/kit/loading.ts:15-26` · key lines: 16, 18, 19
+Code: `src/renderer/theme/kit/loading.ts:18-27` · key lines: 19, 20, 23
 
 ```ts
-export function useWait(): WaitPhase {
-  const [phase, setPhase] = useState<WaitPhase>('held')
+export function useWait(since?: number): WaitPhase {
+  const [start] = useState(() => since ?? performance.now())
+  const [phase, setPhase] = useState(() => phaseAt(performance.now() - start))
   useEffect(() => {
-    const shown = setTimeout(() => setPhase('shown'), LOADING_SHOWN_MS)
-    const long = setTimeout(() => setPhase('long'), LOADING_LONG_MS)
-    return () => {
-      clearTimeout(shown)
-      clearTimeout(long)
-    }
-  }, [])
+    const waited = performance.now() - start
+    const timers = [LOADING_SHOWN_MS, LOADING_LONG_MS].filter((ms) => ms > waited).map((ms) => setTimeout(() => setPhase(phaseAt(ms)), ms - waited))
+    return () => timers.forEach(clearTimeout)
+  }, [start])
   return phase
 }
 ```
 
-- Что делает: ведёт ожидание через три шага: ничего не видно до 150 ms, потом контуры, после 5 секунд ещё и слова.
+- Что делает: ведёт ожидание через три шага: ничего не видно до 150 ms, потом контуры, после 5 секунд ещё и слова. С `since` продолжает ожидание, которое начал другой компонент.
 - Почему здесь: ticket просит общие правила для всех мест и называет `src/renderer/theme/kit/`.
 - Без него: быстрый ответ мигал бы контурами, а долгий выглядел бы как поломка.
 - Требование: [Что делаем](../issues/621-пока-чат-и-results-грузятся-это-видно.md#что-делаем)
 - Риски и пробелы test-ов: время проверено на подменённых часах, не в настоящем окне.
 
-## 3. Контуры держат место с первого кадра
+## 3. Контуры держат место, а где может не быть ничего — только когда видны
 
-Code: `src/renderer/theme/kit/Skeleton.tsx:24-34` · key lines: 27, 28, 32
+Code: `src/renderer/theme/kit/Skeleton.tsx:29-39` · key lines: 30, 33, 34
 
 ```tsx
   return (
-    <div className={className === undefined ? 'w-skeleton' : `w-skeleton ${className}`} data-still={useStill()} data-testid={testId}>
+    <div className={className === undefined ? 'w-skeleton' : `w-skeleton ${className}`} style={held && late ? { position: 'absolute' } : undefined} data-still={useStill()} data-testid={testId}>
       {/* Busy is the place of the outlines alone: a message inside a busy place is not announced. */}
       <div aria-busy="true">
-        <div className="w-skeleton__shapes" aria-hidden="true" style={phase === 'held' ? { visibility: 'hidden' } : undefined}>
-          {children}
+        <div className="w-skeleton__shapes" aria-hidden="true" style={held ? { visibility: 'hidden' } : undefined}>
+          {held && late ? null : children}
         </div>
       </div>
       <p className="w-skeleton__said" role="status">
-        {phase === 'held' ? '' : `Loading ${what}\u2026`}
+        {held ? '' : `Loading ${what}\u2026`}
       </p>
 ```
 
-- Что делает: до 150 ms контуры невидимы, но уже занимают место; screen reader слышит одно сообщение из status region, который стоит вне `aria-busy`.
+- Что делает: до 150 ms контуры невидимы, но уже занимают место; с `late` (Results в Project panel) не занимают и его. Screen reader слышит одно сообщение из status region, который стоит вне `aria-busy`.
 - Почему здесь: ticket просит, чтобы высота не прыгала и сообщение было одно.
-- Без него: блоки под Results сдвигались бы дважды: когда появились контуры и когда пришли плитки.
+- Без него: в Project-е, которому показать нечего, In work прыгал бы вверх на две строки плиток при каждом быстром ответе.
 - Требование: [Что делаем](../issues/621-пока-чат-и-results-грузятся-это-видно.md#что-делаем)
-- Риски и пробелы test-ов: заголовок плитки в две строки выше контура, и в узкой панели Results при ответе всё же растут.
+- Риски и пробелы test-ов: пока список не прочитан, никто не знает, две строки плиток придут или ни одной. Контуры Results занимают одну, поэтому после долгого чтения In work всё же сдвигается на одну строку вниз или вверх.
 
 ## 4. Пустая история отличается от непрочитанной
 
@@ -77,19 +75,22 @@ export function historyRead(state: TranscriptState, root: string, sessionId: str
 
 ## 5. Чат не говорит «пусто», пока не знает, какую Session читать
 
-Code: `src/renderer/session/SessionView.tsx:285-289` · key lines: 285, 288, 289
+Code: `src/renderer/session/SessionView.tsx:283-290` · key lines: 283, 286, 287, 289
 
 ```tsx
   const told = projects !== undefined && savedLayout !== undefined && (view !== undefined || savedNode === undefined || savedNode.kind === ORCHESTRATOR_KIND || viewsAnswered)
   let read: HistoryRead | undefined
   if (root !== undefined && transcriptId !== undefined) read = historyRead(past, root, transcriptId)
-  else if (savedLayout === undefined && layoutError !== undefined) read = { state: 'failed', reason: layoutError, retry: () => readLayoutAgain(projectId) }
+  else if (savedLayout === undefined && layoutError !== undefined) read = { state: 'failed', reason: layoutError, retry: readLayoutAgain }
   else if (!told) read = { state: 'reading' }
+  // Held here: the Transcript is a new one as the Session's id comes, and the wait for its messages goes on.
+  const waitSince = useWaitSince(read?.state === 'reading' ? nodeId : null, since)
+  if (read?.state === 'reading') read = { ...read, since: waitSince }
 ```
 
-- Что делает: id прошлой Session лежит в Layout Canvas-а. Пока он не пришёл, чат читается; не прочитался — причина и Retry.
+- Что делает: id прошлой Session лежит в Layout Canvas-а. Пока он не пришёл, чат читается; не прочитался — причина и Retry. Начало ожидания хранится здесь, выше Transcript-а: когда id приходит, Transcript создаётся заново, а ожидание идёт дальше.
 - Почему здесь: ticket называет `SessionView.tsx` и просит показывать «No messages yet», только когда там и правда ничего нет.
-- Без него: при открытии worfy чат на миг говорил бы «No messages yet», а потом показывал историю.
+- Без него: при открытии worfy чат на миг говорил бы «No messages yet», а контуры гасли бы и появлялись снова.
 - Требование: [Что делаем](../issues/621-пока-чат-и-results-грузятся-это-видно.md#что-делаем)
 - Риски и пробелы test-ов: путь сохранённой Session Node, о которой main ещё не ответил, отдельного test-а не имеет.
 
@@ -130,17 +131,17 @@ function read(projectId: string, visiting: () => boolean): void {
 
 ## 8. Как проверено
 
-- Новые test-ы сначала были красными, после правки — `exit 0`. Шесть mutant-ов пойманы.
-- Размеры контуров и настоящих плиток сравнены в headless Chrome: при обычной ширине панели и в библиотеке они совпали.
+- Новые test-ы сначала были красными, после правки — `exit 0`. Mutant-ы пойманы.
+- Размеры контуров и настоящих плиток сравнены в headless Chrome: ряд контуров в Results так же высок, как ряд плиток, в библиотеке контуры стоят на месте плиток.
 - Окно Electron, e2e и весь `pnpm test` на этом Mac не запускались.
 
 - Требование: [Готово, когда](../issues/621-пока-чат-и-results-грузятся-это-видно.md#готово-когда)
 
 ## Проверить себя
 
-1. Почему контуры до 150 ms невидимы, а не отсутствуют?
-   - Ответ: место занято с первого кадра, поэтому блоки под ними не сдвигаются, когда контуры становятся видны.
-   - Строки: `src/renderer/theme/kit/Skeleton.tsx:28`
+1. Почему в чате контуры до 150 ms невидимы, а в Results их нет вовсе?
+   - Ответ: в чате место под ними и так пустое, и занять его заранее ничего не стоит. В Results под ними стоит In work, а плиток может не быть: занятое место пришлось бы отдать обратно.
+   - Строки: `src/renderer/theme/kit/Skeleton.tsx:34`
 2. Почему прочитанная, но пустая копия прошлого показа всё ещё считается чтением?
    - Ответ: `kept` значит «так было в прошлый раз». С тех пор могли появиться сообщения, и «No messages yet» могло бы оказаться неправдой.
    - Строки: `src/renderer/claude-home/useClaudeHome.ts:795`

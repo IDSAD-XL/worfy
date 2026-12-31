@@ -1707,7 +1707,7 @@ export function Transcript(props: TranscriptProps) {
           </button>
         </div>
       ) : null}
-      {read?.state === 'reading' && rows.length > 0 ? <EarlierRead /> : null}
+      {read?.state === 'reading' && rows.length > 0 ? <EarlierRead since={read.since} /> : null}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- one listener for the icons of every row inside, which are buttons: a key on them comes up as a click. */}
       <div
         ref={(element) => {
@@ -1725,7 +1725,8 @@ export function Transcript(props: TranscriptProps) {
         }}
       >
         {read?.state === 'failed' && rows.length > 0 ? <LoadFailed text="Earlier messages were not read" reason={read.reason} onRetry={read.retry} /> : null}
-        {earlier !== undefined && items.length > 0 ? (
+        {/* The part read last may hold no message (one record of a few megabytes): what is before it is offered then too. */}
+        {earlier !== undefined && (items.length > 0 || read === undefined) ? (
           <div className="w-tr__earlier" data-transcript-earlier="">
             <button type="button" className="w-tr__earlier-button" data-testid="transcript-load-earlier" disabled={earlier.loading} aria-busy={earlier.loading} onClick={loadEarlier}>
               {earlier.loading ? <LoadingRing /> : null}
@@ -1738,7 +1739,7 @@ export function Transcript(props: TranscriptProps) {
             <SubagentLines.Provider value={subagentLines}>
               <SubagentStepsOf.Provider value={live ? steps : null}>
                 <MaskingContext.Provider value={masking}>
-                  <EpicLinksContext.Provider value={epicLinks}>{rows.length > 0 ? rows : read !== undefined ? <ChatRead read={read} /> : <div className="w-tr__empty">No messages yet</div>}</EpicLinksContext.Provider>
+                  <EpicLinksContext.Provider value={epicLinks}>{rows.length > 0 ? rows : read !== undefined ? <ChatRead read={read} /> : earlier !== undefined ? null : <div className="w-tr__empty">No messages yet</div>}</EpicLinksContext.Provider>
                 </MaskingContext.Provider>
               </SubagentStepsOf.Provider>
             </SubagentLines.Provider>

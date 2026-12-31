@@ -12,7 +12,7 @@ import { SequenceView } from '../agent-turn/SequenceView'
 import { ViewSwitch } from '../agent-turn/ViewSwitch'
 import { limitsWords, refreshLimits, useSessionLimits } from '../canvas/badges/limits-share'
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
-import { acceptLayoutState, useLayout } from '../canvas/useLayout'
+import { useLayout } from '../canvas/useLayout'
 import { earlierControl, historyRead, loadEarlierTranscript, loadEarlierUntil, sessionTranscriptNow, useSessionTranscript, type HistoryRead } from '../claude-home/useClaudeHome'
 import { invoke, readableReason } from '../ipc'
 import { WithMachineNotice } from '../machines/WithMachineNotice'
@@ -24,6 +24,7 @@ import { usePollJump } from '../polls/poll-jump'
 import { PollsContext, usePolls } from '../polls/polls'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
+import { useWaitSince } from '../theme/kit/loading'
 import { LoadFailed, SkeletonMessages } from '../theme/kit/Skeleton'
 import { showToast } from '../toast/toasts'
 import { apiDollars, shareHeading } from './format'
@@ -176,36 +177,31 @@ function NotStarted({ reason, onRetry }: { reason: string; onRetry: () => Promis
   )
 }
 
-/** Asks for the Layout once more after it did not come; every view of the Project takes it. */
-function readLayoutAgain(projectId: string): void {
-  void invoke('layout.get', { projectId }).then((result) => {
-    if (result.ok) acceptLayoutState(result.value)
-    else console.error('layout.get failed:', result.error)
-  })
-}
-
 /**
  * The Orchestrator of a Project on a read-only screen (worfy-link ticket 25): its Node as the Layout
  * has it, shown as it runs there; nothing is started. Without one, the empty view says why.
  */
 function ReadOnlyOrchestrator({ projectId, projectName, hint }: { projectId: string; projectName: string | undefined; hint: string }) {
-  const { state, error } = useLayout(projectId)
+  const { state, error, readAgain } = useLayout(projectId)
   const node = state?.layout.nodes.find((each) => each.kind === ORCHESTRATOR_KIND)
-  if (state === undefined && error === undefined) {
+  const reading = state === undefined && error === undefined
+  // One wait: the Layout, and then the history in the SessionPanel.
+  const since = useWaitSince(reading || node !== undefined ? projectId : null)
+  if (reading) {
     return (
       <div className="w-session__reading" data-testid="session-view-empty">
-        <SkeletonMessages what="the messages" testId="chat-loading" />
+        <SkeletonMessages what="the messages" since={since} testId="chat-loading" />
       </div>
     )
   }
   if (node === undefined) {
     return (
       <div className="w-session__empty" data-testid="session-view-empty">
-        {state === undefined ? <LoadFailed text="The messages were not read" reason={error ?? ''} onRetry={() => readLayoutAgain(projectId)} /> : `No Orchestrator yet. ${hint}`}
+        {state === undefined ? <LoadFailed text="The messages were not read" reason={error ?? ''} onRetry={readAgain} /> : `No Orchestrator yet. ${hint}`}
       </div>
     )
   }
-  return <SessionPanel projectId={projectId} projectName={projectName} nodeId={node.id} blocks={railBlocks} />
+  return <SessionPanel projectId={projectId} projectName={projectName} nodeId={node.id} blocks={railBlocks} since={since} />
 }
 
 interface SessionPanelProps {
@@ -217,6 +213,8 @@ interface SessionPanelProps {
   workSections?: readonly WorkSection[] | undefined
   /** Opened on a turn (worfy-agent-turn ticket 08): its Sequence view on it, with «Back» where it was opened from. */
   turn?: OpenedTurn | undefined
+  /** When the wait for its messages began, if that was before this panel (useWaitSince). */
+  since?: number
 }
 
 function Interrupt({ onClick, disabled, testId }: { onClick: () => void; disabled: boolean; testId: string }) {
@@ -261,7 +259,7 @@ function SessionShare({ projectId, sessionId, vendor, cost }: { projectId: strin
 }
 
 /** One Session in full; exported for tests, which pass their own rail blocks. */
-export function SessionPanel({ projectId, projectName, nodeId, blocks, workSections, turn }: SessionPanelProps) {
+export function SessionPanel({ projectId, projectName, nodeId, blocks, workSections, turn, since }: SessionPanelProps) {
   // The Orchestrator's view, or that of a Session worfy runs on a Session Node (ticket 18).
   const orchestrator = useOrchestratorView(nodeId)
   const nodeSession = useSessionNodeView(projectId, nodeId)
@@ -272,7 +270,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const live = log.events
   const projects = useProjects()
   const root = projects?.projects.find((project) => project.id === projectId)?.path
-  const { state: savedLayout, error: layoutError } = useLayout(projectId)
+  const { state: savedLayout, error: layoutError, readAgain: readLayoutAgain } = useLayout(projectId)
   const savedNode = savedLayout?.layout.nodes.find((node) => node.id === nodeId)
   // The SDK session whose transcript holds the turns before the live events: the one a Session
   // Node resumed, or the one the Orchestrator's Node saved.
@@ -285,8 +283,11 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   const told = projects !== undefined && savedLayout !== undefined && (view !== undefined || savedNode === undefined || savedNode.kind === ORCHESTRATOR_KIND || viewsAnswered)
   let read: HistoryRead | undefined
   if (root !== undefined && transcriptId !== undefined) read = historyRead(past, root, transcriptId)
-  else if (savedLayout === undefined && layoutError !== undefined) read = { state: 'failed', reason: layoutError, retry: () => readLayoutAgain(projectId) }
+  else if (savedLayout === undefined && layoutError !== undefined) read = { state: 'failed', reason: layoutError, retry: readLayoutAgain }
   else if (!told) read = { state: 'reading' }
+  // Held here: the Transcript is a new one as the Session's id comes, and the wait for its messages goes on.
+  const waitSince = useWaitSince(read?.state === 'reading' ? nodeId : null, since)
+  if (read?.state === 'reading') read = { ...read, since: waitSince }
   // The file names the record of each message, for «Fork from here» (fork.ts): its live events get it from there.
   const records = useMemo(() => transcriptRecords(past.events), [past.events])
   const events = useMemo(() => withRecords(joinPastAndLive(past.events, live), records), [past.events, live, records])

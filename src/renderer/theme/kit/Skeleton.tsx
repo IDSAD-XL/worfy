@@ -4,7 +4,7 @@ import { useLongWords, useStill, useWait } from './loading'
 import './skeleton.css'
 
 // The outlines of what a view waits for (worfy-polish ticket 621), so that an empty place means one thing: there is
-// nothing. They take the room of the rows or tiles to come from the first frame, and are seen after LOADING_SHOWN_MS.
+// nothing. They take the room of the rows or tiles to come from the first frame, unless `late`, and are seen after LOADING_SHOWN_MS.
 // When and which words: loading.ts. A read that failed is LoadFailed, with the reason and Retry.
 
 export interface SkeletonProps {
@@ -15,22 +15,27 @@ export interface SkeletonProps {
   className?: string
   /** This Machine itself reads it, whatever Machine the window shows. */
   here?: boolean
+  /** When the wait began, if another component drew it before (loading.ts, useWaitSince). */
+  since?: number | undefined
+  /** Takes no room before the outlines are seen: for a place that may turn out to have nothing. */
+  late?: boolean
   testId?: string
 }
 
-export function Skeleton({ what, children, className, here = false, testId = 'skeleton' }: SkeletonProps) {
-  const phase = useWait()
+export function Skeleton({ what, children, className, here = false, since, late = false, testId = 'skeleton' }: SkeletonProps) {
+  const phase = useWait(since)
   const words = useLongWords(here)
+  const held = phase === 'held'
   return (
-    <div className={className === undefined ? 'w-skeleton' : `w-skeleton ${className}`} data-still={useStill()} data-testid={testId}>
+    <div className={className === undefined ? 'w-skeleton' : `w-skeleton ${className}`} style={held && late ? { position: 'absolute' } : undefined} data-still={useStill()} data-testid={testId}>
       {/* Busy is the place of the outlines alone: a message inside a busy place is not announced. */}
       <div aria-busy="true">
-        <div className="w-skeleton__shapes" aria-hidden="true" style={phase === 'held' ? { visibility: 'hidden' } : undefined}>
-          {children}
+        <div className="w-skeleton__shapes" aria-hidden="true" style={held ? { visibility: 'hidden' } : undefined}>
+          {held && late ? null : children}
         </div>
       </div>
       <p className="w-skeleton__said" role="status">
-        {phase === 'held' ? '' : `Loading ${what}\u2026`}
+        {held ? '' : `Loading ${what}\u2026`}
       </p>
       {/* Over the outlines, so nothing moves when the words come. */}
       {phase === 'long' ? (
