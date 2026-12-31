@@ -620,6 +620,11 @@ JSON), читаются как то, что они обозначают, при�
   Autopilot-а, список того, что ждёт человека, пункты Assistant-а с заголовком правила, по которому пришёл каждый, и
   тексты Autopilot-а, Schedules и Flight Recorder; что всё же идёт туда как есть, названо в разделе «Чего
   Masking не закрывает».
+- **Длинная история маскируется порциями.** Subagent-ы длинной Session могут держать десятки MB текста. Для Linked machine
+  они маскируются по нескольку миллисекунд за раз, и ничто из ответа не уходит, пока не замаскирован весь. Если таблица или
+  настройки за это время изменились, замаскированное раньше проверяется снова. Замаскированный Subagent хранится по своему
+  содержанию, пока о Session спрашивают и ещё 15 минут. Он маскируется снова, когда в нём может стоять значение,
+  которое таблица получила с тех пор.
 - **Одно значение — один placeholder.** В пределах Session значение сохраняет свой placeholder, и placeholder никогда не
   маскируется повторно: повторённый текст доходит до модели побайтно тем же, и prompt cache держится. Слово, скрытое
   через «Mask», а потом добавленное в свой список слов через «Always mask» или в Project settings, сохраняет placeholder
@@ -684,6 +689,7 @@ JSON), читаются как то, что они обозначают, при�
 | Строка для модели и её удаление из истории, которую читает чат | `src/shared/masking/model-line.ts`, `src/shared/transcript/parse.ts`, `src/main/vendors/codex/history.ts`, `src/renderer/session/store.ts`, `src/shared/flight-recorder/from-transcript.ts` |
 | Живые события, побочные ответы, открытые запросы, ошибки и другие тексты Session для Linked machine и ответы оттуда | `src/main/agent/client-events.ts` |
 | Что Linked machine читает из истории: значения таблицы, находки вокруг них, ключи объекта | `src/main/agent/session/masking.ts` (`HistoryMasker`, `maskedData`) |
+| Subagent-ы Session для Linked machine: маскируются порциями, хранятся по содержанию | `src/main/agent/session/masked-records.ts` (`MaskedRecords`) |
 | Список того, что ждёт человека, и уведомления для Linked machine | `src/main/asks/linked.ts`, `src/main/notify.ts` |
 | Пункты Assistant-а, Autopilot, Schedules и живые Session-ы терминала для Linked machine | `src/main/ipc/assistant.ts`, `src/shared/assistant/linked.ts`, `src/main/agent/app-orchestrators.ts`, `src/main/ipc/autopilot.ts`, `src/main/ipc/schedules.ts`, `src/main/ipc/claude-home.ts` |
 | Список Project-ов, Work track и окно Start Autopilot для Linked machine | `src/main/ipc/project-pulse.ts`, `src/main/ipc/work-track.ts`, `src/main/ipc/autopilot-prepare.ts` |
@@ -721,7 +727,8 @@ JSON), читаются как то, что они обозначают, при�
 следующей Session на Node — в `test/contract/masking-next-session.test.ts`; настройки, которые не читаются, — в
 `test/contract/masking-unreadable.test.ts`; слова, которые не секрет, простые слова и то, что скрыл человек, — в
 `test/unit/masking-plain-words.test.ts`; история, как её читает Linked machine, — в
-`test/unit/masking-history.test.ts`, со значениями строк `.env` в `test/unit/masking-history-env.test.ts`; хранилище — в
+`test/unit/masking-history.test.ts`, со значениями строк `.env` в `test/unit/masking-history-env.test.ts`, а длинная, порциями, — в
+`test/contract/masked-records.test.ts`; хранилище — в
 `test/contract/masking-store.test.ts`; настройки и умолчание — в `test/contract/masking-settings.test.ts`; Linked
 machine — в `test/contract/masking-link.test.ts`, три отправителя живых событий и виды Session-ов — в
 `test/contract/client-events-senders.test.ts`, список того, что ждёт человека, и уведомления — в

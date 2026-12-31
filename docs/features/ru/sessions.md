@@ -1570,12 +1570,16 @@ push, спрашивают каждые 5 секунд, пока работае�
 изменился; он отмечает, когда каждый файл Subagent-а менялся в последний раз. Ответ, в котором ничего не изменилось,
 возвращается как тот, что уже есть у главного процесса, так что главный процесс не перечисляет, не проверяет и не читает
 ни одного файла Subagent-а. Ответ, о котором 15 минут никто не спрашивал, убирается, и следующий вопрос читает его целиком.
-`SubagentReader` добавляет `session-closed`, когда процесса Session нет, а `buildSubagentTree` строит дерево.
+`SubagentReader` добавляет `session-closed`, когда процесса Session нет, а `buildSubagentTree` строит дерево. Для Linked
+machine, компьютера или телефона, тексты сначала проходят Masking ([Masking](masking.md)), по нескольку миллисекунд работы
+за раз, поэтому окна этой Machine не ждут, пока маскируется Session с тысячами Subagent-ов. Ответ уходит, когда замаскирован
+весь.
 
 **Главные test-ы.** `test/unit/subagents.test.ts`, `test/contract/claude-home-subagents.test.ts`,
 `test/contract/claude-home-subagents-link.test.ts`, `test/unit/subagent-trees.test.tsx`, `test/unit/subagent-nodes.test.tsx`,
 `test/unit/subagent-tree-places.test.tsx` (их места на Canvas), `test/unit/push-scheduler.test.ts`,
-`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/e2e/subagent-tree.spec.ts`. Строка статуса и шаги
+`test/unit/pushed-channel.test.tsx`, `test/contract/push-channels.test.ts`, `test/contract/main-thread-budget.test.ts` (длинная
+Session для окна и для Linked machine), `test/e2e/subagent-tree.spec.ts`. Строка статуса и шаги
 работающего Subagent-а: `test/unit/subagent-nodes.test.tsx` (его
 Node, rail, его строка в transcript-е), `test/unit/subagent-steps.test.tsx`, `test/unit/codex-items.test.ts` и
 `test/contract/codex-session.test.ts` (шаги thread-а Subagent-а Codex).
