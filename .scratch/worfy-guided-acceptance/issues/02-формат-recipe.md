@@ -90,11 +90,17 @@ Source: [spec.md](../spec.md), «Что лежит в recipe»; «Кто гот�
 Каждый test красный без своего изменения; в «Итог» — какой mutant это показал.
 
 - [ ] Contract test: общие fixture-ы Evidence со строкой `check:` читаются обеими копиями одинаково; текст, hash и состояние пункта те же, что без неё.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/evidence-rules-agree.test.ts` exit 0 · mac - · d6b4699bd24eb644c559d32777b303b772fb47c8
 - [ ] Contract test: общие fixture-ы recipe — верные и по одной на каждую находку — дают один ответ в `recipe.ts` и `recipe.cjs`.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/recipe-rules-agree.test.ts` exit 0 · mac - · d6b4699bd24eb644c559d32777b303b772fb47c8
 - [ ] Shell test: каждая строка таблицы находок, exit 0, 1 и 2; `ticket evidence` после `check:` пишет строку к тому же пункту.
+  - evidence: test-run pass · `bash harness/bin/tests/check-recipe.test.sh` exit 0 · mac - · d6b4699bd24eb644c559d32777b303b772fb47c8
 - [ ] Shell test: Silent mode — recipe в Workflow folder, в репозитории ничего.
+  - evidence: test-run pass · `bash harness/bin/tests/check-recipe.test.sh` exit 0 · mac - · d6b4699bd24eb644c559d32777b303b772fb47c8
 - [ ] Unit test: ответ старой формы без `check` проходит схему.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/evidence.test.ts` exit 0 · mac - · d6b4699bd24eb644c559d32777b303b772fb47c8
 - [ ] Десять recipe-ов из `trial/`, переписанные в новый формат, проходят `check-recipe`; что пришлось менять — в «Итоге».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/recipe-trial.test.ts` exit 0 · mac - · d6b4699bd24eb644c559d32777b303b772fb47c8
 - [ ] Test-ы Harness-а проходят на macOS и на Windows; `plugin-neutral` и `skill-blocks` зелёные.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
