@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "7d15e36f80c6bbb5",
+  "title": "Assistant отвечает о Session другого компьютера",
+  "cannot": "machine",
+  "why": "Нужны два связанных компьютера и настоящая Session на одном из них",
+  "written_for": "32fef14af"
+}

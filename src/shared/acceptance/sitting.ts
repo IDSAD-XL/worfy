@@ -140,6 +140,19 @@ export function rowsWith<R extends AcceptanceRecipe['state']>(state: AcceptanceS
     .sort((a, b) => at(a) - at(b) || (a.ticket.epic < b.ticket.epic ? -1 : a.ticket.epic > b.ticket.epic ? 1 : 0) || rank(a) - rank(b) || a.ticket.num - b.ticket.num || a.item.index - b.item.index)
 }
 
+/**
+ * The checks an agent can be asked to prepare: they wait for the owner, can be looked at now and have no Check recipe. Those of an
+ * acceptance Ticket (it holds the line that the owner accepted the Epic) come first, and `acceptance` says which they are.
+ */
+export function toPrepare(state: AcceptanceState | null): { row: AcceptanceItemRow; acceptance: boolean }[] {
+  const rows = itemRows(state)
+  const lines = rows.filter(({ item }) => isEpicLine(item.text)).map(rowCheckKey)
+  const all = rows
+    .filter((row) => row.item.check === undefined && row.recipe === undefined && !isDecided(row))
+    .map((row) => ({ row, acceptance: lines.some((line) => sameTicket(line, rowCheckKey(row))) }))
+  return [...all.filter(({ acceptance }) => acceptance), ...all.filter(({ acceptance }) => !acceptance)]
+}
+
 const nn = (num: number): string => String(num).padStart(2, '0')
 export const refText = ({ epic, num, item }: CheckKey): string => `${epic} ${nn(num)} · ${item}`
 
@@ -166,15 +179,16 @@ export function placeText(recipe: AcceptanceReady): string {
 const SYSTEMS: Readonly<Record<string, string>> = { mac: 'macOS', windows: 'Windows', linux: 'Linux' }
 const MACHINES: Readonly<Record<string, string>> = { mac: 'the Mac', windows: 'the PC', linux: 'the Linux machine' }
 
-/** Why a check needs more than a screen. `platform`: the machine the item's `needs:` line names. */
-export function reasonText(reason: RecipeReason, platform: string | undefined): string {
+/** Why a check needs more than a screen. `platform`: the machine the item's `needs:` line names; `here`: the one the person sits at. */
+export function reasonText(reason: RecipeReason, platform: string | undefined, here?: string): string {
   switch (reason) {
     case 'machine':
-      return `Needs ${(platform === undefined ? undefined : MACHINES[platform]) ?? 'another machine'}`
+      // The line names the machine to sit at: when it is this one, the check needs a second beside it.
+      return `Needs ${(platform === undefined || platform === here ? undefined : MACHINES[platform]) ?? 'another machine'}`
     case 'account':
       return 'Needs your sign-in'
     case 'time':
-      return 'Needs a week'
+      return 'Needs time'
     case 'system':
       return `Needs ${(platform === undefined ? undefined : SYSTEMS[platform]) ?? 'the system'} itself`
     case 'live':

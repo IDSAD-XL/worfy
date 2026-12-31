@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "5814dab63beff29f",
+  "title": "Доска показывает оба PR одной карточкой",
+  "cannot": "account",
+  "why": "Нужны два настоящих PR на GitHub в двух репозиториях",
+  "written_for": "32fef14af"
+}

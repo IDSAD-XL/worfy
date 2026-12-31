@@ -81,6 +81,24 @@ export function parseQuestions(input: unknown): Question[] | null {
   }))
 }
 
+/** Nothing picked and nothing typed yet. */
+export const EMPTY_PICK: QuestionPick = { selected: [], other: null }
+
+/** A pick with `label` chosen: the only one of a single-choice question (the "Other" text goes), one more of a multiSelect one, or one less when it was chosen. */
+export function toggledPick(question: Question, pick: QuestionPick, label: string): QuestionPick {
+  if (!question.multiSelect) return { selected: [label], other: null }
+  return { ...pick, selected: pick.selected.includes(label) ? pick.selected.filter((each) => each !== label) : [...pick.selected, label] }
+}
+
+/** A pick with the "Other" text typed: for a single-choice question it replaces the option picked. */
+export function pickWithOther(question: Question, pick: QuestionPick, text: string): QuestionPick {
+  if (!question.multiSelect && text.trim() !== '') return { selected: [], other: text }
+  return { ...pick, other: text }
+}
+
+/** The picks as main takes them: blank "Other" text is none. */
+export const picksToSend = (picks: readonly QuestionPick[]): QuestionPick[] => picks.map(({ selected, other }) => ({ selected, other: other !== null && other.trim() !== '' ? other : null }))
+
 /** Whether a pick answers its question: one choice for a single-choice question, one or more for multiSelect. */
 export function pickAnswers(question: Question, pick: QuestionPick | undefined): boolean {
   if (pick === undefined) return false

@@ -121,6 +121,8 @@ export async function nodeWire(before?: NodeWire): Promise<NodeWire> {
       browsing = on
       if (on) setImmediate(() => tell('nearby', { computers: visible }))
     },
+    // Node goes on by itself.
+    awake: () => undefined,
     sees(computers) {
       visible = computers
       if (browsing) tell('nearby', { computers })

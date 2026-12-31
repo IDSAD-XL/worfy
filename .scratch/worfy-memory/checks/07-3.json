@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "78999f6e167bee7a",
+  "title": "Autopilot не пишет в память, а показывает заметку",
+  "cannot": "live",
+  "why": "Нужен настоящий Run Autopilot-а, в котором агент захочет что-то запомнить",
+  "written_for": "32fef14af"
+}

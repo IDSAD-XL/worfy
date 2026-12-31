@@ -14,6 +14,11 @@ export class MaybeDone extends Error {
   override readonly name = 'MaybeDone'
 }
 
+/** The computer answered that it does not do it, and why. */
+export class Refused extends Error {
+  override readonly name = 'Refused'
+}
+
 export type Transport = ReturnType<typeof createTransport>
 
 export function createTransport(computers: Pick<Computers, 'call' | 'hear'>) {
@@ -26,7 +31,7 @@ export function createTransport(computers: Pick<Computers, 'call' | 'hear'>) {
         if (writes && error instanceof Unanswered) throw new MaybeDone('No answer came. It may have been sent: check on the computer or in the chat', { cause: error })
         throw error
       })
-      if (!result.ok) throw new Error(shownReason(channel.name, result.error))
+      if (!result.ok) throw new Refused(shownReason(channel.name, result.error))
       const answer = channel.output.safeParse(result.value)
       if (!answer.success) throw new ContractError(`worfy answered ${channel.name} in a form this app does not know`, { cause: answer.error })
       return answer.data

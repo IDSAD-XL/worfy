@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "b5a700a91a165da4",
+  "title": "Codex не получает настоящих значений",
+  "cannot": "live",
+  "why": "Нужна настоящая Session Codex: проверяется, что именно к ней ушло",
+  "written_for": "32fef14af"
+}

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "3b55588a2db7282c",
+  "title": "Claude Code не получает настоящих значений",
+  "cannot": "live",
+  "why": "Нужна настоящая Session Claude Code: проверяется, что именно к ней ушло",
+  "written_for": "32fef14af"
+}

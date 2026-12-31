@@ -156,6 +156,7 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'acceptance.byUseAccept': ({ sent, total, refused: why }) => (why === null ? done() : text(why) === null ? null : refused(`${String(sent)} of ${String(total)} checks went to the Orchestrator, the rest did not: ${String(why)}`)),
   'acceptance.byUseNotYet': DONE,
   'acceptance.askToFix': DONE,
+  'acceptance.askToPrepare': DONE,
   'actions.gateQueue': DONE,
   'actions.ownerCheck': DONE,
   'actions.ownerChecks': ({ sent, refused: left }) => {

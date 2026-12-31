@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "b6ed6dee05cfd87e",
+  "title": "Assistant включён и сам проверяет Slack и Jira",
+  "cannot": "account",
+  "why": "Нужны твои настоящие Slack и Jira, подключённые на claude.ai",
+  "written_for": "32fef14af"
+}

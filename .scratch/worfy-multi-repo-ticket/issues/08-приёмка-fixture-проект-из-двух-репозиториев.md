@@ -52,22 +52,28 @@ Source: [spec.md](../spec.md), «Что видит пользователь», �
       Project-а записать её одним Ticket-ом с двумя строками `Repo:`, библиотека первой → Должно быть: на Ticket Node
       chip называет оба репозитория в порядке строк `Repo:`.
   - needs: mac stable
+  - check: ../checks/08-8.json
 - [ ] (вручную) Сделай: после ревью агентов открой Pipeline board (View switch в toolbar → «Pipeline») → Должно быть:
       одна карточка Ticket-а, по строке на репозиторий: `<библиотека> #N · open`, `<потребитель> #M · open`. На Ticket
       Node «Open PR» — меню с двумя пунктами.
   - needs: mac stable
+  - check: ../checks/08-9.json
 - [ ] (вручную) Сделай: открой оба PR на GitHub → Должно быть: PR ничего не говорят друг о друге; PR потребителя —
       draft, в нём подъём версии библиотеки.
   - needs: mac stable
+  - check: ../checks/08-10.json
 - [ ] (вручную) Сделай: когда коллеги вольют PR библиотеки, посмотри на карточку → Должно быть: `1/2 merged`, строка
       `waits for release <версия>`; Ticket ещё в работе. Красный CI потребителя до release карточку не красит.
   - needs: mac stable
+  - check: ../checks/08-11.json
 - [ ] (вручную) Сделай: когда команда выпустит версию, посмотри снова → Должно быть: строка `waits for release …`
       ушла; PR потребителя вышел из draft. Если вместо неё `release <версия> not checked` — worfy не смог спросить
       remote или registry; скажи Orchestrator-у.
   - needs: mac stable
+  - check: ../checks/08-12.json
 - [ ] (вручную) Сделай: когда коллеги вольют PR потребителя → Должно быть: `2/2 merged`, Ticket `done`.
   - needs: mac stable
+  - check: ../checks/08-13.json
 - [ ] Orchestrator: после `done` заполнит раздел «Настоящий Ticket» в [evidence](../evidence/08-fixture.md): только
       роли (библиотека, потребитель) и номера PR, без имён репозиториев, хостов и людей. Снимки — с затёртыми именами.
 - [x] (вручную) Сделай: подтверди решение без владельца — Ticket 05 (стадия `release`;

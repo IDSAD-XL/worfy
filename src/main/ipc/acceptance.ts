@@ -17,6 +17,7 @@
 import { app } from 'electron'
 import {
   acceptanceAskToFix,
+  acceptanceAskToPrepare,
   acceptanceByUseAccept,
   acceptanceByUseNotYet,
   acceptanceChanged,
@@ -33,7 +34,7 @@ import {
 import type { UpdateSnapshot } from '../../shared/ipc/update'
 import { acceptByUse } from '../acceptance/by-use'
 import { AcceptanceService } from '../acceptance/service'
-import { SittingService } from '../acceptance/sitting'
+import { SittingService, type NamedInMessage } from '../acceptance/sitting'
 import { readStableBuilds, useRecorder } from '../acceptance/stable-builds'
 import { stableCopyCommit, type StableLineSources } from '../acceptance/stable-line'
 import type { ActionLauncher } from '../actions/launch'
@@ -84,7 +85,7 @@ export function acceptanceHandlers(
   service: () => Pick<AcceptanceService, 'subscribe' | 'unsubscribe' | 'byUseOffer' | 'byUseNotYet'>,
   localOnly: () => ReadonlySet<string> = appLocalOnly,
   launcher: () => Promise<Pick<ActionLauncher, 'ownerCheck' | 'ownerCheckList'>> = appLauncher,
-  sitting: () => Pick<SittingService, 'get' | 'start' | 'answer' | 'send' | 'takeBack' | 'askToFix'> = appSitting,
+  sitting: () => Pick<SittingService, 'get' | 'start' | 'answer' | 'send' | 'takeBack' | 'askToFix' | 'askToPrepare'> = appSitting,
 ): HandlerModule {
   /** The client holding each id leaves the service when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => void service().unsubscribe(id))
@@ -108,6 +109,7 @@ export function acceptanceHandlers(
     defineHandler(sittingSend, ({ version }) => sitting().send(version)),
     defineHandler(sittingTakeBack, ({ id }) => sitting().takeBack(id)),
     defineHandler(acceptanceAskToFix, (key) => sitting().askToFix(key)),
+    defineHandler(acceptanceAskToPrepare, (request) => sitting().askToPrepare(request)),
   ]
 }
 
@@ -218,14 +220,15 @@ export async function sittingMaySend(of: Pick<Autopilot, 'running' | 'state'>): 
 }
 
 /** Opens the Project's Orchestrator; what it answers sends one message, which starts its Session when it has none. */
-async function openOrchestrator(projectId: string, epic: string): Promise<(text: string) => void> {
+async function openOrchestrator(projectId: string, { epics, hashes = [] }: NamedInMessage): Promise<(text: string) => void> {
   const [{ sharedOrchestrators }, { sharedRegistry }, { workflowIdentifiers }] = await Promise.all([import('../agent/app-orchestrators'), import('../agent/app-registry'), import('../agent/session/masking')])
   const { sessionId } = await sharedOrchestrators().open(projectId)
   if (sessionId === null) throw new Error('The Orchestrator has no Session')
   const session = sharedRegistry().get(sessionId)
   return (text) => {
-    // The Epic's name and the Project's path go to the agent unmasked, as in every message of the launcher (worfy-prompt-privacy 03).
-    session.keepUnmasked?.(workflowIdentifiers(epic, projectStore().get(projectId).path, []))
+    // The Epics' names and the Project's path go to the agent unmasked, as in every message of the launcher (worfy-prompt-privacy 03).
+    const { path } = projectStore().get(projectId)
+    session.keepUnmasked?.([...epics.flatMap((epic) => workflowIdentifiers(epic, path, [])), ...hashes])
     session.send(text)
   }
 }

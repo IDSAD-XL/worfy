@@ -349,4 +349,10 @@ describe('canBeChecked', () => {
     })
     expect(asked).toEqual(['1', '5'])
   })
+
+  it('an item without a recipe says "later" too while its Ticket is not ready, and nothing once it is', () => {
+    const bare = item(1)
+    const rows = queue([project('p', [...built, ticket('e', 3, 'done', [bare]), ticket('e', 4, 'work', [bare])])], { recipe: () => undefined }).flatMap((group) => group.rows)
+    expect(rows.flatMap((row) => (row.kind === 'item' ? [[row.ticket.num, row.recipe]] : []))).toEqual([[3, undefined], [4, { state: 'later', why: 'Ticket 04 is in work' }]])
+  })
 })

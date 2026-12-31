@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "item": "54a715fdac870b7c",
+  "title": "Принять Epic целиком: Health check на Mac и ПК",
+  "place": "text",
+  "open": { "from": "epic" },
+  "look": [
+    { "do": "Посмотри, что в этом Epic-е ещё открыто", "see": "Других открытых проверок нет, и Health check на Mac и ПК говорит, что не так и что сделать" }
+  ],
+  "written_for": "32fef14af"
+}
