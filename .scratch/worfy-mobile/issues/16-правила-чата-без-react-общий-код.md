@@ -19,9 +19,13 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 ## Готово, когда
 
 - [ ] старых файлов нет, повторных экспортов ради совместимости тоже;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shared-chat-imports.test.ts --repeats 9` exit 0 · mac - · 76ff87f6c9cff910a1e2014c97c6c4d36c012728
 - [ ] логика не изменена: `git diff -M` показывает в перенесённых файлах только import-ы и строку про `row-window`; в test-ах чата изменён только путь import-а;
+  - evidence: commit pass · worfy-mobile/16: the rules of the chat move into src/shared/chat · - - · dcf84a325e41a3efdd45da18c94d876ba760844b
 - [ ] `src/shared/chat/` не тянет React, DOM и Node: test по import-ам;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/shared-chat-imports.test.ts` exit 0 · mac - · 76ff87f6c9cff910a1e2014c97c6c4d36c012728
 - [ ] `hermes-check.mjs` зелёный на `src/shared/chat/`, `test:perf` не хуже main.
+  - evidence: test-run pass · `node scripts/hermes-check.mjs` exit 0; `pnpm test:perf` exit 0, the numbers stand in the result · mac - · 76ff87f6c9cff910a1e2014c97c6c4d36c012728
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
 
 ## Итог
@@ -71,6 +75,7 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 **Вне списка Ticket-а.** `tsconfig.test.node.json` — ушла строка со старым путём `quote-comments.ts`. Комментарии с прежними путями исправлены в `src/main/assistant/session/chat-steps.ts`, `src/main/assistant/window/steps.ts`, `src/shared/agent/quoted-message.ts`, `src/shared/transcript/find.ts`. Пять страниц docs/features на двух языках называют новые пути.
 
-**Запущено.** 375 файлов test-ов: те, что называют изменённые файлы или обходят папки репозитория. Все зелёные, кроме одного test-а в `results-list.test.ts`: под нагрузкой он не уложился в 45 s, а сам файл отдельно прошёл с exit code 0 за 19 s. Ещё 9 файлов, которые проверяют репозиторий целиком, — exit code 0. Проверка типов и `pnpm lint` — exit code 0.
+**Запущено.** 375 файлов test-ов: те, что называют изменённые файлы или обходят папки репозитория. Все зелёные, кроме одного test-а в `results-list.test.ts`: под нагрузкой он не уложился в 45 s, а сам файл отдельно прошёл с exit code 0 за 19 s. Ещё 9 файлов, которые проверяют репозиторий целиком, и test-ы `ci-scope` — exit code 0. Проверка типов и `pnpm lint` — exit code 0.
+Все изменённые test-ы с `--repeats 9`: зелёные, кроме четырёх, которые не выдерживают повтора и без этой правки (один в `chat-attachments.test.tsx`, три в `subagent-nodes.test.tsx`): им мешает состояние, оставшееся от прошлого повтора. На batch-е 70 те же четыре красные. По одному разу они зелёные, и CI их не повторяет: в этих файлах изменены только import-ы и комментарий. Здесь они не тронуты.
 
 **Не проверено:** весь `pnpm test`, `gate fast`, e2e, настоящий Hermes на телефоне.
