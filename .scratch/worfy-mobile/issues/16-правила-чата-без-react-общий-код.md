@@ -23,3 +23,54 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 - [ ] `src/shared/chat/` не тянет React, DOM и Node: test по import-ам;
 - [ ] `hermes-check.mjs` зелёный на `src/shared/chat/`, `test:perf` не хуже main.
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+
+## Итог
+
+Семь файлов правил чата перенесены через `git mv` в `src/shared/chat/`. Восьмой файл там новый, `ticket-answer.ts`: в него дословно вырезан текст ответа на Ticket из `needs-you.ts`. В окне ничего не изменилось.
+
+**Что даёт каждый файл** (для Ticket-ов 17, 25 и 05):
+
+| Файл в `src/shared/chat/` | Что в нём | Кому нужен |
+|---|---|---|
+| `agent-status.ts` | `stepText`, `toolStatus`; `nextAgentStatus`, `agentStatusOf`, `statusTracker`, `agentStatusLines` — строка о том, что агент делает сейчас | 17, 25, 05 |
+| `fold.ts` | `foldTranscript` — события в строки чата, `subagentSteps`, `copyText`, `rowOrder`, `rowFor`; типы `TranscriptItem`, `ToolCall`, `SubagentRun`, `SubagentStep` | 25, 05 |
+| `approved-calls.ts` | `withApproval`, `joinedApprovals`, `NO_APPROVALS` — вызовы, которые пропустил Auto-approval All | 25 |
+| `history.ts` | `promptHistory`, `stepHistory` — прежние сообщения человека | 05 |
+| `line-ends.ts` | `lineFeeds` | 05 |
+| `asking.ts` | `askingKey`, `trailingQuestion`, `beforeQuestion` — какое сообщение кончается вопросом | 17, 05 |
+| `quote-comments.ts` | `parseQuoted`, `quoteAnchor`, `agentText`, `composeRound`, `clockOf` — сообщение с комментариями к цитатам | 05 |
+| `ticket-answer.ts` | `ticketAnswerMessage`, `ticketActionDoneMessage`, тип `AnsweredTicket` | 05, 06 |
+
+**Проверка переноса.** `git diff -M` против batch-а 70: `asking.ts` и `line-ends.ts` совпадают полностью. В остальных пяти изменены пути import-ов, а из `fold.ts` ушёл повторный экспорт `row-window` с комментарием к нему.
+В test-ах изменены пути (в import-ах, в чтении файла и в комментариях) и место, откуда берутся имена: `row-window` вместо `fold`, `ticket-answer` вместо `needs-you`. Test `agent-status.test.tsx` сверяет сами import-ы файла, поэтому ждёт в нём новые пути.
+
+**Что осталось намеренно.**
+
+- `history.ts` отдаёт дальше `INTERRUPT_NOTICE`, а `quote-comments.ts` — имена из `src/shared/agent/quoted-message.ts`. Так было и до переноса; старых путей эти строки не держат.
+- `advisor-status.ts` остался в окне и по-прежнему отдаёт дальше `toolStatus`, теперь из нового места. Имя берёт оттуда только его test.
+- Комментарии в перенесённых файлах прежние. Имена `store.ts`, `session.css`, `product-session.ts` в них означают файлы окна.
+- `ROW_ESTIMATE`, высота строки окна в точках, осталась в `fold.ts`. Телефону она не нужна.
+
+**Test по import-ам** — `test/unit/shared-chat-imports.test.ts`. Он идёт от каждого файла `src/shared/chat/` по всем import-ам, в том числе типов и через другие модули. Разрешены файлы `.ts`, `.mjs` и `.json` из `src/shared/` и пакет `zod`. Имена DOM не пропускает проверка типов `tsconfig.node.json`: в ней нет библиотеки DOM.
+
+**Hermes.** `node scripts/hermes-check.mjs` — exit code 0 на каждом из восьми файлов и на всём `src/shared/` (1054 выражения, 624 модуля).
+Два места проверить на телефоне: `agent-status.ts` берёт `new URL(url).host` внутри `try`, и если React Native не знает `host`, строка покажет адрес короче или целиком; `asking.ts` создаёт выражение при вызове, а такие script не видит.
+
+**`test:perf`** (p99 / самая долгая задержка, ms), один раз до и один после, оба раза exit code 0:
+
+| Сценарий | До | После |
+|---|---|---|
+| subagents | 2,1 / 2,9 | 2,4 / 3,6 |
+| tickets-and-stages | 3,0 / 8,0 | 2,4 / 9,5 |
+| asks-hub | 2,6 / 2,7 | 2,5 / 2,7 |
+| all-at-once | 2,5 / 11,3 | 2,8 / 15,5 |
+
+Бюджет — 50 и 200 ms, разница похожа на шум одного запуска. Этот test меряет main, а main перенесённых файлов не загружает. Скорость чата в окне он не проверяет; там работает тот же код.
+
+**До кода.** Один запрос qmd: решений и уроков против переноса нет.
+
+**Вне списка Ticket-а.** `tsconfig.test.node.json` — ушла строка со старым путём `quote-comments.ts`. Комментарии с прежними путями исправлены в `src/main/assistant/session/chat-steps.ts`, `src/main/assistant/window/steps.ts`, `src/shared/agent/quoted-message.ts`, `src/shared/transcript/find.ts`. Пять страниц docs/features на двух языках называют новые пути.
+
+**Запущено.** 375 файлов test-ов: те, что называют изменённые файлы или обходят папки репозитория. Все зелёные, кроме одного test-а в `results-list.test.ts`: под нагрузкой он не уложился в 45 s, а сам файл отдельно прошёл с exit code 0 за 19 s. Ещё 9 файлов, которые проверяют репозиторий целиком, — exit code 0. Проверка типов и `pnpm lint` — exit code 0.
+
+**Не проверено:** весь `pnpm test`, `gate fast`, e2e, настоящий Hermes на телефоне.
