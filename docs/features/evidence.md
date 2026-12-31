@@ -105,8 +105,8 @@ item it reworks too, and ticks it. An item with the same words that lacks the li
 and has a rework Ticket of its own, is not ticked, and the skill says why. `/worfy:owner-check list <file>` brings many Passes in one file worfy wrote: each item is recorded
 or refused by itself, and all of them go into one commit. An item that is closed or proved another way by then is refused, and so is one the owner failed since the click. `/worfy:owner-check list <N>` brings several decisions in the
 message itself, one line of JSON in a code block: each has its own verdict, words and hash of the item, and is recorded or
-refused by itself; a message that was not copied whole records nothing. worfy sends it for up to ten decisions at once, and
-splits it past 40,000 characters. An Orchestrator on Codex, one whose Harness is older than this form, and a template of
+refused by itself; a message that was not copied whole records nothing. worfy builds it for up to ten decisions at once
+(no button sends it yet) and splits it past 40,000 characters. An Orchestrator on Codex, one whose Harness is older than this form, and a template of
 your own get a message for each decision. A Fail of such a list may say where the owner looked, and the rework Ticket
 keeps it: `**State:** place text · step 2 · recipe ../checks/11-2.json · build 3f2a1b9c · picture 11-2.png on the owner's
 Machine`. A picture is named there without its path: the file stays on that Machine. The Pass on the last open item closes a Ticket without a `PR:` and a `Branch:` that nobody

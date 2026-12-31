@@ -138,8 +138,8 @@ if (mode === "list") {
         if (state === "verified") stop(`${at} is proved already by another line, only its box is not ticked`)
     }
 }
-// The message sent again after its Pass was recorded and the owner failed the item: that Pass must not tick it.
-if (mode === "decisions" && verdict === "pass" && itemState(first.it).state === "failed" && first.it.evidence.some((x) => x.kind === "owner-check" && x.verdict === "pass" && x.ref === ref))
+// The message sent again after its Pass was recorded and the owner failed the item: that Pass must not tick it. The same line is the one `record` below calls recorded.
+if (mode === "decisions" && verdict === "pass" && itemState(first.it).state === "failed" && first.it.evidence.some((x) => x.kind === "owner-check" && x.verdict === "pass" && x.ref === ref && x.platform === platform && x.copy === copy))
     stop(`item ${itemArg} of ${epic} ${nn} has a Fail after this very Pass: it waits for its rework`)
 // Where the owner looked, as the line of a rework ticket: "" without it. Each part has a form of its own; one that has another
 // is left out with a note, for the decision counts more. A picture is named without a folder: it lies in worfy's data folder.

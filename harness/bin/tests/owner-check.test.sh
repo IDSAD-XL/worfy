@@ -643,7 +643,7 @@ run_decisions bash "$FR" FENV "$(native "$T")/no-such.json"
 [[ "$out" == "refused: the list cannot be read"*"EXIT=2"* ]] && ok "no file of decisions: exit 2" || bad "no file of decisions: [$out]"
 # A part of the state of another form is left out with a note, and the Fail is recorded all the same.
 I="$FR/.scratch/d-state/issues"; look_ticket "$I"
-decisions "$DF" d-state "[say(2, 3, 'fail', 'Too pale.', { state: { place: 'page', recipe: '../chicks/02-3.json', step: 4, build: 'main', picture: '/Users/user/02-3.png' } }), say(2, 1, 'fail', '', { state: { place: 'text', step: 1, picture: '..\\\\02-1.png' } }), say(2, 2, 'fail', 'No.', { state: 'text' })]"
+decisions "$DF" d-state "[say(2, 3, 'fail', 'Too pale.', { state: { place: 'page', recipe: '../chicks/02-3.json', step: 4, build: 'main', picture: '/data/user/02-3.png' } }), say(2, 1, 'fail', '', { state: { place: 'text', step: 1, picture: '..\\\\02-1.png' } }), say(2, 2, 'fail', 'No.', { state: 'text' })]"
 run_decisions bash "$FR" FENV "$DF"
 [[ "$out" == *"02 item 3 fail: recorded"$'\n'"  note: the state goes without its place"*"without its step"*"without its recipe"*"without its build"*"without its picture"*"02 item 1 fail: recorded"$'\n'"  note: the state goes without its picture"*"02 item 2 fail: recorded"$'\n'"  note: the state is left out"*"EXIT=0"* ]] \
     && ! grep -q 'State' "$I/03-rework-02-item-3.md" "$I/05-rework-02-item-2.md" && grep -qxF -- '**State:** place text · step 1' "$I/04-rework-02-item-1.md" && ! grep -q 'user/02-3' "$I"/*.md \
@@ -660,5 +660,8 @@ words '> It broke.'; run bash "$FR" FENV d-since 02 1 fail abcdef1; cp "$F" "$T/
 run_decisions bash "$FR" FENV "$DF"
 [[ "$out" == *"02 item 1 pass: refused: item 1 of d-since 02 has a Fail after this very Pass"*"02 item 2 pass: already recorded"*"EXIT=1"* ]] && cmp -s "$F" "$T/before" \
     && ok "the same Pass again after a Fail does not tick the item" || bad "a Pass again after a Fail: [$out]"$'\n'"$(cat "$F")"
+decisions "$DF" d-since "[say(2, 1, 'pass', 'yes', { platform: 'windows' })]"; run_decisions bash "$FR" FENV "$DF"
+[[ "$out" == *"02 item 1 pass: recorded"*"EXIT=0"* ]] && grep -qxF -- '- [x] (manual) The list opens' "$F" \
+    && ok "a Pass with the same words from another machine after a Fail is a new one" || bad "a Pass from another machine after a Fail: [$out]"$'\n'"$(cat "$F")"
 
 finish_blocks
