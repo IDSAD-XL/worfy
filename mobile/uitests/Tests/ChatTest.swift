@@ -179,9 +179,12 @@ final class ChatTest: DemoHands {
     openChat("The list of returns, ", scene: "talks")
     let message = { (n: Int) in self.text("Message \(n) of the agent") }
     appears(message(6), 60)
-    isOverTheField(message(12))
+    // What stands under the last message: with large letters a message itself is gone in a second.
+    isOverTheField(element("chat-now"))
     field.tap()
-    isOverTheField(message(24))
+    sleep(4)
+    isOverTheField(element("chat-now"))
+    XCTAssertFalse(message(6).exists && message(6).isHittable, "The list did not go on")
     try shot("chat-talks")
 
     // Up: from now on nothing moves, whatever comes below.
