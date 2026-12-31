@@ -16,7 +16,7 @@ export const MASKING_SCENE: SceneSpec = {
     { id: 'settings', x: 24, y: 186, group: 'project', topic: 'projects' },
     { id: 'chat', x: 24, y: 316, group: 'agents', topic: 'sessions' },
     // This Machine: the other senders, Masking and the table it keeps.
-    { id: 'senders', x: 380, y: 56, group: 'harness' },
+    { id: 'senders', x: 374, y: 56, group: 'harness', width: 172 },
     { id: 'masking', x: 380, y: 186, group: 'agents' },
     { id: 'table', x: 380, y: 316, group: 'machine' },
     // Beyond: a Linked machine, the model, and what the agent reads by itself.
@@ -61,10 +61,10 @@ export const MASKING_FLOW: SceneSpec = {
     { id: 'field', x: 16, y: 190, group: 'agents' },
     { id: 'transcript', x: 16, y: 360, group: 'agents' },
     // The main process.
-    { id: 'senders', x: 320, y: 40, group: 'harness' },
+    { id: 'senders', x: 314, y: 40, group: 'harness', width: 172 },
     { id: 'engine', x: 570, y: 40, group: 'agents' },
     { id: 'masker', x: 320, y: 190, group: 'agents' },
-    { id: 'store', x: 320, y: 360, group: 'machine' },
+    { id: 'store', x: 314, y: 360, group: 'machine', width: 172 },
     { id: 'settings', x: 570, y: 360, group: 'project' },
     // The agent's process.
     { id: 'driver', x: 800, y: 190, group: 'agents' },

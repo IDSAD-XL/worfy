@@ -8,7 +8,7 @@
 export type SceneGroup = 'machine' | 'project' | 'workflow' | 'agents' | 'tools' | 'harness'
 
 /**
- * What a block looks like: `node` — a Node, NODE_WIDTH × NODE_HEIGHT; `tab` — the tab on the top edge
+ * What a block looks like: `node` — a Node, NODE_HEIGHT high; `tab` — the tab on the top edge
  * of a frame (SceneFrame), which is the frame's block; `chip` — a pill for a thing that is computed
  * and stored nowhere, drawn dashed (the Wave of an Epic).
  */
@@ -30,7 +30,11 @@ export interface SceneBlock {
   readonly page?: string
   /** `node` when not given. */
   readonly shape?: BlockShape
-  /** The width of a tab or a chip, which fits its title; a Node is always NODE_WIDTH wide. */
+  /**
+   * The width of the block, NODE_WIDTH when not given: a tab and a chip fit their title, and so does a Node
+   * whose title is too long for NODE_WIDTH in one of the languages. test/unit/guide-autopilot.test.tsx
+   * finds every title and note that runs past its block.
+   */
   readonly width?: number
 }
 
@@ -150,9 +154,8 @@ export interface Box {
 
 /** The rectangle a block takes on the diagram. */
 export function boxOf(block: SceneBlock): Box {
-  const shape = block.shape ?? 'node'
-  if (shape === 'node') return { x: block.x, y: block.y, width: NODE_WIDTH, height: NODE_HEIGHT }
-  return { x: block.x, y: block.y, width: block.width ?? NODE_WIDTH, height: shape === 'tab' ? TAB_HEIGHT : CHIP_HEIGHT }
+  const height = { node: NODE_HEIGHT, tab: TAB_HEIGHT, chip: CHIP_HEIGHT }[block.shape ?? 'node']
+  return { x: block.x, y: block.y, width: block.width ?? NODE_WIDTH, height }
 }
 
 /** The way out of a block through each side. */

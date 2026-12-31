@@ -1363,7 +1363,9 @@ A diagram is SVG drawn by the Guide's own scene kit (`src/renderer/guide/scene/`
 follow the path that draws their line, frame by frame (`requestAnimationFrame`); the frames stop while the page is hidden or
 the diagram is out of view, and end when the Guide closes. Block colours follow the block's group: three groups take the
 colours of the Node kinds, and Machine, Project and Tools have colours of the Guide's own, kept apart from the status
-colours.
+colours. Every title and note stands inside its block in both languages: a block whose title is too long for the usual width
+has a wider one of its own in the diagram's description. `test/unit/guide-autopilot.test.tsx` estimates each text by its
+characters and fails when one runs past its block.
 
 Each Topic is a folder with `topic.json` (the pages of `docs/features/` it was checked against, each with a commit, and its
 main files), `en.json` and `ru.json` (every text, the same keys in both) and its diagram. A test fails when a string has only

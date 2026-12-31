@@ -73,7 +73,8 @@ export const VENDORS_FLOW: SceneSpec = {
     { id: 'view', x: 16, y: 410, group: 'machine' },
     // The main process.
     { id: 'start', x: 408, y: 40, group: 'machine' },
-    { id: 'claudeDriver', x: 408, y: 170, group: 'machine' },
+    // Wider to the left alone: the label of the Edge to the Codex driver stands right of it.
+    { id: 'claudeDriver', x: 390, y: 170, group: 'machine', width: 178 },
     { id: 'codexDriver', x: 408, y: 290, group: 'machine' },
     { id: 'session', x: 408, y: 410, group: 'agents' },
     // The agents' processes.
@@ -82,7 +83,7 @@ export const VENDORS_FLOW: SceneSpec = {
   ],
   edges: [
     { from: 'picker', to: 'start', label: 'newSession' },
-    { from: 'start', to: 'claudeDriver', label: 'startsOn' },
+    { from: 'start', to: 'claudeDriver', label: 'startsOn', toShift: 9 },
     // Round the right of the Claude Code driver, down to the Codex driver.
     { from: 'start', to: 'codexDriver', label: 'startsOn', fromSide: 'right', toSide: 'right' },
     // A driver and its agent: there and back, two level lines apart.
