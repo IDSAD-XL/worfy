@@ -124,7 +124,8 @@ test('a Sitting from Start checking to Send: a decision, pictures and the Epic a
       WORFY_CLAUDE_HOME: claudeHome,
       WORFY_HARNESS_HOME: harnessHome,
       HARNESS_HOME: harnessHome,
-      WORFY_AGENT_SCRIPT: 'orchestrator',
+      // Ends each turn: `orchestrator` holds its first one, and the second answer would wait in its queue.
+      WORFY_AGENT_SCRIPT: 'turn',
       WORFY_AGENT_LOG: log,
       // No Stable copy on this test's Machine, whatever the machine running the test has installed.
       WORFY_UPDATE_STABLE: join(scratch, 'stable', process.platform === 'win32' ? 'worfy-stable' : 'worfy-stable.app'),
@@ -178,9 +179,12 @@ test('a Sitting from Start checking to Send: a decision, pictures and the Epic a
     await expect(yes).toHaveAttribute('aria-disabled', 'false', { timeout: ms(10_000) })
     await yes.click()
 
-    // The Epic as a whole comes last and says what is open; it is skipped.
+    // The Epic as a whole comes last and says what is open: the check with a Yes is not, the one with "Something is wrong" is.
+    // It takes no Yes then; it is skipped.
     await expect(title).toHaveText('The Epic as a whole')
-    await expect(window.getByTestId('sitting-epic')).toContainText('2 checks of this Epic are still open')
+    await expect(window.getByTestId('sitting-epic').getByRole('heading')).toHaveText('1 other check of this Epic is still open')
+    await expect(window.getByTestId('sitting-no-yes')).toHaveText('1 other check of this Epic is still open')
+    await expect(yes).toHaveAttribute('aria-disabled', 'true')
     await shoot(window, 'epic')
     await window.getByTestId('sitting-skip').click()
 

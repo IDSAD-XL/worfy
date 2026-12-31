@@ -407,8 +407,9 @@ export class AcceptanceService {
       this.notYet.delete(id)
       void this.sources.hub.close(entry.root, SUBSCRIBER_ID).catch(() => false)
     }
-    // A Stable copy line asks again after a while (a commit fetched since, an Update installed): each tick looks.
-    if (left || this.stableLine !== null) this.compute()
+    // A Stable copy line asks again after a while (a commit fetched since, an Update installed), and so does a Check recipe
+    // git gave no answer about: each tick looks.
+    if (left || this.stableLine !== null || this.recipes?.asksAgain() === true) this.compute()
   }
 
   private follow(project: AcceptanceProject): void {

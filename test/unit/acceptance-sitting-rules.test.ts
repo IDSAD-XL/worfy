@@ -1,8 +1,8 @@
 // The pure side of a Sitting (worfy-guided-acceptance ticket 03, src/shared/acceptance/sitting.ts): the order of the checks
 // worfy opens, and the words main and the window say of one.
 import { describe, expect, it } from 'vitest'
-import { afterSending, heldTexts, placeText, reasonText, refText, rowsWith, shownText } from '../../src/shared/acceptance/sitting'
-import type { AcceptanceItemRow, AcceptanceReady, AcceptanceState } from '../../src/shared/ipc/acceptance'
+import { CHECK_CHANGED, CHECK_GONE, afterSending, changedRowOf, heldTexts, openOthers, openOthersText, placeGone, placeText, problemOf, reasonText, refText, rowOf, rowsWith, shownText, whyStays } from '../../src/shared/acceptance/sitting'
+import type { AcceptanceItemRow, AcceptanceReady, AcceptanceState, SittingCheck } from '../../src/shared/ipc/acceptance'
 
 const shared = { state: 'ready' as const, file: 'f', commit: null, writtenFor: 'abcdef1', title: 't', look: [], prepared: [], notReal: null }
 const text = (open: Extract<AcceptanceReady, { place: 'text' }>['open'] = { from: 'spec', section: '## Decision' }): AcceptanceReady => ({ ...shared, place: 'text', open })
@@ -32,9 +32,74 @@ describe('the order of a Sitting', () => {
       row('alpha', 'a', 4, 1, { state: 'cannot', title: null, reason: 'time', why: 'x' }),
       row('alpha', 'a', 5, 1, undefined),
     )
-    expect(names(rowsWith(queue, 'ready', ['alpha', 'beta']))).toEqual(['alpha a 3.1', 'alpha b 9.1', 'alpha b 1.2', 'alpha b 1.1', 'alpha b 2.1', 'beta a 1.1'])
+    expect(names(rowsWith(queue, 'ready', ['alpha', 'beta']))).toEqual(['alpha a 3.1', 'alpha b 9.1', 'alpha b 1.2', 'alpha b 2.1', 'alpha b 1.1', 'beta a 1.1'])
     expect(names(rowsWith(queue, 'cannot', ['alpha', 'beta']))).toEqual(['alpha a 4.1'])
     expect(rowsWith(null, 'ready', [])).toEqual([])
+  })
+})
+
+const WHOLE = '(manual) The owner accepted the Epic'
+const check = (num: number, item: number, words: string, answer: SittingCheck['answer'] = null, over: Partial<SittingCheck> = {}): SittingCheck => ({ id: `${num}.${item} ${words}`, projectId: 'p', projectName: 'p', epic: 'e', num, item, text: words, answer, words: '', step: null, shown: '', commit: null, problem: null, ...over })
+
+describe('which item a check is', () => {
+  const rows = [row('p', 'e', 1, 1, text(), 'new'), row('p', 'e', 1, 2, text(), 'first'), row('p', 'e', 1, 3, text(), 'twice'), row('p', 'e', 1, 4, text(), 'twice'), row('p', 'f', 1, 1, text(), 'gone')]
+
+  it('is the one with its text wherever it stands now, and of two with one text the one at its number', () => {
+    expect(rowOf(rows, check(1, 1, 'first'))).toBe(rows[1])
+    expect(rowOf(rows, check(1, 4, 'twice'))).toBe(rows[3])
+    // The same words in another Ticket or Epic are another item.
+    expect(rowOf(rows, check(2, 1, 'first'))).toBeUndefined()
+    expect(rowOf(rows, check(1, 1, 'gone'))).toBeUndefined()
+  })
+
+  it('with other words at its number has changed, unless they are the item of another check that moved there', () => {
+    const old = check(1, 1, 'old')
+    expect(changedRowOf(rows, old, [old])).toBe(rows[0])
+    const moved = check(1, 1, 'old')
+    expect(changedRowOf(rows, { ...moved, item: 2 }, [moved, check(1, 1, 'first')])).toBeUndefined()
+    expect(changedRowOf(rows, check(1, 9, 'old'), [])).toBeUndefined()
+  })
+})
+
+describe('the Epic as a whole', () => {
+  const whole = row('p', 'e', 9, 1, text({ from: 'epic' }), WHOLE)
+  const others = [row('p', 'e', 1, 1, text(), 'first'), row('p', 'e', 1, 2, undefined, 'second'), row('p', 'f', 1, 1, text(), 'elsewhere')]
+  const queue = state(whole, ...others)
+
+  it('waits for every other check of its Epic that has neither a Yes here nor a Pass on its way', () => {
+    expect(names(openOthers([whole, ...others], whole))).toEqual(['p e 1.1', 'p e 1.2'])
+    const pass = (verdict: 'pass' | 'fail'): AcceptanceItemRow => ({ ...others[1]!, sent: { verdict, at: '2026-12-31T08:00:00.000Z', state: 'sent' } })
+    expect(names(openOthers([whole, others[0]!, pass('pass')], whole))).toEqual(['p e 1.1'])
+    expect(names(openOthers([whole, others[0]!, pass('fail')], whole, [check(1, 1, 'first')]))).toEqual(['p e 1.2'])
+    // Another line of this kind keeps nothing open; a place that shows the Epic does, but only for the line.
+    const second = row('p', 'e', 8, 1, text({ from: 'epic' }), WHOLE)
+    const place = row('p', 'e', 7, 1, text({ from: 'epic' }), 'look at the Epic')
+    expect(openOthers([whole, second], whole)).toEqual([])
+    expect(names(openOthers([whole, place], whole))).toEqual(['p e 7.1'])
+    expect(openOthers([whole, place], place)).toEqual([])
+    expect([openOthersText(1), openOthersText(3)]).toEqual(['1 other check of this Epic is still open', '3 other checks of this Epic are still open'])
+  })
+
+  it('says why an answer would stay: the Epic is open, the item changed or is gone', () => {
+    const yes = check(9, 1, WHOLE, 'yes')
+    const first = check(1, 1, 'first', 'yes')
+    expect(whyStays(queue, { checks: [first, yes], held: [] }, yes)).toBe('1 other check of this Epic is still open')
+    expect(whyStays(queue, { checks: [first, yes], held: [check(1, 2, 'second', 'yes')] }, yes)).toBeNull()
+    expect(whyStays(queue, { checks: [first, { ...yes, answer: 'wrong' }], held: [] }, { ...yes, answer: 'wrong' })).toBeNull()
+    expect(whyStays(queue, { checks: [], held: [] }, check(1, 1, 'other words', 'yes'))).toBe(CHECK_CHANGED)
+    expect(whyStays(queue, { checks: [], held: [] }, check(5, 1, 'x', 'wrong'))).toBe(CHECK_GONE)
+    // Not answered, not known, or not read now: nothing to say.
+    expect(whyStays(queue, { checks: [], held: [] }, check(5, 1, 'x', 'skip'))).toBeNull()
+    expect(whyStays(null, { checks: [], held: [] }, check(5, 1, 'x', 'yes'))).toBeNull()
+    expect(whyStays({ ...queue, unread: [{ projectId: 'p', projectName: 'p', reason: 'r' }] }, { checks: [], held: [] }, check(5, 1, 'x', 'yes'))).toBeNull()
+  })
+
+  it('a fault of a place is said only until the place opens again', () => {
+    const [broken, ready] = [row('p', 'e', 1, 1, { state: 'broken', title: null, file: 'f', step: 's', error: 'gone' }), others[0]!]
+    const kept = check(1, 1, 'first', 'yes', { problem: placeGone('gone') })
+    expect([problemOf(kept, broken), problemOf(kept, ready)]).toEqual(['Its place does not open any more: gone', null])
+    expect([problemOf({ ...kept, answer: 'broken', problem: 'gone' }, broken), problemOf({ ...kept, answer: 'broken', problem: 'gone' }, ready)]).toEqual(['gone', null])
+    expect(problemOf({ ...kept, problem: 'the Session is closed' }, ready)).toBe('the Session is closed')
   })
 })
 

@@ -3,10 +3,37 @@
 // answers. Nobody but the person judges the result: nothing here says that it works. An answer goes to main, which keeps
 // it, and the next check opens; nothing is sent before Send of the summary (SittingSummary.tsx).
 //
-// Yes and "Something is wrong" are inactive until the place is on the screen. No answer has a key, and the focus stands on
-// the title of the check after each change, so Enter pressed once too often answers nothing.
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import { CHECK_CHANGED, CHECK_GONE, SITTING_MAX, checkKeyOf, countOf, heldTexts, placeText, reasonText, refText, rowCheckKey, rowsWith, sameCheck, shownText, type RowWith } from '../../shared/acceptance/sitting'
+// Yes and "Something is wrong" are inactive until the place is on the screen, and again when it becomes another one. The
+// Epic as a whole takes no Yes while another check of it is open. No answer has a key, and the focus stands on the title of
+// the check after each change, so Enter pressed once too often answers nothing; nor does the second click of a double click.
+//
+// A check is its item by the text (rowOf). A Yes or a "Something is wrong" stays when the place does not open any more: the
+// person sees the reason beside it and keeps it, changes it or skips.
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  CHECK_CHANGED,
+  CHECK_GONE,
+  SITTING_MAX,
+  changedRowOf,
+  checkKeyOf,
+  countOf,
+  heldTexts,
+  isWholeEpic,
+  itemRows,
+  openOthers,
+  openOthersText,
+  placeGone,
+  placeText,
+  problemOf,
+  reasonText,
+  refText,
+  rowCheckKey,
+  rowOf,
+  rowsWith,
+  shownText,
+  yesOf,
+  type RowWith,
+} from '../../shared/acceptance/sitting'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
 import { SITTING_WORDS_MAX, type AcceptanceItemRow, type AcceptanceReady, type AcceptanceState, type SittingCheck, type SittingState } from '../../shared/ipc/acceptance'
 import { useProjects } from '../projects/useProjects'
@@ -16,7 +43,7 @@ import { CheckPlace, DocumentOutlines } from './CheckPlace'
 import { WORDS_GO_PUBLIC, plainText } from './item-text'
 import { AnswerMark } from './SittingSummary'
 import { useAutopilotRuns, useProjectMode } from './useAcceptance'
-import { ANSWER_TEXT, answerCheck, answered, askToFix, checksOf, goOn, openCheck, rowOfCheck, setDraft, showList, showSummary, startSitting, useSitting, type Draft } from './useSitting'
+import { ANSWER_TEXT, answerCheck, answered, askToFix, checksOf, draftKey, faultKey, goOn, goOnFrom, oneClick, openCheck, setDraft, showList, showSummary, startSitting, useSitting, type Draft } from './useSitting'
 
 const NOT_JUDGED = 'Nobody has judged the result yet: that is your answer.'
 const DECIDED = 'This check has a Pass or a Fail already: skip it here'
@@ -54,11 +81,11 @@ function Row({ row, title, detail, children }: { row: AcceptanceItemRow; title: 
 function BrokenRow({ row }: { row: RowWith<'broken'> }) {
   const { asked } = useSitting()
   const autopilot = useAutopilotRuns(row.ticket.projectId)
-  const done = asked.has(checkKeyOf(rowCheckKey(row)))
+  const done = asked.has(faultKey(row))
   const reason = autopilot ? OWNER_CHECK_AUTOPILOT_HINT : done ? 'The Orchestrator has it already' : null
   return (
     <Row row={row} title={row.recipe.title} detail={`${row.recipe.step}: ${row.recipe.error}`}>
-      <Button aria-disabled={reason !== null} title={reason ?? 'Send the fault and where it is to the Orchestrator'} onClick={() => void askToFix(rowCheckKey(row))} data-testid="sitting-ask-fix">
+      <Button aria-disabled={reason !== null} title={reason ?? 'Send the fault and where it is to the Orchestrator'} onClick={oneClick(() => void askToFix(row))} data-testid="sitting-ask-fix">
         {done ? 'Asked' : 'Ask the agent to fix it'}
       </Button>
     </Row>
@@ -74,7 +101,7 @@ function Hero({ ready, sitting, busy }: { ready: number; sitting: SittingState |
   const kept = checks.filter(answered).length
   const most = Math.min(ready, SITTING_MAX)
   const paused = checks.length > 0
-  const title = paused ? (open < 0 ? `You answered ${countOf(checks.length, 'check')}` : `You stopped at check ${open + 1} of ${checks.length}`) : ready > 0 ? `${countOf(ready, 'check is', 'checks are')} ready for you` : 'Your answers wait for Autopilot'
+  const title = paused ? (open < 0 ? `You answered ${kept === checks.length ? '' : `${kept} of `}${countOf(checks.length, 'check')}` : `You stopped at check ${open + 1} of ${checks.length}`) : ready > 0 ? `${countOf(ready, 'check is', 'checks are')} ready for you` : 'Your answers wait for Autopilot'
   return (
     <section className="w-sitting-hero" data-testid="sitting-hero">
       <div className="w-sitting-hero__what">
@@ -87,17 +114,17 @@ function Hero({ ready, sitting, busy }: { ready: number; sitting: SittingState |
         ))}
       </div>
       {paused || held.length > 0 ? (
-        <Button onClick={showSummary} variant={paused && left === 0 ? 'primary' : 'secondary'} className={paused && left === 0 ? 'w-sitting-big' : undefined} data-testid="sitting-review">
+        <Button onClick={oneClick(showSummary)} variant={paused && left === 0 ? 'primary' : 'secondary'} className={paused && left === 0 ? 'w-sitting-big' : undefined} data-testid="sitting-review">
           Review answers
         </Button>
       ) : null}
       {paused && left > 0 ? (
-        <Button variant="primary" className="w-sitting-big" onClick={goOn} data-testid="sitting-continue">
+        <Button variant="primary" className="w-sitting-big" onClick={oneClick(goOn)} data-testid="sitting-continue">
           Continue, {left} left
         </Button>
       ) : null}
       {!paused && most > 0 ? (
-        <Button variant="primary" className="w-sitting-big" aria-disabled={busy} onClick={() => void startSitting()} data-testid="sitting-start">
+        <Button variant="primary" className="w-sitting-big" aria-disabled={busy} onClick={oneClick(() => void startSitting())} data-testid="sitting-start">
           Start checking, {countOf(most, 'check')}
         </Button>
       ) : null}
@@ -108,15 +135,24 @@ function Hero({ ready, sitting, busy }: { ready: number; sitting: SittingState |
 export function SittingStrip({ queue }: { queue: AcceptanceState | null }) {
   const { state: sitting, busy } = useSitting()
   const ids = (useProjects()?.projects ?? []).map(({ id }) => id)
-  const ready = rowsWith(queue, 'ready', ids).filter((row) => !(sitting?.held ?? []).some((each) => sameCheck(each, rowCheckKey(row))))
+  const rows = itemRows(queue)
+  const held = new Set((sitting?.held ?? []).map((each) => rowOf(rows, each)))
+  const unread = sitting?.unread ?? []
+  // As main starts a Sitting: without the answers that wait, and without a Project whose kept answers it could not read.
+  const ready = rowsWith(queue, 'ready', ids).filter((row) => !held.has(row) && !unread.some(({ projectId }) => projectId === row.ticket.projectId))
   const cannot = rowsWith(queue, 'cannot', ids)
   const broken = rowsWith(queue, 'broken', ids)
   return (
     <div className="w-sitting-strip" data-testid="sitting-strip">
       <Hero ready={ready.length} sitting={sitting} busy={busy} />
+      {unread.map(({ projectId, projectName, reason }) => (
+        <p key={projectId} className="w-acc-error" data-testid="sitting-unread">
+          The answers kept for {projectName} could not be read on this computer: {reason}. Its checks wait until they can be.
+        </p>
+      ))}
       <Group title="worfy can open these" count={ready.length}>
         {ready.map((row) => {
-          const check = checksOf(sitting).find((each) => sameCheck(each, rowCheckKey(row)))
+          const check = checksOf(sitting).find((each) => rowOf(rows, each) === row)
           return (
             <Row key={checkKeyOf(rowCheckKey(row))} row={row} title={row.recipe.title}>
               {check === undefined || check.answer === null ? <span className="w-acc-muted">{placeText(row.recipe)}</span> : <AnswerMark answer={check.answer} />}
@@ -142,13 +178,6 @@ export function SittingStrip({ queue }: { queue: AcceptanceState | null }) {
 
 // ── one check ──
 
-/** The second click of a double click falls on the next check, which stands in the same place: it answers nothing. */
-const oneClick =
-  (on: () => void) =>
-  ({ detail }: MouseEvent): void => {
-    if (detail < 2) on()
-  }
-
 const SIGN = { yes: '✓', wrong: '!', skip: '–', broken: '×' } as const
 
 function Segments({ checks, at }: { checks: readonly SittingCheck[]; at: number }) {
@@ -156,13 +185,13 @@ function Segments({ checks, at }: { checks: readonly SittingCheck[]; at: number 
     <div className="w-sitting-segs" role="group" aria-label="The checks of this Sitting">
       {checks.map((check, index) => (
         <button
-          key={checkKeyOf(check)}
+          key={check.id}
           type="button"
           className="w-sitting-seg"
           aria-current={index === at ? 'step' : undefined}
           data-answer={check.answer ?? 'none'}
           aria-label={`Check ${index + 1}, ${ANSWER_TEXT[check.answer ?? 'none']}`}
-          onClick={() => openCheck(check)}
+          onClick={oneClick(() => openCheck(check))}
         >
           {check.answer === null ? index + 1 : SIGN[check.answer]}
         </button>
@@ -173,7 +202,9 @@ function Segments({ checks, at }: { checks: readonly SittingCheck[]; at: number 
 
 export function SittingCheckScreen({ queue, sitting, at }: { queue: AcceptanceState | null; sitting: SittingState; at: number }) {
   const check = sitting.checks[at]!
-  const row = rowOfCheck(queue, check)
+  const rows = itemRows(queue)
+  const same = rowOf(rows, check)
+  const row = same ?? changedRowOf(rows, check, [...sitting.checks, ...sitting.held])
   return (
     <div className="w-acc w-sitting w-sitting--check" data-testid="sitting-check" data-key={checkKeyOf(check)}>
       <header className="w-sitting-bar">
@@ -182,56 +213,96 @@ export function SittingCheckScreen({ queue, sitting, at }: { queue: AcceptanceSt
         </h1>
         <Segments checks={sitting.checks} at={at} />
         <span className="w-sitting-bar__space" />
-        <Button onClick={showList} data-testid="sitting-later">
+        <Button onClick={oneClick(showList)} data-testid="sitting-later">
           Finish later
         </Button>
       </header>
       {/* An item with other words is another thing to look at: its place is shown again before it can be answered. */}
-      <Check key={`${checkKeyOf(check)}\n${row?.item.text ?? ''}`} check={check} row={row} sitting={sitting} />
+      <Check key={`${check.id}\n${row?.item.text ?? ''}`} check={check} row={row} changed={same === undefined} queue={queue} sitting={sitting} />
     </div>
   )
 }
 
-function Check({ check, row, sitting }: { check: SittingCheck; row: AcceptanceItemRow | undefined; sitting: SittingState }) {
+/** Names what a recipe shows: another section, other pictures or pictures of another state are another place. */
+const placeId = (recipe: AcceptanceReady): string => JSON.stringify(recipe.place === 'text' ? recipe.open : [recipe.writtenFor, recipe.pictures])
+
+/** What stands in place of the place of a check, and whether the person may wait for it. null: the place can be opened. */
+function insteadOfPlace(queue: AcceptanceState, check: SittingCheck, row: AcceptanceItemRow | undefined): { text: string; gone: boolean } | 'reading' | null {
+  if (row === undefined) {
+    const unread = (queue.unread ?? []).find(({ projectId }) => projectId === check.projectId)
+    return { text: unread === undefined ? CHECK_GONE : `The Tickets of ${unread.projectName} could not be read: ${unread.reason}`, gone: true }
+  }
+  // The person decided on it in the panes meanwhile: the queue gives its recipe no more.
+  if (row.sent?.state === 'sent' || row.item.state === 'failed') return { text: DECIDED, gone: true }
+  const { recipe } = row
+  if (recipe === undefined) return row.item.check === undefined ? { text: 'This check has no Check recipe any more', gone: false } : 'reading'
+  if (recipe.state === 'later') return { text: `This check cannot be looked at now: ${recipe.why}`, gone: false }
+  if (recipe.state === 'cannot') return { text: `${reasonText(recipe.reason, row.item.needs?.platform)}: ${recipe.why}`, gone: false }
+  return recipe.state === 'broken' ? { text: recipe.error, gone: false } : null
+}
+
+interface CheckProps {
+  check: SittingCheck
+  /** Its item as the queue has it; with `changed`, the one that has its number and other words. */
+  row: AcceptanceItemRow | undefined
+  changed: boolean
+  queue: AcceptanceState | null
+  sitting: SittingState
+}
+
+function Check({ check, row, changed, queue, sitting }: CheckProps) {
   const { busy, drafts } = useSitting()
   const root = useProjects()?.projects.find(({ id }) => id === check.projectId)?.path
-  /** The commit of what stands on the screen; null until it does. */
-  const [shown, setShown] = useState<string | null>(null)
+  /** The place that stands on the screen, and the commit of it; null until one does. */
+  const [shown, setShown] = useState<{ id: string; commit: string } | null>(null)
   const [wrong, setWrong] = useState(false)
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     if (!wrong) title.current?.focus()
   }, [wrong])
   const recipe = row?.recipe
-  const ready = recipe?.state === 'ready' ? recipe : null
-  const stuck = check.answer === 'broken'
+  const instead = queue === null ? 'reading' : insteadOfPlace(queue, check, row)
+  const ready = instead === null && recipe?.state === 'ready' ? recipe : null
+  const id = ready === null ? null : placeId(ready)
+  // A place that has become another one is not shown yet.
+  const seen = shown !== null && shown.id === id ? shown : null
   /** Why the place did not open: it stays on the screen when main did not take that. */
   const [fell, setFell] = useState<string | null>(null)
+  // The queue says it now, and will say when it is mended.
+  if (fell !== null && recipe?.state === 'broken') setFell(null)
+  const told = useRef(false)
   const broken = (step: string, error: string): void => {
+    told.current = true
     setFell(error)
     void answerCheck(check, { kind: 'broken', step: step.slice(0, 200), error: error.slice(0, 1000) })
   }
   // The recipe was found broken after the Sitting began: the check leaves it by itself, unless the person looks at it already.
-  const fault = recipe?.state === 'broken' && !stuck && shown === null ? recipe : null
-  const tellFault = useRef(false)
+  const fault = recipe?.state === 'broken' && check.answer !== 'broken' && check.problem !== placeGone(recipe.error) && shown === null ? recipe : null
   useEffect(() => {
-    if (fault === null || tellFault.current) return
-    tellFault.current = true
-    broken(fault.step, fault.error)
+    if (fault !== null && !told.current) broken(fault.step, fault.error)
   })
-  const reason = ready === null || shown === null ? NOT_SHOWN : busy ? 'Saving…' : null
-  const itemText = row?.item.text ?? ''
-  const key = checkKeyOf(check)
-  const draft: Draft = drafts[key] ?? { words: check.answer === 'wrong' ? check.words : '', step: check.answer === 'wrong' ? check.step : null }
+
+  const given = answered(check)
+  // The answer was given while the place opened: it stays, and its words may still be changed.
+  const stays = given && !changed && (fell !== null || (instead !== null && instead !== 'reading' && !instead.gone))
+  const notShown = ready === null || seen === null || fell !== null ? NOT_SHOWN : null
+  const saving = busy ? 'Saving…' : null
+  const rows = itemRows(queue)
+  const others = row !== undefined && isWholeEpic(row) ? openOthers(rows, row, yesOf(sitting)).length : 0
+  const noYes = notShown ?? (others > 0 ? openOthersText(others) : null) ?? saving
+  const noWrong = (stays ? null : notShown) ?? saving
+  const itemText = row?.item.text ?? check.text
+  const key = draftKey({ ...check, text: itemText })
+  const draft: Draft = drafts[key] ?? (check.answer === 'wrong' && !changed ? { words: check.words, step: check.step } : { words: '', step: null })
+  /** What the words are about: the place on the screen, or the one the answer was given on. */
+  const about = ready !== null && fell === null ? { shown: shownText(ready), commit: seen?.commit ?? null, look: ready.look } : stays ? { shown: check.shown, commit: check.commit, look: [] } : null
+  const noSave = noWrong ?? (draft.words.trim() === '' ? 'Write what is wrong first' : null)
 
   let place: ReactNode
-  if (row === undefined) place = <Note text={CHECK_GONE} />
-  else if (stuck || fell !== null) place = <Note text={check.problem ?? fell ?? ''} />
-  // The person decided on it in the panes meanwhile: the queue gives its recipe no more.
-  else if (row.sent?.state === 'sent' || row.item.state === 'failed') place = <Note text={DECIDED} />
-  else if (ready !== null) place = <CheckPlace check={check} recipe={ready} root={root} sitting={sitting} onShown={setShown} onBroken={broken} />
-  else if (recipe === undefined && row.item.check !== undefined) place = <DocumentOutlines />
-  else place = <Note text={recipe?.state === 'broken' ? recipe.error : CHECK_CHANGED} />
+  if (fell !== null) place = <Note text={fell} />
+  else if (instead === 'reading') place = <DocumentOutlines />
+  else if (instead !== null) place = <Note text={instead.text} />
+  else if (row !== undefined && ready !== null && id !== null) place = <CheckPlace key={id} row={row} recipe={ready} root={root} sitting={sitting} onShown={(commit) => setShown({ id, commit })} onBroken={broken} />
 
   return (
     <div className="w-sitting-check">
@@ -245,33 +316,52 @@ function Check({ check, row, sitting }: { check: SittingCheck; row: AcceptanceIt
               {check.projectName} · {refText(check)}
             </p>
             <h2 ref={title} tabIndex={-1} className="w-sitting-side__title" data-testid="sitting-title">
-              {ready?.title ?? (row === undefined ? refText(check) : plainText(row.item))}
+              {ready?.title ?? plainText({ text: itemText, manual: true })}
             </h2>
           </div>
-          {ready === null ? null : wrong ? <Wrong root={root} recipe={ready} commit={shown} draft={draft} onDraft={(next) => setDraft(key, next)} /> : <Look recipe={ready} shown={shown !== null} />}
+          {changed ? <Before check={check} typed={drafts[draftKey(check)]?.words ?? ''} /> : wrong ? null : <Given check={check} problem={problemOf(check, row)} />}
+          {about !== null && wrong ? <Wrong root={root} about={about} draft={draft} onDraft={(next) => setDraft(key, next)} /> : ready !== null && fell === null ? <Look recipe={ready} shown={seen !== null} /> : null}
         </div>
-        {wrong && ready !== null ? (
+        {wrong && about !== null ? (
           <div className="w-sitting-side__answer">
             <Button
               variant="primary"
               className="w-sitting-big"
-              aria-disabled={busy || shown === null || draft.words.trim() === ''}
-              title={draft.words.trim() === '' ? 'Write what is wrong first' : undefined}
-              onClick={() => void answerCheck(check, { kind: 'wrong', itemText, commit: shown, words: draft.words, step: draft.step })}
+              aria-disabled={noSave !== null}
+              title={noSave ?? undefined}
+              onClick={oneClick(() => void answerCheck(check, { kind: 'wrong', itemText, shown: stays ? null : about.shown, commit: about.commit, words: draft.words, step: draft.step }))}
               data-testid="sitting-save"
             >
               Save and go on
             </Button>
-            <Button className="w-sitting-big" onClick={() => setWrong(false)}data-testid="sitting-back-to-check">
+            <Button className="w-sitting-big" onClick={oneClick(() => setWrong(false))} data-testid="sitting-back-to-check">
               Back to the check
             </Button>
           </div>
         ) : (
           <div className="w-sitting-side__answer">
-            <Button variant="primary" className="w-sitting-big" aria-disabled={reason !== null} title={reason ?? undefined} onClick={oneClick(() => void answerCheck(check, { kind: 'yes', itemText, commit: shown }))} data-testid="sitting-yes">
-              Yes, it is right
-            </Button>
-            <Button variant="danger" quiet className="w-sitting-big" aria-disabled={reason !== null} title={reason ?? undefined} onClick={oneClick(() => setWrong(true))} data-testid="sitting-wrong">
+            {others > 0 && notShown === null ? (
+              <p className="w-acc-muted" data-testid="sitting-no-yes">
+                {openOthersText(others)}
+              </p>
+            ) : null}
+            {stays ? (
+              <Button variant="primary" className="w-sitting-big" onClick={oneClick(() => goOnFrom(check))} data-testid="sitting-keep">
+                Keep my answer
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                className="w-sitting-big"
+                aria-disabled={noYes !== null}
+                title={noYes ?? undefined}
+                onClick={oneClick(() => void answerCheck(check, { kind: 'yes', itemText, shown: about?.shown ?? '', commit: about?.commit ?? null }))}
+                data-testid="sitting-yes"
+              >
+                Yes, it is right
+              </Button>
+            )}
+            <Button variant="danger" quiet className="w-sitting-big" aria-disabled={noWrong !== null} title={noWrong ?? undefined} onClick={oneClick(() => setWrong(true))} data-testid="sitting-wrong">
               Something is wrong
             </Button>
             <Button className="w-sitting-big" onClick={oneClick(() => void answerCheck(check, { kind: 'skip' }))} data-testid="sitting-skip">
@@ -289,6 +379,49 @@ const Note = ({ text }: { text: string }) => (
     {text}
   </p>
 )
+
+function Answer({ check }: { check: SittingCheck }) {
+  return (
+    <p>
+      <AnswerMark answer={check.answer} />
+      {check.step === null ? null : ` step ${check.step}`}
+    </p>
+  )
+}
+
+/** At Change: the answer that stands until another one is given, its words, and why it could not go or its place does not open. */
+function Given({ check, problem }: { check: SittingCheck; problem: string | null }) {
+  if (!answered(check)) return null
+  return (
+    <section data-testid="sitting-given">
+      <h3 className="w-acc-pane__subtitle">Your answer so far</h3>
+      <div className="w-sitting-prep">
+        <Answer check={check} />
+        {check.answer === 'wrong' ? <q className="w-sitting-row__words">{check.words}</q> : null}
+        {problem === null ? null : <p className="w-acc-error">{problem}</p>}
+      </div>
+    </section>
+  )
+}
+
+/** The item has other words now: what the person said and typed stands under the words it was for, and does not go with the new ones. */
+function Before({ check, typed }: { check: SittingCheck; typed: string }) {
+  const words = [...(check.answer === 'wrong' ? [check.words] : []), ...(typed.trim() === '' || typed === check.words ? [] : [typed])]
+  return (
+    <section data-testid="sitting-changed">
+      <h3 className="w-acc-pane__subtitle">{CHECK_CHANGED}</h3>
+      <div className="w-sitting-prep">
+        <p>Before: “{plainText({ text: check.text, manual: true })}”</p>
+        {answered(check) ? <Answer check={check} /> : null}
+        {words.map((each) => (
+          <q key={each} className="w-sitting-row__words">
+            {each}
+          </q>
+        ))}
+      </div>
+    </section>
+  )
+}
 
 function Look({ recipe, shown }: { recipe: AcceptanceReady; shown: boolean }) {
   const opened = `${shown ? 'Opened' : 'Opening'} ${shownText(recipe)}`
@@ -328,24 +461,24 @@ function Look({ recipe, shown }: { recipe: AcceptanceReady; shown: boolean }) {
   )
 }
 
-function Wrong({ root, recipe, commit, draft, onDraft }: { root: string | undefined; recipe: AcceptanceReady; commit: string | null; draft: Draft; onDraft: (draft: Draft) => void }) {
+function Wrong({ root, about: { shown, commit, look }, draft, onDraft }: { root: string | undefined; about: { shown: string; commit: string | null; look: AcceptanceReady['look'] }; draft: Draft; onDraft: (draft: Draft) => void }) {
   const mode = useProjectMode(root)
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     field.current?.focus()
   }, [])
-  const goes = [shownText(recipe), ...(draft.step === null ? [] : [`step ${draft.step}`]), ...(commit === null ? [] : [`commit ${commit.slice(0, 7)}`])]
+  const goes = [shown, ...(draft.step === null ? [] : [`step ${draft.step}`]), ...(commit === null ? [] : [`commit ${commit.slice(0, 7)}`])]
   return (
     <>
       <label className="w-sitting-words">
         <span className="w-acc-pane__subtitle">What is wrong?</span>
         <textarea ref={field} className="w-acc-decision__words" placeholder="In your own words" rows={5} maxLength={SITTING_WORDS_MAX} value={draft.words} onChange={(event) => onDraft({ ...draft, words: event.target.value })} data-testid="sitting-words" />
       </label>
-      {recipe.look.length > 1 ? (
+      {look.length > 1 ? (
         <section>
           <h3 className="w-acc-pane__subtitle">Which step is it? You may leave this open</h3>
           <ToggleGroup aria-label="Which step is it?" className="w-segmented w-sitting-steps" value={draft.step === null ? null : String(draft.step)} onValueChange={(value: string | null) => onDraft({ ...draft, step: value === null ? null : Number(value) })}>
-            {recipe.look.map((each, at) => (
+            {look.map((each, at) => (
               <ToggleGroupItem key={at} value={String(at + 1)} className="w-segmented__item" title={each.do}>
                 Step {at + 1}
               </ToggleGroupItem>

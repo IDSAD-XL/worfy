@@ -134,6 +134,8 @@ export const acceptanceRecipeSchema = z.union([
   z.object({ state: z.literal('cannot'), title: z.string().nullable(), reason: z.enum(RECIPE_REASONS), why: z.string() }),
   /** `step`: the field of the recipe, `file` or `item`; `error`: what is wrong with it. */
   z.object({ state: z.literal('broken'), title: z.string().nullable(), file: z.string(), step: z.string(), error: z.string() }),
+  /** Nothing can be looked at now, and `why`: the Ticket is not ready for it, or the recipe could not be read this time. */
+  z.object({ state: z.literal('later'), why: z.string() }),
 ])
 export type AcceptanceRecipe = z.infer<typeof acceptanceRecipeSchema>
 
@@ -149,8 +151,9 @@ export const acceptanceItemRowSchema = z.object({
   /** The Stable copy line of the item in Ready to check and Update first; null in the other groups, and while not known yet. */
   stable: acceptanceStableSchema.nullable(),
   /**
-   * What the Check recipe of the item says, for an item that can be looked at now (canBeChecked), did not fail and has no
-   * decision on its way. Absent without a recipe, while it is read, and always in the answer for a Linked machine.
+   * What the Check recipe of the item says, for an item that did not fail and has no decision on its way; `later` for one that
+   * cannot be looked at now (whyNotChecked). Absent without a recipe, while it is read, and always in the answer for a Linked
+   * machine.
    */
   recipe: acceptanceRecipeSchema.optional(),
 })
@@ -247,15 +250,20 @@ export const acceptanceByUseNotYet = invokeChannel('acceptance.byUseNotYet', z.o
 
 // ── the Sitting ──────────────────────────────────────────────────────────────
 
-/** One check of a Sitting: an item of a Ticket. */
-const sittingKey = { projectId: z.string().min(1), epic: epicNameSchema, num: z.number().int().nonnegative(), item: z.number().int().positive() }
+/** An item of a Ticket, by the number it has. */
+const itemKey = { projectId: z.string().min(1), epic: epicNameSchema, num: z.number().int().nonnegative(), item: z.number().int().positive() }
 /** The longest words of an answer: the message adds the place to them, and actions.ownerCheck takes 10,000 characters. */
 export const SITTING_WORDS_MAX = 9_000
 const wordsSchema = z.string().max(SITTING_WORDS_MAX)
 const stepSchema = z.number().int().min(1).max(3).nullable()
 
+/** One check of a Sitting: an item of a Ticket. `item` is the number it had; `text` says which item it is. */
 export const sittingCheckSchema = z.object({
-  ...sittingKey,
+  /** Its own name in the Sitting: two checks may have the number of one item, once the items have moved. */
+  id: z.string().min(1),
+  ...itemKey,
+  /** The item's text as the owner answered it, or as it was when the Sitting began. */
+  text: z.string().min(1),
   projectName: z.string(),
   /** `broken`: its place did not open; null: not answered yet. */
   answer: z.enum(['yes', 'wrong', 'skip', 'broken']).nullable(),
@@ -263,9 +271,10 @@ export const sittingCheckSchema = z.object({
   words: z.string(),
   /** Which step of "Look here" is wrong, when the owner said it. */
   step: stepSchema,
-  /** The commit of what the owner saw. */
+  /** What the owner saw (shownText of src/shared/acceptance/sitting.ts), '' before an answer, and its commit. */
+  shown: z.string(),
   commit: z.string().nullable(),
-  /** Why the answer did not go, or why the place did not open. */
+  /** Why the answer did not go, or why the place did not open; also beside an answer that stays. */
   problem: z.string().nullable(),
 })
 export type SittingCheck = z.infer<typeof sittingCheckSchema>
@@ -279,6 +288,8 @@ export const sittingStateSchema = z.object({
   held: z.array(sittingCheckSchema),
   /** The answers are on their way to the Orchestrators. */
   sending: z.boolean(),
+  /** The Projects whose kept answers could not be read from the disk: their checks wait until they can. */
+  unread: z.array(z.object({ projectId: z.string().min(1), projectName: z.string(), reason: z.string() })),
 })
 export type SittingState = z.infer<typeof sittingStateSchema>
 
@@ -289,17 +300,20 @@ export const sittingGet = invokeChannel('acceptance.sitting.get', z.void(), sitt
 export const sittingStart = invokeChannel('acceptance.sitting.start', z.void(), sittingStateSchema, 'local')
 
 /**
- * The answer to one check, in place of the one before. `itemText`: the item's text as the owner saw it. Nothing is sent.
- * Refused for an older `version`, while the answers are sent, and for `yes` and `wrong` on an item whose text has changed.
+ * The answer to one check, in place of the one before. `itemText`: the item's text as the owner saw it; `shown`: what stood on
+ * the screen (shownText). Nothing is sent. Refused for an older `version`, while the answers are sent, and for `yes` and
+ * `wrong` on an item with other words or a place that is another one by now. `wrong` with `shown` null changes the words of an
+ * answer given before, when its place does not open any more. `broken` takes no `yes` or `wrong` away: only its reason
+ * stands beside the answer.
  */
 export const sittingAnswer = invokeChannel(
   'acceptance.sitting.answer',
   z.object({
-    ...sittingKey,
+    id: z.string().min(1),
     version: z.number().int().nonnegative(),
     answer: z.discriminatedUnion('kind', [
-      z.object({ kind: z.literal('yes'), itemText: z.string().min(1), commit: z.string().nullable() }),
-      z.object({ kind: z.literal('wrong'), itemText: z.string().min(1), commit: z.string().nullable(), words: wordsSchema.refine((words) => words.trim() !== ''), step: stepSchema }),
+      z.object({ kind: z.literal('yes'), itemText: z.string().min(1), shown: z.string(), commit: z.string().nullable() }),
+      z.object({ kind: z.literal('wrong'), itemText: z.string().min(1), shown: z.string().nullable(), commit: z.string().nullable(), words: wordsSchema.refine((words) => words.trim() !== ''), step: stepSchema }),
       z.object({ kind: z.literal('skip') }),
       z.object({ kind: z.literal('broken'), step: z.string().min(1).max(200), error: z.string().min(1).max(1000) }),
     ]),
@@ -321,13 +335,13 @@ export const sittingSend = invokeChannel(
 )
 
 /** Takes a held answer back into the Sitting, to change it. */
-export const sittingTakeBack = invokeChannel('acceptance.sitting.takeBack', z.object(sittingKey), sittingStateSchema, 'local')
+export const sittingTakeBack = invokeChannel('acceptance.sitting.takeBack', z.object({ id: z.string().min(1) }), sittingStateSchema, 'local')
 
 /** The Sitting again, after each change, to every window of this Machine. */
 export const sittingChanged = eventChannel('acceptance.sitting.changed', sittingStateSchema, 'local')
 
 /** "Ask the agent to fix it": the item, the file, the step and the error of a recipe that did not open go to the Project's Orchestrator. */
-export const acceptanceAskToFix = invokeChannel('acceptance.askToFix', z.object(sittingKey), z.void(), 'local')
+export const acceptanceAskToFix = invokeChannel('acceptance.askToFix', z.object(itemKey), z.void(), 'local')
 
 declare module './channels' {
   interface IpcContract {

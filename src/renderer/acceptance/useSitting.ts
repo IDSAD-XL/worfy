@@ -1,10 +1,10 @@
 // The Sitting in the window (worfy-guided-acceptance ticket 03): main keeps the checks and the answers
 // (src/main/acceptance/sitting.ts), the window what is its own: which screen of the Sitting stands in the Acceptance view, the
 // check on it, and the words typed and not saved yet. An answer main did not take leaves the check on the screen.
-import { useEffect } from 'react'
+import { useEffect, type MouseEvent } from 'react'
 import { create } from 'zustand'
-import { checkKeyOf, rowCheckKey, sameCheck, itemRows, type CheckKey } from '../../shared/acceptance/sitting'
-import type { AcceptanceItemRow, AcceptanceState, SittingCheck, SittingState } from '../../shared/ipc/acceptance'
+import { countOf, itemRows, rowCheckKey, checkKeyOf, type CheckKey, type RowWith, type SeenItem } from '../../shared/acceptance/sitting'
+import type { AcceptanceState, SittingCheck, SittingState } from '../../shared/ipc/acceptance'
 import type { InvokeInput } from '../../shared/ipc/channels'
 import { invoke, readableReason, subscribe, windowMachine } from '../ipc'
 import { showToast } from '../toast/toasts'
@@ -21,18 +21,20 @@ export interface SittingStore {
   /** null until main has answered, and in a window on a Linked machine. */
   state: SittingState | null
   view: SittingView
-  /** The check on the screen, by checkKeyOf. */
+  /** The check on the screen, by its id. */
   at: string | null
+  /** The person came back to the list, and its heading has not got the focus yet. */
+  back: boolean
   /** An answer or a send is with main: no second one goes. */
   busy: boolean
-  /** The words of "What is wrong?" not saved yet, by check. Only in this window's memory. */
+  /** The words of "What is wrong?" not saved yet, by the item they were typed for (draftKey). Only in this window's memory. */
   drafts: Readonly<Record<string, Draft>>
   sent: { sent: number; held: number } | null
-  /** The checks whose fault the Orchestrator was asked to mend from this window. */
+  /** The faults the Orchestrator was asked to mend from this window (faultKey): another fault of the same check is not among them. */
   asked: ReadonlySet<string>
 }
 
-export const useSittingStore = create<SittingStore>(() => ({ state: null, view: 'list', at: null, busy: false, drafts: {}, sent: null, asked: new Set() }))
+export const useSittingStore = create<SittingStore>(() => ({ state: null, view: 'list', at: null, back: false, busy: false, drafts: {}, sent: null, asked: new Set() }))
 
 type Answer = InvokeInput<'acceptance.sitting.answer'>['answer']
 
@@ -43,8 +45,19 @@ export const answered = ({ answer }: SittingCheck): boolean => answer === 'yes' 
 /** Each answer as the summary and the segments name it. */
 export const ANSWER_TEXT = { yes: 'Yes', wrong: 'Something is wrong', skip: 'Skipped', broken: 'Could not be prepared', none: 'Not answered' } as const
 
+/**
+ * A click that is not the second one of a double click: that one falls on the button that has just come up in the same place,
+ * and must neither answer the next check nor send the answers.
+ */
+export const oneClick =
+  (on: () => void) =>
+  ({ detail }: MouseEvent): void => {
+    if (detail < 2) on()
+  }
+
 /** Whether the queue has anything a Sitting shows: without one Check recipe the Acceptance view is as it was. */
-export const hasSitting = (queue: AcceptanceState | null, sitting: SittingState | null): boolean => checksOf(sitting).length > 0 || (sitting?.held.length ?? 0) > 0 || itemRows(queue).some(({ recipe }) => recipe !== undefined)
+export const hasSitting = (queue: AcceptanceState | null, sitting: SittingState | null): boolean =>
+  checksOf(sitting).length > 0 || (sitting?.held.length ?? 0) > 0 || (sitting?.unread.length ?? 0) > 0 || itemRows(queue).some(({ recipe }) => recipe !== undefined && recipe.state !== 'later')
 
 function take(state: SittingState): void {
   // The answer to a call and the event of the same change come in any order.
@@ -77,13 +90,14 @@ export function useSitting(): SittingStore {
   return useSittingStore()
 }
 
-/** The row of the queue a check is of; undefined once its item waits for no one. */
-export const rowOfCheck = (state: AcceptanceState | null, check: CheckKey): AcceptanceItemRow | undefined => itemRows(state).find((row) => sameCheck(rowCheckKey(row), check))
-
-export function openCheck(check: CheckKey): void {
-  useSittingStore.setState({ view: 'check', at: checkKeyOf(check) })
+export function openCheck({ id }: SittingCheck): void {
+  useSittingStore.setState({ view: 'check', at: id, back: false })
 }
-export const showList = (): void => useSittingStore.setState({ view: 'list', at: null, sent: null })
+export const showList = (): void => useSittingStore.setState({ view: 'list', at: null, sent: null, back: true })
+/** The list in place of a check or the summary, for a row of the list something else has asked for: the row takes the eye. The words typed stay. */
+export const leaveForRow = (): void => useSittingStore.setState({ view: 'list', at: null, sent: null, back: false })
+/** The heading of the list has the focus. */
+export const cameBack = (): void => useSittingStore.setState({ back: false })
 export const showSummary = (): void => useSittingStore.setState({ view: 'summary', at: null })
 
 /** The first check without an answer after `at`, round the end; the summary when every check has one. */
@@ -118,21 +132,25 @@ export async function startSitting(): Promise<void> {
 
 /** Goes on with the first check that has no answer. */
 export const goOn = (): void => openNext(-1)
+/** Goes on from `check`, whose answer stays as it is. */
+export const goOnFrom = ({ id }: SittingCheck): void => openNext(checksOf(useSittingStore.getState().state).findIndex((each) => each.id === id))
 
-/** Gives main the answer and opens the next check; main's refusal leaves this one on the screen, its words with it. */
-export async function answerCheck(check: CheckKey, answer: Answer): Promise<void> {
-  const { projectId, epic, num, item } = check
-  const key = checkKeyOf(check)
+/**
+ * Gives main the answer and opens the next check; main's refusal leaves this one on the screen, its words with it. So does a
+ * place that did not open under a Yes or a "Something is wrong": the person says what becomes of the answer.
+ */
+export async function answerCheck(check: SittingCheck, answer: Answer): Promise<void> {
   const taken = await once(async () => {
-    const result = await invoke('acceptance.sitting.answer', { projectId, epic, num, item, version: useSittingStore.getState().state?.version ?? 0, answer })
+    const result = await invoke('acceptance.sitting.answer', { id: check.id, version: useSittingStore.getState().state?.version ?? 0, answer })
     if (result.ok) take(result.value)
     return result
   })
   if (!taken) return
-  if (answer.kind === 'wrong') dropDraft(key)
+  if (answer.kind === 'wrong') dropDraft(draftKey({ ...check, text: answer.itemText }))
+  if (answer.kind === 'broken' && answered(check)) return
   // The person went elsewhere meanwhile: they stay there.
-  const { view, at, state } = useSittingStore.getState()
-  if (view === 'check' && at === key) openNext(checksOf(state).findIndex((each) => sameCheck(each, check)))
+  const { view, at } = useSittingStore.getState()
+  if (view === 'check' && at === check.id) goOnFrom(check)
 }
 
 export async function sendAnswers(): Promise<void> {
@@ -141,8 +159,10 @@ export async function sendAnswers(): Promise<void> {
     if (!result.ok) return result
     const { state, sent, held, refused: stayed } = result.value
     take(state)
-    if (stayed > 0) showSummary()
-    else if (sent + held === 0) showList()
+    if (stayed > 0) {
+      showSummary()
+      if (sent > 0) showToast({ kind: 'info', text: `${countOf(sent, 'answer')} went, ${countOf(stayed, 'answer')} could not: the reason is in the list` })
+    } else if (sent + held === 0) showList()
     else useSittingStore.setState({ view: 'sent', at: null, sent: { sent, held } })
     return result
   })
@@ -150,22 +170,26 @@ export async function sendAnswers(): Promise<void> {
 
 /** "Change" of an answer that waits for Autopilot to stop. */
 export async function takeBack(check: SittingCheck): Promise<void> {
-  const { projectId, epic, num, item } = check
   const taken = await once(async () => {
-    const result = await invoke('acceptance.sitting.takeBack', { projectId, epic, num, item })
+    const result = await invoke('acceptance.sitting.takeBack', { id: check.id })
     if (result.ok) take(result.value)
     return result
   })
   if (taken) openCheck(check)
 }
 
-export async function askToFix(check: CheckKey): Promise<void> {
-  const { projectId, epic, num, item } = check
+export const faultKey = (row: RowWith<'broken'>): string => [checkKeyOf(rowCheckKey(row)), row.item.text, row.recipe.step, row.recipe.error].join('\n')
+
+export async function askToFix(row: RowWith<'broken'>): Promise<void> {
+  const { projectId, epic, num, item }: CheckKey = rowCheckKey(row)
   const result = await invoke('acceptance.askToFix', { projectId, epic, num, item })
   if (!result.ok) return refused(result.error)
-  useSittingStore.setState(({ asked }) => ({ asked: new Set([...asked, checkKeyOf(check)]) }))
+  useSittingStore.setState(({ asked }) => ({ asked: new Set([...asked, faultKey(row)]) }))
   showToast({ kind: 'success', text: 'The Orchestrator has the fault and where it is' })
 }
+
+/** The words go by the text of the item, never by its number: an item added above takes the number (worfy-polish ticket 457). */
+export const draftKey = ({ projectId, epic, num, text }: Omit<SeenItem, 'item'>): string => `${projectId}\n${epic}\n${num}\n${text}`
 
 export function setDraft(key: string, draft: Draft): void {
   useSittingStore.setState(({ drafts }) => ({ drafts: { ...drafts, [key]: draft } }))

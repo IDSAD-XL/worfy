@@ -8,9 +8,12 @@
 // commit is never asked twice, and while a newer one is read the answer before it stands. A file on the disk is read again
 // at each question.
 //
+// A git that failed says nothing of the file: it is asked again at the next question. Without an answer from before the row
+// says that the recipe could not be read this time (`later`), never that the file is not there.
+//
 // A place that did not open (its section or picture is not there) is said by the window (`failed`): the recipe is broken
-// until the commit changes or worfy starts again.
-import { lstat, readFile } from 'node:fs/promises'
+// until the commit changes, on the disk until the recipe or a file it names changes, or until worfy starts again.
+import { lstat, readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { RECIPE_FILE_BYTES, readRecipe, recipeIsStale, recipePictureOf, type RecipeReading } from '../../shared/acceptance/recipe'
 import type { AcceptanceRecipe } from '../../shared/ipc/acceptance'
@@ -49,7 +52,11 @@ interface Kept {
   answer: Answer
   /** The answer as it came, to tell whether it changed. */
   stamp: string
+  /** The files on the disk the recipe names, as they were when it was read (placeStamp); '' in Full mode. */
+  place: string
 }
+
+const LATER: AcceptanceRecipe = { state: 'later', why: 'its Check recipe could not be read this time, and worfy tries again' }
 
 const stampOf = (text: Text): string => (typeof text === 'string' ? text : `=${text.text}`)
 const nameOf = (check: string): string => check.slice(check.lastIndexOf('/') + 1)
@@ -73,8 +80,33 @@ async function onDisk(layout: ProjectLayout, epic: string, name: string, places:
   )
 }
 
+/** The files on the disk whose text or picture the recipe shows. */
+async function placeFiles(answer: Answer, layout: ProjectLayout, epic: string): Promise<string[]> {
+  if (typeof answer === 'string' || !answer.ok || !('place' in answer.recipe)) return []
+  const { recipe } = answer
+  const folder = join(layout.ticketsRoot, epic)
+  /** The files of `at` whose name begins with the number. */
+  const numbered = async (at: string, number: string): Promise<string[]> => (await readdir(at).catch(() => [])).filter((name) => name.startsWith(`${number}-`)).map((name) => join(at, name))
+  if (recipe.place === 'pictures') return recipe.open.files.flatMap(({ path }) => recipePictureOf(epic, path) ?? []).map((file) => join(layout.ticketsRoot, file))
+  if (recipe.place !== 'text' || recipe.open.from === 'epic') return []
+  const { open } = recipe
+  if (open.from === 'spec') return [join(folder, 'spec.md')]
+  return open.from === 'ticket' ? numbered(join(folder, 'issues'), String(open.ticket).padStart(2, '0')) : numbered(join(layout.workflowFolder, 'docs', 'adr'), String(open.adr).padStart(4, '0'))
+}
+
+/** Changes whenever one of the files does, comes or goes. */
+async function placeStamp(files: readonly string[]): Promise<string> {
+  const parts = files.map(async (file) => {
+    const info = await lstat(file).catch(() => null)
+    return `${file} ${info === null ? '-' : `${info.size} ${info.mtimeMs} ${info.ctimeMs}`}`
+  })
+  return (await Promise.all(parts)).join('\n')
+}
+
 export class RecipeReader {
   private readonly kept = new Map<string, Kept>()
+  /** The recipes whose last read gave no answer. */
+  private readonly unread = new Set<string>()
   /** The commit each file is being read at. */
   private readonly asked = new Map<string, string | null>()
   private readonly waiting: (() => Promise<void>)[] = []
@@ -82,7 +114,7 @@ export class RecipeReader {
   private changed = false
   private readonly blobs = new Map<string, Buffer>()
   /** Places that did not open, by file: the commit it was then, and why. */
-  private readonly failures = new Map<string, { commit: string | null; step: string; error: string }>()
+  private readonly failures = new Map<string, { commit: string | null; place: string; step: string; error: string }>()
 
   constructor(
     private readonly sources: RecipeSources,
@@ -97,11 +129,12 @@ export class RecipeReader {
     const commit = evidenceCommitOf(project.model.source)
     const before = this.kept.get(key)
     if ((before === undefined || commit === null || before.commit !== commit) && !(this.asked.has(key) && this.asked.get(key) === commit)) this.ask(key, project.model.root, epic, name, commit)
-    if (before === undefined) return undefined
+    const onItsWay = this.unread.has(key) ? LATER : undefined
+    if (before === undefined) return onItsWay
     const file = `${epic}/checks/${name}`
     const recipe = view(before, epic, file, item)
     // A new commit changed the item and its recipe together: the recipe before it is not stale, the new one is on its way.
-    if (before.commit !== commit && recipe.state === 'broken' && recipe.step === 'item') return undefined
+    if (before.commit !== commit && recipe.state === 'broken' && recipe.step === 'item') return onItsWay
     const failure = this.failures.get(key)
     if (failure === undefined || failure.commit !== before.commit || recipe.state !== 'ready') return recipe
     return { state: 'broken', title: recipe.title, file, step: failure.step, error: failure.error }
@@ -111,7 +144,12 @@ export class RecipeReader {
   failed(projectId: string, epic: string, check: string, step: string, error: string): void {
     const key = this.key(projectId, epic, nameOf(check))
     const kept = this.kept.get(key)
-    if (kept !== undefined) this.failures.set(key, { commit: kept.commit, step, error })
+    if (kept !== undefined) this.failures.set(key, { commit: kept.commit, place: kept.place, step, error })
+  }
+
+  /** Whether the last read of a recipe gave no answer. */
+  asksAgain(): boolean {
+    return this.unread.size > 0
   }
 
   private key(projectId: string, epic: string, name: string): string {
@@ -122,17 +160,25 @@ export class RecipeReader {
     this.asked.set(key, commit)
     this.waiting.push(async () => {
       const text = await this.read(root, epic, name, commit).catch(() => null)
+      const stamp = text === null ? '' : stampOf(text)
+      const last = this.kept.get(key)
+      const answer = text === null ? null : last?.stamp === stamp ? last.answer : typeof text === 'string' ? text : readRecipe(text.text)
+      const place = commit === null && answer !== null ? await placeStamp(await placeFiles(answer, await this.sources.layout(root), epic)).catch(() => '') : ''
       // Another commit was asked for meanwhile: that answer counts.
       if (this.asked.get(key) !== commit) return
       this.asked.delete(key)
-      // Where the workflow is read from is not known now: asked again with the next question, and the answer before stands.
-      if (text === null) return
-      const stamp = stampOf(text)
-      const before = this.kept.get(key)
-      if (before?.commit === commit && before.stamp === stamp) return
-      // A file on the disk has no commit to tell that it was mended: other words do.
-      if (commit === null) this.failures.delete(key)
-      this.kept.set(key, { commit, stamp, answer: before?.stamp === stamp ? before.answer : typeof text === 'string' ? text : readRecipe(text.text) })
+      // Git failed, or where the workflow is read from is not known now: asked again with the next question, and the answer before stands.
+      if (answer === null) {
+        if (!this.unread.has(key)) this.changed = true
+        this.unread.add(key)
+        return
+      }
+      if (this.unread.delete(key)) this.changed = true
+      if (last?.commit === commit && last.stamp === stamp && last.place === place) return
+      // A file on the disk has no commit to tell that it was mended: other words do, in the recipe or in a file it names.
+      const failure = this.failures.get(key)
+      if (commit === null && (last?.stamp !== stamp || failure?.place !== place)) this.failures.delete(key)
+      this.kept.set(key, { commit, stamp, place, answer })
       this.changed = true
     })
     this.next()
@@ -160,7 +206,15 @@ export class RecipeReader {
     if (commit === null) return onDisk(layout, epic, name, places)
     const source = await resolveSource(root, layout, { details: false, ...(git === undefined ? {} : { git }) })
     if (source.kind !== 'ref') return null
-    const read = await committedFile(source.top, commit, `${source.ticketsRel}/${epic}/checks/${name}`, RECIPE_FILE_BYTES, git ?? evidenceGit, this.blob)
+    // committedFile answers `missing` for a git that failed too: that says nothing of the file.
+    let failed = false
+    const noted = <A extends unknown[], R>(run: (...args: A) => Promise<R>) => (...args: A): Promise<R> =>
+      run(...args).catch((error: unknown) => {
+        failed = true
+        throw error
+      })
+    const read = await committedFile(source.top, commit, `${source.ticketsRel}/${epic}/checks/${name}`, RECIPE_FILE_BYTES, noted(git ?? evidenceGit), noted(this.blob))
+    if (read === 'missing' && failed) return null
     return typeof read === 'string' ? read : { text: Buffer.from(read.bytes).toString('utf8') }
   }
 

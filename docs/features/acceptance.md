@@ -384,35 +384,45 @@ last the line that the owner accepted the Epic.
 
 **One check.** On the left its place:
 
-- a section of the Epic's spec, of a Ticket or of an ADR, as the document stands in main;
+- a section of the Epic's spec, of a Ticket or of an ADR. A spec with an edit made in worfy that is not merged yet is shown
+  with the edit, and the line above it says "with an edit that is not in main yet";
 - one to four pictures side by side, with the theme of each and the commit they were made at. A click opens a picture over
   the window;
-- the Epic as a whole: the owner's other checks of the Epic, each accepted or with the reason why it is not. While one is
-  open the first line says so: "2 checks of this Epic are still open".
+- the Epic as a whole: the owner's other checks of the Epic, each accepted or with what it waits for. While one is open the
+  first line says so: "2 other checks of this Epic are still open". A check with a Yes in this Sitting is not open: its
+  Yes goes first.
 
 On the right **Look here** (what to do and what should be there), **Prepared by worfy**, what is not real about the
 place, and always "Nobody has judged the result yet: that is your answer". worfy never says that something works. Then the
 answers:
 
-- **Yes, it is right** and **Something is wrong**, inactive until the place is on the screen;
+- **Yes, it is right** and **Something is wrong**, inactive until the place is on the screen, and again when the check gets
+  another place meanwhile. The Epic as a whole takes no Yes while another check of it is open, and says how many are;
 - **Something is wrong** asks "What is wrong?" and cannot be saved without words. The step can be named. Under the field stands
   what goes with the words: the place, the step, the commit, and in Full mode that the words go into the repository;
 - **Skip** is always active and sends nothing: the check stays in the list.
 
 No answer has a key. After each answer the focus stands on the title of the next check, so one Enter too many answers nothing, and
-neither does the second click of a double click. A section or a picture that is not there takes the check into Could not be prepared, and the
-next one opens. A document main could not read says why, with **Retry**.
+neither does the second click of a double click, on any button that comes up where another one stood. A section or a picture that is not there takes the check into Could not be prepared, and the
+next one opens. A document main could not read says why, with **Retry**. A check that cannot be looked at now says why too:
+its Ticket waits for another one, its recipe could not be read this time, it has a Pass or a Fail already.
+
+**An answer stays until the owner changes it.** Opened again by **Change**, a check shows the answer and its words. When
+its place does not open any more the reason stands beside the answer, and the owner keeps it (**Keep my answer**), changes
+the words or skips. Answers and words not saved yet belong to the text of the item, not to its number: an item that moved keeps
+them; one with other words says "This check changed: look again" and shows them under the old text.
 
 **Finish later** goes back to the list, which then says "You stopped at check 4 of 6", with **Continue, 3 left** and
 **Review answers**. A restart of worfy loses no answer. An answer that could not be written, on a full disk for example,
 is a toast, and the check stays on the screen with its words. Two windows show one Sitting; an answer from a window that lags
-behind is refused.
+behind is refused. A check asked for from elsewhere, by a notification or the palette, opens the list on its row, and the words typed stay.
 
 **The summary** lists every answer with **Change** and says what they do: "After you send: 4 checks are closed, 1 rework
 Ticket is made from your words, 1 check stays in the list." Nothing goes before **Send 5 answers**. Then each answer goes to the Orchestrator of its Project
 as one "Record owner check": a Yes as Pass with the words `yes (prepared data: <what was shown>)`, a "Something is wrong" as
 Fail with the owner's words and the place. An answer whose item has other words by now does not go: "This check changed: look
-again". One that was refused stays in the summary with the reason.
+again". A Yes on the Epic as a whole goes last, and does not go while another check of the Epic is open. An answer that did not go stays in
+the summary with the reason and is not counted as sent.
 
 **While Autopilot runs** in a Project the owner can answer and press Send. The answers of that Project wait: "3 answers of
 <Project> go when Autopilot stops". They go by themselves once the Run has ended, each once, also when worfy was restarted
@@ -426,12 +436,16 @@ the owner sits at.
 
 Main reads the recipes. In Full mode a recipe comes from the same commit of the main branch as the Tickets, so one that is
 not merged says nothing; in Silent mode from the disk. A symbolic link is not read. The answer for a commit is kept, and the
-queue carries it in the field `recipe` of the item's row, which is left out of what a Linked machine gets.
+queue carries it in the field `recipe` of the item's row, which is left out of what a Linked machine gets. A git that failed is
+not a missing file: the recipe is asked for again within a minute. A place that did not open is a fault until the next commit; in
+Silent mode until the recipe or a document or picture it names changes.
 
 The Sitting is worfy's own state: `acceptance-sitting.json` in the data folder of each Project that has a check in it
-([ADR-0005](../adr/0005-worfy-own-state-inventory.md)): a hash of the item's text, the answer, the words, the step and the
-commit. The owner's words lie there until they are sent and no longer; the file is readable by the user alone, and goes when
-nothing is left in it. An answer is written before the window sees it taken. Each change has a number, and an answer names the
+([ADR-0005](../adr/0005-worfy-own-state-inventory.md)): the item's text, the answer, the words, the step, what was shown and
+its commit. The owner's words lie there until they are sent and no longer; the file is readable by the user alone, and goes when
+nothing is left in it. A Project removed from the list takes its answers with it: its file is deleted. The file of a Project
+that is added again is read before anything is written. One that the disk does not let be read closes its own Project only, and the strip
+says so. An answer is written before the window sees it taken. Each change has a number, and an answer names the
 number it saw. No log and no error text holds the words, and the calls of a Sitting are closed for the Assistant and for a
 Linked machine.
 

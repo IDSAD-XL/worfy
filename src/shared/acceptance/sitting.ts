@@ -1,7 +1,7 @@
 // A Sitting (worfy-guided-acceptance ticket 03): which checks worfy opens one after another, in which order, and the words
 // both sides say about one. Pure: no Node, no DOM. main keeps the Sitting (src/main/acceptance/sitting.ts), the
 // Acceptance view shows it (src/renderer/acceptance/Sitting.tsx).
-import type { AcceptanceItemRow, AcceptanceReady, AcceptanceRecipe, AcceptanceState, RecipeReason } from '../ipc/acceptance'
+import type { AcceptanceItemRow, AcceptanceReady, AcceptanceRecipe, AcceptanceState, RecipeReason, SittingCheck, SittingState } from '../ipc/acceptance'
 import { isEpicLine } from './epic-line'
 
 /** The most checks of one Sitting. */
@@ -28,11 +28,84 @@ export type RowWith<R extends AcceptanceRecipe['state']> = AcceptanceItemRow & {
 /** The items of every group, in the order of the groups. */
 export const itemRows = (state: AcceptanceState | null): AcceptanceItemRow[] => (state?.groups ?? []).flatMap((group) => group.rows).filter((row): row is AcceptanceItemRow => row.kind === 'item')
 
-/** Inside an Epic: sections, then pictures, and the line that the owner accepted the Epic after every other check. */
+/**
+ * An item as a person saw it. An answer and the words typed for it go by the text: the number is where the item stood
+ * then, and an item added above moves it (worfy-polish ticket 457 says the same of a decision in the panes).
+ */
+export interface SeenItem extends CheckKey {
+  text: string
+}
+
+const sameTicket = (a: Omit<CheckKey, 'item'>, b: Omit<CheckKey, 'item'>): boolean => a.projectId === b.projectId && a.epic === b.epic && a.num === b.num
+export const sameItem = (a: SeenItem, b: SeenItem): boolean => sameTicket(a, b) && a.text === b.text
+
+/** The row of the item `seen`: the one with its text, at its number if it is still there. */
+export function rowOf(rows: readonly AcceptanceItemRow[], seen: SeenItem): AcceptanceItemRow | undefined {
+  const same = rows.filter((row) => row.item.text === seen.text && sameTicket(rowCheckKey(row), seen))
+  return same.find(({ item }) => item.index === seen.item) ?? same[0]
+}
+
+/** The row that has the number of `seen` and other words, when it is the item of none of `all`: the check as it was changed. */
+export function changedRowOf(rows: readonly AcceptanceItemRow[], seen: SeenItem, all: readonly SeenItem[]): AcceptanceItemRow | undefined {
+  const there = rows.find((row) => sameCheck(rowCheckKey(row), seen))
+  return there === undefined || all.some((each) => rowOf(rows, each) === there) ? undefined : there
+}
+
+/** Why the item `seen` has no row: other words stand at its number, or nothing that waits. */
+export const whyNoRow = (rows: readonly AcceptanceItemRow[], seen: SeenItem): string => (rows.some((row) => sameCheck(rowCheckKey(row), seen)) ? CHECK_CHANGED : CHECK_GONE)
+
+/** Whether the check is the Epic as a whole: the line that the owner accepted it, or a place that shows its other checks. */
+export const isWholeEpic = ({ recipe, item }: AcceptanceItemRow): boolean => isEpicLine(item.text) || (recipe?.state === 'ready' && recipe.place === 'text' && recipe.open.from === 'epic')
+
+/**
+ * The other checks of the Epic that keep `row`, the Epic as a whole, from a Yes: they wait for the owner, no Pass of them is on
+ * its way, and none of `yes` is on them. Another line of this kind does not count, as in the skill owner-check (record.cjs),
+ * which refuses the Pass for the same reason.
+ */
+export function openOthers(rows: readonly AcceptanceItemRow[], row: AcceptanceItemRow, yes: readonly SeenItem[] = []): AcceptanceItemRow[] {
+  const line = isEpicLine(row.item.text)
+  const given = new Set(yes.map((each) => rowOf(rows, each)))
+  return rows.filter(
+    (each) =>
+      each !== row &&
+      each.ticket.projectId === row.ticket.projectId &&
+      each.ticket.epic === row.ticket.epic &&
+      !isEpicLine(each.item.text) &&
+      (line || !isWholeEpic(each)) &&
+      !(each.sent?.state === 'sent' && each.sent.verdict === 'pass') &&
+      !given.has(each),
+  )
+}
+export const openOthersText = (count: number): string => `${countOf(count, 'other check')} of this Epic ${count === 1 ? 'is' : 'are'} still open`
+
+type Answers = Pick<SittingState, 'checks' | 'held'>
+
+/** The items of the Epic's checks with a Yes that goes before the Epic as a whole does. */
+export const yesOf = ({ checks, held }: Answers): SittingCheck[] => [...checks, ...held].filter(({ answer }) => answer === 'yes')
+
+/** Why the answer would not go if it were sent now, as far as the queue tells; null when it goes, and for a check without an answer. */
+export function whyStays(state: AcceptanceState | null, sitting: Answers, check: SittingCheck): string | null {
+  if (state === null || (check.answer !== 'yes' && check.answer !== 'wrong') || (state.unread ?? []).some(({ projectId }) => projectId === check.projectId)) return null
+  const rows = itemRows(state)
+  const row = rowOf(rows, check)
+  if (row === undefined) return whyNoRow(rows, check)
+  const open = check.answer === 'yes' && isWholeEpic(row) ? openOthers(rows, row, yesOf(sitting)).length : 0
+  return open > 0 ? openOthersText(open) : null
+}
+
+const PLACE_GONE = 'Its place does not open any more: '
+/** What stands beside a Yes or a "Something is wrong" whose place does not open any more. */
+export const placeGone = (error: string): string => `${PLACE_GONE}${error}`
+
+/** What is wrong with the check, for the person: `problem`, unless it is a fault of a place that can be opened again; `row`: its item now. */
+export const problemOf = ({ answer, problem }: SittingCheck, row: AcceptanceItemRow | undefined): string | null =>
+  row?.recipe?.state === 'ready' && (answer === 'broken' || problem?.startsWith(PLACE_GONE) === true) ? null : problem
+
+/** Inside an Epic: sections, then pictures, then the Epic as a whole, the line that the owner accepted it last. */
 function rank(row: AcceptanceItemRow): number {
-  const { recipe, item } = row
-  if (isEpicLine(item.text) || (recipe?.state === 'ready' && recipe.place === 'text' && recipe.open.from === 'epic')) return 2
-  return recipe?.state === 'ready' && recipe.place === 'pictures' ? 1 : 0
+  if (isEpicLine(row.item.text)) return 3
+  if (isWholeEpic(row)) return 2
+  return row.recipe?.state === 'ready' && row.recipe.place === 'pictures' ? 1 : 0
 }
 
 /** The rows whose recipe is in `state`, by Project (in the order of `projectIds`), Epic, place, Ticket and item. */

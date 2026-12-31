@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { itemTextHash } from '../../src/main/acceptance/sent-store'
 import { AcceptanceService } from '../../src/main/acceptance/service'
-import { readBlob } from '../../src/main/images/stores'
+import { evidenceGit, readBlob } from '../../src/main/images/stores'
 import type { ProjectLayout } from '../../src/main/workflow/folder'
 import { itemRows } from '../../src/shared/acceptance/sitting'
 import type { AcceptanceRecipe } from '../../src/shared/ipc/acceptance'
@@ -36,6 +36,8 @@ let ticketsRoot: string
 let done: string[]
 let service: AcceptanceService
 let blobs: string[]
+/** The git process that ends with an error: the listing of a commit, or the bytes of a file. */
+let failing: 'git' | 'blob' | null
 let changed: () => void
 
 function git(...args: string[]): string {
@@ -98,6 +100,7 @@ beforeEach(() => {
   mode = 'full'
   done = [`- [ ] ${ITEM}`, '  - check: ../checks/01-1.json']
   blobs = []
+  failing = null
   const layout = async (): Promise<ProjectLayout> => ({ root, mode, workflowFolder: mode === 'full' ? root : join(ticketsRoot, '..'), ticketsRoot, repos: [], workspace: null, reason: null, failed: false })
   service = new AcceptanceService(
     {
@@ -114,13 +117,14 @@ beforeEach(() => {
       recipes: {
         layout,
         platform: 'mac',
+        git: (cwd, args) => (failing === 'git' && args.includes('ls-tree') ? Promise.reject(new Error('git timed out')) : evidenceGit(cwd, args)),
         blob: (cwd, oid, limit) => {
           blobs.push(oid)
-          return readBlob(cwd, oid, limit)
+          return failing === 'blob' ? Promise.reject(new Error('git timed out')) : readBlob(cwd, oid, limit)
         },
       },
     },
-    { now: () => Date.parse('2026-12-31T12:00:00Z'), tickMs: ms(60_000) },
+    { now: () => Date.parse('2026-12-31T12:00:00Z'), tickMs: 200 },
   )
 })
 
@@ -168,6 +172,23 @@ describe('Full mode', () => {
     expect(blobs).toHaveLength(2)
   })
 
+  it.each(['git', 'blob'] as const)('a failure of git (%s) is not a missing file: the row says "later", and the recipe is asked for again', async (what) => {
+    writeFileSync(file(), recipe())
+    commit = commitAll()
+    failing = what
+    await says({ state: 'later', why: 'its Check recipe could not be read this time, and worfy tries again' })
+    failing = null
+    await says({ state: 'ready', commit })
+    // With an answer from before, that one stands.
+    failing = what
+    writeFileSync(file(), recipe({ title: 'Another title' }))
+    commit = commitAll()
+    await publish()
+    expect(await recipeNow()).toMatchObject({ state: 'ready', title: 'The decision reads well' })
+    failing = null
+    await says({ title: 'Another title', commit })
+  })
+
   it('an item and its recipe rewritten by one commit are never shown as broken on the way', async () => {
     writeFileSync(file(), recipe())
     commit = commitAll()
@@ -195,6 +216,31 @@ describe('Silent mode', () => {
     writeFileSync(file(), recipe())
     await says({ state: 'ready', commit: null, title: 'The decision reads well' })
     writeFileSync(file(), recipe({ title: 'Mended' }))
+    await publish()
+    await says({ state: 'ready', title: 'Mended' })
+  })
+
+  it.each([
+    ['the document', 'spec.md', {}],
+    ['the Ticket', 'issues/04-mail.md', { open: { from: 'ticket', ticket: 4, section: '## Decision' } }],
+    ['a picture', 'evidence/a.png', { place: 'pictures', open: { files: [{ path: '../evidence/a.png', theme: 'dark' }] }, not_real: 'A stub' }],
+  ])('a place that did not open stands as broken until %s it names is mended, or the recipe is', async (_what, name, over) => {
+    const place = join(ticketsRoot, EPIC, name)
+    mkdirSync(join(place, '..'), { recursive: true })
+    writeFileSync(place, 'before')
+    writeFileSync(file(), recipe(over))
+    await says({ state: 'ready' })
+    const fail = (): void => service.placeFailed('shop-0000000a', { epic: EPIC, num: 1, item: 1 }, 'open', 'it is not there')
+    fail()
+    // Read again with nothing changed: the fault stands.
+    await publish()
+    await publish()
+    expect(await recipeNow()).toMatchObject({ state: 'broken', step: 'open' })
+    writeFileSync(place, 'mended, with the section')
+    await publish()
+    await says({ state: 'ready' })
+    fail()
+    writeFileSync(file(), recipe({ ...over, title: 'Mended' }))
     await publish()
     await says({ state: 'ready', title: 'Mended' })
   })

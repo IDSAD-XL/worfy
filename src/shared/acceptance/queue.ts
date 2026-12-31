@@ -80,16 +80,20 @@ export const waitsForYou = (ticket: Ticket): boolean => asksQuestion(ticket) || 
 const merged = (ticket: Ticket): boolean => ticket.state === 'done' && !doneOnlyInBranch(ticket)
 
 /**
- * Whether what a Ticket made can be looked at now (worfy-guided-acceptance ticket 03): it is merged, or it waits for the
- * owner, or it is an acceptance Ticket nobody has blocked on the owner: open, not claimed, every blocker done and nothing left
- * in it but the owner's own checks. The groups do not ask this: such an item stays in In work there. `tickets`: the Project's.
+ * Why what a Ticket made cannot be looked at now (worfy-guided-acceptance ticket 03); null when it can: it is merged, or it
+ * waits for the owner, or it is an acceptance Ticket nobody has blocked on the owner: open, not claimed, every blocker done and
+ * nothing left in it but the owner's own checks. The groups do not ask this: such an item stays in In work there. `tickets`:
+ * the Project's.
  */
-export function canBeChecked(ticket: Ticket, tickets: readonly Ticket[]): boolean {
-  if (merged(ticket) || blockedOnOwner(ticket)) return true
-  if (ticket.state !== 'open' || inWork(ticket) || !ticket.blockedParsed) return false
-  if (!ticket.blockedNums.every((num) => tickets.some((each) => each.epic === ticket.epic && each.num === num && merged(each)))) return false
-  return (ticket.evidence ?? []).every((item) => item.manual || item.checked)
+export function whyNotChecked(ticket: Ticket, tickets: readonly Ticket[]): string | null {
+  if (merged(ticket) || blockedOnOwner(ticket)) return null
+  const name = `Ticket ${String(ticket.num).padStart(2, '0')}`
+  if (inWork(ticket)) return `${name} is in work`
+  if (ticket.state !== 'open') return `${name} is not done yet`
+  if (!ticket.blockedParsed || !ticket.blockedNums.every((num) => tickets.some((each) => each.epic === ticket.epic && each.num === num && merged(each)))) return `${name} waits for other Tickets`
+  return (ticket.evidence ?? []).every((item) => item.manual || item.checked) ? null : `${name} has an item of the agents that is not ticked yet`
 }
+export const canBeChecked = (ticket: Ticket, tickets: readonly Ticket[]): boolean => whyNotChecked(ticket, tickets) === null
 
 /** The group of an item that waits; `stable` gives its Ticket's Stable copy line, asked only for the last choice. */
 function groupOf(ticket: Ticket, item: EvidenceItem, now: number, stable: () => AcceptanceStable | null): AcceptanceGroupName {
@@ -121,6 +125,10 @@ const ticketOf = (project: QueueProject, ticket: Ticket): AcceptanceTicket => ({
 export function acceptanceQueue(projects: readonly QueueProject[], options: QueueOptions): AcceptanceGroup[] {
   const rows = new Map<AcceptanceGroupName, { order: [number, string, number, number]; row: AcceptanceRow }[]>(ACCEPTANCE_GROUPS.map((group) => [group, []]))
   projects.forEach((project, at) => {
+    const recipeOf = (ticket: Ticket, item: EvidenceItem, ask: NonNullable<QueueOptions['recipe']>): AcceptanceRecipe | undefined => {
+      const why = whyNotChecked(ticket, project.model.tickets)
+      return why === null ? ask(project.projectId, ticket, item) : { state: 'later', why }
+    }
     for (const ticket of project.model.tickets) {
       const items = ticket.evidence ?? []
       const waiting = items.filter(itemWaitsForOwner)
@@ -135,7 +143,7 @@ export function acceptanceQueue(projects: readonly QueueProject[], options: Queu
       for (const item of waiting) {
         const group = groupOf(ticket, item, options.now, stable)
         const sent = options.sent?.(project.projectId, ticket, item) ?? null
-        const recipe = item.check !== undefined && group !== 'failed' && sent?.state !== 'sent' && canBeChecked(ticket, project.model.tickets) ? options.recipe?.(project.projectId, ticket, item) : undefined
+        const recipe = item.check !== undefined && group !== 'failed' && sent?.state !== 'sent' && options.recipe !== undefined ? recipeOf(ticket, item, options.recipe) : undefined
         const row: AcceptanceRow = {
           kind: 'item',
           ticket: ticketOf(project, ticket),

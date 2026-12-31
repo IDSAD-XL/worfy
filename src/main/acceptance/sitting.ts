@@ -3,18 +3,24 @@
 // part of it in a file of its own (./sitting-store.ts), so a restart of worfy loses nothing.
 //
 // - An answer is written before it is known here: a file that cannot be written refuses it, and the window stays on the check.
-//   It names the version it saw, so a window that lags behind changes nothing.
+//   It names the version it saw, so a window that lags behind changes nothing. An answer is on the item with its text
+//   (rowOf of src/shared/acceptance/sitting.ts), not on the number.
+// - Nothing takes a `yes` or `wrong` away but the person: a place that does not open any more leaves its reason beside it.
 // - Nothing goes before `send`. Then each `yes` and `wrong` goes as "Record owner check" (ActionLauncher.ownerCheck), one by one,
 //   to the Orchestrator of its Project. An answer that went is written out of the file at once, its words with it; one that
 //   was refused stays with the reason. `skip`, `broken` and what was not answered send nothing: the check waits in the list.
+//   A Yes on the Epic as a whole goes last, and only once no other check of the Epic waits (openOthers).
 // - Autopilot runs in a Project: its answers are held, and go by themselves once the Run has ended. Until then each can be
 //   taken back. Whether a Run a restart cut off goes on is known only after the start of the app (`release`).
 // - Exactly once: `sendingAt` is written before the answer goes. worfy that ended in between looks at its next start for the
 //   Sent mark ownerCheck leaves (./sent-store.ts); without one it says so and sends nothing by itself.
+// - A Project that leaves the list takes its answers with it, and its file is deleted. The file of one that comes, or comes
+//   back, is read before anything is written for it. A file the disk does not let be read closes its own Project only.
 // The words of the owner stand in no log and in no error text.
 import { randomUUID } from 'node:crypto'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
-import { CHECK_CHANGED, CHECK_GONE, SITTING_MAX, checkKeyOf, itemRows, refText, rowCheckKey, rowsWith, sameCheck, shownText, type CheckKey } from '../../shared/acceptance/sitting'
+import { isEpicLine } from '../../shared/acceptance/epic-line'
+import { CHECK_CHANGED, SITTING_MAX, checkKeyOf, isWholeEpic, itemRows, openOthers, openOthersText, placeGone, refText, rowCheckKey, rowOf, rowsWith, sameCheck, shownText, whyNoRow, type CheckKey } from '../../shared/acceptance/sitting'
 import type { AcceptanceItemRow, AcceptanceState, SittingState } from '../../shared/ipc/acceptance'
 import type { InvokeInput } from '../../shared/ipc/channels'
 import { OWNER_CHECK_COPIES, OWNER_CHECK_SHA, type OwnerCheckCopy, type OwnerCheckPlatform } from '../../shared/projects/action-templates'
@@ -23,7 +29,7 @@ import type { AcceptanceProject, AcceptanceService } from './service'
 import { itemTextHash } from './sent-store'
 import { readSitting, writeSitting, type KeptCheck, type SittingFile } from './sitting-store'
 
-/** How often held answers, and a file that could not be written, are tried again. */
+/** How often held answers, and a file that could not be written or deleted, are tried again. */
 export const RETRY_MS = 60_000
 
 const OLDER_VERSION = 'The answers changed in another window: look again'
@@ -34,12 +40,15 @@ export interface SittingSources {
   acceptance: Pick<AcceptanceService, 'get' | 'placeFailed'>
   /** Every Project of the Machine, in the order of its list. */
   projects: () => readonly AcceptanceProject[]
+  /** Calls the listener whenever the Project list changed; returns the unsubscribe. */
+  onProjectsChange?: (listener: () => void) => () => void
+  /** The data folder of a Project, also of one that has left the list. */
   dataDir: (projectId: string) => string
   launcher: () => Promise<Pick<ActionLauncher, 'ownerCheck'>>
   /** Whether Autopilot has a Run in the Project, or one a restart cut off is about to go on. */
   autopilotRuns: (projectId: string) => boolean
-  /** Sends a message to the Project's Orchestrator; `keep`: names that go unmasked. */
-  tell: (projectId: string, text: string, epic: string) => Promise<void>
+  /** Opens the Project's Orchestrator, which may take a while, and answers how to send it a message about the Epic. */
+  orchestrator: (projectId: string, epic: string) => Promise<(text: string) => void>
   /** This Machine's platform, as an `owner-check` line names it. */
   platform: OwnerCheckPlatform
   now?: () => number
@@ -64,6 +73,9 @@ interface Parts {
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const byOrder = (a: Kept, b: Kept): number => a.order - b.order
 const goes = ({ answer }: Kept): boolean => answer === 'yes' || answer === 'wrong'
+const without = (kept: readonly Kept[], { id }: Kept): Kept[] => kept.filter((each) => each.id !== id)
+/** The line that the owner accepted the Epic after the rest: an answer taken back and changed stands behind it. */
+const lineLast = (kept: readonly Kept[]): Kept[] => [...kept.filter(({ text }) => !isEpicLine(text)), ...kept.filter(({ text }) => isEpicLine(text))]
 
 export class SittingService {
   private parts: Parts = { checks: [], held: [] }
@@ -74,17 +86,32 @@ export class SittingService {
   private loading: Promise<void> | null = null
   private flushing: Promise<void> | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
+  private readonly stopProjects: (() => void) | null
+  /** Every Project seen in the list; one that is there no more leaves the Sitting (leave). */
+  private readonly known: Set<string>
+  /** The Projects whose file has been read: only for them is anything written. */
+  private readonly read = new Set<string>()
+  /** Why the file of a Project could not be read; tried again at the next question. */
+  private readonly unread = new Map<string, string>()
+  /** The Projects that left the list with a file that could not be deleted yet. */
+  private readonly leftovers = new Set<string>()
   /** What the file of each Project holds, as text; a Project without one has no entry. */
   private readonly written = new Map<string, string>()
   /** The Projects whose file could not be written: it still holds an answer that has gone. */
   private readonly behind = new Set<string>()
-  /** The recipes the Orchestrator was already asked to mend, with the commit and the error it was asked about. */
+  /** The recipes the Orchestrator was already asked to mend, each with the text of its item and the fault it was asked about. */
   private readonly asked = new Set<string>()
 
   constructor(
     private readonly sources: SittingSources,
     private readonly onChange: (state: SittingState) => void = () => {},
-  ) {}
+  ) {
+    this.known = new Set(sources.projects().map(({ id }) => id))
+    // After every other listener: the Acceptance service follows a Project that came before its file is read here. Twice: a
+    // reading under way may have looked at the list before the change.
+    const look = (): void => queueMicrotask(() => void this.load().then(() => this.load()).catch((error: unknown) => console.warn('[acceptance] the answers kept could not be read', messageOf(error))))
+    this.stopProjects = sources.onProjectsChange?.(look) ?? null
+  }
 
   async get(): Promise<SittingState> {
     await this.load()
@@ -96,8 +123,10 @@ export class SittingService {
     const queue = await this.sources.acceptance.get()
     if (this.parts.checks.length > 0) return this.state()
     const ids = this.sources.projects().map(({ id }) => id)
+    const all = itemRows(queue)
+    const held = new Set(this.parts.held.map((each) => rowOf(all, each)))
     const rows = rowsWith(queue, 'ready', ids)
-      .filter((row) => !this.parts.held.some((each) => sameCheck(each, rowCheckKey(row))))
+      .filter((row) => this.read.has(row.ticket.projectId) && !held.has(row))
       .slice(0, SITTING_MAX)
     if (rows.length === 0) throw new Error('No check is ready now')
     const before = this.sitting
@@ -105,7 +134,7 @@ export class SittingService {
     try {
       this.keep({
         ...this.parts,
-        checks: rows.map((row, order) => ({ ...rowCheckKey(row), order, hash: itemTextHash(row.item.text), commit: null, shown: '', answer: null, words: '', step: null, problem: null, sendingAt: null })),
+        checks: rows.map((row, order) => ({ ...rowCheckKey(row), id: randomUUID(), order, text: row.item.text, commit: null, shown: '', answer: null, words: '', step: null, problem: null, sendingAt: null })),
       })
     } catch (error) {
       this.sitting = before
@@ -114,23 +143,21 @@ export class SittingService {
     return this.state()
   }
 
-  async answer({ version, answer, ...key }: SittingAnswer): Promise<SittingState> {
+  async answer({ id, version, answer }: SittingAnswer): Promise<SittingState> {
     await this.load()
-    const queue = await this.sources.acceptance.get()
+    const rows = itemRows(await this.sources.acceptance.get())
     if (this.sending) throw new Error(ON_ITS_WAY)
-    const check = this.parts.checks.find((each) => sameCheck(each, key))
+    const check = this.parts.checks.find((each) => each.id === id)
     if (version !== this.version || check === undefined) throw new Error(OLDER_VERSION)
     const none = { ...check, commit: null, shown: '', words: '', step: null, problem: null, sendingAt: null }
     let next: Kept = { ...none, answer: 'skip' }
-    if (answer.kind === 'broken') next = { ...none, answer: 'broken', problem: answer.error }
-    else if (answer.kind !== 'skip') {
-      const row = itemRows(queue).find((each) => sameCheck(rowCheckKey(each), key))
-      if (row === undefined) throw new Error(CHECK_GONE)
-      if (row.item.text !== answer.itemText || row.recipe?.state !== 'ready') throw new Error(CHECK_CHANGED)
-      next = { ...none, hash: itemTextHash(answer.itemText), commit: answer.commit, shown: shownText(row.recipe), answer: answer.kind, ...(answer.kind === 'wrong' ? { words: answer.words.trim(), step: answer.step } : {}) }
-    }
+    if (answer.kind === 'broken') {
+      const row = rowOf(rows, check)
+      // Before the answer: a window that hears of the answer knows then that the recipe is broken, and does not open it again.
+      if (row !== undefined) this.sources.acceptance.placeFailed(check.projectId, rowCheckKey(row), answer.step, answer.error)
+      next = goes(check) ? { ...check, problem: placeGone(answer.error) } : { ...none, answer: 'broken', problem: answer.error }
+    } else if (answer.kind !== 'skip') next = judged(check, none, answer, rows)
     this.keep({ ...this.parts, checks: this.parts.checks.map((each) => (each === check ? next : each)) })
-    if (answer.kind === 'broken') this.sources.acceptance.placeFailed(key.projectId, key, answer.step, answer.error)
     return this.state()
   }
 
@@ -138,11 +165,11 @@ export class SittingService {
     await this.load()
     if (this.sending) throw new Error(ON_ITS_WAY)
     if (version !== this.version) throw new Error(OLDER_VERSION)
-    const going = this.parts.checks.filter(goes)
+    const going = lineLast(this.parts.checks.filter(goes)).map((each) => ({ ...each, problem: null }))
     const held = going.filter(({ projectId }) => this.busy(projectId))
     const now = going.filter((each) => !held.includes(each))
     // The skipped, the broken and the rest leave the Sitting here: their checks wait in the list.
-    this.keep({ checks: now.map((each) => ({ ...each, problem: null })), held: [...this.parts.held, ...held.map((each) => ({ ...each, problem: null }))] })
+    this.keep({ checks: now, held: [...this.parts.held, ...held] })
     let sent = 0
     let later = held.length
     if (now.length > 0) {
@@ -162,10 +189,10 @@ export class SittingService {
     return { state: this.state(), sent, held: later, refused: now.length - sent - (later - held.length) }
   }
 
-  async takeBack(key: CheckKey): Promise<SittingState> {
+  async takeBack(id: string): Promise<SittingState> {
     await this.load()
     if (this.sending) throw new Error(ON_ITS_WAY)
-    const check = this.parts.held.find((each) => sameCheck(each, key))
+    const check = this.parts.held.find((each) => each.id === id)
     if (check === undefined) throw new Error('This answer has gone already')
     if (check.sendingAt !== null) throw new Error(ON_ITS_WAY)
     this.move('held', check, check.problem)
@@ -193,13 +220,19 @@ export class SittingService {
   async askToFix(key: CheckKey): Promise<void> {
     const row = itemRows(await this.sources.acceptance.get()).find((each) => sameCheck(rowCheckKey(each), key))
     if (row?.recipe?.state !== 'broken') throw new Error('This check has no fault to mend any more')
-    if (this.busy(key.projectId)) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
+    const noRun = (): void => {
+      if (this.busy(key.projectId)) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
+    }
+    noRun()
     const { file, step, error } = row.recipe
     const once = `${checkKeyOf(key)}\n${itemTextHash(row.item.text)}\n${step}\n${error}`
     if (this.asked.has(once)) throw new Error('The Orchestrator was asked about this already')
     this.asked.add(once)
     try {
-      await this.sources.tell(key.projectId, fixText(key, row, { file, step, error }), key.epic)
+      const tell = await this.sources.orchestrator(key.projectId, key.epic)
+      // A Run may have begun while the Orchestrator opened: the message would be one of the Run's.
+      noRun()
+      tell(fixText(key, row, { file, step, error }))
     } catch (failure) {
       this.asked.delete(once)
       throw failure
@@ -209,6 +242,7 @@ export class SittingService {
   stop(): void {
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = null
+    this.stopProjects?.()
   }
 
   private now(): number {
@@ -223,51 +257,117 @@ export class SittingService {
     const names = new Map(this.sources.projects().map(({ id, name }) => [id, name]))
     // A Project that left the list takes its checks with it.
     const shown = (kept: readonly Kept[]): SittingState['checks'] =>
-      kept.flatMap(({ projectId, epic, num, item, answer, words, step, commit, problem }) => (names.has(projectId) ? [{ projectId, projectName: names.get(projectId)!, epic, num, item, answer, words, step, commit, problem }] : []))
-    return { version: this.version, checks: shown(this.parts.checks), held: shown(this.parts.held), sending: this.sending }
+      kept.flatMap(({ projectId, id, epic, num, item, text, answer, words, step, shown: saw, commit, problem }) =>
+        names.has(projectId) ? [{ id, projectId, projectName: names.get(projectId)!, epic, num, item, text, answer, words, step, shown: saw, commit, problem }] : [],
+      )
+    const unread = [...this.unread].flatMap(([projectId, reason]) => (names.has(projectId) ? [{ projectId, projectName: names.get(projectId)!, reason }] : []))
+    return { version: this.version, checks: shown(this.parts.checks), held: shown(this.parts.held), sending: this.sending, unread }
   }
 
   private tellWindows(): void {
     this.onChange(this.state())
   }
 
+  /** Brings the Sitting to the Project list as it is now; every call begins with it. */
   private load(): Promise<void> {
-    this.loading ??= this.readAll().catch((error: unknown) => {
+    this.loading ??= this.followList().finally(() => {
       this.loading = null
-      throw error
     })
     return this.loading
   }
 
-  /** The files of every Project: the newest Sitting among them, and the answers an older one left behind. */
-  private async readAll(): Promise<void> {
-    const files = this.sources.projects().flatMap(({ id }) => {
-      const file = readSitting(this.sources.dataDir(id))
-      return file === undefined ? [] : [{ id, file }]
-    })
-    const newest = files.map(({ file }) => file).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))[0]
+  private listed(): string[] {
+    return this.sources.projects().map(({ id }) => id)
+  }
+
+  /** Lets the Projects that left the list go, and reads the files of those not read yet: the newest Sitting among them, and the answers an older one left behind. */
+  private async followList(): Promise<void> {
+    const listed = this.listed()
+    const gone = [...this.known].filter((id) => !listed.includes(id))
+    for (const id of listed) this.known.add(id)
+    if (gone.length > 0) this.leave(gone)
+    const files: { id: string; file: SittingFile }[] = []
+    let refused = false
+    for (const id of listed.filter((each) => !this.read.has(each))) {
+      try {
+        const file = readSitting(this.sources.dataDir(id))
+        if (this.unread.delete(id)) refused = true
+        if (file === undefined) this.read.add(id)
+        else files.push({ id, file })
+      } catch (error) {
+        // The code alone: the message of the disk names the folder.
+        const reason = (error as NodeJS.ErrnoException).code ?? messageOf(error)
+        if (this.unread.get(id) === reason) continue
+        refused = true
+        this.unread.set(id, reason)
+      }
+    }
+    if (files.length === 0) {
+      if (refused) this.tellWindows()
+      return
+    }
+    const cut = files.some(({ file }) => [...file.checks, ...file.held].some(({ sendingAt }) => sendingAt !== null))
+    const queue = cut ? await this.sources.acceptance.get() : null
+    this.takeIn(files.filter(({ id }) => this.listed().includes(id)), queue)
+  }
+
+  /** Takes what the files hold into the Sitting; `queue`: what became of the answers that were on their way. */
+  private takeIn(files: readonly { id: string; file: SittingFile }[], queue: AcceptanceState | null): void {
+    const newest = this.sitting ?? files.map(({ file: { sitting, startedAt } }) => ({ sitting, startedAt })).sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1))[0]
     if (newest === undefined) return
     const own = (projectId: string, kept: readonly KeptCheck[]): Kept[] => kept.map((each) => ({ ...each, projectId }))
+    const went = (each: Kept): boolean => queue !== null && each.sendingAt !== null && this.hasGone(queue, each)
+    const unsure = (each: Kept): Kept => (each.sendingAt === null ? each : { ...each, problem: MAY_HAVE_GONE, sendingAt: null })
     const checks = files.flatMap(({ id, file }) => own(id, file.checks).filter((each) => file.sitting === newest.sitting || goes(each)))
     const held = files.flatMap(({ id, file }) => own(id, file.held))
-    const cut = [...checks, ...held].filter(({ sendingAt }) => sendingAt !== null)
-    const queue = cut.length === 0 ? null : await this.sources.acceptance.get()
-    const went = (each: Kept): boolean => queue !== null && each.sendingAt !== null && this.hasGone(queue, each)
-    this.sitting = { sitting: newest.sitting, startedAt: newest.startedAt }
-    for (const { id, file } of files) this.written.set(id, JSON.stringify(file))
-    const unsure = (each: Kept): Kept => ({ ...each, problem: MAY_HAVE_GONE, sendingAt: null })
-    const next: Parts = {
-      checks: [...checks.filter((each) => !went(each)).map((each) => (each.sendingAt === null ? each : unsure(each))), ...held.filter((each) => each.sendingAt !== null && !went(each)).map(unsure)].sort(byOrder),
-      held: held.filter(({ sendingAt }) => sendingAt === null),
+    this.sitting = newest
+    for (const { id, file } of files) {
+      this.read.add(id)
+      this.written.set(id, JSON.stringify(file))
     }
-    this.forget(next)
+    this.forget({
+      checks: [...this.parts.checks, ...[...checks, ...held.filter(({ sendingAt }) => sendingAt !== null)].filter((each) => !went(each)).map(unsure)].sort(byOrder),
+      held: [...this.parts.held, ...held.filter(({ sendingAt }) => sendingAt === null)],
+    })
+  }
+
+  /** The answers of Projects that left the list go, and their files with them: ProjectStore.remove leaves the data folder. */
+  private leave(gone: readonly string[]): void {
+    for (const id of gone) {
+      this.known.delete(id)
+      this.read.delete(id)
+      this.unread.delete(id)
+      this.written.delete(id)
+      this.behind.delete(id)
+      this.leftovers.add(id)
+    }
+    this.clearLeftovers()
+    const stay = (kept: readonly Kept[]): Kept[] => kept.filter(({ projectId }) => !gone.includes(projectId))
+    this.take({ checks: stay(this.parts.checks), held: stay(this.parts.held) }, true)
+  }
+
+  private clearLeftovers(): void {
+    const listed = this.listed()
+    for (const id of [...this.leftovers]) {
+      // It is back: its file is read like that of any Project that came.
+      if (!listed.includes(id)) {
+        try {
+          writeSitting(this.sources.dataDir(id), null)
+        } catch (error) {
+          console.warn(`[acceptance] ${id}: the answers kept of a removed Project could not be deleted; tried again later`, messageOf(error))
+          continue
+        }
+      }
+      this.leftovers.delete(id)
+    }
   }
 
   /** Whether an answer that was on its way when worfy ended has gone: its item has the mark of it, or waits for no one. */
   private hasGone(queue: AcceptanceState, check: Kept): boolean {
     if ((queue.unread ?? []).some(({ projectId }) => projectId === check.projectId)) return false
-    const row = itemRows(queue).find((each) => sameCheck(rowCheckKey(each), check))
-    if (row === undefined) return check.answer === 'yes'
+    const rows = itemRows(queue)
+    const row = rowOf(rows, check)
+    if (row === undefined) return check.answer === 'yes' && whyNoRow(rows, check) !== CHECK_CHANGED
     return row.sent !== null && row.sent.verdict === (check.answer === 'yes' ? 'pass' : 'fail') && Date.parse(row.sent.at) >= check.sendingAt!
   }
 
@@ -318,8 +418,8 @@ export class SittingService {
 
   /** Writes a Project's part of `next`; false when its file holds that already. */
   private write(projectId: string, next: Parts): boolean {
-    // A Project removed took its folder with it.
-    if (!this.sources.projects().some(({ id }) => id === projectId)) return false
+    // A Project that left the list: its file is deleted (leave), not written.
+    if (!this.listed().includes(projectId)) return false
     // Without the Project's id, as the file is read: it lies in the Project's folder.
     const own = (kept: readonly Kept[]): KeptCheck[] =>
       kept.flatMap((each) => {
@@ -337,12 +437,17 @@ export class SittingService {
     return true
   }
 
+  private stands(part: keyof Parts, { id }: Kept): boolean {
+    return this.parts[part].some((each) => each.id === id)
+  }
+
   /** Takes `check` out of its part, or puts it into `checks` with the reason it did not go. */
   private move(from: keyof Parts, check: Kept, problem: string | null): void {
-    const without = (kept: readonly Kept[]): Kept[] => kept.filter((each) => !sameCheck(each, check))
+    // Its Project left the list meanwhile.
+    if (!this.stands(from, check)) return
     const back: Kept = { ...check, problem, sendingAt: null }
-    const checks = from === 'checks' ? this.parts.checks.map((each) => (sameCheck(each, check) ? back : each)) : [...without(this.parts.checks), { ...back, order: Math.max(-1, ...this.parts.checks.map(({ order }) => order)) + 1 }]
-    const next = { checks, held: from === 'held' ? without(this.parts.held) : this.parts.held }
+    const checks = from === 'checks' ? this.parts.checks.map((each) => (each.id === check.id ? back : each)) : [...this.parts.checks, { ...back, order: Math.max(-1, ...this.parts.checks.map(({ order }) => order)) + 1 }]
+    const next = { checks, held: from === 'held' ? without(this.parts.held, check) : this.parts.held }
     // A person takes one back: they see that it could not be written. After a refusal there is no one to tell.
     if (problem === null) this.keep(next)
     else this.forget(next)
@@ -351,69 +456,91 @@ export class SittingService {
   /** Sends one answer to the Orchestrator of its Project. `held`: a Run began meanwhile; `stays`: it was refused, or left its part. */
   private async deliver(part: keyof Parts, check: Kept): Promise<'sent' | 'held' | 'stays'> {
     const grows = part === 'checks'
-    const without = (kept: readonly Kept[]): Kept[] => kept.filter((each) => !sameCheck(each, check))
     const queue = await this.sources.acceptance.get()
     const launcher = await this.sources.launcher()
-    const now = this.parts[part].find((each) => sameCheck(each, check))
+    const now = this.parts[part].find((each) => each.id === check.id)
     if (now === undefined || now.sendingAt !== null) return 'stays'
-    const hold = (): 'held' => {
+    const hold = (): 'held' | 'stays' => {
+      if (!this.stands(part, now)) return 'stays'
       const waits: Kept = { ...now, problem: null, sendingAt: null }
-      this.forget(grows ? { checks: without(this.parts.checks), held: [...this.parts.held, waits] } : { ...this.parts, held: this.parts.held.map((each) => (sameCheck(each, check) ? waits : each)) }, grows)
+      this.forget(grows ? { checks: without(this.parts.checks, now), held: [...this.parts.held, waits] } : { ...this.parts, held: this.parts.held.map((each) => (each.id === now.id ? waits : each)) }, grows)
       return 'held'
+    }
+    const stay = (problem: string): 'stays' => {
+      this.move(part, now, problem)
+      return 'stays'
     }
     if (this.busy(now.projectId)) return hold()
     const unread = (queue.unread ?? []).find(({ projectId }) => projectId === now.projectId)
-    const ofTicket = itemRows(queue).filter((each) => sameCheck({ ...rowCheckKey(each), item: now.item }, now))
-    const found = ofTicket.find(({ item }) => item.index === now.item)
-    // An item added above the check moved it: its text says which one it is.
-    const same = ofTicket.filter(({ item }) => itemTextHash(item.text) === now.hash)
-    const row = same.find((each) => each === found) ?? same[0]
-    if (row === undefined || unread !== undefined) {
-      // Not read now: a held answer waits for it, and one a person sends is refused with the reason.
-      if (unread !== undefined && !grows) return 'held'
-      this.move(part, now, unread !== undefined ? `The Tickets of ${unread.projectName} could not be read: ${unread.reason}` : found === undefined ? CHECK_GONE : CHECK_CHANGED)
-      return 'stays'
-    }
+    // Not read now: a held answer waits for it, and one a person sends is refused with the reason.
+    if (unread !== undefined) return grows ? stay(`The Tickets of ${unread.projectName} could not be read: ${unread.reason}`) : 'held'
+    const rows = itemRows(queue)
+    const row = rowOf(rows, now)
+    if (row === undefined) return stay(whyNoRow(rows, now))
+    // The skill owner-check refuses this Pass too, but only in the Orchestrator's chat, where nobody looks for it.
+    const open = now.answer === 'yes' && isWholeEpic(row) ? openOthers(rows, row).length : 0
+    if (open > 0) return stay(openOthersText(open))
     const going: Kept = { ...now, sendingAt: this.now() }
     try {
       this.keep({ ...this.parts, [part]: this.parts[part].map((each) => (each === now ? going : each)) }, false)
     } catch (error) {
       if (!grows) throw error
-      this.move(part, now, messageOf(error))
-      return 'stays'
+      return stay(messageOf(error))
     }
     try {
       await launcher.ownerCheck(now.projectId, decisionOf(now, row, this.sources.platform, queue.stableCommit ?? null))
     } catch (error) {
-      if (messageOf(error) === OWNER_CHECK_AUTOPILOT_HINT) return hold()
-      this.move(part, now, messageOf(error))
-      return 'stays'
+      return messageOf(error) === OWNER_CHECK_AUTOPILOT_HINT ? hold() : stay(messageOf(error))
     }
-    this.forget({ ...this.parts, [part]: without(this.parts[part]) }, grows)
+    this.forget({ ...this.parts, [part]: without(this.parts[part], now) }, grows)
     return 'sent'
   }
 
   private async flushHeld(): Promise<void> {
     await this.load()
+    this.clearLeftovers()
     if (this.behind.size > 0) this.forget(this.parts, false)
-    for (const check of [...this.parts.held]) if (!this.busy(check.projectId)) await this.deliver('held', check)
+    for (const check of lineLast(this.parts.held)) if (!this.busy(check.projectId)) await this.deliver('held', check)
   }
 
   /** Looks again after a while, as long as something is held or a file is behind. */
   private later(): void {
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = null
-    if (this.parts.held.length === 0 && this.behind.size === 0) return
+    if (this.parts.held.length === 0 && this.behind.size === 0 && this.leftovers.size === 0) return
     this.timer = setTimeout(() => void this.flush(), RETRY_MS)
     this.timer.unref?.()
   }
+}
+
+/** `check` with the Yes or the "Something is wrong" of a window; throws when it was not given on what the queue shows now. */
+function judged(check: Kept, none: Kept, answer: Extract<SittingAnswer['answer'], { kind: 'yes' | 'wrong' }>, rows: readonly AcceptanceItemRow[]): Kept {
+  const seen = { ...check, text: answer.itemText }
+  const row = rowOf(rows, seen)
+  if (row === undefined) throw new Error(whyNoRow(rows, seen))
+  const said = answer.kind === 'wrong' ? { words: answer.words.trim(), step: answer.step } : {}
+  // The place does not open any more: the words of an answer given while it did may still be changed.
+  if (answer.shown === null) {
+    if (!goes(check) || check.text !== answer.itemText) throw new Error(CHECK_CHANGED)
+    return { ...none, answer: answer.kind, shown: check.shown, commit: check.commit, problem: check.problem, ...said }
+  }
+  if (row.recipe?.state !== 'ready' || shownText(row.recipe) !== answer.shown) throw new Error(CHECK_CHANGED)
+  return { ...none, item: row.item.index, text: answer.itemText, answer: answer.kind, shown: answer.shown, commit: answer.commit, ...said }
+}
+
+const FIELD_MAX = 200
+/** What a file of the Project or a window says, for a message to the Orchestrator: one line of 200 characters at most, so it is never read as a line of worfy's own. */
+function oneLine(text: string): string {
+  const line = text.replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim()
+  return line.length > FIELD_MAX ? `${line.slice(0, FIELD_MAX - 1)}…` : line
 }
 
 /** The decision as "Record owner check" takes it: what worfy showed goes with the owner's words. */
 function decisionOf(check: Kept, row: AcceptanceItemRow, platform: OwnerCheckPlatform, stableCommit: string | null): SeenOwnerCheck {
   const needed = OWNER_CHECK_COPIES.find((each) => each === row.item.needs?.copy)
   const copy: OwnerCheckCopy = row.stable?.state === 'in' ? 'stable' : (needed ?? 'installed')
-  const where = [check.shown, ...(check.step === null ? [] : [`step ${check.step}`]), ...(check.commit === null ? [] : [`commit ${check.commit.slice(0, 7)}`])].join(', ')
+  const shown = oneLine(check.shown)
+  const where = [shown, ...(check.step === null ? [] : [`step ${check.step}`]), ...(check.commit === null ? [] : [`commit ${check.commit.slice(0, 7)}`])].join(', ')
   return {
     epic: check.epic,
     num: check.num,
@@ -423,7 +550,7 @@ function decisionOf(check: Kept, row: AcceptanceItemRow, platform: OwnerCheckPla
     platform,
     copy,
     sha: copy === 'stable' && stableCommit !== null && OWNER_CHECK_SHA.test(stableCommit) ? stableCommit : '-',
-    words: check.answer === 'yes' ? `yes (prepared data: ${check.shown})` : `${check.words}\n(worfy showed: ${where})`,
+    words: check.answer === 'yes' ? `yes (prepared data: ${shown})` : `${check.words}\n(worfy showed: ${where})`,
   }
 }
 
@@ -432,9 +559,9 @@ function fixText(key: CheckKey, row: AcceptanceItemRow, { file, step, error }: {
     `worfy could not open the place of a check that waits for the owner: ${refText(key)}.`,
     '',
     `Check: ${row.item.text}`,
-    `Check recipe, below the Tickets root: ${file}`,
-    `Step: ${step}`,
-    `Error: ${error}`,
+    `Check recipe, below the Tickets root: ${oneLine(file)}`,
+    `Step: ${oneLine(step)}`,
+    `Error: ${oneLine(error)}`,
     '',
     'Mend the Check recipe, or the document or the pictures it names, prove it with check-recipe and bring it into the main branch.',
   ].join('\n')

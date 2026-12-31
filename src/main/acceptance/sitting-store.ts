@@ -1,9 +1,10 @@
 // The answers of a Sitting that are not sent yet (worfy-guided-acceptance ticket 03): `<Project data folder>/acceptance-sitting.json`,
 // next to acceptance-sent.json, in worfy's own data folder (ADR-0005). Each Project has its own file with its own checks;
-// the id of the Sitting and the place of a check in it tie them together, so a Project removed takes its answers with it.
+// the id of the Sitting and the place of a check in it tie them together, so the answers of a Project removed go with its file.
 //
 // It holds the words of the owner as they typed them, until they are sent and no longer: an answer that went is written out
-// of the file at once, and a file with nothing left is deleted. The file is for its user only (0600).
+// of the file at once, and a file with nothing left is deleted. ProjectStore.remove leaves the data folder of the Project, so
+// sitting.ts deletes the file itself then. The file is for its user only (0600).
 import { join } from 'node:path'
 import { z } from 'zod'
 import { SITTING_WORDS_MAX } from '../../shared/ipc/acceptance'
@@ -15,11 +16,12 @@ export const ACCEPTANCE_SITTING_FILE = 'acceptance-sitting.json'
 const keptCheckSchema = z.object({
   /** Its place in the Sitting, over every Project. */
   order: z.number().int().nonnegative(),
+  id: z.string().min(1),
   epic: z.string().min(1),
   num: z.number().int().nonnegative(),
   item: z.number().int().positive(),
-  /** itemTextHash of the item's text as the owner saw it, or as it was when the Sitting began. */
-  hash: z.string().min(1),
+  /** The item's text as the owner saw it, or as it was when the Sitting began: it says which item the answer is on. */
+  text: z.string().min(1),
   /** The commit of what was shown, and what it was (shownText of src/shared/acceptance/sitting.ts); '' before an answer. */
   commit: z.string().nullable(),
   shown: z.string(),
@@ -48,7 +50,7 @@ export type SittingFile = z.infer<typeof sittingFileSchema>
 
 export const sittingPath = (projectDataDir: string): string => join(projectDataDir, ACCEPTANCE_SITTING_FILE)
 
-/** What is kept for the Project; undefined without a file (an unreadable one is set aside by readJsonFile). */
+/** What is kept for the Project; undefined without a file (a damaged one is set aside by readJsonFile). Throws when the disk refuses it. */
 export const readSitting = (projectDataDir: string): SittingFile | undefined => readJsonFile(sittingPath(projectDataDir), sittingFileSchema)
 
 /** Writes what is kept for the Project as a whole; null deletes the file. */

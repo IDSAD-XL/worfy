@@ -265,7 +265,7 @@ Project-ы вместе, как и запись перед тем, как вых
 | `hidden-subagents.json` | Записи Subagent, которые пользователь скрыл, по Session | `src/main/claude-home/hidden-subagents.ts` |
 | `browser-profiles.json` | Browser profile-ы; их входы лежат в `persist:`-partition | `src/main/browser/profiles.ts` |
 | `acceptance-sent.json` | Решения, отправленные из вида Acceptance, которых ещё не записал ни один Ticket: id, verdict и время, но никогда не слова | `src/main/acceptance/sent-store.ts` |
-| `acceptance-sitting.json` | Ответы [Sitting-а](acceptance.md#sitting), которые ещё не отправлены, вместе со словами владельца — только до отправки; читает файл один пользователь, а когда хранить нечего, файла нет | `src/main/acceptance/sitting-store.ts` |
+| `acceptance-sitting.json` | Ответы [Sitting-а](acceptance.md#sitting), которые ещё не отправлены, вместе со словами владельца — только до отправки; читает файл один пользователь; когда хранить нечего, файла нет, а у Project-а, убранного из списка, он удаляется | `src/main/acceptance/sitting-store.ts` |
 | `owner-checks` (папка) | Проверки одного щелчка по **Accept N checks by use**, файл на сообщение Orchestrator-у, который читает skill `owner-check`: текст каждой проверки, машина, commit, слова «accepted by use» и день. Файл старше 30 дней удаляется при следующем щелчке, а файл, чьё сообщение не удалось отправить, — сразу | `src/main/acceptance/list-file.ts` |
 | `asks.json` | Ответы на Ticket-ы, которых Ticket ещё не показывает, и упавшие Run-ы, чей запрос пользователь убрал | `src/main/asks/store.ts` |
 | `habits.json` | Habits этого Project-а | `src/main/habits/store.ts` |

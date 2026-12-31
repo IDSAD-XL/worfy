@@ -426,8 +426,12 @@
     padding: var(--space-3) var(--space-4);
   }
   .w-sitting-side__answer {
-    flex-direction: row;
+    flex-flow: row wrap;
     padding: 10px var(--space-4) var(--space-3);
+  }
+  /* Why the Epic takes no Yes: over the buttons, not beside them. */
+  .w-sitting-side__answer > p {
+    flex: 1 0 100%;
   }
   .w-sitting-side__answer > .w-button {
     flex: 1;

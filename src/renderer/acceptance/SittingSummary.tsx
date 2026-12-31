@@ -1,12 +1,15 @@
 // The end of a Sitting (worfy-guided-acceptance ticket 03): every answer with Change, what they do, and Send; and what stands there once
 // they are sent. The answers of a Project where Autopilot runs are held by main and go by themselves; until then each can
-// be taken back from here.
+// be taken back from here. An answer that could not go as the queue is now (whyStays) says why and counts for nothing.
 import { useEffect, useRef, type ReactNode } from 'react'
-import { afterSending, checkKeyOf, countOf, heldTexts, refText } from '../../shared/acceptance/sitting'
+import { afterSending, countOf, heldTexts, itemRows, problemOf, refText, rowOf, whyStays } from '../../shared/acceptance/sitting'
 import type { AcceptanceState, SittingCheck } from '../../shared/ipc/acceptance'
 import { Button } from '../theme/Button'
 import { plainText } from './item-text'
-import { ANSWER_TEXT, answered, openCheck, rowOfCheck, sendAnswers, showList, takeBack, useSitting } from './useSitting'
+import { ANSWER_TEXT, answered, oneClick, openCheck, sendAnswers, showList, takeBack, useSitting } from './useSitting'
+
+/** Why Send is inactive with nothing but answers that cannot go. */
+const NONE_GOES = 'No answer can go as it is: change it or skip its check'
 
 export function AnswerMark({ answer }: { answer: SittingCheck['answer'] }) {
   return (
@@ -16,14 +19,13 @@ export function AnswerMark({ answer }: { answer: SittingCheck['answer'] }) {
   )
 }
 
-/** The name of a check: the title of its recipe, else the text of its item, else only where it is. */
+/** The name of a check: the title of its recipe, else the text of its item as it was answered. */
 function titleOf(queue: AcceptanceState | null, check: SittingCheck): string {
-  const row = rowOfCheck(queue, check)
-  const title = row?.recipe === undefined || row.recipe.title === null ? null : row.recipe.title
-  return title ?? (row === undefined ? refText(check) : plainText(row.item))
+  const recipe = rowOf(itemRows(queue), check)?.recipe
+  return (recipe === undefined || recipe.state === 'later' ? null : recipe.title) ?? plainText({ text: check.text, manual: true })
 }
 
-function Row({ queue, check, action }: { queue: AcceptanceState | null; check: SittingCheck; action: ReactNode }) {
+function Row({ queue, check, problem, action }: { queue: AcceptanceState | null; check: SittingCheck; problem: string | null; action: ReactNode }) {
   return (
     <li className="w-sitting-row" data-testid="sitting-summary-row" data-answer={check.answer ?? 'none'}>
       <div className="w-sitting-row__what">
@@ -32,7 +34,7 @@ function Row({ queue, check, action }: { queue: AcceptanceState | null; check: S
           {check.projectName} · {refText(check)}
         </span>
         {check.answer === 'wrong' ? <q className="w-sitting-row__words">{check.words}</q> : null}
-        {check.problem !== null ? <span className="w-acc-error">{check.problem}</span> : null}
+        {problem !== null ? <span className="w-acc-error">{problem}</span> : null}
       </div>
       <div className="w-sitting-row__side">
         <AnswerMark answer={check.answer} />
@@ -46,27 +48,32 @@ export function SittingSummary({ queue, sent }: { queue: AcceptanceState | null;
   const { state, busy, sent: went } = useSitting()
   const checks = state?.checks ?? []
   const held = state?.held ?? []
-  const yes = checks.filter(({ answer }) => answer === 'yes').length
-  const wrong = checks.filter(({ answer }) => answer === 'wrong').length
+  const rows = itemRows(queue)
+  const stays = new Map(checks.map((check) => [check.id, whyStays(queue, { checks, held }, check)]))
+  const goes = (answer: SittingCheck['answer']): number => checks.filter((check) => check.answer === answer && stays.get(check.id) === null).length
+  const yes = goes('yes')
+  const wrong = goes('wrong')
   const count = yes + wrong
+  const given = checks.filter(answered).length
   const sending = busy || state?.sending === true
+  const noSend = sending ? 'Sending…' : count === 0 && given > 0 ? NONE_GOES : null
   const heading = useRef<HTMLHeadingElement>(null)
   // The button that led here is gone, and one more Enter must send nothing.
   useEffect(() => {
     heading.current?.focus()
   }, [sent])
   const change = (label: string, on: () => void): ReactNode => (
-    <Button variant="link" aria-disabled={sending} onClick={on}>
+    <Button variant="link" aria-disabled={sending} onClick={oneClick(on)}>
       {label}
     </Button>
   )
-  const title = sent ? ((went?.sent ?? 0) > 0 ? 'Sent' : 'Kept until Autopilot stops') : checks.length === 0 ? 'No answer waits for you to send it' : count === checks.length ? 'All checks answered' : `${count} of ${countOf(checks.length, 'check')} answered`
+  const title = sent ? ((went?.sent ?? 0) > 0 ? 'Sent' : 'Kept until Autopilot stops') : checks.length === 0 ? 'No answer waits for you to send it' : given === checks.length ? 'All checks answered' : `${given} of ${countOf(checks.length, 'check')} answered`
   return (
     <div className="w-acc w-acc--by-use w-sitting" data-testid="sitting-summary" data-sent={sent}>
       <header className="w-sitting-bar">
         <h1 className="w-acc__heading">Acceptance</h1>
         <span className="w-sitting-bar__space" />
-        <Button onClick={showList} data-testid="sitting-back">
+        <Button onClick={oneClick(showList)} data-testid="sitting-back">
           Back to the list
         </Button>
       </header>
@@ -89,7 +96,7 @@ export function SittingSummary({ queue, sent }: { queue: AcceptanceState | null;
           ))}
         </div>
         {sent || checks.length === 0 ? null : (
-          <Button variant="primary" className="w-sitting-big" aria-disabled={sending} onClick={() => void sendAnswers()} data-testid="sitting-send">
+          <Button variant="primary" className="w-sitting-big" aria-disabled={noSend !== null} title={noSend ?? undefined} onClick={oneClick(() => void sendAnswers())} data-testid="sitting-send">
             {sending ? 'Sending…' : count === 0 ? 'Finish' : `Send ${countOf(count, 'answer')}`}
           </Button>
         )}
@@ -97,7 +104,7 @@ export function SittingSummary({ queue, sent }: { queue: AcceptanceState | null;
       {checks.length > 0 ? (
         <ul className="w-sitting-rows">
           {checks.map((check) => (
-            <Row key={checkKeyOf(check)} queue={queue} check={check} action={check.answer === 'broken' ? null : change(answered(check) ? 'Change' : 'Check now', () => openCheck(check))} />
+            <Row key={check.id} queue={queue} check={check} problem={stays.get(check.id) ?? problemOf(check, rowOf(rows, check))} action={change(answered(check) ? 'Change' : 'Check now', () => openCheck(check))} />
           ))}
         </ul>
       ) : null}
@@ -106,7 +113,7 @@ export function SittingSummary({ queue, sent }: { queue: AcceptanceState | null;
           <h3 className="w-sitting-group__title">These go when Autopilot stops</h3>
           <ul className="w-sitting-rows">
             {held.map((check) => (
-              <Row key={checkKeyOf(check)} queue={queue} check={check} action={change('Change', () => void takeBack(check))} />
+              <Row key={check.id} queue={queue} check={check} problem={check.problem} action={change('Change', () => void takeBack(check))} />
             ))}
           </ul>
         </section>

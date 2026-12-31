@@ -4,7 +4,7 @@
 // `Waits: owner` (the same rule as Autopilot's Epic queue, `ownersOwn`). The groups come in the spec's order,
 // and inside a group the rows go by Project, Epic, Ticket number and item number.
 import { describe, expect, it } from 'vitest'
-import { acceptanceQueue, canBeChecked, itemWaitsForOwner, OLDER_AFTER_DAYS, type QueueProject } from '../../src/shared/acceptance/queue'
+import { acceptanceQueue, canBeChecked, itemWaitsForOwner, OLDER_AFTER_DAYS, whyNotChecked, type QueueProject } from '../../src/shared/acceptance/queue'
 import { ACCEPTANCE_GROUPS, type AcceptanceGroup, type AcceptanceRecipe, type AcceptanceRow, type AcceptanceStable } from '../../src/shared/ipc/acceptance'
 import type { EvidenceItem, EvidenceLine, Ticket } from '../../src/shared/workflow/types'
 
@@ -327,7 +327,17 @@ describe('canBeChecked', () => {
     expect(shape(withRecipes)).toEqual(shape(without))
     expect(shape(without)).toMatchObject({ ready: ['p e 03.1'], work: ['p e 04.1', 'p e 09.1'] })
     expect(without.flatMap((group) => group.rows).every((row) => !('recipe' in row))).toBe(true)
-    expect(withRecipes.flatMap((group) => group.rows).filter((row) => row.kind === 'item' && row.recipe !== undefined).map((row) => row.ticket.num)).toEqual([3, 9])
+    // The one that waits for a Ticket says so in place of its recipe, which is not asked for.
+    expect(withRecipes.flatMap((group) => group.rows).flatMap((row) => (row.kind === 'item' ? [[row.ticket.num, row.recipe]] : []))).toEqual([[3, recipe], [4, { state: 'later', why: 'Ticket 04 waits for other Tickets' }], [9, recipe]])
+  })
+
+  it('says why an item cannot be looked at now', () => {
+    const why = (each: Ticket, others = built): string | null => whyNotChecked(each, [...others, each])
+    expect(why(accept())).toBeNull()
+    expect(why(accept({ state: 'work' }))).toBe('Ticket 09 is in work')
+    expect(why(ticket('e', 3, 'blocked', [own], { waits: 'team' }))).toBe('Ticket 03 is not done yet')
+    expect(why(accept(), [built[0]!])).toBe('Ticket 09 waits for other Tickets')
+    expect(why(accept({}, [own, item(2, { manual: false })]))).toBe('Ticket 09 has an item of the agents that is not ticked yet')
   })
 
   it('asks for no recipe of an item without one, a failed one, or one whose decision is on its way', () => {

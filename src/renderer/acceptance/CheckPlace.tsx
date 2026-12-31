@@ -3,8 +3,9 @@
 // it cannot be: a section or a picture that is not there is a fault of the Check recipe (`onBroken`), and the Sitting goes
 // on; a read main refused is not, so it is said with Retry.
 import { useEffect, useEffectEvent, useState } from 'react'
-import { canBeChecked } from '../../shared/acceptance/queue'
-import { countOf, documentOf, reasonText, sameCheck, type CheckKey } from '../../shared/acceptance/sitting'
+import { isEpicLine } from '../../shared/acceptance/epic-line'
+import { whyNotChecked } from '../../shared/acceptance/queue'
+import { countOf, documentOf, itemRows, openOthers, openOthersText, reasonText, rowCheckKey, rowOf, sameCheck, sameItem, yesOf, type SeenItem } from '../../shared/acceptance/sitting'
 import type { AcceptanceItemRow, AcceptanceReady, SittingState } from '../../shared/ipc/acceptance'
 import { failureReason } from '../../shared/ipc/channels'
 import { sectionText } from '../../shared/workflow/section-edit'
@@ -18,14 +19,14 @@ import { LoadFailed, Skeleton, SkeletonBlock, SkeletonPicture } from '../theme/k
 import { useWorkflow } from '../workflow/useWorkflow'
 import { plainText } from './item-text'
 import { useAcceptance } from './useAcceptance'
-import { rowOfCheck } from './useSitting'
 
 type TextRecipe = Extract<AcceptanceReady, { place: 'text' }>
 type PicturesRecipe = Extract<AcceptanceReady, { place: 'pictures' }>
 type Section = Exclude<TextRecipe['open'], { from: 'epic' }>
 
 export interface PlaceProps {
-  check: CheckKey
+  /** The check as the queue has it now. */
+  row: AcceptanceItemRow
   recipe: AcceptanceReady
   /** The root of the check's Project; undefined while the list of Projects is not read. */
   root: string | undefined
@@ -88,8 +89,8 @@ async function readSection(projectId: string, epic: string, open: Section): Prom
   return file.ok ? cut(file.value.text, linkFolderOf({ path: file.value.path, relative: file.value.relative })) : { refused: failureReason('tickets.read', file.error) }
 }
 
-function Document({ check, recipe, open, onShown, onBroken }: PlaceProps & { recipe: TextRecipe; open: Section }) {
-  const { projectId, epic } = check
+function Document({ row, recipe, open, onShown, onBroken }: PlaceProps & { recipe: TextRecipe; open: Section }) {
+  const { projectId, epic } = row.ticket
   const commit = recipe.commit ?? recipe.writtenFor
   const [read, setRead] = useState<Read | null>(null)
   const [refused, setRefused] = useState<string | null>(null)
@@ -144,31 +145,36 @@ interface Other {
   key: string
   ref: string
   text: string
-  /** Why it is still open; null once it is accepted. */
+  /** What it waits for; null once it is accepted. */
   why: string | null
+  /** It keeps the Epic from a Yes: with a Yes given or sent it does not. */
+  open: boolean
 }
 
-/** Why a check of the Epic is still open. */
-function whyOpen(item: EvidenceItem, ticket: Ticket, tickets: readonly Ticket[], row: AcceptanceItemRow | undefined, of: CheckKey, sitting: SittingState): string {
-  if (sitting.held.some((each) => sameCheck(each, of))) return 'You answered it: it goes when Autopilot stops'
-  if (sitting.checks.some((each) => sameCheck(each, of) && (each.answer === 'yes' || each.answer === 'wrong'))) return 'You answered it here: not sent yet'
+/** What a check of the Epic waits for. */
+function whyWaits(item: EvidenceItem, ticket: Ticket, tickets: readonly Ticket[], row: AcceptanceItemRow | undefined, of: SeenItem, sitting: SittingState): string {
+  const given = [...sitting.checks, ...sitting.held].find((each) => sameItem(each, of) && (each.answer === 'yes' || each.answer === 'wrong'))
+  if (given !== undefined) return given.answer === 'yes' ? 'You said Yes: it goes before this one' : 'You said that something is wrong'
   if (row?.sent?.state === 'sent') return 'Sent: waits for its line in the Ticket'
   if (item.state === 'failed') return `Failed: ${item.evidence.findLast(({ verdict }) => verdict === 'fail')?.ref ?? 'no words'}`
-  if (!canBeChecked(ticket, tickets)) return `Ticket ${String(ticket.num).padStart(2, '0')} is not done yet`
+  const notYet = whyNotChecked(ticket, tickets)
+  if (notYet !== null) return notYet
   if (row?.recipe?.state === 'cannot') return reasonText(row.recipe.reason, item.needs?.platform)
   return row?.recipe?.state === 'broken' ? 'Could not be prepared' : 'Waits for you'
 }
 
-/** The other checks of the Epic that are the owner's own, by Ticket and item. */
-function othersOf(check: CheckKey, model: Pick<WorkflowModel, 'tickets'>, rowOf: (key: CheckKey) => AcceptanceItemRow | undefined, sitting: SittingState): Other[] {
-  const tickets = model.tickets.filter(({ epic }) => epic === check.epic).sort((a, b) => a.num - b.num)
+/** The other checks of the Epic that are the owner's own, by Ticket and item; `open`: the rows that keep the Epic from a Yes (openOthers). */
+function othersOf(check: AcceptanceItemRow, model: Pick<WorkflowModel, 'tickets'>, rows: readonly AcceptanceItemRow[], open: readonly AcceptanceItemRow[], sitting: SittingState): Other[] {
+  const { projectId, epic } = check.ticket
+  const tickets = model.tickets.filter((ticket) => ticket.epic === epic).sort((a, b) => a.num - b.num)
   return tickets.flatMap((ticket) =>
     (ticket.evidence ?? []).flatMap((item) => {
-      const of: CheckKey = { projectId: check.projectId, epic: check.epic, num: ticket.num, item: item.index }
-      if (!item.manual || sameCheck(of, check)) return []
+      const of: SeenItem = { projectId, epic, num: ticket.num, item: item.index, text: item.text }
+      if (!item.manual || isEpicLine(item.text) || sameCheck(of, rowCheckKey(check))) return []
       const accepted = item.checked || item.state === 'verified'
       const ref = `${String(ticket.num).padStart(2, '0')} · ${item.index}`
-      return [{ key: ref, ref, text: plainText(item), why: accepted ? null : whyOpen(item, ticket, model.tickets, rowOf(of), of, sitting) }]
+      const row = rowOf(rows, of)
+      return [{ key: ref, ref, text: plainText(item), why: accepted ? null : whyWaits(item, ticket, model.tickets, row, of, sitting), open: row !== undefined && open.includes(row) }]
     }),
   )
 }
@@ -179,7 +185,7 @@ function WholeEpic(props: PlaceProps & { recipe: TextRecipe }) {
   return <EpicList key={attempt} {...props} onRetry={() => setAttempt((count) => count + 1)} />
 }
 
-function EpicList({ check, recipe, root, sitting, onShown, onRetry }: PlaceProps & { recipe: TextRecipe; onRetry: () => void }) {
+function EpicList({ row, recipe, root, sitting, onShown, onRetry }: PlaceProps & { recipe: TextRecipe; onRetry: () => void }) {
   const { model, error, unconfirmed } = useWorkflow(root)
   const { state } = useAcceptance()
   const failure = error ?? model?.error?.message
@@ -191,15 +197,18 @@ function EpicList({ check, recipe, root, sitting, onShown, onRetry }: PlaceProps
   }, [ready, commit])
   if (failure !== undefined) return <LoadFailed text="The checks of the Epic could not be read" reason={failure} onRetry={onRetry} />
   if (!ready) return <DocumentOutlines />
-  const others = othersOf(check, model, (key) => rowOfCheck(state, key), sitting)
-  const open = others.filter(({ why }) => why !== null).length
+  const rows = itemRows(state)
+  // The same count as the reason of an inactive Yes: both say what keeps the Epic open.
+  const open = openOthers(rows, row, yesOf(sitting))
+  const others = othersOf(row, model, rows, open, sitting)
+  const none = others.length === 0 ? 'This Epic has no other check of yours' : others.every(({ why }) => why === null) ? 'Every other check of this Epic is accepted' : 'Every other check of this Epic has your Yes'
   return (
     <div className="w-sitting-doc" data-testid="sitting-epic">
       <div className="w-sitting-doc__page">
-        <h3 className="w-sitting-doc__title">{open > 0 ? `${countOf(open, 'check')} of this Epic ${open === 1 ? 'is' : 'are'} still open` : others.length > 0 ? 'Every other check of this Epic is accepted' : 'This Epic has no other check of yours'}</h3>
+        <h3 className="w-sitting-doc__title">{open.length > 0 ? openOthersText(open.length) : none}</h3>
         <ul className="w-sitting-epic">
-          {others.map(({ key, ref, text, why }) => (
-            <li key={key} data-testid="sitting-epic-item" data-open={why !== null}>
+          {others.map(({ key, ref, text, why, open: keeps }) => (
+            <li key={key} data-testid="sitting-epic-item" data-open={keeps}>
               <span className="w-sitting-epic__ref">{ref}</span>
               <span>{text}</span>
               <span className={why === null ? 'w-sitting-answer' : 'w-sitting-epic__why'}>{why ?? 'Accepted'}</span>
@@ -216,7 +225,7 @@ function EpicList({ check, recipe, root, sitting, onShown, onRetry }: PlaceProps
 const THEMES = { light: 'Light', dark: 'Dark' } as const
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 
-function Pictures({ check, recipe, onShown, onBroken }: PlaceProps & { recipe: PicturesRecipe }) {
+function Pictures({ row, recipe, onShown, onBroken }: PlaceProps & { recipe: PicturesRecipe }) {
   const [loaded, setLoaded] = useState<ReadonlySet<string>>(new Set())
   const all = recipe.pictures.every(({ file }) => loaded.has(file))
   const shown = useEffectEvent(() => onShown(recipe.writtenFor))
@@ -227,7 +236,7 @@ function Pictures({ check, recipe, onShown, onBroken }: PlaceProps & { recipe: P
     <div className="w-sitting-pictures" data-count={recipe.pictures.length} data-testid="sitting-pictures">
       <div className="w-sitting-pictures__grid">
         {recipe.pictures.map(({ file, theme }, at) => (
-          <ShownFile key={file} projectId={check.projectId} evidencePath={file} commit={recipe.commit}>
+          <ShownFile key={file} projectId={row.ticket.projectId} evidencePath={file} commit={recipe.commit}>
             {(shownFile) => (
               <Picture
                 file={shownFile}

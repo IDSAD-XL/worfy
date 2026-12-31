@@ -45,37 +45,60 @@ let state: AcceptanceState
 
 const SPEC = '# Shop\n\n## Carts\n\nA cart is kept for 30 days.\n\n## Other\n\nNot this.\n'
 const epicRead = (spec: string | null = SPEC): IpcResult<unknown> => ({ ok: true, value: { overview: { tickets: [{ num: 4, slug: 'mail' }] }, spec, specFile: spec === null ? null : { path: '/projects/demo/.scratch/shop/spec.md', pending: null }, materials: [], edits: [] } })
-const fresh = (rows: readonly AcceptanceItemRow[]): SittingCheck[] => rows.map(({ ticket, item: { index } }) => ({ projectId: DEMO, projectName: 'Demo shop', epic: ticket.epic, num: ticket.num, item: index, answer: null, words: '', step: null, commit: null, problem: null }))
+/** The checks of a Sitting over `rows`; the id names the Ticket and the number the item had. */
+const fresh = (rows: readonly AcceptanceItemRow[]): SittingCheck[] =>
+  rows.map(({ ticket, item: { index, text: words } }) => ({ id: `${ticket.num}.${index}`, projectId: DEMO, projectName: 'Demo shop', epic: ticket.epic, num: ticket.num, item: index, text: words, answer: null, words: '', step: null, shown: '', commit: null, problem: null }))
+const YES = { answer: 'yes', shown: 'spec.md, "Carts"', commit: COMMIT } as const
+const WRONG = { answer: 'wrong', words: 'Say 7 days', step: 2, shown: 'spec.md, "Carts"', commit: COMMIT } as const
+const broke = (step: string, error: string): AcceptanceRecipe => ({ state: 'broken', title: null, file: 'shop/checks/03-1.json', step, error })
+
+/** The queue as main sends it now. */
+function change(next: AcceptanceState): void {
+  state = next
+  emit('acceptance.changed', state)
+}
+/** What main keeps of the Sitting now. */
+function keep(sitting: Partial<SittingState>): void {
+  kept = { ...kept, ...sitting, version: kept.version + 1 }
+  emit('acceptance.sitting.changed', kept)
+}
 
 /** main: `rows` ready, and the Sitting of them once it begins. */
 function preload(next: AcceptanceState, over: Record<string, Handler> = {}, begun: Partial<SittingState> = {}): void {
   state = next
-  kept = { version: 0, checks: [], held: [], sending: false, ...begun }
+  kept = { version: 0, checks: [], held: [], sending: false, unread: [], ...begun }
   calls = []
   const handlers = new Map<number, { channel: string; handler: (payload: unknown) => void }>()
   let id = 0
   emit = (channel, payload) => {
     for (const each of handlers.values()) if (each.channel === channel) each.handler(payload)
   }
-  const change = (sitting: Partial<SittingState>): IpcResult<unknown> => {
-    kept = { ...kept, ...sitting, version: kept.version + 1 }
-    emit('acceptance.sitting.changed', kept)
+  const now = (sitting: Partial<SittingState>): IpcResult<unknown> => {
+    keep(sitting)
     return { ok: true, value: kept }
+  }
+  /** As SittingService.answer: a place that did not open is broken in the queue first, and takes no answer away. */
+  const answer = ({ id: of, version, answer: given }: InvokeInput<'acceptance.sitting.answer'>): IpcResult<unknown> => {
+    if (version !== kept.version) return { ok: false, error: 'The answers changed in another window: look again' }
+    const check = kept.checks.find((each) => each.id === of)!
+    const none = { ...check, words: '', step: null, problem: null }
+    let next: SittingCheck = { ...none, answer: given.kind }
+    if (given.kind === 'broken') {
+      change({ ...state, groups: state.groups.map((group) => ({ ...group, rows: group.rows.map((each) => (each.kind === 'item' && each.item.text === check.text ? { ...each, recipe: broke(given.step, given.error) } : each)) })) })
+      next = check.answer === 'yes' || check.answer === 'wrong' ? { ...check, problem: `Its place does not open any more: ${given.error}` } : { ...next, problem: given.error }
+    } else if (given.kind !== 'skip') next = { ...next, text: given.itemText, shown: given.shown ?? check.shown, commit: given.commit, ...(given.kind === 'wrong' ? { words: given.words, step: given.step } : {}) }
+    return now({ checks: kept.checks.map((each) => (each === check ? next : each)) })
   }
   const rows = state.groups.flatMap((group) => group.rows).filter((each): each is AcceptanceItemRow => each.kind === 'item' && each.recipe?.state === 'ready')
   const answers: Record<string, Handler> = {
     'acceptance.get': () => ({ ok: true, value: state }),
     'acceptance.sitting.get': () => ({ ok: true, value: kept }),
-    'acceptance.sitting.start': () => change({ checks: fresh(rows) }),
-    'acceptance.sitting.answer': (({ num, item: index, version, answer }: InvokeInput<'acceptance.sitting.answer'>) => {
-      if (version !== kept.version) return { ok: false, error: 'The answers changed in another window: look again' }
-      const words = answer.kind === 'wrong' ? { words: answer.words, step: answer.step } : { words: '', step: null }
-      return change({ checks: kept.checks.map((each) => (each.num === num && each.item === index ? { ...each, answer: answer.kind, ...words, problem: answer.kind === 'broken' ? answer.error : null } : each)) })
-    }) as Handler,
+    'acceptance.sitting.start': () => now({ checks: fresh(rows) }),
+    'acceptance.sitting.answer': answer as Handler,
     'acceptance.sitting.send': () => {
-      const sent = kept.checks.filter(({ answer }) => answer === 'yes' || answer === 'wrong').length
-      change({ checks: [] })
-      return { ok: true, value: { state: kept, sent, held: 0, refused: 0 } }
+      const went = kept.checks.filter((each) => each.answer === 'yes' || each.answer === 'wrong').length
+      keep({ checks: [] })
+      return { ok: true, value: { state: kept, sent: went, held: 0, refused: 0 } }
     },
     'projects.list': () => ({ ok: true, value: { projects: [{ id: DEMO, name: 'Demo shop', path: '/projects/demo', branch: 'main' }], activeId: null, revision: 1 } }),
     'autopilot.state': () => ({ ok: true, value: { projectId: DEMO, revision: 1, status: 'stopped' } }),
@@ -176,6 +199,9 @@ describe('the list', () => {
     await click('sitting-ask-fix')
     await waitFor(() => expect(screen.getByTestId('sitting-ask-fix').textContent).toBe('Asked'))
     expect(sent('acceptance.askToFix')).toEqual([{ projectId: DEMO, epic: 'shop', num: 6, item: 1 }])
+    // Another fault of the same check has not been told yet.
+    act(() => change(queue([{ ...BROKEN, recipe: { ...BROKEN.recipe!, step: 'open', error: 'no section' } as AcceptanceRecipe }])))
+    expect([screen.getByTestId('sitting-ask-fix').textContent, inactive('sitting-ask-fix')]).toEqual(['Ask the agent to fix it', false])
     act(() => emit('autopilot.changed', { projectId: DEMO, revision: 2, status: 'running' }))
     expect(inactive('sitting-ask-fix')).toBe(true)
   })
@@ -210,10 +236,7 @@ describe('one check', () => {
     expect(document.activeElement).toBe(screen.getByTestId('sitting-title'))
     fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
     fireEvent.keyUp(document.activeElement!, { key: 'Enter' })
-    expect(sent('acceptance.sitting.answer')).toEqual([{ projectId: DEMO, epic: 'shop', num: 3, item: 1, version: 1, answer: { kind: 'yes', itemText: CARTS.item.text, commit: COMMIT } }])
-    // The second click of a double click lands on the button in the same place.
-    fireEvent.click(screen.getByTestId('sitting-skip'), { detail: 2 })
-    expect(sent('acceptance.sitting.answer')).toHaveLength(1)
+    expect(sent('acceptance.sitting.answer')).toEqual([{ id: '3.1', version: 1, answer: { kind: 'yes', itemText: CARTS.item.text, shown: 'spec.md, "Carts"', commit: COMMIT } }])
   })
 
   it('pictures are shown side by side with their theme and commit, and all of them before an answer', async () => {
@@ -269,7 +292,7 @@ describe('one check', () => {
     preload(queue([row(3, 1, '(manual) Carts are kept for 30 days', text('Carts', '## Gone')), MAIL]))
     await begin()
     await waitFor(() => expect(title()).toBe('The mail reads well'))
-    expect(sent('acceptance.sitting.answer')).toMatchObject([{ num: 3, item: 1, answer: { kind: 'broken', step: 'open.section', error: 'spec.md has no section "## Gone", or more than one' } }])
+    expect(sent('acceptance.sitting.answer')).toMatchObject([{ id: '3.1', answer: { kind: 'broken', step: 'open.section', error: 'spec.md has no section "## Gone", or more than one' } }])
     // A picture that is not there does the same.
     const [light] = within(await screen.findByTestId('sitting-pictures')).getAllByRole('img')
     fireEvent.error(light!)
@@ -345,7 +368,7 @@ describe('one check', () => {
       { epic: 'shop', num: 5, state: 'work', slug: 'b', blockedParsed: true, blockedNums: [], evidence: [item(1, '(manual) Later')] },
       { epic: 'shop', num: 9, state: 'open', slug: 'c', blockedParsed: true, blockedNums: [], evidence: [WHOLE.item] },
     ]
-    preload(queue([WHOLE, CARTS]), { 'workflow.open': () => ({ ok: true, value: { root: '/projects/demo', epics: [], tickets, error: null, branchErrors: [], repoUrl: null } }) }, {})
+    preload(queue([WHOLE, CARTS], [row(5, 1, '(manual) Later', undefined)]), { 'workflow.open':() => ({ ok: true, value: { root: '/projects/demo', epics: [], tickets, error: null, branchErrors: [], repoUrl: null } }) }, {})
     await show()
     await screen.findByTestId('sitting-start')
     expect(groups()['worfy can open these 2']!.map((each) => each.slice(0, 14))).toEqual(['Carts are kept', 'The whole Epic'])
@@ -355,9 +378,343 @@ describe('one check', () => {
     })
     await click('sitting-continue')
     const list = await screen.findByTestId('sitting-epic')
-    expect(within(list).getByRole('heading').textContent).toBe('2 checks of this Epic are still open')
-    expect(within(list).getAllByTestId('sitting-epic-item').map((each) => each.textContent)).toEqual(['03 · 1Carts are kept for 30 daysYou answered it here: not sent yet', '03 · 3Accepted long agoAccepted', '05 · 1LaterTicket 05 is not done yet'])
+    expect(within(list).getByRole('heading').textContent).toBe('1 other check of this Epic is still open')
+    expect(within(list).getAllByTestId('sitting-epic-item').map((each) => `${each.dataset.open} ${each.textContent}`)).toEqual(['false 03 · 1Carts are kept for 30 daysYou said Yes: it goes before this one', 'false 03 · 3Accepted long agoAccepted', 'true 05 · 1LaterTicket 05 is in work'])
+    // The Epic takes no Yes, with the reason in words; the other two answers stay.
+    await active('sitting-wrong')
+    expect([inactive('sitting-yes'), screen.getByTestId('sitting-yes').title, screen.getByTestId('sitting-no-yes').textContent, inactive('sitting-skip')]).toEqual([true, '1 other check of this Epic is still open', '1 other check of this Epic is still open', false])
+    fireEvent.click(screen.getByTestId('sitting-yes'))
+    expect(sent('acceptance.sitting.answer')).toEqual([])
+    // The last other check is accepted elsewhere: the Yes is there.
+    act(() => change(queue([WHOLE, CARTS])))
+    expect(within(list).getByRole('heading').textContent).toBe('Every other check of this Epic has your Yes')
     await active('sitting-yes')
+  })
+})
+
+describe('a double click', () => {
+  /** The second click of a double click on the button that led here: it falls on the button now in the same place. */
+  const second = (testId: string): void => void fireEvent.click(screen.getByTestId(testId), { detail: 2 })
+  const begun = (...checks: SittingCheck[]): Partial<SittingState> => ({ version: 1, checks })
+  const [carts, mail] = fresh([CARTS, MAIL])
+
+  it('on Review answers does not send', async () => {
+    preload(queue([CARTS, MAIL]), {}, begun({ ...carts!, ...YES }, { ...mail!, answer: 'skip' }))
+    await show()
+    await click('sitting-review')
+    second('sitting-send')
+    expect(sent('acceptance.sitting.send')).toEqual([])
+    // Nor does the click on Send, or on Back to the list, touch what comes up there.
+    second('sitting-back')
+    expect(screen.getByTestId('sitting-summary')).toBeTruthy()
+  })
+
+  it.each(['sitting-yes', 'sitting-skip'])('on %s does not answer the next check', async (testId) => {
+    preload(queue([CARTS, row(3, 2, '(manual) Mail', text('Mail'))]))
+    await begin()
+    await active('sitting-yes')
+    await click(testId)
+    await waitFor(() => expect(title()).toBe('Mail'))
+    await active('sitting-yes')
+    second(testId)
+    expect(sent('acceptance.sitting.answer')).toHaveLength(1)
+  })
+
+  it('on "Something is wrong" does not save, and on Save does not answer the next check', async () => {
+    preload(queue([CARTS, row(3, 2, '(manual) Mail', text('Mail'))]), {}, begun({ ...carts!, ...WRONG }, ...fresh([row(3, 2, '(manual) Mail', undefined)])))
+    await show()
+    await click('sitting-review')
+    fireEvent.click(within(screen.getAllByTestId('sitting-summary-row')[0]!).getByRole('button'))
+    // In the summary it was the link of the row; the check has the bar there.
+    second('sitting-later')
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    // The words of the answer stand in the field: Save is active.
+    expect(inactive('sitting-save')).toBe(false)
+    second('sitting-save')
+    second('sitting-back-to-check')
+    expect(sent('acceptance.sitting.answer')).toEqual([])
+    await click('sitting-save')
+    await waitFor(() => expect(title()).toBe('Mail'))
+    await active('sitting-yes')
+    second('sitting-yes')
+    second('sitting-wrong')
+    expect(sent('acceptance.sitting.answer')).toHaveLength(1)
+    expect(screen.queryByTestId('sitting-words')).toBeNull()
+  })
+
+  it('on "Back to the check" does not open the words again, and on Finish later begins nothing', async () => {
+    preload(queue([CARTS, MAIL]))
+    await begin()
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    await click('sitting-back-to-check')
+    second('sitting-wrong')
+    second('sitting-skip')
+    expect(screen.queryByTestId('sitting-words')).toBeNull()
+    await click('sitting-later')
+    second('sitting-continue')
+    second('sitting-review')
+    expect(screen.getByTestId('acceptance-view')).toBeTruthy()
+    expect(sent('acceptance.sitting.answer')).toEqual([])
+  })
+
+  it('on Back to the list starts no Sitting; on Start and Continue it does not leave the check', async () => {
+    preload(queue([CARTS]), {}, { version: 1, held: [{ ...mail!, answer: 'yes' }] })
+    await show()
+    await click('sitting-review')
+    await click('sitting-back')
+    second('sitting-start')
+    expect(sent('acceptance.sitting.start')).toEqual([])
+    await click('sitting-start')
+    await screen.findByTestId('sitting-check')
+    second('sitting-later')
+    expect(screen.getByTestId('sitting-check')).toBeTruthy()
+  })
+
+  it('on Keep my answer does not answer the next check', async () => {
+    const [first, next] = [row(3, 1, CARTS.item.text, broke('open.section', 'no section')), row(3, 2, '(manual) Mail', text('Mail'))]
+    preload(queue([first, next]), {}, begun({ ...carts!, ...YES }, ...fresh([next])))
+    await show()
+    await click('sitting-review')
+    fireEvent.click(within(screen.getAllByTestId('sitting-summary-row')[0]!).getByRole('button'))
+    await click('sitting-keep')
+    await waitFor(() => expect(title()).toBe('Mail'))
+    await active('sitting-yes')
+    const before = sent('acceptance.sitting.answer').length
+    second('sitting-yes')
+    expect(sent('acceptance.sitting.answer')).toHaveLength(before)
+  })
+})
+
+describe('an answer whose place does not open any more', () => {
+  const [carts, mail] = fresh([CARTS, MAIL])
+  /** Opens the answered check from the summary, over a spec without its section. */
+  async function reopen(given: Partial<SittingCheck>): Promise<void> {
+    preload(queue([row(3, 1, CARTS.item.text, text('Carts are kept for 30 days', '## Gone')), MAIL]), {}, { version: 1, checks: [{ ...carts!, ...given }, mail!] })
+    await show()
+    await click('sitting-review')
+    fireEvent.click(within(screen.getAllByTestId('sitting-summary-row')[0]!).getByRole('button', { name: 'Change' }))
+    await screen.findByTestId('sitting-keep')
+  }
+
+  it('stays with its words, the reason beside it, and may be kept', async () => {
+    await reopen(WRONG)
+    await waitFor(() => expect(kept.checks[0]).toMatchObject({ ...WRONG, problem: 'Its place does not open any more: spec.md has no section "## Gone", or more than one' }))
+    expect(title()).toBe('(manual) Carts are kept for 30 days'.slice(9))
+    expect(screen.getByTestId('sitting-note').textContent).toBe('spec.md has no section "## Gone", or more than one')
+    expect(screen.getByTestId('sitting-given').textContent).toBe('Your answer so farSomething is wrong step 2Say 7 daysIts place does not open any more: spec.md has no section "## Gone", or more than one')
+    await click('sitting-keep')
+    await waitFor(() => expect(title()).toBe('The mail reads well'))
+    expect(kept.checks[0]).toMatchObject(WRONG)
+    expect(sent('acceptance.sitting.answer').map((input) => (input as InvokeInput<'acceptance.sitting.answer'>).answer.kind)).toEqual(['broken'])
+  })
+
+  it('may get other words, for the place it was given on', async () => {
+    await reopen(WRONG)
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    expect(screen.getByTestId<HTMLTextAreaElement>('sitting-words').value).toBe('Say 7 days')
+    expect(screen.getByTestId('sitting-goes').textContent).toContain('Goes with it: spec.md, "Carts", step 2, commit abcdef1.')
+    fireEvent.change(screen.getByTestId('sitting-words'), { target: { value: 'Say 14 days' } })
+    await click('sitting-save')
+    await waitFor(() => expect(title()).toBe('The mail reads well'))
+    expect(sent('acceptance.sitting.answer').at(-1)).toMatchObject({ answer: { kind: 'wrong', words: 'Say 14 days', shown: null } })
+  })
+
+  it('may be skipped, and counts in the summary until then', async () => {
+    await reopen(YES)
+    await waitFor(() => expect(kept.checks[0]!.problem).not.toBeNull())
+    await waitFor(() => expect(inactive('sitting-skip')).toBe(false))
+    await click('sitting-later')
+    await click('sitting-review')
+    expect(screen.getByTestId('sitting-send').textContent).toBe('Send 1 answer')
+    expect(screen.getAllByTestId('sitting-summary-row')[0]!.textContent).toContain('Its place does not open any more')
+    fireEvent.click(within(screen.getAllByTestId('sitting-summary-row')[0]!).getByRole('button', { name: 'Change' }))
+    await click('sitting-skip')
+    await waitFor(() => expect(kept.checks[0]!.answer).toBe('skip'))
+  })
+
+  it('opens again once the place is mended, with the old fault gone', async () => {
+    await reopen(YES)
+    await waitFor(() => expect(kept.checks[0]!.problem).not.toBeNull())
+    act(() => change(queue([CARTS, MAIL])))
+    await active('sitting-yes')
+    expect(screen.getByTestId('sitting-document').textContent).toContain('A cart is kept for 30 days.')
+    expect(screen.getByTestId('sitting-given').textContent).toBe('Your answer so farYes')
+  })
+})
+
+describe('the check on the screen changes', () => {
+  const [carts, mail] = fresh([CARTS, MAIL])
+
+  it('a check that could not be prepared opens once its recipe is mended', async () => {
+    preload(queue([row(3, 1, CARTS.item.text, broke('open', 'no section'))]), {}, { version: 1, checks: [{ ...carts!, answer: 'broken', problem: 'no section' }] })
+    await show()
+    await click('sitting-review')
+    expect(screen.getByTestId('sitting-summary-row').textContent).toContain('no section')
+    fireEvent.click(within(screen.getByTestId('sitting-summary-row')).getByRole('button', { name: 'Check now' }))
+    expect((await screen.findByTestId('sitting-note')).textContent).toBe('no section')
+    act(() => change(queue([CARTS])))
+    await active('sitting-yes')
+    await click('sitting-later')
+    await click('sitting-review')
+    expect(screen.getByTestId('sitting-summary-row').textContent).not.toContain('no section')
+  })
+
+  it('another place is not seen yet: Yes waits until it is shown', async () => {
+    let answerTo: ((result: IpcResult<unknown>) => void) | null = null
+    let hold = false
+    preload(queue([CARTS]), { 'epic.read': () => (hold ? new Promise((resolve) => (answerTo = resolve)) : epicRead()) })
+    await begin()
+    await active('sitting-yes')
+    hold = true
+    act(() => change(queue([row(3, 1, CARTS.item.text, text('Carts are kept for 30 days', '## Other'))])))
+    expect([inactive('sitting-yes'), inactive('sitting-wrong')]).toEqual([true, true])
+    expect(screen.queryByTestId('sitting-document')).toBeNull()
+    await waitFor(() => expect(answerTo).not.toBeNull())
+    answerTo!(epicRead())
+    await active('sitting-yes')
+    expect(screen.getByTestId('sitting-document').textContent).toContain('Not this.')
+    // The same place at another commit stays on the screen and stays seen.
+    act(() => change(queue([row(3, 1, CARTS.item.text, { ...text('Carts are kept for 30 days', '## Other'), commit: 'fedcba9' })])))
+    expect(inactive('sitting-yes')).toBe(false)
+  })
+
+  it('other pictures are not seen yet either', async () => {
+    preload(queue([MAIL]))
+    await begin()
+    for (const image of within(await screen.findByTestId('sitting-pictures')).getAllByRole('img')) fireEvent.load(image)
+    await active('sitting-yes')
+    act(() => change(queue([{ ...MAIL, recipe: { ...pictures('The mail reads well'), pictures: [{ file: 'shop/evidence/c.png', theme: 'light' }] } as AcceptanceReady }])))
+    expect(inactive('sitting-yes')).toBe(true)
+    fireEvent.load(within(await screen.findByTestId('sitting-pictures')).getByRole('img'))
+    await active('sitting-yes')
+  })
+
+  it.each([
+    ['its Ticket is not ready', row(3, 1, CARTS.item.text, { state: 'later', why: 'Ticket 03 waits for other Tickets' }), 'This check cannot be looked at now: Ticket 03 waits for other Tickets'],
+    ['it needs more than a screen', row(3, 1, CARTS.item.text, { state: 'cannot', title: null, reason: 'time', why: 'Seven days of use' }), 'Needs a week: Seven days of use'],
+    ['its recipe line is gone', { ...row(3, 1, CARTS.item.text, undefined), item: { ...CARTS.item, check: undefined } }, 'This check has no Check recipe any more'],
+    ['it waits no more', null, 'This check does not wait for you any more'],
+  ])('says why there is nothing to look at when %s, and Skip goes on', async (_what, now, words) => {
+    preload(queue(now === null ? [MAIL] : [now, MAIL]), {}, { version: 1, checks: [carts!, mail!] })
+    await show()
+    await click('sitting-continue')
+    expect((await screen.findByTestId('sitting-note')).textContent).toBe(words)
+    expect([inactive('sitting-yes'), inactive('sitting-wrong')]).toEqual([true, true])
+    await click('sitting-skip')
+    await waitFor(() => expect(title()).toBe('The mail reads well'))
+  })
+
+  it('a recipe on its way is outlines, and Tickets that did not read are said as that', async () => {
+    preload(queue([row(3, 1, CARTS.item.text, undefined)]), {}, { version: 1, checks: [carts!] })
+    await show()
+    await click('sitting-review')
+    fireEvent.click(within(screen.getByTestId('sitting-summary-row')).getByRole('button'))
+    expect(screen.queryByTestId('sitting-note')).toBeNull()
+    act(() => change({ ...queue([]), unread: [{ projectId: DEMO, projectName: 'Demo shop', reason: 'git timed out' }] }))
+    expect(screen.getByTestId('sitting-note').textContent).toBe('The Tickets of Demo shop could not be read: git timed out')
+  })
+
+  it('an item that moved keeps its answer and its words; one in its place gets neither', async () => {
+    preload(queue([CARTS, MAIL]))
+    await begin()
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    fireEvent.change(screen.getByTestId('sitting-words'), { target: { value: 'Half a thought' } })
+    const NEW = row(3, 1, '(manual) Another check', text('Another check'))
+    const MOVED = { ...CARTS, item: { ...CARTS.item, index: 2 } }
+    act(() => change(queue([NEW, MOVED])))
+    expect(title()).toBe('Carts are kept for 30 days')
+    expect(screen.getByTestId<HTMLTextAreaElement>('sitting-words').value).toBe('Half a thought')
+    await click('sitting-save')
+    await waitFor(() => expect(kept.checks[0]).toMatchObject({ text: CARTS.item.text, words: 'Half a thought' }))
+    await click('sitting-later')
+    expect(groups()['worfy can open these 2']!.map((each) => /Something is wrong|Text to read/u.exec(each)?.[0])).toEqual(['Text to read', 'Something is wrong'])
+  })
+
+  it('an item with other words says that it changed, shows the answer under the old ones, and is answered anew', async () => {
+    preload(queue([CARTS, MAIL]), {}, { version: 1, checks: [{ ...carts!, ...WRONG }, { ...mail!, answer: 'skip' }] })
+    await show()
+    act(() => change(queue([row(3, 1, '(manual) Carts are kept for 7 days', text('Carts are kept for 7 days')), MAIL])))
+    await click('sitting-review')
+    const [first] = screen.getAllByTestId('sitting-summary-row')
+    expect(first!.textContent).toContain('Carts are kept for 30 days')
+    expect(first!.textContent).toContain('This check changed: look again')
+    // Nothing else is answered: nothing can go.
+    expect([screen.getByTestId('sitting-send').textContent, inactive('sitting-send'), screen.getByTestId('sitting-send').title]).toEqual(['Finish', true, 'No answer can go as it is: change it or skip its check'])
+    fireEvent.click(within(first!).getByRole('button', { name: 'Change' }))
+    expect(screen.getByTestId('sitting-changed').textContent).toBe('This check changed: look againBefore: “Carts are kept for 30 days”Something is wrong step 2Say 7 days')
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    expect(screen.getByTestId<HTMLTextAreaElement>('sitting-words').value).toBe('')
+    await click('sitting-back-to-check')
+    await click('sitting-yes')
+    await waitFor(() => expect(kept.checks[0]).toMatchObject({ answer: 'yes', text: '(manual) Carts are kept for 7 days' }))
+  })
+})
+
+describe('the way back to the list', () => {
+  const [carts] = fresh([CARTS])
+
+  it('Finish later and Back to the list put the focus on the heading of the view', async () => {
+    preload(queue([CARTS, MAIL]))
+    await begin()
+    await click('sitting-later')
+    const heading = screen.getByRole('heading', { name: 'Acceptance' })
+    expect(document.activeElement).toBe(heading)
+    await click('sitting-review')
+    expect(document.activeElement).not.toBe(heading)
+    await click('sitting-back')
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Acceptance' }))
+  })
+
+  it('an item asked for from elsewhere opens the list on it, and the words typed stay', async () => {
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.dataset.key ?? '')
+    }
+    preload(queue([CARTS, MAIL]))
+    await begin()
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    fireEvent.change(screen.getByTestId('sitting-words'), { target: { value: 'Half a thought' } })
+    const { focusAcceptance } = await import('../../src/renderer/acceptance/useAcceptance')
+    scrolled.length = 0
+    act(() => void expect(focusAcceptance({ projectId: DEMO, epic: 'shop', num: 3, item: 2 })).toBe(true))
+    expect(screen.queryByTestId('sitting-check')).toBeNull()
+    expect(screen.getByTestId('acceptance-pane').dataset.key).toBe(`${DEMO}\nshop\n3\n2`)
+    expect(scrolled).toContain(`${DEMO}\nshop\n3\n2`)
+    await click('sitting-continue')
+    await active('sitting-wrong')
+    await click('sitting-wrong')
+    expect(screen.getByTestId<HTMLTextAreaElement>('sitting-words').value).toBe('Half a thought')
+    // A row the queue does not have leaves the check where it is.
+    act(() => void expect(focusAcceptance({ projectId: DEMO, epic: 'shop', num: 99 })).toBe(false))
+    expect(screen.getByTestId('sitting-check')).toBeTruthy()
+  })
+
+  it('counts what was answered, not what was skipped', async () => {
+    preload(queue([CARTS, MAIL]), {}, { version: 1, checks: [{ ...carts!, ...YES }, { ...fresh([MAIL])[0]!, answer: 'skip' }] })
+    await show()
+    expect((await screen.findByTestId('sitting-hero')).textContent).toContain('You answered 1 of 2 checks')
+    act(() => keep({ checks: [{ ...carts!, ...YES }] }))
+    expect(screen.getByTestId('sitting-hero').textContent).toContain('You answered 1 check')
+  })
+
+  it('names a Project whose kept answers did not read, and starts without its checks', async () => {
+    preload(queue([CARTS]), {}, { unread: [{ projectId: DEMO, projectName: 'Demo shop', reason: 'EACCES' }] })
+    await show()
+    expect((await screen.findByTestId('sitting-unread')).textContent).toBe('The answers kept for Demo shop could not be read on this computer: EACCES. Its checks wait until they can be.')
+    expect(screen.queryByTestId('sitting-start')).toBeNull()
+  })
+
+  it('a check that waits for its Ticket alone brings no strip', async () => {
+    preload(queue([], [row(3, 1, CARTS.item.text, { state: 'later', why: 'Ticket 03 is in work' })]))
+    await show()
+    await screen.findAllByTestId('acceptance-group')
+    expect(screen.queryByTestId('sitting-strip')).toBeNull()
   })
 })
 

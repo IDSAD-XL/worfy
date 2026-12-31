@@ -106,7 +106,7 @@ export function acceptanceHandlers(
     defineHandler(sittingStart, () => sitting().start()),
     defineHandler(sittingAnswer, (answer) => sitting().answer(answer)),
     defineHandler(sittingSend, ({ version }) => sitting().send(version)),
-    defineHandler(sittingTakeBack, (key) => sitting().takeBack(key)),
+    defineHandler(sittingTakeBack, ({ id }) => sitting().takeBack(id)),
     defineHandler(acceptanceAskToFix, (key) => sitting().askToFix(key)),
   ]
 }
@@ -193,10 +193,11 @@ export function appSitting(): SittingService {
     {
       acceptance: appAcceptance(),
       projects: () => projectStore().list(),
+      onProjectsChange: (listener) => projectStore().onChange(() => listener()),
       dataDir: (projectId) => projectStore().dataDir(projectId),
       launcher: appLauncher,
       autopilotRuns: (projectId) => autopilot === undefined || autopilot.running(projectId) || autopilot.state(projectId).cutOff?.goesOn === true,
-      tell: tellOrchestrator,
+      orchestrator: openOrchestrator,
       platform: linkPlatform(),
     },
     (state) => toEveryWindow((client) => emit(client, sittingChanged, state)),
@@ -216,15 +217,17 @@ export async function sittingMaySend(of: Pick<Autopilot, 'running' | 'state'>): 
   await appSitting().release()
 }
 
-/** A message to the Project's Orchestrator, which its Session starts with when it has none. */
-async function tellOrchestrator(projectId: string, text: string, epic: string): Promise<void> {
+/** Opens the Project's Orchestrator; what it answers sends one message, which starts its Session when it has none. */
+async function openOrchestrator(projectId: string, epic: string): Promise<(text: string) => void> {
   const [{ sharedOrchestrators }, { sharedRegistry }, { workflowIdentifiers }] = await Promise.all([import('../agent/app-orchestrators'), import('../agent/app-registry'), import('../agent/session/masking')])
   const { sessionId } = await sharedOrchestrators().open(projectId)
   if (sessionId === null) throw new Error('The Orchestrator has no Session')
   const session = sharedRegistry().get(sessionId)
-  // The Epic's name and the Project's path go to the agent unmasked, as in every message of the launcher (worfy-prompt-privacy 03).
-  session.keepUnmasked?.(workflowIdentifiers(epic, projectStore().get(projectId).path, []))
-  session.send(text)
+  return (text) => {
+    // The Epic's name and the Project's path go to the agent unmasked, as in every message of the launcher (worfy-prompt-privacy 03).
+    session.keepUnmasked?.(workflowIdentifiers(epic, projectStore().get(projectId).path, []))
+    session.send(text)
+  }
 }
 
 /**

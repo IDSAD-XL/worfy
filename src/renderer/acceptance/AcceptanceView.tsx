@@ -19,7 +19,6 @@
 // on a Linked machine: the answers are this Machine's own.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { linkedBuildLine, linkedCommit, olderWorfyText, type BuildMachine } from '../../shared/acceptance/linked-build'
-import { checkKeyOf } from '../../shared/acceptance/sitting'
 import { OWNER_CHECK_AUTOPILOT_HINT } from '../../shared/actions/render-template'
 import { MAIN_WAITS_FOR_CI, NO_UPDATE_CHECK, UPDATE_NOT_HERE, type AcceptanceGroupName, type AcceptanceItemRow, type AcceptanceRow, type AcceptanceSent, type AcceptanceStable, type AcceptanceTicket } from '../../shared/ipc/acceptance'
 import { MAY_HAVE_BEEN_SENT } from '../../shared/ipc/linked'
@@ -50,7 +49,7 @@ import { openAcceptanceOrchestrator, openAcceptanceTicket } from './open'
 import { SittingCheckScreen, SittingStrip } from './Sitting'
 import { SittingSummary } from './SittingSummary'
 import { GROUP_TITLES, jumped, moveSelection, rowKey, selectRow, keptWords, refusalOf, sendDecision, sentOf, toggleGroup, typedFor, typeWords, useAcceptance, useAutopilotRuns, useProjectMode, type CheckedIn } from './useAcceptance'
-import { hasSitting, useSitting } from './useSitting'
+import { cameBack, hasSitting, useSitting } from './useSitting'
 import './acceptance.css'
 import './sitting.css'
 
@@ -385,7 +384,7 @@ export function AcceptanceView() {
   const error = failed === null || elsewhere === null ? failed : (olderWorfyText('acceptance.get', failed, elsewhere) ?? failed)
   const frame = useRef<HTMLDivElement>(null)
   const cards = state?.byUse ?? []
-  const { state: sitting, view, at } = useSitting()
+  const { state: sitting, view, at, back } = useSitting()
   const withSitting = windowMachine() === null && hasSitting(state, sitting)
   const withCards = cards.length > 0 || withSitting
   const row = (state?.groups ?? []).flatMap((group) => group.rows).find((each) => rowKey(each) === selected)
@@ -394,6 +393,10 @@ export function AcceptanceView() {
   const shown = useNavigation((navigation) => navigation.view === 'acceptance')
   const root = useProjects()?.projects.find((project) => project.id === row?.ticket.projectId)?.path
   const { model, unconfirmed } = useWorkflow(shown ? root : undefined)
+  // Also when the last answer has just gone and no recipe is left in the queue: the summary says so.
+  const own = windowMachine() === null ? sitting : null
+  const check = own === null || view !== 'check' ? -1 : own.checks.findIndex(({ id }) => id === at)
+  const list = own === null || (check < 0 && view !== 'summary' && view !== 'sent')
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const step = listKey(event, frame.current)
@@ -404,14 +407,22 @@ export function AcceptanceView() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  // "Finish later" and "Back to the list" have gone with their screen: the focus goes on from the top of the list.
   useEffect(() => {
+    if (!list || !back) return
+    frame.current?.querySelector<HTMLElement>('.w-acc__heading')?.focus()
+    cameBack()
+  }, [list, back])
+  useEffect(() => {
+    // A check or the summary stands in place of the list: the row asked for is shown once the list is back.
+    if (!list) return
     const item = frame.current?.querySelector<HTMLElement>('[data-testid="acceptance-row"][data-selected="true"]')
     // With cards above the panes the view scrolls as a whole: it opens on them, and only a row the owner chose, or came to by a decision, moves it.
     if (jump || !withCards) item?.scrollIntoView?.({ block: 'nearest' })
     if (jump) jumped()
     // The focus in the list follows the selection, so Enter on it never selects the row left behind.
     if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.w-acc-list') !== null) item?.focus({ preventScroll: true })
-  }, [selected, jump, withCards])
+  }, [selected, jump, withCards, list])
   // A decision takes its buttons away, and its line in the Ticket the row: the selected row has the focus next, so ↑, ↓ and Tab go on from it.
   useKeptFocus({
     // Not of the cards above: ByUseCards sends the focus on from card to card itself.
@@ -420,12 +431,8 @@ export function AcceptanceView() {
   })
   const empty = state !== null && state.groups.every((group) => group.rows.length === 0)
   const unread = state?.unread ?? []
-  // Also when the last answer has just gone and no recipe is left in the queue: the summary says so.
-  if (windowMachine() === null && sitting !== null) {
-    const check = view === 'check' ? sitting.checks.findIndex((each) => checkKeyOf(each) === at) : -1
-    if (check >= 0) return <SittingCheckScreen queue={state} sitting={sitting} at={check} />
-    if (view === 'summary' || view === 'sent') return <SittingSummary queue={state} sent={view === 'sent'} />
-  }
+  if (own !== null && check >= 0) return <SittingCheckScreen queue={state} sitting={own} at={check} />
+  if (!list) return <SittingSummary queue={state} sent={view === 'sent'} />
   return (
     <div ref={frame} className={withCards ? 'w-acc w-acc--by-use' : 'w-acc'} data-testid="acceptance-view">
       <h1 className="w-acc__heading" tabIndex={-1}>
