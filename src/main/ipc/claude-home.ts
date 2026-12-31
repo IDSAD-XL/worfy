@@ -33,6 +33,7 @@ import { resolve } from 'node:path'
 import { imageRef } from '../agent/attachments'
 import { briefAnswer } from '../agent/brief'
 import { sessionStatesFolder } from '../agent/session-states'
+import { inSteps, MaskedRecords } from '../agent/session/masked-records'
 import { cutMasked, cutToLimits, EVENT_SHAPE, historyMaskers, type HistoryMasker, type HistoryMasking, type HistoryShape } from '../agent/session/masking'
 import { historyTitles } from '../asks/session-titles'
 import { HiddenSubagents } from '../claude-home/hidden-subagents'
@@ -92,7 +93,7 @@ import type { MaskedValues } from '../../shared/masking/shown'
 import { findNeedle } from '../../shared/transcript/find'
 import { forkableEvents, mainThreadEvents, parseTranscriptLine, timedEvent, type TranscriptEntry } from '../../shared/transcript/parse'
 import { SHORT_MAX, SUMMARY_MAX, summaryLine, TEXT_MAX, type SubagentFile, type SubagentInfo, type SubagentSignal } from '../../shared/transcript/subagents'
-import { isVendorId, UNNAMED_VENDOR } from '../../shared/vendors/vendor'
+import { isVendorId, UNNAMED_VENDOR, type VendorId } from '../../shared/vendors/vendor'
 import { findVerdict } from '../../shared/workflow/verdict.mjs'
 import { defineHandler, emit, type HandlerModule } from './index'
 
@@ -316,11 +317,40 @@ function cutOnce<T extends object>(item: T, length: TextCut, cut: (item: T, leng
  * `truncated` says the answer was shortened. An answer that fits is returned as it is.
  */
 export function fitSubagentsAnswer(answer: SubagentsAnswer, maxBytes: number): SubagentsAnswer {
-  if (bytesOf(answer) <= maxBytes) return answer
+  const work = fitted(answer, maxBytes)
+  for (;;) {
+    const next = work.next()
+    if (next.done === true) return next.value
+  }
+}
+
+/** The work of fitSubagentsAnswer; it stands still after each signal and file, for a turn of the event loop between them (inSteps). */
+function* fitted(answer: SubagentsAnswer, maxBytes: number): Generator<void, SubagentsAnswer> {
+  /** Counts the bytes of each item, so that the sum of them all is one look at each. */
+  function* measured(items: readonly object[]): Generator<void> {
+    for (const item of items) {
+      listBytes([item])
+      yield
+    }
+  }
+  function* cutTo<T extends object>(items: readonly T[], length: TextCut, by: (item: T, length: TextCut) => T): Generator<void, T[]> {
+    const out: T[] = []
+    for (const item of items) {
+      out.push(cutOnce(item, length, by))
+      yield
+    }
+    return out
+  }
+  const fits = function* (each: SubagentsAnswer): Generator<void, boolean> {
+    yield* measured(each.signals)
+    yield* measured(each.files)
+    return bytesOf(each) <= maxBytes
+  }
+  if (yield* fits(answer)) return answer
   let cut: SubagentsAnswer = answer
   for (const length of TEXT_CUTS) {
-    cut = { ...answer, signals: answer.signals.map((signal) => cutOnce(signal, length, cutSignal)), files: answer.files.map((file) => cutOnce(file, length, cutFile)), truncated: true }
-    if (bytesOf(cut) <= maxBytes) return cut
+    cut = { ...answer, signals: yield* cutTo(answer.signals, length, cutSignal), files: yield* cutTo(answer.files, length, cutFile), truncated: true }
+    if (yield* fits(cut)) return cut
   }
   // shortcut: with only one line of each text left the oldest half of the signals and of the files is left out until the answer fits, so the oldest Subagents leave the tree; redo with pages of the answer when a Session of so many Subagents (tens of thousands) is seen.
   while (bytesOf(cut) > maxBytes && (cut.signals.length > 0 || cut.files.length > 0)) {
@@ -497,57 +527,14 @@ function cutEach<T extends object>(items: readonly T[], shape: HistoryShape): T[
   })
 }
 
-/** What a masker of each basis made of each signal and file a reader gave, by the object and its shape (maskEach). */
-const maskings = new WeakMap<HistoryShape, WeakMap<object, { basis: string; masked: unknown }>>()
-
-/**
- * Each item of `items` masked by `masker` as it masks the array, in order (worfy-polish ticket 247): an item a masker of
- * the same basis masked before is not masked again, so a read for a Linked machine with one Subagent changed masks that
- * one. Once the detectors add to the table (`grown`, shared by the parts of one answer), what was kept no longer holds:
- * every item after that is masked anew, and nothing masked then is kept; the next read has another basis.
- */
-function maskEach<T extends object>(masker: HistoryMasker, basis: string, items: readonly T[], shape: HistoryShape, grown: { yes: boolean }): T[] {
-  let ofShape = maskings.get(shape)
-  if (ofShape === undefined) maskings.set(shape, (ofShape = new WeakMap()))
-  const kept = ofShape
-  return items.map((item) => {
-    const before = grown.yes ? undefined : kept.get(item)
-    if (before !== undefined && before.basis === basis) return before.masked as T
-    const masked = masker.masked(item, shape)
-    if (!grown.yes) {
-      // A safety margin, no output tells it apart today: a masker replaces only the values its table had when it was made.
-      if (masker.grew()) grown.yes = true
-      else kept.set(item, { basis, masked })
-    }
-    return masked
-  })
-}
-
-/**
- * `answer` of `claudeHome.subagents` with its texts masked by the masker of `session`, then cut to their limits; without
- * `maskers` (a window of this Machine) only cut. The readers keep the texts whole (src/shared/transcript/subagents.ts).
- * Either way a Subagent that did not change is not cut or masked again (cutEach, maskEach).
- */
-function maskedSubagents(maskers: ((session: MaskedSession) => HistoryMasker) | null, session: MaskedSession, answer: SubagentsAnswer): SubagentsAnswer {
-  if (maskers === null) {
-    return {
-      ...answer,
-      signals: cutEach(answer.signals, SIGNAL_SHAPE),
-      files: cutEach(answer.files, FILE_SHAPE),
-      ...(answer.tree === undefined ? {} : { tree: cutToLimits(answer.tree, INFO_SHAPE) }),
-    }
-  }
-  const masker = maskers(session)
-  const basis = masker.basis
-  const grown = { yes: false }
-  const masked: SubagentsAnswer = {
+/** `answer` of `claudeHome.subagents` for a window of this Machine: its texts cut to their limits. The readers keep them whole (src/shared/transcript/subagents.ts). */
+function cutSubagents(answer: SubagentsAnswer): SubagentsAnswer {
+  return {
     ...answer,
-    signals: maskEach(masker, basis, answer.signals, SIGNAL_SHAPE, grown),
-    files: maskEach(masker, basis, answer.files, FILE_SHAPE, grown),
-    ...(answer.tree === undefined ? {} : { tree: masker.masked(answer.tree, INFO_SHAPE) }),
+    signals: cutEach(answer.signals, SIGNAL_SHAPE),
+    files: cutEach(answer.files, FILE_SHAPE),
+    ...(answer.tree === undefined ? {} : { tree: cutToLimits(answer.tree, INFO_SHAPE) }),
   }
-  masker.save()
-  return masked
 }
 
 /**
@@ -642,18 +629,38 @@ export function claudeHomeHandlers(
     const maskers = await maskersFor(event, root)
     return { live: liveFor(maskers, await registry.live(root)) }
   }
+  /** The masked Subagents of the Sessions Linked machines look at. */
+  const maskedRecords = new MaskedRecords()
+  /**
+   * `answer` of `claudeHome.subagents` for a Linked machine, a computer and a phone alike: its texts masked by the table of
+   * `session`, then cut to their limits, and the whole fitted to what a link connection carries (LINK_MAX_PAYLOAD). In steps,
+   * and a Subagent that did not change is not masked again (MaskedRecords, worfy-polish ticket 619).
+   */
+  const subagentsForLinked = async (root: RegistryRoot, session: MaskedSession, answer: SubagentsAnswer): Promise<SubagentsAnswer> => {
+    const masking = await historyMasking()
+    if (masking === null) return inSteps(fitted(cutSubagents(answer), SUBAGENTS_LINK_BYTES))
+    const lists = [
+      { records: answer.signals, shape: SIGNAL_SHAPE },
+      { records: answer.files, shape: FILE_SHAPE },
+      { records: answer.tree ?? [], shape: INFO_SHAPE },
+    ]
+    const [signals, files, tree] = await maskedRecords.masked(session, rootPath(root), () => historyMaskers(masking, rootPath(root)), lists)
+    // Each record has the fields it had.
+    const masked: SubagentsAnswer = { ...answer, signals: signals as SubagentSignal[], files: files as SubagentFile[], ...(answer.tree === undefined ? {} : { tree: tree as SubagentInfo[] }) }
+    return inSteps(fitted(masked, SUBAGENTS_LINK_BYTES))
+  }
   const subagentsOf = async (root: RegistryRoot, sessionId: string, path: string | null, caller: { readonly sender?: unknown }): Promise<SubagentsAnswer> => {
-    const maskers = await maskersFor(caller, root)
+    let vendor: VendorId = 'claude'
     let answer: SubagentsAnswer
-    if (path !== null) answer = maskedSubagents(maskers, { vendor: 'claude', id: sessionId }, { found: true, ...(await subagents.session(path)) })
+    if (path !== null) answer = { found: true, ...(await subagents.session(path)) }
     else {
       // A Codex thread of the Project: only one the last list of its Codex Sessions named.
       const tree = await codexSubagents.tree(rootPath(root), sessionId)
       if (tree === null) return { found: false, signals: [], files: [] }
-      answer = maskedSubagents(maskers, { vendor: 'codex', id: sessionId }, { found: true, signals: [], files: [], tree })
+      vendor = 'codex'
+      answer = { found: true, signals: [], files: [], tree }
     }
-    // A window's own main has no limit; a link connection has (LINK_MAX_PAYLOAD).
-    return isRemoteCall(caller) ? fitSubagentsAnswer(answer, SUBAGENTS_LINK_BYTES) : answer
+    return isRemoteCall(caller) ? subagentsForLinked(root, { vendor, id: sessionId }, answer) : cutSubagents(answer)
   }
   /** The reads under way that may be canceled, by client and name. */
   const reads = new Map<string, AbortController>()
@@ -702,7 +709,7 @@ export function claudeHomeHandlers(
     },
     send: (target, input, update) => emit(target, claudeHomeSubagentsPushed, { ...input, ...update }),
     // A Subagent that did not change is the object the window was given before (cutEach): it goes as its index. So it is
-    // for a Linked machine that takes patches (maskEach, and fitSubagentsAnswer's cut by the object).
+    // for a Linked machine that takes patches (MaskedRecords, and fitSubagentsAnswer's cut by the object).
     patches: { of: subagentsPatchOf, send: (target, input, patch) => emit(target, claudeHomeSubagentsPushed, { ...input, ...patch }) },
   })
   /**

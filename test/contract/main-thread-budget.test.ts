@@ -20,14 +20,16 @@
 // Everything runs in the fixture's folders: HOME, CLAUDE_CONFIG_DIR and WORFY_CLAUDE_HOME are the
 // fixture's, and the last test checks that nothing was written into its Projects or its Claude home
 // (ADR 0005). git, ps, epic-status and gh are stand-ins wherever a service takes one.
+import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { appendFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { serialize } from 'node:v8'
+import { deserialize, serialize } from 'node:v8'
 import { Worker } from 'node:worker_threads'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { HistoryMasking } from '../../src/main/agent/session/masking'
 import { AsksHub } from '../../src/main/asks/hub'
 import { askSources, type AppAskParts } from '../../src/main/asks/sources'
 import { ScheduleStore } from '../../src/main/schedules/store'
@@ -65,11 +67,13 @@ import { appendToSession, appendToSubagent, writeLongSession, type LongSession }
 import { allowance, bestOf, block, BUDGET, budgetMode, budgetScale, checksP99, judge, machineSpeedMs, measureBlocks, medianOf, NOISE_MARGIN, noiseDecision, NOISE_RUNS, readKnown, RECORDED_NOISE, REFERENCE, reportLine, SCENARIO_RUNS, SPEED_SCALE, speedScale, type Blocks, type KnownViolation, type NoiseDecision, type Verdict } from './perf/budget'
 import { HEAVY_NOW, startStreaming, writeHeavyUser, type HeavyUser } from './perf/heavy-user'
 import { BIG_TURN, writeBigTurn, type BigTurn } from './perf/big-turn'
+import { LINKED_ANSWER, linkedAnswer, linkedTable, type LinkedAnswer } from './perf/linked-answer'
 import type { HandlerModule } from '../../src/main/ipc/index'
 import { localTurnIndex } from '../../src/main/usage/transcript-index/turns'
 import { CARD_PICTURE_FILE_PATTERN } from '../../src/shared/images'
 import { CARD_FILE_CHUNK_BYTES } from '../../src/shared/ipc/cards'
-import type { AgentTurnAnswer } from '../../src/shared/ipc/claude-home'
+import { claudeHomeWatchSubagents, type AgentTurnAnswer } from '../../src/shared/ipc/claude-home'
+import { PlaceholderTable } from '../../src/shared/masking/placeholders'
 import { RESULT_FILE_LIMIT_BYTES } from '../../src/shared/ipc/results'
 import { removeTestTree } from '../remove'
 import { ms } from '../time-scale'
@@ -894,6 +898,70 @@ describe.skipIf(!RUNS_SCENARIOS)('the main-thread budget on the heavy-user fixtu
       expect(Math.min(...runs)).toBeLessThanOrEqual(limit)
       // The window is sent what changed: the one Subagent, the others by their index (src/main/push/handlers.ts).
       expect(counts.bytes).toBeLessThan(counts.whole / 100)
+    })
+  })
+
+  // worfy-polish ticket 619: the same push for a Linked machine, with 3000 Subagents, 25 000 signals and 60 MB of text
+  // (test/contract/perf/linked-answer.ts). Each text goes through Masking in main, and all of them did in one go: the main
+  // thread stood 15-17 s at each read, and the link broke for it. No block is longer than the budget's 200 ms (scaled by
+  // the machine's speed) at the first answer, and after a restart of the transcript index, whose objects are all new.
+  // Each read takes its answer from bytes, as main takes one from the worker of the index; the read of the files is not here.
+  describe('the Subagents push of a long Session for a Linked machine', () => {
+    const input = { projectRoot: '', sessionId: '61900000-0000-4000-8000-000000000619' }
+    let bytes: Buffer
+    let table: PlaceholderTable
+    let handlers: HandlerModule
+    const push = new PushScheduler()
+
+    beforeAll(async () => {
+      input.projectRoot = join(base, 'linked-session')
+      await mkdir(input.projectRoot)
+      bytes = serialize(linkedAnswer())
+      table = linkedTable(300)
+      const reader = new SubagentReader()
+      reader.session = async () => deserialize(bytes) as LinkedAnswer
+      const registry = new ClaudeHomeRegistry({ home: join(input.projectRoot, 'home'), listWorktrees: async (root) => [root], isAlive: async () => true })
+      registry.transcriptPath = async () => join(input.projectRoot, 'session.jsonl')
+      const masking: HistoryMasking = {
+        settings: () => ({ level: 'secrets' }),
+        store: { table: () => PlaceholderTable.restore(table.snapshot()), saveTable: (_session, next) => void (table = PlaceholderTable.restore(next.snapshot())) },
+      }
+      handlers = claudeHomeHandlers(registry, new ClaudeHomeSubscriptions(registry, new Set(), push), reader, () => [{ path: input.projectRoot }], undefined, undefined, undefined, undefined, push, async () => masking)
+    })
+
+    afterAll(() => push.dispose())
+
+    /** The Linked machine subscribes and is answered, as the IPC wrapper checks the answer and the link writes it. */
+    async function answered(): Promise<{ value: LinkedAnswer & { truncated?: boolean }; blocks: Blocks }> {
+      let value: LinkedAnswer | undefined
+      const blocks = await measureBlocks(async () => {
+        // The meter counts from its first tick on: a block that begins before it would not be seen.
+        await delay(50)
+        const client = Object.assign(new EventEmitter(), { id: `link:${randomUUID()}`, isDestroyed: () => false, send: () => undefined, deliver: () => true })
+        const handler = handlers.find(({ channel }) => channel.name === 'claudeHome.watchSubagents')!
+        const answer = (await handler.handle(input, { event: { sender: client } as never })) as { result: { ok: true; value: LinkedAnswer } }
+        const parsed = await claudeHomeWatchSubagents.output.safeParseAsync(answer)
+        expect(parsed.success).toBe(true)
+        expect(JSON.stringify({ t: 'result', id: 1, result: parsed.data }).length).toBeGreaterThan(1_000_000)
+        value = answer.result.value
+        client.emit('destroyed')
+        await delay(20)
+      })
+      return { value: value!, blocks }
+    }
+
+    it('holds the main thread at most 200 ms at the first answer, when the table grew, and after a restart of the index', { timeout: ms(120_000) }, async () => {
+      const speeds = [speedMs]
+      const longest: Record<string, number> = {}
+      for (const name of ['the first answer', 'the next one, the table grown by the first', 'after a restart of the index']) {
+        speeds.push(machineSpeedMs())
+        const { value, blocks } = await answered()
+        expect(value.files).toHaveLength(LINKED_ANSWER.agents)
+        longest[name] = blocks.maxMs
+        console.info(`[perf] the Subagents of a long Session for a Linked machine, ${name}: longest block ${blocks.maxMs} ms, p99 ${blocks.p99Ms} ms, ${(blocks.durationMs / 1000).toFixed(1)} s in all`)
+      }
+      const limit = BUDGET.maxMs * budgetScale(medianOf(speeds))
+      expect(Object.entries(longest).filter(([, maxMs]) => maxMs > limit)).toEqual([])
     })
   })
 

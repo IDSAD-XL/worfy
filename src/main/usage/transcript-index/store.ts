@@ -10,11 +10,12 @@
 //   HORIZON_MS is not saved: the widest window the ledger reads is a month.
 // - At a start each file is read back and trusted only as far as the transcript still is that file: one whose `dev:ino`
 //   changed is parsed anew; one that changed otherwise is read on, or parsed anew, by the rules of TranscriptCache.grow
-//   (the stamp, the first bytes). A file that does not parse, does not load, or is of another version is set aside (`set-aside/`) and the
-//   index builds its part again. One a worker died in while it loaded it is set aside too, so the next worker does not
-//   die there; one whose load the main process stopped, or the app's quit, is whole and stays (worfy-polish ticket 619:
-//   269 whole files went that way in three days), unless the next load is stopped in it as well. What is set aside, and a temporary file a write left behind (the app stopped in it), is
-//   removed at a start once older than KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
+//   (the stamp, the first bytes). A file that does not parse, does not load, or is of another version is set aside
+//   (`set-aside/`) and the index builds its part again. One a worker died in while it loaded it is set aside too, so the
+//   next worker does not die there; one whose load the main process stopped, or the app's quit, is whole and stays, unless
+//   the next load is stopped in it as well (worfy-polish ticket 619: 269 whole files were set aside in three days). What is
+//   set aside, and a temporary file a write left behind (the app stopped in it), is removed at a start once older than
+//   KEEP_ASIDE_MS: a version change would otherwise keep a whole old index forever.
 // - A file that cannot be removed (no permission; on Windows, open in another program) stops nothing: a warning, the
 //   other files are read, and the next start judges it again by the same rules and tries again.
 // - A file that cannot be saved (no space; on Windows, open in another program) does not stop the save of the others: it

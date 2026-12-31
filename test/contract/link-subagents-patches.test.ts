@@ -213,14 +213,14 @@ describe('what is kept of the masked Subagents from one read of a Linked machine
   function readsOf(session: LongSession, masking: HistoryMasking) {
     const handler = handlerOf(handlersOf(session, masking).handlers, 'claudeHome.subagents')
     const { client } = linkedClient(true)
-    const basis = vi.spyOn(HistoryMasker.prototype, 'basis', 'get')
+    const basis = vi.spyOn(HistoryMasker.prototype, 'basisOf')
     const text = vi.spyOn(HistoryMasker.prototype, 'text')
     return async () => {
       basis.mockClear()
       text.mockClear()
       const answer = (await handler.handle({ projectRoot: session.projectRoot, sessionId: session.sessionId }, { event: { sender: client } as never })) as SubagentsAnswer
-      expect(basis).toHaveBeenCalledTimes(1)
-      return { answer, basis: basis.mock.results[0]!.value as string, texts: text.mock.calls.length }
+      expect(basis).toHaveBeenCalled()
+      return { answer, basis: basis.mock.results.at(-1)!.value as string, texts: text.mock.calls.length }
     }
   }
   const lastTextOf = (answer: SubagentsAnswer, agentId: string) => answer.files.find((file) => file.agentId === agentId)?.finalText
@@ -245,7 +245,7 @@ describe('what is kept of the masked Subagents from one read of a Linked machine
     second.answer.files.forEach((file, n) => expect(file).toBe(first.answer.files[n]))
   })
 
-  it('does not hold after a detector setting changed, nor after the table grew: each Subagent is masked again', async () => {
+  it('does not hold after a detector setting changed: each Subagent is masked again; after the table grew, each one that holds the new value is (worfy-polish ticket 619)', async () => {
     const session = longSession()
     const [one, two] = session.running as [string, string]
     await appendToSubagent(session, one, 21)
@@ -271,8 +271,12 @@ describe('what is kept of the masked Subagents from one read of a Linked machine
     masking.store.saveTable(id, table)
     const grown = await read()
     expect(grown.basis).not.toBe(listed.basis)
-    expect(grown.texts).toBe(first.texts)
     expect(lastTextOf(grown.answer, two)).toBe('‹NAME_1›')
+    expect(grown.texts).toBeGreaterThan(0)
+    expect(grown.texts).toBeLessThan(first.texts / 10)
+    // The own word was found in the read before, so the table has it since then too.
+    const again = grown.answer.files.filter((file, n) => file !== listed.answer.files[n]).map(({ agentId }) => agentId)
+    expect(again.sort()).toEqual([one, two].sort())
   })
 })
 
