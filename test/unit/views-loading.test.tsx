@@ -496,6 +496,7 @@ describe('the table', () => {
   const RENDERER = join(import.meta.dirname, '../../src/renderer')
   /** The files that draw the kit's outlines or refusal and are not in VIEWS: a part of one there, or with tests of their own. */
   const ELSEWHERE: Record<string, string> = {
+    'acceptance/CheckPlace.tsx': 'acceptance-sitting.test.tsx',
     'agent-turn/SequenceView.tsx': 'sequence-view.test.tsx',
     'browser/BrowserProfiles.tsx': 'browser-profiles-window.test.tsx',
     'changes/DiffLoading.tsx': 'changes-view.test.tsx',
