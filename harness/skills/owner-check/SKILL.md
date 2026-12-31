@@ -151,8 +151,8 @@ What its output means:
   names the epic, the ticket, the item and the date, its "done" section is the same manual item with
   its `needs:` and `check:` lines, and it has no blockers. A line `**State:** …` says where the owner
   looked. Add the project's own sections to it (where in the code, what happens) by the project's
-  ticket conventions, in `language.docs`; keep its header lines and its item as they are: a later Pass on that item reads them to record `owner-check pass` on the item it
-  reworks, and ticks that one too. `rework ticket already there: …` — this Fail filed it before.
+  ticket conventions, in `language.docs`; keep its header lines and its item as they are: a later Pass
+  on that item reads them to record `owner-check pass` on the item it reworks, and ticks that one too. `rework ticket already there: …` — this Fail filed it before.
 - `note: … not recorded: …` — a Pass on a rework item could not reach the item it reworks (that ticket
   is gone, no item has the text now, the one that has it lacks the line of that Fail or failed by itself and has a rework of its own, or several have it and not exactly one of them waits after a Fail): tell the owner which item still waits for their word.
 

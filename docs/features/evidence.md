@@ -99,10 +99,17 @@ A manual item gets no line from the implementer, except that `video` line of a c
 owner did not give. With the hash, 16 hex digits of the text of the item the owner decided on (worfy adds it), it also
 refuses a number whose item has another text now; without it the number alone names the item. The same decision sent again adds no second line. On Pass it ticks the item `[x]`. On Fail it files a
 rework Ticket in the same Epic, with no blockers: its `Source:` line names the Epic, the Ticket, the item and the date, and
-its done section is the same manual item with its `needs:` line. A Pass on that item records `owner-check pass` on the
+its done section is the same manual item with its `needs:` and `check:` lines, so the same place opens again after the
+repair. A Pass on that item records `owner-check pass` on the
 item it reworks too, and ticks it. An item with the same words that lacks the line of that Fail, or that failed by itself
 and has a rework Ticket of its own, is not ticked, and the skill says why. `/worfy:owner-check list <file>` brings many Passes in one file worfy wrote: each item is recorded
-or refused by itself, and all of them go into one commit. An item that is closed or proved another way by then is refused, and so is one the owner failed since the click. The Pass on the last open item closes a Ticket without a `PR:` and a `Branch:` that nobody
+or refused by itself, and all of them go into one commit. An item that is closed or proved another way by then is refused, and so is one the owner failed since the click. `/worfy:owner-check list <N>` brings several decisions in the
+message itself, one line of JSON in a code block: each has its own verdict, words and hash of the item, and is recorded or
+refused by itself; a message that was not copied whole records nothing. worfy sends it for up to ten decisions at once, and
+splits it past 40,000 characters. An Orchestrator on Codex, one whose Harness is older than this form, and a template of
+your own get a message for each decision. A Fail of such a list may say where the owner looked, and the rework Ticket
+keeps it: `**State:** place text · step 2 · recipe ../checks/11-2.json · build 3f2a1b9c · picture 11-2.png on the owner's
+Machine`. A picture is named there without its path: the file stays on that Machine. The Pass on the last open item closes a Ticket without a `PR:` and a `Branch:` that nobody
 claimed (an Epic's acceptance Ticket) with `ticket done`, unless its `Question:` still waits for the owner's answer. A line whose words are "accepted by use, not checked: …" is no check
 somebody made: it comes from [Accept by use](acceptance.md#accept-by-use). In Full mode the lines of one day go into one documents PR, after `evidence-check
 --changed`; when that PR is open already, the skill first merges the base into its branch, and a conflict stops it with

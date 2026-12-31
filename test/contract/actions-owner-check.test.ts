@@ -416,7 +416,7 @@ describe('actions.ownerChecks: several decisions in one message (worfy-guided-ac
     const key = `ghp_${'aB3dE5fG7hJ9kL1m'.repeat(2)}N3pQ`
     // In JSON a line break is `\n`: an `n` right before the key.
     const secrets = [`the key is\n${key}`, `password="hunter2secret"`, `tab\t${key}, and\nacme`, `password: hunter2secret\nnext`]
-    const given = [...secrets.map((words, index) => decision(index + 2, { words })), decision(6, { verdict: 'fail', state: { recipe: '../checks/03-6.json', build: '3f2a1b9' } })]
+    const given = [...secrets.map((words, index) => decision(index + 2, { words })), decision(6, { verdict: 'fail', words: 'demo looks pale', state: { recipe: '../checks/03-6.json', build: '3f2a1b9' } })]
     expect(await h.invokeAll(given)).toMatchObject({ ok: true, value: { refused: [] } })
     await vi.waitFor(() => expect(h.messages()).toHaveLength(1), { timeout: ms(10_000) })
     const text = h.messages()[0]!
@@ -428,7 +428,7 @@ describe('actions.ownerChecks: several decisions in one message (worfy-guided-ac
       expect.stringMatching(/^password="‹\w+›"$/u),
       expect.stringMatching(/^tab\t‹\w+›, and\n‹\w+›$/u),
       expect.stringMatching(/^password: ‹\w+›\nnext$/u),
-      'words of 6',
+      'demo looks pale',
     ])
     expect(block.decisions[4]).toEqual(listed(given[4]!))
     h.releases.release('turn')
@@ -471,7 +471,7 @@ describe('actions.ownerChecks: several decisions in one message (worfy-guided-ac
       [],
       Array.from({ length: 11 }, (_, index) => decision(index + 1)),
       [decision(2, { verdict: 'maybe' })],
-      ...[{ place: 'page' }, { step: 4 }, { step: 0 }, { recipe: '../../x/03-2.json' }, { recipe: '03-2.json' }, { build: 'main' }, { picture: '../03-2.png' }, { picture: '/Users/user/03-2.png' }, { picture: '03-2.sh' }].map((state) => [decision(2, { state })]),
+      ...[{ place: 'page' }, { step: 4 }, { step: 0 }, { recipe: '../others/03-2.json' }, { recipe: '../chicks/03-2.json' }, { recipe: '03-2.json' }, { build: 'main' }, { picture: '../03-2.png' }, { picture: '/Users/user/03-2.png' }, { picture: '03-2.sh' }].map((state) => [decision(2, { state })]),
     ]) {
       const result = await h.invokeAll(given)
       expect(!result.ok && result.error, JSON.stringify(given).slice(0, 200)).toMatch(/actions\.ownerChecks: invalid input/)

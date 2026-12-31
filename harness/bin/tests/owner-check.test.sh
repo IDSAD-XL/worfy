@@ -604,7 +604,7 @@ look_ticket() { # <issues dir>: a ticket of three manual items, the third with n
     printf '%s\n' '# 02 — Look' '' 'Status: open' 'Blocked by: —' '' '## Done when' '' '- [ ] (manual) The list opens' '- [ ] (manual) The list closes' '- [ ] (manual) The colours read' '  - needs: mac stable' >"$F"
     recipe_of "$1" 02 3
 }
-DF="$(native "$T/a list")/decisions.json"
+mkdir -p "$T/a list"; DF="$(native "$T/a list")/decisions.json"
 STATE='{ place: "text", recipe: "../checks/02-3.json", step: 2, build: "3f2a1b9c", picture: "02-3.png" }'
 for sh in "${SHELLS[@]}"; do
     # In both modes: the second is refused for its text, and the first and the third stand; the Fail files its rework ticket.
@@ -643,7 +643,7 @@ run_decisions bash "$FR" FENV "$(native "$T")/no-such.json"
 [[ "$out" == "refused: the list cannot be read"*"EXIT=2"* ]] && ok "no file of decisions: exit 2" || bad "no file of decisions: [$out]"
 # A part of the state of another form is left out with a note, and the Fail is recorded all the same.
 I="$FR/.scratch/d-state/issues"; look_ticket "$I"
-decisions "$DF" d-state "[say(2, 3, 'fail', 'Too pale.', { state: { place: 'page', recipe: '../../x/02-3.json', step: 4, build: 'main', picture: '/Users/user/02-3.png' } }), say(2, 1, 'fail', '', { state: { place: 'text', step: 1, picture: '..\\\\02-1.png' } }), say(2, 2, 'fail', 'No.', { state: 'text' })]"
+decisions "$DF" d-state "[say(2, 3, 'fail', 'Too pale.', { state: { place: 'page', recipe: '../chicks/02-3.json', step: 4, build: 'main', picture: '/Users/user/02-3.png' } }), say(2, 1, 'fail', '', { state: { place: 'text', step: 1, picture: '..\\\\02-1.png' } }), say(2, 2, 'fail', 'No.', { state: 'text' })]"
 run_decisions bash "$FR" FENV "$DF"
 [[ "$out" == *"02 item 3 fail: recorded"$'\n'"  note: the state goes without its place"*"without its step"*"without its recipe"*"without its build"*"without its picture"*"02 item 1 fail: recorded"$'\n'"  note: the state goes without its picture"*"02 item 2 fail: recorded"$'\n'"  note: the state is left out"*"EXIT=0"* ]] \
     && ! grep -q 'State' "$I/03-rework-02-item-3.md" "$I/05-rework-02-item-2.md" && grep -qxF -- '**State:** place text · step 1' "$I/04-rework-02-item-1.md" && ! grep -q 'user/02-3' "$I"/*.md \
