@@ -6,6 +6,9 @@
 .w-sitting-strip {
   container: w-sitting / inline-size;
 }
+.w-sitting {
+  gap: var(--space-4);
+}
 .w-sitting-strip {
   flex: none;
   display: flex;

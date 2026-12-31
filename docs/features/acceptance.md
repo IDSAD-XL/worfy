@@ -35,7 +35,8 @@ manual items, usually after it. Terms are explained in [Concepts](concepts.md).
   Pipeline board of its Project ([Notifications](notifications.md)). A queue that has not answered by the time the
   notification stops waiting for its page counts as not holding it.
 
-Above the panes there may be cards that offer a whole Epic for one click (see [Accept by use](#accept-by-use)).
+Above the panes there may be the strip that opens the checks one after another (see [A Sitting](#a-sitting)), and cards
+that offer a whole Epic for one click (see [Accept by use](#accept-by-use)).
 
 **Two panes**, as in [Pull requests](pr-inbox.md). On the left, the groups that hold a row, each with its count;
 **In work** and **Older** are closed until the owner opens them by their title. A row shows:
@@ -355,6 +356,99 @@ line says only **merged #N** (or **merged** for a Ticket done without a PR) or *
   gh call per merged PR, no git process in a second cycle, at most three at once), `test/unit/git-ancestry.test.ts`,
   `test/contract/acceptance-stable-copy.test.ts` (a temporary worfy repository and Stable copy:
   in the copy, not in it, a commit not in the checkout, and no second gh call for a later snapshot).
+
+## A Sitting
+
+A Sitting is one go of the owner through their checks: worfy opens what to look at, says where to look, takes the answer
+and opens the next one. It works on the items that have a [Check recipe](evidence.md#check-recipes). Without one recipe in
+the queue there is no strip, and the view is as described above; any item can still be passed or failed in the panes.
+
+### Behaviour
+
+**The strip** stands above the panes: "6 checks are ready for you" and **Start checking, 6 checks**. Under it, three groups:
+
+- **worfy can open these**: the change can be looked at, the recipe fits the text of the item, the item has no Sent mark,
+  and its last Evidence line is not a `fail`. "Can be looked at" is wider than Ready to check: the Ticket is merged; or it
+  waits for the owner; or it is open, nobody has taken it, everything it is blocked by is done, and each of its items
+  that is not manual is proved. So the acceptance Ticket of an Epic is offered once the Epic is ready for it. The groups of the
+  queue stay as they are;
+- **These need more than a screen**, with the reason: "Needs the PC" (or the Mac, the Linux machine), "Needs your
+  sign-in", "Needs a week", "Needs macOS itself", "Needs a real Session". A check of worfy's own screens stands here too, "A
+  screen of worfy": worfy cannot open those yet; so does a recipe for a newer worfy;
+- **Could not be prepared**: the recipe is broken or was written for another text of the item, or its place is not there. **Ask
+  the agent to fix it** sends the Orchestrator of the Project the item, the file, the step and the error. While Autopilot runs in
+  the Project it is inactive, as Pass is.
+
+**A Sitting takes up to ten checks**, of every Project, by Project and Epic; inside an Epic texts first, then pictures, and
+last the line that the owner accepted the Epic.
+
+**One check.** On the left its place:
+
+- a section of the Epic's spec, of a Ticket or of an ADR, as the document stands in main;
+- one to four pictures side by side, with the theme of each and the commit they were made at. A click opens a picture over
+  the window;
+- the Epic as a whole: the owner's other checks of the Epic, each accepted or with the reason why it is not. While one is
+  open the first line says so: "2 checks of this Epic are still open".
+
+On the right **Look here** (what to do and what should be there), **Prepared by worfy**, what is not real about the
+place, and always "Nobody has judged the result yet: that is your answer". worfy never says that something works. Then the
+answers:
+
+- **Yes, it is right** and **Something is wrong**, inactive until the place is on the screen;
+- **Something is wrong** asks "What is wrong?" and cannot be saved without words. The step can be named. Under the field stands
+  what goes with the words: the place, the step, the commit, and in Full mode that the words go into the repository;
+- **Skip** is always active and sends nothing: the check stays in the list.
+
+No answer has a key. After each answer the focus stands on the title of the next check, so one Enter too many answers nothing, and
+neither does the second click of a double click. A section or a picture that is not there takes the check into Could not be prepared, and the
+next one opens. A document main could not read says why, with **Retry**.
+
+**Finish later** goes back to the list, which then says "You stopped at check 4 of 6", with **Continue, 3 left** and
+**Review answers**. A restart of worfy loses no answer. An answer that could not be written, on a full disk for example,
+is a toast, and the check stays on the screen with its words. Two windows show one Sitting; an answer from a window that lags
+behind is refused.
+
+**The summary** lists every answer with **Change** and says what they do: "After you send: 4 checks are closed, 1 rework
+Ticket is made from your words, 1 check stays in the list." Nothing goes before **Send 5 answers**. Then each answer goes to the Orchestrator of its Project
+as one "Record owner check": a Yes as Pass with the words `yes (prepared data: <what was shown>)`, a "Something is wrong" as
+Fail with the owner's words and the place. An answer whose item has other words by now does not go: "This check changed: look
+again". One that was refused stays in the summary with the reason.
+
+**While Autopilot runs** in a Project the owner can answer and press Send. The answers of that Project wait: "3 answers of
+<Project> go when Autopilot stops". They go by themselves once the Run has ended, each once, also when worfy was restarted
+in between; until then **Change** takes one back. When worfy stopped at the very moment an answer was on its way and nothing tells
+whether it arrived, the answer stays in the summary and says so, and worfy does not send it again by itself.
+
+A window on a Linked machine has neither the strip nor the three groups: a Sitting and its words belong to the Machine
+the owner sits at.
+
+### How it works
+
+Main reads the recipes. In Full mode a recipe comes from the same commit of the main branch as the Tickets, so one that is
+not merged says nothing; in Silent mode from the disk. A symbolic link is not read. The answer for a commit is kept, and the
+queue carries it in the field `recipe` of the item's row, which is left out of what a Linked machine gets.
+
+The Sitting is worfy's own state: `acceptance-sitting.json` in the data folder of each Project that has a check in it
+([ADR-0005](../adr/0005-worfy-own-state-inventory.md)): a hash of the item's text, the answer, the words, the step and the
+commit. The owner's words lie there until they are sent and no longer; the file is readable by the user alone, and goes when
+nothing is left in it. An answer is written before the window sees it taken. Each change has a number, and an answer names the
+number it saw. No log and no error text holds the words, and the calls of a Sitting are closed for the Assistant and for a
+Linked machine.
+
+### Implementation
+
+- `src/shared/acceptance/queue.ts` (`canBeChecked`), `src/shared/acceptance/sitting.ts` (the order, the texts of both sides),
+  `src/shared/acceptance/epic-line.ts` (the line that the owner accepted the Epic).
+- `src/main/acceptance/recipes.ts` (reading the recipes), `src/main/acceptance/sitting.ts` (the answers and their way out),
+  `src/main/acceptance/sitting-store.ts` (the file).
+- `src/renderer/acceptance/Sitting.tsx` (the strip, the groups and one check), `CheckPlace.tsx` (the place),
+  `SittingSummary.tsx`, `useSitting.ts` (the Sitting in the window), `sitting.css`.
+- Channels `acceptance.sitting.*` and `acceptance.askToFix` (`src/shared/ipc/acceptance.ts`), all `local`.
+- Tests: `test/unit/acceptance-queue.test.ts`, `test/unit/acceptance-sitting-rules.test.ts`,
+  `test/contract/acceptance-recipes.test.ts` (a commit, the disk, a symbolic link),
+  `test/contract/acceptance-sitting.test.ts` (kept across a restart, exactly once, Autopilot),
+  `test/unit/acceptance-sitting.test.tsx` (the screens), `test/e2e/acceptance-sitting.spec.ts` (from Start checking to Send in the
+  built app, screenshots at 1280 and 700 px in both themes).
 
 ## Accept by use
 

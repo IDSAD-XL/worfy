@@ -200,6 +200,10 @@ _Avoid_: script, test, guide, сценарий проверки
 Что worfy открывает по Check recipe: `text` — раздел spec-а, Ticket-а или ADR, `pictures` — снимки из Evidence, `app` — копия самой worfy на выдуманных данных.
 _Avoid_: screen, target, страница
 
+**Sitting**:
+Один подход владельца в виде Acceptance: до десяти проверок подряд, у которых worfy сама открывает Check place, с ответами, которые ещё не отправлены. Ответы лежат на этой Machine и уходят Orchestrator-ам только по **Send** ([страница Feature](docs/features/acceptance.md#a-sitting)).
+_Avoid_: Run, Session, review, сеанс
+
 **Flight Recorder**:
 Часть worfy, которая собирает факты Run-а из журнала Autopilot-а, транскриптов, GitHub и логов gate (у Project-а без PR — из файла отметок и git) и строит Run history; своего хранилища нет.
 _Avoid_: бортовой самописец, logger

@@ -259,7 +259,7 @@ function Check({ check, row, sitting }: { check: SittingCheck; row: AcceptanceIt
             >
               Save and go on
             </Button>
-            <Button onClick={() => setWrong(false)} data-testid="sitting-back-to-check">
+            <Button className="w-sitting-big" onClick={() => setWrong(false)}data-testid="sitting-back-to-check">
               Back to the check
             </Button>
           </div>
