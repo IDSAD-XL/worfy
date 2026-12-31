@@ -4,7 +4,8 @@
 .w-shell {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  /* A Check copy has its strip under the shell (check-copy/check-strip.css). */
+  height: calc(100vh - var(--check-strip-height, 0px));
   overflow: hidden;
   /* The rail of the sidebar, and all of a collapsed one: its 1 px border is in it. */
   --sidebar-rail-width: 48px;

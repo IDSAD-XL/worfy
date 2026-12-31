@@ -69,7 +69,8 @@ export function processLines(platform: NodeJS.Platform, systemRoot: string | und
   return start(file, args)
 }
 
-function isAlive(pid: number): boolean {
+/** Whether a process with this number is there, whoever's it is. */
+export function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0)
     return true
@@ -264,7 +265,12 @@ export class CheckCopy {
   private look(): void {
     if (this.ending !== null) return
     // A file the copy could not have written is set aside, and the check then ends by its time.
-    const said = readJsonFile(this.folder.answer, checkAnswerFileSchema)
+    let said
+    try {
+      said = readJsonFile(this.folder.answer, checkAnswerFileSchema)
+    } catch {
+      // Windows holds it for a moment, as the copy writes it: the next look reads it.
+    }
     if (said !== undefined && said.seq > this.seq) {
       this.seq = said.seq
       if (this.asked?.n === said.n && (said.answer.kind === 'shown' || said.answer.kind === 'failed')) this.asked = null

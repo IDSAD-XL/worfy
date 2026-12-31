@@ -102,6 +102,9 @@ export const CHECK_COPY_SERVICES = {
   followAppLinkPauses: off('shows system notifications'),
   startWindowsBackground: off('writes the login item of Windows, and keeps worfy running without a window'),
   installMemoryWatch: off('warns about Sessions of the whole computer'),
+  // The Check copies of the worfy that starts them.
+  sweepCheckCopies: off('ends the copies an earlier worfy left: a copy has none'),
+  startCheckCopySide: runs('what makes a worfy a Check copy: it does nothing in any other'),
   // Work that begins by itself.
   startSchedules: off('starts Sessions on a date'),
   continueCutOffRuns: off('goes on with Autopilot Runs'),

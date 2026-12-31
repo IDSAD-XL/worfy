@@ -151,7 +151,6 @@ export class CheckCopyDriver {
       of: checks.length,
       open: { view: recipe.open.view, node: recipe.open.session === undefined ? null : (laid.nodes.get(recipe.open.session) ?? null) },
       look: recipe.look,
-      prepared: recipe.prepared,
       notReal: recipe.notReal ?? '',
       refused: null,
     })

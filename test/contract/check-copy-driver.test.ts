@@ -141,7 +141,7 @@ describe('the window for a check of a screen', () => {
     const [first] = await ids()
     expect(await driver.show(first!)).toMatchObject({ check: first, state: 'opening', build: BUILD })
     expect(copy().asks).toEqual([
-      { n: 1, title: 'Check 1', ref: 'Shop · demo 01 · 1', at: 1, of: 3, open: { view: 'session', node: 'orch' }, look: [{ do: 'Look', see: 'A row' }], prepared: ['A Session'], notReal: 'No model answers', refused: null },
+      { n: 1, title: 'Check 1', ref: 'Shop · demo 01 · 1', at: 1, of: 3, open: { view: 'session', node: 'orch' }, look: [{ do: 'Look', see: 'A row' }], notReal: 'No model answers', refused: null },
     ])
     say({ kind: 'shown' })
     await until(() => expect(last()).toEqual({ check: first, state: 'shown', build: BUILD, left: null }))

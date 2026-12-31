@@ -45,7 +45,7 @@ function data(): CopyData {
   return { files: new Map(Object.entries(FILES).map(([name, text]) => [name, Buffer.from(text)])), data: read.data }
 }
 
-const ask = (n: number, over: Partial<CheckAsk> = {}): CheckAsk => ({ n, title: `Check ${n}`, ref: 'shop 03', at: n, of: 2, open: { view: 'canvas', node: null }, look: [{ do: 'Look', see: 'A row' }], prepared: [], notReal: 'The data is made up', refused: null, ...over })
+const ask = (n: number, over: Partial<CheckAsk> = {}): CheckAsk => ({ n, title: `Check ${n}`, ref: 'shop 03', at: n, of: 2, open: { view: 'canvas', node: null }, look: [{ do: 'Look', see: 'A row' }], notReal: 'The data is made up', refused: null, ...over })
 
 const system = (mode: string, over: Partial<CopySystem> = {}): CopySystem => ({
   ...appSystem(),

@@ -25,7 +25,6 @@ export const checkAskSchema = z.object({
   /** `node`: the Node of the Session to open; null for every other view. */
   open: z.object({ view: z.enum(RECIPE_VIEWS), node: z.string().nullable() }),
   look: z.array(z.object({ do: z.string(), see: z.string() })),
-  prepared: z.array(z.string()),
   notReal: z.string(),
   /** Why the answer `seq` was not taken: the check stands, with the words. Null when none was refused. */
   refused: z.object({ seq: z.number().int().positive(), text: z.string() }).nullable(),

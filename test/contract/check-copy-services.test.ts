@@ -2,7 +2,7 @@
 // with the mark and without it. The start without the mark is the control: it calls every one of the same functions, so a
 // service that is silent in the copy is silent because of the mark. And the table of src/main/check-copy-mode.ts is whole:
 // whatever index.ts uses in its start is a row of it, or one of the helpers named below, which start nothing.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ts from 'typescript'
@@ -19,11 +19,12 @@ const service = vi.hoisted(() => <T>(name: string, answer?: T) => (): T => {
   return answer as T
 })
 const electron = vi.hoisted(() => ({
-  on: vi.fn<(event: string, listener: (event?: unknown) => void) => void>(),
+  on: vi.fn<(event: string, listener: (event?: unknown, window?: unknown) => void) => void>(),
   exit: vi.fn<(code?: number) => void>(),
   quit: vi.fn(),
   setPath: vi.fn(),
   lock: vi.fn(() => true),
+  switches: vi.fn<(name: string) => void>(),
   windows: [] as string[],
 }))
 const stop = vi.hoisted(() => (): void => undefined)
@@ -42,6 +43,7 @@ vi.mock('electron', () => ({
     quit: electron.quit,
     getVersion: () => '1.2.3',
     getAppPath: () => '/nowhere',
+    commandLine: { appendSwitch: electron.switches },
   },
   Menu: { buildFromTemplate: (template: unknown) => ({ template }), setApplicationMenu: vi.fn() },
   BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null },
@@ -79,6 +81,7 @@ vi.mock('../../src/main/link/service', () => ({
 vi.mock('../../src/main/update/left-commands', async (load: Load) => over(load, { followCopyCommands: service('followCopyCommands', Promise.resolve()) }))
 vi.mock('../../src/main/ipc/update', async (load: Load) => over(load, { startUpdateChecks: service('startUpdateChecks', stop) }))
 vi.mock('../../src/main/update/harness-after-update', async (load: Load) => over(load, { installHarnessAfterUpdate: service('startHarnessAfterUpdate', new Promise(stop)) }))
+vi.mock('../../src/main/acceptance/check-copy', async (load: Load) => over(load, { sweepCheckCopies: service('sweepCheckCopies', Promise.resolve()) }))
 vi.mock('../../src/main/acceptance/stable-builds', async (load: Load) => over(load, { followUse: service('followUse') }))
 vi.mock('../../src/main/harness/status-line-app', async (load: Load) => over(load, { refreshLimitsBridge: service('refreshLimitsBridge') }))
 vi.mock('../../src/main/insights', async (load: Load) => over(load, { startInsights: service('startInsights', stop) }))
@@ -112,6 +115,9 @@ let folders = 0
 function copyEnv(without?: string): Record<string, string> {
   const copy = join(root, `c${++folders}`)
   for (const name of ['data', 'agent']) mkdirSync(join(copy, name), { recursive: true })
+  // What it is to show, from the worfy that started it: this process stands in for that one (check-copy-side.ts).
+  const ask = { n: 1, title: 'Check', ref: 'shop 03', at: 1, of: 1, open: { view: 'canvas', node: null }, look: [], notReal: '', refused: null }
+  writeFileSync(join(copy, 'ask.json'), JSON.stringify({ version: 1, parent: process.platform === 'win32' ? process.pid : process.ppid, ask }))
   const env: Record<string, string> = {
     WORFY_CHECK_COPY: '1',
     WORFY_DATA_DIR: join(copy, 'data'),
@@ -164,13 +170,23 @@ describe('the start of a Check copy', () => {
     expect(started.filter((name) => OFF.includes(name))).toEqual([])
     // And the copy is not an empty one: it follows the Tickets of its Project.
     expect(started).toContain('appAcceptance')
+    expect(electron.switches.mock.calls).toEqual([['use-mock-keychain']])
+    // Its window is told from the real one by its name, which the page does not change.
+    const window = { on: vi.fn<(event: string, listener: (event: { preventDefault: () => void }) => void) => void>(), setTitle: vi.fn() }
+    electron.on.mock.calls.filter(([event]) => event === 'browser-window-created').at(-1)![1]({ preventDefault: () => undefined }, window)
+    expect(window.setTitle).toHaveBeenCalledWith('worfy \u2014 check copy')
+    const preventDefault = vi.fn()
+    window.on.mock.calls.find(([event]) => event === 'page-title-updated')![1]({ preventDefault })
+    expect(preventDefault).toHaveBeenCalledOnce()
 
+    electron.switches.mockClear()
     vi.resetModules()
     started.length = 0
     electron.windows.length = 0
     await start({ ...copyEnv(), WORFY_CHECK_COPY: '' })
     await windowOpened()
     await vi.waitFor(() => expect([...new Set(started)].filter((name) => OFF.includes(name)).sort()).toEqual([...OFF].sort()), { timeout: ms(10_000) })
+    expect(electron.switches).not.toHaveBeenCalled()
   }, ms(60_000))
 
   it('without WORFY_DATA_DIR it ends before a module makes a store over the data folder', async () => {

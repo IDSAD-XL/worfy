@@ -8,6 +8,7 @@ import { ErrorBoundary } from './shell/ErrorBoundary'
 import { installAssistantOffer } from './assistant/offer-notice'
 import { installArchiveToasts } from './canvas/archive-toast'
 import { Canvas } from './canvas/Canvas'
+import { CheckStrip } from './check-copy/CheckStrip'
 import { installCanvasNotSavedToasts } from './canvas/not-saved-toast'
 import { installWindowErrors } from './diagnostics/window-errors'
 import { guardFileDrops } from './drop-guard'
@@ -95,6 +96,8 @@ export function App() {
       <QuittingDialog />
       {/* The tooltips of the inactive write actions on a read-only Linked machine (projects/read-only.ts). */}
       <HintTooltips />
+      {/* The strip of a second worfy opened for a check of a screen; nothing in every other one (check-copy/CheckStrip.tsx). */}
+      <CheckStrip />
     </>
   )
 }

@@ -8,6 +8,8 @@ import { bindingWorkflowOf } from '../shared/binding/resolve'
 import { quitGraceChanged } from '../shared/ipc/quit-grace'
 import { updateChanged } from '../shared/ipc/update'
 import { prInboxNotifyOf, sessionArchiveOf } from '../shared/settings/app-settings'
+import { sweepCheckCopies } from './acceptance/check-copy'
+import { startCheckCopySide } from './acceptance/check-copy-side'
 import { followUse } from './acceptance/stable-builds'
 import { sharedOrchestratorContinue, startOrchestrators } from './agent/app-orchestrators'
 import { madeRegistry, sharedLiveSessions, sharedRegistry } from './agent/app-registry'
@@ -214,6 +216,8 @@ function start(): void {
   // policy is set before anything can show the Dock icon.
   const quiet = quietWindows()
   for (const name of quiet.chromiumSwitches) app.commandLine.appendSwitch(name)
+  // A Check copy keeps no cookie worth a key: Chromium leaves the Keychain of the person alone.
+  if (isCheckCopy()) app.commandLine.appendSwitch('use-mock-keychain')
   if (quiet.activationPolicy !== null) app.setActivationPolicy(quiet.activationPolicy)
 
   // The second process quits; the running one comes to the front instead (not in quiet mode).
@@ -458,6 +462,8 @@ function start(): void {
       unlessCheckCopy('installLimitsRefresh', () => {
         installLimitsRefresh().then(onQuit, (error: unknown) => console.error('[limits] the usage refresh did not start', error))
       })
+      // A Check copy knows what it is to show before its window asks (worfy-guided-acceptance ticket 06).
+      if (isCheckCopy()) startCheckCopySide(endCheckCopy)
       // A page that fails to load is reported by createMainWindow itself, as step loadURL or
       // loadFile, and only for this first window; windows opened later only log such a failure.
       // A start at sign-in on Windows with the background on and an Active Schedule opens no window, only the tray icon
@@ -484,6 +490,10 @@ function start(): void {
       // network, and only once the start has succeeded: a start that failed opens nothing to the
       // network. Not a startup step: worfy runs without it (startLink).
       unlessCheckCopy('startLink', () => startLink())
+      // The Check copies an earlier worfy left when it fell over (worfy-guided-acceptance ticket 06): their processes and folders go.
+      unlessCheckCopy('sweepCheckCopies', () => {
+        void sweepCheckCopies(projectStore().list().map(({ id }) => projectStore().dataDir(id))).catch((error: unknown) => console.warn('[acceptance] the check copies of an earlier start were not removed', error))
+      })
 
       app.on('activate', () => {
         if (appWindows(BrowserWindow.getAllWindows()).length === 0) createMainWindow()

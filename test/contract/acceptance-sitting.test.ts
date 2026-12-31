@@ -465,8 +465,7 @@ describe('sending', () => {
 
   it('a screen was looked at in the worfy that runs: the line names that copy and its commit', async () => {
     const file = join(scratch, SHOP, 'tickets', 'demo', 'checks', '01-1.json')
-    const { open: _open, ...rest } = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
-    writeFileSync(file, JSON.stringify({ ...rest, place: 'app', open: { view: 'canvas' }, not_real: 'No Session runs' }))
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), place: 'app', open: { view: 'canvas' }, not_real: 'No Session runs' }))
     // Another service: a recipe that was read is read again only with a change of the Tickets.
     await acceptance.stop()
     acceptance = makeAcceptance()
