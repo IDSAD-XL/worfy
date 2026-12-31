@@ -302,6 +302,18 @@ describe('a press', () => {
       expect(phone.of('link.ping')).toHaveLength(2)
     })
 
+    it('asks once more when a new list was there before the refusal: nothing else would come', async () => {
+      const phone = await phoneOf(['lantern', ['a2']])
+      await phone.press()
+      await phone.link({ state: 'connecting', epoch: 2 })
+      await phone.link({ state: 'on' })
+      await phone.of('home.watch')[1]!.answer(phone.list(1, ['lantern', ['a2']]))
+      await phone.of('link.ping')[0]!.fail()
+      expect(phone.of('link.ping')).toHaveLength(2)
+      await phone.of('link.ping')[1]!.answer()
+      expect(phone.opened).toEqual([null, place])
+    })
+
     it('counts for the last of two presses: the sign asked for by the first says nothing about the second', async () => {
       const phone = await phoneOf(['lantern', ['a2']])
       await phone.press()

@@ -9,7 +9,13 @@ import XCTest
 
   /** What `ask` came to, in words, for as many as ask at once. */
   private func ask(_ token: DeviceToken, times: Int = 1) -> [Task<String, Never>] {
-    (0..<times).map { _ in Task { do { return try await token.ask { self.registered += 1 }.hex } catch { return error.localizedDescription } } }
+    // Without it a limit that does not work would stop the whole run instead of failing one test.
+    let end = Task {
+      try await Task.sleep(for: .seconds(20))
+      token.told(.failure(LinkError("the test has waited too long")))
+    }
+    addTeardownBlock { end.cancel() }
+    return (0..<times).map { _ in Task { do { return try await token.ask { self.registered += 1 }.hex } catch { return error.localizedDescription } } }
   }
   private func words(_ all: [Task<String, Never>]) async -> [String] {
     var words: [String] = []
@@ -47,6 +53,9 @@ import XCTest
     token.told(.success(Data([2])))
     let got = await words(next)
     XCTAssertEqual(got, ["02"])
+    // And a second silence ends like the first.
+    let again = await words(ask(token))
+    XCTAssertEqual(again, [silent[0]])
   }
 
   func testTheTimeOfOneQuestionDoesNotEndTheNext() async throws {
