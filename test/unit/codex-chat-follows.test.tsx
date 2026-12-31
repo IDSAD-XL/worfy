@@ -124,9 +124,12 @@ beforeEach(async () => {
   } as unknown as WorfyBridge
 })
 
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers()
   delete (globalThis as { worfy?: WorfyBridge }).worfy
+  // By a variable, as the modules of main above.
+  const removePath: string = '../remove'
+  ;((await import(/* @vite-ignore */ removePath)) as { removeTestTree(path: string): void }).removeTestTree(root)
 })
 
 /** Time goes on by `ms`, and what was asked is answered. */

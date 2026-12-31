@@ -41,6 +41,7 @@ const WAIT = { timeout: ms(10_000) }
 let scratch: string
 let repo: string
 let registry: SessionRegistry | null = null
+let layout: LayoutStore | null = null
 
 beforeEach(() => {
   scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-review-tool-')))
@@ -54,6 +55,9 @@ beforeEach(() => {
 afterEach(async () => {
   await registry?.closeAll()
   registry = null
+  // A layout.json written after the removal would make the folder again.
+  layout?.flushAll()
+  layout = null
   removeTestTree(scratch)
 })
 
@@ -151,8 +155,9 @@ describe('the way to start a review draft', () => {
     })
     const sessions = new SessionRegistry({ sessionsOf: () => claude })
     registry = sessions
+    layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
     const nodes = new NodeSessions({
-      layout: new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 }),
+      layout,
       projectPath: () => repo,
       registry: sessions,
       settings: new SessionSettingsStore((projectId) => join(scratch, 'data', projectId)),

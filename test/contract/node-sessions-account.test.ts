@@ -39,6 +39,7 @@ const WORK: SessionAccount = { account: 'work-0123456789', signInFingerprint: `s
 let scratch: string
 let repo: string
 let registries: SessionRegistry[] = []
+const layouts: LayoutStore[] = []
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-node-sessions-account-')))
@@ -52,6 +53,8 @@ beforeEach(() => {
 afterEach(async () => {
   for (const registry of registries) registry.closeAll()
   registries = []
+  // A layout.json written after the removal would make the folder again.
+  for (const layout of layouts.splice(0)) layout.flushAll()
   vi.unstubAllEnvs()
   await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
@@ -64,6 +67,7 @@ interface History {
 /** One run of the app; `project.account` is the account the Project uses now, changed by a test as settings.json would be. */
 function harness(options: { claude?: History; deps?: Partial<NodeSessionsDeps> } = {}) {
   const layout = new LayoutStore((projectId) => join(scratch, 'data', projectId), { delayMs: 0 })
+  layouts.push(layout)
   const starts: SessionStart[] = []
   const inner = claudeSessions(fakeQueryFactory({ scriptsDir, script: 'turn' }), { model: () => null, effort: () => null })
   const recording: SessionPart = {

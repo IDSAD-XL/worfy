@@ -74,8 +74,11 @@ vi.mock('../../src/main/storage/move', async (importOriginal) => {
 })
 
 const temps: string[] = []
+const made: PrReviewDrafts[] = []
 afterEach(() => {
   for (const window of windows) window.got.length = 0
+  // Their timers end with it: a later write would make the folder again after the removal.
+  for (const drafts of made.splice(0)) drafts.flushSync()
   for (const dir of temps.splice(0)) removeTestTree(dir)
 })
 
@@ -98,6 +101,7 @@ async function setup(over: Partial<PrReviewDraftsOptions> = {}, world?: GhWorld)
   mkdirSync(root, { recursive: true })
   const writes: number[] = []
   const drafts = new PrReviewDrafts({ profileDir: async () => ({ dir: profileDir, reason: null }), wrote: () => void writes.push(Date.now()), warn: () => undefined, ...over })
+  made.push(drafts)
   const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown) => unknown>()
   const ipc: IpcMainLike = { handle: (channel, listener) => void handlers.set(channel, listener) }
   await registerIpc(ipc, { modules: { './pr-review.ts': async () => prReviewHandlers({ drafts: () => drafts, root: () => root, changed: tellOtherWindows, ...(world === undefined ? {} : { github: () => (args) => world.run(args, root) }) }) }, isTrustedSender: appUrlMatcher({ indexHtml: INDEX_HTML }) })

@@ -126,6 +126,9 @@ afterEach(async () => {
   // Before the folder goes: the Layout store saves a moment after the last change, and a save
   // that came after the removal made the folder again.
   await saveLayoutNow()
+  // A test that ends with a write that cannot succeed leaves the store trying again: its next try
+  // finds the folder gone, makes it again and succeeds.
+  for (const { projectId } of store.unsaved()) store.forget(projectId)
   delete process.env.WORFY_DATA_DIR
   removeTestTree(scratch)
 })

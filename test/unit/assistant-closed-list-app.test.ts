@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { WAKE_ORCHESTRATOR_TEXT, wakeOrchestratorText } from '../../src/shared/assistant/actions'
 import type { ShownItem } from '../../src/shared/assistant/duties'
 import type { LimitWindow } from '../../src/shared/agent/limits'
@@ -83,10 +83,12 @@ const ITEM = {
 } as unknown as ShownItem
 
 let scratch: string
+const scratches: string[] = []
 let stop: (() => void) | null = null
 
 beforeEach(() => {
   scratch = mkdtempSync(join(tmpdir(), 'worfy-closed-list-app-'))
+  scratches.push(scratch)
   const data = join(scratch, 'data')
   mkdirSync(join(scratch, 'repo'))
   mkdirSync(join(data, PROJECT), { recursive: true })
@@ -107,7 +109,12 @@ afterEach(() => {
   stop?.()
   stop = null
   vi.unstubAllEnvs()
-  removeTestTree(scratch)
+})
+
+// The Limits and the Project store are one per process and write into the data folder of the first test to the end: a
+// folder removed after its test would be made again.
+afterAll(() => {
+  for (const folder of scratches.splice(0)) removeTestTree(folder)
 })
 
 describe('the closed list of the app and the pause of a Project', () => {

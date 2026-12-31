@@ -74,8 +74,10 @@ beforeEach(async () => {
   expect(projectStore().list().map((each) => each.id)).toEqual([first.id, project.id])
 })
 
-afterEach(() => {
+afterEach(async () => {
   for (const quit of electron.quit.splice(0)) quit()
+  // The journal of the Sessions the quit closed makes its folder again when it is written after the removal.
+  await (await import('../../src/main/agent/app-registry')).sessionStatesWritten()
   vi.doUnmock('../../src/main/agent/app-orchestrators')
   vi.doUnmock('../../src/main/agent/app-node-sessions')
   vi.doUnmock('../../src/main/integrations/session-set')

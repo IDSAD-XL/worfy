@@ -111,6 +111,8 @@ afterEach(async () => {
   await Promise.all(sessions.map((session) => session?.exited()))
   registry = undefined
   await saveLayoutNow()
+  // The journal of the Sessions closed above makes its folder again when it is written after the removal.
+  await (await import('../../src/main/agent/app-registry')).sessionStatesWritten()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
 })

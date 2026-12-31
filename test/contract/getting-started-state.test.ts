@@ -340,8 +340,11 @@ describe('startGettingStarted, in the app', () => {
 describe('the demo Orchestrator: step 3 over real Orchestrators on the fake agent', () => {
   const registries: SessionRegistry[] = []
 
+  const layouts: LayoutStore[] = []
   afterEach(() => {
     for (const registry of registries.splice(0)) registry.closeAll()
+    // A layout.json written after the removal would make the folder again.
+    for (const layout of layouts.splice(0)) layout.flushAll()
   })
 
   it('only a turn of the demo Project\'s Orchestrator marks step 3: not another Project\'s Orchestrator, not another Session of the demo', async () => {
@@ -362,6 +365,7 @@ describe('the demo Orchestrator: step 3 over real Orchestrators on the fake agen
     )
     const projects = new ProjectStore(data, runGit, () => Promise.resolve(null))
     const layout = new LayoutStore((projectId) => projects.dataDir(projects.get(projectId).id), { delayMs: 0 })
+    layouts.push(layout)
     const registry = new SessionRegistry(fakeQueryFactory({ scriptsDir: AGENT_SCRIPTS, script: 'turn' }))
     registries.push(registry)
     const orchestrators = new Orchestrators({

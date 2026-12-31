@@ -16,7 +16,7 @@ import { projectDirName } from '../../src/main/claude-home/registry'
 import { signInFingerprint } from '../../src/main/vendors/account'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { DEFAULT_ACTION_TEMPLATES } from '../../src/shared/projects/action-templates'
-import { removeTestTree } from '../remove'
+import { removeTestTree, saveLayoutNow } from '../remove'
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => '/nowhere', on: () => undefined },
@@ -75,8 +75,9 @@ beforeEach(() => {
   stand.registry = new SessionRegistry({ sessionsOf: () => claude, partsOf: () => STATIC_CLAUDE_PARTS })
 })
 
-afterEach(() => {
+afterEach(async () => {
   ;(stand.registry as SessionRegistry).closeAll()
+  await saveLayoutNow()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
 })

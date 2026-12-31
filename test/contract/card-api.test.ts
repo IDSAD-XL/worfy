@@ -558,7 +558,12 @@ describe('the cardApi handlers as the app runs them: the app\'s registry, Electr
       ])
       expect(prompts()).toHaveLength(1)
     } finally {
-      sharedRegistry().closeAll()
+      const { sharedRegistry: registryOf, sessionStatesWritten } = await import('../../src/main/agent/app-registry')
+      const sessions = registryOf().list().map((session) => registryOf().get(session.sessionId))
+      registryOf().closeAll()
+      await Promise.all(sessions.map((session) => session.exited()))
+      // The journal of their states makes its folder again when it is written after the removal.
+      await sessionStatesWritten()
       appLimits().stop()
       vi.restoreAllMocks()
       vi.unstubAllEnvs()
