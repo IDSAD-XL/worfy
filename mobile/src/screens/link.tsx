@@ -1,5 +1,6 @@
 // The first page of the app: the address and the code a computer shows. worfy-mobile ticket 03 finds the computers by itself.
 import { useState } from 'react'
+import { Keyboard } from 'react-native'
 import { parseLinkAddress } from '../../../src/shared/ipc/link'
 import { Button } from '../kit/button'
 import { Field } from '../kit/field'
@@ -16,6 +17,8 @@ export function LinkScreen() {
   async function link() {
     const typed = parseLinkAddress(address)
     if (!typed.ok) return setProblem(typed.error)
+    // With large letters the answer would stand under the keys, and the keys of a number have none that puts them away.
+    Keyboard.dismiss()
     setBusy(true)
     setProblem(await computer.pair(address.trim(), code))
     setBusy(false)
