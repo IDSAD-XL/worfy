@@ -34,7 +34,7 @@ export function withoutCommands<T extends Found>(text: string, found: readonly T
 
 ## 3. Знак кончает значение, только когда за ним стоит команда
 
-Code: `src/shared/masking/value-end.ts:102-107` · key lines: 104, 105, 107
+Code: `src/shared/masking/value-end.ts:94-99` · key lines: 96, 97, 99
 
 ```ts
   if (!matchesAt(text, MARKS, at)) return false
@@ -53,30 +53,30 @@ Code: `src/shared/masking/value-end.ts:102-107` · key lines: 104, 105, 107
 
 ## 4. Верные признаки команды
 
-Code: `src/shared/masking/value-end.ts:61-65` · key lines: 61, 65
+Code: `src/shared/masking/value-end.ts:58-62` · key lines: 58, 62
 
 ```ts
-      if (PATH.test(word) || VARIABLE.test(word)) return true
-      // `rm${IFS}-rf`, and `rm\nls` in a string of JSON. `r\m` is `rm` for a shell.
-      const names = [word.replace(/\$\{?IFS\b[^]*$|(?<=\w)\\+[nrt][^]*$/, ''), word.replaceAll('\\', '')]
-      const goesOn = matchesAt(text, GOES_ON, end)
-      return names.some((name) => isCommandName(name, goesOn)) || (goesOn && /^\$[a-z_]{3,}$/.test(word)) || (ANY_NAME.test(word) && matchesAt(text, ARGUMENT, end))
+  if (PATH.test(word) || VARIABLE.test(word)) return true
+  // `rm${IFS}-rf`, and `rm\nls` in a string of JSON. `r\m` is `rm` for a shell.
+  const names = [word.replace(/\$\{?IFS\b[^]*$|(?<=\w)\\+[nrt][^]*$/, ''), word.replaceAll('\\', '')]
+  const goesOn = matchesAt(text, GOES_ON, end)
+  return names.some((name) => isCommandName(name, goesOn)) || (goesOn && /^\$[a-z_]{3,}$/.test(word))
 ```
 
-- Что делает: слово за знаком — команда, если это путь, переменная, имя из списка или любое имя, за которым стоит опция, путь от корня или переменная.
-- Почему здесь: Masking не знает, читает ли текст shell. Первая версия принимала любое слово, похожее на имя, и открывала конец до 15 % случайных паролей.
-- Без него: `;deploy --all` остался бы скрыт, хотя это запуск программы, или `&rain&2024` из пароля был бы на виду.
+- Что делает: слово за знаком — команда, если это путь, переменная или имя из списка. Что стоит за незнакомым словом, не важно.
+- Почему здесь: Masking не знает, читает ли текст shell. Первая версия принимала любое слово, похожее на имя, вторая — любое имя с опцией за ним. Но в `curl -u bob:x1y2&rain -X POST` опция принадлежит curl, и конец пароля был на виду.
+- Без него: `;vault delete x` остался бы скрыт, хотя это запуск программы, или `&rain` из пароля был бы на виду.
 - Требование: [Что получает человек](../issues/618-masking-не-прячет-начало-следующей-команды.md#что-получает-человек)
-- Риски и пробелы test-ов: одно незнакомое слово без аргумента, `X;deploy`, скрыто, хотя запустится.
+- Риски и пробелы test-ов: имя, которого нет в списке, `X;deploy --all`, скрыто, хотя запустится; его аргументы видны.
 
 ## 5. Список имён
 
-Code: `src/shared/masking/command-names.ts:52-55` · key lines: 54
+Code: `src/shared/masking/command-names.ts:56-59` · key lines: 58
 
 ```ts
 export function isCommandName(name: string, goesOn: boolean): boolean {
   const lower = name.toLowerCase()
-  return SHORT.has(name) || NAMES.has(lower) || (goesOn && WORDS.has(name.length > 2 ? lower : name)) || FORMS.some((form) => form.test(name))
+  return SHORT.has(name) || NAMES.has(lower) || (goesOn && (WORDS.has(lower) || SHORT.has(lower))) || FORMS.some((form) => form.test(name))
 }
 ```
 
@@ -88,7 +88,7 @@ export function isCommandName(name: string, goesOn: boolean): boolean {
 
 ## 6. Подстановка остаётся на виду, значение вокруг неё скрыто
 
-Code: `src/shared/masking/value-end.ts:212-221` · key lines: 212, 216, 219
+Code: `src/shared/masking/value-end.ts:204-213` · key lines: 204, 208, 211
 
 ```ts
     } else if (text[i + 1] === '(' && (char === '$' || (!inQuotes && '<>'.includes(char)))) {
@@ -111,7 +111,7 @@ Code: `src/shared/masking/value-end.ts:212-221` · key lines: 212, 216, 219
 
 ## 7. В каких кавычках стоит значение
 
-Code: `src/shared/masking/value-end.ts:252-257` · key lines: 254, 255, 256
+Code: `src/shared/masking/value-end.ts:244-249` · key lines: 246, 247, 248
 
 ```ts
 function quoteBefore(text: string, start: number): Quote {
@@ -130,19 +130,19 @@ function quoteBefore(text: string, start: number): Quote {
 
 ## 8. Известный пароль не режется
 
-Code: `src/shared/masking/placeholders.ts:245-251` · key lines: 247, 248
+Code: `src/shared/masking/placeholders.ts:248-254` · key lines: 250, 251
 
 ```ts
   readonly knownAt = (text: string, at: number): number => {
-    let length = 0
-    for (const [placeholder, value] of this.withMarks) {
-      if (value.length > length && !this.rests.has(placeholder) && text.startsWith(value, at) && /^(?:$|[\s;&|<>()`'"$\\,}\]])/.test(text.slice(at + value.length, at + value.length + 1))) length = value.length
+    let known = 0
+    for (const [length, values] of this.withMarks) {
+      if (length > known && values.get(text.slice(at, at + length))?.some((placeholder) => !this.rests.has(placeholder)) && /^[.,:!?\u2026]{0,8}(?:$|[\s;&|<>()`'"$\\,}\]])/.test(text.slice(at + length, at + length + 9))) known = length
     }
-    return length
+    return known
   }
 ```
 
-- Что делает: говорит, что на этом месте текста стоит пароль, который таблица Session уже знает целиком. Правило команд начинает читать после него.
+- Что делает: говорит, что на этом месте текста стоит пароль, который таблица Session уже знает целиком. Правило команд начинает читать после него. Пароли лежат по длине, поэтому время не растёт с их числом. За паролем может стоять конец предложения.
 - Почему здесь: таблица знает пароль из текста с кавычками, а detectors видят только текущий текст.
 - Без него: пароль `x1y2&rm`, скрытый в кавычках, в следующей строке без кавычек показал бы `&rm`.
 - Требование: [Итог](../issues/618-masking-не-прячет-начало-следующей-команды.md#итог)
@@ -157,20 +157,20 @@ Code: `src/shared/masking/placeholders.ts:245-251` · key lines: 247, 248
 ## 10. Как проверено
 
 - Все названные в ticket-е формы — в `test/unit/masking-value-end.test.ts`. Без `withoutCommands` они красные.
-- Там же test на случайные пароли без кавычек: не больше 2 из 1000 показывают шесть знаков и больше. Первая версия на нём красная.
-- До и после сравнены на строках test-ов Masking, на 14 185 файлах репозитория и на 100 000 придуманных строк; числа и виды разницы — в «Итоге».
+- Там же test на случайные пароли без кавычек в десяти формах, в том числе с опцией, путём или переменной за паролем: не больше 2 из 1000 показывают шесть знаков и больше. Две первые версии правила на нём красные.
+- До и после сравнены на строках test-ов Masking, на 14 186 файлах репозитория и на 100 000 придуманных строк; числа и виды разницы — в «Итоге».
 - e2e и приложение на телефоне не запускались.
 
 - Требование: [Готово, когда](../issues/618-masking-не-прячет-начало-следующей-команды.md#готово-когда)
 
 ## Проверить себя
 
-1. Почему `DB_PASSWORD=X;deploy` скрыто целиком, хотя shell запустил бы `deploy`?
-   - Ответ: `deploy` нет в списке имён, и за ним нет аргумента. Это с той же вероятностью вторая половина пароля, вставленного без кавычек, а в сомнении значение скрыто.
-   - Строки: `src/shared/masking/value-end.ts:65`
+1. Почему в `DB_PASSWORD=X;deploy --all` слово `deploy` скрыто, хотя shell его запустил бы?
+   - Ответ: `deploy` нет в списке имён, а опция за ним может принадлежать команде перед паролем. Это с той же вероятностью вторая половина пароля, вставленного без кавычек, а в сомнении значение скрыто.
+   - Строки: `src/shared/masking/value-end.ts:62`
 2. Почему в `X;Kq8;rm -rf .` видно только `;rm -rf .`, а `;Kq8` скрыто?
    - Ответ: значение кончается у того знака, за которым стоит команда. `Kq8` само верного признака не имеет и может быть куском пароля.
-   - Строки: `src/shared/masking/value-end.ts:104-105`
+   - Строки: `src/shared/masking/value-end.ts:96-97`
 3. Что произойдёт с `"password": "X$(rm)Y"` в файле JSON?
    - Ответ: значение скрыто целиком: строку JSON shell не читает, и `$(rm)` в ней не запускается.
-   - Строки: `src/shared/masking/value-end.ts:254`
+   - Строки: `src/shared/masking/value-end.ts:246`
