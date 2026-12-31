@@ -83,8 +83,11 @@ The pages and what each is opened with are `Pages` in `src/App.tsx`. A new one i
 `useChat({ computer, project, node, session })` opens a chat while its page is there and gives its lines, its draft and what can be done with it.
 
 - **It is read from its end:** the last 512 KB of the file at the computer, and "Load earlier" as much again. What is said meanwhile comes live. The two
-  are joined by `src/shared/chat/followed-chat.ts`, where nothing goes missing and nothing stands twice. After a drop the file is read on from where the phone had it;
-  when more than 1 MB came meanwhile, the chat begins anew with its end.
+  are joined by `src/shared/chat/followed-chat.ts`, where nothing goes missing and nothing stands twice. After a drop, and when a turn ends, the file is read on from where the phone had it,
+  1 MB after the other. When more than 8 MB came meanwhile, or the file is another one, the chat begins anew with its end, and what was heard live above that goes too.
+  The same is done when one turn brings more than 5,000 events: the page says then that what was before is on the computer.
+- **A page is drawn at most 20 times in a second, and never for more than a third of the time** (`changed` in `chats.ts`): the time counts until React has drawn. Of a text that
+  still grows only its last part is read again (`growingBlocksOf`).
 - **`agent.follow` names every open chat,** so the computer sends the words of those alone. With no chat open it names none: then no event of any agent
   comes, only what waits for the person, of every chat.
 - **A message goes once.** `drafts.ts` writes into its file that one is on its way before it calls `agent.send`. What the computer refuses comes back into the field with
@@ -92,6 +95,9 @@ The pages and what each is opened with are `Pages` in `src/App.tsx`. A new one i
 - **What can be done now** says `footOf` in `chat-page.ts`: a field, "Continue" of a closed chat, or neither with Read only.
 - **The list holds its end** while something comes, until a finger moves it up; from then on nothing moves it (`src/kit/end-list.tsx`).
 - **A text of an agent** is read by `src/shared/chat/` and `src/kit/markdown/blocks.ts`. Links open http, https and mailto alone; a picture is its words.
+  Lists and quotes in each other move to the side six times at most; forty deep, the text stands there as it was written. A line that cannot be drawn does too (`src/kit/plain.ts`).
+- **A code block or a message of thousands of lines** shows its first 10,000 characters and "Show the other N characters". What the person opened is remembered by the key of its line (`src/kit/opened.ts`),
+  for the list draws one line into the place of another.
 - **A poll** is one line that leads to the computer. What waits for the person is a row that leads to the page `Need`.
 
 ## How an answer is sent

@@ -101,7 +101,10 @@ const LEAD = (): AgentEvent[] =>
 const OLD = (): AgentEvent[] =>
   script(300, me('The basket is empty after a reload. Keep it.'), step('Read', { file_path: 'src/basket/store.ts' }), step('Edit', { file_path: 'src/basket/store.ts' }), step('Bash', { command: 'npm test -- basket' }, 21), says('The basket keeps its goods now: it lies in the storage of the browser until the order is paid.'))
 
-/** So much text as an agent writes in a day: about `bytes`, of whole turns. */
+/**
+ * So much text as an agent writes in a day: about `bytes`, of whole turns. The list draws the answer to a turn into the place of
+ * one some turns away: however many those are, by threes and fives some table comes into the place of a table.
+ */
 function long(bytes: number): AgentEvent[] {
   const turns: AgentEvent[][] = []
   for (let size = 0, turn = 1; size < bytes; turn += 1) {
@@ -111,7 +114,7 @@ function long(bytes: number): AgentEvent[] {
       me(`What happens with ${about}?`),
       step('Read', { file_path: `src/returns/${turn}.ts` }, 1),
       step('Bash', { command: `npm test -- returns/${turn}` }, 20),
-      says(`Answer number ${turn}. The state of ${about} is \`open\`, and nothing else reads it.\n\n${turn % 5 === 0 ? TABLE : turn % 5 === 2 ? CODE : '- The page shows it at once.\n- The mail names it the next morning.'}\n\n${`The buyer sees ${about} in the list until the shop has the parcel. `.repeat(6)}`),
+      says(`Answer number ${turn}. The state of ${about} is \`open\`, and nothing else reads it.\n\n${turn % 5 === 0 || turn % 3 === 0 ? TABLE : turn % 5 === 2 ? CODE : '- The page shows it at once.\n- The mail names it the next morning.'}\n\n${`The buyer sees ${about} in the list until the shop has the parcel. `.repeat(6)}`),
     ).map((event) => (event.type === 'tool_result' ? { ...event, content: `line of a log of ${about}\n`.repeat(70) } : event))
     size += JSON.stringify(events).length
     turns.push(events)

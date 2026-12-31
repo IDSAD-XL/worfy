@@ -231,25 +231,31 @@ final class ChatTest: DemoHands {
   func testATableBeginsAtItsLeftWhateverWasDoneToAnother() throws {
     openChat("The list of returns, ", scene: "long")
     let tables = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Table: Order, Now, With the filter'"))
-    let field = field.frame.minY
-    let inSight = { tables.allElementsBoundByIndex.filter { $0.frame.minY > 200 && $0.frame.maxY < field - 40 } }
-    for _ in 0..<12 where inSight().isEmpty { up() }
-    let first = try XCTUnwrap(inSight().first)
-    let left = first.frame.minX
-    first.swipeLeft()
-    sleep(1)
-    XCTAssertLessThan(first.frame.minX, left - 20, "The table does not go to the side")
-    try shot("chat-table-side")
-    var seen = 0
-    for _ in 0..<40 where seen < 4 {
-      up(0.45)
-      // Not the one that was moved: it is under the field after two of these.
-      guard let next = inSight().first, next.frame.minX != left || tables.count > 0 else { continue }
-      if next.frame.minX != left && seen == 0 { continue }
-      XCTAssertEqual(next.frame.minX, left, accuracy: 1)
-      seen += 1
+    let answers = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Answer number '"))
+    appears(answers.firstMatch)
+    let bottom = field.frame.minY - 40
+    /** The table on the page, and the words over it: which one it is. */
+    func inSight() -> (table: XCUIElement, answer: String)? {
+      guard let table = tables.allElementsBoundByIndex.first(where: { $0.frame.minY > 260 && $0.frame.maxY < bottom }) else { return nil }
+      let top = table.frame.minY
+      guard let answer = answers.allElementsBoundByIndex.filter({ $0.frame.minY < top }).max(by: { $0.frame.minY < $1.frame.minY }) else { return nil }
+      return (table, answer.label)
     }
-    XCTAssertEqual(seen, 4, "Other tables did not come")
+    var left: CGFloat?
+    var seen = Set<String>()
+    // Each one that comes is moved to the side: so whichever place the list draws the next one into, a finger was there.
+    for _ in 0..<160 where seen.count < 14 {
+      guard let next = inSight(), !seen.contains(next.answer) else { up(); continue }
+      let place = next.table.frame.minX
+      XCTAssertEqual(place, left ?? place, accuracy: 1, "The table of \(next.answer), after \(seen.count) others")
+      left = place
+      seen.insert(next.answer)
+      next.table.swipeLeft()
+      sleep(1)
+      XCTAssertLessThan(try XCTUnwrap(inSight()).table.frame.minX, place - 20, "The table does not go to the side")
+      if seen.count == 1 { try shot("chat-table-side") }
+    }
+    XCTAssertEqual(seen.count, 14, "Other tables did not come")
   }
 
   /** What the person pasted and a file in the answer have 5,000 lines each. */
@@ -266,9 +272,17 @@ final class ChatTest: DemoHands {
     try shot("chat-lines-code")
     rest.element(boundBy: rest.count - 1).tap()
     sleep(3)
+    // The person reads on where they are.
     try shot("chat-lines-code-open")
-    let last = element("message")
-    XCTAssertTrue(last.exists)
+    XCTAssertFalse(link.isHittable, "The list went to its end")
+    // Down to the end of it: what a person says takes the list there. The file is there to its last line.
+    write("Thanks")
+    send.tap()
+    appears(own("Thanks"))
+    appears(text("I look at it now, and say here what I find."))
+    let line = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "next(5000, 'a word at the end of a line that is long')")).firstMatch
+    reachUp(line)
+    try shot("chat-lines-code-end")
   }
 
   /** The way of a person who hears the page: the button is reached in one jump, over rows that were never made. */
