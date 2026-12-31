@@ -100,7 +100,10 @@ function tell(what: string, act: () => void): void {
 
 /** One look at all addresses at once: it ends with the first that opens, or when none has. */
 interface Round {
-  asked: Set<string>
+  /** The addresses that have not answered yet. */
+  asking: Set<string>
+  /** How often an address was dialled, one that was dialled again included. */
+  dialled: number
   sockets: Set<Socket>
   failed: Opened[]
 }
@@ -217,7 +220,7 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       }
       this.stopRetry()
       this.stopRound()
-      const round: Round = { asked: new Set(), sockets: new Set(), failed: [] }
+      const round: Round = { asking: new Set(), dialled: 0, sockets: new Set(), failed: [] }
       this.round = round
       const { addresses } = this.about
       this.ask(round, [addresses[0], ...this.sightings().slice(0, MOST), ...addresses.slice(0, MOST)])
@@ -231,11 +234,15 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       else this.ask(this.round, fresh)
     }
 
-    /** Dials beside what is dialled already. */
+    /**
+     * Dials beside what is dialled already. An address that failed in this look is dialled again: worfy may be back there while
+     * another address keeps the look going. All in all no more than 2 * MOST times, whatever is announced.
+     */
     private ask(round: Round, addresses: (string | undefined)[]): void {
       for (const address of unique(addresses)) {
-        if (round.asked.has(address) || round.asked.size >= 2 * MOST) continue
-        round.asked.add(address)
+        if (round.asking.has(address) || round.dialled >= 2 * MOST) continue
+        round.asking.add(address)
+        round.dialled++
         const socket = dial({ address, path: CONNECT_PATH, within: waits.open, computer: this.id })
         round.sockets.add(socket)
         void socket.opened.then((opened) => this.answered(round, socket, address, opened))
@@ -244,6 +251,7 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
 
     private answered(round: Round, socket: Socket, address: string, opened: Opened): void {
       round.sockets.delete(socket)
+      round.asking.delete(address)
       if (opened.how === 'open') {
         if (round !== this.round) return socket.close()
         // The first one that opens is the one; the others are let go.
@@ -447,7 +455,9 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
       if (this.gone) return
       const { id, view } = this
       this.leave()
-      remember({ lastSeen: seenBut(id), removed: [...seen.get().removed.filter((one) => one.id !== id), { id, name: view.name }] })
+      // This is the last word on the link: a Forget that left the key here is not said beside it.
+      const { removed, forgotten } = unread(id)
+      remember({ lastSeen: seenBut(id), removed: [...removed, { id, name: view.name }], forgotten })
       change()
       await wire.drop(id).catch(() => undefined)
     }
@@ -648,7 +658,7 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
         return `${name} removed this phone`
       }
       if (opened.how === 'refused') return refusalOf(opened.status, opened.body, name)
-      if (opened.how === 'unreachable') return `Nothing answers at ${address}`
+      if (opened.how === 'unreachable') return opened.denied === true ? NO_NETWORK : `Nothing answers at ${address}`
       desk.about = { ...desk.about, addresses: unique([address, ...desk.about.addresses]) }
       try {
         await wire.keep(id, JSON.stringify(desk.about), null)
@@ -693,17 +703,21 @@ export function createComputers(wire: Wire, { build, waits = WAITS }: { build: s
 
     /**
      * Calls a channel of computer `id`. While it is connecting, the call waits. `again`: the call only reads, so it is asked again
-     * whenever the connection broke off before the answer: `epoch` may stay as it was, and the screen would wait for ever. Rejects with
-     * NotConnected when the computer is away, with Unanswered when the call was sent and may have been done.
+     * whenever the connection broke off before the answer and `epoch` is as it was: the screen would wait for ever. Once `epoch` has
+     * grown the screen reads anew itself. Rejects with NotConnected when the computer is away, with Unanswered when the call was sent
+     * and may have been done.
      */
     async call(id: string, channel: string, input: unknown, again: boolean): Promise<Result> {
       const desk = deskOf(id)
+      await desk.ready()
+      const { epoch } = desk.view
       for (let asked = 1; ; asked++) {
-        await desk.ready()
         try {
           return await linkOf(desk).call(channel, input)
         } catch (error) {
           if (!again || asked === ASKED_MOST || !(error instanceof Unanswered) || !error.ended) throw error
+          await desk.ready()
+          if (desk.view.epoch !== epoch) throw error
         }
       }
     },

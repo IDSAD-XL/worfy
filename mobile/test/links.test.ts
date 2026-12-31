@@ -18,7 +18,7 @@ import { type BenchMachine, LinkBench } from '../../test/contract/link-bench'
 import { ms } from '../../test/time-scale'
 import { type Computers, createComputers, NotConnected } from '../src/link/computers'
 import { type Waits, WAITS } from '../src/link/connection'
-import { WRONG_CODE } from '../src/link/pairing'
+import { NO_NETWORK, WRONG_CODE } from '../src/link/pairing'
 import { CONNECT_PATH, PAIR_PATH, PROTOCOL } from '../src/link/sockets'
 import { createTransport, MaybeDone } from '../src/link/transport'
 import { type NodeWire, nodeWire } from './node-wire'
@@ -217,6 +217,18 @@ describe('letting go', () => {
     wire.drop = () => Promise.reject(new Error('The phone could not delete the link'))
     await computers.forget(idOf(desk))
     expect(computers.get()).toMatchObject({ computers: [], forgotten: [{ name: 'desk', left: 'here' }] })
+  })
+
+  it('says one thing of a computer: that it removed the phone, once the key that was left has met it', async () => {
+    // Without another link the computer would not listen any more.
+    await bench.link(await bench.machine('attic'), desk)
+    const computers = await linked()
+    wire.drop = () => Promise.reject(new Error('The phone could not delete the link'))
+    await computers.forget(idOf(desk))
+    expect(computers.get().forgotten).toMatchObject([{ name: 'desk', left: 'here' }])
+    computers.front(false)
+    const again = await app(await nodeWire(wire))
+    await until(() => expect(again.get()).toMatchObject({ computers: [], removed: [{ name: 'desk' }], forgotten: [] }))
   })
 
   it('a phone that was removed hears it also at an address the person types', async () => {
@@ -490,6 +502,12 @@ describe('where the computer is', () => {
     await until(() => expect(viewOf(computers)).toMatchObject({ state: 'on', nearby: true, address: addressOf(desk) }))
     expect(wire.browsing).toBe(false)
     expect(await computers.setAddress(idOf(desk), addressOf(desk))).toBe('')
+  })
+
+  it('says what helps when iOS keeps the app out of the local network and the person types an address', async () => {
+    const computers = await linked()
+    wire.open = () => Promise.resolve({ how: 'unreachable', why: '', denied: true })
+    expect(await computers.setAddress(idOf(desk), '192.0.2.20:51234')).toBe(NO_NETWORK)
   })
 
   it('asks every address that is announced with the id of the computer: anybody in the network can announce it', async () => {

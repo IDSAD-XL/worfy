@@ -358,13 +358,18 @@ describe('the access a computer names', () => {
 })
 
 describe('a connection that broke off', () => {
-  /** No connection is taken while `at.gone`; `at.mute`: the computer is there and answers no call. */
+  /**
+   * No connection is taken while `at.gone`; `at.mute`: the computer is there and answers no call. With `at.says` it goes on with the
+   * stream after a drop, so `epoch` stays; without, it does not.
+   */
   function moody() {
-    const at = { gone: false, mute: false, calls: 0 }
+    const at: { gone: boolean; mute: boolean; calls: number; says?: (frame: object) => void } = { gone: false, mute: false, calls: 0 }
     const change = (demo: Wire): Partial<Wire> => ({
       open: (socket, to) => (at.gone ? Promise.resolve({ how: 'unreachable', why: '' }) : demo.open(socket, to)),
       send(socket, text) {
-        const { t, channel } = JSON.parse(text) as { t: string; channel?: string }
+        const { t, channel, id } = JSON.parse(text) as { t: string; channel?: string; id?: number }
+        const { says } = at
+        if (channel === 'link.continue' && says !== undefined) return queueMicrotask(() => says({ t: 'result', id, result: { ok: true, value: true } }))
         const reads = t === 'call' && channel === 'link.ping'
         if (reads) at.calls++
         if (!reads || !at.mute) demo.send(socket, text)
@@ -409,8 +414,9 @@ describe('a connection that broke off', () => {
 
   it('has a reading call asked again as often as it breaks off, until there is an answer', async () => {
     const { at, change } = moody()
-    const { computers, view, breaks } = await beside(change)
-    at.mute = true
+    const { computers, view, breaks, says } = await beside(change)
+    Object.assign(at, { mute: true, says })
+    const { epoch } = view()
     const read = computers.call(view().id, 'link.ping', undefined, true)
     const write = computers.call(view().id, 'link.ping', undefined, false).catch((error: unknown) => error)
     for (const calls of [2, 3, 4]) {
@@ -418,23 +424,42 @@ describe('a connection that broke off', () => {
       expect(at.calls).toBe(calls)
       if (calls === 4) at.mute = false
       breaks()
-      await vi.advanceTimersByTimeAsync(WAITS.longest)
+      await vi.advanceTimersByTimeAsync(5_000)
     }
     expect(await write).toBeInstanceOf(Unanswered)
     expect(await read).toMatchObject({ ok: true })
     expect(at.calls).toBe(5)
+    expect(view().epoch).toBe(epoch)
+    computers.front(false)
+  })
+
+  it('leaves it to the screen to read again when the stream did not go on', async () => {
+    const { at, change } = moody()
+    const { computers, view, breaks } = await beside(change)
+    at.mute = true
+    const { epoch } = view()
+    const settled = vi.fn()
+    void computers.call(view().id, 'link.ping', undefined, true).catch(settled)
+    await vi.advanceTimersByTimeAsync(0)
+    breaks()
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(view()).toMatchObject({ state: 'on', epoch: epoch + 1 })
+    expect(settled).toHaveBeenCalledExactlyOnceWith(expect.any(Unanswered))
+    expect(at.calls).toBe(1)
     computers.front(false)
   })
 
   it('does not have a reading call asked for ever when the answer itself ends each connection', async () => {
     const { at, change } = moody()
-    const { computers, view, breaks } = await beside(change)
-    at.mute = true
+    const { computers, view, breaks, says } = await beside(change)
+    Object.assign(at, { mute: true, says })
+    const { epoch } = view()
     const read = computers.call(view().id, 'link.ping', undefined, true).catch((error: unknown) => error)
-    // Twenty connections, with a pause of up to WAITS.longest before each.
-    for (let i = 0; i < 600; i++) {
-      await vi.advanceTimersByTimeAsync(1_000)
-      if (view().state === 'on') breaks()
+    // Twenty connections that hold for longer than WAITS.retry: the next one comes at once, and the stream goes on.
+    for (let i = 0; i < 20; i++) {
+      await vi.advanceTimersByTimeAsync(2 * WAITS.retry)
+      expect(view()).toMatchObject({ state: 'on', epoch })
+      breaks()
     }
     expect(await read).toBeInstanceOf(Unanswered)
     expect(at.calls).toBe(10)
@@ -465,5 +490,50 @@ describe('what Bonjour sees', () => {
     expect(asked.filter((address) => address === '192.0.2.20:51234')).toHaveLength(1)
     expect(asked).toEqual(expect.arrayContaining(['192.0.2.100:51234', '192.0.2.101:51234']))
     computers.front(false)
+  })
+
+  describe('while one address refuses at once and the other hangs', () => {
+    const HOME = '192.0.2.20:51234'
+    const AWAY = '100.64.0.20:51234'
+    /** The look after a drop: worfy is not at HOME while `at.gone`, and AWAY says nothing. */
+    async function looking() {
+      const at = { gone: false, asked: [] as string[] }
+      const stand = await beside((demo) => ({
+        open(socket, to) {
+          at.asked.push(to.address)
+          if (to.address === AWAY) return new Promise(() => undefined)
+          return at.gone ? Promise.resolve({ how: 'unreachable', why: 'refused' }) : demo.open(socket, to)
+        },
+      }))
+      at.gone = true
+      at.asked = []
+      stand.breaks()
+      await vi.advanceTimersByTimeAsync(10)
+      expect([...at.asked].sort()).toEqual([AWAY, HOME])
+      return { at, ...stand }
+    }
+
+    it('asks the first again as soon as worfy is back there', async () => {
+      const { at, computers, view, sees } = await looking()
+      sees([])
+      at.gone = false
+      sees([HOME, AWAY])
+      await vi.advanceTimersByTimeAsync(10)
+      expect(view()).toMatchObject({ state: 'on', address: HOME })
+      expect(at.asked.filter((address) => address === HOME)).toHaveLength(2)
+      expect(at.asked.filter((address) => address === AWAY)).toHaveLength(1)
+      computers.front(false)
+    })
+
+    it('does not ask without end, however often it is announced', async () => {
+      const { at, computers, sees } = await looking()
+      for (let i = 0; i < 100; i++) {
+        sees(i % 2 === 0 ? [HOME, AWAY] : [])
+        await vi.advanceTimersByTimeAsync(10)
+      }
+      expect(at.asked).toHaveLength(32)
+      expect(at.asked.filter((address) => address === AWAY)).toHaveLength(1)
+      computers.front(false)
+    })
   })
 })

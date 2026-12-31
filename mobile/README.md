@@ -50,8 +50,9 @@ const stop = transport.on(id, linkState, (state) => show(state))
 - **`epoch` of a computer** grows when what was subscribed there is gone: after a drop of more than ten seconds, and when the computer changed the access. A
   screen that names it in its effect (`[id, epoch]`) reads and subscribes again then, and only then.
 - A call made while the phone is connecting waits. One to a computer that is away ends at once with `NotConnected`: it was not sent.
-- A call that only reads is asked again after each drop until there is an answer or the computer is away, ten times at most. So a screen gets its
-  answer also when `epoch` did not grow. One that changes something ends with `MaybeDone`: nobody knows whether it was done.
+- A call that only reads is asked again after each drop while `epoch` is as it was, ten times at most: so a screen gets its answer also when it
+  has no reason to read again. When `epoch` has grown, the call fails, and the screen reads anew itself. A call that changes something ends with
+  `MaybeDone`: nobody knows whether it was done.
 - A listener that throws takes nothing from the others: the log of the app names its channel and the kind of the error, and no word of what came.
 - A call without an answer ends alone after 30 seconds. The connection ends only when the computer gives no sign of life at all.
 
