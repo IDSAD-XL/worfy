@@ -847,11 +847,7 @@ const SCENARIOS: readonly [string, () => Promise<void>][] = [
  */
 const RUNS_SCENARIOS = budgetMode(process.env) === 'full' || (process.env.CI === 'true' && process.platform === 'linux')
 
-/** The whole file runs: the first test below did. CI runs a new test of it again by its name (-t), and the scenarios are skipped then. */
-let wholeFile = false
-
 it('has a scenario for every file in test/perf/known/', async () => {
-  wholeFile = true
   const names = new Set(SCENARIOS.map(([name]) => name))
   expect([...(await readKnown()).keys()].filter((name) => !names.has(name))).toEqual([])
 })
@@ -859,8 +855,9 @@ it('has a scenario for every file in test/perf/known/', async () => {
 if (!RUNS_SCENARIOS) console.info('[perf] the budget scenarios are skipped: they run on Linux in CI and under pnpm test:perf')
 
 // On Linux in CI every scenario must have run: a wrong RUNS_SCENARIOS would skip them all, the ADR 0005 check with them, and stay green.
+// Not where CI runs the changed tests again by their names (WORFY_TESTS_BY_NAME, set by that step of ci.yml): it skips the scenarios on purpose.
 afterAll(() => {
-  if (wholeFile && process.env.CI === 'true' && process.platform === 'linux' && results.size < SCENARIOS.length) {
+  if (process.env.WORFY_TESTS_BY_NAME === undefined && process.env.CI === 'true' && process.platform === 'linux' && results.size < SCENARIOS.length) {
     throw new Error(`[perf] ${results.size} of ${SCENARIOS.length} budget scenarios ran on Linux in CI`)
   }
 })
