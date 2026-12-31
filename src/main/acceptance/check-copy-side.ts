@@ -137,15 +137,21 @@ export function startCheckCopySide(exit: () => void): void {
 /** The side of the copy this worfy is; undefined in every other worfy. */
 export const appCheckCopySide = (): CheckCopySide | undefined => (isCheckCopy() ? side : undefined)
 
-/** Takes the picture of the window for a "Something is wrong". False: the system gave none. */
-export async function takePicture(of: CheckCopySide, capture: () => Promise<Pick<NativeImage, 'isEmpty' | 'toPNG'>>): Promise<boolean> {
+/** How long the system has for the picture: the person waits for the field to write in. */
+const PICTURE_WITHIN_MS = 3_000
+
+/** Takes the picture of the window for a "Something is wrong". False: the system gave none, or not in time. */
+export async function takePicture(of: CheckCopySide, capture: () => Promise<Pick<NativeImage, 'isEmpty' | 'toPNG'>>, within = PICTURE_WITHIN_MS): Promise<boolean> {
   of.keep(null)
+  let timer: NodeJS.Timeout | undefined
   try {
-    const image = await capture()
-    if (image.isEmpty()) return false
+    const image = await Promise.race([capture(), new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), within)))])
+    if (image === null || image.isEmpty()) return false
     of.keep(image.toPNG())
     return true
   } catch {
     return false
+  } finally {
+    clearTimeout(timer)
   }
 }

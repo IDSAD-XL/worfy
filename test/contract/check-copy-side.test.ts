@@ -137,6 +137,13 @@ describe('the picture of "Something is wrong"', () => {
     start()
     expect(await takePicture(side, image(true))).toBe(false)
     expect(await takePicture(side, () => Promise.reject(new Error('no window')))).toBe(false)
+    // A window that is not painted may never give one: the person still gets the field for the words.
+    let late: (picture: Awaited<ReturnType<ReturnType<typeof image>>>) => void = () => undefined
+    expect(await takePicture(side, () => new Promise((resolve) => (late = resolve)), 20)).toBe(false)
+    late(await image()())
+    await new Promise((resolve) => setImmediate(resolve))
+    side.say(1, wrong(true))
+    expect(answer()).toMatchObject({ answer: { picture: false } })
     await takePicture(side, image())
     put(ask(2))
     await until(() => expect(asks).toHaveLength(2))

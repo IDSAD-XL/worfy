@@ -244,7 +244,7 @@ function Wrong({ ask, words, onWords, step, onStep, picture }: WrongProps) {
             Attach this picture
           </Checkbox>
         )}
-        <span className="w-acc-muted">{picture === null ? 'Your words go into the Ticket.' : 'Your words go into the Ticket. The picture is this window as it was when you pressed; it stays on this computer.'}</span>
+        <span className="w-acc-muted">{picture === null ? 'Your words go into the Ticket.' : 'Your words go into the Ticket. The picture is this window as it was when you pressed; only the agent gets it.'}</span>
       </div>
     </>
   )

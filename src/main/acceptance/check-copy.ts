@@ -24,6 +24,13 @@ import { CHECK_COPIES, copyFolder, copyGit, layOut, makeRepository, type CopyDat
 /** The argument that names the folder of a copy in its command line; the program itself reads it nowhere. */
 export const copyArgument = (id: string): string => `--worfy-check-copy=${id}`
 
+/**
+ * The arguments of a copy of its own. macOS keeps the windows of a program by its name, in the account of the person, and a
+ * copy has the name of the real worfy: left to itself it would open that one's windows, and after a kill the real one would ask at its
+ * next start whether to open the copy's. The argument is for this process alone.
+ */
+export const copyArguments = (id: string, platform: NodeJS.Platform): string[] => [copyArgument(id), ...(platform === 'darwin' ? ['-ApplePersistenceIgnoreState', 'YES'] : [])]
+
 /** How long the copy has to show a check, from the moment it was asked. */
 export const SHOWN_WITHIN_MS = 60_000
 /** How often each side looks at the file of the other. */
@@ -185,7 +192,7 @@ export class CheckCopy {
       await makeRepository(folder, env, system.git)
       const ask = first(laid)
       writeAsk(folder, ask)
-      const child = system.spawn(system.execPath, [...system.args, copyArgument(id)], {
+      const child = system.spawn(system.execPath, [...system.args, ...copyArguments(id, system.platform)], {
         cwd: folder.root,
         env,
         stdio: ['ignore', 'ignore', 'pipe'],

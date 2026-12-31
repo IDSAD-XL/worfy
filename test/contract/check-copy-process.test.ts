@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appSystem, CheckCopy, type CopyEvents, type CopySystem, copyArgument, lastLines, leftCopies, PROCESS_LINES_SCRIPT, processLines, SHOWN_WITHIN_MS, sweepCheckCopies } from '../../src/main/acceptance/check-copy'
+import { appSystem, CheckCopy, type CopyEvents, type CopySystem, copyArgument, copyArguments, lastLines, leftCopies, PROCESS_LINES_SCRIPT, processLines, SHOWN_WITHIN_MS, sweepCheckCopies } from '../../src/main/acceptance/check-copy'
 import type { CopyData } from '../../src/main/acceptance/check-copy-folder'
 import { readRecipeData } from '../../src/shared/acceptance/recipe'
 import type { CheckAsk } from '../../src/shared/ipc/check-copy'
@@ -102,7 +102,11 @@ describe('a Check copy', { timeout: ms(60_000) }, () => {
     const { root } = copy.folder
     expect(join(root, '..')).toBe(join(dataDir, 'check-copy'))
     if (process.platform !== 'win32') expect(statSync(root).mode & 0o777).toBe(0o700)
-    expect(JSON.parse(readFileSync(join(root, 'arguments.json'), 'utf8'))).toEqual([copyArgument(root.slice(-12))])
+    expect(JSON.parse(readFileSync(join(root, 'arguments.json'), 'utf8'))).toEqual(copyArguments(root.slice(-12), process.platform))
+    // macOS keeps the windows of a program by its name, and both are worfy: a copy that was killed would leave the next start
+    // of the real one a question about them.
+    expect(copyArguments('k1', 'darwin')).toEqual([copyArgument('k1'), '-ApplePersistenceIgnoreState', 'YES'])
+    expect(copyArguments('k1', 'win32')).toEqual([copyArgument('k1')])
     const env = JSON.parse(readFileSync(join(root, 'environment.json'), 'utf8')) as Record<string, string>
     expect(env).toMatchObject({ WORFY_CHECK_COPY: '1', WORFY_DATA_DIR: join(root, 'data'), WORFY_CLAUDE_HOME: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), WORFY_AGENT_SCRIPT: 'check-copy' })
     // A variable of this process that the list does not name.
