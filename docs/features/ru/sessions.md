@@ -1335,7 +1335,9 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Неотправленное сообщение, которое ждёт рядом со своим полем | `src/renderer/session/ApartMessage.tsx` |
 | Строки перед потерей cache: правила, строка над полем, hook-и cache, что даёт ledger | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
 | Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/shared/chat/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
-| Store в renderer, соединение прошлых и live-событий | `src/renderer/session/store.ts` |
+| Store в renderer: live-события каждого Session-а, таймеры, шаги, которые держит Sequence view | `src/renderer/session/store.ts` |
+| Что событие делает с состоянием чата; соединение прошлых и live-событий | `src/shared/chat/session-log.ts`, `src/shared/chat/past-and-live.ts` |
+| Чат клиента, который отключался: услышанное с `agent.follow` и прочитанное из файла, каждое событие один раз | `src/shared/chat/followed-chat.ts` (тесты: `test/unit/followed-chat.test.ts`) |
 | Карточки; почему Claude Code спрашивает, простыми словами | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
 | Опросы: раунд, текст ответа и его обратное чтение; какие сообщения — опросы и их состояние; опрос в чате; вызванный skill в Session Codex | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; для поиска `src/renderer/polls/poll-find.ts`, для щелчка в Needs you `src/renderer/polls/poll-jump.ts`; для skill-а `src/main/vendors/codex/items.ts`, `src/main/vendors/codex/history.ts` |
 | Элементы под полем ввода, находятся через glob | `src/renderer/session/composer/` |
@@ -1549,8 +1551,8 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 | Подписки renderer | `src/renderer/push.ts` |
 | Состояние в renderer, свёртка, подписи | `src/renderer/claude-home/subagents.ts` |
 | Строка статуса работающего Subagent-а | `src/shared/chat/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
-| Шаги работающего Subagent-а | `src/renderer/session/store.ts` (`steps`), `src/shared/chat/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
-| Вызовы, которые пропустил Auto-approval All | `src/shared/chat/approved-calls.ts`, `src/renderer/session/store.ts` (`approved`) |
+| Шаги работающего Subagent-а | `src/shared/chat/session-log.ts` (`steps`), `src/renderer/session/store.ts` (`holdSubagentSteps`), `src/shared/chat/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
+| Вызовы, которые пропустил Auto-approval All | `src/shared/chat/approved-calls.ts`, `src/shared/chat/session-log.ts` (`approved`) |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 

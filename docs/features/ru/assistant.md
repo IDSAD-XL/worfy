@@ -1454,7 +1454,7 @@ Assistant-а: Orchestrator, Session Node-ы, Session-ы Autopilot-а, Product Se
 | Работает ли чат: для перезапуска и выхода | `src/main/assistant/session/chat-work.ts` |
 | Чат, который может всё: его опции, что ему можно сейчас, факты, которые ему говорят | `src/main/vendors/claude/assistant-chat-options.ts`, `src/main/assistant/session/freedom.ts`, `src/main/assistant/session/facts.ts`, `src/main/assistant/session/facts-app.ts` |
 | Две очереди, предел тишины | `src/main/assistant/session/lane.ts`, `src/main/assistant/session/silence.ts` |
-| Шаги ответа: что считается шагом, где они лежат, полоса над ответом | `src/main/assistant/session/chat-steps.ts`, `src/main/assistant/window/steps.ts`, `src/renderer/assistant/ChatSteps.tsx`, `src/renderer/assistant/useChatStrips.ts`, `src/renderer/work-strip/`, канал `assistant.steps` |
+| Шаги ответа: что считается шагом, где они лежат, полоса над ответом | `src/main/assistant/session/chat-steps.ts`, `src/main/assistant/window/steps.ts`, `src/renderer/assistant/ChatSteps.tsx`, `src/renderer/assistant/useChatStrips.ts`, `src/renderer/work-strip/`, `src/shared/chat/steps.ts`, канал `assistant.steps` |
 | Stop и сообщения, которые ждут | `src/main/assistant/window/view.ts`, каналы `assistant.stop` и `assistant.unsend` |
 | Дела и вопросы в ответе: запись, карточки, опрос, инструкция чата для того и другого | `src/shared/live-blocks/parse.ts`, `src/renderer/live-blocks/Tasks.tsx`, `src/renderer/assistant/Answer.tsx`, `src/renderer/assistant/chat-polls.ts`, `src/main/mcp/agent-instructions-chat-blocks.md` |
 | Что Claude Code спрашивает в чате | `src/main/assistant/session/question.ts`, `src/renderer/assistant/ChatQuestion.tsx`, канал `assistant.answer` |
