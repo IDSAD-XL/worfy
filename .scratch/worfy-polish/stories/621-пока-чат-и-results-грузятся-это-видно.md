@@ -77,7 +77,7 @@ export function historyRead(state: TranscriptState, root: string, sessionId: str
 
 ## 5. Чат не говорит «пусто», пока не знает, какую Session читать
 
-Code: `src/renderer/session/SessionView.tsx:283-290` · key lines: 283, 286, 287, 289
+Code: `src/renderer/session/SessionView.tsx:284-291` · key lines: 284, 287, 288, 290
 
 ```tsx
   const told = projects !== undefined && savedLayout !== undefined && (view !== undefined || savedNode === undefined || savedNode.kind === ORCHESTRATOR_KIND || viewsAnswered)
