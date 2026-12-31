@@ -29,7 +29,9 @@ Source: остатки worfy-polish 610 (review)
 ## Готово, когда
 
 - [ ] На каждый верный пункт — test, красный без правки, и mutant в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/terminal-ai-assist.test.ts test/unit/assistant-closed-list.test.ts test/unit/assistant-summary-app.test.ts test/unit/assistant-wake-app.test.ts test/unit/insights-causes-app.test.ts test/unit/insights-causes.test.ts test/unit/terminal-ai-fix-button.test.tsx test/unit/terminal-ai-limits-gate.test.ts test/unit/terminal-ai-request.test.tsx test/unit/toasts.test.ts` exit 0, each file with --repeats 9; 28 red on the code before the change · mac - · 83bf871c75093a16a9b8b51477bcd479d1836053
 - [ ] Список вызовов из пункта 5 стоит в «Итог».
+  - evidence: commit pass · docs(615): the result of the ticket and its Code story · - - · 83bf871c75093a16a9b8b51477bcd479d1836053
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Итог
