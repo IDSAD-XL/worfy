@@ -908,7 +908,8 @@ jobs:
     needs: changes
     if: fromJSON(needs.changes.outputs.expect)['mobile-ios']
     runs-on: xcode-27
-    timeout-minutes: 45
+    # Usually about 40; on a slow runner the Simulator alone takes minutes to install and to start the app.
+    timeout-minutes: 90
     env:
       # The newest release of Xcode on the runner that has a Simulator with its own iOS; the default one there, 27.1, has
       # none for an iPhone 17. The runner keeps every minor version of Xcode 27.

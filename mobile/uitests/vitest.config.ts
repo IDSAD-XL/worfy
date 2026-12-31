@@ -8,6 +8,8 @@ export default defineConfig({
     name: 'uitest',
     environment: 'node',
     include: ['mobile/uitests/simulator.test.ts'],
+    // Each test by its name as it ends: a run that is cut off says how far it came.
+    reporters: ['verbose'],
     // xcodebuild starts a Simulator, which alone takes minutes on a cold machine. A test that ran out of its time would leave its
     // xcodebuild behind, and the next one would press in the same Simulator.
     testTimeout: 20 * 60_000,
