@@ -65,11 +65,12 @@ export function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: 
 
 /**
  * The outlines of `count` tiles in the grid `className` of the place, each as large as a tile (ResultTileButton): the
- * list is not read yet. Library shows them too (results/Library.tsx).
+ * list is not read yet. Library shows them too (results/Library.tsx), with the outline of a day's title over them: `head`.
  */
-export function ResultTilesLoading({ count, className, layout, testId }: { count: number; className: string; layout?: ResultsLayout; testId: string }) {
+export function ResultTilesLoading({ count, className, layout, testId, head = null }: { count: number; className: string; layout?: ResultsLayout; testId: string; head?: ReactNode }) {
   return (
     <Skeleton what="the Results" testId={testId}>
+      {head}
       <div className={className} data-layout={layout}>
         {Array.from({ length: count }, (_, at) => (
           <div key={at}>

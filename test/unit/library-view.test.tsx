@@ -604,6 +604,8 @@ describe('Library: opening a Result', () => {
     mountLibrary(null)
     const outlines = within(library()!).getByTestId('library-loading')
     expect(outlines.querySelectorAll('.w-library__tiles .w-results__frame').length).toBeGreaterThanOrEqual(4)
+    // Over them the room of a day's title, so the tiles do not move down when it comes.
+    expect(outlines.querySelector('.w-library__day-title')).not.toBeNull()
     expect(within(library()!).queryByText('No Results yet.')).toBeNull()
     cleanup()
     mountLibrary([])

@@ -45,7 +45,7 @@ import { KIND_LABELS, pictureKey, resultAge, tileLabel } from '../project-panel/
 import type { WorkDetail } from '../project-panel/work-sections'
 import { useKeptFocus } from '../theme/kept-focus'
 import { Dialog } from '../theme/kit/Dialog'
-import { LoadFailed } from '../theme/kit/Skeleton'
+import { LoadFailed, SkeletonBlock } from '../theme/kit/Skeleton'
 import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { Select } from '../theme/Select'
 import { closeLibrary, useLibrary } from './library-store'
@@ -472,7 +472,17 @@ export function LibraryView({ projectId, results, failure = null, initialFilter,
             <NearContext.Provider value={watch}>
               {view === null ? (
                 failure === null ? (
-                  <ResultTilesLoading count={LOADING_TILES} className="w-library__tiles" testId="library-loading" />
+                  <ResultTilesLoading
+                    count={LOADING_TILES}
+                    className="w-library__tiles"
+                    testId="library-loading"
+                    head={
+                      <p className="w-library__day-title w-library__day-title--loading">
+                        <SkeletonBlock className="w-skeleton__block--line" style={{ width: 48 }} />
+                        {'\u00a0'}
+                      </p>
+                    }
+                  />
                 ) : (
                   <LoadFailed text="The Results were not read" reason={failure} onRetry={() => readResultsAgain(projectId)} />
                 )
