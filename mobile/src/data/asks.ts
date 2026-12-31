@@ -20,7 +20,7 @@ import { NotConnected } from '../link/computers'
 import { Unanswered } from '../link/connection'
 import { MaybeDone, type Transport } from '../link/transport'
 import { tellAutopilot } from './autopilot'
-import { type ComputerHome, type HomeStore, NO_HOME } from './home'
+import { type HomeStore, NO_HOME } from './home'
 import { type AskPlace, askPlace, isClosed, keyOf, NotDone, type Way } from './needs'
 import { isSent, standsOf } from './projects'
 
@@ -126,8 +126,8 @@ export function createWays({ transport, home, nameOf, settle = 15_000 }: { trans
     return ask !== undefined && !isSent(ask)
   }
 
-  /** Resolves once a list of after `before` says that the thing is gone; false when none did in time. */
-  const goes = (place: AskPlace, before: ComputerHome | undefined): Promise<boolean> =>
+  /** Resolves once a list says that the thing is gone; false when none did in time. It was there right before the press (`waits`), so such a list is newer. */
+  const goes = (place: AskPlace): Promise<boolean> =>
     new Promise((done) => {
       const end = (went: boolean): void => {
         stop()
@@ -135,9 +135,8 @@ export function createWays({ transport, home, nameOf, settle = 15_000 }: { trans
         done(went)
       }
       const look = (): void => {
-        const now = home.get().get(place.computer)
         const { project, ask } = here(place)
-        if (now !== before && now?.fresh === true && project !== undefined && standsOf(project, ask !== undefined, false) === 'gone') end(true)
+        if (home.get().get(place.computer)?.fresh === true && project !== undefined && standsOf(project, ask !== undefined, false) === 'gone') end(true)
       }
       const stop = home.subscribe(look)
       const timer = setTimeout(() => end(false), settle)
@@ -205,9 +204,8 @@ export function createWays({ transport, home, nameOf, settle = 15_000 }: { trans
         again: 'Press again',
         look: `The list of ${name} shows it once it is connected.`,
         async tell() {
-          const before = home.get().get(place.computer)
           await press(place, ask, act, text)
-          return (await goes(place, before)) ? { counts: true } : { counts: true, taken: `${name} took it, and the phone has no list yet that shows it done. Look there before you press again.` }
+          return (await goes(place)) ? { counts: true } : { counts: true, taken: `${name} took it, and the phone has no list yet that shows it done. Look there before you press again.` }
         },
       }
     },

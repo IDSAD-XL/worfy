@@ -124,10 +124,14 @@ const reply = useReply(place)                                                  /
 `queue.ts` puts the Asks of all computers in one order: the one that waits longest first, those whose time nobody knows after them, and last the Tickets whose
 answer is sent and not recorded yet. A computer that is away counts with its last list, and its rows say so.
 
-- **"2 of 4"** counts what can still be answered. A person who is inside keeps their order (`roundOf`): what comes meanwhile goes to the end, and what was
-  answered elsewhere leaves it, except the one on the page, which says "Already answered". Next goes round. The page never goes on by itself.
+- **"2 of 4"** says how many still wait, those among them whose answer did not go or nobody knows of. A person who is inside keeps their order (`roundOf`): what comes meanwhile goes to the end, and what was
+  answered elsewhere leaves it, except the one on the page, which says "Already answered" and has the name of its
+  Project for a title. Next goes round. The page never goes on by itself.
 - **The number of the tab** is `counts.waits` of all Projects, as worfy counts it: with one for all pull requests, one for all checks, and the Asks past the
-  first 20 of a Project. So it may be more than "of 4": those are the rows under "On the computer".
+  first 20 of a Project. So it may be more than "of 4": those are the rows under "On the computer", which say so when worfy counts several as one.
+- **Missing is not over.** A list may come before the Asks were read (a computer waits 2 seconds for its sources, and right after a start they are slow), or have only the
+  first 20 of a Project. `standsOf` of `projects.ts` says what a list tells of a thing: `waits`, `gone`, or `unsure`. It is gone only by a list that is the newest, has
+  `asksRead` and left nothing out. By any other nothing is over: no reply, no typed word and no mark goes, and nothing is offered anew. A worfy without that field counts as one that did not read.
 - **Where each kind is answered** is the table `PAGES` in `needs.ts`. A new kind of `ASK_KINDS` does not compile without a line there, and `test/queue.test.ts`
   asks for its row. A kind of a newer worfy says "Open on the computer".
 
@@ -142,12 +146,14 @@ of `asks.ts` says whether the thing still waits and how to tell the computer. It
 | A Session a restart cut off | `sessions.start` on its Node, found by `sessions.views`. Not `sessions.resume`, which leaves behind the message worfy kept over the restart |
 | A Ticket with calls nobody knows of | `autopilot.include` |
 
-- A press on what stands still is `sent` only when the list has it no more. After 15 seconds the page says that the computer took it and still shows it.
-- `unknown` of such a thing cannot be asked for: the page says where to look, and only `needs.again(place)`, a press of the person, lets them answer once more.
+- A press on what stands still is `sent` only when a list of after it says that the thing is gone. After 15 seconds without one it is `taken`: the page says that the
+  computer took it, and it becomes `sent` by itself once the thing goes. What `failed` keeps its own words, also when the thing goes later.
+- `unknown` and `taken` cannot be asked for: the page says where to look, and only `needs.again(place)`, a press of the person, lets them answer once more.
 - The question of a Ticket is cut in the list, so its page reads the Ticket: `workflow.open` gives all Tickets of the Project, and `workflow.close` right
-  after it ends the subscription.
+  after it ends the subscription, also when the first failed.
 - worfy gives the next question of a Ticket the same id. `askPlace` has what it asks and since when in it, and `needs.listed` forgets an answer whose thing
-  went from the list and came back.
+  went and came back.
+
 ## Pushes
 
 A computer seals the text, the phone opens it; the push server and Apple see one line, "worfy: something waits for you"
@@ -158,12 +164,12 @@ A computer seals the text, the phone opens it; the push server and Apple see one
   not of today's format, and `node scripts/seal-samples.mjs` writes new ones.
 - **The extension** (`targets/push/`) reads the key from the Keychain and sets title, text, the number on the icon and the ids for a press. It opens no connection,
   writes nothing and logs nothing. Whatever goes wrong, the phone shows the one line.
-- **A press** ends in `createPresses` of `src/push/push.ts`: it goes back to the Projects, then opens `Need` with `{ computer, project, ask }` as soon as the list of
+- **A press** ends in `createPresses` of `src/push/push.ts`: it goes back to Overview (`toOverview`, a step for each navigator), then opens `Need` with `{ computer, project, ask }` as soon as the list of
   that computer has the thing. That the thing is not in the list (answered already, the Project gone) counts only once the computer has answered a `link.ping` sent
   after the press: right after the app is back it takes a dead connection for a living one, and an old list for the newest. When the person has gone on to another
   page, or 15 seconds have passed without a list, it opens nothing and says nothing.
 - **What is typed stays.** While the person has something typed into a `Field` (`src/kit/typed.ts`), a press brings the app to the front and is dropped: they stay on
-  that page, and the thing waits in the list. A field that is not `Field` or `Search` has to call `noteTyped` itself. `kept` says that the words outlive the page, as those of a question do: then a press leads away. `Search` needs none: the page of the Projects stays as it is.
+  that page, and the thing waits in the list. A field that is not `Field` or `Search` has to call `noteTyped` itself. `kept` says that the words outlive the page, as those of a question do: then a press leads away. `Search` needs none: the tab Projects stays as it is.
 - **`nativePush.address()`** gives the device token and the key: what a computer needs to send. Both are secrets: over the link only, into no file and no log.
   iOS may say nothing about the token, neither yes nor no: after 20 seconds the call fails and says so (`ios/DeviceToken.swift`). It asks iOS once the app is on the screen.
 
@@ -244,7 +250,7 @@ xcrun simctl ui "iPhone 17" content_size accessibility-extra-large
 With those letters two texts have no room beside each other: `useStacked` of `src/kit/theme.ts` says when the second goes under the first.
 
 The app opens with a made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456. Other values show other states: `off`, `read`,
-`away`, `two`, `found`, `stopped`, `cut`, `muted` (no notifications), `many` (20 Projects and 200 earlier chats), `asks` (each kind of request, `src/demo/needs.ts`), `closed` (a chat ends while its page is open), `queue` (Tickets of two computers, `src/demo/tickets.ts`), `still` (one of each thing that stands still) and the rest of `SCENES` in `src/demo/computer.ts`.
+`away`, `two`, `found`, `stopped`, `cut`, `muted` (no notifications), `many` (20 Projects and 200 earlier chats), `asks` (each kind of request, `src/demo/needs.ts`), `closed` (a chat ends while its page is open), `queue` (Tickets of two computers, `src/demo/tickets.ts`), `still` (one of each thing that stands still), `late` (a list comes without its Asks), `there` (what waits is on the computer), `strange` (a kind this app does not know) and the rest of `SCENES` in `src/demo/computer.ts`.
 
 With `WORFY_HITCH=1` beside it the app stands still for half a second after the first letter in a field, as a slow phone does: a UI test types into
 it so. React Native 0.88.2 loses letters there by itself; `modules/worfy-link/ios/TypedText.swift` mends it for every field of the app. A new version

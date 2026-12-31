@@ -10,7 +10,7 @@ Kind: pr · Epic: worfy-mobile · Ticket: 19 · PR: - · Language: ru
 
 ## 2. У каждого вида есть своё место
 
-Code: `mobile/src/data/needs.ts:84-99` · key lines: 84, 93, 96
+Code: `mobile/src/data/needs.ts:90-105` · key lines: 90, 99, 102
 
 ```ts
 export const PAGES: Readonly<Record<AskKind, 'answer' | 'ticket' | 'resume' | 'chat' | 'computer' | 'row'>> = {
@@ -39,7 +39,7 @@ export const PAGES: Readonly<Record<AskKind, 'answer' | 'ticket' | 'resume' | 'c
 
 ## 3. Один порядок на все компьютеры
 
-Code: `mobile/src/data/queue.ts:70-79` · key lines: 77, 78
+Code: `mobile/src/data/queue.ts:72-82` · key lines: 79, 81
 
 ```ts
       const numbers = [[asksMore, 'more to answer'], [counts.review, 'to review'], [counts.accept, 'to accept']] as const
@@ -50,7 +50,8 @@ Code: `mobile/src/data/queue.ts:70-79` · key lines: 77, 78
     }
   }
   const rank = ({ key, at }: QueueRow): number => (sent.has(key) ? 2 : at === null ? 1 : 0)
-  return { rows: rows.sort((a, b) => rank(a) - rank(b) || (a.at ?? 0) - (b.at ?? 0)), there, waits }
+  const folded = [...homes.values()].some(({ projects }) => projects?.some(({ counts }) => counts.review > 1 || counts.accept > 1))
+  return { rows: rows.sort((a, b) => rank(a) - rank(b) || (a.at ?? 0) - (b.at ?? 0)), there, waits, folded }
 }
 ```
 
@@ -62,7 +63,7 @@ Code: `mobile/src/data/queue.ts:70-79` · key lines: 77, 78
 
 ## 4. Порядок держится, пока человек внутри
 
-Code: `mobile/src/data/queue.ts:95-108` · key lines: 98, 105, 107
+Code: `mobile/src/data/queue.ts:111-124` · key lines: 114, 121, 123
 
 ```ts
 export function roundOf(before: readonly string[], rows: readonly QueueRow[], here: string): string[] {
@@ -71,13 +72,13 @@ export function roundOf(before: readonly string[], rows: readonly QueueRow[], he
   return [...before.filter((key) => key === here || now.has(key)), ...rows.map(({ key }) => key).filter((key) => !known.has(key))]
 }
 
-/** Where the person is in a `round`: «2 of 4» of what still has to be answered, the next one after it, and how many are left beside it. */
+/** Where the person is in a `round`: «2 of 4» of what still waits, '' when this one does not; the next one after it, and how many are left beside it. */
 export function standing(round: readonly string[], rows: readonly QueueRow[], here: string): { title: string; next: QueueRow | null; left: number } {
   const open = new Map(rows.filter((row) => row.open).map((row) => [row.key, row]))
   const at = round.indexOf(here)
   const others = [...round.slice(at + 1), ...round.slice(0, Math.max(0, at))].filter((key) => open.has(key))
   const place = round.filter((key) => open.has(key)).indexOf(here)
-  return { title: place < 0 ? 'Waits for you' : `${place + 1} of ${open.size}`, next: open.get(others[0] ?? '') ?? null, left: others.length }
+  return { title: place < 0 ? '' : `${place + 1} of ${open.size}`, next: open.get(others[0] ?? '') ?? null, left: others.length }
 }
 ```
 
@@ -89,18 +90,19 @@ export function standing(round: readonly string[], rows: readonly QueueRow[], he
 
 ## 5. Перед ответом телефон смотрит в свежий список
 
-Code: `mobile/src/data/asks.ts:114-119` · key lines: 116, 118
+Code: `mobile/src/data/asks.ts:121-127` · key lines: 123, 125, 126
 
 ```ts
   const waits = (place: AskPlace) => async (): Promise<boolean> => {
     const { fresh, problem } = home.get().get(place.computer) ?? NO_HOME
     if (!fresh) throw problem === '' ? new NotConnected('No connection') : new NotDone(`Not sent: ${problem}`)
-    const { ask } = here(place)
+    const { project, ask } = here(place)
+    if (project === undefined || standsOf(project, ask !== undefined, false) === 'unsure') throw new NotDone(`Not sent: the list of ${nameOf(place.computer)} ${NOT_KNOWN}`)
     return ask !== undefined && !isSent(ask)
   }
 ```
 
-- Что делает: перед отправкой проверяет, что пункт ещё ждёт, что это тот же вопрос и что на него не ответили. По старому списку ничего не отправляет.
+- Что делает: перед отправкой проверяет, что пункт ещё ждёт, что это тот же вопрос и что на него не ответили. По старому списку ничего не отправляет. Если пункта в списке нет, а список не говорит, что прочитал всё, это «не отправлено», а не «уже отвечено».
 - Почему здесь: компьютер сам присылает каждое изменение списка, поэтому отдельного запроса нет. worfy даёт следующему вопросу Ticket-а тот же id, поэтому сравнивается и текст с временем.
 - Без него: ответ на прошлый вопрос ушёл бы в новый.
 - Требование: [Готово, когда](../issues/19-needs-you-всё-что-ждёт-подряд.md#готово-когда)
@@ -108,7 +110,7 @@ Code: `mobile/src/data/asks.ts:114-119` · key lines: 116, 118
 
 ## 6. Ответ на Ticket — два вызова
 
-Code: `mobile/src/data/asks.ts:169-182` · key lines: 174, 176, 180
+Code: `mobile/src/data/asks.ts:183-196` · key lines: 188, 190, 194
 
 ```ts
         async tell() {
@@ -135,7 +137,7 @@ Code: `mobile/src/data/asks.ts:169-182` · key lines: 174, 176, 180
 
 ## 7. «Done» говорит список, а не нажатие
 
-Code: `mobile/src/data/asks.ts:123-134` · key lines: 130, 132
+Code: `mobile/src/data/asks.ts:130-144` · key lines: 139, 142
 
 ```ts
   const goes = (place: AskPlace): Promise<boolean> =>
@@ -145,47 +147,75 @@ Code: `mobile/src/data/asks.ts:123-134` · key lines: 130, 132
         clearTimeout(timer)
         done(went)
       }
-      const look = (): void => void (isFresh(place) && here(place).ask === undefined && end(true))
+      const look = (): void => {
+        const { project, ask } = here(place)
+        if (home.get().get(place.computer)?.fresh === true && project !== undefined && standsOf(project, ask !== undefined, false) === 'gone') end(true)
+      }
       const stop = home.subscribe(look)
       const timer = setTimeout(() => end(false), settle)
       look()
     })
 ```
 
-- Что делает: после Resume, Dismiss, Continue и остальных ждёт, пока пункт уйдёт из свежего списка компьютера. Через 15 секунд говорит, что компьютер принял нажатие, а пункт остался.
+- Что делает: после Resume, Dismiss, Continue и остальных ждёт, пока список, в котором прочитано всё, скажет, что пункта больше нет. Через 15 секунд говорит, что компьютер принял нажатие. Это своё состояние, `taken`: оно само становится «Done», когда пункт уйдёт.
 - Почему здесь: правило приложения — показывать сделанное, когда его показывает список компьютера (`mobile/README.md`). Почему именно 15 секунд — not recorded.
 - Без него: телефон говорил бы «Done» о run-е, который не пошёл.
 - Требование: [Что строить](../issues/19-needs-you-всё-что-ждёт-подряд.md#что-строить)
 - Риски и пробелы test-ов: пункт может уйти по другой причине, например его закрыли на компьютере. Для человека результат тот же.
 
-## 8. Тот же пункт, который вернулся, ждёт заново
+## 8. Чего нет в списке, то ещё не закончено
 
-Code: `mobile/src/data/needs.ts:379-390` · key lines: 384, 388
+Code: `mobile/src/data/needs.ts:387-400` · key lines: 393, 396, 398
 
 ```ts
-  function listed(computer: string, places: readonly AskPlace[]): void {
+  function listed(computer: string, places: readonly AskPlace[], whole: ReadonlySet<string>): void {
     const there = new Set(places.map(keyOf))
     for (const key of new Set([...replies.keys(), ...drafts.keys()])) {
       if (!key.startsWith(`${computer}  `)) continue
       const reply = replies.get(key)
       if (!there.has(key)) {
+        if (!whole.has(key.split(' ')[2]!)) continue
         gone.add(key)
         drafts.delete(key)
+        if (reply?.state === 'taken') set(key, { state: 'sent', words: reply.words })
         if (reply?.state === 'unknown' && reply.problem !== LEFT) set(key, { ...reply, problem: LEFT })
       } else if (gone.delete(key) && reply !== undefined && reply.state !== 'held' && reply.state !== 'sending') set(key, null)
     }
   }
 ```
 
-- Что делает: по каждому новому списку забывает ответ, чей пункт ушёл и появился снова. Об ответе с неизвестной судьбой говорит, что пункт больше не ждёт.
-- Почему здесь: у таких пунктов нет своего id запроса, как у разрешения, и спросить о них компьютер нельзя.
-- Без него: run, который прервался второй раз, стоял бы с «Done» от первого раза и без кнопок.
+- Что делает: по каждому новому списку решает, что стало с ответами. `whole` — Project-ы, чей список прочитал всё, что ждёт. Без этого исчезнувший пункт не меняет ничего: ни отметку, ни набранный текст. Пункт, который ушёл и вернулся, ждёт заново.
+- Почему здесь: после нового соединения первый список может прийти без Ask-ов. Телефон принимал это за «больше не ждёт», забывал свой ответ и предлагал ответить ещё раз.
+- Без него: Orchestrator получал бы второй ответ, а набранный текст пропадал бы от одного запоздавшего списка.
 - Требование: [Что строить](../issues/19-needs-you-всё-что-ждёт-подряд.md#что-строить)
 - Риски и пробелы test-ов: если пункт ушёл и вернулся между двумя списками, телефон этого не увидит. Тогда его отличает только другое время.
 
-## 9. Страница ведёт к следующему, но сама не уходит
+## 9. Компьютер говорит, что прочитал всё
 
-Code: `mobile/src/screens/need.tsx:42-66` · key lines: 48, 53, 63
+Code: `src/main/home/sources.ts:479-488` · key lines: 484, 487
+
+```ts
+        within<Pick<HomeFacts, 'asks' | 'asksRead'>>(
+          asking,
+          `the Asks of ${id}`,
+          async () => {
+            const list = heard.asks.get(id) ?? (await parts.asks().list(id, words)).asks
+            return { asks: list, asksRead: parts.asks().whole(id) }
+          },
+          { asks: [], asksRead: false },
+          (known) => ({ ...known, asksRead: false }),
+        ),
+```
+
+- Что делает: рядом со списком Ask-ов отдаёт телефону `asksRead`: они прочитаны для этого ответа, и все. Если источник не успел за 2 секунды, уходит прежний список с `asksRead: false`.
+- Почему здесь: только компьютер знает, пуст ли список на самом деле. `whole` хранилища Ask-ов добавляет второй случай: не прочитались Ticket-ы, журнал, состояние Autopilot-а или Schedule-ы.
+- Без него: телефон не отличал бы «ничего не ждёт» от «ещё не прочитано».
+- Требование: [Готово, когда](../issues/19-needs-you-всё-что-ждёт-подряд.md#готово-когда)
+- Риски и пробелы test-ов: worfy без этого поля телефон понимает как «неизвестно». Нажатие там остаётся «компьютер принял» и не становится «Done».
+
+## 10. Страница ведёт к следующему, но сама не уходит
+
+Code: `mobile/src/screens/need.tsx:42-68` · key lines: 48, 55, 65
 
 ```tsx
 export function NeedScreen({ navigation, route }: Screen) {
@@ -195,7 +225,9 @@ export function NeedScreen({ navigation, route }: Screen) {
   const [before, setBefore] = useState<readonly string[]>([])
   const round = useMemo(() => roundOf(before, rows, here), [before, rows, here])
   if (round.join('\n') !== before.join('\n')) setBefore(round)
-  const { title, next, left } = standing(round, rows, here)
+  const { title: place, next, left } = standing(round, rows, here)
+  // What does not wait any more has no place among those that do: then the title only says whose it is.
+  const title = place === '' ? (projectOf(lists.get(), computer, project)?.name ?? '') : place
   const to = next?.key
   useLayoutEffect(() => {
     const go = next?.ask == null ? null : { computer: next.computer, project: next.project, ask: next.ask }
@@ -221,9 +253,9 @@ export function NeedScreen({ navigation, route }: Screen) {
 - Требование: [Что строить](../issues/19-needs-you-всё-что-ждёт-подряд.md#что-строить)
 - Риски и пробелы test-ов: страницу проверяет UI test в Simulator на придуманных компьютерах, на настоящем iPhone она не открывалась.
 
-## 10. Tab-ы и число
+## 11. Tab-ы и число
 
-Code: `mobile/src/App.tsx:58-72` · key lines: 60, 67
+Code: `mobile/src/App.tsx:62-76` · key lines: 64, 71
 
 ```tsx
 function TabsScreen() {
@@ -235,7 +267,7 @@ function TabsScreen() {
       <Tab.Screen
         name="OverviewTab"
         component={OverviewTab}
-        options={{ title: 'Overview', tabBarIcon: OverviewSign, tabBarBadge: waits === 0 ? undefined : waits, tabBarAccessibilityLabel: waits === 0 ? 'Overview' : `Overview, ${waits} wait for you`, tabBarButtonTestID: 'tab-overview' }}
+        options={{ title: 'Overview', tabBarIcon: OverviewSign, tabBarBadge: waits === 0 ? undefined : waits, tabBarAccessibilityLabel: waits === 0 ? 'Overview' : `Overview, ${waitWords(waits)}`, tabBarButtonTestID: 'tab-overview' }}
       />
       <Tab.Screen name="ProjectsTab" component={ProjectsTab} options={{ title: 'Projects', tabBarIcon: ProjectsSign, tabBarAccessibilityLabel: 'Projects', tabBarButtonTestID: 'tab-projects' }} />
     </Tab.Navigator>
@@ -249,13 +281,42 @@ function TabsScreen() {
 - Требование: [Готово, когда](../issues/19-needs-you-всё-что-ждёт-подряд.md#готово-когда)
 - Риски и пробелы test-ов: число может быть больше «of 6» на странице. Разницу объясняет раздел «On the computer», а pull request-ы и проверки видны там как «to review» и «to accept».
 
-## 11. Что сознательно не меняли
+## 12. Нажатый push ведёт на Overview
 
-Новых каналов нет, и ни одному каналу не открыт доступ: Schedule на паузе остаётся на компьютере. Tab-а Assistant нет, пока нет его Ticket-а. Poll ведёт в чат. Код окна worfy и `src/shared` не тронуты: сообщения Orchestrator-у собирают те же функции, что и в окне.
+Code: `mobile/src/push/push.ts:127-142` · key lines: 134, 135, 142
 
-## 12. Как проверено
+```ts
+export function toOverview(root: Shown | undefined): Step[] {
+  const steps: Step[] = []
+  const pop = ({ key, index = 0 }: Shown): void => void (key !== undefined && index > 0 && steps.push({ type: 'POP_TO_TOP', target: key }))
+  if (root === undefined) return steps
+  pop(root)
+  const tabs = root.routes[0]?.state
+  if (tabs?.key === undefined) return steps
+  const at = tabs.routes.findIndex(({ name }) => name === 'OverviewTab')
+  if (at !== (tabs.index ?? 0)) steps.push({ type: 'JUMP_TO', payload: { name: 'OverviewTab' }, target: tabs.key })
+  const own = tabs.routes[at]?.state
+  if (own !== undefined) pop(own)
+  return steps
+}
 
-Test-ы в Node отвечают настоящему `LinkService`: Ticket читается целиком, ответ и отметка доходят по одному разу. Порядок, раунд, сбой отметки, обрыв связи, старый список и каждое действие над остановленным проверены на подставном соединении. В Simulator пройдены семь UI test-ов на двух придуманных компьютерах, в светлой и тёмной теме; страницы сняты и с крупным текстом. Не проверено: настоящий iPhone, VoiceOver вслух и окно worfy рядом с телефоном.
+/** Whether a thing may open over the page `name`. Only over the one the push led to: nobody is taken away from where they went since. */
+export const mayOpen = (name: string | undefined): boolean => name === 'Overview'
+```
+
+- Что делает: закрывает открытые страницы, переходит на tab Overview и разрешает открыть пункт поверх него.
+- Почему здесь: push ждал страницу `Home`, а с tab-ами открыта всегда страница внутри неё.
+- Без него: нажатый push открывал бы приложение, но не пункт.
+- Требование: [Что строить](../issues/19-needs-you-всё-что-ждёт-подряд.md#что-строить)
+- Риски и пробелы test-ов: `mobile/test/way.test.ts` ведёт настоящие router-ы React Navigation, UI test нажимает подставной push в Simulator. Настоящий push на iPhone не проверен.
+
+## 13. Что сознательно не меняли
+
+Новых каналов нет, и ни одному каналу не открыт доступ: Schedule на паузе остаётся на компьютере. Tab-а Assistant нет, пока нет его Ticket-а. Poll ведёт в чат. Окно worfy не тронуто: сообщения Orchestrator-у собирают те же функции, что и в окне. В `src/shared` добавлено одно поле, `asksRead`.
+
+## 14. Как проверено
+
+Test-ы в Node отвечают настоящему `LinkService`: Ticket читается целиком, ответ и отметка доходят по одному разу. Опоздавшие Ask-и проверены с настоящим `HomeKeeper`: ответ не предложен и не отправлен второй раз. Порядок, раунд, сбой отметки, обрыв связи, старый список и каждое действие над остановленным проверены на подставном соединении. В Simulator Overview проходят девять UI test-ов на двух придуманных компьютерах, в светлой теме, в тёмной и с крупным текстом. Не проверено: настоящий iPhone, VoiceOver вслух и окно worfy рядом с телефоном.
 
 - Требование: [Готово, когда](../issues/19-needs-you-всё-что-ждёт-подряд.md#готово-когда)
 
@@ -263,10 +324,10 @@ Test-ы в Node отвечают настоящему `LinkService`: Ticket чи
 
 1. Сообщение дошло до Orchestrator-а, а у компьютера кончилось место на диске. Что увидит человек и можно ли ответить ещё раз?
    - Ответ: «You answered» и объяснение, что отметка не сохранилась. Ответить снова нельзя, хотя Ticket ещё стоит в списке: иначе Orchestrator получил бы два ответа.
-   - Строки: `mobile/src/data/asks.ts:169-182`
+   - Строки: `mobile/src/data/asks.ts:183-196`
 2. Человек читает второй пункт из трёх, и приходит Ticket, который ждёт дольше всех. Куда поведёт Next?
    - Ответ: к третьему, как и раньше. Новый Ticket встал в конец раунда; первым он будет, когда человек войдёт из списка заново.
-   - Строки: `mobile/src/data/queue.ts:95-108`
-3. Человек нажал Resume, компьютер ответил без ошибки, и тут пропала связь. Скажет ли страница «Done»?
-   - Ответ: нет. Старый список ничего не доказывает, поэтому через 15 секунд страница попросит посмотреть на компьютер.
-   - Строки: `mobile/src/data/asks.ts:123-134`
+   - Строки: `mobile/src/data/queue.ts:111-124`
+3. Человек нажал Resume, компьютер ответил без ошибки, и тут связь пропала и вернулась. Первый список пришёл без Ask-ов: они не прочитались вовремя. Скажет ли страница «Done»?
+   - Ответ: нет. В этом списке `asksRead: false`, и пункт считается не законченным, а неизвестным. «Done» появится, когда его не будет в списке, который прочитал всё.
+   - Строки: `mobile/src/data/asks.ts:130-144`, `src/main/home/sources.ts:479-488`

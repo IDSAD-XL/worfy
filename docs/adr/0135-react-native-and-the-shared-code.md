@@ -50,6 +50,7 @@ Epic `worfy-mobile`, Ticket [01](../../.scratch/worfy-mobile/issues/01-осно�
 |---|---|---|
 | `expo` 58.1.5, `react-native` 0.88.2, `react` 19.3.0 | само приложение, сборка, bundle | MIT |
 | `@react-navigation/native` 7.5.5, `@react-navigation/native-stack` 7.22.0 | страницы и лист снизу средствами iOS | MIT |
+| `@react-navigation/bottom-tabs` 7.24.0 | tab-ы Overview и Projects (Amendment от 2027-01-01) | MIT |
 | `react-native-screens` 4.31.0, `react-native-safe-area-context` 5.11.1 | их требует navigation | MIT |
 | `zod` 4.6.6, `unified` 11.0.5, `remark-parse` 11.0.0, `remark-gfm` 4.0.1, `remark-rehype` 11.1.2 | их import-ирует общий код | MIT |
 | `typescript` 6.0.3, `@types/react` 19.3.0 (только разработка) | типы | Apache-2.0, MIT |
@@ -123,3 +124,6 @@ BlueOak-1.0.0, 0BSD; у инструментов сборки ещё MPL-2.0 (`l
   - **Simulator расширение не запускает.** Проверено на iOS 27.3: `xcrun simctl push` с `mutable-content` показывает push как пришёл, хотя расширение установлено и iOS его знает.
     Поэтому открытие текста держат test-ы Swift на образцах, зашифрованных TypeScript-ом, нажатие и разрешение — XCUITest, а всё вместе — только настоящий iPhone (`npm run push-check`). Не проверено: запускает
     ли его push, который в Simulator прислала сама Apple.
+
+- **2027-01-01 — tab-ы** (Ticket [19](../../.scratch/worfy-mobile/issues/19-needs-you-всё-что-ждёт-подряд.md)). Добавлен `@react-navigation/bottom-tabs` 7.24.0, MIT: соседний package того же
+  `native-stack`. Зависимости у него те же, что у стоящих здесь: в `package-lock.json` прибавился один package. Своего native-кода, install script-а, сети и таймеров при запуске у него нет.

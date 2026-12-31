@@ -200,18 +200,22 @@ worfy is open on it, and leaves when that is closed.
   connection whether the request still waits, also when the page is closed; if it does, it can be answered again. With Read only
   the request is there, and no button. A poll is answered in its chat.
 - **It opens with what waits for you**, the tab Overview: the open Asks of all its computers in one list, the one that waits longest
-  first. The tab shows their number, as worfy counts it. A tap opens one, "2 of 4" says how many can be answered, and Next goes on to
-  the following; the page never changes by itself. A Ticket is answered by an option, in your own words or with Done: the message goes
+  first. The tab shows their number, as worfy counts it. A tap opens one, "2 of 4" says how many still wait, and Next goes on to
+  the following; the page never changes by itself. When nothing is left to answer but something waits on the computer, Overview says
+  that. A Ticket is answered by an option, in your own words or with Done: the message goes
   to the Orchestrator, as from Needs you in worfy, and the Ticket counts as answered. Without a running Orchestrator nothing is sent.
   When the message arrived and this computer could not keep that it did, the page says so and sends nothing twice. What stands still
   goes on by one press: a run that was cut off or failed, a chat that ended in an error or that a restart cut off, a Ticket with calls
-  nobody knows the end of. "Done" stands there only once the list of this computer has it no more. These too have the four seconds of
+  nobody knows the end of. "Done" stands there only once the list of this computer has it no more; until then the page says that the
+  computer took it. A thing that is missing in a list counts as over only when the list had read everything that waits: else the page
+  says "Not in the list now", keeps what was typed and sent, and sends nothing again. For a computer with an older worfy, which
+  does not say so, it stays that way. These too have the four seconds of
   Undo and need Full access. A paused Schedule, what is to review and to accept, and the pull requests and checks are listed or
   counted, and dealt with on the computer.
 - **A chat** has a page, which for now says how it is and where to open it: on the computer.
 - **It asks for notifications only when you press "Allow notifications"** on its page Computers, which says why first. iOS asks
   once; after a no the same page opens the settings of iOS. worfy does not send notifications to an iPhone yet: the iPhone can
-  already open a sealed one, and a press on it leads to the thing it is about.
+  already open a sealed one, and a press on it leads to Overview and to the thing it is about.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
@@ -617,7 +621,8 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   this Machine only is not in the answer, and nothing counts it. While no phone is subscribed, main reads, follows and times
   nothing for it. Results are not followed even then: they are read at the subscription and every 5 minutes, one Project
   after another, so a new one comes up to 5 minutes late. An answer waits for its sources for 2 seconds in all. What one that
-  takes longer, or cannot be read, told last stands until it answers; its fields are empty only while it never did. An answer
+  takes longer, or cannot be read, told last stands until it answers; its fields are empty only while it never did. `asksRead`
+  says whether the Asks of a Project are all there and read for this answer: only then is an Ask that is missing over. An answer
   of a chat, or the input of a call, over 100,000 characters is not shown: it is too long to be masked whole each time. A
   Project that does not fit the schema goes by its name alone, and the log says so once.
 - **An answer of a newer shape fails on an older build.** The calling side checks a call's answer against the

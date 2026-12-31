@@ -99,7 +99,7 @@ describe('with a real link service', () => {
       desk.service.settings.setLevel(desk.service.linkedMachines()[0]!.id, 'all')
       await vi.waitFor(() => expect(computers.get().computers[0]).toMatchObject({ state: 'on', access: 'all' }), { timeout: ms(10_000) })
       const id = desk.service.machine.id
-      const { home } = listOf(id, project())
+      const { home, show } = listOf(id, project())
       const ways = createWays({ transport, home, nameOf: () => 'desk', settle: 1 })
       const needs = createNeeds({ transport, computers, nameOf: () => 'desk', hold: 1 })
 
@@ -119,7 +119,10 @@ describe('with a real link service', () => {
       ])
 
       told.length = 0
-      const press = async (one: Ask & { known: true }, act: ResumeAct): Promise<void> => expect(await ways.resume(askPlace(id, 'shop', one), one, act).tell()).toMatchObject({ counts: true, taken: expect.stringMatching(/^desk took it, /) as string })
+      const press = async (one: Ask & { known: true }, act: ResumeAct): Promise<void> => {
+        show({ asks: [one] })
+        expect(await ways.resume(askPlace(id, 'shop', one), one, act).tell()).toMatchObject({ counts: true, taken: expect.stringMatching(/^desk took it, /) as string })
+      }
       await press(ask('run-cut-off', { target: { kind: 'run', runId: 'r', epic: 'returns' } }), 'resume')
       await press(ask('run-failed', { target: { kind: 'run', runId: 'r', epic: 'returns' } }), 'dismiss')
       await press(ask('side-effects'), 'include')
