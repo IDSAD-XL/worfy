@@ -7,10 +7,11 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DATA_BYTES_MAX, DATA_FILES_MAX, readData } from '../../src/main/acceptance/recipe-data'
+import { readData } from '../../src/main/acceptance/recipe-data'
 import { evidenceGit } from '../../src/main/images/stores'
 import type { ProjectLayout } from '../../src/main/workflow/folder'
 import type { RefGitRunner } from '../../src/main/workflow/main-ref'
+import { RECIPE_DATA_BYTES, RECIPE_DATA_FILES } from '../../src/shared/acceptance/recipe'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({ app: { on: () => undefined, getPath: () => tmpdir() }, BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null } }))
@@ -96,19 +97,30 @@ describe('the data of an app recipe', () => {
     await expect(read(null, { data: 'data/linked' })).rejects.toThrow('holds a link')
   })
 
+  it.each([
+    ['writes a file', { fake: 'permission', writes: true, toolName: 'Write', input: { file_path: '/Users/user/notes.md', content: 'gone' } }, 'agent/own.jsonl: line 2 writes: no such field here'],
+    ['reads a file', { fake: 'mcp', fixture: '/Users/user/servers.json' }, 'agent/own.jsonl: line 2 fixture: no such field here'],
+  ])('whose script %s is refused, before the copy is there', async (_what, line, why) => {
+    put('sessions.json', JSON.stringify({ version: 1, script: 'own', sessions: [{ title: 'Orchestrator', kind: 'orchestrator' }] }))
+    put('agent/own.jsonl', `{"fake":"wait_message"}\n${JSON.stringify(line)}\n`)
+    await expect(read(commitAll())).rejects.toThrow(why)
+    await expect(read(null)).rejects.toThrow(why)
+  })
+
   it('is refused past its limits', async () => {
-    for (let i = 0; i < DATA_FILES_MAX; i += 1) put(`project/f${i}.txt`, 'x')
+    for (let i = 0; i < RECIPE_DATA_FILES; i += 1) put(`project/f${i}.txt`, 'x')
     const commit = commitAll()
-    await expect(read(commit)).rejects.toThrow(`more than ${DATA_FILES_MAX} files`)
-    await expect(read(null)).rejects.toThrow(`more than ${DATA_FILES_MAX} files`)
+    await expect(read(commit)).rejects.toThrow(`more than ${RECIPE_DATA_FILES} files`)
+    await expect(read(null)).rejects.toThrow(`more than ${RECIPE_DATA_FILES} files`)
   })
 
   it('is refused when it is too large, before a byte is read', async () => {
-    put('project/large.txt', 'x'.repeat(DATA_BYTES_MAX))
+    put('project/large.txt', 'x'.repeat(RECIPE_DATA_BYTES))
     await expect(read(commitAll())).rejects.toThrow('larger than 2 MB')
   })
 
-  it.each(['.git/config', '.GIT/hooks/pre-commit', 'a/.git', 'git~1/config', '..', '../../../x', 'a\\b', 'C:x', 'a/con', 'NUL.txt', 'a.', 'a ', 'a\u0001b', ''])('a file named %j is refused', async (name) => {
+  // Which names, the shared cases of the rule say (test/contract/recipe-rules-agree.test.ts).
+  it.each(['.git/config', '../../../x', 'a\\b'])('a file named %j is refused', async (name) => {
     const commit = commitAll()
     const listing: RefGitRunner = async (cwd, args) => {
       const out = await evidenceGit(cwd, args)

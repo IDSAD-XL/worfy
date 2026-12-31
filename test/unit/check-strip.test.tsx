@@ -232,11 +232,4 @@ describe('what it opens', () => {
     await until(() => expect(said()).toHaveLength(2))
     expect(useSettingsWindow.getState().open).toBe(false)
   })
-
-  it('says of a view that shows one Epic that the made-up Project has none', async () => {
-    ask = askOf(1, { open: { view: 'epic-overview', node: null } })
-    render(<CheckStrip />)
-    await until(() => expect(said()).toEqual([{ kind: 'failed', error: 'The view "epic-overview" shows one Epic, and the made-up Project has none' }]))
-    expect(inactive('check-yes')).toBe(true)
-  })
 })

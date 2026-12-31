@@ -169,6 +169,13 @@ finds "missing: a talk of the data" "demo/checks/11-2.json: missing: data: there
 printf '{"version":1,"sessions":[{"title":"Half full","kind":"session","talk":"talks/a.jsonl"}]}\n' >"$SESSIONS"
 mkdir -p "$C/data/half-full/talks"; printf '{"type":"user"}\n' >"$C/data/half-full/talks/a.jsonl"; git -C "$R" add -A
 finds "form: a line of a talk" "demo/checks/11-2.json: form: data: talks/a.jsonl: line 1 at: expected the seconds from the start of the talk"
+printf '{"version":1,"script":"own","sessions":[{"title":"Half full","kind":"orchestrator"}]}\n' >"$SESSIONS"
+mkdir -p "$C/data/half-full/agent"; printf '{"fake":"permission","writes":true}\n' >"$C/data/half-full/agent/own.jsonl"; git -C "$R" add -A
+finds "form: a script that would write a file" "demo/checks/11-2.json: form: data: agent/own.jsonl: line 1 writes: no such field here"
+printf '{"fake":"wait_message"}\n' >"$C/data/half-full/agent/own.jsonl"; printf 'x' >"$C/data/half-full/project/aux.ts"; git -C "$R" add -A
+finds "form: a file no Windows can hold" "demo/checks/11-2.json: form: data: holds a file whose name is not allowed: project/aux.ts"
+rm -f "$C/data/half-full/project/aux.ts" "$C/data/half-full/agent/own.jsonl"
+printf '{"version":1,"sessions":[{"title":"Half full","kind":"session","talk":"talks/a.jsonl"}]}\n' >"$SESSIONS"; git -C "$R" add -A
 recipe 11-2.json "$H_METER" "$APP"
 finds "form: a Session with no data at all" "demo/checks/11-2.json: form: open.session: no Session of the data has this title"
 # The data: 50 files and 2 MB are right, one more of either is not.

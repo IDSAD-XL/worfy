@@ -110,6 +110,10 @@
 // script starts over, so one script serves any number of turns; it ends when the Session closes its
 // input.
 //
+// A Check copy (WORFY_CHECK_COPY, worfy-guided-acceptance ticket 06) plays scripts of a Check recipe. Its rules
+// (readRecipeScript, src/shared/acceptance/recipe.ts) name the lines and fields such a script may have: none with a path.
+// Whatever a script says, nothing outside the folder of the copy is written or read there (ownPath, check-copy-mode.ts).
+//
 // Head lines (account, models, commands) configure the fake agent and are not played; they may
 // stand anywhere, the first of each kind counts. A new directive is one entry in DIRECTIVES and,
 // for a head line, one field of FakeConfig.
@@ -117,6 +121,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { ASK_USER_QUESTION } from '../../shared/agent/questions'
+import { ownPath } from '../check-copy-mode'
 import type { CommandInfoLike } from './commands'
 import type { AccountInfoLike, ModelInfoLike, QueryRequest } from './session'
 
@@ -136,7 +141,7 @@ function mcpAnswerOf(value: Record<string, unknown>, scriptPath: string): McpAns
   if (typeof value.error === 'string') return { error: value.error }
   let servers: unknown = value.servers
   if (typeof value.fixture === 'string') {
-    const recorded = JSON.parse(readFileSync(resolve(dirname(scriptPath), value.fixture), 'utf8')) as unknown
+    const recorded = JSON.parse(readFileSync(ownPath(resolve(dirname(scriptPath), value.fixture)), 'utf8')) as unknown
     servers = Array.isArray(recorded) ? recorded : (recorded as { status_after?: unknown }).status_after
   }
   if (!Array.isArray(servers)) throw new Error(`${scriptPath}: an mcp line names no servers`)
@@ -156,7 +161,7 @@ export interface McpAdded {
 /** The `answer` and `status_after` of a recorded reloadPlugins() (F:allowed-reload-plugins), named by an `mcp_added` line. */
 function mcpAddedOf(value: Record<string, unknown>, scriptPath: string): McpAdded {
   if (typeof value.fixture !== 'string') throw new Error(`${scriptPath}: an mcp_added line names no fixture`)
-  const recorded = JSON.parse(readFileSync(resolve(dirname(scriptPath), value.fixture), 'utf8')) as { answer?: { mcpServers?: unknown }; status_after?: unknown }
+  const recorded = JSON.parse(readFileSync(ownPath(resolve(dirname(scriptPath), value.fixture)), 'utf8')) as { answer?: { mcpServers?: unknown }; status_after?: unknown }
   const reloaded = recorded.answer?.mcpServers
   const after = recorded.status_after
   if (!Array.isArray(reloaded) || !Array.isArray(after)) throw new Error(`${scriptPath}: ${value.fixture} is no recorded reloadPlugins()`)

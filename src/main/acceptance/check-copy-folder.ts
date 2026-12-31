@@ -176,7 +176,8 @@ export async function layOut(folder: CopyFolder, { files, data }: CopyData, now:
   for (const [name, bytes] of files) {
     const [top, ...rest] = name.split('/')
     if (top === 'project') await write(join(folder.project, ...rest), bytes)
-    if (top === 'agent') await write(join(folder.agent, ...rest), bytes)
+    // The one script the rules of the recipe have read (readRecipeScript), and no other file of agent/.
+    if (name === `agent/${data.script}.jsonl`) await write(join(folder.agent, ...rest), bytes)
   }
 
   const transcripts = join(folder.claude, 'projects', projectDirName(folder.project))

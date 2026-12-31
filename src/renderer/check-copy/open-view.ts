@@ -14,9 +14,6 @@ const WITHIN_MS = 30_000
 
 type Open = CheckAsk['open']
 
-/** The views that show one Epic or one Ticket. The made-up Project has none: its Tickets would need a profile of the Harness. */
-const OF_AN_EPIC: readonly string[] = ['story', 'changes', 'epic-overview']
-
 /** Asks for the view; false while what it needs has not been read yet. */
 function ask({ view, node }: Open): boolean {
   if (view === 'settings') {
@@ -48,7 +45,6 @@ const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 
 /** Null once the view stands, else why it does not. Stops, with null, when `signal` says so. */
 export async function openView(open: Open, signal: AbortSignal): Promise<string | null> {
-  if (OF_AN_EPIC.includes(open.view)) return `The view "${open.view}" shows one Epic, and the made-up Project has none`
   if (open.view !== 'settings') closeSettings()
   const until = Date.now() + WITHIN_MS
   while (!signal.aborted && !ask(open)) {

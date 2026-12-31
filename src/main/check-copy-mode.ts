@@ -10,7 +10,8 @@
 // environment of worfy gets a worfy that does not start, or one over made-up data with a strip that says so.
 import { statSync } from 'node:fs'
 import { userInfo } from 'node:os'
-import { posix, win32 } from 'node:path'
+import { dirname, posix, resolve, win32 } from 'node:path'
+import { isInsidePath } from './claude-home/project-dir'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -18,6 +19,16 @@ type Env = Readonly<Record<string, string | undefined>>
 export const CHECK_COPY_VAR = 'WORFY_CHECK_COPY'
 
 export const isCheckCopy = (env: Env = process.env): boolean => (env[CHECK_COPY_VAR] ?? '') !== ''
+
+/**
+ * `path`, for the stand-in agent to write or to read (src/main/agent/fake-query.ts): in a Check copy it throws for one outside
+ * the folder of the copy, which holds WORFY_DATA_DIR. A script comes from the data of a recipe, and its rules
+ * (readRecipeScript) let none name a path; this holds whatever it says.
+ */
+export function ownPath(path: string, env: Env = process.env): string {
+  if (isCheckCopy(env) && !isInsidePath(path, dirname(resolve(env['WORFY_DATA_DIR'] ?? '')))) throw new Error('The agent of a Check copy touches no file outside its folder')
+  return path
+}
 
 /** What a Check copy has instead of the real thing, by the variable that says so. `path`: any absolute path. */
 const STAND_INS: Readonly<Record<string, { path: true } | { value: string }>> = {

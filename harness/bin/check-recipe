@@ -25,7 +25,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const { git: GIT } = require("../hooks/eval-env.cjs")
 const { parseDoneSection, itemTextHash } = require("../lib/evidence.cjs")
-const { RECIPE_DATA_BYTES, RECIPE_DATA_FILES, findSection, readRecipe, readRecipeData, recipeDataOf, recipeIsStale, recipeNameOf, recipePictureOf } = require("../lib/recipe.cjs")
+const { RECIPE_DATA_BYTES, RECIPE_DATA_FILES, findSection, readRecipe, readRecipeData, recipeDataOf, recipeFileAllowed, recipeIsStale, recipeNameOf, recipePictureOf } = require("../lib/recipe.cjs")
 
 const USAGE = `usage: check-recipe [<epic>] [--changed] [--base <ref>] [--root <tickets root>] [--json]
 
@@ -181,7 +181,9 @@ function dataFiles(folder) {
                 waiting.push(at)
                 continue
             }
-            files.push(slashes(path.relative(folder, at)))
+            const name = slashes(path.relative(folder, at))
+            if (!recipeFileAllowed(name)) return { wrong: ["form", `holds a file whose name is not allowed: ${name}`] }
+            files.push(name)
             bytes += onDisk(() => fs.lstatSync(at).size, 0)
             if (files.length > RECIPE_DATA_FILES) return { wrong: ["form", `holds more than ${RECIPE_DATA_FILES} files`] }
             if (bytes > RECIPE_DATA_BYTES) return { wrong: ["form", `is larger than ${RECIPE_DATA_BYTES / 1024 / 1024} MB`] }

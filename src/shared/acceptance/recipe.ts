@@ -16,8 +16,11 @@ export const RECIPE_PLACES = ['text', 'pictures', 'app'] as const
 export const RECIPE_PLACES_LATER = ['page', 'terminal'] as const
 /** Why worfy cannot open the check: another machine, an account, days of waiting, the system itself, live work. */
 export const RECIPE_CANNOT = ['machine', 'account', 'time', 'system', 'live'] as const
-/** What `app` opens: every ShellView (src/renderer/shell/Toolbar.tsx; test/unit/view-registry.test.tsx) and the Settings. */
-export const RECIPE_VIEWS = ['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'jira', 'acceptance', 'schedules', 'story', 'changes', 'epic-overview', 'week', 'settings'] as const
+/**
+ * What `app` opens: the ShellViews (src/renderer/shell/Toolbar.tsx; test/unit/view-registry.test.tsx) but those of one Epic,
+ * which the made-up Project does not have, and the Settings.
+ */
+export const RECIPE_VIEWS = ['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'jira', 'acceptance', 'schedules', 'week', 'settings'] as const
 export const RECIPE_THEMES = ['light', 'dark'] as const
 export const RECIPE_FILE_BYTES = 64 * 1024
 /** The limits of the folder of `data`, all its files together. */
@@ -300,6 +303,63 @@ export function readRecipeTalk(text: string): { ok: true; lines: RecipeTalkLine[
   return lines.length > 0 ? { ok: true, lines } : { ok: false, problems: [form('', 'holds no line')] }
 }
 
+/**
+ * What a line `{"fake": …}` of a script of the stand-in agent may say (src/main/agent/fake-script.ts), with the fields of each.
+ * The scripts of worfy's own tests can do more: `writes`, `fixture`, `cwd`, `scratchpad` and `mcp_added` name a path of the
+ * computer, and the data of a recipe comes from a repository, so nothing here does.
+ */
+const SCRIPT_LINES: Readonly<Record<string, readonly string[]>> = {
+  wait_message: [],
+  wait_interrupt: [],
+  wait_release: ['name'],
+  exit: [],
+  crash: ['error'],
+  stderr: ['text'],
+  context: ['usage', 'error'],
+  mcp: ['servers', 'error'],
+  permission: ['toolName', 'toolUseId', 'messageId', 'input', 'suggestions', 'keepSignal', 'crash', 'bypassImmune', 'decisionReason', 'agentID'],
+  question: ['toolUseId', 'questions', 'agentID'],
+  account: ['info', 'error'],
+  models: ['models'],
+  commands: ['commands'],
+}
+/** A script starts over after its last line: one of these keeps it from running in a circle. */
+const SCRIPT_STOPS: readonly unknown[] = ['wait_message', 'exit', 'crash']
+
+/** What is wrong with a script of the stand-in agent, a file of `agent/`: its first line that is; null when it may be played. */
+export function readRecipeScript(text: string): RecipeProblem | null {
+  let stops = false
+  for (const [i, each] of text.split(/\r?\n/u).entries()) {
+    if (each.trim() === '') continue
+    const wrong = (reason: string): RecipeProblem => form(`line ${i + 1}`, reason)
+    let value: unknown
+    try {
+      value = JSON.parse(each)
+    } catch {
+      return wrong('is not JSON')
+    }
+    if (!isObject(value)) return wrong(NOT_OBJECT)
+    // A message of Claude Code, shown as it stands.
+    if (!Object.hasOwn(value, 'fake')) continue
+    const { fake, ...fields } = value
+    const allowed = typeof fake === 'string' && Object.hasOwn(SCRIPT_LINES, fake) ? SCRIPT_LINES[fake]! : null
+    if (allowed === null) return wrong(`fake: expected one of ${Object.keys(SCRIPT_LINES).join(', ')}`)
+    const extra = Object.keys(fields).find((key) => !allowed.includes(key))
+    if (extra !== undefined) return wrong(`${extra}: no such field here`)
+    stops ||= SCRIPT_STOPS.includes(fake)
+  }
+  return stops ? null : form('', 'never waits and never ends: one line has to be {"fake": "wait_message"}, or {"fake": "exit"}')
+}
+
+/** A part of a path no system reads another way: no `..`, no separator or drive of Windows, no device name, no `.git`. */
+// eslint-disable-next-line no-control-regex
+const badPart = (part: string): boolean => /^\.{0,2}$|[\\:*?"<>|\u0000-\u001f\u007f]|[. ]$/u.test(part) || /^(?:\.git|git~\d+|con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/iu.test(part)
+/** `.gitignore` and `.gitattributes` are files of a Project like any other. */
+const harmlessPart = (part: string): boolean => /^\.git(?:ignore|attributes|keep)$/u.test(part)
+
+/** Whether a file of the folder of `data` may have this path below it, `/` between the parts: the copy writes it on either system. */
+export const recipeFileAllowed = (name: string): boolean => name.split('/').every((part) => !badPart(part) || harmlessPart(part))
+
 export interface RecipeData extends Omit<RecipeSessions, 'sessions'> {
   /** Each with the lines of its talk; none for a Session without one. */
   sessions: (RecipeSessions['sessions'][number] & { lines: RecipeTalkLine[] })[]
@@ -322,7 +382,13 @@ export function readRecipeData(open: { view: string; session?: string | undefine
     return { ok: false, problems }
   }
   const data: RecipeSessions = said.data
-  if (data.script !== undefined && read(`agent/${data.script}.jsonl`) === null) at('missing', 'data', `there is no agent/${data.script}.jsonl`)
+  if (data.script !== undefined) {
+    const name = `agent/${data.script}.jsonl`
+    const text = read(name)
+    const wrong = text === null ? null : readRecipeScript(text)
+    if (text === null) at('missing', 'data', `there is no ${name}`)
+    else if (wrong !== null) fileProblems(name, [wrong])
+  }
   const sessions = data.sessions.map((session) => {
     if (session.talk === undefined) return { ...session, lines: [] }
     const text = read(session.talk)

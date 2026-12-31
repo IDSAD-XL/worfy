@@ -9,6 +9,8 @@
 //                               field is `look[0].see`, or "" for the file as a whole
 //   readRecipeSessions(text)    `sessions.json` of the folder of `data`: {ok: true, data} or {ok: false, problems}
 //   readRecipeTalk(text)        a file of its `talks/`: {ok: true, lines} or {ok: false, problems}, one problem, field "line 3"
+//   readRecipeScript(text)      a script of its `agent/`: null, or what is wrong with it, {kind, field: "line 3", text}
+//   recipeFileAllowed(name)     whether a file of the folder may have this path below it, on every system
 //   readRecipeData(open, read)  the folder of `data` as a whole, by a reader of its files: {ok: true, data} or {ok: false, problems}
 //   recipeNameOf(name)          {ticket, item} of a file name `<NN>-<item>.json`, or null
 //   recipePictureOf(epic, path) `<epic>/evidence/…` below the tickets root a path of `open.files` leads to, or null
@@ -24,7 +26,8 @@ const RECIPE_PLACES = ["text", "pictures", "app"]
 // Names kept for later: a recipe with one of them is not broken, it is not supported yet.
 const RECIPE_PLACES_LATER = ["page", "terminal"]
 const RECIPE_CANNOT = ["machine", "account", "time", "system", "live"]
-const RECIPE_VIEWS = ["canvas", "session", "pipeline", "history", "pull-requests", "jira", "acceptance", "schedules", "story", "changes", "epic-overview", "week", "settings"]
+// The views of the app but those of one epic, which the made-up project does not have.
+const RECIPE_VIEWS = ["canvas", "session", "pipeline", "history", "pull-requests", "jira", "acceptance", "schedules", "week", "settings"]
 const RECIPE_THEMES = ["light", "dark"]
 const RECIPE_FILE_BYTES = 64 * 1024
 // The limits of the folder of `data`, all its files together.
@@ -234,6 +237,58 @@ function readRecipeTalk(text) {
     return lines.length ? { ok: true, lines } : broken(form(["", "holds no line"]))
 }
 
+// What a line {"fake": …} of a script of the stand-in agent may say, with the fields of each. The app's own tests know more
+// lines and fields; those name a path of the computer, and the data of a recipe comes from a repository.
+const SCRIPT_LINES = {
+    wait_message: [],
+    wait_interrupt: [],
+    wait_release: ["name"],
+    exit: [],
+    crash: ["error"],
+    stderr: ["text"],
+    context: ["usage", "error"],
+    mcp: ["servers", "error"],
+    permission: ["toolName", "toolUseId", "messageId", "input", "suggestions", "keepSignal", "crash", "bypassImmune", "decisionReason", "agentID"],
+    question: ["toolUseId", "questions", "agentID"],
+    account: ["info", "error"],
+    models: ["models"],
+    commands: ["commands"],
+}
+// A script starts over after its last line: one of these keeps it from running in a circle.
+const SCRIPT_STOPS = ["wait_message", "exit", "crash"]
+
+/** What is wrong with a script of the stand-in agent, a file of `agent/`: its first line that is; null when it may be played. */
+function readRecipeScript(text) {
+    let stops = false
+    for (const [i, each] of text.split(/\r?\n/u).entries()) {
+        if (each.trim() === "") continue
+        const wrong = (reason) => form([`line ${i + 1}`, reason])
+        let value
+        try {
+            value = JSON.parse(each)
+        } catch {
+            return wrong("is not JSON")
+        }
+        if (!isObject(value)) return wrong(NOT_OBJECT)
+        // A message of the agent, shown as it stands.
+        if (!Object.hasOwn(value, "fake")) continue
+        const { fake, ...fields } = value
+        const allowed = typeof fake === "string" && Object.hasOwn(SCRIPT_LINES, fake) ? SCRIPT_LINES[fake] : null
+        if (allowed === null) return wrong(`fake: expected one of ${Object.keys(SCRIPT_LINES).join(", ")}`)
+        const extra = Object.keys(fields).find((key) => !allowed.includes(key))
+        if (extra !== undefined) return wrong(`${extra}: no such field here`)
+        stops ||= SCRIPT_STOPS.includes(fake)
+    }
+    return stops ? null : form(["", 'never waits and never ends: one line has to be {"fake": "wait_message"}, or {"fake": "exit"}'])
+}
+
+// A part of a path no system reads another way: no `..`, no separator or drive of Windows, no device name, no `.git`.
+const badPart = (part) => /^\.{0,2}$|[\\:*?"<>|\u0000-\u001f\u007f]|[. ]$/u.test(part) || /^(?:\.git|git~\d+|con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/iu.test(part)
+const harmlessPart = (part) => /^\.git(?:ignore|attributes|keep)$/u.test(part)
+
+/** Whether a file of the folder of `data` may have this path below it, `/` between the parts: the copy writes it on either system. */
+const recipeFileAllowed = (name) => name.split("/").every((part) => !badPart(part) || harmlessPart(part))
+
 /**
  * What the folder of `data` says for a recipe that opens `open`: its Sessions, each with the lines of its talk, or everything
  * that is wrong. `read(name)` gives the text of a file by its path below the folder, null when there is none.
@@ -249,7 +304,13 @@ function readRecipeData(open, read) {
         return { ok: false, problems }
     }
     const { script, sessions } = said.data
-    if (script !== undefined && read(`agent/${script}.jsonl`) === null) at("missing", "data", `there is no agent/${script}.jsonl`)
+    if (script !== undefined) {
+        const name = `agent/${script}.jsonl`
+        const text = read(name)
+        const wrong = text === null ? null : readRecipeScript(text)
+        if (text === null) at("missing", "data", `there is no ${name}`)
+        else if (wrong !== null) fileProblems(name, [wrong])
+    }
     const talks = sessions.map((session) => {
         if (session.talk === undefined) return { ...session, lines: [] }
         const text = read(session.talk)
@@ -345,6 +406,8 @@ module.exports = {
     readRecipe,
     readRecipeSessions,
     readRecipeTalk,
+    readRecipeScript,
+    recipeFileAllowed,
     readRecipeData,
     recipeNameOf,
     recipePictureOf,

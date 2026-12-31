@@ -28,7 +28,9 @@ type Rules = Pick<
   | 'recipeIsStale'
   | 'readRecipeSessions'
   | 'readRecipeTalk'
+  | 'readRecipeScript'
   | 'readRecipeData'
+  | 'recipeFileAllowed'
 > & { findSection: typeof findSection }
 
 const harness = createRequire(join(process.cwd(), 'package.json'))('./harness/lib/recipe.cjs') as Rules
@@ -44,6 +46,8 @@ interface Cases {
   stale: { name: string; item: string; hash: string; checked: boolean; stale: boolean }[]
   sessions: { name: string; text: string; problems?: [string, string, string][] }[]
   talks: { name: string; text: string; lines?: number; problem?: [string, string, string] }[]
+  scripts: { name: string; text: string; problem?: [string, string, string] }[]
+  file_names: [string, boolean][]
   folders: { name: string; open: { view: string; session?: string }; files: Record<string, string>; sessions?: number; problems?: [string, string, string][] }[]
 }
 const cases = JSON.parse(readFileSync(join(process.cwd(), 'harness', 'bin', 'tests', 'fixtures', 'recipe', 'cases.json'), 'utf8')) as Cases
@@ -127,6 +131,14 @@ describe.each(COPIES)('the Check recipe rules of %s', (_copy, rules) => {
     const read = rules.readRecipeTalk(text)
     if (problem === undefined) expect(read.ok && read.lines.length).toBe(lines)
     else expect(read).toEqual({ ok: false, problems: [{ kind: problem[0], field: problem[1], text: problem[2] }] })
+  })
+
+  it.each(cases.scripts.map((one) => [one.name, one] as const))('read a script of the stand-in agent: %s', (_name, { text, problem }) => {
+    expect(rules.readRecipeScript(text)).toEqual(problem === undefined ? null : { kind: problem[0], field: problem[1], text: problem[2] })
+  })
+
+  it.each(cases.file_names)('judge the name %j of a file of the data', (name, answer) => {
+    expect(rules.recipeFileAllowed(name)).toBe(answer)
   })
 
   it.each(cases.folders.map((one) => [one.name, one] as const))('read the folder of the data: %s', (_name, { open, files, sessions, problems }) => {

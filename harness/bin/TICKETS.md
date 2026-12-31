@@ -317,7 +317,7 @@ rules, the worfy app a copy of them; the shared cases are `bin/tests/fixtures/re
 |---|---|
 | `text` | `{"from": "spec", "section": "## Levels"}`, `{"from": "ticket", "ticket": 5, "section": …}` — both of the same epic — or `{"from": "adr", "adr": 127, "section": …}`. `section` is the whole heading line as it stands, with its `#` marks, and stands in the document once. For the line that the owner accepted the epic: `{"from": "epic"}` |
 | `pictures` | `{"files": [{"path": "../evidence/x-light.png", "theme": "light"}]}`, 1 to 4 pictures (png, jpg, webp, gif) of the `evidence/` folder of the epic; `theme` is `light` or `dark` |
-| `app` | `{"view": "canvas"}`, a view of the window (`session`, `pipeline`, `history`, `pull-requests`, `jira`, `acceptance`, `schedules`, `story`, `changes`, `epic-overview`, `week`) or `settings`; with `session` also `"session"`, its title |
+| `app` | `{"view": "canvas"}`, a view of the window (`session`, `pipeline`, `history`, `pull-requests`, `jira`, `acceptance`, `schedules`, `week`) or `settings`; with `session` also `"session"`, its title |
 
 The folder of `data` is what the copy shows; every part is optional, and nothing of it is run:
 
@@ -330,12 +330,17 @@ The folder of `data` is what the copy shows; every part is optional, and nothing
 - `talks/<name>.jsonl` — one message in a line: `{"type": "user", "at": 0, "content": "Hello"}`. `type` is `user` or `assistant`, `at`
   the seconds from the start of the talk, `content` the text or the blocks as Claude Code keeps them; `result` is the
   `toolUseResult` of a tool's answer, `agent` the id of the subagent whose talk the line is of.
+- `agent/<script>.jsonl` — what the stand-in agent plays at each message: a message of Claude Code in a line, as the SDK gives it, or
+  `{"fake": "wait_message"}` and the other lines `check-recipe` names. No line writes or reads a file. After the last line the
+  script starts over, so one line waits for a message or ends it (`{"fake": "exit"}`).
+
+The name of a file is one both macOS and Windows can hold: no `:`, `?` or `\`, no `aux.ts`, no `.git`.
 
 What an `app` recipe can prove is the look and the behaviour of a screen. The copy runs the build of the app that opened
 it, so a Yes there closes `- needs: <platform> stable` of such an item when that app is the stable one. It proves nothing about
 a live model, an account, another machine, an update or a notification: all of these are off in the copy, and such an item
-is `"cannot"`. The made-up project has no epic, so the views of one epic (`story`, `changes`, `epic-overview`) do not open in
-the copy: write no recipe with them.
+is `"cannot"`. So is one about a view of one epic (its overview, a Code story, the changes of a ticket): the made-up project
+has none.
 
 A field that is not of the table is an error, so a misspelt one does not pass in silence. The file is JSON up to 64 KB. Paths are
 relative, with `/`, and lead to a file or a folder, never through a symbolic link.
