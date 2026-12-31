@@ -329,6 +329,7 @@ describe('live-sessions.json on the fake agent', () => {
           rm: (file) => (locked && file === fileOf() ? Promise.reject(new Error('EBUSY: the file is held')) : rm(file, { force: true })),
         },
       })
+      lives.push(live)
       registry.holdYes((toolUseId, over) => live.beforeYes(toolUseId, over))
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
       try {
