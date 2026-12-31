@@ -44,7 +44,7 @@ import { installImageProtocol } from './images/protocol'
 import { appImageStore } from './images/stores'
 import { bundledHarnessVersion } from './harness/bundled'
 import { refreshLimitsBridge } from './harness/status-line-app'
-import { appAcceptance, appStableUse } from './ipc/acceptance'
+import { appAcceptance, appStableUse, sittingMaySend } from './ipc/acceptance'
 import { startInsights } from './insights'
 import { integrationStore } from './integrations/store'
 import { continueCutOffRuns, existingAutopilot, sharedAutopilot } from './ipc/autopilot'
@@ -448,7 +448,12 @@ function start(): void {
       // worfy runs without it. They ask the Linked machines first, once those had a moment to connect (worfy-polish 287).
       const continueRuns = async (): Promise<void> => {
         sharedAutopilot().followLink((limitMs) => linkedMachinesMet(limitMs))
-        await continueCutOffRuns()
+        try {
+          await continueCutOffRuns()
+        } finally {
+          // The answers of the owner that wait for a Run to end (worfy-guided-acceptance ticket 03): which Runs go on is known now.
+          await sittingMaySend(sharedAutopilot())
+        }
       }
       void continueRuns().catch((error: unknown) => console.error('[autopilot] the Runs cut off by the restart were not continued', error))
       // The link with other Machines (worfy-link ticket 01), after the handlers it serves over the

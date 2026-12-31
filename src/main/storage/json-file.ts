@@ -40,6 +40,8 @@ export interface WriteOptions {
    * deeply nested value would take hundreds of times its size on disk. Without it the file is indented by two spaces.
    */
   compact?: boolean
+  /** The permissions of the file, as 0o600 for one that only its user may read; those of the system by default. Windows has none. */
+  mode?: number
   /** Moves the temporary file over the target; by default moveWhenFree (move.ts), which waits out a target busy on Windows. */
   rename?: (from: string, to: string) => void
 }
@@ -180,7 +182,7 @@ export function writeJsonFile<S extends z.ZodType>(file: string, schema: S, valu
   // Same directory as the target, so the rename never crosses a file system.
   const temporary = join(directory, `.${basename(file)}.${process.pid}.${temporaryCounter++}.tmp`)
   try {
-    writeFileSync(temporary, `${JSON.stringify(parsed.data, null, options.compact ? undefined : 2)}\n`)
+    writeFileSync(temporary, `${JSON.stringify(parsed.data, null, options.compact ? undefined : 2)}\n`, options.mode === undefined ? {} : { mode: options.mode })
     const rename = options.rename ?? moveWhenFree
     rename(temporary, file)
   } catch (error) {

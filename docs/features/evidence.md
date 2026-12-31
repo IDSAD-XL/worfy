@@ -190,8 +190,8 @@ JSON file, `<epic>/checks/<NN>-<item>.json` in the Tickets root, named by a line
 ```
 
 The implementer writes it with the Ticket and checks it before the PR, when worfy runs the Session: in a Project that is not
-opened in worfy nobody would read it. The [Acceptance](acceptance.md) view does not open recipes
-yet: today they are files, and a broken one is told to the implementer, not to the owner.
+opened in worfy nobody would read it. The [Acceptance](acceptance.md#a-sitting) view opens the texts and the pictures one check
+after another; `app` it does not open yet.
 
 | The recipe says | How |
 |---|---|

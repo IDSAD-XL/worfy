@@ -11,16 +11,38 @@
 //
 // "Accept by use" (worfy-guided-acceptance ticket 08): the cards are of this Machine's Stable copy, so a Linked machine
 // gets none, and its two channels are `local`. A click sends its checks through the app's launcher, all in one message.
+//
+// The Sitting (worfy-guided-acceptance ticket 03, src/main/acceptance/sitting.ts) is this Machine's own too: every channel of it
+// is `local`, and the answer for a Linked machine has no `recipe`, so its window shows neither the strip nor the groups.
 import { app } from 'electron'
-import { acceptanceByUseAccept, acceptanceByUseNotYet, acceptanceChanged, acceptanceGet, type AcceptanceState } from '../../shared/ipc/acceptance'
+import {
+  acceptanceAskToFix,
+  acceptanceByUseAccept,
+  acceptanceByUseNotYet,
+  acceptanceChanged,
+  acceptanceGet,
+  sittingAnswer,
+  sittingChanged,
+  sittingGet,
+  sittingSend,
+  sittingStart,
+  sittingTakeBack,
+  type AcceptanceRow,
+  type AcceptanceState,
+} from '../../shared/ipc/acceptance'
 import type { UpdateSnapshot } from '../../shared/ipc/update'
 import { acceptByUse } from '../acceptance/by-use'
 import { AcceptanceService } from '../acceptance/service'
+import { SittingService } from '../acceptance/sitting'
 import { readStableBuilds, useRecorder } from '../acceptance/stable-builds'
 import { stableCopyCommit, type StableLineSources } from '../acceptance/stable-line'
 import type { ActionLauncher } from '../actions/launch'
+import type { Autopilot } from '../autopilot/run'
+import { onAutopilotState } from '../autopilot/state-listeners'
+import { toEveryWindow } from '../broadcast'
 import { runsFromStableCopy } from '../update/stable-copy'
 import { isRemoteCall } from '../link/caller'
+import { linkPlatform } from '../link/messages'
 import { ClientHolders, clientOf } from '../clients'
 import { projectStore } from '../projects/store'
 import { dataRoot } from '../storage/paths'
@@ -33,11 +55,16 @@ function appLocalOnly(): ReadonlySet<string> {
   return new Set(projectStore().list().filter((project) => project.localOnly === true).map((project) => project.id))
 }
 
-/** What a Linked machine gets: no card of "Accept by use", and no row of the Projects of `hidden`. */
+/** What a Linked machine gets: no card of "Accept by use", no Check recipe, and no row of the Projects of `hidden`. */
 function forLinked(state: AcceptanceState, hidden: ReadonlySet<string>): AcceptanceState {
   const shown = { ...without(state, hidden) }
   delete shown.byUse
-  return shown
+  const plain = (row: AcceptanceRow): AcceptanceRow => {
+    const copy = { ...row }
+    if (copy.kind === 'item') delete copy.recipe
+    return copy
+  }
+  return { ...shown, groups: shown.groups.map(({ group, rows }) => ({ group, rows: rows.map(plain) })) }
 }
 
 /** The queue without the rows of the Projects of `hidden`, and without their names among those not read. */
@@ -57,6 +84,7 @@ export function acceptanceHandlers(
   service: () => Pick<AcceptanceService, 'subscribe' | 'unsubscribe' | 'byUseOffer' | 'byUseNotYet'>,
   localOnly: () => ReadonlySet<string> = appLocalOnly,
   launcher: () => Promise<Pick<ActionLauncher, 'ownerCheck' | 'ownerCheckList'>> = appLauncher,
+  sitting: () => Pick<SittingService, 'get' | 'start' | 'answer' | 'send' | 'takeBack' | 'askToFix'> = appSitting,
 ): HandlerModule {
   /** The client holding each id leaves the service when it is destroyed or another client takes its id. */
   const holders = new ClientHolders((id) => void service().unsubscribe(id))
@@ -74,6 +102,12 @@ export function acceptanceHandlers(
     }),
     defineHandler(acceptanceByUseAccept, async (request) => acceptByUse(service(), await launcher(), request)),
     defineHandler(acceptanceByUseNotYet, ({ projectId, epic }) => service().byUseNotYet(projectId, epic)),
+    defineHandler(sittingGet, () => sitting().get()),
+    defineHandler(sittingStart, () => sitting().start()),
+    defineHandler(sittingAnswer, (answer) => sitting().answer(answer)),
+    defineHandler(sittingSend, ({ version }) => sitting().send(version)),
+    defineHandler(sittingTakeBack, ({ id }) => sitting().takeBack(id)),
+    defineHandler(acceptanceAskToFix, (key) => sitting().askToFix(key)),
   ]
 }
 
@@ -144,8 +178,56 @@ export function appAcceptance(): AcceptanceService {
     onProjectsChange: (listener) => projectStore().onChange(() => listener()),
     stable: appStableSources(),
     byUse: { builds: () => readStableBuilds(dataRoot()), layout: (root) => projectLayouts().get(root) },
+    recipes: { layout: (root) => projectLayouts().get(root) },
   })
   return shared
+}
+
+/** The app's Autopilot, once the start of the app has taken up the Runs a restart cut off (sittingMaySend). */
+let autopilot: Pick<Autopilot, 'running' | 'state'> | undefined
+let sharedSitting: SittingService | undefined
+
+/** The app's one Sitting, over its Acceptance service; every window of this Machine hears each change. */
+export function appSitting(): SittingService {
+  sharedSitting ??= new SittingService(
+    {
+      acceptance: appAcceptance(),
+      projects: () => projectStore().list(),
+      onProjectsChange: (listener) => projectStore().onChange(() => listener()),
+      dataDir: (projectId) => projectStore().dataDir(projectId),
+      launcher: appLauncher,
+      autopilotRuns: (projectId) => autopilot === undefined || autopilot.running(projectId) || autopilot.state(projectId).cutOff?.goesOn === true,
+      orchestrator: openOrchestrator,
+      platform: linkPlatform(),
+    },
+    (state) => toEveryWindow((client) => emit(client, sittingChanged, state)),
+  )
+  return sharedSitting
+}
+
+/**
+ * Called once at the start of the app (src/main/index.ts), after the Runs a restart cut off have gone on or wait for a person: the
+ * answers held for a Run go when none is left in their Project, now and at each Run that ends.
+ */
+export async function sittingMaySend(of: Pick<Autopilot, 'running' | 'state'>): Promise<void> {
+  autopilot = of
+  onAutopilotState(({ status }) => {
+    if (status === 'stopped') void appSitting().flush()
+  })
+  await appSitting().release()
+}
+
+/** Opens the Project's Orchestrator; what it answers sends one message, which starts its Session when it has none. */
+async function openOrchestrator(projectId: string, epic: string): Promise<(text: string) => void> {
+  const [{ sharedOrchestrators }, { sharedRegistry }, { workflowIdentifiers }] = await Promise.all([import('../agent/app-orchestrators'), import('../agent/app-registry'), import('../agent/session/masking')])
+  const { sessionId } = await sharedOrchestrators().open(projectId)
+  if (sessionId === null) throw new Error('The Orchestrator has no Session')
+  const session = sharedRegistry().get(sessionId)
+  return (text) => {
+    // The Epic's name and the Project's path go to the agent unmasked, as in every message of the launcher (worfy-prompt-privacy 03).
+    session.keepUnmasked?.(workflowIdentifiers(epic, projectStore().get(projectId).path, []))
+    session.send(text)
+  }
 }
 
 /**

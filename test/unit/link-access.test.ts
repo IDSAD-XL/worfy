@@ -144,6 +144,10 @@ describe('the initial marks', () => {
     expect(local).toEqual(expect.arrayContaining(['acceptance.byUseAccept', 'acceptance.byUseNotYet']))
     // Several decisions at once come from a sitting on this Machine; a Linked machine sends each by actions.ownerCheck (ticket 04).
     expect(local).toContain('actions.ownerChecks')
+    // The owner's answers and their words stay on this Machine until they are sent (worfy-guided-acceptance ticket 03).
+    const sitting = ['acceptance.askToFix', 'acceptance.sitting.answer', 'acceptance.sitting.changed', 'acceptance.sitting.get', 'acceptance.sitting.send', 'acceptance.sitting.start', 'acceptance.sitting.takeBack']
+    expect(channels.map((channel) => channel.name).filter((name) => /^acceptance\.(sitting|askToFix)/.test(name)).sort()).toEqual(sitting)
+    expect(local).toEqual(expect.arrayContaining(sitting))
   })
 
   // worfy-link ticket 11: "Add project" on a Linked machine runs every step of the connection on

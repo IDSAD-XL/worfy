@@ -13,15 +13,17 @@
 //
 // It also offers the Epics of worfy itself for "Accept by use" (worfy-guided-acceptance ticket 08): the rule is
 // src/shared/acceptance/by-use.ts, what the builds say comes from ./by-use.ts, the "Not yet" answers from ./not-yet-store.ts.
+// A row carries what the Check recipe of its item says (ticket 03): ./recipes.ts reads them, its answers come later too.
 import { BLOCK_TEXT, NOT_YET_DAYS, addDays, blockOf, dayOf, doneNums, offerOf, type ByUseBlock, type ByUseInput, type ByUseOffer, type ByUsePlatform } from '../../shared/acceptance/by-use'
 import { acceptanceQueue, itemWaitsForOwner, type QueueProject } from '../../shared/acceptance/queue'
-import { ACCEPTANCE_GROUPS, type AcceptanceSent, type AcceptanceState, type AcceptanceUnread, type ByUseCard, type ByUseItem } from '../../shared/ipc/acceptance'
+import { ACCEPTANCE_GROUPS, type AcceptanceRecipe, type AcceptanceSent, type AcceptanceState, type AcceptanceUnread, type ByUseCard, type ByUseItem } from '../../shared/ipc/acceptance'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../shared/workflow/types'
 import { MAX_INTERVAL_MS } from '../github/prs'
 import { linkPlatform } from '../link/messages'
 import type { WorkflowHub, WorkflowSubscriber } from '../workflow/watch'
 import { BuildWalk, type AskedEpic, type ByUseProject, type ByUseSources } from './by-use'
 import { readNotYet, writeNotYet, type NotYet } from './not-yet-store'
+import { RecipeReader, type RecipeSources } from './recipes'
 import { itemTextHash, readSentDecisions, writeSentDecisions, type SentDecision } from './sent-store'
 import { StableLine, isWorfyRepo, type StableLineSources } from './stable-line'
 
@@ -47,6 +49,8 @@ export interface AcceptanceSources {
   stable?: StableLineSources
   /** What "Accept by use" asks of the builds of the Stable copy; without it no Epic is offered. `platform`: this Machine's. */
   byUse?: ByUseSources & { platform?: ByUsePlatform }
+  /** Where the Check recipes are read from; without it no row has one. `platform`: this Machine's. */
+  recipes?: RecipeSources & { platform?: ByUsePlatform }
   log?: (message: string, error: unknown) => void
 }
 
@@ -136,6 +140,7 @@ export class AcceptanceService {
   private stopProjects: (() => void) | null = null
   private readonly stableLine: StableLine | null
   private readonly walk: BuildWalk | null
+  private readonly recipes: RecipeReader | null
   /** The "Not yet" answers of each Project followed, as its file holds them. */
   private readonly notYet = new Map<string, NotYet[]>()
 
@@ -145,6 +150,7 @@ export class AcceptanceService {
   ) {
     this.stableLine = sources.stable === undefined ? null : new StableLine({ now: timing.now, ...sources.stable }, () => this.compute())
     this.walk = sources.byUse === undefined ? null : new BuildWalk(sources.byUse, timing.now, () => this.compute())
+    this.recipes = sources.recipes === undefined ? null : new RecipeReader(sources.recipes, () => this.compute())
   }
 
   /** Starts following the Projects of the list; a second call does nothing. */
@@ -230,6 +236,25 @@ export class AcceptanceService {
     if (sent?.state === 'sent') {
       throw new Error(`The decision on item ${decision.item} of ${decision.epic} ${nn(decision.num)} is already sent (${sent.verdict}): it waits for its line in the Ticket`)
     }
+  }
+
+  /** The place of an item's Check recipe did not open in a window: the row says so until the recipe changes or worfy starts again. */
+  placeFailed(projectId: string, { epic, num, item }: Omit<OwnerDecision, 'verdict'>, step: string, error: string): void {
+    const check = this.followed.get(projectId)?.model?.tickets.find((each) => each.epic === epic && each.num === num)?.evidence?.find((each) => each.index === item)?.check
+    if (check === undefined) return
+    this.recipes?.failed(projectId, epic, check, step, error)
+    this.compute()
+  }
+
+  /**
+   * What the recipe of the item says. An item whose `needs:` names another platform is not ready here, whatever its place:
+   * an answer given on this Machine would not close it.
+   */
+  private recipeOf(projectId: string, model: WorkflowModel, ticket: Ticket, item: EvidenceItem): AcceptanceRecipe | undefined {
+    const recipe = this.recipes?.of({ projectId, model }, ticket.epic, item)
+    const platform = item.needs?.platform
+    if (recipe?.state !== 'ready' || platform === undefined || platform === (this.sources.recipes?.platform ?? linkPlatform())) return recipe
+    return { state: 'cannot', title: recipe.title, reason: 'machine', why: `the item asks for ${platform}` }
   }
 
   /**
@@ -382,8 +407,9 @@ export class AcceptanceService {
       this.notYet.delete(id)
       void this.sources.hub.close(entry.root, SUBSCRIBER_ID).catch(() => false)
     }
-    // A Stable copy line asks again after a while (a commit fetched since, an Update installed): each tick looks.
-    if (left || this.stableLine !== null) this.compute()
+    // A Stable copy line asks again after a while (a commit fetched since, an Update installed), and so does a Check recipe
+    // git gave no answer about: each tick looks.
+    if (left || this.stableLine !== null || this.recipes?.asksAgain() === true) this.compute()
   }
 
   private follow(project: AcceptanceProject): void {
@@ -470,7 +496,7 @@ export class AcceptanceService {
     const stableCommit = line?.stableCommit() ?? null
     const byUse = this.byUseCards(projects, models, stableCommit, now)
     const next: AcceptanceState = {
-      groups: acceptanceQueue(projects, { now, sent: (projectId, ticket, item) => this.sentOn(projectId, ticket, item, now), ...(stableOf === undefined ? {} : { stable: stableOf }) }),
+      groups: acceptanceQueue(projects, { now, sent: (projectId, ticket, item) => this.sentOn(projectId, ticket, item, now), recipe: (projectId, ticket, item) => this.recipeOf(projectId, models.get(projectId)!, ticket, item), ...(stableOf === undefined ? {} : { stable: stableOf }) }),
       ...(stableCommit === null ? {} : { stableCommit }),
       ...(byUse.length === 0 ? {} : { byUse }),
       ...(unread.length === 0 ? {} : { unread }),
