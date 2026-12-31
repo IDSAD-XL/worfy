@@ -38,7 +38,7 @@ final class DemoTest: DemoHands {
     try shot("two-list")
     press("Link another computer")
     appears(app.textFields["address"])
-    app.navigationBars.buttons["Computers"].tap()
+    app.navigationBars.buttons["Back"].tap()
     appears(row("Studio Mac, Connected, read only"))
   }
 

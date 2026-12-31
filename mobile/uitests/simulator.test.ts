@@ -61,6 +61,12 @@ it('answers what waits at the made-up computers: a permission and a question, on
   expect(output).toContain('Executed 9 tests, with 0 failures')
 })
 
+it('goes back from every page by a sign without words, which iOS draws once, and with the finger from the edge', async () => {
+  const { status, output } = await hands('BackTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 2 tests, with 0 failures')
+})
+
 /** What `simctl` does to the app in the Simulator of these tests. */
 function simctl(...args: string[]): void {
   const { status, stderr } = spawnSync('xcrun', ['simctl', ...args], { encoding: 'utf8' })
