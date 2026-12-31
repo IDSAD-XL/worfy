@@ -78,5 +78,8 @@ export interface Wire {
   /** Looks for computers in this network, or stops. */
   browse(on: boolean): void
 
+  /** Asks iOS to let the app work on when the person leaves it, for about half a minute, or gives that back. */
+  awake(on: boolean): void
+
   addListener<E extends keyof WireEvents>(name: E, heard: WireEvents[E]): { remove(): void }
 }

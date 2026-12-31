@@ -4,6 +4,7 @@ import { useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import type { Act } from './data/autopilot'
 import { type Place, useHomeLife } from './data/use-home'
+import { useNeedsLife } from './data/use-needs'
 import { BarButton } from './kit/bar-button'
 import { sheetOptions } from './kit/sheet'
 import { useTheme } from './kit/theme'
@@ -37,6 +38,7 @@ const Stack = createNativeStackNavigator<Pages>()
 export function App() {
   useLinkLife()
   useHomeLife()
+  useNeedsLife()
   const links = useLinks()
   const theme = useTheme()
   const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme

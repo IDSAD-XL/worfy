@@ -24,6 +24,11 @@ const light = {
   onBadge: '#ffffff',
   /** Under a field to search in, and what is not ready yet in a bar. */
   track: '#e4e4e9',
+  /** Under a command. */
+  code: '#f2f2f5',
+  /** What was done, and its words. */
+  readyBg: '#e4f4ec',
+  readyText: '#146b4b',
   /** The Orchestrator. */
   orch: '#a0527f',
   orchTint: '#f6eaf1',
@@ -52,6 +57,9 @@ const dark: Theme = {
   blockedText: '#ffae5c',
   onBadge: '#121110',
   track: '#35322e',
+  code: '#0b0a09',
+  readyBg: '#23281a',
+  readyText: '#c8f25a',
   orch: '#cc79a7',
   orchTint: '#2d2028',
   orchText: '#e3a3c5',

@@ -62,6 +62,24 @@ public class WorfyLinkModule: Module {
     AsyncFunction("read") { (name: String) in try told { try Files.read(name) } }
     AsyncFunction("write") { (name: String, text: String?) in try told { try Files.write(name, text) } }
     Function("browse") { [browser] (on: Bool) in browser.browse(on) }
+    // By the main queue, not by a Task: an "off" never overtakes the "on" before it.
+    Function("awake") { (on: Bool) in DispatchQueue.main.async { MainActor.assumeIsolated { Awake.shared.stay(on) } } }
+  }
+}
+
+/** iOS stops an app a few seconds after the person has left it. While this is on, it may end what it does: an answer on its way. */
+@MainActor private final class Awake {
+  static let shared = Awake()
+  private var task = UIBackgroundTaskIdentifier.invalid
+
+  func stay(_ on: Bool) {
+    if on, task == .invalid {
+      // iOS ends an app that does not give the time back when it is over.
+      task = UIApplication.shared.beginBackgroundTask { [weak self] in self?.stay(false) }
+    } else if !on, task != .invalid {
+      UIApplication.shared.endBackgroundTask(task)
+      task = .invalid
+    }
   }
 }
 
