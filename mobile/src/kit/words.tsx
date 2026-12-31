@@ -8,6 +8,8 @@ const LOOKS = {
   section: { fontSize: size.letter.section, fontWeight: '700', letterSpacing: -0.3 },
   /** The name of a Project in the list of them. */
   name: { fontSize: size.letter.name, fontWeight: '600', letterSpacing: -0.2 },
+  /** The name of a page that has little room for it. */
+  head: { fontSize: size.letter.name, lineHeight: 23, fontWeight: '700', letterSpacing: -0.2 },
   strong: { fontSize: size.letter.body, fontWeight: '600' },
   body: { fontSize: size.letter.body },
   /** What goes on, under a name. */
@@ -33,7 +35,7 @@ interface Props {
 export function Words({ look = 'body', color = 'text', lines, testID, children }: PropsWithChildren<Props>) {
   const theme = useTheme()
   return (
-    <Text testID={testID} accessibilityRole={look === 'title' || look === 'section' ? 'header' : undefined} numberOfLines={lines === undefined ? undefined : Math.ceil(lines * PixelRatio.getFontScale())} style={[styles.words, LOOKS[look], { color: theme[color] }]}>
+    <Text testID={testID} accessibilityRole={look === 'title' || look === 'section' || look === 'head' ? 'header' : undefined} numberOfLines={lines === undefined ? undefined : Math.ceil(lines * PixelRatio.getFontScale())} style={[styles.words, LOOKS[look], { color: theme[color] }]}>
       {children}
     </Text>
   )

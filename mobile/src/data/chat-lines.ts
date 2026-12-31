@@ -100,7 +100,7 @@ function stepsOf(row: WorkRow, turn: boolean): ChatLine | null {
     at: row.at,
     icons: groupSteps(steps).slice(-ICONS_MAX).map(({ kind, failed }) => ({ kind, failed })),
     words: time === null ? stepsWord(steps.length) : `${stepsWord(steps.length)}, ${time}`,
-    label: stripName(steps),
+    label: time === null ? stripName(steps) : `${stripName(steps)}, ${time}`,
     running,
     steps: steps.map(stepLine),
   }

@@ -1,43 +1,209 @@
-// A chat, as far as the list of its Project knows it: how it is, what it waits for, and where it is read. The conversation itself
-// takes the place of that (worfy-mobile ticket 05).
+// A chat: what was said, what its agent does now, what in it waits for the person, and the field to write to it. It is read and
+// followed by src/data/chats.ts; what a person can do here now, src/data/chat-page.ts says.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import type { Pages } from '../App'
-import { chatsPage, TONES } from '../data/projects'
+import type { ChatLine } from '../data/chat-lines'
+import { footOf } from '../data/chat-page'
+import { awayWord, type ChatPage, chatPage, isOld, type NeedRow } from '../data/projects'
+import { type OpenChat, useChat } from '../data/use-chat'
 import { useProject } from '../data/use-home'
+import { useMeasure } from '../data/use-measure'
+import { Button } from '../kit/button'
 import { Card } from '../kit/card'
-import { Page } from '../kit/page'
+import { Composer } from '../kit/composer'
+import { EndList, type EndListRef } from '../kit/end-list'
+import { KeyboardPage } from '../kit/keyboard-page'
+import { Problem } from '../kit/problem'
 import { Row } from '../kit/row'
-import { OldList, OnTheComputer, useGone } from './project'
+import { OrchestratorSign, Sign, TONE_COLOR } from '../kit/sign'
+import { size, useTheme } from '../kit/theme'
+import { Words } from '../kit/words'
+import { ChatLineView, isStamped } from './chat-line'
+import { OldList, useGone } from './project'
 
-const DOTS = { [TONES.Waits]: 'blocked', [TONES.Stopped]: 'critical', [TONES.Works]: 'working', [TONES.Quiet]: 'muted' } as const
+const kindOf = ({ kind }: ChatLine): string => kind
 
 export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 'Chat'>) {
-  const { computer, project: id, node, title } = route.params
+  const { computer, project: id, node, session, title } = route.params
   const { view, home, project } = useProject(route.params)
+  const chat = useChat({ computer, project: id, node, session })
+  const list = useRef<EndListRef>(null)
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
+  const theme = useTheme()
+  const measured = useMeasure(chat.lines.length > 0)
   useGone(navigation, view === undefined || project === undefined)
-  const page = project === undefined ? null : chatsPage(project, null)
-  const all = page === null ? [] : [...(page.orchestrator === null ? [] : [page.orchestrator.chat, ...page.orchestrator.needs]), ...page.needs, ...page.working, ...page.earlier]
-  const here = node === null ? [] : all.filter((row) => row.node === node)
-  const needs = here.flatMap((row) => ('ask' in row && typeof row.ask === 'string' ? [{ ...row, ask: row.ask }] : []))
-  const chat = here.find((row) => !needs.some(({ key }) => key === row.key))
+
+  const old = view === undefined || isOld(view, home)
+  // `/clear` gives it another history, Continue a Node.
+  const page = project === undefined ? null : chatPage(project, { node: chat.node ?? node, session: chat.session ?? session }, old)
   // Its agent may give it another name while the page is open.
-  const name = chat?.title ?? title
-  useEffect(() => navigation.setOptions({ title: name }), [navigation, name])
-  if (view === undefined || project === undefined) return null
-  const words = [chat?.word ?? '', chat?.line ?? ''].filter((part) => part !== '')
+  const name = page === null || page.title === '' ? title : page.title
+  const orchestrator = page?.orchestrator === true
+  useEffect(() => {
+    // The name stands on the page itself, whole; the title is for the list of pages behind the back button.
+    navigation.setOptions({ title: name, headerTitle: () => null, headerStyle: { backgroundColor: orchestrator ? theme.orchTint : theme.bg }, headerTintColor: orchestrator ? theme.orchText : theme.accent })
+  }, [navigation, name, orchestrator, theme])
+
+  const open = useCallback((key: string) => setOpened((all) => (all.has(key) ? new Set([...all].filter((one) => one !== key)) : new Set([...all, key]))), [])
+  const draw = useCallback((line: ChatLine, before: ChatLine | undefined) => <ChatLineView line={line} stamped={isStamped(line, before)} open={opened.has(line.key)} onOpen={open} />, [opened, open])
+  if (view === undefined || project === undefined || page === null) return null
+
+  const { lines, problem, read } = chat
+  // Without a connection its own words say why.
+  const words = lines.length > 0 ? '' : problem !== '' ? '' : read ? 'Nothing was said here yet.' : awayWord(view) === '' ? 'Reading the chat\u2026' : 'The phone has not read this chat yet.'
+  const send = (): void => {
+    chat.send()
+    list.current?.toEnd()
+  }
   return (
-    <Page>
-      <OldList view={view} home={home} />
-      {(needs.length > 0 || (chat !== undefined && words.length > 0)) && (
-        <Card>
-          {chat !== undefined && words.length > 0 && <Row testID="chat-state" title={words[0]!} note={words[1]} dot={DOTS[chat.tone]} />}
-          {needs.map((need) => (
-            <Row key={need.key} testID="chat-need" leads title={need.word} note={need.line} dot={DOTS[need.tone]} onPress={() => navigation.navigate('Need', { computer, project: id, ask: need.ask })} />
-          ))}
-        </Card>
-      )}
-      <OnTheComputer view={view} project={project} />
-    </Page>
+    <KeyboardPage foot={<Foot chat={chat} foot={footOf(view, old, page.live, chat, chat.draft)} orchestrator={orchestrator} onSend={send} />}>
+      <View style={[styles.head, { borderColor: theme.hair, backgroundColor: orchestrator ? theme.orchTint : theme.bg }]}>
+        <View style={styles.name}>
+          {orchestrator && <OrchestratorSign />}
+          <Words look="head" color={orchestrator ? 'orchText' : 'text'} testID="chat-title">
+            {name}
+          </Words>
+        </View>
+        <State page={page} old={old} project={project.name} />
+        <OldList view={view} home={home} />
+        {measured !== '' && (
+          <Words look="tiny" color="muted" testID="measured">
+            {measured}
+          </Words>
+        )}
+      </View>
+      <View style={[styles.grow, old && styles.pale]}>
+        <EndList
+          ref={list}
+          testID="chat"
+          rows={lines}
+          draw={draw}
+          kindOf={kindOf}
+          extra={opened}
+          head={<Above above={chat.above} name={view.name} can={!old} onEarlier={chat.earlier} />}
+          foot={
+            <View style={styles.foot}>
+              {words !== '' && (
+                <Words look="line" color="muted" testID="chat-empty">
+                  {words}
+                </Words>
+              )}
+              {chat.now !== null && !old && (
+                <View style={styles.now}>
+                  <Sign tone="works" />
+                  <Words look="line" color="workingText" lines={2} testID="chat-now">
+                    {chat.now.text}
+                  </Words>
+                </View>
+              )}
+              {page.needs.length > 0 && <Needs needs={page.needs} onPress={(ask) => navigation.navigate('Need', { computer, project: id, ask })} />}
+              <Problem text={problem === '' ? '' : read ? problem : `The chat could not be read: ${problem}`} testID="chat-problem" />
+            </View>
+          }
+        />
+      </View>
+    </KeyboardPage>
   )
 }
+
+/** How the chat is, and in which Project. */
+function State({ page: { tone, word }, old, project }: { page: ChatPage; old: boolean; project: string }) {
+  return (
+    <View style={styles.state} accessible testID="chat-state" accessibilityLabel={`${word}, ${project}`}>
+      <Sign tone={old ? 'quiet' : tone} />
+      <View style={styles.grow}>
+        <Words look="small" color="text2">
+          <Words look="state" color={old ? 'muted' : TONE_COLOR[tone]}>
+            {word}
+          </Words>
+          {`, ${project}`}
+        </Words>
+      </View>
+    </View>
+  )
+}
+
+/** What stands over the first line: the way to what was said before it. */
+function Above({ above, name, can, onEarlier }: { above: OpenChat['above']; name: string; can: boolean; onEarlier: () => void }) {
+  if (above === 'nothing') return null
+  return (
+    <View style={styles.above}>
+      {above === 'cut' ? (
+        <Words look="tiny" color="muted" testID="chat-cut">
+          {`What was said before is on ${name}`}
+        </Words>
+      ) : (
+        <Button small title={above === 'reading' ? 'Reading\u2026' : 'Load earlier'} look="plain" disabled={!can || above === 'reading'} onPress={onEarlier} />
+      )}
+    </View>
+  )
+}
+
+/** What waits for the person in this chat. It is answered on its own page. */
+function Needs({ needs, onPress }: { needs: readonly NeedRow[]; onPress: (ask: string) => void }) {
+  return (
+    <Card>
+      {needs.map(({ key, ask, tone, word, line }) => {
+        const title = tone === 'waits' && word !== 'Waits for you' ? `Waits for you: ${word}` : word
+        return ask === null ? <Row key={key} testID="chat-need" dot="blocked" title={title} note={line === '' ? 'Open the chat at the computer' : line} /> : <Row key={key} testID="chat-need" leads dot={tone === 'stopped' ? 'critical' : 'blocked'} title={title} note={line} onPress={() => onPress(ask)} />
+      })}
+    </Card>
+  )
+}
+
+function Foot({ chat, foot, orchestrator, onSend }: { chat: OpenChat; foot: ReturnType<typeof footOf>; orchestrator: boolean; onSend: () => void }) {
+  const [starting, setStarting] = useState(false)
+  const [refusal, setRefusal] = useState('')
+  const resume = async (): Promise<void> => {
+    setStarting(true)
+    setRefusal('')
+    try {
+      await chat.resume()
+    } catch (error) {
+      setRefusal(error instanceof Error ? error.message : String(error))
+    }
+    setStarting(false)
+  }
+  const { shows, words, bad, unknown, can } = foot
+  return (
+    <View style={styles.field}>
+      {bad ? (
+        <Problem text={words} testID="chat-words" />
+      ) : (
+        words !== '' && (
+          <Words look="small" color="muted" testID="chat-words">
+            {words}
+          </Words>
+        )
+      )}
+      {unknown && (
+        <View style={styles.settle}>
+          <Button small look="plain" title="Put it back" onPress={() => chat.settle('back')} />
+          <Button small look="plain" title="It arrived" onPress={() => chat.settle('away')} />
+        </View>
+      )}
+      {shows === 'closed' && (
+        <>
+          <Problem text={refusal} testID="chat-refusal" />
+          <Button title={starting ? 'Starting\u2026' : 'Continue'} disabled={!can || starting} onPress={() => void resume()} />
+        </>
+      )}
+      {shows === 'field' && <Composer label={orchestrator ? 'Message to the Orchestrator' : 'Message'} text={chat.draft.text} onText={chat.type} onSend={onSend} can={can} />}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  head: { paddingHorizontal: size.page, paddingBottom: 10, gap: 2, borderBottomWidth: StyleSheet.hairlineWidth },
+  name: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  state: { flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: -3 },
+  grow: { flex: 1 },
+  pale: { opacity: 0.75 },
+  above: { alignItems: 'center', paddingBottom: 20 },
+  foot: { gap: 14 },
+  now: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: -3 },
+  field: { paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
+  settle: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+})

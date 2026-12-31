@@ -17,6 +17,7 @@ import { PushScheduler } from '../../src/main/push/scheduler'
 import { NO_CODEX_SESSIONS } from '../../src/main/vendors/codex/sessions-on-canvas'
 import type { AgentEvent, OpenRequestEvent, QueueSnapshot } from '../../src/shared/agent/events'
 import { homePushed, homeWatch, type HomeChat, type HomeProject } from '../../src/shared/ipc/home'
+import { orchestratorOpen, type OrchestratorView } from '../../src/shared/ipc/orchestrator'
 import { type SessionNodeView, sessionsResume } from '../../src/shared/ipc/sessions'
 import { type BenchMachine, LinkBench } from '../../test/contract/link-bench'
 
@@ -122,11 +123,18 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
       add(live)
       return { projectId: 'returns-shop', nodeId: `node-${sessionId}`, vendor: 'claude', sessionId: live.id, sdkSessionId: sessionId, state: 'starting', error: null, cwd: repo, model: null, version: 1 }
     }),
+    defineHandler(orchestratorOpen, (): OrchestratorView => {
+      const { nodeId, sdkSessionId } = project.orchestrator!
+      const live: Live = { id: `starting-${randomUUID()}`, sdk: sdkSessionId, requests: [], queue: { items: [], paused: false }, busy: false }
+      add(live)
+      return { projectId: 'returns-shop', nodeId, sessionId: live.id, state: 'starting', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 }
+    }),
   ]
   let resumeRefusal = ''
   function show(chats: Partial<HomeChat>[]): void {
     version += 1
-    project = { ...project, live: chats.map((chat): HomeChat => ({ nodeId: 'node', sessionId: null, sdkSessionId: null, kind: 'session', title: 'A chat', state: 'idle', at: 5, now: null, tasks: 0, ...chat })) }
+    const all = chats.map((chat): HomeChat => ({ nodeId: 'node', sessionId: null, sdkSessionId: null, kind: 'session', title: 'A chat', state: 'idle', at: 5, now: null, tasks: 0, ...chat }))
+    project = { ...project, orchestrator: all.find(({ kind }) => kind === 'orchestrator') ?? null, live: all.filter(({ kind }) => kind !== 'orchestrator') }
     for (const phone of phones) emit(phone, homePushed, { version, result: { ok: true, value: { projects: [project] } } })
   }
 

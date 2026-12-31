@@ -25,7 +25,7 @@ describe('the lines of a chat', () => {
     expect(steps).toMatchObject({
       kind: 'steps',
       words: '2 steps, 3 s',
-      label: '2 steps: 1 read, 1 terminal, 1 failed',
+      label: '2 steps: 1 read, 1 terminal, 1 failed, 3 s',
       running: false,
       icons: [{ kind: 'read', failed: false }, { kind: 'terminal', failed: true }],
       steps: [{ name: 'Read', detail: 'list.ts', state: 'done', error: '' }, { name: 'Bash', detail: 'npm test', state: 'error', error: '3 failed' }],
@@ -47,7 +47,7 @@ describe('the lines of a chat', () => {
   it('has icons for the last of many steps', () => {
     const names = ['Read', 'Bash', 'Grep', 'Edit', 'WebFetch', 'Read', 'Bash', 'Grep', 'Edit', 'WebFetch', 'Skill']
     const [line] = linesOf(names.flatMap((name, n) => [calls(`t${n}`, name), gives(`t${n}`)]))
-    expect(line).toMatchObject({ kind: 'steps', label: '11 steps: 2 read, 2 terminal, 2 search, 2 edit, 2 web, 1 skill' })
+    expect(line).toMatchObject({ kind: 'steps', label: '11 steps: 2 read, 2 terminal, 2 search, 2 edit, 2 web, 1 skill, 21 s' })
     expect(line?.kind === 'steps' && line.icons.map(({ kind }) => kind)).toEqual(['edit', 'web', 'read', 'terminal', 'search', 'edit', 'web', 'skill'])
     expect(ICONS_MAX).toBe(8)
   })

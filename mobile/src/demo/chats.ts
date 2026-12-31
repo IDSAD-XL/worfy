@@ -1,0 +1,248 @@
+// The chats of a made-up computer (home.ts), with invented words: what stands in the file of each, and an agent that answers what is
+// written to it. Its file is read by the same windows as a real one, so «Load earlier» has something to load.
+//
+// What a UI test writes decides what becomes of it: «Refuse this» is refused, «Lose this» ends the connection before the answer and
+// never arrives. In the scene `talks` the agent of the first chat goes on speaking; in `long` the file of it has 1 MB; in `leaves` the
+// computer is gone a few seconds after a chat was read.
+import type { z } from 'zod'
+import type { AgentEvent, OpenRequestEvent, QueueSnapshot } from '../../../src/shared/agent/events'
+import type { agentControls, agentFollow, agentRequests, agentSend } from '../../../src/shared/ipc/agent'
+import type { claudeHomeTranscript } from '../../../src/shared/ipc/claude-home'
+import type { HomeChat, HomeProject } from '../../../src/shared/ipc/home'
+import type { SessionNodeView } from '../../../src/shared/ipc/sessions'
+
+type Answer<C extends { output: z.ZodType }> = z.input<C['output']>
+
+const NOW = Date.now()
+const MINUTE = 60_000
+let ids = 0
+const id = (kind: string): string => `${kind}-${(ids += 1)}`
+
+/** The events of a file, one after the other, from `minutes` ago on. */
+function script(minutes: number, ...parts: ((at: number) => AgentEvent[])[]): AgentEvent[] {
+  let at = NOW - minutes * MINUTE
+  return parts.flatMap((part) => {
+    const events = part(at)
+    at = (events.at(-1)?.at ?? at) + 1_000
+    return events
+  })
+}
+const me = (text: string, over: object = {}) => (at: number): AgentEvent[] => [{ type: 'notice', kind: 'user', text, at, ...over }]
+const says = (text: string) => (at: number): AgentEvent[] => [{ type: 'text', text, messageId: id('m'), parentToolUseId: null, synthetic: false, at }]
+/** A call and its answer, `seconds` later; without them it runs. */
+const step = (name: string, input: object, seconds: number | null = 4, failed = '') => (at: number): AgentEvent[] => {
+  const call = id('t')
+  const begun: AgentEvent = { type: 'tool_use', id: call, name, input, parentToolUseId: null, at }
+  return seconds === null ? [begun] : [begun, { type: 'tool_result', toolUseId: call, content: failed === '' ? 'ok' : failed, isError: failed !== '', parentToolUseId: null, at: at + seconds * 1_000 }]
+}
+const pause = (minutes: number) => (at: number): AgentEvent[] => [{ type: 'quiet', quietSince: null, at: at + minutes * MINUTE }]
+const helper = (description: string, summary: string | null) => (at: number): AgentEvent[] => {
+  const call = id('t')
+  const task = id('task')
+  const about = { taskId: task, toolUseId: call, description, subagentType: 'Explore' }
+  return [
+    { type: 'tool_use', id: call, name: 'Agent', input: { description, prompt: description }, parentToolUseId: null, at },
+    { type: 'subagent', phase: 'started', ...about, status: null, summary: null, at: at + 100 },
+    ...(summary === null ? [] : [{ type: 'subagent', phase: 'finished', ...about, status: 'completed', summary, at: at + 40_000 } as AgentEvent, { type: 'tool_result', toolUseId: call, content: summary, isError: false, parentToolUseId: null, at: at + 41_000 } as AgentEvent]),
+  ]
+}
+const asked = (question: string, answer: string) => (at: number): AgentEvent[] => {
+  const call = id('t')
+  return [
+    { type: 'tool_use', id: call, name: 'AskUserQuestion', input: { questions: [{ question, header: 'Order', multiSelect: false, options: [{ label: answer, description: '' }, { label: 'The oldest first', description: '' }] }] }, parentToolUseId: null, at },
+    { type: 'tool_result', toolUseId: call, content: `Your questions have been answered: "${question}"="${answer}". You can now continue with these answers in mind.`, isError: false, parentToolUseId: null, at: at + 60_000 },
+  ]
+}
+
+const TABLE = '| Order | Now | With the filter |\n|---|--:|--:|\n| The newest first | 420 ms | 35 ms |\n| By the state of the return | 510 ms | 40 ms |\n| By the name of the buyer | 1 300 ms | 55 ms |'
+const CODE = "```ts\nexport const open = (all: readonly Return[]) => all.filter(({ state }) => state !== 'done').sort(newestFirst)\n\nconst newestFirst = (a: Return, b: Return) => b.at - a.at\n```"
+
+const LIST = (): AgentEvent[] =>
+  script(
+    74,
+    me('The list of returns needs a filter: open, done, all. Open stands there first.', { attachments: [{ kind: 'file', name: 'returns-now.csv', ext: 'csv' }] }),
+    says('I read how the list is made, then I say what I change.'),
+    step('Read', { file_path: 'src/returns/list.ts' }),
+    step('Read', { file_path: 'src/returns/sort.ts' }),
+    step('Grep', { pattern: 'newestFirst' }, 2),
+    step('Bash', { command: 'npm test -- returns/list' }, 48),
+    says(`## What I found\n\nThe list reads **every** return and sorts it in the browser. With 20 000 of them that takes a second:\n\n${TABLE}\n\nSo the filter goes to the server, and \`list.ts\` keeps only what a person sees:\n\n${CODE}\n\n1. The server gets \`state\` and \`after\`.\n2. The page asks again when a person presses another filter.\n3. The old address works on:\n   - a link in a mail opens *all*\n   - a link without a filter opens *open*`),
+    pause(9),
+    asked('Which order do the open ones have?', 'The newest first'),
+    helper('Look for other places that read the list', 'Two places read it: the export and the mail of the week.'),
+    me('Good. The export stays as it is.'),
+    step('Edit', { file_path: 'src/returns/list.ts' }, 3),
+    step('Edit', { file_path: 'src/returns/server.ts' }, 3),
+    step('Bash', { command: 'npm test -- returns' }, 61, '1 failed: a return without a date stands last'),
+    step('Edit', { file_path: 'src/returns/sort.ts' }, 2),
+    step('Bash', { command: 'npm test -- returns' }, 58),
+    says('One return had no date, and the new order put it first. It stands last again, and the tests are green. I look at the page now.'),
+    step('Skill', { skill: 'ship-ticket' }, 1),
+    step('Bash', { command: 'npm run build' }, null),
+  )
+const MAIL = (): AgentEvent[] =>
+  script(
+    60,
+    me('Write the mail that says that the money is on its way.'),
+    step('Skill', { skill: 'grilling' }, 1),
+    says('Two texts are ready.\n\n\u2753 **Q1** - **Which one goes out**: the short one, or the one that names the day the money comes?\n\n\u27a1\ufe0f The one that names the day.'),
+  )
+const LABEL = (): AgentEvent[] => script(9, me('The label is printed at home, in A6.'), step('Read', { file_path: 'src/label/print.ts' }), says('The printer needs its own format. I install the package that knows it.'))
+const LEAD = (): AgentEvent[] =>
+  script(
+    40,
+    me('Start Wave 4.'),
+    step('Bash', { command: 'epic-status returns' }, 2),
+    says('Wave 4 has six Tickets. Two are in work:\n\n- **18**, the list of returns\n- **19**, a return is undone\n\nThe label waits for the printer, so it goes last.'),
+    helper('The list of returns', null),
+    helper('A return is undone', null),
+  )
+const OLD = (): AgentEvent[] =>
+  script(300, me('The basket is empty after a reload. Keep it.'), step('Read', { file_path: 'src/basket/store.ts' }), step('Edit', { file_path: 'src/basket/store.ts' }), step('Bash', { command: 'npm test -- basket' }, 21), says('The basket keeps its goods now: it lies in the storage of the browser until the order is paid.'))
+
+/** So much text as an agent writes in a day: about `bytes`, of whole turns. */
+function long(bytes: number): AgentEvent[] {
+  const turns: AgentEvent[][] = []
+  for (let size = 0, turn = 1; size < bytes; turn += 1) {
+    const about = `return ${turn}`
+    const events = script(
+      10_000 - turn * 10,
+      me(`What happens with ${about}?`),
+      step('Read', { file_path: `src/returns/${turn}.ts` }, 1),
+      step('Bash', { command: `npm test -- returns/${turn}` }, 20),
+      says(`Answer number ${turn}. The state of ${about} is \`open\`, and nothing else reads it.\n\n${turn % 5 === 0 ? TABLE : turn % 5 === 2 ? CODE : '- The page shows it at once.\n- The mail names it the next morning.'}\n\n${`The buyer sees ${about} in the list until the shop has the parcel. `.repeat(6)}`),
+    ).map((event) => (event.type === 'tool_result' ? { ...event, content: `line of a log of ${about}\n`.repeat(70) } : event))
+    size += JSON.stringify(events).length
+    turns.push(events)
+  }
+  return turns.flat()
+}
+
+const RESULT: AgentEvent = { type: 'result', subtype: 'success', isError: false, error: null, text: null, costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, terminalReason: null, interrupted: false }
+
+interface Made {
+  file: AgentEvent[]
+  busy: boolean
+  queue: QueueSnapshot
+}
+
+export interface Around {
+  push: (channel: string, payload: unknown) => void
+  /** The connection breaks off, and the phone finds the computer again. */
+  drop: () => void
+  /** It breaks off, and the computer is not there any more. */
+  lose: () => void
+  /** The list of the Projects changes. */
+  list: (projectId: string, change: (project: HomeProject) => HomeProject) => void
+}
+
+/** The answers about the chats of a computer. `kind`: the scene, as in home.ts. */
+export function madeChats(kind: string, { push, drop, lose, list }: Around): Record<string, (input: Record<string, unknown>) => unknown> {
+  /** By the id of the file; `live-<x>` runs in `00000000-<x>` (home.ts). */
+  const chats = new Map<string, Made>()
+  const fileOf = (session: string): string => session.replace(/^live-/, '00000000-')
+  function chatOf(session: string): Made {
+    const name = fileOf(session)
+    const known = chats.get(name)
+    if (known !== undefined) return known
+    const file = name.endsWith('-list') ? (kind === 'long' ? long(1_000_000) : LIST()) : name.endsWith('-mail') ? MAIL() : name.endsWith('-label') ? LABEL() : name.endsWith('-orchestrator') ? LEAD() : OLD()
+    const made = { file, busy: (name.endsWith('-list') && kind !== 'long') || name.endsWith('-orchestrator'), queue: { items: [], paused: false } }
+    chats.set(name, made)
+    return made
+  }
+
+  const tell = (session: string, event: AgentEvent): void => push('agent.event', { sessionId: session, event: { ...event, at: event.at ?? Date.now() } })
+  /** Told live, and written into the file. */
+  function both(session: string, event: AgentEvent): void {
+    const timed = { ...event, at: Date.now() }
+    chatOf(session).file.push(timed)
+    tell(session, timed)
+  }
+  function turn(session: string, busy: boolean): void {
+    chatOf(session).busy = busy
+    tell(session, { type: 'state', state: busy ? 'busy' : 'idle', error: null })
+    if (!busy) tell(session, RESULT)
+  }
+  /** An answer comes word by word, and is written when it is whole. */
+  function answer(session: string, text: string): void {
+    turn(session, true)
+    const parts = text.match(/\S+\s*/g) ?? []
+    parts.forEach((part, n) => setTimeout(() => tell(session, { type: 'delta', kind: 'text', text: part, parentToolUseId: null }), 300 + n * 40))
+    setTimeout(() => {
+      both(session, { type: 'text', text, messageId: id('live'), parentToolUseId: null, synthetic: false })
+      turn(session, false)
+    }, 300 + parts.length * 40 + 60)
+  }
+  let talks: ReturnType<typeof setInterval> | undefined
+  function talk(session: string): void {
+    let said = 0
+    talks ??= setInterval(() => both(session, { type: 'text', text: `Message ${(said += 1)} of the agent, while nobody asks for it.`, messageId: id('live'), parentToolUseId: null, synthetic: false }), 400)
+  }
+
+  return {
+    'agent.follow': ({ sessions }): Answer<typeof agentFollow> => {
+      const [first] = sessions as string[]
+      if (kind === 'talks' && first !== undefined) talk(first)
+      return {}
+    },
+    'agent.requests': ({ sessionId }): Answer<typeof agentRequests> => ({ requests: requestsOf(String(sessionId)) }),
+    'agent.controls': ({ sessionId }): Answer<typeof agentControls> => {
+      const { busy, queue } = chatOf(String(sessionId))
+      return { settings: { model: null, effort: null, permissionMode: 'default' }, queue, turn: busy }
+    },
+    'agent.send': ({ sessionId, text }): Answer<typeof agentSend> => {
+      const session = String(sessionId)
+      const said = String(text)
+      if (said === 'Refuse this') throw new Error('The queue is full')
+      if (said === 'Lose this') drop()
+      if (said === 'Lose this') return {}
+      const { busy, queue } = chatOf(session)
+      if (busy) {
+        queue.items.push({ id: id('queued'), text: said })
+        setTimeout(() => tell(session, { type: 'queue', ...queue }), 50)
+        return {}
+      }
+      setTimeout(() => {
+        chatOf(session).file.push({ type: 'notice', kind: 'user', text: said, at: Date.now() })
+        tell(session, { type: 'prompt', text: said })
+        answer(session, `You wrote: ${said}\n\nI look at it now, and say here what I find.`)
+      }, 150)
+      return {}
+    },
+    'claudeHome.transcript': ({ sessionId, cursor, back }): Answer<typeof claudeHomeTranscript> => {
+      const { file } = chatOf(String(sessionId))
+      // The place of an event in the file: what stands before it, in letters.
+      let size = 0
+      const ends = file.map((event) => (size += JSON.stringify(event).length + 1))
+      const fileId = '1'
+      if (back !== undefined) {
+        const { bytes, before } = back as { bytes: number; before?: { offset: number } }
+        const to = before?.offset ?? size
+        const inside = file.map((_, n) => n).filter((n) => ends[n]! <= to && (ends[n - 1] ?? 0) >= to - bytes)
+        return { found: true, events: inside.map((n) => file[n]!), cursor: { offset: to, fileId }, reset: false, more: false, earlier: inside.length === 0 ? 0 : (ends[inside[0]! - 1] ?? 0) }
+      }
+      if (kind === 'leaves') setTimeout(lose, 4_000)
+      const from = (cursor as { offset: number } | undefined)?.offset ?? 0
+      return { found: true, events: file.filter((_, n) => ends[n]! > from), cursor: { offset: size, fileId }, reset: false, more: false }
+    },
+    'sessions.resume': ({ projectId, sessionId }): SessionNodeView => {
+      const session = String(sessionId)
+      const nodeId = `again-${session}`
+      const at = Date.now()
+      const chat: HomeChat = { nodeId, sessionId: session, sdkSessionId: session, kind: 'session', title: 'The basket keeps its goods', state: 'idle', at, now: null, tasks: 0 }
+      setTimeout(() => list(String(projectId), (project) => ({ ...project, live: [chat, ...project.live] })), 400)
+      return { projectId: String(projectId), nodeId, vendor: 'claude', sessionId: session, sdkSessionId: session, state: 'idle', error: null, cwd: '/Users/user/work', model: null, version: 1 }
+    },
+  }
+}
+
+const requestsOf = (session: string): OpenRequestEvent[] =>
+  session !== 'live-label'
+    ? []
+    : [
+        {
+          type: 'permission_request', requestId: 'r1', subject: 'Bash', toolName: 'Bash', toolUseId: 'label-install', input: { command: 'npm install label-printer@4' }, title: null, description: null, blockedPath: null, suggestions: [],
+          options: [{ id: 'allow', label: 'Allow', kind: 'allow' }, { id: 'deny', label: 'Deny', kind: 'deny' }],
+          at: NOW - 3 * MINUTE,
+        },
+      ]

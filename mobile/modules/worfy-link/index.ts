@@ -5,6 +5,8 @@ import type { Wire, WireEvents } from '../../src/link/wire'
 declare class WorfyLink extends NativeModule<WireEvents> implements Wire {
   /** The scene a UI test asked for (src/demo/computer.ts); empty for the real thing. */
   readonly demo: string
+  /** A person measures how soon a chat is there (src/data/measure.ts). */
+  readonly measure: boolean
   phone: Wire['phone']
   random: Wire['random']
   scrypt: Wire['scrypt']

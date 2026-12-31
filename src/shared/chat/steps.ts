@@ -3,7 +3,7 @@
 // transcript (work-rows.ts), any other chat from its own. The window draws them in src/renderer/work-strip/WorkStrip.tsx.
 // Pure functions, so a test reads the rules without a render.
 
-/** What a step was: one icon for each (src/renderer/work-strip/step-icons.tsx). */
+/** What a step was: one icon for each (step-paths.ts). */
 export type StepKind = 'read' | 'edit' | 'terminal' | 'search' | 'web' | 'skill' | 'mcp' | 'thinking' | 'hook' | 'added' | 'other'
 
 export interface WorkStep {

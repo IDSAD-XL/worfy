@@ -351,6 +351,25 @@ describe('a chat worfy does not run', () => {
     expect(shown(phone, to)).toEqual(['me: Sort the list', 'Sorted.'])
   })
 
+  it('is the Orchestrator again when it was the Orchestrator, and no Session of its own', async () => {
+    desk.write(ONE, asks('Start the Wave'), says('It runs.'))
+    desk.show([live(ONE, { kind: 'orchestrator', state: 'closed', sessionId: null })])
+    const phone = await linked()
+    phone.chats.open(place())
+    await settled(phone)
+    expect(phone.chats.get(place()).runs).toBe(false)
+    expect(await phone.chats.resume(place())).toEqual(place())
+    await until(() => expect(phone.chats.get(place())).toMatchObject({ runs: true, fresh: true }))
+    expect([desk.counts.get('orchestrator.open'), desk.counts.get('sessions.resume')]).toEqual([1, undefined])
+    // A list made before it started still calls it closed.
+    desk.show([live(ONE, { kind: 'orchestrator', state: 'closed', sessionId: null }), live(TWO)])
+    phone.chats.open(place(TWO))
+    await until(() => expect(phone.chats.get(place(TWO)).runs).toBe(true))
+    expect(phone.chats.get(place()).runs).toBe(true)
+    await sends(phone, 'Go on')
+    expect(desk.sent).toEqual(['Go on'])
+  })
+
   it('that is not there says so', async () => {
     const phone = await linked()
     phone.chats.open(place(TWO, null))
@@ -384,6 +403,19 @@ describe('a message', () => {
     await until(() => expect(shown(phone).at(-1)).toBe('me: Sort the list'))
     expect(desk.sent).toEqual(['Sort the list'])
     expect(field(phone)).toMatchObject({ text: 'The next one', sent: null, problem: '' })
+  })
+
+  it('being typed does not draw the chat anew with each letter', async () => {
+    const phone = await chat()
+    const saved = (text: string): Promise<void> => until(() => expect(wire.files.get('drafts.json') ?? '').toContain(`"${text}"`))
+    phone.drafts.type(place(), 'S')
+    await saved('S')
+    const before = phone.chats.get(place())
+    for (const text of ['So', 'Sor', 'Sort']) {
+      phone.drafts.type(place(), text)
+      await saved(text)
+    }
+    expect(phone.chats.get(place())).toBe(before)
   })
 
   it('that worfy refuses is in the field again, over what was written meanwhile, with the reason', async () => {

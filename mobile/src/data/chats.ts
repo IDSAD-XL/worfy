@@ -18,11 +18,12 @@ import type { Keep } from '../../../src/shared/chat/session-log'
 import { agentControls, agentEvent as agentHeard, agentFollow, agentRequests } from '../../../src/shared/ipc/agent'
 import { claudeHomeTranscript } from '../../../src/shared/ipc/claude-home'
 import type { HomeChat } from '../../../src/shared/ipc/home'
+import { orchestratorOpen } from '../../../src/shared/ipc/orchestrator'
 import { sessionsResume } from '../../../src/shared/ipc/sessions'
 import type { Computers, ComputerView } from '../link/computers'
 import type { Transport } from '../link/transport'
 import { type ChatLine, chatLines, type NowLine } from './chat-lines'
-import { type Drafts, markOf } from './drafts'
+import { type Draft, type Drafts, markOf } from './drafts'
 import { CODEX, type Folders } from './folders'
 import { type HomeStore, projectOf } from './home'
 
@@ -95,6 +96,8 @@ interface Open {
   cursor: Cursor | null
   requests: readonly OpenRequestEvent[]
   queue: { items: readonly QueuedMessage[]; paused: boolean }
+  /** The message on its way that `view` has. */
+  sent: Draft['sent']
   turn: boolean
   /** What the reads now are for: the connection with its access, and the id of the Session or of the history. */
   over: string | null
@@ -184,6 +187,7 @@ export function createChats({
     if (sent !== null && open.fresh && (sent.mark?.after !== null || whole)) drafts.look(place, events, queue.items)
     const asking = new Set(asked.flatMap(({ toolUseId }) => (toolUseId === null ? [] : [toolUseId])))
     const now = drafts.get(place).sent
+    open.sent = now
     const { lines, now: doing } = open.lines({ events, first, whole, approved: chat.log.approved, subagents: chat.log.steps, turn: turn && live !== null, asking, queue, sent: now && { text: now.text, at: now.at, state: now.state } })
     open.view = {
       lines,
@@ -196,6 +200,11 @@ export function createChats({
       node: place.node,
       session: place.session,
     }
+  }
+
+  /** Of what the person writes, only the message on its way stands in the chat: a letter in the field changes nothing there. */
+  function written(): void {
+    for (const open of opens) if (open.users > 0 && drafts.get(open.place).sent !== open.sent) changed(open)
   }
 
   // ---- Which Session it is
@@ -212,6 +221,7 @@ export function createChats({
     const chat = all.find(isIt)
     const live = chat === undefined || chat.state === 'closed' ? null : chat.sessionId
     open.known = true
+    if (live === null && open.ahead) return
     if (chat !== undefined) {
       if (live !== null && open.was.has(live)) return
       open.place = { ...open.place, node: chat.nodeId }
@@ -222,7 +232,7 @@ export function createChats({
         if (!same) open.chat = EMPTY_CHAT
         if (open.fresh) void next(open, open.run).catch(() => undefined)
       }
-    } else if (open.ahead) return
+    }
     open.ahead = false
     if (live === open.live) return
     if (open.live !== null) open.was.add(open.live)
@@ -552,7 +562,7 @@ export function createChats({
       if (open === undefined) {
         open = {
           place: at, users: 0, root: null, live: null, known: false, was: new Set(), ahead: false, chat: EMPTY_CHAT, older: [], earlier: null, cut: false, cursor: null, requests: [],
-          queue: { items: [], paused: false }, turn: false, over: null, run: {}, reading: Promise.resolve(), read: false, fresh: false, paging: false, problem: '', folder: null, timer: undefined,
+          queue: { items: [], paused: false }, sent: null, turn: false, over: null, run: {}, reading: Promise.resolve(), read: false, fresh: false, paging: false, problem: '', folder: null, timer: undefined,
           lines: chatLines(), view: NO_CHAT, stale: false,
         }
       }
@@ -596,15 +606,23 @@ export function createChats({
     },
     /** Continue of a closed chat: worfy starts its Session again. Answers where the chat is from now on. */
     async resume(at: ChatPlace): Promise<ChatPlace> {
-      const session = find(at)?.place.session ?? at.session
-      if (session === null) throw new Error(NOT_THERE)
-      const { nodeId, sessionId, sdkSessionId } = await transport.call(at.computer, sessionsResume, { projectId: at.project, sessionId: session })
-      const to: ChatPlace = { ...at, node: nodeId, session: sdkSessionId ?? session }
+      const { node, session } = find(at)?.place ?? at
+      let [nodeId, live, now] = [node, null as string | null, session]
+      if (node !== null && projectOf(home.get(), at.computer, at.project)?.orchestrator?.nodeId === node) {
+        // Its Session started by itself would be a chat like any other.
+        live = (await transport.call(at.computer, orchestratorOpen, { projectId: at.project })).sessionId
+      } else {
+        if (session === null) throw new Error(NOT_THERE)
+        const view = await transport.call(at.computer, sessionsResume, { projectId: at.project, sessionId: session })
+        ;[nodeId, live, now] = [view.nodeId, view.sessionId, view.sdkSessionId ?? session]
+      }
+      const to: ChatPlace = { ...at, node: nodeId, session: now }
       const open = find(at)
-      if (open !== undefined) {
+      // Without an id it starts only now, and the list of the Project tells of it.
+      if (open !== undefined && live !== null) {
         open.place = to
-        open.was.delete(sessionId)
-        Object.assign(open, { live: sessionId, known: true, ahead: true })
+        open.was.delete(live)
+        Object.assign(open, { live, known: true, ahead: true })
         update()
         changed(open)
       }
@@ -612,7 +630,7 @@ export function createChats({
     },
     /** Follows the links and the lists; returns what stops it. */
     start(): () => void {
-      const stops = [computers.subscribe(update), home.subscribe(update), drafts.subscribe(() => opens.forEach((open) => open.users > 0 && changed(open)))]
+      const stops = [computers.subscribe(update), home.subscribe(update), drafts.subscribe(written)]
       update()
       return () => {
         for (const end of stops) end()

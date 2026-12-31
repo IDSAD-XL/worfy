@@ -72,6 +72,9 @@ export const SCENES: Record<string, Scene> = {
   lost: { linked: [STUDIO], home: { [STUDIO.id]: 'lost' } },
   unread: { linked: [STUDIO], home: { [STUDIO.id]: 'unread' } },
   many: { linked: [STUDIO], home: { [STUDIO.id]: 'many' } },
+  talks: { linked: [STUDIO], home: { [STUDIO.id]: 'talks' } },
+  long: { linked: [STUDIO], home: { [STUDIO.id]: 'long' } },
+  leaves: { linked: [STUDIO], home: { [STUDIO.id]: 'leaves' } },
 }
 const homeOf = (scene: Scene, { id }: Made): MadeKind | 'none' => scene.home?.[id] ?? (id === ATTIC.id ? 'other' : 'usual')
 
@@ -143,6 +146,7 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
               lost.add(made.id)
               end(socket, 1006)
             },
+            drop: () => end(socket, 1006),
           })
     tell(socket, { t: 'msg', name: 'hello', payload: { id: made.id, name: made.name, protocol: PROTOCOL, build: '1.4.0+demo', port: 51234, stream: random(9), addresses: ['100.64.0.20:51234', made.address] } })
     tell(socket, { t: 'msg', name: 'projects-access', payload: { on: access !== 'off', level: access } })

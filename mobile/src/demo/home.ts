@@ -5,13 +5,14 @@ import type { Ask } from '../../../src/shared/asks/asks'
 import { type autopilotDiscard, type autopilotForceStop, type autopilotResume, type autopilotStart, type autopilotStop } from '../../../src/shared/ipc/autopilot'
 import type { claudeHomeClose, claudeHomeSessions, HistorySession } from '../../../src/shared/ipc/claude-home'
 import { type Home, type HomeChat, type homePushed, type HomeProject, type HomeRun, type homeWatch } from '../../../src/shared/ipc/home'
+import { madeChats } from './chats'
 
 /**
  * `usual`, or what is special about it. `waits`: its run waits for a busy Orchestrator. `stuck`: its run was cut off and cannot be
  * discarded. `lost`: the connection ends in the middle of Stop. `unread`: it cannot read its lists until it is asked for a history
- * the second time.
+ * the second time. `talks`, `long` and `leaves` are of the first chat that is opened (chats.ts).
  */
-export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many'
+export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'talks' | 'long' | 'leaves'
 
 /** What the computer answers on a channel; `undefined`: it does not know the channel. An error it throws is its answer too. */
 export type Answers = Map<string, (input: Record<string, unknown>) => unknown>
@@ -102,9 +103,9 @@ type Answer<C extends { output: z.ZodType }> = z.input<C['output']>
 
 /**
  * The answers of a computer of `kind`. `push`: what it tells the phone by itself. `lose`: the connection ends, and the computer is
- * not there any more.
+ * not there any more. `drop`: it ends, and the phone finds the computer again.
  */
-export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: string, payload: unknown) => void; lose: () => void }): Answers {
+export function madeHome(kind: MadeKind, { push, lose, drop = lose }: { push: (channel: string, payload: unknown) => void; lose: () => void; drop?: () => void }): Answers {
   let home: Home = { projects: made(kind) }
   let version = 1
   const change = (id: unknown, run: HomeRun | null): void => {
@@ -145,6 +146,16 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
       kind === 'stuck'
         ? state(projectId, { status: 'stopped', message: 'Could not discard the Run: the disk is full', cutOff: { at: ago(9), after: 'crash' } })
         : told(projectId, null, state(projectId, { status: 'stopped', reason: 'discarded' })),
+    ...madeChats(kind, {
+      push,
+      drop,
+      lose,
+      list: (projectId, next) => {
+        home = { projects: home.projects.map((one) => (one.id === projectId ? next(one) : one)) }
+        version += 1
+        push('home.pushed', { version, result: { ok: true, value: home } } satisfies z.input<(typeof homePushed)['payload']>)
+      },
+    }),
   }
   return new Map<string, (input: Record<string, unknown>) => unknown>(Object.entries(channels))
 }

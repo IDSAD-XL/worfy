@@ -1,8 +1,10 @@
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { useColorScheme } from 'react-native'
+import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import type { Act } from './data/autopilot'
+import { useChatLife } from './data/use-chat'
 import { type Place, useHomeLife } from './data/use-home'
 import { BarButton } from './kit/bar-button'
 import { sheetOptions } from './kit/sheet'
@@ -37,6 +39,7 @@ const Stack = createNativeStackNavigator<Pages>()
 export function App() {
   useLinkLife()
   useHomeLife()
+  useChatLife()
   const links = useLinks()
   const theme = useTheme()
   const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme
@@ -45,19 +48,21 @@ export function App() {
   const colors = { ...base.colors, primary: theme.accent, background: theme.bg, card: theme.bg, text: theme.text, border: theme.hair }
   return (
     <SafeAreaProvider>
-      <NavigationContainer theme={{ ...base, colors }}>
-        <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
-          <Stack.Screen name="Home" component={HomeScreen} options={({ navigation }) => ({ title: homeTitle(links), headerRight: homeTitle(links) === PROJECTS ? () => <BarButton title="Computers" onPress={() => navigation.navigate('Computers')} /> : undefined })} />
-          <Stack.Screen name="Project" component={ProjectScreen} options={({ route }) => ({ title: route.params.name })} />
-          <Stack.Screen name="Chat" component={ChatScreen} options={({ route }) => ({ title: route.params.title })} />
-          <Stack.Screen name="Need" component={NeedScreen} options={{ title: 'Waits for you' }} />
-          <Stack.Screen name="Autopilot" component={AutopilotScreen} options={sheetOptions(theme)} />
-          <Stack.Screen name="Computers" component={ComputersScreen} />
-          <Stack.Screen name="Link" component={LinkScreen} options={{ title: 'Link a computer' }} />
-          <Stack.Screen name="Computer" component={ComputerScreen} options={({ route }) => ({ title: computers.get().computers.find(({ id }) => id === route.params.id)?.name ?? '' })} />
-          <Stack.Screen name="Forget" component={ForgetScreen} options={sheetOptions(theme)} />
-        </Stack.Navigator>
-      </NavigationContainer>
+      <KeyboardProvider>
+        <NavigationContainer theme={{ ...base, colors }}>
+          <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
+            <Stack.Screen name="Home" component={HomeScreen} options={({ navigation }) => ({ title: homeTitle(links), headerRight: homeTitle(links) === PROJECTS ? () => <BarButton title="Computers" onPress={() => navigation.navigate('Computers')} /> : undefined })} />
+            <Stack.Screen name="Project" component={ProjectScreen} options={({ route }) => ({ title: route.params.name })} />
+            <Stack.Screen name="Chat" component={ChatScreen} options={({ route }) => ({ title: route.params.title, headerLargeTitleEnabled: false, headerShadowVisible: false })} />
+            <Stack.Screen name="Need" component={NeedScreen} options={{ title: 'Waits for you' }} />
+            <Stack.Screen name="Autopilot" component={AutopilotScreen} options={sheetOptions(theme)} />
+            <Stack.Screen name="Computers" component={ComputersScreen} />
+            <Stack.Screen name="Link" component={LinkScreen} options={{ title: 'Link a computer' }} />
+            <Stack.Screen name="Computer" component={ComputerScreen} options={({ route }) => ({ title: computers.get().computers.find(({ id }) => id === route.params.id)?.name ?? '' })} />
+            <Stack.Screen name="Forget" component={ForgetScreen} options={sheetOptions(theme)} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </KeyboardProvider>
     </SafeAreaProvider>
   )
 }

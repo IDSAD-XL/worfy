@@ -33,6 +33,8 @@ public class WorfyLinkModule: Module {
     }
     // The UI tests start the app so: it shows made-up computers (src/demo/) and opens no connection.
     Constant("demo") { ProcessInfo.processInfo.environment["WORFY_DEMO"] ?? "" }
+    // A person who measures starts it so: a chat then says how soon it was there (src/data/use-measure.ts).
+    Constant("measure") { ProcessInfo.processInfo.environment["WORFY_MEASURE"] == "1" }
 
     OnStartObserving("network") { self.network = NetworkWatch { [weak self] in self?.sendEvent("network", [:]) } }
     OnStopObserving("network") { self.network = nil }
