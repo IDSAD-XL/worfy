@@ -112,8 +112,8 @@ export default function PullRequestsSection() {
   }
 
   const nothing = state !== undefined && projects.every((project) => shown[project.id] === false)
-  // The rows of the Projects read first are not kept back; the outlines stand while there is none.
   const unread = useProjectsFailure()
+  // The rows of the Projects read first are not kept back; the outlines stand while there is none.
   const reading = unread === undefined && (state === undefined || (projects.some((project) => shown[project.id] === undefined) && !projects.some((project) => shown[project.id] === true)))
   return (
     <SidebarSection
