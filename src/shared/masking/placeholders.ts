@@ -3,6 +3,7 @@
 // does; a text that may go as it is takes one for each spelling (spelled, worfy-polish ticket 427). The table is in memory here; worfy-prompt-privacy ticket 04 keeps its snapshot on disk
 // (src/main/masking/store.ts) and restores it after a restart.
 import { VALUE_TYPES, type ValueType } from './categories'
+import { HAS_MARK } from './value-end'
 import { isNameOfSecret, isPlainWord, withoutClosingMarks } from './words'
 
 /** What a table keeps across a restart: its values by placeholder, and the foreign placeholders it saw. */
@@ -115,6 +116,8 @@ export class PlaceholderTable {
   private readonly byHand = new Set<string>()
   /** The types a value has in a table that was joined to this one, where it has another one here (alsoAs). Not in the snapshot. */
   private readonly others = new Map<string, Set<ValueType>>()
+  /** The placeholders of the secrets with a mark of the shell in them, by length and value (knownAt). */
+  private readonly withMarks = new Map<number, Map<string, string[]>>()
   /** PlaceholderTableSnapshot.copies. */
   readonly copies = new Set<string>()
 
@@ -232,6 +235,22 @@ export class PlaceholderTable {
     if (!this.bySpelling.has(spelling)) this.bySpelling.set(spelling, placeholder)
     const word = normalized('WORD', value)
     if (type === 'SECRET' && !this.secretAsWord.has(word)) this.secretAsWord.set(word, placeholder)
+    if (VALUE_TYPES[type] !== 'secrets' || !HAS_MARK.test(value)) return
+    const ofLength = this.withMarks.get(value.length) ?? new Map<string, string[]>()
+    this.withMarks.set(value.length, ofLength.set(value, [...(ofLength.get(value) ?? []), placeholder]))
+  }
+
+  /**
+   * The length of the secret of this table that stands at `at` of `text` as a whole word; 0 for none. Only of one with a mark of
+   * the shell in it, `x1y2&rm`: the table had it in quotes, say, and nothing in it is a command (worfy-polish ticket 618). Looked up
+   * by its length, for a table may have thousands. The end of a sentence may stand behind it: `x1y2&rm. Then`.
+   */
+  readonly knownAt = (text: string, at: number): number => {
+    let known = 0
+    for (const [length, values] of this.withMarks) {
+      if (length > known && values.get(text.slice(at, at + length))?.some((placeholder) => !this.rests.has(placeholder)) && /^[.,:!?\u2026]{0,8}(?:$|[\s;&|<>()`'"$\\,}\]])/.test(text.slice(at + length, at + length + 9))) known = length
+    }
+    return known
   }
 
   /** The placeholder of a piece a person hides: the one exactly `value` already has, of whatever type, else a new SECRET. It is a value by itself from now on. */

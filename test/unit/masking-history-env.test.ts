@@ -6,6 +6,7 @@ import { HistoryMasker, maskedData } from '../../src/main/agent/session/masking'
 import type { MaskedSession } from '../../src/main/masking/store'
 import { maskText } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { ms } from '../time-scale'
 
 const PASSWORD = ['Tr0uKq', 'N9wXe2'].join('')
 const OTHER = ['q7Wb', 'Zp4s'].join('')
@@ -106,8 +107,8 @@ describe('A password of a line NAME=value in the history of a Linked machine', (
     ['a comma', `    password=${PASSWORD},`, '    password=\u2039PASSWORD_1\u203a,'],
     ['a bracket', `DB_PASSWORD=${PASSWORD})`, 'DB_PASSWORD=\u2039PASSWORD_1\u203a)'],
     ['the next assignment', `API_TOKEN=${PASSWORD};DB_HOST=db`, 'API_TOKEN=\u2039TOKEN_1\u203a\u2039TOKEN_2\u203a'],
-    ['a command right after ;', `DB_PASSWORD=${PASSWORD};./run`, 'DB_PASSWORD=\u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a'],
-    ['a command after &&', `DB_PASSWORD=${PASSWORD}&&./run1`, 'DB_PASSWORD=\u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a'],
+    ['a command right after ;', `DB_PASSWORD=${PASSWORD};./run`, 'DB_PASSWORD=\u2039PASSWORD_1\u203a;./run'],
+    ['a command after &&', `DB_PASSWORD=${PASSWORD}&&./run1`, 'DB_PASSWORD=\u2039PASSWORD_1\u203a&&./run1'],
     ['a tag', `DB_PASSWORD=${PASSWORD}>/`, 'DB_PASSWORD=\u2039PASSWORD_1\u203a>/'],
   ])('is hidden alone too after a message where %s follows it', (_what, message, shown) => {
     const type = shown.includes('TOKEN') ? 'TOKEN' : 'PASSWORD'
@@ -202,7 +203,58 @@ describe('A password of a line NAME=value in the history of a Linked machine', (
 })
 
 describe('What stands after a password in a message, in the history of a Linked machine (worfy-polish ticket 459)', () => {
-  const RESTS = ['|production', ';restart', ',enabled', ';Uid=sa;Pwd=', ';PORT=5432', '&&./run']
+  const RESTS = ['|production', ';restart', ',enabled', ';Uid=sa;Pwd=', ';PORT=5432']
+
+  // What runs behind the password by a sure sign is no rest of it (worfy-polish ticket 618).
+  it.each(['&&./run', ';reboot'])('%s, a command, stays in sight right after the password too, and is no value of the table', (command) => {
+    const line = `DB_PASSWORD=${PASSWORD}${command}`
+    const got = session(line, [line, `then ${PASSWORD}${command}`, `the job ${command} is up`])
+    expect(got.later).toEqual([`DB_PASSWORD=\u2039PASSWORD_1\u203a${command}`, `then \u2039PASSWORD_1\u203a${command}`, `the job ${command} is up`])
+    expect(Object.values(got.table.snapshot().values)).toEqual([PASSWORD])
+  })
+
+  it('a command that an earlier version put into the table stays hidden right behind its password alone', () => {
+    const table = new PlaceholderTable()
+    const first = table.placeholderFor('PASSWORD', PASSWORD)
+    table.placeholderFor('PASSWORD', ';reboot', first)
+    expect(session('A=1', [`then ${PASSWORD};reboot`, 'the job ;reboot is up'], table).later).toEqual(['then \u2039PASSWORD_1\u203a\u2039PASSWORD_2\u203a', 'the job ;reboot is up'])
+  })
+
+  // `rm` alone would be a command. What the table has whole, from a text with quotes, is the password in any text (worfy-polish ticket 618).
+  it('a password with a command in it that the table has whole is hidden whole in every form', () => {
+    const whole = `${PASSWORD}&rm&${OTHER}`
+    const { later, table } = session(`DB_PASSWORD='${whole}'`, [`curl -u bob:${whole} https://x.dev`, `login with ${whole}`])
+    expect(later).toEqual(['curl -u bob:\u2039PASSWORD_1\u203a https://x.dev', 'login with \u2039PASSWORD_1\u203a'])
+    // In a message to the agent too, with a command behind it in sight.
+    expect(maskText(`curl -u bob:${whole};rm -rf x`, SETTINGS, table).text).toBe('curl -u bob:\u2039PASSWORD_1\u203a;rm -rf x')
+    expect(maskText(`tool --password ${whole}`, SETTINGS, table).text).toBe('tool --password \u2039PASSWORD_1\u203a')
+    expect(maskText(`password: ${whole}`, SETTINGS, table).text).not.toContain('rm')
+    // At the end of a sentence too.
+    for (const end of ['.', ',', '. Then', ', then', '!', '?', ':', '...', '\u2026', '."', '.)']) expect(maskText(`curl -u bob:${whole}${end}`, SETTINGS, table).text, end).not.toContain('rm')
+    // A text that only starts as the known one is another one.
+    const short = new PlaceholderTable()
+    short.placeholderFor('PASSWORD', `${PASSWORD};rm`)
+    expect(maskText(`curl -u bob:${PASSWORD};rmdir x`, SETTINGS, short).text).toBe('curl -u bob:\u2039PASSWORD_2\u203a;rmdir x')
+    // What the table has as the rest of a password alone ends no value.
+    const rest = new PlaceholderTable()
+    rest.placeholderFor('PASSWORD', ';reboot', rest.placeholderFor('PASSWORD', PASSWORD))
+    expect(maskText('curl -u bob:;reboot', SETTINGS, rest).text).toBe('curl -u bob:;reboot')
+  })
+
+  it('a table of thousands of such passwords is asked in the time of one', () => {
+    const text = `DB_PASSWORD=${PASSWORD}&rm&q;rm x\n`.repeat(3000)
+    const spent = (count: number): number => {
+      const table = new PlaceholderTable()
+      for (let i = 0; i < count; i++) table.placeholderFor('PASSWORD', `${PASSWORD}&rm&${10_000 + i}`)
+      maskText(text, SETTINGS, table)
+      const before = process.threadCpuUsage()
+      maskText(text, SETTINGS, table)
+      const { user, system } = process.threadCpuUsage(before)
+      return (user + system) / 1000
+    }
+    // About 30 ms on a Mac; asked one by one, 4000 take 330 ms and 30,000 seconds.
+    expect(spent(30_000)).toBeLessThan(ms(200))
+  })
 
   it.each(RESTS)('%s stays readable where it is text, and hidden right after the password', (rest) => {
     const line = `DB_PASSWORD=${PASSWORD}${rest}`
@@ -284,7 +336,7 @@ describe('What stands after a password in a message, in the history of a Linked 
     const letters = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ'
     const password = (): string => Array.from({ length: 10 }, (_, at) => (at % 3 === 2 ? pick([...'23456789']) : pick([...letters]))).join('')
     const names = ['DB_PASSWORD', 'API_TOKEN', 'SQL_SECRET', 'DB_PASS']
-    const rests = [...RESTS, '', ';DB_PASSWORD=', ')', '|DB_PASS=']
+    const rests = [...RESTS, '&&./run', ';reboot', '', ';DB_PASSWORD=', ')', '|DB_PASS=']
     for (let count = 0; count < 1500; count += 1) {
       const [first, second, third] = [password(), password(), password()]
       const line = (value: string): string => `${pick(names)}=${value}${pick(rests)}`
