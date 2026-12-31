@@ -566,9 +566,15 @@ Codex's windows go to the same tracker as a list per Vendor. A window opens `lim
 whole new view: Claude's state and the windows of each other Vendor signed in to. It redraws every 60 seconds so that a bar goes
 stale without a new value.
 
+**Over the link.** Both channels are open to a [Linked machine](link.md) with Read only or Full access, and none lets it write the
+Limits. Of an account they tell it the Vendor, a number and the windows; the number stands in place of the account's label and id
+(`linkedLimitsView`), counts from 1 among the accounts of its Vendor and stays the same while worfy runs, also after another
+account is removed. The fields that leave are named one by one. The toolbar of a window on a Linked machine shows the Limits of
+its own Machine, with their labels.
+
 **Main tests.** `test/unit/limits.test.ts`, `test/unit/limits-usage.test.ts`, `test/unit/limits-plan-change.test.ts`, `test/contract/limits.test.ts`,
 `test/contract/limits-watch-root.test.ts`, `test/unit/limits-meter.test.tsx`, `test/contract/codex-session-limits.test.ts`,
 `test/e2e/limits.spec.ts`, `test/e2e/limits-vendors.spec.ts`; the Vendor accounts: `test/contract/limits-accounts.test.ts`,
-`test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx`; the share of the week on the Canvas:
+`test/unit/limits-accounts.test.ts`, `test/unit/limits-meter-accounts.test.tsx`; a Linked machine: `test/contract/limits-linked.test.ts`; the share of the week on the Canvas:
 `test/unit/limits-share.test.tsx`, `test/unit/ticket-card.test.tsx`, `test/unit/orchestrator-node.test.tsx`,
 `test/e2e/limits-share.spec.ts`.

@@ -28,7 +28,7 @@
 //   old one subscribed to is gone and the Linked machine subscribes again. A call already running
 //   finishes; the next one is checked by the new level. The connection itself stays.
 // A client sends on only the events of its own mark, looked up by name; a name no loaded module
-// declares is not sent. So `view.changed`, `notify.open`, `limits.changed` or `link.changed` never
+// declares is not sent. So `view.changed`, `notify.open` or `link.changed` never
 // leave over the connection, whoever broadcasts them. A read-only `project` client sends on only the
 // events marked `read`: `terminal.output` stays on this Machine.
 import { EventEmitter } from 'node:events'

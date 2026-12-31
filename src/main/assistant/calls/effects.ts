@@ -50,7 +50,6 @@ export const READING: ReadonlySet<string> = new Set([
   'jira.triage',
   'jira.triageOff',
   'layout.unsaved',
-  'limits.open',
   'link.state',
   'link.tailscalePeers',
   'linked.state',
