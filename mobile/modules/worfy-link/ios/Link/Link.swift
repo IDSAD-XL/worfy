@@ -54,7 +54,7 @@ private struct Frame: Codable {
   var token: String?
 }
 
-public func pair(with address: Address, code: String, phoneName: String) async throws -> PairedComputer {
+public func pair(with address: Address, code: String, phoneName: String, waits: Waits = Waits()) async throws -> PairedComputer {
   guard code.count == 6, code.allSatisfy({ $0.isASCII && $0.isNumber }) else { throw LinkError("The code has six digits") }
   let id = UUID().uuidString.lowercased()
   let phone = try PhoneIdentity.fresh(id: id)
@@ -64,8 +64,7 @@ public func pair(with address: Address, code: String, phoneName: String) async t
   let socket = try await Socket.open(address, path: "/link/pair", identity: phone, pin: nil)
   do {
     let exchange = { (frame: Frame, expected: String) async throws -> Frame in
-      try await socket.send(JSONEncoder().encode(frame))
-      let answer = try JSONDecoder().decode(Frame.self, from: await socket.receive())
+      let answer = try JSONDecoder().decode(Frame.self, from: await socket.ask(JSONEncoder().encode(frame), within: waits.step))
       guard answer.t == expected else { throw LinkError("The computer answered something else. Nothing was linked") }
       return answer
     }
@@ -76,16 +75,18 @@ public func pair(with address: Address, code: String, phoneName: String) async t
       let pB = second.pB.flatMap(bytes), let cB = second.cB.flatMap(bytes),
       let keys = Spake2.finish(.a, w: w, secret: x, ownShare: pA, peerShare: pB, idA: hash(phone.certificate), idB: hash(computer), aad: Data("worfy-link/\(Socket.protocolVersion)".utf8)),
       same(cB, keys.confirmB)
-    else { throw LinkError("Wrong code. The computer shows a new one") }
+    // The phone cannot tell a mistyped code from somebody in the middle, so it says both, as worfy does (src/main/link/pairing.ts).
+    else { throw LinkError("Wrong code, or somebody stands between this phone and the computer. Nothing was linked. The computer shows a new code") }
     // The token the computer would show if it dialled the phone. Nobody listens here, but the computer wants one.
     let given = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     let fourth = try await exchange(Frame(t: "pake3", cA: keys.confirmA.base64EncodedString(), machine: hello(id, phoneName), token: given), "pake4")
     guard let machine = fourth.machine, let token = fourth.token else { throw LinkError("The computer did not say who it is. Nothing was linked") }
     _ = try await exchange(Frame(t: "pake5"), "pake6")
-    socket.close()
+    socket.close(.protocolCode(.normalClosure), "linked")
     return PairedComputer(address: address, id: machine.id, name: machine.name, build: machine.build, phoneId: id, pin: hash(computer), token: token, key: phone.key.x963Representation, certificate: phone.certificate)
   } catch {
-    socket.close()
+    // PAIRING_CLOSE_FAILED of worfy: its person reads there that the code was wrong.
+    socket.close(.privateCode(4001), "pairing failed")
     throw error
   }
 }
@@ -103,25 +104,53 @@ public actor ComputerLink {
   private var next = 0
   private var waiting: [Int: CheckedContinuation<Data, Error>] = [:]
   private var ended: Error?
+  private let waits: Waits
   private let heard: @Sendable (_ channel: String, _ payload: Any?) -> Void
   private let closed: @Sendable (Error) -> Void
 
-  private init(_ socket: Socket, heard: @escaping @Sendable (String, Any?) -> Void, closed: @escaping @Sendable (Error) -> Void) {
+  private init(_ socket: Socket, _ waits: Waits, heard: @escaping @Sendable (String, Any?) -> Void, closed: @escaping @Sendable (Error) -> Void) {
     self.socket = socket
+    self.waits = waits
     self.heard = heard
     self.closed = closed
   }
 
   /** `phoneName` goes into the `hello`, with the platform: worfy knows a phone by it. */
-  public static func open(_ computer: PairedComputer, phoneName: String, heard: @escaping @Sendable (String, Any?) -> Void, closed: @escaping @Sendable (Error) -> Void) async throws -> ComputerLink {
+  public static func open(_ computer: PairedComputer, phoneName: String, waits: Waits = Waits(), heard: @escaping @Sendable (String, Any?) -> Void, closed: @escaping @Sendable (Error) -> Void) async throws -> ComputerLink {
     let socket = try await Socket.open(computer.address, path: "/link/connect", identity: try computer.identity(), pin: computer.pin, token: computer.token)
-    let link = ComputerLink(socket, heard: heard, closed: closed)
+    let link = ComputerLink(socket, waits, heard: heard, closed: closed)
     try await link.say(hello(computer.phoneId, phoneName))
     Task { await link.listen() }
+    Task { await link.watch() }
     return link
   }
 
-  public func close() { socket.close() }
+  public func close() { end(LinkError("The connection was closed")) }
+
+  /** The one end of a link, whoever notices it: the socket is closed, every open call fails, and the owner hears why. */
+  private func end(_ error: Error) {
+    guard ended == nil else { return }
+    ended = error
+    socket.close()
+    let open = waiting.values
+    waiting = [:]
+    for call in open { call.resume(throwing: error) }
+    closed(error)
+  }
+
+  /** A computer without power or network says nothing at all: only a ping without a pong shows that it is gone. */
+  private func watch() async {
+    while ended == nil {
+      try? await Task.sleep(for: .seconds(waits.pause))
+      ponged = false
+      socket.ping { Task { await self.pong() } }
+      try? await Task.sleep(for: .seconds(waits.pong))
+      if !ponged { end(LinkError("The computer does not answer any more")) }
+    }
+  }
+
+  private var ponged = false
+  private func pong() { ponged = true }
 
   private struct Message<Payload: Encodable>: Encodable {
     let t = "msg"
@@ -134,13 +163,7 @@ public actor ComputerLink {
   private func listen() async {
     do {
       while true { try await take(try await socket.receive()) }
-    } catch {
-      ended = error
-      let open = waiting.values
-      waiting = [:]
-      for call in open { call.resume(throwing: error) }
-      closed(error)
-    }
+    } catch { end(error) }
   }
 
   private func take(_ data: Data) async throws {
@@ -180,15 +203,13 @@ public actor ComputerLink {
     let answer = try await withCheckedThrowingContinuation { (done: CheckedContinuation<Data, Error>) in
       waiting[id] = done
       Task {
-        do { try await socket.send(data) } catch { fail(id, error) }
-        try? await Task.sleep(for: .seconds(30))
-        fail(id, LinkError("The computer did not answer in 30 seconds"))
+        do { try await socket.send(data) } catch { end(error) }
+        try? await Task.sleep(for: .seconds(waits.answer))
+        if waiting[id] != nil { end(LinkError(silentFor: waits.answer)) }
       }
     }
     let result = try JSONDecoder().decode(Answer<Value>.self, from: answer).result
     guard result.ok else { throw LinkError(result.error ?? "The computer refused") }
     return result.value
   }
-
-  private func fail(_ id: Int, _ error: Error) { waiting.removeValue(forKey: id)?.resume(throwing: error) }
 }

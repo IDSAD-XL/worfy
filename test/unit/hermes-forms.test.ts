@@ -23,12 +23,18 @@ describe('execAll', () => {
     ['named groups and their places', /(?<name>[a-z]+)=(?<value>\d*)/dg, 'a=1 b= c=33'],
     ['empty matches', /x*/g, 'axxb'],
     ['empty matches between letters of two code units', /(?:)/gu, 'a\u{1f600}b'],
+    ['the same with the flag v', new RegExp('(?:)', 'gv'), 'a\u{1f600}b'],
     ['nothing', /z/g, 'abc'],
   ])('gives what matchAll gives: %s', (_what, pattern, text) => {
     const shown = (matches: Iterable<RegExpExecArray>) => [...matches].map((match) => ({ all: [...match], index: match.index, groups: match.groups, places: match.indices?.groups }))
     const expected = shown(text.matchAll(pattern))
     expect(shown(execAll(text, pattern))).toEqual(expected)
     expect(pattern.lastIndex).toBe(0)
+  })
+
+  it('refuses a pattern without the flag g, as matchAll does: it would find the first match for ever', () => {
+    expect(() => 'aa'.matchAll(/a/)).toThrow(TypeError)
+    expect(() => execAll('aa', /a/).next()).toThrow(TypeError)
   })
 
   it('goes on from the lastIndex of the pattern, and two loops over one pattern do not meet', () => {

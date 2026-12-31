@@ -38,7 +38,7 @@ private final class Phone {
 
   nonisolated init(_ tell: @escaping @Sendable (String, [String: Any]) -> Void) { self.tell = tell }
 
-  func current() -> [String: String]? { computer.map { ["name": $0.name, "address": "\($0.address.host):\($0.address.port)"] } }
+  func current() -> [String: String]? { computer.map { ["name": $0.name, "address": $0.address.text] } }
 
   func pair(_ text: String, _ code: String) async throws {
     guard let address = Address(text) else { throw LinkError("Type the address as host:port") }
@@ -70,6 +70,8 @@ private final class Phone {
 
   private func dropped(_ which: Int, _ error: Error) {
     guard which == turn else { return }
+    // It may end before `connect` has it in hand: then `connect` lets go of it.
+    turn += 1
     link = nil
     say("failed", error.localizedDescription)
   }

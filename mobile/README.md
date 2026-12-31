@@ -75,4 +75,6 @@ The app opens with the made-up computer when `WORFY_DEMO=1` stands in its enviro
 
 - It is linked by an address and a code typed by hand, and shows the name of the computer. The other pages come with their own tickets.
 - The mathematics of the pairing (`P256Math.swift`) does not run in constant time. worfy-mobile ticket 03 replaces it.
+- A computer that falls silent is noticed within about 30 seconds (a ping every 20, 10 for its pong), and the person presses "Try again": the app does
+  not connect again by itself while it is in front. "Forget this computer" is told to the phone alone, so the computer still lists it. Ticket 03 too.
 - It was never signed or put on a phone from this folder: only a Simulator ran it.

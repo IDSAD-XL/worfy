@@ -22,19 +22,24 @@ const nodeBuiltins = new Set(builtinModules)
 // the main process (or, for shared, the renderer) directly. Type-only imports count too: one
 // `import type ... from 'electron'` pulls Node's types into the web typecheck project and hides
 // every later node:* import there.
+// Nothing of worfy is built from the phone app: a change of mobile/ alone runs no job of the window (scripts/ci-scope.mjs).
 const forbiddenLayers = {
-  renderer: ['main', 'preload'],
-  'card-runtime': ['main', 'preload'],
-  shared: ['main', 'preload', 'renderer'],
+  main: ['mobile'],
+  preload: ['mobile'],
+  renderer: ['main', 'preload', 'mobile'],
+  'card-runtime': ['main', 'preload', 'mobile'],
+  shared: ['main', 'preload', 'renderer', 'mobile'],
   // The insights server runs in the Workers runtime at Cloudflare (worfy-insights ticket 04): no Node module, and of the
   // app only src/shared, the schema of the Reports.
-  'insights-server': ['main', 'preload', 'renderer', 'card-runtime'],
+  'insights-server': ['main', 'preload', 'renderer', 'card-runtime', 'mobile'],
   // The push server runs there too (worfy-mobile ticket 09).
-  'push-server': ['main', 'preload', 'renderer', 'card-runtime'],
+  'push-server': ['main', 'preload', 'renderer', 'card-runtime', 'mobile'],
   // The phone app runs in Hermes (worfy-mobile ticket 01, ADR-0135): of worfy only src/shared.
   mobile: ['main', 'preload', 'renderer', 'card-runtime'],
 }
 
+/** The layers that have Electron and Node. */
+const onNode = ['main', 'preload']
 /** The two that run at Cloudflare, each in a folder of its own beside src/. */
 const servers = ['insights-server', 'push-server']
 /** The code of the phone app that runs on the phone: not its tests, its scripts and its configuration, which run under Node. */
@@ -56,32 +61,34 @@ const layerOf = (file) => {
 const processBoundary = {
   meta: {
     type: 'problem',
-    docs: { description: 'Keep src/renderer, src/card-runtime, src/shared, insights-server/src, push-server/src and mobile off Electron, Node and the main process' },
+    docs: { description: 'Keep src/renderer, src/card-runtime, src/shared, insights-server/src, push-server/src and mobile off Electron, Node and the main process, and all of worfy off mobile' },
     schema: [],
     messages: {
       electron:
         "{{place}} must not import '{{source}}': only src/main and src/preload run where Electron is available.",
       node: "{{place}} must not import the Node module '{{source}}': only src/main and src/preload run under Node.",
-      layer: "{{place}} must not import from src/{{target}} ('{{source}}'): that crosses a process boundary.",
+      layer: "{{place}} must not import from {{target}} ('{{source}}'): that crosses a process boundary.",
     },
   },
   create(context) {
     const layer = layerOf(context.filename)
     const forbidden = forbiddenLayers[layer]
     if (!forbidden) return {}
-    const place = layer === 'mobile' ? layer : servers.includes(layer) ? `${layer}/src` : `src/${layer}`
+    const placeOf = (name) => (name === 'mobile' ? name : servers.includes(name) ? `${name}/src` : `src/${name}`)
+    const place = placeOf(layer)
+    const hasNode = onNode.includes(layer)
 
     const check = (sourceNode) => {
       if (!sourceNode || sourceNode.type !== 'Literal' || typeof sourceNode.value !== 'string') return
       const source = sourceNode.value
       const data = { place, source }
       if (source === 'electron' || source.startsWith('electron/')) {
-        context.report({ node: sourceNode, messageId: 'electron', data })
+        if (!hasNode) context.report({ node: sourceNode, messageId: 'electron', data })
       } else if (source.startsWith('node:') || nodeBuiltins.has(source) || nodeBuiltins.has(source.split('/')[0])) {
-        context.report({ node: sourceNode, messageId: 'node', data })
+        if (!hasNode) context.report({ node: sourceNode, messageId: 'node', data })
       } else if (source.startsWith('.') || isAbsolute(source)) {
         const target = layerOf(resolve(dirname(context.filename), source))
-        if (forbidden.includes(target)) context.report({ node: sourceNode, messageId: 'layer', data: { ...data, target } })
+        if (forbidden.includes(target)) context.report({ node: sourceNode, messageId: 'layer', data: { ...data, target: placeOf(target) } })
       }
     }
 
@@ -212,7 +219,7 @@ export default defineConfig(
   {
     // .mjs and .mts too: src/shared/flight-recorder holds plain ES modules (with .d.mts declarations) that a
     // script runs without a build, and they cross the same boundary as the TypeScript next to them.
-    files: ['src/renderer/**/*.{ts,tsx,mjs,mts}', 'src/card-runtime/**/*.{ts,tsx,mjs,mts}', 'src/shared/**/*.{ts,tsx,mjs,mts}'],
+    files: ['src/**/*.{ts,tsx,mjs,mts}'],
     plugins: { worfy },
     rules: { 'worfy/process-boundary': 'error' },
   },

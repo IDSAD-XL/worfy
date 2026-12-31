@@ -11,7 +11,10 @@ export const computer = createComputer(transport)
 
 export const useComputer = (): ComputerView => useSyncExternalStore(computer.subscribe, computer.get)
 
-/** Reads the linked computer and keeps the connection while the app is in front. Called once, by App. */
+/**
+ * Reads the linked computer and connects to it, when the app opens and each time it comes to the front. A connection that ends
+ * while the app is in front waits for "Try again". Called once, by App.
+ */
 export function useConnection(): void {
   useEffect(() => {
     void computer.start()

@@ -49,13 +49,17 @@ Epic `worfy-mobile`, Ticket [01](../../.scratch/worfy-mobile/issues/01-осно�
 | `typescript` 6.0.3, `@types/react` 19.3.0 (только разработка) | типы | Apache-2.0, MIT |
 
 С зависимостями зависимостей 582 пакета, install script-а нет ни у одного, и CI ставит их с `--ignore-scripts`. Остальные лицензии — MIT, ISC, BSD, Apache-2.0,
-BlueOak-1.0.0, 0BSD; у инструментов сборки ещё MPL-2.0 (`lightningcss`), CC-BY-4.0 (`caniuse-lite`) и BSD на выбор с GPL (`node-forge`): в приложение они не
-попадают. Не взяты `flash-list`, `keyboard-controller`, `reanimated` и `worklets` из trial-а: они нужны чату, это Ticket 05.
+BlueOak-1.0.0, 0BSD; у инструментов сборки ещё MPL-2.0 (`lightningcss`), CC-BY-4.0 (`caniuse-lite`), Python-2.0 (`argparse`), Unlicense (`big-integer`,
+`stream-buffers`) и BSD на выбор с GPL (`node-forge`): в приложение они не попадают. Не взяты `flash-list`, `keyboard-controller`, `reanimated` и `worklets` из trial-а: они нужны чату, это Ticket 05.
 `mobile/hermes/engine.mjs` скачивает с Maven Central сам Hermes той же версии (25 MB) и сверяет SHA-256.
 
 **Последствия.**
 
-- Правка `src/shared`, которая ломает телефон, краснеет в pull request-е окна, а не в следующей сборке приложения.
+- Правка `src/shared`, которая ломает телефон, обычно краснеет в pull request-е окна, а не в следующей сборке приложения. Предел: сравнение в настоящем
+  Hermes идёт только на то, что зовёт `mobile/hermes/both.ts` (список — `COMPARED` и `COMPARED_FILES` в `scripts/ci-scope.mjs`). Остальной общий код проверяют
+  лишь на Linux: выражения отдаются компилятору, а другой ответ Hermes без ошибки найдёт только следующий pull request, который запустит `mobile-ios`, и то
+  если `both.ts` этот код зовёт.
+- Окно, shared-код и оба server-а ничего не берут из `mobile/`: ESLint отказывает, потому что pull request только с `mobile/` job-ов окна не запускает.
 - Кто меняет версию `zod`, `unified` или `remark-*` в корне, меняет её и в `mobile/`; кто обновляет React Native, меняет `hermes-compiler` в корне. Иначе красный test.
 - Expo и React Native выходят несколько раз в год. Обновление — отдельный Ticket.
 - Runner `xcode-27` держит несколько Xcode; job называет `Xcode_27.2.app`. Когда GitHub уберёт эту версию, job покраснеет и путь надо сменить.

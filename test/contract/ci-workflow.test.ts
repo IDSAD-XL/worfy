@@ -1401,11 +1401,18 @@ describe('scripts/ci-scope.mjs', () => {
       'src/shared/polls/round.ts',
       'src/shared/agent-turn/model.ts',
       'src/shared/exec-all.ts',
-      'src/shared/ipc/link.ts',
+      'src/shared/vendors/claude/events.ts',
+      'src/shared/agent/hook-calls.ts',
+      'src/shared/workflow/verdict.mjs',
       'src/main/link/service.ts',
       'scripts/hermes-expressions.mjs',
       'test/contract/link-bench.ts',
     ]
+    // And whatever else the comparison imports itself.
+    const compared = [...readFileSync(join(REPO, 'mobile/hermes/both.ts'), 'utf8').matchAll(/ from '\.\.\/\.\.\/(src\/shared\/[^']+)'/g)].map(([, path]) => `${path}.ts`)
+    expect(compared.length).toBeGreaterThan(5)
+    for (const file of compared) expect(existsSync(join(REPO, file)), file).toBe(true)
+    checked.push(...compared)
     for (const file of checked) expect(needs([file]), file).toBe(true)
     expect(needs(checked, 'push')).toBe(false)
     // The rest of the shared code and the tests in Node: mobile on Linux checks them, and a macOS runner stays free.

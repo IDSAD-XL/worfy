@@ -35,7 +35,7 @@ final class DemoTest: Hands {
     type("000000", into: "code")
     press("Link")
     appears(element("problem"))
-    XCTAssertEqual(element("problem").label, "Wrong code. The computer shows a new one")
+    XCTAssertEqual(element("problem").label, "Wrong code, or somebody stands between this phone and the computer. Nothing was linked. The computer shows a new code")
     try shot("wrong-code")
 
     type("123456", into: "code")

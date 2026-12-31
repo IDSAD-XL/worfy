@@ -27,7 +27,9 @@
 // - an expression that a method of a string makes of its text, also while a module loads: `text.match('(?i:...)')`;
 // - what a module behind `import()` creates from text, unless it is one of the files: it is built, but not loaded;
 // - the files of a package that a phone gets, when Node gets others: those for Node are checked;
-// - `groups` read in another statement than its `matchAll`: `const all = [...text.matchAll(P)]`, and `all[0].groups` later;
+// - `groups` read in another statement than its `matchAll`: `const all = [...text.matchAll(P)]`, and `all[0].groups` later, or
+//   in a function of its own that gets the match;
+// - `matchAll` called without its name, `P[Symbol.matchAll](text)`, and `groups` under a name made of text, `match[key]`;
 // - any other syntax: Babel rewrites that when the app is built, and it leaves regular expressions as they are.
 // An expression that Hermes takes may still find something else there than in Node, or run out of stack: mobile/hermes/check.mjs
 // runs them all in Hermes itself, on a Mac.

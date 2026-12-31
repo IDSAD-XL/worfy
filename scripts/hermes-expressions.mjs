@@ -50,7 +50,8 @@ function groupsOfMatchAll(tree, code) {
     const inner = /(?:Statement|Declaration)$/.test(node.type ?? '') && node.type !== 'BlockStatement' ? node : statement
     if (isMatchAll(node) && inner !== null) {
       let reads = false
-      eachNode(inner, ({ type, name }) => (reads ||= type === 'Identifier' && name === 'groups'))
+      // `match.groups`, `{ groups }` and `match['groups']`.
+      eachNode(inner, ({ type, name, value }) => (reads ||= (type === 'Identifier' && name === 'groups') || (type === 'Literal' && value === 'groups')))
       if (reads) found.push(code.slice(node.start, node.end))
     }
     for (const child of Object.values(node)) walk(child, inner)

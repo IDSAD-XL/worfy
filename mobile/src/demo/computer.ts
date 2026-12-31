@@ -25,7 +25,7 @@ export function createDemo(paired: PairedComputer | null = { name: 'Studio Mac',
   return {
     current: () => Promise.resolve(computer),
     async pair(address, code) {
-      if (code !== DEMO_CODE) throw new Error('Wrong code. The computer shows a new one')
+      if (code !== DEMO_CODE) throw new Error('Wrong code, or somebody stands between this phone and the computer. Nothing was linked. The computer shows a new code')
       computer = { name: 'Studio Mac', address }
     },
     async connect() {
