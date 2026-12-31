@@ -120,7 +120,7 @@ export type AccessLevel = z.output<typeof accessLevelSchema>
 export const ACCESS_LEVEL_LABELS: Readonly<Record<AccessLevel, string>> = { off: 'Off', read: 'Read only', all: 'Full access' }
 export const ACCESS_LEVEL_HINTS: Readonly<Record<AccessLevel, string>> = {
   off: 'Cannot see or change your Projects',
-  read: 'Sees your Projects, Sessions and notifications, not Terminal output, and changes nothing. Read only still means trust: a Session transcript can show a secret',
+  read: 'Sees your Projects, Sessions, Limits and notifications, not Terminal output, and changes nothing. Read only still means trust: a Session transcript can show a secret',
   all: 'Works with your Projects as you do: Sessions, Terminal, Autopilot',
 }
 /** The switch over all of them. */

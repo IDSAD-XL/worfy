@@ -183,7 +183,7 @@ Describes only what worfy-link ticket 18 (ADR-0066) needs: the access level of e
 - **Rows, top to bottom**: the switch "Linked machines can work with my Projects" with its hint "Work already started from a Linked machine keeps running"; one row per Linked machine; the switch "Keep this computer awake while linked machines are connected". Every row is the shared Settings row (`SettingRow`): the label and its hint on the left, the control on the right.
 - **Row of a Linked machine**: the label is the Machine's name; the control is the shared Select, accessible name "Access of <Machine> to my Projects", with three options: "Off", "Read only", "Full access". The hint under the name says what the chosen level means:
   - Off — "Cannot see or change your Projects";
-  - Read only — "Sees your Projects, Sessions and notifications, not Terminal output, and changes nothing. Read only still means trust: a Session transcript can show a secret";
+  - Read only — "Sees your Projects, Sessions, Limits and notifications, not Terminal output, and changes nothing. Read only still means trust: a Session transcript can show a secret";
   - Full access — "Works with your Projects as you do: Sessions, Terminal, Autopilot".
 - **A newly linked Machine** shows Off.
 - **While the access switch is off**: every level row is disabled and dimmed (as the keep-awake row), shows Off whatever is kept for the Machine, and its Select has the tooltip `Turn on "Linked machines can work with my Projects" first`. Switched on again, each row shows the level kept for it.
