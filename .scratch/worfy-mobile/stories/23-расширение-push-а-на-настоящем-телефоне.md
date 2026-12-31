@@ -63,7 +63,7 @@ Code: `mobile/modules/worfy-link/ios/Push/PushNotice.swift:14-30` · key lines: 
 
 ## 4. Почему прежние связи не теряются
 
-Code: `mobile/app.config.ts:32-38` · key lines: 37
+Code: `mobile/app.config.ts:33-39` · key lines: 38
 
 ```ts
     entitlements: {
@@ -112,51 +112,84 @@ export function addPushTarget(project: XcodeProject, mobile: string, { app, vers
 
 ## 6. Куда ведёт нажатие
 
-Code: `mobile/src/push/push.ts:46-72` · key lines: 51, 54, 59, 61
+Code: `mobile/src/push/push.ts:73-99` · key lines: 75, 76, 84, 94, 95
 
 ```ts
-  return function start(open: (page: (PushPlace & { ask: string }) | null) => void): () => void {
-    let waiting: { place: PushPlace; until: number } | null = null
-    let ended = false
-    function look(): void {
+    function look(heard = false): void {
       if (waiting === null) return
-      const page = Date.now() > waiting.until ? null : pageOf(waiting.place, home.get())
-      if (page === undefined) return
+      const page = Date.now() > waiting.until ? null : pageOf(waiting.place, home.get(), heard)
+      if (page === undefined) return void ask(waiting)
       waiting = null
       if (page !== null) open(page)
     }
+    async function ask(press: Press): Promise<void> {
+      if (asking === press || home.get().get(press.place.computer)?.fresh !== true) return
+      asking = press
+      const before = home.get()
+      const heard = await alive(press.place.computer).then(
+        () => true,
+        () => false,
+      )
+      if (asking === press) asking = null
+      // After a refusal only what has changed is a reason to ask again.
+      if (waiting === press && (heard || home.get() !== before)) look(heard)
+    }
     async function take(): Promise<void> {
       const given = await push.take()
-      if (given === null || ended) return
+      if (given === null || ended || busy()) return
       open(null)
       const place = pressed.safeParse(given)
       waiting = place.success ? { place: place.data, until: Date.now() + wait } : null
       look()
     }
-    const listener = push.addListener('pressed', () => void take())
-    const stop = home.subscribe(look)
-    void take()
-    return () => {
-      ended = true
-      listener.remove()
-      stop()
+```
+
+- Что делает: забирает нажатие у Swift, сразу показывает Projects, а страницу пункта открывает, когда список этого компьютера его знает. Если пункта в списке нет, сначала просит у компьютера признак жизни (`link.ping`). Через 15 секунд забывает. Пока человек что-то набирает, нажатие не уводит его со страницы.
+- Почему здесь: это единственный путь от push-а в приложение, им же воспользуется Ticket 10. Закрытое приложение запускается без связи, а вернувшееся ещё секунды считает мёртвое соединение живым, поэтому старому списку верить нельзя.
+- Без него: нажатие сразу после возврата приложения открывало бы страницу «уже отвечено» о пункте, который ждёт ответа, или не открывало бы ничего.
+- Требование: [Готово, когда](../issues/23-расширение-push-а-на-настоящем-телефоне.md#готово-когда)
+- Риски и пробелы test-ов: UI test открывает закрытое приложение push-ем, который уже выглядит как после расширения. Оба звена вместе покажет только телефон. Мёртвое соединение после сна телефона есть только в test-е Node.
+
+## 7. Если iOS молчит о device token-е
+
+Code: `mobile/modules/worfy-link/ios/DeviceToken.swift:17-36` · key lines: 20, 22, 23, 31
+
+```swift
+  func ask(_ register: () -> Void) async throws -> Data {
+    try await withCheckedThrowingContinuation { next in
+      waiting.append(next)
+      clock = clock ?? Task { [weak self, within] in
+        try? await Task.sleep(for: within)
+        if Task.isCancelled { return }
+        self?.told(.failure(LinkError("iOS gave no device token within \((within / .seconds(1)).formatted(.number.locale(Locale(identifier: "en_US")))) seconds. Apple's push service may be out of reach: another network may help, and a VPN or a filter may be in the way")))
+      }
+      register()
     }
+  }
+
+  /** What iOS says. After the limit, or when nobody has asked, it is nobody's. */
+  func told(_ result: Result<Data, any Error>) {
+    clock?.cancel()
+    clock = nil
+    let all = waiting
+    waiting = []
+    for one in all { one.resume(with: result) }
   }
 ```
 
-- Что делает: забирает нажатие у Swift, сразу показывает Projects, а страницу пункта открывает, когда список этого компьютера его знает. Через 15 секунд забывает.
-- Почему здесь: это единственный путь от push-а в приложение, им же воспользуется Ticket 10. Закрытое приложение запускается без связи, поэтому страница ждёт списка.
-- Без него: нажатие открывало бы пустую страницу или то, что было на экране в прошлый раз.
-- Требование: [Готово, когда](../issues/23-расширение-push-а-на-настоящем-телефоне.md#готово-когда)
-- Риски и пробелы test-ов: UI test открывает закрытое приложение push-ем, который уже выглядит как после расширения. Оба звена вместе покажет только телефон.
+- Что делает: ждёт ответа iOS не дольше 20 секунд, потом всем ждущим говорит словами, что token-а нет. Поздний ответ никому не достаётся.
+- Почему здесь: настоящий iPhone 2026-12-31 не ответил ни да, ни нет за 80 секунд. Предел стоит под `Pushes.token()`, поэтому он общий у `push-check` и у `address()` для Ticket 10. В отдельном файле без UIKit его проверяет `swift test`.
+- Без него: `push-check` ждал бы без конца и не получил бы даже ключ, а в Ticket 10 так же повис бы компьютер.
+- Требование: [Что строить](../issues/23-расширение-push-а-на-настоящем-телефоне.md#что-строить)
+- Риски и пробелы test-ов: почему iPhone молчал, не известно. Запрос теперь уходит, когда приложение уже на экране; помогает ли это, покажет только телефон.
 
-## 7. Что сознательно не меняли
+## 8. Что сознательно не меняли
 
-worfy push-ей не шлёт: это Ticket 10. Страница `need.tsx` не тронута, её заполняет 06. Нового канала связи и новых пакетов нет. Число на иконке приложение пока не убирает.
+worfy push-ей не шлёт: это Ticket 10. Страница `need.tsx` не тронута, её заполняет 06. Если компьютер не ответил за 15 секунд, приложение остаётся на Projects без слов: страница с «Try again» — дело 08 и 10. Нового канала связи и новых пакетов нет. Число на иконке приложение пока не убирает.
 
-## 8. Как проверено
+## 9. Как проверено
 
-`swift test` читает 4 целых и 8 испорченных образцов. `npm test` в `mobile/` проверяет проект Xcode, путь нажатия и команды скриптов. `npm run uitest` спрашивает разрешение и открывает закрытое приложение push-ем. Две сборки `expo prebuild --clean` совпали. Все команды — exit 0. Старое приложение обновлено новым в Simulator, связь осталась. Не проверено: настоящий iPhone, подпись и Apple.
+`swift test` читает 4 целых и 8 испорченных образцов и ждёт молчащую iOS. `npm test` в `mobile/` проверяет проект Xcode, путь нажатия через настоящий список приложения и то, что `push-check` ничего не оставляет после себя. `npm run uitest` спрашивает разрешение, открывает push-ем закрытое приложение и приложение на другой странице и не уводит от набранного. Две сборки `expo prebuild --clean` совпали. Все команды — exit 0. Старое приложение обновлено новым в Simulator и на настоящем iPhone, связь осталась. Не проверено: ни один push до настоящего iPhone ещё не дошёл.
 
 - Требование: [Готово, когда](../issues/23-расширение-push-а-на-настоящем-телефоне.md#готово-когда)
 
@@ -167,7 +200,7 @@ worfy push-ей не шлёт: это Ticket 10. Страница `need.tsx` н�
    - Строки: `mobile/modules/worfy-link/ios/Push/PushNotice.swift:14-30`
 2. Что случится, если поменять местами две группы Keychain?
    - Ответ: записи без названной группы пойдут в общую группу. Ключи новых связей станут видны расширению, которому нужен только ключ push-ей.
-   - Строки: `mobile/app.config.ts:32-38`
+   - Строки: `mobile/app.config.ts:33-39`
 3. Человек нажал на push, а его компьютер не на связи. Что он увидит?
    - Ответ: Projects. Если пункт есть в последнем списке, откроется его страница. Если нет, приложение ждёт новый список 15 секунд и остаётся на Projects.
-   - Строки: `mobile/src/push/push.ts:46-72`
+   - Строки: `mobile/src/push/push.ts:73-99`

@@ -21,14 +21,18 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 - [ ] push пришёл на iPhone при закрытом приложении и после перезагрузки с одной разблокировкой;
 - [ ] испорченный шифр показывает общую строку;
   - evidence: test-run pass · `npm run swift --prefix mobile` exit 0 (testEverySampleOpensOrShowsTheGeneralLine) · mac - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
+  - evidence: test-run pass · `npm run swift --prefix mobile` exit 0 (testEverySampleOpensOrShowsTheGeneralLine) · mac - · e12c1d1d65ceb6df88bdd1d95f0aa5dbf363a47a
 - [ ] `expo prebuild --clean` даёт то же расширение, или в «Итог» — решение держать `ios/` в git;
   - evidence: test-run pass · two runs of `expo prebuild --platform ios --no-install --clean` exit 0, `diff -r` of both ios folders exit 0 · mac - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
   - evidence: test-run pass · `npm test --prefix mobile` exit 0 (push-extension.test.ts) · mac - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
+  - evidence: test-run pass · two runs of `expo prebuild --platform ios --no-install --clean` exit 0, `diff -r` of both ios folders exit 0 · mac - · e12c1d1d65ceb6df88bdd1d95f0aa5dbf363a47a
 - [ ] записано, запускает ли расширение Simulator;
   - evidence: commit pass · feat(mobile): the iPhone opens a sealed push while the app is closed (worfy-mobile/23) · - - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
 - [ ] нажатие на push открывает закрытое приложение и отдаёт ему id пункта.
   - evidence: test-run pass · `npm run uitest --prefix mobile` exit 0 (testAPushOpensTheThingItIsAbout) · mac - · 329ed1f18db4c1f875effa322d2be06ad595c3b2
   - evidence: screenshot pass · `../evidence/23-pressed-light.png` · mac dev · 329ed1f18db4c1f875effa322d2be06ad595c3b2 · scrub: 2026-12-31
+  - evidence: test-run pass · `npm run uitest --prefix mobile` exit 0 (testAPushOpensTheThingItIsAbout, testAPushLeadsFromAnotherPageToTheThing, testAPushTakesNobodyFromWhatTheyType) · mac - · e12c1d1d65ceb6df88bdd1d95f0aa5dbf363a47a
+  - evidence: test-run pass · `npm test --prefix mobile` exit 0 (push.test.ts: a press right after the app is back) · mac - · e12c1d1d65ceb6df88bdd1d95f0aa5dbf363a47a
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
   - evidence: screenshot pass · `../evidence/23-allow-light.png` · mac dev · 329ed1f18db4c1f875effa322d2be06ad595c3b2 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/23-off-dark.png` · mac dev · 329ed1f18db4c1f875effa322d2be06ad595c3b2 · scrub: 2026-12-31
@@ -44,8 +48,10 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
    Если сборка остановится на подписи: открыть `ios/worfy.xcworkspace` в Xcode, target `worfy` и target `push` → Signing & Capabilities, прочесть там причину.
 3. На телефоне: **Computers**. Должно быть видно: компьютер на месте и подключается, хотя код никто не вводил. Если список пуст, остановиться: ключи связи не нашлись.
 4. Там же **Allow notifications** → в вопросе iOS **Allow**. Должно быть видно: «Notifications», «On».
-5. `npm run push-check`. Спросит адрес сервера и ключ отправителя, при вводе их не видно (или `--address-file <файл> --sender-file <файл>`). Приложение на телефоне запустится дважды.
-   Должно быть видно: «This Mac can seal for the phone now…», потом «Push 1. Enter sends it…».
+5. `npm run push-check`. Спросит адрес сервера и ключ отправителя, при вводе их не видно (или `--address-file <файл> --sender-file <файл>`). Приложение на телефоне запустится дважды:
+   до следующей строки телефон держать разблокированным, worfy на экране. Должно быть видно: «This Mac can seal for the phone now…», потом «Push 1. Enter sends it…».
+   Через полминуты вместо этого может быть «the device token is missing: iOS gave no device token within 20 seconds…»: телефон не достаёт до Apple. Сменить сеть, выключить VPN, повторить шаг.
+   «the file with the key is still on the phone»: телефон был заблокирован; разблокировать и один раз открыть worfy.
 6. **Закрытое приложение.** Смахнуть worfy из списка приложений, заблокировать телефон, нажать Enter на Mac. На Mac: `200 sent`. На заблокированном экране: «worfy push check» и
    «Push 1, sealed on this Mac at …», на иконке 1. Общая строка вместо этого текста — расширение не сработало.
 7. **Нажатие.** Нажать на push; если он только сдвинулся — провести по нему вправо. Приложение откроется на Projects: пункта с выдуманным id на компьютере нет.
@@ -69,13 +75,21 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 - **Прежние ключи связи на месте.** Как только в приложении есть `keychain-access-groups`, группа по умолчанию — первая в списке. Первым стоит id самого приложения: до этого entitlement-а группой был он же.
   Проверено в Simulator: приложение batch-а 73 связано с настоящим `LinkService`, новое поставлено поверх, связь работает без нового кода. Порядок держат test-ы Node и Swift. Расширению видна только вторая группа, с одним ключом push-ей.
 - **Нажатие** приходит в `createPresses` (`mobile/src/push/push.ts`): сразу Projects, потом `Need {computer, project, ask}`, как только список этого компьютера знает пункт. Через 15 секунд или если человек ушёл
-  на другую страницу, ничего не открывается. `need.tsx` не тронут.
+  на другую страницу, ничего не открывается. `need.tsx` не тронут. «Пункта в списке нет» считается только после ответа компьютера на `link.ping`, посланный после нажатия: сразу после возврата приложения оно принимает
+  давно мёртвое соединение за живое, а старый список за свежий. Пока в поле что-то набрано (Link, New address), нажатие только выводит приложение вперёд и забывается.
 - **Без `expo-notifications`:** около ста строк Swift вместо пакета. Ни одного нового пакета.
 - **Из того, что назвал brief.** У ADR-0134 нет раздела «Не проверено», а его шапка говорит, что сервер не выложен: исправлено через Amendment. `scripts/ci-scope.mjs` новые папки уже знает, потому что они внутри `mobile/`: добавлены только случаи в test.
 - **Test-ы на ошибку.** 14 нарочных ошибок делают test-ы красными: версия без связи с текстом, одинаковый nonce, без дополнения до 1 KB, группы Keychain местами, Simulator среди телефонов, адрес без https, срок нажатия, старый список,
   и в Swift — без проверки версии, другая строка, ids у неоткрытого push-а, доступ к ключу, ключ не в своей группе, непрочитанный ключ принят за отсутствующий.
+  После review ещё 26: доверие списку до ответа компьютера, нажатие после конца, набранное, невидимый вопрос, видимый ответ, Ctrl+C, забытая папка, redirect, предел ожидания token-а, ключ после token-а, ключ того, кто успел раньше.
 - **Найдено при проверке.** На нажатие в списке уведомлений iOS 27 только показывает, что push надо провести вправо; приложение открывают движение вправо или нажатие на баннер. UI test делает то же.
   `test/contract/ci-workflow.test.ts`, повторённый 9 раз, краснел: git убирал свои старые объекты посреди следующего случая. В этом test-е уборка выключена.
+- **На настоящем iPhone, 2026-12-31.** Сборка подписана, поставлена поверх прежнего приложения, связь осталась без нового кода: шаги 1–3 верны. На шаге 5 iOS 80 секунд не говорила о device token-е ни да, ни нет, и скрипт
+  ничего не получил. Причина не найдена. Теперь ожидание кончается через 20 секунд словами, ключ записывается раньше token-а, iOS спрашивают, когда приложение уже на экране, а скрипт называет, чего нет и почему.
+- **`push-check` ничего не оставляет.** Ctrl+C, ошибка и закрытое окно Terminal кончаются тем, что папка на Mac удалена, а приложение запущено без переменной и стёрло файл. Не вышло — скрипт говорит, что ключ ещё на телефоне и что сделать.
+- **Иконка** приложения: `mobile/assets/icon.png`, знак из `build/brand/icon.svg` на полном квадрате, без прозрачности. До неё в уведомлении был белый квадрат.
 - **Известные пределы.** Ключ push-ей один на телефон, а не на компьютер. Число на иконке держится до следующего push-а. Пока приложение открыто, push не показывается.
-- **Не проверено.** Настоящий iPhone: шаги выше.
-- **Ticket-у 10.** `nativePush.address()` отдаёт device token и ключ в hex, оба — тайна. Компьютер шифрует через `sealPush`; Masking до него. Решить: менять ли ключ, когда компьютер удаляют; убирать число с иконки и устаревшие push-и.
+- **Не проверено.** На настоящем iPhone: шаги с 4-го. Почему iOS молчала о token-е и поможет ли поздний запрос, покажет только телефон.
+- **Ticket-ам 08 и 10.** Если компьютер не ответил за 15 секунд, нажатие кончается на Projects без слов. В spec обещана страница «not reachable» с «Try again»: её делает тот из двух Ticket-ов, который первым наполняет страницу пункта.
+  Поле ответа на ней (08) должно само звать `noteTyped`, если это не `Field`: иначе push уведёт от набранного.
+- **Ticket-у 10.** `nativePush.address()` отдаёт device token и ключ в hex, оба — тайна. Вызов может кончиться ошибкой через 20 секунд: спросить ещё раз при следующем соединении. Компьютер шифрует через `sealPush`; Masking до него. Решить: менять ли ключ, когда компьютер удаляют; убирать число с иконки и устаревшие push-и.
