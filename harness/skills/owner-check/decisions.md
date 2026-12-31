@@ -29,8 +29,8 @@ where the owner looked is not in the rework ticket: say so, do not add it by han
 - `EXIT=0`: every decision is recorded.
 - `EXIT=1` with a count: some were refused, and the others stand: go on with step 4. Never record a refused
   one with another number, without its hash or by hand.
-- `EXIT=1` without a count: the script itself broke off. The decisions it printed a line for stand, the rest are
-  not recorded: check the plugin root and the path in the block, and run it once more. Again: say so and stop.
+- `EXIT=1` without a count: the script itself broke off. The decisions it printed a line for stand, the rest may
+  not be recorded: check the plugin root and the path in the block, and run it once more. Again: say so and stop.
 - `EXIT=2`: the list does not read, and nothing was written. `it was not copied whole` or a JSON error: compare
   the file with the message, write it again and run the block once more. Refused again: say so and stop.
 
