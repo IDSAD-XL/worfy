@@ -10,10 +10,10 @@
 //   (ADR-0107), so a Ticket `done` there, and not done only in its worktree branch, has its change merged. A Ticket
 //   done without a PR (Silent mode, `local-green`) reads the same.
 import { whoWaits } from '../asks/who-waits'
-import type { AcceptanceGroup, AcceptanceGroupName, AcceptanceRow, AcceptanceSent, AcceptanceStable, AcceptanceTicket } from '../ipc/acceptance'
+import type { AcceptanceGroup, AcceptanceGroupName, AcceptanceRecipe, AcceptanceRow, AcceptanceSent, AcceptanceStable, AcceptanceTicket } from '../ipc/acceptance'
 import { ACCEPTANCE_GROUPS } from '../ipc/acceptance'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../workflow/types'
-import { doneOnlyInBranch } from '../workflow/waves'
+import { doneOnlyInBranch, inWork } from '../workflow/waves'
 
 /** Items of Tickets closed more than this many days ago go to Older (spec Q1). */
 export const OLDER_AFTER_DAYS = 14
@@ -38,6 +38,11 @@ export interface QueueOptions {
   stable?: (projectId: string, ticket: Ticket) => AcceptanceStable | null
   /** The decision sent for an item and not recorded yet (src/main/acceptance/sent-store.ts); none by default. */
   sent?: (projectId: string, ticket: Ticket, item: EvidenceItem) => AcceptanceSent | null
+  /**
+   * What the Check recipe of an item says (src/main/acceptance/recipes.ts), asked only for an item with one that can be looked
+   * at now, did not fail and has no decision on its way; undefined while it is read.
+   */
+  recipe?: (projectId: string, ticket: Ticket, item: EvidenceItem) => AcceptanceRecipe | undefined
 }
 
 /** A manual item without `[x]` that is not verified: a check that waits for the owner. A failed one waits too. */
@@ -73,6 +78,18 @@ export const waitsForYou = (ticket: Ticket): boolean => asksQuestion(ticket) || 
 
 /** A Ticket done in the checkout: its change is merged. */
 const merged = (ticket: Ticket): boolean => ticket.state === 'done' && !doneOnlyInBranch(ticket)
+
+/**
+ * Whether what a Ticket made can be looked at now (worfy-guided-acceptance ticket 03): it is merged, or it waits for the
+ * owner, or it is an acceptance Ticket nobody has blocked on the owner: open, not claimed, every blocker done and nothing left
+ * in it but the owner's own checks. The groups do not ask this: such an item stays in In work there. `tickets`: the Project's.
+ */
+export function canBeChecked(ticket: Ticket, tickets: readonly Ticket[]): boolean {
+  if (merged(ticket) || blockedOnOwner(ticket)) return true
+  if (ticket.state !== 'open' || inWork(ticket) || !ticket.blockedParsed) return false
+  if (!ticket.blockedNums.every((num) => tickets.some((each) => each.epic === ticket.epic && each.num === num && merged(each)))) return false
+  return (ticket.evidence ?? []).every((item) => item.manual || item.checked)
+}
 
 /** The group of an item that waits; `stable` gives its Ticket's Stable copy line, asked only for the last choice. */
 function groupOf(ticket: Ticket, item: EvidenceItem, now: number, stable: () => AcceptanceStable | null): AcceptanceGroupName {
@@ -117,13 +134,16 @@ export function acceptanceQueue(projects: readonly QueueProject[], options: Queu
       const stable = (): AcceptanceStable | null => (line === undefined ? (line = options.stable?.(project.projectId, ticket) ?? null) : line)
       for (const item of waiting) {
         const group = groupOf(ticket, item, options.now, stable)
+        const sent = options.sent?.(project.projectId, ticket, item) ?? null
+        const recipe = item.check !== undefined && group !== 'failed' && sent?.state !== 'sent' && canBeChecked(ticket, project.model.tickets) ? options.recipe?.(project.projectId, ticket, item) : undefined
         const row: AcceptanceRow = {
           kind: 'item',
           ticket: ticketOf(project, ticket),
           item,
           prepared,
-          sent: options.sent?.(project.projectId, ticket, item) ?? null,
+          sent,
           stable: group === 'ready' || group === 'update' ? stable() : null,
+          ...(recipe === undefined ? {} : { recipe }),
         }
         rows.get(group)!.push({ order: [at, ticket.epic, ticket.num, item.index], row })
       }

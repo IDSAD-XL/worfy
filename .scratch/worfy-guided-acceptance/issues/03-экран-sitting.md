@@ -1,7 +1,8 @@
 # 03: Экран Sitting-а: решения и картинки по порядку, три ответа, итог
 
 Type: task
-Status: open
+Status: claimed 2026-12-31T06:57Z
+Branch: worfy-guided-acceptance/03
 Blocked by: 02
 Source: [spec.md](../spec.md), «Как это выглядит для человека»; «Как открывается место»; «Что подготовила машина и что увидел человек»; «Подход из
 нескольких проверок»; «Решения Orchestrator-а», 2 и 3

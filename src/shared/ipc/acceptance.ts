@@ -3,7 +3,12 @@
 // verified, and the Tickets blocked with `Waits: owner` that have none, or a `Question:` beside them. main keeps one service for all of it
 // (src/main/acceptance/service.ts) over the workflow hub, which watches the Ticket files; the renderer only draws
 // what it is sent. Read-only (ADR-0002, ADR-0005); the main process side is src/main/ipc/acceptance.ts.
+//
+// A Sitting (worfy-guided-acceptance ticket 03): the checks worfy opens one after another, with the owner's answers that
+// are not sent yet. Its channels, `acceptance.sitting.*`, are `local`: the words of the owner stay on this Machine until
+// they are sent. main keeps it in src/main/acceptance/sitting.ts.
 import { z } from 'zod'
+import { RECIPE_CANNOT, RECIPE_THEMES } from '../acceptance/recipe'
 import { epicNameSchema } from '../binding/resolve'
 import { evidenceItemSchema, ticketStateSchema } from '../workflow/types'
 import { eventChannel, invokeChannel } from './channels'
@@ -85,6 +90,53 @@ export const acceptanceTicketSchema = z.object({
 })
 export type AcceptanceTicket = z.infer<typeof acceptanceTicketSchema>
 
+/**
+ * Why worfy cannot open a check: the reasons a Check recipe names itself; `app` — the place is a screen of worfy, which
+ * worfy does not open yet (worfy-guided-acceptance ticket 06); `newer` — the recipe is for a newer worfy.
+ */
+export const RECIPE_REASONS = [...RECIPE_CANNOT, 'app', 'newer'] as const
+export type RecipeReason = (typeof RECIPE_REASONS)[number]
+
+const readyShared = {
+  state: z.literal('ready'),
+  /** The recipe below the Tickets root, `<epic>/checks/<NN>-<item>.json`. */
+  file: z.string(),
+  /** The commit of the main branch the recipe was read from; null: from the disk. */
+  commit: z.string().nullable(),
+  /** The commit the recipe was written for: the build the pictures show. */
+  writtenFor: z.string(),
+  title: z.string(),
+  look: z.array(z.object({ do: z.string(), see: z.string() })),
+  prepared: z.array(z.string()),
+  notReal: z.string().nullable(),
+}
+/** A place worfy opens in the Acceptance view (worfy-guided-acceptance ticket 03). */
+export const acceptanceReadySchema = z.discriminatedUnion('place', [
+  z.object({
+    ...readyShared,
+    place: z.literal('text'),
+    /** `section`: the whole heading line; `epic`: the other checks of the Epic in place of a section. */
+    open: z.discriminatedUnion('from', [
+      z.object({ from: z.literal('spec'), section: z.string() }),
+      z.object({ from: z.literal('ticket'), ticket: z.number().int(), section: z.string() }),
+      z.object({ from: z.literal('adr'), adr: z.number().int(), section: z.string() }),
+      z.object({ from: z.literal('epic') }),
+    ]),
+  }),
+  /** `file` below the Tickets root, `<epic>/evidence/...`. */
+  z.object({ ...readyShared, place: z.literal('pictures'), pictures: z.array(z.object({ file: z.string(), theme: z.enum(RECIPE_THEMES) })) }),
+])
+export type AcceptanceReady = z.infer<typeof acceptanceReadySchema>
+
+/** What the Check recipe of an item says of it now (src/main/acceptance/recipes.ts). `title` null: the recipe does not read. */
+export const acceptanceRecipeSchema = z.union([
+  acceptanceReadySchema,
+  z.object({ state: z.literal('cannot'), title: z.string().nullable(), reason: z.enum(RECIPE_REASONS), why: z.string() }),
+  /** `step`: the field of the recipe, `file` or `item`; `error`: what is wrong with it. */
+  z.object({ state: z.literal('broken'), title: z.string().nullable(), file: z.string(), step: z.string(), error: z.string() }),
+])
+export type AcceptanceRecipe = z.infer<typeof acceptanceRecipeSchema>
+
 export const acceptanceItemRowSchema = z.object({
   kind: z.literal('item'),
   ticket: acceptanceTicketSchema,
@@ -96,6 +148,11 @@ export const acceptanceItemRowSchema = z.object({
   sent: acceptanceSentSchema.nullable(),
   /** The Stable copy line of the item in Ready to check and Update first; null in the other groups, and while not known yet. */
   stable: acceptanceStableSchema.nullable(),
+  /**
+   * What the Check recipe of the item says, for an item that can be looked at now (canBeChecked), did not fail and has no
+   * decision on its way. Absent without a recipe, while it is read, and always in the answer for a Linked machine.
+   */
+  recipe: acceptanceRecipeSchema.optional(),
 })
 
 export const acceptanceTicketRowSchema = z.object({
@@ -188,8 +245,99 @@ export const acceptanceByUseAccept = invokeChannel(
 /** "Not yet": the card of the Epic goes for 14 days, or until new work of the Epic is merged. */
 export const acceptanceByUseNotYet = invokeChannel('acceptance.byUseNotYet', z.object({ projectId: z.string().min(1), epic: epicNameSchema }), z.void(), 'local')
 
+// ── the Sitting ──────────────────────────────────────────────────────────────
+
+/** One check of a Sitting: an item of a Ticket. */
+const sittingKey = { projectId: z.string().min(1), epic: epicNameSchema, num: z.number().int().nonnegative(), item: z.number().int().positive() }
+/** The longest words of an answer: the message adds the place to them, and actions.ownerCheck takes 10,000 characters. */
+export const SITTING_WORDS_MAX = 9_000
+const wordsSchema = z.string().max(SITTING_WORDS_MAX)
+const stepSchema = z.number().int().min(1).max(3).nullable()
+
+export const sittingCheckSchema = z.object({
+  ...sittingKey,
+  projectName: z.string(),
+  /** `broken`: its place did not open; null: not answered yet. */
+  answer: z.enum(['yes', 'wrong', 'skip', 'broken']).nullable(),
+  /** The words of `wrong`; '' otherwise. */
+  words: z.string(),
+  /** Which step of "Look here" is wrong, when the owner said it. */
+  step: stepSchema,
+  /** The commit of what the owner saw. */
+  commit: z.string().nullable(),
+  /** Why the answer did not go, or why the place did not open. */
+  problem: z.string().nullable(),
+})
+export type SittingCheck = z.infer<typeof sittingCheckSchema>
+
+export const sittingStateSchema = z.object({
+  /** Grows with every change of `checks`: an answer names the one it saw, and main refuses an older one. */
+  version: z.number().int().nonnegative(),
+  /** The checks of the Sitting in their order; empty without one. */
+  checks: z.array(sittingCheckSchema),
+  /** Answers sent while Autopilot ran in their Project: they go by themselves once it stops. */
+  held: z.array(sittingCheckSchema),
+  /** The answers are on their way to the Orchestrators. */
+  sending: z.boolean(),
+})
+export type SittingState = z.infer<typeof sittingStateSchema>
+
+/** The Sitting that is kept; also after a restart of worfy. */
+export const sittingGet = invokeChannel('acceptance.sitting.get', z.void(), sittingStateSchema, 'local')
+
+/** Begins a Sitting with the checks that are ready, SITTING_MAX at most; with one kept already, answers that one. */
+export const sittingStart = invokeChannel('acceptance.sitting.start', z.void(), sittingStateSchema, 'local')
+
+/**
+ * The answer to one check, in place of the one before. `itemText`: the item's text as the owner saw it. Nothing is sent.
+ * Refused for an older `version`, while the answers are sent, and for `yes` and `wrong` on an item whose text has changed.
+ */
+export const sittingAnswer = invokeChannel(
+  'acceptance.sitting.answer',
+  z.object({
+    ...sittingKey,
+    version: z.number().int().nonnegative(),
+    answer: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('yes'), itemText: z.string().min(1), commit: z.string().nullable() }),
+      z.object({ kind: z.literal('wrong'), itemText: z.string().min(1), commit: z.string().nullable(), words: wordsSchema.refine((words) => words.trim() !== ''), step: stepSchema }),
+      z.object({ kind: z.literal('skip') }),
+      z.object({ kind: z.literal('broken'), step: z.string().min(1).max(200), error: z.string().min(1).max(1000) }),
+    ]),
+  }),
+  sittingStateSchema,
+  'local',
+)
+
+/**
+ * Sends every `yes` and `wrong` to the Orchestrator of its Project as "Record owner check"; those of a Project where
+ * Autopilot runs are held until it stops. What was not answered or skipped goes back to the list. An answer that was
+ * refused stays in `checks` with its `problem`. `sent`, `held`, `refused`: how many. With nothing to send it ends the Sitting.
+ */
+export const sittingSend = invokeChannel(
+  'acceptance.sitting.send',
+  z.object({ version: z.number().int().nonnegative() }),
+  z.object({ state: sittingStateSchema, sent: z.number().int().nonnegative(), held: z.number().int().nonnegative(), refused: z.number().int().nonnegative() }),
+  'local',
+)
+
+/** Takes a held answer back into the Sitting, to change it. */
+export const sittingTakeBack = invokeChannel('acceptance.sitting.takeBack', z.object(sittingKey), sittingStateSchema, 'local')
+
+/** The Sitting again, after each change, to every window of this Machine. */
+export const sittingChanged = eventChannel('acceptance.sitting.changed', sittingStateSchema, 'local')
+
+/** "Ask the agent to fix it": the item, the file, the step and the error of a recipe that did not open go to the Project's Orchestrator. */
+export const acceptanceAskToFix = invokeChannel('acceptance.askToFix', z.object(sittingKey), z.void(), 'local')
+
 declare module './channels' {
   interface IpcContract {
+    'acceptance.sitting.get': typeof sittingGet
+    'acceptance.sitting.start': typeof sittingStart
+    'acceptance.sitting.answer': typeof sittingAnswer
+    'acceptance.sitting.send': typeof sittingSend
+    'acceptance.sitting.takeBack': typeof sittingTakeBack
+    'acceptance.sitting.changed': typeof sittingChanged
+    'acceptance.askToFix': typeof acceptanceAskToFix
     'acceptance.get': typeof acceptanceGet
     'acceptance.changed': typeof acceptanceChanged
     'acceptance.byUseAccept': typeof acceptanceByUseAccept
