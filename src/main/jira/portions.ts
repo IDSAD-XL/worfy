@@ -14,7 +14,7 @@ export function pieces(text: string, max: number): string[] {
   const found: string[] = []
   let rest = text
   while (rest.length > max) {
-    // Empty when a bracket that begins no placeholder stands first: then there is nothing to keep whole.
+    // Empty when `max` cuts a placeholder that stands first.
     let cut = cutMasked(rest, max) || rest.slice(0, max)
     const line = cut.lastIndexOf('\n') + 1
     if (line > cut.length / 2) cut = cut.slice(0, line)
