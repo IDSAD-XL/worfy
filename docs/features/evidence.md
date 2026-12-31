@@ -1,13 +1,14 @@
 # Evidence
 
 Four close Features. **Evidence** is a line under an item of a Ticket's done section that says what proved the item and
-where it was checked; worfy shows the state of each item on the card and in Focus mode. A **Check recipe** is a file beside the Ticket that says what to
-open for a manual item and where to look. The **privacy check** keeps
-personal data out of what a branch adds to the Tickets root of a public repository. **Screenshots and clips** are the
-pictures that can stand as Evidence: when an item needs one, and how a test of worfy takes it. Terms are explained in
-[Concepts](concepts.md); the Ticket card and Focus mode are on [Workflow](workflow.md). The Code story of a Ticket's PR lies
-next to its Evidence, in the same Epic folder: [Code stories](code-stories.md). The plan and the reasons are in the
-spec of the Epic, [worfy-evidence](../../.scratch/worfy-evidence/spec.md).
+where it was checked; worfy shows the state of each item on the card and in Focus mode. A **Check recipe** is a file
+beside the Ticket that says what to open for a manual item and where to look. The **privacy check** keeps personal data out
+of what a branch adds to the Tickets root of a public repository. **Screenshots and clips** are the pictures that can stand
+as Evidence: when an item needs one, and how a test of worfy takes it. Terms are explained in [Concepts](concepts.md); the
+Ticket card and Focus mode are on [Workflow](workflow.md). The Code story of a Ticket's PR lies next to its Evidence, in the
+same Epic folder: [Code stories](code-stories.md). The plan and the reasons are in the specs of the Epics
+[worfy-evidence](../../.scratch/worfy-evidence/spec.md) and, for recipes,
+[worfy-guided-acceptance](../../.scratch/worfy-guided-acceptance/spec.md).
 
 ## Evidence
 
@@ -40,10 +41,11 @@ by ` · `:
 | `scrub:` | The date a person checked the pixels of a screenshot, or every frame of a clip's contact sheet. Required on a `video` line, and on a `screenshot` line whose ref is a path |
 
 `- needs: <platform> [<copy>]` is the item's requirement, written by the Ticket's author: the item is proved only on that
-platform, and in that copy when one is named.
+platform, and in that copy when one is named. `- check: ../checks/<NN>-<item>.json` names the [Check recipe](#check-recipes) of
+a manual item.
 
-Every checkbox item of the section, at any depth, gets a number in file order from 1. An Evidence or needs line belongs to
-the nearest checkbox item above it, and it does not join the item's text. Lines inside a code block are not read. The
+Every checkbox item of the section, at any depth, gets a number in file order from 1. An Evidence, needs or check line belongs
+to the nearest checkbox item above it, and it does not join the item's text. Lines inside a code block are not read. The
 section is the Profile's `tickets.done_section` (`## Done when` without a Profile) and the manual mark is
 `tickets.manual_mark` (`manual`); the old Russian heading and mark are read too, for one release.
 

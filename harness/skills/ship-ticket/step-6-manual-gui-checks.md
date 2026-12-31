@@ -1,5 +1,7 @@
 # ship-ticket, step 6: manual GUI checks
 
+Plugin root: `CLAUDE_PLUGIN_ROOT` in this file is the plugin folder, the one that holds `bin/` and `skills/`: the path you read this file from, without `/skills/ship-ticket/<this file>`. Claude Code spells it out only in SKILL.md and the agent definitions, and Bash may have it empty: in every command below put that folder in its place, or start the command with `export CLAUDE_PLUGIN_ROOT=<that folder>;`.
+
 **Manual GUI checks.** An acceptance item that can only be checked by hand in the GUI is checked
 by the agent itself if the OS has granted screen recording and control (macOS: Screen Recording and
 Accessibility). Strictly one such agent at a time (in a wave — the brief's "GUI checks" line);

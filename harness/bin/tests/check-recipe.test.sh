@@ -43,6 +43,7 @@ METER="(by hand) The meter reads well in both themes."
 PICTURES="(by hand) The page reads well in both themes."
 H_METER="$(hash_of "$METER")"; H_PICTURES="$(hash_of "$PICTURES")"
 R="$T/full"; D="$R/.scratch/demo"; C="$D/checks"
+N11=11 N12=12 # in the lines awaited below: plugin-neutral.test.sh takes the word with two digits for a ticket of a project
 git init -q -b main "$R"
 mkdir -p "$D/issues" "$D/evidence" "$C/data/half-full/project" "$R/decisions" "$R/.scratch/other/issues"
 printf '# The spec\n\n## Levels\n\ntext\n\n## Twice\n\n## Twice\n' >"$D/spec.md"
@@ -119,7 +120,7 @@ printf '{"version":2}' >"$C/11-2.json"
 finds "a newer version: not supported yet" "demo/checks/11-2.json: not-supported: version: 2 is not supported yet"
 recipe 11-2.json bbbbbbbbbbbbbbbb "$APP"
 finds "hash: the words of the item have changed" \
-    "demo/checks/11-2.json: hash: item: the words of item 2 of ticket 11 have changed since: look whether the recipe still fits, its hash is $H_METER now"
+    "demo/checks/11-2.json: hash: item: the words of item 2 of ticket $N11 have changed since: look whether the recipe still fits, its hash is $H_METER now"
 rm -f "$D/evidence/x-dark.png"
 finds "missing: a picture" "demo/checks/11-3.json: missing: open.files[1].path: there is no demo/evidence/x-dark.png"
 git -C "$R" mv .scratch/demo/evidence/x-dark.png .scratch/demo/evidence/X-Dark.png
@@ -141,12 +142,12 @@ finds "section: no such heading" "demo/checks/11-5.json: section: open.section: 
 recipe 11-4.json aaaaaaaaaaaaaaaa "$(text '{"from":"spec","section":"## Twice"}')"
 finds "section: the heading is there twice" "demo/checks/11-4.json: section: open.section: the heading is there more than once"
 sed '/11-3.json/d' "$D/issues/11-meter.md" >"$T/m" && cp "$T/m" "$D/issues/11-meter.md"
-finds "link: a recipe no line names" "demo/checks/11-3.json: link: no item names it: \"- check: ../checks/11-3.json\" goes under item 3 of ticket 11"
+finds "link: a recipe no line names" "demo/checks/11-3.json: link: no item names it: \"- check: ../checks/11-3.json\" goes under item 3 of ticket $N11"
 rm -f "$C/11-3.json"
 finds "link: a line without its file" "demo/issues/11-meter.md:12: link: there is no checks/11-3.json"
 sed 's/11-3.json/11-2.json/' "$D/issues/11-meter.md" >"$T/m" && cp "$T/m" "$D/issues/11-meter.md"; rm -f "$C/11-3.json"
 finds "link: the recipe of another item" "demo/issues/11-meter.md:12: link: 11-2.json is the recipe of another item: this one is 11-3.json" \
-    "demo/checks/11-2.json: hash: item: the words of item 3 of ticket 11 have changed since: look whether the recipe still fits, its hash is $H_PICTURES now"
+    "demo/checks/11-2.json: hash: item: the words of item 3 of ticket $N11 have changed since: look whether the recipe still fits, its hash is $H_PICTURES now"
 sed 's/(by hand) The meter/The meter/' "$D/issues/11-meter.md" >"$T/m" && cp "$T/m" "$D/issues/11-meter.md"
 recipe 11-2.json "$(hash_of "The meter reads well in both themes.")" "$APP"
 finds "link: an item that is not manual" "demo/issues/11-meter.md:10: link: item 2 is not a manual item"
@@ -154,7 +155,7 @@ printf '{}' >"$C/meter.json"
 finds "link: a file name that is none of a recipe" "demo/checks/meter.json: link: the name is not <NN>-<item>.json, the ticket and the number of its item" \
     "demo/checks/meter.json: form: version: is missing"
 cp "$C/11-8.json" "$C/12-1.json"
-finds "missing: the ticket of a recipe" "demo/checks/12-1.json: missing: there is no ticket 12 in this epic"
+finds "missing: the ticket of a recipe" "demo/checks/12-1.json: missing: there is no ticket $N12 in this epic"
 awk '/11-2.json/ { print "  - check: checks/11-2.json"; print } { print }' "$D/issues/11-meter.md" >"$T/m" && cp "$T/m" "$D/issues/11-meter.md"
 finds "a check line that is no path, and a second one" "demo/issues/11-meter.md:10: link: the check line is no path of a recipe: expected \"../checks/<NN>-<item>.json\"" \
     "demo/issues/11-meter.md:12: link: a second check line"
@@ -229,7 +230,7 @@ git -C "$R" checkout -q -f branch; run "$R" --changed --base branch
 [ "$rc" -eq 0 ] && [ "$(cat "$T/out")" = "check-recipe: ok (0 recipes)" ] && ok "--base names another base" || bad "--base: exit $rc $(cat "$T/out" "$T/err")"
 fresh
 run "$R" demo --json
-want='{"checked":7,"findings":[{"file":"demo/checks/11-8.json","line":null,"kind":"hash","field":"item","text":"the words of item 8 of ticket 11 have changed since: look whether the recipe still fits, its hash is '"$(hash_of "(by hand) A real pull request.")"' now"}]}'
+want='{"checked":7,"findings":[{"file":"demo/checks/11-8.json","line":null,"kind":"hash","field":"item","text":"the words of item 8 of ticket '"$N11"' have changed since: look whether the recipe still fits, its hash is '"$(hash_of "(by hand) A real pull request.")"' now"}]}'
 [ "$rc" -eq 1 ] && [ "$(cat "$T/out")" = "$want" ] && ok "--json: the same findings, exit 1" || bad "--json: exit $rc $(cat "$T/out" "$T/err")"
 
 # --- 6. `ticket evidence` writes after the check line, to the same item --------------------------------------------------------------

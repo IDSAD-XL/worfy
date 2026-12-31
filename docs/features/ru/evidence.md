@@ -4,11 +4,12 @@
 
 Четыре близких Feature. **Evidence** — строка под пунктом раздела «готово» Ticket-а: чем пункт доказан и где проверен; worfy
 показывает состояние каждого пункта на карточке и в Focus mode. **Check recipe** — файл рядом с Ticket-ом: что открыть для
-ручного пункта и куда смотреть. **Privacy check** не пускает личные данные в то, что ветка
-добавляет в Tickets root публичного репозитория. **Снимки и клипы** — картинки, которые могут быть Evidence: когда пункту
-нужна картинка и как её снимает test worfy. Термины объяснены в [Concepts](concepts.md); карточка Ticket-а и Focus mode — на
-странице [Workflow](workflow.md). Code story PR Ticket-а лежит рядом с его Evidence, в той же папке Epic-а:
-[Code stories](code-stories.md). План и причины — в spec Epic-а [worfy-evidence](../../../.scratch/worfy-evidence/spec.md).
+ручного пункта и куда смотреть. **Privacy check** не пускает личные данные в то, что ветка добавляет в Tickets root
+публичного репозитория. **Снимки и клипы** — картинки, которые могут быть Evidence: когда пункту нужна картинка и как её
+снимает test worfy. Термины объяснены в [Concepts](concepts.md); карточка Ticket-а и Focus mode — на странице
+[Workflow](workflow.md). Code story PR Ticket-а лежит рядом с его Evidence, в той же папке Epic-а:
+[Code stories](code-stories.md). План и причины — в spec-ах Epic-ов [worfy-evidence](../../../.scratch/worfy-evidence/spec.md)
+и, о recipe-ах, [worfy-guided-acceptance](../../../.scratch/worfy-guided-acceptance/spec.md).
 
 ## Evidence
 
@@ -40,9 +41,9 @@
 | `scrub:` | Дата, когда человек проверил пиксели снимка или каждый кадр contact sheet клипа. Обязателен у строки `video` и у строки `screenshot`, чей ref — путь |
 
 `- needs: <platform> [<copy>]` — требование пункта, его пишет автор Ticket-а: пункт доказан только на этой платформе и, если
-копия названа, в этой копии.
+копия названа, в этой копии. `- check: ../checks/<NN>-<пункт>.json` называет [Check recipe](#check-recipes) ручного пункта.
 
-Каждый checkbox-пункт раздела на любой глубине получает номер по порядку файла, с 1. Строка Evidence или needs относится к
+Каждый checkbox-пункт раздела на любой глубине получает номер по порядку файла, с 1. Строка Evidence, needs или check относится к
 ближайшему checkbox-пункту над ней и не входит в текст пункта. Строки внутри блока кода не читаются. Раздел — `tickets.done_section`
 Profile-а (`## Done when` без Profile-а), ручная пометка — `tickets.manual_mark` (`manual`); старые русские заголовок и пометка
 тоже читаются, один релиз.

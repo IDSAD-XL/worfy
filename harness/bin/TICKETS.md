@@ -280,8 +280,8 @@ copy; `not-verified` — the rest, with the reason: `no evidence`, `review only`
 What the worfy app opens for one manual item, and where the owner looks. A recipe names no command, and nothing in it is
 run. It lies in `<tickets root>/<epic>/checks/<NN>-<item>.json`, the number of the ticket and of its item (in Silent mode
 in the Workflow folder, as the tickets do), and the item names it by its line `- check:`. Who gets a recipe and who
-writes it: step 6 of `/worfy:ship-ticket` (`skills/ship-ticket/step-6-manual-gui-checks.md`). `lib/recipe.cjs` holds the rules, the worfy app a copy of them; the
-shared cases are `bin/tests/fixtures/recipe/cases.json`.
+writes it: step 6 of `/worfy:ship-ticket` (`skills/ship-ticket/step-6-manual-gui-checks.md`). `lib/recipe.cjs` holds the
+rules, the worfy app a copy of them; the shared cases are `bin/tests/fixtures/recipe/cases.json`.
 
 ```json
 {
