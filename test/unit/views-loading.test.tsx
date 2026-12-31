@@ -307,6 +307,43 @@ describe.each(['PipelineSection', 'PullRequestsSection'])('%s without the list o
   })
 })
 
+// Main sends the live Sessions by themselves: that list says nothing of the history.
+describe('History when the live Sessions come first', () => {
+  const NONE = 'No Sessions in this Project yet'
+  const LIVE = { version: 1, result: { ok: true, value: { live: [] } } }
+  const open = async (): Promise<() => unknown> => {
+    const { HistoryPopover } = await import('../../src/renderer/session/HistoryPopover')
+    const { claudeHomeNow } = await import('../../src/renderer/claude-home/useClaudeHome')
+    render(<HistoryPopover project={PROJECT} onClose={() => undefined} />)
+    return () => claudeHomeNow(PROJECT.path).live
+  }
+
+  it('keeps the outlines until the history is read', async () => {
+    const live = await open()
+    await answer('claudeHome.watchLive', () => ({ ok: true, value: LIVE }))
+    await waitFor(() => expect(live()).toEqual([]), { timeout: ms(10_000) })
+    expect(screen.queryByTestId('history-reading')).not.toBeNull()
+    expect(screen.queryByText(NONE)).toBeNull()
+    await answer('claudeHome.sessions', () => ({ ok: true, value: { live: [], history: [] } }))
+    expect(screen.queryByTestId('history-reading')).toBeNull()
+    expect(screen.queryByText(NONE)).not.toBeNull()
+  })
+
+  it('keeps the reason of a refused history, and the outlines after Retry', async () => {
+    const live = await open()
+    await answer('claudeHome.sessions', () => ({ ok: false, error: REASON }))
+    await answer('claudeHome.watchLive', () => ({ ok: true, value: LIVE }))
+    await waitFor(() => expect(live()).toEqual([]), { timeout: ms(10_000) })
+    expect(screen.queryByText(NONE)).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain(REASON)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByTestId('history-reading')).not.toBeNull()
+    await answer('claudeHome.sessions', () => ({ ok: false, error: REASON }))
+    expect(screen.getByRole('alert').textContent).toContain(REASON)
+  })
+})
+
 describe('the Command palette', () => {
   it('says that nothing matches only when the Project is read', async () => {
     const { CommandPalette } = await import('../../src/renderer/palette/CommandPalette')
@@ -335,8 +372,6 @@ describe('the Command palette', () => {
 
 describe('the ring', () => {
   const RENDERER = join(import.meta.dirname, '../../src/renderer')
-  /** The ring of the chat's transcript, older than the kit's; no other one is added. */
-  const OLDER = ['session/session.css: w-session-spin']
 
   /** The animations of a stylesheet that turn something round. */
   const spins = (css: string): string[] =>
@@ -348,6 +383,6 @@ describe('the ring', () => {
     const found = readdirSync(RENDERER, { recursive: true, encoding: 'utf8' })
       .filter((file) => /\.(?:css|tsx?)$/u.test(file) && !file.startsWith(join('theme', 'kit') + sep))
       .flatMap((file) => spins(readFileSync(join(RENDERER, file), 'utf8')).map((name) => `${relative('.', file).split(sep).join('/')}: ${name}`))
-    expect(found).toEqual(OLDER)
+    expect(found).toEqual([])
   })
 })

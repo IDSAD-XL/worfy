@@ -123,7 +123,7 @@ export interface HistoryPopoverProps {
 export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
   const home = useClaudeHome(project.path)
   const { live, history } = home
-  const { error, retry } = useRetry(project.path, home)
+  const { error, historyError, retry } = useRetry(project.path, home)
   const layout = useLayout(project.id).state
   const known = useKnownSessions(project.id, layout?.layout.nodes, history, live)
   const rows = useMemo(() => history.slice(0, HISTORY_ROWS), [history])
@@ -211,9 +211,11 @@ export function HistoryPopover({ project, onClose }: HistoryPopoverProps) {
   }
 
   let body
-  if (error !== undefined) body = <LoadFailed text="The history could not be read" reason={shownReason('claudeHome.sessions', error)} onRetry={retry} />
-  // Main tells the live Sessions with the history: without them neither is read yet.
-  else if (rows.length === 0 && live === undefined) body = <SkeletonRows what="the history" testId="history-reading" count={6} lines={[72, 46]} />
+  // Over the rows read before, a live list since then hides the refusal; without rows the reason stays.
+  const failed = error ?? (rows.length === 0 ? historyError : undefined)
+  if (failed !== undefined) body = <LoadFailed text="The history could not be read" reason={shownReason('claudeHome.sessions', failed)} onRetry={retry} />
+  // Not read yet on this visit, or read again after a refusal: main's live list may be here already.
+  else if (rows.length === 0 && home.historyAnswer?.refused !== null) body = <SkeletonRows what="the history" testId="history-reading" count={6} lines={[72, 46]} />
   else if (rows.length === 0) body = <p style={styles.message}>No Sessions in this Project yet</p>
   else
     body = (

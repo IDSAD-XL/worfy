@@ -3,7 +3,7 @@
 // view of the Orchestrator, in the read-only view of a Session and of a Subagent, and in the Assistant's section.
 //
 // The views and their stores are real; a fake bridge answers, each read of a transcript when the test says so.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
 import type { AssistantView } from '../../src/shared/assistant/window'
@@ -129,6 +129,44 @@ describe.each(Object.entries(VIEWS))('the chat of %s', (_name, open) => {
     expect(outlines()).not.toBeNull()
     await answerRead(file('it is back'))
     expect(chat()).toContain('it is back')
+  })
+})
+
+// A chat opened on a turn, from Run history for one (worfy-polish ticket 622): its Sequence view waits for the same history.
+describe.each([
+  ['the Orchestrator', async (turn: { at: number; seq: number }) => {
+    const { SessionPanel } = await import('../../src/renderer/session/SessionView')
+    render(<SessionPanel projectId={PROJECT.id} projectName="demo" nodeId="orch" blocks={[]} workSections={[]} turn={turn} />)
+  }],
+  ['a Session shown read-only', async (turn: { at: number; seq: number }) => {
+    const { ExternalSessionPanel } = await import('../../src/renderer/session/ExternalSessionPanel')
+    render(<ExternalSessionPanel projectId={PROJECT.id} nodeId="claude-session:dddd" sessionId={S} turn={turn} />)
+  }],
+])('the Sequence view of %s opened on a turn', (_name, open) => {
+  const NONE = 'No message of yours in this Session yet'
+  const sequence = (): HTMLElement => screen.getByTestId('sequence-view')
+
+  it('shows outlines while the history is read, and the words once it is read and has none', async () => {
+    await open({ at: 1, seq: 1 })
+    await settle()
+    expect(sequence().textContent).not.toContain(NONE)
+    expect(within(sequence()).queryByTestId('sequence-reading')).not.toBeNull()
+    await answerRead(file())
+    expect(within(sequence()).queryByTestId('sequence-reading')).toBeNull()
+    expect(sequence().textContent).toContain(NONE)
+  })
+
+  it('says why the history was not read, with Retry', async () => {
+    await open({ at: 1, seq: 1 })
+    await settle()
+    await answerRead(FAILED)
+    // The read-only view says it in place of both its views.
+    const place = screen.queryByTestId('sequence-view') ?? document.body
+    expect(place.textContent).not.toContain(NONE)
+    expect(within(place).getByTestId('load-failed').textContent).toContain('the folder is gone')
+    fireEvent.click(within(place).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect(within(sequence()).queryByTestId('sequence-reading')).not.toBeNull()
   })
 })
 

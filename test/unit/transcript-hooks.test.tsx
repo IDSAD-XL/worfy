@@ -108,7 +108,7 @@ describe('the row of a Codex hook run (worfy-multi-vendor ticket 47)', () => {
 
   it('draws a running Stop hook with a spinner after the answer', () => {
     render(<Transcript events={[answer, stop('running')]} working />)
-    expect(within(row()).getByTestId('hook-running')).toBeTruthy()
+    expect(within(row()).getByTestId('hook-running').querySelector('.w-spinner')).not.toBeNull()
     expect(row().textContent).toContain('Stop hook')
     expect(row().textContent).toContain('running')
   })

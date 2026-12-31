@@ -66,6 +66,12 @@ export interface ClaudeHomeEntry {
   error: string | undefined
   /** Where a Codex thread the history lacks may be (`codexElsewhere` of `claudeHome.sessions`). */
   codexElsewhere?: string | undefined
+  /**
+   * Main's last answer about the history on this visit, a new object each time: why it refused, null when it gave the
+   * history. Undefined until the first: a live list that came before it says nothing of the history. `error` is not
+   * enough for that, a live list clears it.
+   */
+  historyAnswer?: { readonly refused: string | null } | undefined
   /** The history, and the live list until main sends one, are what an earlier visit left. */
   unconfirmed?: true
 }
@@ -204,7 +210,7 @@ async function refreshAll(root: string): Promise<void> {
     applied.set(root, { live: newerLive ? shown.live : request, history: request })
     const read = readFor(root)
     for (const session of result.value.live) read.add(session.sessionId)
-    setEntry(root, { ...(newerLive ? {} : { live: result.value.live }), history: result.value.history, codexElsewhere: result.value.codexElsewhere, error: undefined, unconfirmed: undefined })
+    setEntry(root, { ...(newerLive ? {} : { live: result.value.live }), history: result.value.history, historyAnswer: { refused: null }, codexElsewhere: result.value.codexElsewhere, error: undefined, unconfirmed: undefined })
     for (const { sessionId, vendor, modifiedAt } of result.value.history) if (vendor !== undefined) readers.get(transcriptKey(root, sessionId))?.recorded(modifiedAt)
     scheduleCodexPoll(root, result.value.codex === true)
     scheduleCodexRetry(root, result.value.codexLoading === true)
@@ -213,7 +219,7 @@ async function refreshAll(root: string): Promise<void> {
     applied.set(root, { ...shown, history: request })
     // What an earlier visit left does not hide that this one could not read; a live list main sent since is current.
     const old = useClaudeHomeStore.getState().byRoot[root]?.unconfirmed === true
-    setEntry(root, { ...(old ? { history: [], unconfirmed: undefined, ...(shown.live === 0 ? { live: undefined } : {}) } : {}), error: result.error })
+    setEntry(root, { ...(old ? { history: [], unconfirmed: undefined, ...(shown.live === 0 ? { live: undefined } : {}) } : {}), historyAnswer: { refused: result.error }, error: result.error })
   }
 }
 
@@ -372,7 +378,7 @@ const copies = keepCopies({
   },
   keep(root) {
     if (useClaudeHomeStore.getState().byRoot[root]?.live === undefined) return false
-    setEntry(root, { error: undefined, unconfirmed: true })
+    setEntry(root, { historyAnswer: undefined, error: undefined, unconfirmed: true })
     return true
   },
   drop: (root) =>

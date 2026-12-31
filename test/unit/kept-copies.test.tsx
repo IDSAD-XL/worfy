@@ -264,9 +264,10 @@ describe('the Sessions of a Project the window comes back to', () => {
     view.go(SHOP)
     await late.answer({ ok: true, value: { live: live('late'), history: history('late') } })
     expect(view.now().unconfirmed).toBe(true)
+    expect(view.now().historyAnswer, 'this visit has no answer yet').toBeUndefined()
     expect(view.now().live).toEqual(live('a'))
     await last('claudeHome.sessions', SHOP).answer({ ok: false, error: 'claudeHome.sessions: refused' })
-    expect(view.now()).toEqual({ live: undefined, history: [], error: 'claudeHome.sessions: refused' })
+    expect(view.now()).toEqual({ live: undefined, history: [], error: 'claudeHome.sessions: refused', historyAnswer: { refused: 'claudeHome.sessions: refused' } })
   })
 
   it('go with a Project taken off the list', async () => {

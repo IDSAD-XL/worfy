@@ -22,7 +22,7 @@ import { useProjects } from '../projects/useProjects'
 import { HealthHere } from '../settings/OpenHealthCheck'
 import { openHealthCheck } from '../settings/settings-window'
 import { LoadFailed } from '../theme/kit/Skeleton'
-import { Spinner as LoadingRing } from '../theme/kit/Spinner'
+import { Spinner } from '../theme/kit/Spinner'
 import { showToast } from '../toast/toasts'
 import { useWorkflow } from '../workflow/useWorkflow'
 import type { StepKind } from '../work-strip/steps'
@@ -264,15 +264,6 @@ function Cross() {
   return (
     <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
       <path d="M4 4l8 8M12 4l-8 8" />
-    </svg>
-  )
-}
-
-function Spinner() {
-  return (
-    <svg className="w-session__spin" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-      <circle cx="8" cy="8" r="5.5" strokeOpacity="0.3" />
-      <path d="M8 2.5a5.5 5.5 0 0 1 5.5 5.5" />
     </svg>
   )
 }
@@ -1729,7 +1720,7 @@ export function Transcript(props: TranscriptProps) {
         {earlier !== undefined && (items.length > 0 || read === undefined) ? (
           <div className="w-tr__earlier" data-transcript-earlier="">
             <button type="button" className="w-tr__earlier-button" data-testid="transcript-load-earlier" disabled={earlier.loading} aria-busy={earlier.loading} onClick={loadEarlier}>
-              {earlier.loading ? <LoadingRing /> : null}
+              {earlier.loading ? <Spinner /> : null}
               {earlier.loading ? 'Loading earlier…' : 'Load earlier'}
             </button>
           </div>
