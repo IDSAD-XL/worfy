@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LinkState } from '../../src/shared/ipc/link'
+import { LoadingFromMachine } from '../../src/renderer/machines/LoadingFromMachine'
+import { acceptLinkState } from '../../src/renderer/machines/useMachines'
 import { LOADING_LONG_MS, LOADING_SHOWN_MS, LoadingFrom } from '../../src/renderer/theme/kit/loading'
 import { LoadFailed, Skeleton, SkeletonBlock, SkeletonMessages, SkeletonPicture } from '../../src/renderer/theme/kit/Skeleton'
 import { Spinner } from '../../src/renderer/theme/kit/Spinner'
@@ -58,6 +61,25 @@ describe('Skeleton', () => {
     open()
     later(LOADING_LONG_MS)
     expect(screen.getByTestId('loading-long').textContent).toBe('Still loading\u2026')
+  })
+
+  it('takes the name from the link state in a window of a Linked machine, and has words before that is known', () => {
+    window.history.replaceState(null, '', '/?machine=m-studio')
+    try {
+      render(
+        <LoadingFromMachine>
+          <Skeleton what="the messages">
+            <SkeletonBlock />
+          </Skeleton>
+        </LoadingFromMachine>,
+      )
+      later(LOADING_LONG_MS)
+      expect(screen.getByTestId('loading-long').textContent).toBe('Still loading from the Linked machine\u2026')
+      act(() => acceptLinkState({ revision: 1, linked: [{ id: 'm-studio', name: 'Studio' }] } as unknown as LinkState))
+      expect(screen.getByTestId('loading-long').textContent).toBe('Still loading from Studio\u2026')
+    } finally {
+      window.history.replaceState(null, '', '/')
+    }
   })
 
   it('names no Linked machine over what this Machine reads', () => {

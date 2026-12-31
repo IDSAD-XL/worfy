@@ -14,9 +14,8 @@ import { guardFileDrops } from './drop-guard'
 // Loaded at start: the e2e hook of the Run history screen is set while the app's scripts run (open.ts).
 import { installRunStopToasts } from './flight-recorder/open'
 import { installGettingStartedNotice } from './getting-started/notice'
-import { windowMachine } from './ipc'
+import { LoadingFromMachine } from './machines/LoadingFromMachine'
 import { useShownMachine } from './machines/shown-machine'
-import { useMachineName } from './machines/useMachines'
 import { WithMachineNotice } from './machines/WithMachineNotice'
 import { RunsView } from './flight-recorder/RunsView'
 import { installLongFrameLog } from './perf/long-frames'
@@ -31,7 +30,6 @@ import { followStartView, setView, useCanvasLaidOut, useNavigation } from './ses
 import { installQuestionToasts } from './session/question-toast'
 import { SessionView } from './session/SessionView'
 import { useStoryToasts } from './stories/use-story-toasts'
-import { LoadingFrom } from './theme/kit/loading'
 import { HintTooltips } from './theme/kit/Tooltip'
 import { useScrollingMark } from './theme/scrolling-mark'
 import { ToastRegion } from './toast/ToastRegion'
@@ -55,8 +53,6 @@ export function App() {
   // The thumb of the app's scrollbar while a container scrolls (theme/scrollbars.css), one listener per window.
   useScrollingMark()
   const shown = useShownMachine()
-  const machine = windowMachine()
-  const machineName = useMachineName(machine)
   const project = active ? { id: active.id, name: shown ? `${active.name} · ${shown.name}` : active.name, branch: active.branch ?? '—' } : undefined
   // The view is the app's, not the shell's: a double click on a Session's Node switches to the
   // Session view (session/navigation.ts). The window starts on the view «Open worfy on» names — the
@@ -74,7 +70,7 @@ export function App() {
           First, so that it hears a click or a key before the listeners of the views do. */}
       <ProjectPreparer />
       {/* A long wait of any view names the Machine it reads from (theme/kit/loading.ts). */}
-      <LoadingFrom.Provider value={machine === null ? null : (machineName ?? 'the Linked machine')}>
+      <LoadingFromMachine>
         <AppShell
           project={project}
           view={view}
@@ -91,7 +87,7 @@ export function App() {
           // The Runs tab: Run history, or the Work track of the Project (flight-recorder/RunsView.tsx).
           history={<RunsView activeProjectId={active?.id} />}
         />
-      </LoadingFrom.Provider>
+      </LoadingFromMachine>
       <ToastRegion projectId={active?.id} above={notice ? <InsightsNotice /> : null} />
       {/* The toast of a computer that runs out of memory, and the question before its Interrupt. */}
       <MemoryPressure />

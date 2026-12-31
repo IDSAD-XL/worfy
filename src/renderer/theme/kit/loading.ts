@@ -25,7 +25,7 @@ export function useWait(): WaitPhase {
   return phase
 }
 
-/** The name of the Linked machine whose Projects the window shows (main.tsx); null in a window on this Machine. */
+/** The name of the Linked machine whose Projects the window shows (machines/LoadingFromMachine.tsx); null in a window on this Machine. */
 export const LoadingFrom = createContext<string | null>(null)
 
 /** The words of a long wait. `here`: this Machine itself reads it, whatever Machine the window shows. */
