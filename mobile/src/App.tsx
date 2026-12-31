@@ -5,6 +5,7 @@ import { type ComponentType, useState } from 'react'
 import { useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import type { Act } from './data/autopilot'
+import { waitWords } from './data/projects'
 import { type Place, useHomeLife } from './data/use-home'
 import { useNeedsLife } from './data/use-needs'
 import { useQueue } from './data/use-queue'
@@ -67,7 +68,7 @@ function TabsScreen() {
       <Tab.Screen
         name="OverviewTab"
         component={OverviewTab}
-        options={{ title: 'Overview', tabBarIcon: OverviewSign, tabBarBadge: waits === 0 ? undefined : waits, tabBarAccessibilityLabel: waits === 0 ? 'Overview' : `Overview, ${waits} wait for you`, tabBarButtonTestID: 'tab-overview' }}
+        options={{ title: 'Overview', tabBarIcon: OverviewSign, tabBarBadge: waits === 0 ? undefined : waits, tabBarAccessibilityLabel: waits === 0 ? 'Overview' : `Overview, ${waitWords(waits)}`, tabBarButtonTestID: 'tab-overview' }}
       />
       <Tab.Screen name="ProjectsTab" component={ProjectsTab} options={{ title: 'Projects', tabBarIcon: ProjectsSign, tabBarAccessibilityLabel: 'Projects', tabBarButtonTestID: 'tab-projects' }} />
     </Tab.Navigator>
@@ -94,7 +95,7 @@ export function App() {
         <Stack.Navigator screenOptions={BARS}>
           {title === '' ? <Stack.Screen name="Home" component={TabsScreen} options={{ headerShown: false, title: 'worfy' }} /> : <Stack.Screen name="Home" component={HomeScreen} options={{ title }} />}
           <Stack.Screen name="Chat" component={ChatScreen} options={({ route }) => ({ title: route.params.title })} />
-          <Stack.Screen name="Need" component={NeedScreen} options={{ title: 'Waits for you', headerLargeTitleEnabled: false }} />
+          <Stack.Screen name="Need" component={NeedScreen} options={{ title: '', headerLargeTitleEnabled: false }} />
           <Stack.Screen name="Autopilot" component={AutopilotScreen} options={sheetOptions(theme)} />
           <Stack.Screen name="Computers" component={ComputersScreen} />
           <Stack.Screen name="Link" component={LinkScreen} options={{ title: 'Link a computer' }} />

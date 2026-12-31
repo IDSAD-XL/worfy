@@ -5,7 +5,8 @@
 // The answer to a Ticket is two calls: the message to the Orchestrator, and then the mark that keeps the Ticket out of the list
 // until the Orchestrator has recorded it. The first that arrived is never repeated for the sake of the second.
 //
-// A thing that stood still goes on when the list of the computer has it no more: only then the phone says that it is done.
+// A thing that stood still goes on when the list of the computer has it no more: only then the phone says that it is done. That has to
+// be a list of after the press, with all that waits (standsOf of projects.ts).
 import { z } from 'zod'
 import { type Ask, type TicketForm, ticketForm } from '../../../src/shared/asks/asks'
 import { type AnsweredTicket, ticketActionDoneMessage, ticketAnswerMessage } from '../../../src/shared/chat/ticket-answer'
@@ -19,9 +20,9 @@ import { NotConnected } from '../link/computers'
 import { Unanswered } from '../link/connection'
 import { MaybeDone, type Transport } from '../link/transport'
 import { tellAutopilot } from './autopilot'
-import { type HomeStore, NO_HOME } from './home'
+import { type ComputerHome, type HomeStore, NO_HOME } from './home'
 import { type AskPlace, askPlace, isClosed, keyOf, NotDone, type Way } from './needs'
-import { isSent } from './projects'
+import { isSent, standsOf } from './projects'
 
 /** A Ticket that waits for the person, whole: the list of the computer has only the beginning of what it asks. */
 export interface TicketShown {
@@ -38,8 +39,8 @@ const workflowRead = { ...workflowOpen, output: z.object({ tickets: z.array(z.un
 
 /** Reads one Ticket. No channel gives one alone, so all of the Project come, and the phone hears no more of them. null: it is not there. */
 export async function readTicket(transport: Transport, computer: string, root: string, epic: string, num: number): Promise<TicketShown | null> {
-  const { tickets, error } = await transport.call(computer, workflowRead, { root })
-  transport.call(computer, workflowClose, { root }).catch(() => undefined)
+  // Given back in every end: a computer that answered too late, or in words this app does not know, tells the phone all the same.
+  const { tickets, error } = await transport.call(computer, workflowRead, { root }).finally(() => void transport.call(computer, workflowClose, { root }).catch(() => undefined))
   if (error !== null) throw new Error(error.message)
   for (const each of tickets) {
     const read = ticketRead.safeParse(each)
@@ -98,10 +99,16 @@ export function resumeShown({ kind, target }: Ask, computer: string): ResumeShow
 const started = { ...sessionsStart, output: z.unknown() }
 const views = { ...sessionsViews, output: z.object({ views: z.array(z.unknown()) }) }
 const viewRead = z.object({ nodeId: z.string().min(1), sessionId: z.string(), sdkSessionId: z.string().nullable().catch(null) })
-const included = { ...autopilotInclude, output: z.unknown() }
+/** Of the answer only whether the Ticket is still left out, and why. */
+const included = { ...autopilotInclude, output: z.object({ message: z.string().nullable().catch(null), unknownSideEffects: z.array(z.object({ epic: z.string(), ticket: z.number() })).catch([]).default([]) }) }
 
 /** Whether a run goes on: an answer must not start its Ticket in the middle of it. */
 export const isRunning = ({ run }: HomeProjectShown): boolean => run !== null && run.status !== 'stopped'
+
+const NOT_KNOWN = 'does not have it now, and does not say whether it still waits.'
+/** Of a thing that is missing in the list of `computer` and may wait there all the same. */
+export const unsureWords = (computer: string, asksMore: number): string =>
+  asksMore > 0 ? `The list of ${computer} has only the first things that wait, and this is not among them now. It may still wait there.` : `The list of ${computer} ${NOT_KNOWN}`
 
 /** `settle`: so long the list of the computer may take to show what was done. */
 export function createWays({ transport, home, nameOf, settle = 15_000 }: { transport: Transport; home: Pick<HomeStore, 'get' | 'subscribe'>; nameOf: (computer: string) => string; settle?: number }) {
@@ -110,24 +117,28 @@ export function createWays({ transport, home, nameOf, settle = 15_000 }: { trans
     const project = (home.get().get(place.computer) ?? NO_HOME).projects?.find(({ id }) => id === place.project)
     return { project, ask: project?.asks.find((one) => keyOf(askPlace(place.computer, place.project, one)) === keyOf(place)) }
   }
-  /** The computer tells the phone every change of its list, so the list is asked and not the computer: what is not in it waits no more. */
+  /** The computer tells the phone every change of its list, so the list is asked and not the computer. */
   const waits = (place: AskPlace) => async (): Promise<boolean> => {
     const { fresh, problem } = home.get().get(place.computer) ?? NO_HOME
     if (!fresh) throw problem === '' ? new NotConnected('No connection') : new NotDone(`Not sent: ${problem}`)
-    const { ask } = here(place)
+    const { project, ask } = here(place)
+    if (project === undefined || standsOf(project, ask !== undefined, false) === 'unsure') throw new NotDone(`Not sent: the list of ${nameOf(place.computer)} ${NOT_KNOWN}`)
     return ask !== undefined && !isSent(ask)
   }
 
-  const isFresh = ({ computer }: AskPlace): boolean => home.get().get(computer)?.fresh === true
-  /** Resolves once the list has the thing no more; false when it went on having it, and when no new list came: an old one says nothing. */
-  const goes = (place: AskPlace): Promise<boolean> =>
+  /** Resolves once a list of after `before` says that the thing is gone; false when none did in time. */
+  const goes = (place: AskPlace, before: ComputerHome | undefined): Promise<boolean> =>
     new Promise((done) => {
       const end = (went: boolean): void => {
         stop()
         clearTimeout(timer)
         done(went)
       }
-      const look = (): void => void (isFresh(place) && here(place).ask === undefined && end(true))
+      const look = (): void => {
+        const now = home.get().get(place.computer)
+        const { project, ask } = here(place)
+        if (now !== before && now?.fresh === true && project !== undefined && standsOf(project, ask !== undefined, false) === 'gone') end(true)
+      }
       const stop = home.subscribe(look)
       const timer = setTimeout(() => end(false), settle)
       look()
@@ -147,7 +158,11 @@ export function createWays({ transport, home, nameOf, settle = 15_000 }: { trans
       const problem = await tellAutopilot(transport, computer, projectId, act, target.kind === 'run' ? target.epic : '')
       if (problem !== '') throw new NotDone(problem)
     } else if (target.kind === 'run') await transport.call(computer, asksDismissRun, { projectId, runId: target.runId })
-    else if (target.kind === 'ticket') await transport.call(computer, included, { projectId, epic: target.epic, ticket: target.num })
+    else if (target.kind === 'ticket') {
+      const { message, unknownSideEffects } = await transport.call(computer, included, { projectId, epic: target.epic, ticket: target.num })
+      // As the window reads it (ResumeAsk.tsx). Without a reason the list says how it is.
+      if (message !== null && unknownSideEffects.some(({ epic, ticket }) => epic === target.epic && ticket === target.num)) throw new NotDone(message)
+    }
     else if (target.kind === 'session' && act === 'message') await send(computer, target.sessionId, text, `Not sent: this chat is closed. Open it on ${nameOf(computer)}.`)
     else if (target.kind === 'session') {
       // Not `sessions.resume`: that would leave behind the message worfy kept over the restart (src/main/agent/node-sessions.ts).
@@ -190,9 +205,9 @@ export function createWays({ transport, home, nameOf, settle = 15_000 }: { trans
         again: 'Press again',
         look: `The list of ${name} shows it once it is connected.`,
         async tell() {
+          const before = home.get().get(place.computer)
           await press(place, ask, act, text)
-          if (!(await goes(place))) throw new NotDone(`${name} took it, and ${isFresh(place) ? 'its list still shows it' : 'the phone has no new list from it'}. Look there before you press again.`)
-          return { counts: true }
+          return (await goes(place, before)) ? { counts: true } : { counts: true, taken: `${name} took it, and the phone has no list yet that shows it done. Look there before you press again.` }
         },
       }
     },

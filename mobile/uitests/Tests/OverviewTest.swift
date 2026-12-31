@@ -34,17 +34,18 @@ final class OverviewTest: NeedsHands {
     title("1 of 6")
     // Whole: the list has only its first 300 letters.
     XCTAssertTrue(element("need-title").label.hasSuffix("Say which shelf, and whether the driver gets a key."))
-    XCTAssertTrue(door.isHittable)
+    // With the largest letters it is under the edge: then the person scrolls.
+    reach(door)
     try shot("ticket")
     // Two.
     door.tap()
     replies("Sending: The shelf at the door")
-    XCTAssertTrue(app.buttons["Undo"].isHittable)
+    reach(app.buttons["Undo"])
     try shot("ticket-undo")
     replies("You answered: The shelf at the door")
     note("The Orchestrator records it in the Ticket.")
     // The page stays until the person goes on.
-    title("Waits for you")
+    title("returns-shop")
     try shot("ticket-sent")
     press("Next, 5 more wait")
     title("1 of 5")
@@ -115,7 +116,7 @@ final class OverviewTest: NeedsHands {
     openNeed("vanishes", "A place for the parcels, ")
     replies("Already answered")
     XCTAssertEqual(answers, [])
-    title("Waits for you")
+    title("returns-shop")
     // What it was is still there, as the page read it.
     XCTAssertTrue(element("need-title").label.hasSuffix("Say which shelf, and whether the driver gets a key."))
     try shot("gone")
@@ -166,11 +167,42 @@ final class OverviewTest: NeedsHands {
     replies("Done: Try it once more")
     // These two are not for a phone to answer.
     openNeed("still", "Every night at two, Stopped")
+    XCTAssertEqual(element("need-title").label, "Every night at two")
+    try shot("schedule")
     appears(element("on-the-computer-title"))
     XCTAssertEqual(answers, [])
     openNeed("still", "The list of returns, Question")
     appears(element("open-chat"))
     XCTAssertFalse(element("on-the-computer-title").exists)
+  }
+
+  func testAListWithoutItsAsksSaysThatItDoesNotKnow() throws {
+    // Soon after this page has read the Ticket the list comes without the Asks, and later with them.
+    openNeed("late", "A place for the parcels, ")
+    replies("Not in the list now")
+    note("The list of Studio Mac does not have it now, and does not say whether it still waits.")
+    XCTAssertEqual(answers, [])
+    try shot("unsure")
+    // Nothing was answered, so it can be answered now.
+    choose("The shelf at the door")
+    replies("You answered: The shelf at the door")
+  }
+
+  func testWhatIsOnTheComputerIsNotNothing() throws {
+    open("there", staying: true)
+    appears(element("empty"))
+    XCTAssertEqual(element("empty").label, "Nothing to answer here. What waits is on the computer.")
+    XCTAssertEqual(element("tab-overview").label, "Overview, 2 wait for you")
+    appears(row("returns-shop, 3 to review, Open on the computer"))
+    appears(text("The number on the tab counts all pull requests of a Project as one"))
+    try shot("there")
+
+    openNeed("strange", "The budget of returns, ")
+    XCTAssertEqual(element("tab-overview").exists, false)
+    XCTAssertEqual(element("need-title").label, "The budget of returns")
+    appears(element("on-the-computer-title"))
+    XCTAssertEqual(answers, [])
+    try shot("strange")
   }
 
   func testNothingIsPressedByAnOldListOrWithReadOnly() throws {

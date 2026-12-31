@@ -192,6 +192,9 @@ describe('the made-up computers', () => {
     const input = { projectId: 'returns-shop', root: '/Users/user/work/returns-shop', epic: 'returns', num: 21, runId: 'r2', sessionId: 'live-photo', ticket: 19, nodeId: 'old' }
     for (const channel of [workflowOpen, workflowClose, agentSend, asksAnswerSent]) expect(channel.output.safeParse(tickets.get(channel.name)!(input)).error?.message, channel.name).toBeUndefined()
     await vi.waitFor(() => expect(last).toContain('ticket:returns/21:answer sent'), { timeout: ms(10_000) })
+    // Of what was pressed only that goes: Dismiss takes its own run off the list, and not the other.
+    madeHome('still', { push, lose: () => undefined }).get('asks.dismissRun')!(input)
+    await vi.waitFor(() => expect(last.filter((id) => id.startsWith('run:'))).toEqual(['run:r1:cut-off']), { timeout: ms(10_000) })
     const still = madeHome('still', { push, lose: () => undefined })
     for (const channel of [agentSend, asksDismissRun, autopilotInclude, sessionsViews, sessionsStart, autopilotResume]) expect(channel.output.safeParse(still.get(channel.name)!(input)).error?.message, channel.name).toBeUndefined()
     await vi.waitFor(() => expect(last).toEqual(['schedule:night:paused', 'session:live-list:product']), { timeout: ms(10_000) })

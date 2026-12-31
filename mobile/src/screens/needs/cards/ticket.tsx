@@ -55,7 +55,7 @@ export function TicketAnswers({ shown: { form, options }, own, disabled, onOwn, 
       {options.map((option) => (
         <Option key={option} title={visible(option)} note="" disabled={disabled} onPress={() => onAnswer({ kind: 'choice', text: option }, visible(option))} />
       ))}
-      <Field label="In your own words" testID="own-1" value={own} onChangeText={onOwn} editable={!disabled} multiline maxLength={OWN_MAX} />
+      <Field label="In your own words" testID="own-1" value={own} onChangeText={onOwn} editable={!disabled} multiline maxLength={OWN_MAX} kept />
       <Button title="Send" disabled={disabled || own.trim() === ''} onPress={() => onAnswer({ kind: 'words', text: own }, visibleLines(own.trim()))} />
     </>
   )

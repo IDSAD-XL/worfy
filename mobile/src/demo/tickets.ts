@@ -45,3 +45,6 @@ export const STILL_ASKS: readonly Made[] = [
   { ...still, id: 'schedule:night:paused', kind: 'schedule-paused', title: 'Every night at two', text: 'Three runs failed: the disk was full', target: { kind: 'view', view: 'schedules', scheduleId: 'night' }, minutes: 30 },
   { id: 'session:live-list:product', kind: 'product-session', verb: 'Answer', title: 'The list of returns', text: 'returns: three ways to sort the list are drawn. Which one do we take?', target: { kind: 'session', sessionId: 'live-list' }, minutes: 20 },
 ]
+
+/** Of a kind this app does not know: worfy may be newer than the app. */
+export const STRANGE_ASK = { id: 'budget:returns', kind: 'budget', verb: 'Decide', title: 'The budget of returns', text: 'The Epic has used 80 % of its share. Raise it to 120 %?', target: { kind: 'budget' }, minutes: 15 } as unknown as Made

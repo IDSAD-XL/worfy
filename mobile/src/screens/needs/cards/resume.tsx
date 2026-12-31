@@ -43,7 +43,7 @@ export const ResumeAnswers = ({ shown: { acts }, own, disabled, onOwn, onPress }
   acts.map(({ act, title, note, look }) =>
     act === 'message' ? (
       <View key={act} style={styles.message}>
-        <Field label="Your message" testID="own-1" value={own} onChangeText={onOwn} editable={!disabled} multiline />
+        <Field label="Your message" testID="own-1" value={own} onChangeText={onOwn} editable={!disabled} multiline kept />
         <Button title={title} look={look} disabled={disabled || own.trim() === ''} onPress={() => onPress(act, visibleLines(own.trim()))} />
       </View>
     ) : (

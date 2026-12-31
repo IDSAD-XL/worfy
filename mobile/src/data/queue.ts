@@ -5,10 +5,10 @@
 // stand in rows of their own and say where the person finds them.
 import { askWord } from '../../../src/shared/home/words'
 import type { ComputerView } from '../link/computers'
-import { type Homes, NO_HOME } from './home'
+import { type Homes, type HomeStore, NO_HOME } from './home'
 import { replyWord } from './need-words'
-import { placeOf, type Replies, replyIn } from './needs'
-import { askTone, awayWord, emptyWords, isOld, isSent, type ListRow } from './projects'
+import { type AskPlace, askPlace, type Needs, placeOf, type Replies, replyIn, waitsOn } from './needs'
+import { askTone, awayWord, emptyWords, isOld, isSent, type ListRow, saysAll } from './projects'
 
 export interface QueueRow extends ListRow {
   computer: string
@@ -24,6 +24,8 @@ export interface Queue {
   there: QueueRow[]
   /** The number of the tab: what waits in all Projects, as worfy counts it. */
   waits: number
+  /** Whether worfy counts several pull requests, or several checks, of a Project as one: then that number is less than the rows say. */
+  folded: boolean
 }
 
 const NOTHING: Replies = new Map()
@@ -64,7 +66,7 @@ export function queueOf(homes: Homes, computers: readonly ComputerView[], replie
           at: ask.since,
           count: 0,
           pale,
-          open: reply === undefined ? !isSent(ask) : reply.state === 'failed' || reply.state === 'unknown',
+          open: reply === undefined ? !isSent(ask) : reply.state === 'failed' || reply.state === 'unknown' || reply.state === 'taken',
         })
       }
       const numbers = [[asksMore, 'more to answer'], [counts.review, 'to review'], [counts.accept, 'to accept']] as const
@@ -75,16 +77,30 @@ export function queueOf(homes: Homes, computers: readonly ComputerView[], replie
     }
   }
   const rank = ({ key, at }: QueueRow): number => (sent.has(key) ? 2 : at === null ? 1 : 0)
-  return { rows: rows.sort((a, b) => rank(a) - rank(b) || (a.at ?? 0) - (b.at ?? 0)), there, waits }
+  const folded = [...homes.values()].some(({ projects }) => projects?.some(({ counts }) => counts.review > 1 || counts.accept > 1))
+  return { rows: rows.sort((a, b) => rank(a) - rank(b) || (a.at ?? 0) - (b.at ?? 0)), there, waits, folded }
 }
 
-/** What the list says when nothing waits, or when the phone does not know it. */
+/** By each new list an answer that was given is over, or its thing waits anew (`listed` of needs.ts). Answers what ends it. */
+export const followLists = (home: Pick<HomeStore, 'get' | 'subscribe'>, needs: Pick<Needs, 'listed'>): (() => void) =>
+  home.subscribe(() => {
+    for (const [computer, { projects, fresh }] of home.get()) {
+      if (!fresh || projects === null) continue
+      const places = projects.flatMap(({ id, asks }): AskPlace[] => asks.filter((ask) => waitsOn(ask).kind !== 'request').map((ask) => askPlace(computer, id, ask)))
+      needs.listed(computer, places, new Set(projects.filter(saysAll).map(({ id }) => id)))
+    }
+  })
+
+/** What the list says when it has no row: that nothing waits only when that is so, for the rest may be on the computer. */
 export function quietWords(homes: Homes, computers: readonly ComputerView[]): string {
   const read = computers.filter(({ id }) => (homes.get(id)?.projects ?? null) !== null)
   if (read.length === 0) return emptyWords(homes, computers, '')
   const fresh = read.filter((computer) => !isOld(computer, homes.get(computer.id)!))
   const names = (some: readonly ComputerView[]): string => some.map(({ name }) => name).join(' and ')
+  const all = read.flatMap(({ id }) => homes.get(id)!.projects!)
+  if (all.some(({ counts, asksMore }) => counts.review + counts.accept + asksMore > 0)) return `Nothing to answer here. ${fresh.length === 0 ? `What waited when the phone last heard ${names(read)}` : 'What waits'} is on the computer.`
   if (fresh.length === 0) return `Nothing waited for you when the phone last heard ${names(read)}.`
+  if (!all.every(({ asksRead }) => asksRead)) return fresh.length === 1 ? `The list of ${names(fresh)} has nothing for you now.` : `The lists of ${names(fresh)} have nothing for you now.`
   return fresh.length === computers.length ? 'Nothing waits for you.' : `Nothing waits for you on ${names(fresh)}.`
 }
 
@@ -98,11 +114,11 @@ export function roundOf(before: readonly string[], rows: readonly QueueRow[], he
   return [...before.filter((key) => key === here || now.has(key)), ...rows.map(({ key }) => key).filter((key) => !known.has(key))]
 }
 
-/** Where the person is in a `round`: «2 of 4» of what still has to be answered, the next one after it, and how many are left beside it. */
+/** Where the person is in a `round`: «2 of 4» of what still waits, '' when this one does not; the next one after it, and how many are left beside it. */
 export function standing(round: readonly string[], rows: readonly QueueRow[], here: string): { title: string; next: QueueRow | null; left: number } {
   const open = new Map(rows.filter((row) => row.open).map((row) => [row.key, row]))
   const at = round.indexOf(here)
   const others = [...round.slice(at + 1), ...round.slice(0, Math.max(0, at))].filter((key) => open.has(key))
   const place = round.filter((key) => open.has(key)).indexOf(here)
-  return { title: place < 0 ? 'Waits for you' : `${place + 1} of ${open.size}`, next: open.get(others[0] ?? '') ?? null, left: others.length }
+  return { title: place < 0 ? '' : `${place + 1} of ${open.size}`, next: open.get(others[0] ?? '') ?? null, left: others.length }
 }

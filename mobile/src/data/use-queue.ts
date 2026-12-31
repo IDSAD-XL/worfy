@@ -4,19 +4,13 @@ import type { HomeAsk } from '../../../src/shared/home/read'
 import type { ComputerView } from '../link/computers'
 import { transport, useLinks } from '../link/use-computers'
 import { createWays, readTicket, type TicketShown } from './asks'
-import { askPlace, waitsOn } from './needs'
-import { type Queue, queueOf } from './queue'
+import { followLists, type Queue, queueOf } from './queue'
 import { home, useHomes } from './use-home'
 import { nameOf, needs, useReplies } from './use-needs'
 
 export const ways = createWays({ transport, home, nameOf })
 
-// By each new list an answer that was given is over, or its thing waits anew.
-home.subscribe(() => {
-  for (const [computer, { projects, fresh }] of home.get()) {
-    if (fresh) needs.listed(computer, (projects ?? []).flatMap(({ id, asks }) => asks.filter((ask) => waitsOn(ask).kind !== 'request').map((ask) => askPlace(computer, id, ask))))
-  }
-})
+followLists(home, needs)
 
 export function useQueue(): Queue {
   const homes = useHomes()

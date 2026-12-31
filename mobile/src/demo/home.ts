@@ -10,7 +10,7 @@ import { type Home, type HomeChat, type homePushed, type HomeProject, type HomeR
 import type { sessionNodeViewSchema, sessionsStart, sessionsViews } from '../../../src/shared/ipc/sessions'
 import type { workflowClose, workflowOpen } from '../../../src/shared/ipc/workflow'
 import { REQUESTS } from './needs'
-import { OTHER_ASKS, OTHER_TICKETS, STILL_ASKS, TICKET_ASKS, TICKETS } from './tickets'
+import { OTHER_ASKS, OTHER_TICKETS, STILL_ASKS, STRANGE_ASK, TICKET_ASKS, TICKETS } from './tickets'
 
 /**
  * `usual`, or what is special about it. `waits`: its run waits for a busy Orchestrator. `stuck`: its run was cut off and cannot be
@@ -20,9 +20,11 @@ import { OTHER_ASKS, OTHER_TICKETS, STILL_ASKS, TICKET_ASKS, TICKETS } from './t
  * `closed`: a chat ends soon after its request was read. `tickets`: Tickets of every form wait beside a permission. `markless`: the
  * same, and it cannot keep that an answer was sent. `dropped`: the connection ends in the middle of the answer to one. `vanishes`:
  * the oldest one is answered at the computer soon after it was read. `folded`: one Ticket waits. `still`: one thing of every kind
- * stands still. `lively`: its list changes five times in a second.
+ * stands still. `late`: soon after a Ticket was read its list comes without the Asks, as when they were not read in time, and
+ * later with them. `there`: what waits is only looked at on the computer. `strange`: it asks something this app does not know.
+ * `lively`: its list changes five times in a second.
  */
-export type MadeKind = 'usual' | 'lively' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed' | 'tickets' | 'markless' | 'dropped' | 'vanishes' | 'folded' | 'still'
+export type MadeKind = 'usual' | 'lively' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed' | 'tickets' | 'markless' | 'dropped' | 'vanishes' | 'folded' | 'still' | 'late' | 'there' | 'strange'
 
 /** What the computer answers on a channel; it does not know one that is not here. An error it throws is its answer too. */
 export type Answers = Map<string, (input: Record<string, unknown>) => unknown>
@@ -114,7 +116,12 @@ function made(kind: MadeKind): HomeProject[] {
     case 'markless':
     case 'dropped':
     case 'vanishes':
+    case 'late':
       return [lantern, { ...returns, asks: [returns.asks[1]!, ...TICKET_ASKS.map(asAsk)], counts: { review: 2, accept: 1, waits: TICKET_ASKS.length + 2 } }, ...rest]
+    case 'there':
+      return [lantern, { ...quietly, run: null, counts: { review: 3, accept: 2, waits: 2 } }, ...rest]
+    case 'strange':
+      return [lantern, { ...quietly, asks: [asAsk(STRANGE_ASK)], counts: { review: 0, accept: 0, waits: 1 } }, ...rest]
     case 'folded':
       return [project('paper-boat', { at: ago(90), orchestrator: lead('boat', { at: ago(90) }), asks: OTHER_ASKS.map(asAsk), counts: { review: 0, accept: 0, waits: OTHER_ASKS.length } })]
     case 'still':
@@ -194,6 +201,11 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
   const channels = {
     'workflow.open': ({ root }: Record<string, unknown>): Answer<typeof workflowOpen> => {
       if (kind === 'vanishes') setTimeout(() => list((one) => freed(one, ({ target }) => target.kind === 'ticket' && target.num === 21)), 2_500)
+      if (kind === 'late') {
+        const { projects } = home
+        setTimeout(() => list((one) => ({ ...one, asks: [], asksRead: false })), 2_500)
+        setTimeout(() => list((one) => projects.find(({ id }) => id === one.id)!), 12_000)
+      }
       return { root: String(root), epics: [], tickets: [...(kind === 'folded' ? OTHER_TICKETS : TICKETS)], error: null, branchErrors: [] }
     },
     'workflow.close': (): Answer<typeof workflowClose> => ({ closed: true }),

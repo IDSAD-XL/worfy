@@ -44,6 +44,15 @@ final class BackTest: DemoHands {
     appears(row("Studio Mac, "))
     back()
     appears(row("returns-shop, "))
+    // And of the other tab, whose bar the first page of the app does not show.
+    element("tab-overview").tap()
+    tap("Print the return label, ")
+    appears(element("need-word"))
+    back()
+    tap("returns-shop, 2 to review")
+    appears(element("gist"))
+    back()
+    appears(row("Print the return label, "))
   }
 
   func testAPageGoesBackWithTheFingerFromTheEdge() throws {

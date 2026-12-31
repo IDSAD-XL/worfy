@@ -1,13 +1,16 @@
 // What the phone tells a computer about a Ticket and about what stands still (src/data/asks.ts). First through a real link service
 // of worfy: the channels are open to a phone with Full access, and the answer to a Ticket is told once and marked once. Then every
 // way it can go wrong, over a computer the test answers for; its answers go through the channel's own schema.
+import { mkdtempSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ClientRegistry } from '../../src/main/clients'
 import { defineHandler, type HandlerModule } from '../../src/main/ipc/index'
 import { RemoteCalls } from '../../src/main/link/remote-calls'
 import type { Ask, AskKind } from '../../src/shared/asks/asks'
 import { ticketActionDoneMessage, ticketAnswerMessage } from '../../src/shared/chat/ticket-answer'
-import type { HomeProjectShown } from '../../src/shared/home/read'
+import { type HomeProjectShown, homeShown } from '../../src/shared/home/read'
 import { agentSend } from '../../src/shared/ipc/agent'
 import { asksAnswerSent, asksDismissRun } from '../../src/shared/ipc/asks'
 import { autopilotInclude, autopilotResume, autopilotStateSchema } from '../../src/shared/ipc/autopilot'
@@ -15,12 +18,14 @@ import { sessionsStart, sessionsViews, type SessionNodeView } from '../../src/sh
 import { workflowClose, workflowOpen } from '../../src/shared/ipc/workflow'
 import type { Ticket, WorkflowModel } from '../../src/shared/workflow/types'
 import { LinkBench } from '../../test/contract/link-bench'
-import { autopilotState } from '../../test/home-parts'
+import { autopilotState, HomeStandIn, keeping, ticket as blocked } from '../../test/home-parts'
+import { removeTestTree } from '../../test/remove'
 import { ms } from '../../test/time-scale'
 import { createWays, readTicket, type ResumeAct, resumeShown, type TicketAnswer } from '../src/data/asks'
 import type { Homes } from '../src/data/home'
 import { askPlace, createNeeds, HOLD_MS, type Way } from '../src/data/needs'
-import { type Computers, createComputers, type Links, NotConnected } from '../src/link/computers'
+import { followLists, queueOf } from '../src/data/queue'
+import { type Computers, type ComputerView, createComputers, type Links, NotConnected } from '../src/link/computers'
 import { Unanswered, WAITS } from '../src/link/connection'
 import { createTransport, type Transport } from '../src/link/transport'
 import { nodeWire } from './node-wire'
@@ -53,6 +58,7 @@ function listOf(id: string, first: HomeProjectShown) {
   const listeners = new Set<() => void>()
   return {
     home: { get: () => homes, subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)) },
+    /** The Project as it is, a new list all the same. */
     show(next: Partial<HomeProjectShown>, fresh = true): void {
       homes = new Map([[id, { projects: [{ ...first, ...next }], fresh, at: null, problem: '' }]])
       for (const listener of [...listeners]) listener()
@@ -113,7 +119,7 @@ describe('with a real link service', () => {
       ])
 
       told.length = 0
-      const press = async (one: Ask & { known: true }, act: ResumeAct): Promise<void> => void (await ways.resume(askPlace(id, 'shop', one), one, act).tell().catch((error: Error) => expect(error.message).toMatch(/still shows it/)))
+      const press = async (one: Ask & { known: true }, act: ResumeAct): Promise<void> => expect(await ways.resume(askPlace(id, 'shop', one), one, act).tell()).toMatchObject({ counts: true, taken: expect.stringMatching(/^desk took it, /) as string })
       await press(ask('run-cut-off', { target: { kind: 'run', runId: 'r', epic: 'returns' } }), 'resume')
       await press(ask('run-failed', { target: { kind: 'run', runId: 'r', epic: 'returns' } }), 'dismiss')
       await press(ask('side-effects'), 'include')
@@ -141,6 +147,7 @@ function stand(first = project()) {
   const list = listOf('s', first)
   const nameOf = (): string => 'Studio Mac'
   const needs = createNeeds({ transport, computers: { get: () => links, subscribe: () => () => undefined }, nameOf })
+  followLists(list.home, needs)
   const ways = createWays({ transport, home: list.home, nameOf })
   return { ...list, calls, transport, needs, ways, names: () => calls.map(({ channel }) => channel) }
 }
@@ -216,6 +223,8 @@ describe('the answer to a Ticket', () => {
     ['was answered at the computer', { asks: [ask('ticket', { ...QUESTION, sent: { at: 6, state: 'sent' } })] }, true, { state: 'already' }],
     ['waits no more', { asks: [] }, true, { state: 'already' }],
     ['asks another thing', { asks: [ask('ticket', { ...QUESTION, text: 'And which paper?' })] }, true, { state: 'already' }],
+    ['is not in a list that was not read', { asks: [], asksRead: false }, true, { state: 'failed', problem: 'Not sent: the list of Studio Mac does not have it now, and does not say whether it still waits.' }],
+    ['is not among the first of a long list', { asks: [], asksMore: 1 }, true, { state: 'failed', problem: 'Not sent: the list of Studio Mac does not have it now, and does not say whether it still waits.' }],
     ['has no Orchestrator', { orchestrator: null }, true, { state: 'failed', problem: 'Not sent: the Orchestrator is not running. Open it on Studio Mac and answer again.' }],
     ['is only in an old list', {}, false, { state: 'failed', problem: 'Not sent: Studio Mac is not connected. Answer again once it is.' }],
   ])('does not go when the Ticket %s meanwhile', async (_what, next, fresh, became) => {
@@ -237,15 +246,15 @@ describe('the answer to a Ticket', () => {
   })
 
   it('the same question that comes back later waits anew', async () => {
-    const { calls, send, reply, needs, home } = answers()
-    const listed = (...asks: Ask[]): void => needs.listed('s', asks.map((one) => askPlace('s', 'shop', { ...one, known: true })))
+    const { calls, send, reply, needs, home, show } = answers()
+    const listed = (...asks: (Ask & { known: true })[]): void => show({ asks })
     await send()
     calls[0]!.done()
     await settle()
     calls[1]!.done()
     await settle()
     // Another computer says nothing of this one, and the list still has it for a moment.
-    needs.listed('t', [])
+    needs.listed('t', [], new Set(['shop']))
     listed({ ...QUESTION, sent: { at: 6, state: 'sent' } })
     expect(reply()).toMatchObject({ state: 'sent' })
     listed()
@@ -255,6 +264,54 @@ describe('the answer to a Ticket', () => {
     // One that was not recorded for a day is another thing already.
     expect(askPlace('s', 'shop', { ...QUESTION, sent: { at: 6, state: 'not-recorded' } }).mark).not.toBe(PLACE.mark)
     expect(home.get().size).toBe(1)
+  })
+
+  it.each<[string, Partial<HomeProjectShown>]>([
+    ['was not read', { asks: [], asksRead: false }],
+    ['has only the first of many', { asks: [], asksMore: 4 }],
+  ])('a list that %s takes nothing back: not what was sent, nor what is typed, nor what nobody knows', async (_what, less) => {
+    const other = ask('ticket', { ...QUESTION, id: 'other', text: 'And which paper?' })
+    const typed = ask('session-error', { target: { kind: 'session', sessionId: 'live-1' } })
+    const { calls, send, reply, needs, ways, show, names } = answers(project({ asks: [QUESTION, other, typed] }))
+    await send()
+    calls[0]!.done()
+    await settle()
+    calls[1]!.refuse('asks.answerSent: the disk is full')
+    await settle()
+    const [at, field] = [askPlace('s', 'shop', other), askPlace('s', 'shop', typed)]
+    needs.act(at, ways.ticket(at, SHOWN, { kind: 'words', text: 'Blue' }), 'Blue')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[2]!.fail(new Unanswered('The connection is closed', true))
+    await settle()
+    needs.pick(field, [{ selected: [], other: 'Go on' }])
+    const [sent, unknown] = [reply(), needs.reply(at)]
+    expect([sent?.state, unknown?.state]).toEqual(['sent', 'unknown'])
+    show(less)
+    expect([reply(), needs.reply(at), needs.picks(field)]).toEqual([sent, unknown, [{ selected: [], other: 'Go on' }]])
+    // And when they are there again they are the same, not new ones.
+    show({ asks: [QUESTION, other, typed] })
+    await send()
+    expect([reply(), needs.reply(at), needs.picks(field)]).toEqual([sent, unknown, [{ selected: [], other: 'Go on' }]])
+    expect(names()).toEqual(['agent.send', 'asks.answerSent', 'agent.send'])
+    // A list that was read and has all of them says that they are over.
+    show({ asks: [] })
+    expect([needs.reply(at), needs.picks(field)]).toMatchObject([{ state: 'unknown', problem: expect.stringMatching(/^It does not wait any more/) as string }, undefined])
+  })
+
+  it('a new list touches neither an answer that is held nor one on its way', async () => {
+    const { calls, send, reply, needs, ways, show } = answers()
+    const act = (): void => needs.act(PLACE, ways.ticket(PLACE, SHOWN, { kind: 'done' }), 'Done')
+    act()
+    show({ asks: [] })
+    show({ asks: [QUESTION] })
+    expect(reply()).toMatchObject({ state: 'held' })
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    expect(reply()).toMatchObject({ state: 'sending' })
+    show({ asks: [] })
+    show({ asks: [QUESTION] })
+    expect(reply()).toMatchObject({ state: 'sending' })
+    await send()
+    expect(calls).toHaveLength(1)
   })
 
   it('is read out of all Tickets, also past one this app does not know, and the subscription is given back', async () => {
@@ -270,6 +327,70 @@ describe('the answer to a Ticket', () => {
     calls[4]!.done({ ...model(), error: { code: 'not-found', message: 'epic-status was not found' } })
     await failed
   })
+
+  it.each<[string, (call: ReturnType<typeof stand>['calls'][number]) => void]>([
+    ['refuses', (call) => call.refuse('workflow.open: git did not answer')],
+    ['says what this app does not understand', (call) => call.done({ of: 'a newer worfy' })],
+    ['does not answer in time', (call) => call.fail(new Unanswered('No answer', true))],
+  ])('the subscription is given back too when the computer %s', async (_what, ends) => {
+    const { calls, transport } = stand()
+    const failed = expect(readTicket(transport, 's', '/home/user/shop', 'returns', 7)).rejects.toThrow()
+    ends(calls[0]!)
+    await failed
+    expect(calls.map(({ channel, input }) => [channel, input])).toEqual([['workflow.open', { root: '/home/user/shop' }], ['workflow.close', { root: '/home/user/shop' }]])
+  })
+})
+
+describe('with the list of a real worfy whose Asks come late', () => {
+  let dir: string
+  beforeEach(() => void (dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-phone-asks-')))))
+  afterEach(() => removeTestTree(dir))
+
+  it('an answer that went and could not be marked is not offered and not sent a second time after a reconnect', async () => {
+    const worfy = new HomeStandIn(dir, { timing: { patienceMs: 5 } })
+    worfy.add('shop', {
+      orchestrator: { nodeId: 'n-o', sessionId: 'live-o', state: 'idle' },
+      asks: { tickets: [blocked('returns', 7, 'The label is printed', { state: 'blocked', waits: 'owner', question: 'Which printer do we take?' })] },
+    })
+    const until = (check: () => Promise<void>): Promise<void> => vi.waitFor(check, { timeout: ms(10_000), interval: 5 })
+    /** What the phone reads over one connection: a new keeper each time, as after a reconnect. */
+    let bench = keeping(worfy)
+    const next = async (): Promise<HomeProjectShown> => homeShown.parse(await bench.read()).projects[0]!
+    await until(async () => expect((await next()).asksRead).toBe(true))
+    const first = await next()
+    const { calls, needs, ways, show, home, names } = stand(first)
+    const place = askPlace('s', 'shop', first.asks[0]!)
+    const studio = { id: 's', name: 'Studio Mac', state: 'on', access: 'all' } as ComputerView
+    const offered = (): unknown[] => queueOf(home.get(), [studio], needs.replies()).rows.filter(({ open }) => open)
+    const answer = async (): Promise<void> => {
+      needs.act(place, ways.ticket(place, SHOWN, { kind: 'words', text: 'Neither' }), 'Neither')
+      needs.leave()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    expect(offered()).toHaveLength(1)
+    await answer()
+    calls[0]!.done()
+    await vi.waitFor(() => expect(calls).toHaveLength(2), { timeout: ms(10_000) })
+    calls[1]!.fail(new Unanswered('The connection is closed', true))
+    await vi.waitFor(() => expect(needs.reply(place)).toMatchObject({ state: 'sent' }), { timeout: ms(10_000) })
+    show({}, false)
+
+    bench.keeper.closed()
+    let open = (): void => undefined
+    worfy.held.set('asks shop', new Promise((resolve) => (open = resolve)))
+    bench = keeping(worfy)
+    const late = await next()
+    expect([late.asks, late.asksRead]).toEqual([[], false])
+    show(late)
+    worfy.held.clear()
+    open()
+    await until(async () => expect((await next()).asks).toHaveLength(1))
+    show(await next())
+    expect(offered()).toEqual([])
+    await answer()
+    expect(names()).toEqual(['agent.send', 'asks.answerSent'])
+    bench.keeper.closed()
+  })
 })
 
 describe('what stands still', () => {
@@ -278,6 +399,7 @@ describe('what stands still', () => {
 
   const RUN: Ask['target'] = { kind: 'run', runId: 'run-1', epic: 'returns' }
   const SESSION: Ask['target'] = { kind: 'session', sessionId: 'live-1' }
+  const TAKEN = 'Studio Mac took it, and the phone has no list yet that shows it done. Look there before you press again.'
   function press(kind: AskKind, target: Ask['target'], act: ResumeAct, words = '') {
     const one = ask(kind, { target })
     const all = stand(project({ asks: [one] }))
@@ -325,7 +447,7 @@ describe('what stands still', () => {
     await vi.advanceTimersByTimeAsync(HOLD_MS)
     calls[0]!.done(run)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(reply()).toMatchObject({ state: 'failed', problem: 'Studio Mac took it, and its list still shows it. Look there before you press again.' })
+    expect(reply()).toMatchObject({ state: 'taken', problem: TAKEN })
   })
 
   it('a list that is old, or was taken from the phone meanwhile, says nothing of it', async () => {
@@ -337,7 +459,48 @@ describe('what stands still', () => {
     await settle()
     expect(reply()).toMatchObject({ state: 'sending' })
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(reply()).toMatchObject({ state: 'failed', problem: 'Studio Mac took it, and the phone has no new list from it. Look there before you press again.' })
+    expect(reply()).toMatchObject({ state: 'taken', problem: TAKEN })
+    // Nor does one that was not read. It is done by the first one that was.
+    show({ asks: [], asksRead: false })
+    expect(reply()).toMatchObject({ state: 'taken' })
+    show({ asks: [] })
+    expect(reply()).toEqual({ state: 'sent', words: 'include' })
+    // The same thing there again waits anew.
+    show({ asks: [ask('side-effects', { target: { kind: 'ticket', epic: 'returns', num: 7 } })] })
+    expect(reply()).toBeUndefined()
+  })
+
+  it('what the computer took is not pressed again by itself, only by the person who has looked', async () => {
+    const { calls, reply, needs, place } = press('run-cut-off', RUN, 'resume')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done(run)
+    await vi.advanceTimersByTimeAsync(60_000)
+    needs.read(place)
+    expect(reply()).toMatchObject({ state: 'taken' })
+    needs.again(place)
+    expect(reply()).toBeUndefined()
+  })
+
+  it('what did not go keeps its own words when the thing is gone', async () => {
+    const { calls, reply, show } = press('run-failed', RUN, 'start')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done({ ...run, status: 'stopped', message: 'The Orchestrator has no Session' })
+    await settle()
+    const why = reply()
+    expect(why).toMatchObject({ state: 'failed', problem: expect.stringContaining('The Orchestrator has no Session') as string })
+    show({ asks: [ask('run-failed', { id: 'the next run', target: { kind: 'run', runId: 'run-2', epic: 'returns' } })] })
+    expect(reply()).toEqual(why)
+  })
+
+  it.each<[string, object, object]>([
+    ['its calls are still unknown', { message: 'Could not include Ticket 07: Cannot read the workflow', unknownSideEffects: [{ epic: 'returns', ticket: 7, actions: ['git push'] }] }, { state: 'failed', problem: 'Could not include Ticket 07: Cannot read the workflow' }],
+    ['it says so of another Ticket', { message: 'Could not include Ticket 08', unknownSideEffects: [{ epic: 'returns', ticket: 8, actions: ['git push'] }] }, { state: 'sending' }],
+  ])('a Ticket that was not included says why: %s', async (_what, answered, became) => {
+    const { calls, reply } = press('side-effects', { kind: 'ticket', epic: 'returns', num: 7 }, 'include')
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    calls[0]!.done({ ...run, ...answered })
+    await settle()
+    expect(reply()).toMatchObject(became)
   })
 
   it.each<[string, (call: { refuse(error: string): void; fail(error: Error): void; done(value: unknown): void }) => void, object]>([
@@ -354,12 +517,12 @@ describe('what stands still', () => {
   })
 
   it('a press nobody knows of says where it shows, and that it is over once it is', async () => {
-    const { calls, reply, needs } = press('run-cut-off', RUN, 'resume')
+    const { calls, reply, show } = press('run-cut-off', RUN, 'resume')
     await vi.advanceTimersByTimeAsync(HOLD_MS)
     calls[0]!.fail(new Unanswered('The connection is closed', true))
     await settle()
     expect(reply()).toMatchObject({ state: 'unknown', problem: expect.stringMatching(/The list of Studio Mac shows it once it is connected\.$/) as string })
-    needs.listed('s', [])
+    show({ asks: [] })
     expect(reply()).toMatchObject({ state: 'unknown', problem: expect.stringMatching(/^It does not wait any more/) as string })
   })
 

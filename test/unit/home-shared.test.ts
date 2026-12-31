@@ -67,8 +67,7 @@ describe('the phone reads an answer of a newer worfy', () => {
   const answer = (one: object): unknown => ({ version: 1, result: { ok: true, value: { projects: [one, project({ id: 'p2' })] } } })
 
   it('of a computer that does not say whether the Asks were read nobody knows it', () => {
-    const { asksRead: _said, ...older } = project()
-    const read = homeWatchShown.output.parse(answer(older))
+    const read = homeWatchShown.output.parse(answer({ ...project(), asksRead: undefined }))
     expect(read.result).toMatchObject({ ok: true, value: { projects: [{ asksRead: false }, { asksRead: true }] } })
   })
 

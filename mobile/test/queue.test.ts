@@ -6,12 +6,12 @@ import type { HomeAsk, HomeProjectShown } from '../../src/shared/home/read'
 import type { ComputerHome } from '../src/data/home'
 import { needIn, withReplies } from '../src/data/need-words'
 import { askPlace, keyOf, PAGES, type Replies, waitsOn } from '../src/data/needs'
-import { chatsPage } from '../src/data/projects'
+import { chatsPage, rowLabel, standsOf, waitWords } from '../src/data/projects'
 import { queueOf, quietWords, roundOf, standing } from '../src/data/queue'
 import type { ComputerView } from '../src/link/computers'
 
 const computer = (id: string, name: string, over: Partial<ComputerView> = {}): ComputerView => ({ id, name, state: 'on', slow: false, justLost: false, why: '', access: 'all', sleeping: false, lastSeen: 1, address: '', build: '1', nearby: false, epoch: 1, ...over })
-const project = (name: string, asks: HomeAsk[], over: Partial<HomeProjectShown> = {}): HomeProjectShown => ({ id: name, name, path: `/home/user/${name}`, paused: false, at: 5, asks, asksMore: 0, counts: { review: 0, accept: 0, waits: asks.length }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over })
+const project = (name: string, asks: HomeAsk[], over: Partial<HomeProjectShown> = {}): HomeProjectShown => ({ id: name, name, path: `/home/user/${name}`, paused: false, at: 5, asks, asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: asks.length }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over })
 const home = (...projects: HomeProjectShown[]): ComputerHome => ({ projects, fresh: true, at: null, problem: '' })
 const STUDIO = computer('s', 'Studio Mac')
 const ATTIC = computer('a', 'Attic PC')
@@ -117,12 +117,49 @@ describe('what waits over two computers', () => {
     expect(withReplies(chatsPage(shop!, null), shop!, 's', replies).needs.map(({ word }) => word)).toEqual(['Answered', 'Not sent', 'Stopped'])
   })
 
+  it('one whose answer nobody knows of still waits for the person, and so does one the computer took and still shows', () => {
+    const shop = project('kite', [ask('ticket', 'a'), ask('ticket', 'b', { since: 4 }), ask('ticket', 'c', { since: 5 })])
+    const said = (state: string) => ({ state, words: 'Yes', problem: 'Look there' })
+    const replies = new Map(['unknown', 'taken', 'held'].map((state, n) => [keyOf(askPlace('s', 'kite', shop.asks[n]!)), said(state)])) as unknown as Replies
+    const { rows } = queueOf(new Map([['s', home(shop)]]), [STUDIO], replies)
+    expect(rows.map(({ word, open }) => [word.split(', ')[0], open])).toEqual([['Not known if your answer arrived', true], ['Not done yet', true], ['Sending', false]])
+    expect(standing(roundOf([], rows, rows[1]!.key), rows, rows[1]!.key)).toMatchObject({ title: '2 of 2', left: 1 })
+  })
+
+  it('a thing is gone only by the newest list that was read and has all of them', () => {
+    const shop = project('kite', [])
+    expect(standsOf(shop, true, true)).toBe('waits')
+    expect(standsOf(shop, false, false)).toBe('gone')
+    expect(standsOf(shop, false, true)).toBe('unsure')
+    expect(standsOf({ ...shop, asksRead: false }, false, false)).toBe('unsure')
+    expect(standsOf({ ...shop, asksMore: 1 }, false, false)).toBe('unsure')
+  })
+
+  it('VoiceOver hears how many wait, once', () => {
+    const { there } = queueOf(homes, [STUDIO, ATTIC])
+    expect(rowLabel(there[1]!, '')).toBe('lantern on Studio Mac, 2 to review, Open on the computer')
+    const row = { key: 'k', title: 'kite', tone: 'waits', word: 'Waits', line: '', at: 1, count: 1, pale: false } as const
+    expect(rowLabel(row, '5m')).toBe('kite, Waits, 1 waits for you, 5m')
+    expect(rowLabel({ ...row, count: 12 }, '')).toBe('kite, Waits, 12 wait for you')
+    expect([0, 1, 2].map(waitWords)).toEqual(['', '1 waits for you', '2 wait for you'])
+  })
+
   it('says when nothing waits, and when the phone does not know it', () => {
     const none = home(project('kite', []))
     expect(quietWords(new Map([['s', none]]), [STUDIO])).toBe('Nothing waits for you.')
     expect(quietWords(new Map(), [STUDIO])).toBe('Reading the Projects\u2026')
     expect(quietWords(new Map([['s', none]]), [{ ...STUDIO, state: 'away' }])).toBe('Nothing waited for you when the phone last heard Studio Mac.')
     expect(quietWords(new Map([['s', none]]), [STUDIO, { ...ATTIC, state: 'away' }])).toBe('Nothing waits for you on Studio Mac.')
+  })
+
+  it('does not say that nothing waits when the rest is on the computer, or when the list was not read', () => {
+    const counts = { review: 3, accept: 2, waits: 2 }
+    const there = home(project('kite', [], { counts }))
+    expect(quietWords(new Map([['s', there]]), [STUDIO])).toBe('Nothing to answer here. What waits is on the computer.')
+    expect(quietWords(new Map([['s', there]]), [{ ...STUDIO, state: 'away' }])).toBe('Nothing to answer here. What waited when the phone last heard Studio Mac is on the computer.')
+    const unread = home(project('lantern', []), project('kite', [], { asksRead: false }))
+    expect(quietWords(new Map([['s', unread]]), [STUDIO])).toBe('The list of Studio Mac has nothing for you now.')
+    expect(quietWords(new Map([['s', home()], ['a', unread]]), [STUDIO, ATTIC])).toBe('The lists of Studio Mac and Attic PC have nothing for you now.')
   })
 })
 
@@ -154,9 +191,9 @@ describe('one after another', () => {
     const before = roundOf([], at('a', 'b', 'c'), key('b'))
     const rows = at('a', 'c')
     const round = roundOf(before, rows, key('b'))
-    expect(told(round, rows, 'b')).toEqual(['Waits for you', 'c', 2])
+    expect(told(round, rows, 'b')).toEqual(['', 'c', 2])
     // Once it is left it is gone.
     expect(told(roundOf(round, rows, key('c')), rows, 'c')).toEqual(['2 of 2', 'a', 1])
-    expect(told(roundOf(round, at(), key('b')), at(), 'b')).toEqual(['Waits for you', null, 0])
+    expect(told(roundOf(round, at(), key('b')), at(), 'b')).toEqual(['', null, 0])
   })
 })

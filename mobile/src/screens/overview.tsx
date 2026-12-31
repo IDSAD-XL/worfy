@@ -17,7 +17,7 @@ export function OverviewScreen({ navigation }: NativeStackScreenProps<Pages, 'Ov
   const links = useLinks().computers
   const homes = useHomes()
   const now = useNow()
-  const { rows, there } = useQueue()
+  const { rows, there, folded } = useQueue()
   const open = useCallback(
     ({ computer, project, ask }: QueueRow) => {
       if (ask !== null) navigation.navigate('Need', { computer, project, ask })
@@ -27,7 +27,7 @@ export function OverviewScreen({ navigation }: NativeStackScreenProps<Pages, 'Ov
   )
   const sections: Section<QueueRow>[] = [
     { title: 'Needs you', rows, number: rows.filter((row) => row.open).length },
-    { title: 'On the computer', rows: there, number: there.reduce((sum, { count }) => sum + count, 0) },
+    { title: 'On the computer', rows: there, number: there.reduce((sum, { count }) => sum + count, 0), note: folded ? 'The number on the tab counts all pull requests of a Project as one, and all its checks as one.' : '' },
   ]
   return (
     <List<QueueRow>

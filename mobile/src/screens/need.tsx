@@ -6,17 +6,17 @@
 // Nothing here goes on by itself: the page stays at its thing, also when that waits no more, until the person presses Next.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import { View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import type { HomeAsk, HomeProjectShown } from '../../../src/shared/home/read'
 import { ageOf } from '../../../src/shared/home/words'
 import type { Pages } from '../App'
-import { isRunning, resumeShown } from '../data/asks'
-import type { ComputerHome } from '../data/home'
+import { isRunning, resumeShown, unsureWords } from '../data/asks'
+import { type ComputerHome, projectOf } from '../data/home'
 import { needIn } from '../data/need-words'
 import { type Answer, type AskPlace, askPlace, keyOf, type NeedPlace, type Way } from '../data/needs'
-import { chatsPage, isOld, type NeedRow } from '../data/projects'
+import { chatsPage, isOld, type NeedRow, saysAll, type Stands, standsOf } from '../data/projects'
 import { roundOf, standing, whose } from '../data/queue'
-import { useNow, useProject } from '../data/use-home'
+import { home as lists, useNow, useProject } from '../data/use-home'
 import { needs, usePicks, useReply, useRequest } from '../data/use-needs'
 import { useQueue, useTicket, ways } from '../data/use-queue'
 import { BarButton } from '../kit/bar-button'
@@ -32,7 +32,7 @@ import { useLinks } from '../link/use-computers'
 import { wordsFor } from '../link/words'
 import { PermissionAnswers, PermissionShown } from './needs/cards/permission'
 import { QuestionAnswers, QuestionShown } from './needs/cards/question'
-import { AlreadyAnswered, ChatClosed, ReplyShown, TicketSent } from './needs/cards/reply'
+import { AlreadyAnswered, ChatClosed, NotInTheList, ReplyShown, TicketSent } from './needs/cards/reply'
 import { ResumeAnswers, ResumeAsked } from './needs/cards/resume'
 import { TicketAnswers, TicketAsked } from './needs/cards/ticket'
 import { OldList, OnTheComputer, useGone } from './project'
@@ -46,7 +46,9 @@ export function NeedScreen({ navigation, route }: Screen) {
   const [before, setBefore] = useState<readonly string[]>([])
   const round = useMemo(() => roundOf(before, rows, here), [before, rows, here])
   if (round.join('\n') !== before.join('\n')) setBefore(round)
-  const { title, next, left } = standing(round, rows, here)
+  const { title: place, next, left } = standing(round, rows, here)
+  // What does not wait any more has no place among those that do: then the title only says whose it is.
+  const title = place === '' ? (projectOf(lists.get(), computer, project)?.name ?? '') : place
   const to = next?.key
   useLayoutEffect(() => {
     const go = next?.ask == null ? null : { computer: next.computer, project: next.project, ask: next.ask }
@@ -77,17 +79,22 @@ function Thing({ navigation, route, onward }: Screen & { onward: ReactNode }) {
   const [last, setLast] = useState(found)
   if (found !== undefined && found !== last) setLast(found)
   const need = found ?? last
+  const listed = found !== undefined
+  const seen = view === undefined || project === undefined ? 'unsure' : standsOf(project, listed, isOld(view, home))
+  // What is known to be over stays so when the next list does not say it.
+  const [over, setOver] = useState(false)
+  if (over ? listed : seen === 'gone') setOver(!over)
+  const stands = over && !listed ? 'gone' : seen
   if (view === undefined || project === undefined) return null
   if (need === undefined) {
     return (
       <Page>
-        <Words testID="need-gone">This does not wait for you any more.</Words>
+        {stands === 'gone' ? <Words testID="need-gone">This does not wait for you any more.</Words> : <NotInTheList note={unsureWords(view.name, project.asksMore)} />}
         {onward}
       </Page>
     )
   }
   const { row, waits } = need
-  const listed = found !== undefined
   // A Ticket has no chat of its own: its answer goes to the Orchestrator.
   const { node, session, title } = waits.kind === 'ticket' ? (chatsPage(project, null).orchestrator?.chat ?? row) : row
   const chat = node !== null && (
@@ -96,7 +103,7 @@ function Thing({ navigation, route, onward }: Screen & { onward: ReactNode }) {
     </Card>
   )
   const place = askPlace(computer, id, need.ask)
-  const parts = { view, home, project, row, listed, chat, onward }
+  const parts = { view, home, project, row, stands, chat, onward }
   return (
     <Page>
       <Words look="state" color={TONE_COLOR[row.tone]} testID="need-word">
@@ -110,14 +117,21 @@ function Thing({ navigation, route, onward }: Screen & { onward: ReactNode }) {
         <Resume key={keyOf(place)} place={place} ask={need.ask} {...parts} />
       ) : (
         <>
-          <Words testID="need-text">{row.line}</Words>
+          <View style={styles.head}>
+            {row.title !== '' && (
+              <Words look="section" testID="need-title">
+                {row.title}
+              </Words>
+            )}
+            <Words testID="need-text">{row.line}</Words>
+          </View>
           <OldList view={view} home={home} />
           {chat}
-          {listed ? (
+          {stands === 'waits' ? (
             (waits.kind === 'other' || node === null) && <OnTheComputer view={view} project={project} />
           ) : (
             <>
-              <AlreadyAnswered note={goneWords(view, project)} />
+              {stands === 'gone' ? <AlreadyAnswered note={GONE} /> : <NotInTheList note={unsureWords(view.name, project.asksMore)} />}
               {onward}
             </>
           )}
@@ -132,15 +146,14 @@ interface Parts {
   home: ComputerHome
   project: HomeProjectShown
   row: NeedRow
-  /** Whether the list of the computer still has it. */
-  listed: boolean
+  /** Whether it still waits, by the list of the computer. */
+  stands: Stands
   chat: ReactNode
   onward: ReactNode
 }
 
-/** Of a thing that is no request and is not in the list any more. */
-const goneWords = ({ name }: ComputerView, { asksMore }: HomeProjectShown): string =>
-  asksMore > 0 ? `The list of ${name} has only the first things that wait, and this is not among them any more. It may still wait there.` : 'Somebody did it on the computer, or it does not wait for you any more.'
+/** Of a thing that is no request, that is over and that nothing was pressed for here. */
+const GONE = 'Somebody did it on the computer, or it does not wait for you any more.'
 
 /** With Read only there is no button and no field, and these words say why. */
 const ReadOnly = ({ view }: { view: ComputerView }) =>
@@ -151,12 +164,12 @@ const ReadOnly = ({ view }: { view: ComputerView }) =>
   ) : null
 
 /** A permission or a question: what it asks, the way to its chat, and its answer at the end, where the thumb is. */
-function Request({ place, view, home, project, row, listed, chat, onward }: Parts & { place: NeedPlace }) {
+function Request({ place, view, home, project, row, stands, chat, onward }: Parts & { place: NeedPlace }) {
   const { computer, session, request: id } = place
   const old = isOld(view, home)
   // The computer sends only the first of many things that wait: what is not among them may wait all the same.
-  const cut = project.counts.waits > project.asks.length
-  const { end, request, problem, again } = useRequest(view, place, listed, old || cut)
+  const cut = !saysAll(project) || project.counts.waits > project.asks.length
+  const { end, request, problem, again } = useRequest(view, place, stands === 'waits', old || cut)
   /** The long texts of the request that are open: while one is not, nobody can allow it. */
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const reply = useReply(place)
@@ -205,13 +218,13 @@ function Request({ place, view, home, project, row, listed, chat, onward }: Part
 }
 
 /** What a thing that is no request can be asked now, and what became of its answer. */
-function useAsk(place: AskPlace, { view, home, listed }: Pick<Parts, 'view' | 'home' | 'listed'>) {
+function useAsk(place: AskPlace, { view, home, stands }: Pick<Parts, 'view' | 'home' | 'stands'>) {
   const reply = useReply(place)
   const own = usePicks(place)?.[0]?.other ?? ''
   const [at] = useState(place)
   useEffect(() => () => needs.read(at), [at])
   const failed = reply?.state === 'failed'
-  const waits = listed && (reply === undefined || failed)
+  const waits = stands === 'waits' && (reply === undefined || failed)
   return {
     reply,
     waits,
@@ -224,25 +237,28 @@ function useAsk(place: AskPlace, { view, home, listed }: Pick<Parts, 'view' | 'h
 }
 
 /** What became of the answer, in the place of the buttons, or why the last one did not go, over them. */
-function Became({ place, asked: { reply, waits, disabled }, act = false, view, project, onward, again }: { place: AskPlace; asked: ReturnType<typeof useAsk>; act?: boolean; again: string } & Pick<Parts, 'view' | 'project' | 'onward'>) {
-  const gone = goneWords(view, project)
+function Became({ place, asked: { reply, waits, disabled }, act = false, view, project, stands, onward, again }: { place: AskPlace; asked: ReturnType<typeof useAsk>; act?: boolean; again: string } & Pick<Parts, 'view' | 'project' | 'stands' | 'onward'>) {
   if (waits) return <Problem text={reply?.state === 'failed' ? reply.problem : ''} testID="need-problem" />
   return (
     <>
-      {reply === undefined || reply.state === 'failed' ? <AlreadyAnswered words={reply?.words} note={gone} /> : <ReplyShown reply={reply} name={view.name} act={act} gone={gone} onUndo={() => needs.undo(place)} />}
-      {reply?.state === 'unknown' && view.access === 'all' && <Button title={again} note="When you have seen that it did not arrive" look="plain" disabled={disabled} onPress={() => needs.again(place)} />}
+      {reply !== undefined && <ReplyShown reply={reply} name={view.name} act={act} gone={reply.state === 'failed' ? (stands === 'gone' ? 'It does not wait any more.' : '') : GONE} onUndo={() => needs.undo(place)} />}
+      {reply === undefined && stands === 'gone' && <AlreadyAnswered note={GONE} />}
+      {(reply === undefined || reply.state === 'failed') && stands === 'unsure' && <NotInTheList note={unsureWords(view.name, project.asksMore)} />}
+      {stands === 'waits' && (reply?.state === 'unknown' || reply?.state === 'taken') && view.access === 'all' && (
+        <Button title={again} note={`When you have seen that it ${reply.state === 'taken' ? 'was not done' : 'did not arrive'}`} look="plain" disabled={disabled} onPress={() => needs.again(place)} />
+      )}
       {onward}
     </>
   )
 }
 
 function Ticket({ place, ask, ...parts }: Parts & { place: AskPlace; ask: HomeAsk }) {
-  const { view, home, project, row, listed, chat, onward } = parts
+  const { view, home, project, row, stands, chat, onward } = parts
   const { shown, problem, again } = useTicket(view, project.path, ask)
-  const asked = useAsk(place, { view, home, listed })
+  const asked = useAsk(place, { view, home, stands })
   /** An answer that the Ticket does not show after a day may be sent once more. */
   const [anew, setAnew] = useState(false)
-  const sent = listed && asked.reply === undefined && ask.known ? (ask.sent?.state ?? null) : null
+  const sent = stands === 'waits' && asked.reply === undefined && ask.known ? (ask.sent?.state ?? null) : null
   const waits = asked.waits && (sent === null || anew)
   const none = project.orchestrator?.sessionId == null
   const disabled = asked.disabled || none
@@ -265,7 +281,7 @@ function Ticket({ place, ask, ...parts }: Parts & { place: AskPlace; ask: HomeAs
           {asked.may && <Button title="Send again" look="plain" disabled={disabled} onPress={() => setAnew(true)} />}
         </>
       ) : (
-        <Became place={place} asked={asked} view={view} project={project} onward={onward} again="Answer again" />
+        <Became place={place} asked={asked} view={view} project={project} stands={stands} onward={onward} again="Answer again" />
       )}
       {waits && (
         <>
@@ -299,8 +315,8 @@ function Ticket({ place, ask, ...parts }: Parts & { place: AskPlace; ask: HomeAs
   )
 }
 
-function Resume({ place, ask, view, home, project, listed, chat, onward }: Parts & { place: AskPlace; ask: HomeAsk }) {
-  const asked = useAsk(place, { view, home, listed })
+function Resume({ place, ask, view, home, project, stands, chat, onward }: Parts & { place: AskPlace; ask: HomeAsk }) {
+  const asked = useAsk(place, { view, home, stands })
   if (!ask.known) return null
   const shown = resumeShown(ask, view.name)
   const { waits, may, disabled, own, onOwn, act } = asked
@@ -310,9 +326,11 @@ function Resume({ place, ask, view, home, project, listed, chat, onward }: Parts
       <ResumeAsked shown={shown} name={ask.target.kind === 'run' ? '' : ask.title} text={ask.text} />
       {chat}
       <OldList view={view} home={home} />
-      <Became place={place} asked={asked} act view={view} project={project} onward={onward} again="Press again" />
+      <Became place={place} asked={asked} act view={view} project={project} stands={stands} onward={onward} again="Press again" />
       {waits && <ReadOnly view={view} />}
       {may && <ResumeAnswers shown={shown} own={own} disabled={disabled} onOwn={onOwn} onPress={(one, words) => act(ways.resume(place, ask, one, own), words)} />}
     </>
   )
 }
+
+const styles = StyleSheet.create({ head: { gap: 6 } })

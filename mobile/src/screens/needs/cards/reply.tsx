@@ -34,6 +34,9 @@ export const AlreadyAnswered = ({ words = '', note = GONE }: { words?: string; n
   <Said title={ALREADY_ANSWERED} note={`${words === '' ? '' : `Your answer did not count: ${words}. `}${note}`} />
 )
 
+/** The list has it not, and nobody knows whether it still waits (standsOf of data/projects.ts). */
+export const NotInTheList = ({ note }: { note: string }) => <Said title="Not in the list now" note={note} />
+
 /** The answer to a Ticket went, from here or from the computer, and the Ticket does not show it yet. */
 export const TicketSent = () => <Said title="Sent" note="The Orchestrator records it in the Ticket." good />
 
@@ -41,7 +44,7 @@ export const TicketSent = () => <Said title="Sent" note="The Orchestrator record
 export const ChatClosed = ({ words = '' }: { words?: string }) => <Said title="This chat is closed" note={`${words === '' ? '' : `Your answer did not count: ${words}. `}Nothing waits in it any more.`} />
 
 interface ShownProps {
-  reply: Exclude<Reply, { state: 'failed' }>
+  reply: Reply
   /** The computer. */
   name: string
   onUndo: () => void
@@ -51,7 +54,7 @@ interface ShownProps {
   gone?: string
 }
 
-/** A reply that failed is not here: its words stand over the buttons, which are there again. */
+/** One that failed is here only once its thing is gone: until then its words stand over the buttons, which are there again. */
 export function ReplyShown({ reply, name, onUndo, act = false, gone }: ShownProps) {
   switch (reply.state) {
     case 'held':
@@ -70,7 +73,10 @@ export function ReplyShown({ reply, name, onUndo, act = false, gone }: ShownProp
     case 'already':
       return <AlreadyAnswered words={reply.words} note={gone} />
     case 'unknown':
+    case 'taken':
       return <Said title={`${act ? 'You pressed' : 'Your answer'}: ${reply.words}`} note={reply.problem} />
+    case 'failed':
+      return <Said title={`${act ? 'You pressed' : 'Your answer'}: ${reply.words}`} note={`${reply.problem} ${gone ?? ''}`.trim()} />
   }
 }
 

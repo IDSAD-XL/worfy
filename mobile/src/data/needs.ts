@@ -9,7 +9,11 @@
 // An answer goes out once at most. When its word did not come back, nobody knows whether it arrived: the page says so, takes no
 // other press, and each new connection asks the computer once what waits, whatever page is open. Only a request that still waits
 // then can be answered again, and by the person, never by the phone itself. What is no request cannot be asked for: there the person
-// looks at the computer or in the chat, and says that they want to answer again.
+// looks at the computer or in the chat, and says that they want to answer again. A press the computer took is done once its list has
+// the thing no more, and until then nobody knows that either.
+//
+// That a thing is missing in a list says nothing by itself: the list may have come before its Asks were read, or have only the
+// first of many. Nothing is over, and nothing the person has sent or typed goes, by such a list (`listed`).
 //
 // All of it is in memory only, and what is of a computer goes with its link: after Forget, and when the computer removes the phone.
 import { z } from 'zod'
@@ -60,6 +64,8 @@ export type Answer = { kind: 'option'; id: string } | { kind: 'picks'; picks: re
 export type Reply =
   | { state: 'held' | 'sending'; words: string }
   | { state: 'sent'; words: string; note?: string }
+  /** The computer took it, and no list has shown yet that it is done. */
+  | { state: 'taken'; words: string; problem: string }
   /** Somebody else answered first, or the request was withdrawn. */
   | { state: 'already'; words: string }
   /** `failed`: it did not count, and the request can be answered again. `unknown`: nobody knows whether it arrived. */
@@ -210,8 +216,8 @@ export class NotDone extends Error {
 export interface Way {
   /** Whether the thing still waits, asked just before. Throws when the phone cannot know. */
   waits(): Promise<boolean>
-  /** `counts` is false when somebody else was faster. */
-  tell(): Promise<{ counts: boolean; note?: string }>
+  /** `counts` is false when somebody else was faster. `taken`: the computer took it, and these words say that it is not seen to be done. */
+  tell(): Promise<{ counts: boolean; note?: string; taken?: string }>
   /** How the person is told to do it again: "Answer again", "Press again". */
   again: string
   /** Where it shows whether an answer arrived that nobody knew of. */
@@ -242,7 +248,7 @@ export function createNeeds({
   const drafts = new Map<string, readonly QuestionPick[]>()
   /** The `epoch` of the connection over which was asked for an answer that is unknown. */
   const asked = new Map<string, number>()
-  /** The things that are no requests and that the newest list had no more. */
+  /** The things that are no requests and that are over, as a list has said. */
   const gone = new Set<string>()
   const listeners = new Set<() => void>()
   let working = false
@@ -313,7 +319,8 @@ export function createNeeds({
     }
     if (replies.get(key) !== sending) return
     try {
-      const { counts, note } = await way.tell()
+      const { counts, note, taken } = await way.tell()
+      if (taken !== undefined) return end({ state: 'taken', words, problem: taken })
       end(!counts ? { state: 'already', words } : note === undefined ? { state: 'sent', words } : { state: 'sent', words, note })
     } catch (error) {
       if (!(error instanceof MaybeDone || error instanceof ContractError)) return end({ state: 'failed', words, problem: notSent(computer, error, way.again) })
@@ -373,17 +380,20 @@ export function createNeeds({
   }
 
   /**
-   * The newest list of `computer` has these things that are no requests. One that went and is there again waits anew, also with the
-   * same words, so what became of the answer before says nothing of it.
+   * The newest list of `computer` has these things that are no requests. `whole`: the ids of the Projects of which it has all that
+   * waits; of another Project a missing thing may wait all the same, so nothing changes. One that went and is there again waits
+   * anew, also with the same words, so what became of the answer before says nothing of it.
    */
-  function listed(computer: string, places: readonly AskPlace[]): void {
+  function listed(computer: string, places: readonly AskPlace[], whole: ReadonlySet<string>): void {
     const there = new Set(places.map(keyOf))
     for (const key of new Set([...replies.keys(), ...drafts.keys()])) {
       if (!key.startsWith(`${computer}  `)) continue
       const reply = replies.get(key)
       if (!there.has(key)) {
+        if (!whole.has(key.split(' ')[2]!)) continue
         gone.add(key)
         drafts.delete(key)
+        if (reply?.state === 'taken') set(key, { state: 'sent', words: reply.words })
         if (reply?.state === 'unknown' && reply.problem !== LEFT) set(key, { ...reply, problem: LEFT })
       } else if (gone.delete(key) && reply !== undefined && reply.state !== 'held' && reply.state !== 'sending') set(key, null)
     }
@@ -412,9 +422,10 @@ export function createNeeds({
     answer: (place: NeedPlace, answer: Answer, words: string): void => keep(place, wayOf(place, answer), words),
     /** The same for what is no request: `way` is of asks.ts. */
     act: (place: AskPlace, way: Way, words: string): void => keep(place, way, words),
-    /** The person has looked whether an answer arrived that nobody knew of, and wants to give one anew. A request is asked for instead. */
+    /** The person has looked whether an answer arrived, or a press was done, that nobody knew of, and wants another. A request is asked for instead. */
     again(place: AskPlace): void {
-      if (replies.get(keyOf(place))?.state === 'unknown') set(keyOf(place), null)
+      const state = replies.get(keyOf(place))?.state
+      if (state === 'unknown' || state === 'taken') set(keyOf(place), null)
     },
     listed,
     /** Takes a held answer back; one that is on its way is not. */

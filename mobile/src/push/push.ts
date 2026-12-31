@@ -23,7 +23,7 @@ export interface PushWire {
 }
 
 /**
- * `null`: the list of Projects. `undefined`: the phone does not know yet. A thing that is in the list is found in an old one too. That
+ * `null`: only Overview. `undefined`: the phone does not know yet. A thing that is in the list is found in an old one too. That
  * it is not there says something only when the list is `fresh` and the computer has been `heard` since the press: right after the app is
  * back the phone takes a connection that is long dead for a living one, and so its list for the newest.
  */
@@ -35,7 +35,7 @@ export function pageOf(place: PushPlace, homes: Homes, heard: boolean): (PushPla
   const page = { computer, project: id, ask }
   if (project?.asks.some((one) => one.id === ask) === true) return page
   if (!heard || home?.fresh !== true) return undefined
-  // Answered meanwhile: the page of the thing says that. When worfy left some out of a long list, nobody knows.
+  // Answered meanwhile, or not read yet: the page of the thing says which. When worfy left some out of a long list, nobody knows.
   return project === undefined || project.asksMore > 0 ? null : page
 }
 
@@ -62,7 +62,7 @@ interface Parts {
 /** Leads a pressed push to its page: the one way from a push into the app. */
 export function createPresses({ push, home, alive, busy, wait = 15_000 }: Parts) {
   /**
-   * `open(null)` shows the Projects, at once for every press; `open(page)` the page of the thing over them, as soon as the phone knows it.
+   * `open(null)` shows Overview, at once for every press; `open(page)` the page of the thing over it, as soon as the phone knows it.
    * Call it when there is a page to leave: a press that opened the app waits until then. Gives what ends it.
    */
   return function start(open: (page: (PushPlace & { ask: string }) | null) => void): () => void {
@@ -108,3 +108,35 @@ export function createPresses({ push, home, alive, busy, wait = 15_000 }: Parts)
     }
   }
 }
+
+// ---- The way through the pages (App.tsx): back to the first page of the tab Overview, whatever is open, and from there to the thing.
+// The tab Projects stays as it is, with what was searched there.
+
+/** What of the state of the pages the way needs. */
+interface Shown {
+  key?: string | undefined
+  index?: number | undefined
+  routes: readonly { name: string; state?: Shown | undefined }[]
+}
+export type Step = { type: 'POP_TO_TOP'; target: string } | { type: 'JUMP_TO'; payload: { name: 'OverviewTab' }; target: string }
+
+/**
+ * What leads from `root` to the first page of Overview, in this order; nothing when it is there. Each step names its navigator: a
+ * step without that would go to the one of the page that is open.
+ */
+export function toOverview(root: Shown | undefined): Step[] {
+  const steps: Step[] = []
+  const pop = ({ key, index = 0 }: Shown): void => void (key !== undefined && index > 0 && steps.push({ type: 'POP_TO_TOP', target: key }))
+  if (root === undefined) return steps
+  pop(root)
+  const tabs = root.routes[0]?.state
+  if (tabs?.key === undefined) return steps
+  const at = tabs.routes.findIndex(({ name }) => name === 'OverviewTab')
+  if (at !== (tabs.index ?? 0)) steps.push({ type: 'JUMP_TO', payload: { name: 'OverviewTab' }, target: tabs.key })
+  const own = tabs.routes[at]?.state
+  if (own !== undefined) pop(own)
+  return steps
+}
+
+/** Whether a thing may open over the page `name`. Only over the one the push led to: nobody is taken away from where they went since. */
+export const mayOpen = (name: string | undefined): boolean => name === 'Overview'

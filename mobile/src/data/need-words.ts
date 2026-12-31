@@ -23,10 +23,10 @@ export function needIn(project: HomeProjectShown, id: string): NeedFound | undef
   return ask === undefined || row === undefined ? undefined : { ask, row, waits: waitsOn(ask) }
 }
 
-const REPLY_WORDS: Readonly<Record<Reply['state'], string>> = { held: 'Sending', sending: 'Sending', sent: 'Answered', already: ALREADY_ANSWERED, failed: 'Not sent', unknown: 'Not known if your answer arrived' }
+const REPLY_WORDS: Readonly<Record<Reply['state'], string>> = { held: 'Sending', sending: 'Sending', sent: 'Answered', taken: 'Not done yet', already: ALREADY_ANSWERED, failed: 'Not sent', unknown: 'Not known if your answer arrived' }
 
 /** What a row says of an answer that was given on this phone. */
-export const replyWord = ({ state }: Reply): { word: string; tone: Tone } => ({ word: REPLY_WORDS[state], tone: state === 'failed' ? 'stopped' : state === 'unknown' ? 'waits' : 'quiet' })
+export const replyWord = ({ state }: Reply): { word: string; tone: Tone } => ({ word: REPLY_WORDS[state], tone: state === 'failed' ? 'stopped' : state === 'unknown' || state === 'taken' ? 'waits' : 'quiet' })
 
 /** The page of a Project with what became of the answers given on this phone, on the rows they answer: the list of the computer says it later. */
 export function withReplies(page: ChatsPage, { id: project, asks }: HomeProjectShown, computer: string, replies: Replies): ChatsPage {
