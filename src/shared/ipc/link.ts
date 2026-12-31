@@ -178,6 +178,14 @@ export const discoveredMachineSchema = z.object({
 })
 export type DiscoveredMachineView = z.output<typeof discoveredMachineSchema>
 
+/**
+ * "Keep this computer awake for my iPhone" (worfy-mobile ticket 13): the switch, and what holds now. `awake`: this
+ * Machine does not go to sleep by itself; `battery`: it is on battery and may; `no-access`: no linked phone has Full
+ * access; `off`: the switch is off.
+ */
+export const phoneAwakeSchema = z.object({ on: z.boolean(), now: z.enum(['awake', 'battery', 'no-access', 'off']) })
+export type PhoneAwake = z.output<typeof phoneAwakeSchema>
+
 export const linkStateSchema = z.object({
   /** Grows with every change in main; a window keeps the state with the highest revision. */
   revision: z.number().int().nonnegative(),
@@ -216,6 +224,8 @@ export const linkStateSchema = z.object({
   projectsAccess: z.boolean(),
   /** "Keep this computer awake while linked machines are connected"; on by default (worfy-link ticket 14). */
   keepAwake: z.boolean(),
+  /** "Keep this computer awake for my iPhone"; absent while no phone is linked. */
+  phoneAwake: phoneAwakeSchema.optional(),
   /** "Link through Tailscale"; off by default (worfy-link ticket 27; ADR-0070, point 3). */
   tailscale: z.boolean(),
 })
@@ -277,6 +287,9 @@ export const linkSetMachineAccess = invokeChannel('link.setMachineAccess', z.obj
 /** Sets "Keep this computer awake while linked machines are connected". */
 export const linkSetKeepAwake = invokeChannel('link.setKeepAwake', z.object({ keepAwake: z.boolean() }), linkStateSchema, 'local')
 
+/** Sets "Keep this computer awake for my iPhone" (worfy-mobile ticket 13). */
+export const linkSetPhoneAwake = invokeChannel('link.setPhoneAwake', z.object({ phoneAwake: z.boolean() }), linkStateSchema, 'local')
+
 /** Sets "Link through Tailscale": off closes the connections from Tailscale addresses. */
 export const linkSetTailscale = invokeChannel('link.setTailscale', z.object({ tailscale: z.boolean() }), linkStateSchema, 'local')
 
@@ -314,6 +327,7 @@ declare module './channels' {
     'link.setAccess': typeof linkSetAccess
     'link.setMachineAccess': typeof linkSetMachineAccess
     'link.setKeepAwake': typeof linkSetKeepAwake
+    'link.setPhoneAwake': typeof linkSetPhoneAwake
     'link.setTailscale': typeof linkSetTailscale
     'link.tailscalePeers': typeof linkTailscalePeers
     'link.changed': typeof linkChanged

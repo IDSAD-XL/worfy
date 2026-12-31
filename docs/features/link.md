@@ -282,6 +282,30 @@ display may go dark, while all of these hold: the switch is on, access is on, an
 machine has Read only or Full access. It is released the moment any of them stops holding, and on quit. With access
 off the switch is inactive and shows off, and the kept value shows again once access is on.
 
+"Keep this computer awake for my iPhone" stands under it while [an iPhone](#an-iphone) is linked. An iPhone is away most of
+the time and cannot wake the computer, so this one does not wait for a connection. It is on by default. The system does not
+sleep and the display may go dark, while all of these hold: the switch is on, at least one linked iPhone has Full access,
+and the computer is plugged in. One without a battery counts as plugged in. It is released the moment any of them stops
+holding, comes back with it, and ends on quit. The line under the switch says what holds now:
+
+| Line | When |
+|---|---|
+| "Awake while plugged in", and "A laptop with its lid closed may sleep all the same" | worfy keeps the computer awake |
+| "On battery: the computer may sleep, and the phone will not reach it" | It runs on battery |
+| "Works for an iPhone with Full access" | No linked iPhone has it, or access is off. The switch is inactive and shows off; the kept value shows again later |
+| "The computer may sleep, and the phone will not reach it" | The switch is off |
+
+The two switches, an Autopilot run and a scheduled run each keep the computer awake on their own; the end of one leaves
+the others. So a connected iPhone with Read only or Full access also counts for the first switch, on battery too.
+
+**A closed lid.** worfy only holds off the sleep that comes when nobody uses the computer. Closing the lid is a different
+one:
+
+- A Mac laptop goes to sleep, plugged in or not. It stays awake with an external display, power, and an external keyboard
+  and mouse.
+- A Windows laptop does what the power settings of Windows say ("Choose what closing the lid does"), often sleep. To keep
+  it reachable, choose "Do nothing" there for plugged in.
+
 #### Link through Tailscale
 
 By default the server takes peers on the local network and loopback only: 127/8, 10/8, 172.16/12, 192.168/16 and
@@ -604,6 +628,7 @@ of everything it subscribed to there with a call that has a closing one, such as
   `test/contract/schedules-linked.test.ts` (what a Linked machine sees of the Schedules, the pause at each level).
 - Unit: `test/unit/link-checks.test.ts` (address ranges, `Host`), `test/unit/link-discovery.test.ts`,
   `test/unit/link-caller.test.ts`, `test/unit/link-tailscale.test.ts`, `test/unit/linked-read-only.test.tsx`,
+  `test/unit/link-power.test.ts` (both keep-awakes and the sleep messages),
   `test/unit/acceptance-linked-build.test.ts`.
 - e2e: `test/e2e/linked-machines.spec.ts` (linking, revoke, Settings, opening a Project),
   `test/e2e/linked-reconnect.spec.ts`, `test/e2e/linked-read-only.spec.ts`, `test/e2e/linked-sleep.spec.ts`,

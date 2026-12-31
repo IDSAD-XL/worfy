@@ -8,6 +8,8 @@
 // - "Keep this computer awake while linked machines are connected" (`keepAwake`, ticket 14): on by
 //   default — the owner's decision is that a Project machine does not sleep while it is used —
 //   and also on in a file written before it existed. keep-awake.ts applies it.
+// - "Keep this computer awake for my iPhone" (`phoneAwake`, worfy-mobile ticket 13): on by default,
+//   so it stands here and in the file only while it is off. keep-awake.ts applies it too.
 // - "Link through Tailscale" (`tailscale`, worfy-link ticket 27; ADR-0070, point 3): off for a fresh
 //   data folder and off in a file written before it existed. The link server reads it on every
 //   connection (checks.ts, isAllowedPeer); service.ts closes the connections from Tailscale addresses
@@ -43,6 +45,8 @@ const versionTwo = z.looseObject({
   keepAwake: z.boolean(),
   /** Absent in a file written before worfy-link ticket 27: off then. */
   tailscale: z.boolean().optional(),
+  /** Absent: on (worfy-mobile ticket 13). */
+  phoneAwake: z.boolean().optional(),
 })
 
 /** What a read accepts: version 1 or 2, or a later version, which reads as `newer` with its number. */
@@ -52,7 +56,7 @@ const readSchema = z.union([
 ])
 
 /** The keys this build writes itself; any other key of the file is a newer build's and is written back as it was. */
-const KNOWN_KEYS: ReadonlySet<string> = new Set(['version', 'projectsAccess', 'machines', 'keepAwake', 'tailscale'])
+const KNOWN_KEYS: ReadonlySet<string> = new Set(['version', 'projectsAccess', 'machines', 'keepAwake', 'tailscale', 'phoneAwake'])
 
 function unknownKeys(file: Readonly<Record<string, unknown>>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(file).filter(([key]) => !KNOWN_KEYS.has(key)))
@@ -70,7 +74,12 @@ export interface LinkSettingsValue {
   keepAwake: boolean
   /** "Link through Tailscale": peers in the Tailscale ranges may connect on the Tailscale interface. */
   tailscale: boolean
+  /** "Keep this computer awake for my iPhone": there only while it is off. */
+  phoneAwake?: false
 }
+
+/** `phoneAwake` as the value and the file keep it. */
+const phoneAwakeOf = (on: boolean): Pick<LinkSettingsValue, 'phoneAwake'> => (on ? {} : { phoneAwake: false })
 
 export const DEFAULT_LINK_SETTINGS: Readonly<LinkSettingsValue> = Object.freeze({ projectsAccess: false, machines: Object.freeze({}), keepAwake: true, tailscale: false })
 
@@ -119,7 +128,13 @@ export class LinkSettings extends EventEmitter<{ changed: [LinkSettingsValue] }>
       warn(`[link] ${this.file} is version ${stored.was}, written by a newer worfy: access stays off, and this build leaves the file as it is`)
     } else if (stored.version === 2) {
       this.unknown = unknownKeys(stored)
-      this.value = { projectsAccess: stored.projectsAccess, machines: granted(stored.machines), keepAwake: stored.keepAwake, tailscale: stored.tailscale ?? DEFAULT_LINK_SETTINGS.tailscale }
+      this.value = {
+        projectsAccess: stored.projectsAccess,
+        machines: granted(stored.machines),
+        keepAwake: stored.keepAwake,
+        tailscale: stored.tailscale ?? DEFAULT_LINK_SETTINGS.tailscale,
+        ...phoneAwakeOf(stored.phoneAwake !== false),
+      }
     } else {
       this.unknown = unknownKeys(stored)
       const machines: Record<string, GrantedLevel> = {}
@@ -147,17 +162,19 @@ export class LinkSettings extends EventEmitter<{ changed: [LinkSettingsValue] }>
    * Saves a change and announces it; nothing is written or announced when nothing changes.
    * `machines`, when given, replaces the whole list.
    */
-  set(change: Partial<{ projectsAccess: boolean; machines: Readonly<Record<string, AccessLevel>>; keepAwake: boolean; tailscale: boolean }>): LinkSettingsValue {
+  set(change: Partial<{ projectsAccess: boolean; machines: Readonly<Record<string, AccessLevel>>; keepAwake: boolean; tailscale: boolean; phoneAwake: boolean }>): LinkSettingsValue {
     const next: LinkSettingsValue = {
       projectsAccess: change.projectsAccess ?? this.value.projectsAccess,
       machines: change.machines === undefined ? this.value.machines : granted(change.machines),
       keepAwake: change.keepAwake ?? this.value.keepAwake,
       tailscale: change.tailscale ?? this.value.tailscale,
+      ...phoneAwakeOf(change.phoneAwake ?? this.value.phoneAwake !== false),
     }
     if (
       next.projectsAccess === this.value.projectsAccess &&
       next.keepAwake === this.value.keepAwake &&
       next.tailscale === this.value.tailscale &&
+      next.phoneAwake === this.value.phoneAwake &&
       sameMachines(next.machines, this.value.machines)
     )
       return this.get()
@@ -178,6 +195,6 @@ export class LinkSettings extends EventEmitter<{ changed: [LinkSettingsValue] }>
     // granted in this mode, so the service's own setLevel(id, 'off') on link and unlink changes
     // nothing, writes nothing and never gets here.
     if (this.newerVersion !== null) throw new Error(`Link settings were written by a newer worfy build (file version ${this.newerVersion}); update worfy to change them`)
-    writeJsonFile(this.file, versionTwo, { ...this.unknown, version: 2, projectsAccess: value.projectsAccess, machines: { ...value.machines }, keepAwake: value.keepAwake, tailscale: value.tailscale })
+    writeJsonFile(this.file, versionTwo, { ...this.unknown, version: 2, projectsAccess: value.projectsAccess, machines: { ...value.machines }, keepAwake: value.keepAwake, tailscale: value.tailscale, ...phoneAwakeOf(value.phoneAwake !== false) })
   }
 }

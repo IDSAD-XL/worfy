@@ -280,6 +280,30 @@ Read only или Full access. Блокировка снимается, как т
 выключенном доступе переключатель неактивен и показывает выключенное состояние, а сохранённое значение показывается снова,
 когда доступ включён.
 
+«Keep this computer awake for my iPhone» стоит под ним, пока связан [iPhone](#iphone). iPhone почти всегда не на связи и
+разбудить компьютер не может, поэтому этот переключатель соединения не ждёт. По умолчанию он включён. Система не засыпает,
+а дисплей может погаснуть, пока выполняется всё сразу: переключатель включён, хотя бы у одного связанного iPhone есть Full
+access и компьютер включён в сеть. Компьютер без батареи считается включённым в сеть. Блокировка снимается, как только
+что-то из этого перестаёт выполняться, возвращается вместе с ним и кончается при выходе. Строка под переключателем говорит,
+что сейчас:
+
+| Строка | Когда |
+|---|---|
+| «Awake while plugged in» и «A laptop with its lid closed may sleep all the same» | worfy не даёт компьютеру уснуть |
+| «On battery: the computer may sleep, and the phone will not reach it» | Компьютер работает от батареи |
+| «Works for an iPhone with Full access» | Ни у одного связанного iPhone его нет или доступ выключен. Переключатель неактивен и показывает выключенное состояние; сохранённое значение покажется снова |
+| «The computer may sleep, and the phone will not reach it» | Переключатель выключен |
+
+Два переключателя, Run Autopilot-а и запуск по Schedule держат компьютер каждый сам по себе: конец одного не снимает
+остальных. Поэтому подключённый iPhone с Read only или Full access считается и для первого переключателя, от батареи тоже.
+
+**Закрытая крышка.** worfy удерживает только тот сон, который наступает, когда компьютером никто не пользуется. Закрытая
+крышка — другой случай:
+
+- Ноутбук Mac засыпает и от сети, и от батареи. Он не уснёт с внешним дисплеем, питанием, внешней клавиатурой и мышью.
+- Ноутбук с Windows делает то, что выбрано в параметрах питания Windows («Choose what closing the lid does»), часто это
+  сон. Чтобы он оставался доступен, выберите там «Do nothing» для работы от сети.
+
 #### Link through Tailscale
 
 По умолчанию сервер принимает только соседей из локальной сети и loopback: 127/8, 10/8, 172.16/12, 192.168/16 и 169.254/16, а
@@ -599,6 +623,7 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   `test/contract/schedules-linked.test.ts` (что Linked machine видит из Schedule-ов, пауза при каждом уровне).
 - Unit: `test/unit/link-checks.test.ts` (диапазоны адресов, `Host`), `test/unit/link-discovery.test.ts`,
   `test/unit/link-caller.test.ts`, `test/unit/link-tailscale.test.ts`, `test/unit/linked-read-only.test.tsx`,
+  `test/unit/link-power.test.ts` (обе блокировки сна и сообщения о сне),
   `test/unit/acceptance-linked-build.test.ts`.
 - e2e: `test/e2e/linked-machines.spec.ts` (соединение, отзыв, Settings, открытие Project-а),
   `test/e2e/linked-reconnect.spec.ts`, `test/e2e/linked-read-only.spec.ts`, `test/e2e/linked-sleep.spec.ts`,
