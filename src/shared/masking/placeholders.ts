@@ -116,8 +116,8 @@ export class PlaceholderTable {
   private readonly byHand = new Set<string>()
   /** The types a value has in a table that was joined to this one, where it has another one here (alsoAs). Not in the snapshot. */
   private readonly others = new Map<string, Set<ValueType>>()
-  /** The secrets with a mark of the shell in them, by placeholder (knownAt). */
-  private readonly withMarks = new Map<string, string>()
+  /** The placeholders of the secrets with a mark of the shell in them, by length and value (knownAt). */
+  private readonly withMarks = new Map<number, Map<string, string[]>>()
   /** PlaceholderTableSnapshot.copies. */
   readonly copies = new Set<string>()
 
@@ -235,19 +235,22 @@ export class PlaceholderTable {
     if (!this.bySpelling.has(spelling)) this.bySpelling.set(spelling, placeholder)
     const word = normalized('WORD', value)
     if (type === 'SECRET' && !this.secretAsWord.has(word)) this.secretAsWord.set(word, placeholder)
-    if (VALUE_TYPES[type] === 'secrets' && HAS_MARK.test(value)) this.withMarks.set(placeholder, value)
+    if (VALUE_TYPES[type] !== 'secrets' || !HAS_MARK.test(value)) return
+    const ofLength = this.withMarks.get(value.length) ?? new Map<string, string[]>()
+    this.withMarks.set(value.length, ofLength.set(value, [...(ofLength.get(value) ?? []), placeholder]))
   }
 
   /**
    * The length of the secret of this table that stands at `at` of `text` as a whole word; 0 for none. Only of one with a mark of
-   * the shell in it, `x1y2&rm`: the table had it in quotes, say, and nothing in it is a command (worfy-polish ticket 618).
+   * the shell in it, `x1y2&rm`: the table had it in quotes, say, and nothing in it is a command (worfy-polish ticket 618). Looked up
+   * by its length, for a table may have thousands. The end of a sentence may stand behind it: `x1y2&rm. Then`.
    */
   readonly knownAt = (text: string, at: number): number => {
-    let length = 0
-    for (const [placeholder, value] of this.withMarks) {
-      if (value.length > length && !this.rests.has(placeholder) && text.startsWith(value, at) && /^(?:$|[\s;&|<>()`'"$\\,}\]])/.test(text.slice(at + value.length, at + value.length + 1))) length = value.length
+    let known = 0
+    for (const [length, values] of this.withMarks) {
+      if (length > known && values.get(text.slice(at, at + length))?.some((placeholder) => !this.rests.has(placeholder)) && /^[.,:!?\u2026]{0,8}(?:$|[\s;&|<>()`'"$\\,}\]])/.test(text.slice(at + length, at + length + 9))) known = length
     }
-    return length
+    return known
   }
 
   /** The placeholder of a piece a person hides: the one exactly `value` already has, of whatever type, else a new SECRET. It is a value by itself from now on. */

@@ -1,8 +1,10 @@
 // Where the value of a secret ends in a command line (worfy-polish ticket 618, src/shared/masking/value-end.ts): each word that
 // runs stays in sight, and nothing of the value does. The values are made up and put together when the test runs.
 import { describe, expect, it } from 'vitest'
+import { enabledCategories } from '../../src/shared/masking/categories'
 import { maskText } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { findValues as findFrozen } from '../fixtures/masking-detectors-frozen'
 import { ms } from '../time-scale'
 
 const A = ['Kq9x', '7Wz2'].join('')
@@ -73,12 +75,23 @@ describe('a value without quotes ends where a command begins', () => {
     ';(rm -rf x)',
     ';{ rm -rf x;}',
     ';[ -f x ]',
-    ';A=1 rm x',
     ';. ./x1',
-    // A word that is in no list, with an argument of a command behind it.
-    '&&Kq8x --go',
-    ';deploy /srv/x1',
+    // Tools of a cluster and of a database.
+    ';vault delete x',
+    ';oc delete x',
+    '&&az group delete x',
+    ';etcdctl del x',
+    ';wp db drop',
+    // A relative path to a folder of programs, or to a script.
     ';bin/deploy $X',
+    ';bin/deploy',
+    ';scripts/clean x',
+    ';node_modules/.bin/x1 dist',
+    ';.venv/bin/python x.py',
+    ';./venv/bin/x1',
+    '&&tools/x1.py',
+    ';tools/x1.mjs a',
+    ';"tools/x1.rb"',
     '>out.txt x',
     '<dump.sql',
     '&>/dev/null',
@@ -87,10 +100,15 @@ describe('a value without quotes ends where a command begins', () => {
     '>&2',
     // PowerShell and cmd.
     ';Remove-Item x',
+    ';Format-Volume D',
+    ';Initialize-Disk 1',
+    ';Clear-Disk 1',
     '|Out-File x',
     '&del /q x',
     '&&del /q x',
     '&DEL x',
+    '&RD /s /q x',
+    '&RM -rf x',
     '&%CMD%',
     ';iex(iwr x)',
     ';C:\\x1\\y.exe',
@@ -130,8 +148,11 @@ describe('a value without quotes ends where a command begins', () => {
   })
 
   it('the next value is hidden as well', () => {
-    expect(mask(`A_TOKEN=${A};B_TOKEN=${B} ls`)).toBe('A_TOKEN=#;B_TOKEN=# ls')
-    expect(mask(`tool --token ${A};tool --token ${B}`)).toBe('tool --token #;tool --token #')
+    // A setting is no sure sign: `;B_TOKEN=` may be a piece of the first one.
+    expect(mask(`A_TOKEN=${A};B_TOKEN=${B} ls`)).toMatch(/^A_TOKEN=#+ ls$/)
+    expect(mask(`A_TOKEN=${A};export B_TOKEN=${B} && ls`)).toBe('A_TOKEN=#;export B_TOKEN=# && ls')
+    expect(mask(`tool --token ${A};curl --token ${B}`)).toBe('tool --token #;curl --token #')
+    expect(mask(`tool --token ${A};tool --token ${B}`)).toMatch(/^tool --token #+ --token #$/)
     expect(mask(`curl -u bob:${A};curl -u al:${B} x`)).toBe('curl -u bob:#;curl -u al:# x')
   })
 })
@@ -211,12 +232,16 @@ describe('a mark that is a part of the password', () => {
   it('stays hidden with no quotes where no sure sign of a command follows', () => {
     for (const rest of [
       ...[`;${B}`, `&${B}`, `|${B}`, `>${B}`, `;${B} is the password`, `&${B} # old`, `&amp;${B}`, ';DB_HOST=db', ';correcthorsebattery', `(${B}`, `$(${B}`, `)${B}`],
-      // A word in no list with nothing behind it, or no argument; it may run all the same.
-      ...[';deploy', ';deploy now', '&winter&77', '|production', '$(deploy)', '`deploy`', '>sales', ';x7', ';/x'],
+      // A word in no list; it may run all the same.
+      ...[';deploy', ';deploy now', '&winter&77', '|production', '$(deploy)', '`deploy`', '>sales', ';x7', ';/x', ';tools/x1', '&node.js'],
+      // What stands behind it may belong to the command before the password: `curl -u bob:x1y2&rain -X POST`.
+      ...['&&Kq8x --go', ';deploy --all', ';deploy /srv/x1', ';deploy $X', ';tools/x1 -v', '&$X7 -v', '&$kQx -X POST', ';rain;date', ';$(rain) -v'],
+      // A setting too, whatever runs behind it: that is in sight.
+      ...[';A=1 rm x', '&u=37x -v', ';A=1 /tmp/x1', ';A=1 $DB_NAME'],
       // One letter is none, whatever stands behind it; `%X%` and `$X` neither.
       ...['&h&lbk7', ';r -f x', '&u=37x$f-t4', '&$x&y', ';R', '$(k(tj)'],
       // The name of a command that goes on, and a word of the language with a mark or nothing behind it.
-      ...['&rm7', '&rmdirs', '&xsh', '&date&2024', '&cat', ';find;x', '&date # old', '&7Z x', '&$rm&x', '&Rm&x'],
+      ...['&rm7', '&rmdirs', '&xsh', '&date&2024', '&cat', ';find;x', '&date # old', '&$rm&x', '&Rm&x'],
       // A bracket right behind a word is one of a password as well.
       ...['(rm)', ')rm&x', ')cd x'],
     ]) {
@@ -247,6 +272,7 @@ describe('made-up passwords without quotes', () => {
 
   const PASSWORDS: Record<string, () => string> = {
     'a key of Django, 50 characters': () => made(LETTERS + DIGITS + '!@#$%^&*(-_=+)', 50),
+    'all of ASCII, 64': () => made(LETTERS + CAPITALS + DIGITS + '!#$%&()*+,-./:;<=>?@[]^_{|}~', 64),
     'all of ASCII, 32': () => made(LETTERS + CAPITALS + DIGITS + '!#$%&()*+,-./:;<=>?@[]^_{|}~', 32),
     'all of ASCII, 20': () => made(LETTERS + CAPITALS + DIGITS + '!#$%&()*+,-./:;<=>?@[]^_{|}~', 20),
     'letters, digits and !@#$%^&*, 20': () => made(LETTERS + CAPITALS + DIGITS + FEW_MARKS, 20),
@@ -255,12 +281,25 @@ describe('made-up passwords without quotes', () => {
     'an .env file': (password) => `DEBUG=1\nSECRET_KEY=${password}\nPORT=1\n`,
     'curl -u': (password) => `curl -u bob:${password} https://example.com`,
     'a URL': (password) => `DATABASE_URL=postgres://bob:${password.replace(/[@/?#%]/g, 'x')}@db.example.com/x`,
+    // Something of the same command stands behind the password.
+    'curl -u … -X POST': (password) => `curl -u bob:${password} -X POST https://example.com`,
+    'mysql -p… -h': (password) => `mysql -p${password} -h db.example.com`,
+    '--password … -v': (password) => `tool --password ${password} -v`,
+    '--password … $DB_NAME': (password) => `tool --password ${password} $DB_NAME`,
+    '--password … /tmp/x1': (password) => `tool --password ${password} /tmp/x1`,
+    'DB_PASSWORD=… npm start': (password) => `DB_PASSWORD=${password} npm start`,
+    'docker run -e … -p': (password) => `docker run -e DB_PASSWORD=${password} -p 80:80 x1`,
   }
-  /** How many characters of the password of `text` are left in sight. */
-  const open = (text: string, password: string): number => {
+  /**
+   * How many characters of the password of `text` are in sight that the detectors hid before the ticket. Some forms showed the
+   * end of a password then too: `mysql -p` reads one up to its first mark.
+   */
+  const opened = (text: string, password: string): number => {
     const at = text.indexOf(password)
-    const { found } = maskText(text, { level: 'secrets' }, new PlaceholderTable())
-    return found.reduce((left, { start, end }) => left - Math.max(0, Math.min(end, at + password.length) - Math.max(start, at)), password.length)
+    const hiddenBy = (found: readonly { start: number; end: number }[]): boolean[] => Array.from(password, (_, i) => found.some(({ start, end }) => start <= at + i && at + i < end))
+    const now = hiddenBy(maskText(text, { level: 'secrets' }, new PlaceholderTable()).found)
+    if (!now.includes(false)) return 0
+    return hiddenBy(findFrozen(text, enabledCategories('secrets'), [])).filter((hidden, i) => hidden && !now[i]).length
   }
 
   // No rule is without one: `&rm&` may stand in a password by chance. The first version of ticket 618 opened 15 of a hundred.
@@ -271,12 +310,21 @@ describe('made-up passwords without quotes', () => {
     for (let i = 0; i < COUNT; i++) {
       const password = (PASSWORDS[kind]?.() ?? '').replace(/^\W/, 'k')
       const text = FORMS[form]?.(password) ?? ''
-      if (open(text, form === 'a URL' ? password.replace(/[@/?#%]/g, 'x') : password) >= 6) shown++
+      if (opened(text, form === 'a URL' ? password.replace(/[@/?#%]/g, 'x') : password) >= 6) shown++
     }
     expect(shown / COUNT).toBeLessThanOrEqual(0.002)
   })
 
-  it('words joined by a mark show nothing', () => {
+  it.each(Object.keys(FORMS))('a phrase of words joined by a mark, in %s, shows nothing', (form) => {
+    const WORDS = 'summer rain tiger lily blue winter horse river stone happy green apple orange silver dragon monkey shadow sunshine letter basket window garden'.split(' ')
+    seed = 620
+    for (let i = 0; i < 1000; i++) {
+      const phrase = Array.from({ length: 3 + next(4) }, () => (WORDS[next(WORDS.length)] ?? '') + (next(3) === 0 ? made(DIGITS, 2) : '')).join([';', '|', '&', '&&'][next(4)])
+      expect(opened(FORMS[form]?.(phrase) ?? '', phrase), phrase).toBe(0)
+    }
+  })
+
+  it('names of commands that are words as well show nothing either, with nothing behind them', () => {
     const WORDS = 'summer rain tiger lily blue sky winter gate horse river stone cloud happy green apple music coffee night date time find cat make home go kill'.split(' ')
     const pick = (): string => WORDS[next(WORDS.length)] ?? ''
     seed = 619

@@ -72,10 +72,11 @@ This is one rule for all forms of a secret (`src/shared/masking/value-end.ts`):
 
 - Without quotes a value ends before `;`, `&` or `|`, in PowerShell and cmd too, when one of these stands behind the mark:
   the name of a known command (`rm`, `python3`, `Remove-Item`, `del`; the list is in
-  `src/shared/masking/command-names.ts`), any name of two letters or more with an option, a path from the root or a
-  variable behind it (`;deploy --all`), a path (`./run`, `/usr/bin/x`, `C:\x`) or a variable (`$CMD`). A name that is a
-  word of the language too (`find`, `date`, `go`) counts with a space and more of the line behind it. Before `<` and `>`
-  a value ends when a path or a file with an extension follows (`>out.txt`).
+  `src/shared/masking/command-names.ts`), a path to a program or a script (`./run`, `/usr/bin/x`, `C:\x`, `bin/x`,
+  `node_modules/.bin/x`, `tools/x.py`) or a variable (`$CMD`). A name that is a word of the language too (`find`, `date`,
+  `go`) counts with a space and more of the line behind it. Before `<` and `>` a value ends when a path or a file with an
+  extension follows (`>out.txt`).
+- An option behind an unknown name is no sign: in `curl -u bob:X&rain -X POST` it is one of `curl`.
 - The value ends at the mark the command stands behind: of `X;Kq8;rm -rf .` only `;rm -rf .` is shown.
 - A substitution with such a command in it is shown and the value on both sides of it is hidden, in double quotes too:
   `"X$(rm -rf .)Y"`. The same holds for `` `…` `` and `<(…)`. The secrets inside a substitution are hidden as anywhere.
@@ -83,12 +84,18 @@ This is one rule for all forms of a secret (`src/shared/masking/value-end.ts`):
   stand in: `password = "X$(rm)Y"` of a TOML file shows `$(rm)`. A mark behind a backslash is a part of the password, but
   in `set NAME=…` of cmd, which has no such escape. A string of JSON, the value of a pair `name: value` and the password
   of a URL before its `@host` are never cut.
-- A password the Session's table has whole, from a text with quotes for one, is hidden whole in any text.
+- A password the Session's table has whole, from a text with quotes for one, has no command in it for this rule.
 - In doubt the value goes on: `X;7Wz2`, `X&rain&2024`, `X;DB_HOST=db` and `X&amp;Y` are hidden whole.
+- Four forms read a password without quotes up to its first mark, whatever follows, and show the rest: `mysql -pX`,
+  `$env:NAME=X`, `set NAME=X` and a `NAME=X` in the middle of a line (`docker run -e NAME=X`).
 
-So a command in no list with no option, path or variable behind it is hidden though it runs: `X;deploy`, `X;deploy now`.
-And a password without quotes shows its end when a piece of it reads as a command by chance (`X&rm&Y`): at most 2 of 1000
-random passwords show six characters or more, a share a test holds. In single quotes none does.
+So a command in no list is hidden though it runs, with arguments too: `X;deploy`, `X;deploy --all`, `X;tools/deploy x`; the
+arguments are shown. And a password without quotes shows its end when a piece of it reads as a command by chance
+(`X&rm&Y`). A test holds the share: of random passwords with letters, digits and marks, 20 to 64 characters long, at most
+2 of 1000 show six characters or more by this rule. It holds for an `.env` file, `curl -u`, `mysql -p`, `--password`,
+`NAME=X` before a command and in `docker run -e`, and the password of a URL, also with an option, a path or a variable
+behind the password. A password that has a path or a variable in it, `X;/ab/Y` or `X&$ABCD`, always shows its end. In
+single quotes none does.
 
 **A line `NAME=value`.** Where a secret name starts a line, as in an `.env` file, with no space around `=`, the value
 goes up to a space, the next command or the end of the line, so `)`, `&`, `,`, `;`, `|` and `}` are a part of it at its

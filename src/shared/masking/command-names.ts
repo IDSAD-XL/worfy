@@ -1,10 +1,10 @@
 // The names of commands that end the value of a secret (value-end.ts, worfy-polish ticket 618): the usual ones of sh, bash, zsh, git,
 // containers, package managers, databases, the network, cmd and PowerShell with its aliases. A list, for a word that only may be a
-// command (`&rain`, `;deploy`) is as likely a piece of a password: it runs in sight only with an argument behind it.
+// command (`&rain`, `;deploy --all`) is as likely a piece of a password, and stays hidden.
 
 const words = (list: string): ReadonlySet<string> => new Set(list.trim().split(/\s+/))
 
-/** Names of two letters, in small letters only: those that run something a person must see. More of them would open random passwords. */
+/** Names of two letters that run something a person must see: in small letters, or with more behind them. More of them would open random passwords. */
 const SHORT = words('rm mv cp dd sh ln nc ps su cd ls vi gh py')
 
 /** Names no one takes for a word of a password, in any letter case: cmd and PowerShell know none. */
@@ -29,6 +29,9 @@ const NAMES = words(`
   del ren dir xcopy robocopy attrib icacls cacls takeown reg regedit regsvr32 rundll32 schtasks tasklist taskkill netsh sfc dism wmic wscript
   cscript mshta certutil bitsadmin runas setx cls findstr ipconfig systeminfo wevtutil msiexec goto
   iex iwr irm icm gci gcm gps saps spps rni clc clear-host sls sal gal
+  etcdctl rabbitmqctl rabbitmqadmin kustomize helmfile terragrunt pulumi k9s eksctl istioctl argocd kubeadm crictl nerdctl buildah supabase
+  drush restic velero hdfs rmtrash mongoimport mongoexport cqlsh clickhouse-client zpool zfs lvremove vgremove pvremove btrfs mdadm
+  dmsetup blkdiscard hdparm ipmitool gpasswd setenforce firewall-cmd nmcli hostnamectl loginctl sqlplus sqlcmd
 `)
 
 /** Names that are words as well, `summer&date&2024`, and the other short ones: commands only with a space and more of the line behind them. */
@@ -38,6 +41,7 @@ const WORDS = words(`
   sort cut head tail more less split join paste fold strings patch tree locate zip mount jobs wait sleep watch who top nice service login
   security ping route host dig http net where erase cipher code bat screen convert say defaults fish dash ash bun yarn brew java cargo swift
   helm kind ninja ant rake gem bundle poetry mix snap scoop port emerge railway claude tofu test read command explorer
+  oc az wp vault consul nomad fly rails artisan wall
 `)
 
 /** `python3.11`, `mkfs.ext4`, `x1.ps1`, `Remove-Item`. */
@@ -45,11 +49,11 @@ const FORMS = [
   /^(?:python|pip|php|lua|gcc|clang)\d{1,2}(?:\.\d{1,2}){0,2}$/i,
   /^mkfs\.\w{2,8}$/,
   /^\w[\w.+-]*\.(?:exe|bat|cmd|ps1|vbs|sh)$/i,
-  /^(?:add|clear|copy|disable|enable|export|get|import|install|invoke|move|new|out|publish|read|register|remove|rename|reset|resize|restart|restore|resume|save|select|send|set|start|stop|suspend|test|unblock|uninstall|unregister|update|wait|write)-[a-z]{3,40}$/i,
+  /^(?:add|backup|block|checkpoint|clear|compress|connect|convertfrom|convertto|copy|debug|disable|disconnect|dismount|enable|expand|export|foreach|format|get|grant|import|initialize|install|invoke|mount|move|new|optimize|out|protect|publish|read|receive|register|remove|rename|repair|reset|resize|resolve|restart|restore|resume|revoke|save|select|send|set|start|stop|suspend|sync|tee|test|trace|unblock|undo|uninstall|unlock|unprotect|unregister|update|wait|where|write)-[a-z]{3,40}$/i,
 ]
 
 /** Whether `name` is the name of a command. `goesOn`: a space and more of the line stand behind it. */
 export function isCommandName(name: string, goesOn: boolean): boolean {
   const lower = name.toLowerCase()
-  return SHORT.has(name) || NAMES.has(lower) || (goesOn && WORDS.has(name.length > 2 ? lower : name)) || FORMS.some((form) => form.test(name))
+  return SHORT.has(name) || NAMES.has(lower) || (goesOn && (WORDS.has(lower) || SHORT.has(lower))) || FORMS.some((form) => form.test(name))
 }

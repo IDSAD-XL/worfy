@@ -6,8 +6,8 @@
 // no part of a value. A `;`, `&` or `|` in single quotes or behind a backslash is one of the password.
 //
 // Masking does not know whether a shell reads the text. People paste passwords with such marks and no quotes, from an `.env` file or a
-// chat, so only a sure sign ends a value (isCommand): the name of a known command, any name with an argument behind it, a path or a
-// variable. In doubt, `;7Wz2`, `&rain&2024`, `;deploy`, the value goes on. The share of random passwords this opens is tested.
+// chat, so only a sure sign ends a value (isCommand): the name of a known command, a path to a program or a variable. In doubt,
+// `;7Wz2`, `&rain&2024`, `;deploy --all`, the value goes on. The share of random passwords this opens is tested.
 //
 // No DOM, no Node API: the phone app runs this module too.
 import { isCommandName } from './command-names'
@@ -31,43 +31,35 @@ function matchesAt(text: string, pattern: RegExp, at: number): boolean {
 
 /** A word with its quotes and escapes: `"rm"`, `r\m`. What ends it is a space, a mark, a closing quote or the end. */
 const WORD = /(?:\\[^\n]|'[^'\n]{0,200}'|"[^"\n]{0,200}"|[^\s;&|<>()`'"\\]){1,300}/y
-/** `./x1`, `~/x1`, `/usr/bin/x1`, `C:\x1`. `/x1` alone may be a piece of a password. */
-const PATH = /^(?:(?:~|\.{1,2}|[A-Za-z]:)[\\/]|\/[\w.+-]{2,}\/)[\w.$*-]/
+/**
+ * `./x1`, `~/x1`, `/usr/bin/x1`, `C:\x1`, and a relative path to a folder of programs or to a script: `bin/x1`, `tools/x1.py`.
+ * `/x1`, `tools/x1` and `./a,=R` may be a piece of a password.
+ */
+const PATH =
+  /^(?:(?:~|\.{1,2}|[CD]:)[\\/]|[A-Za-z]:\\|\/[\w.+-]{2,}\/|(?:(?:[\w.-]{1,64}\/){0,8}(?:node_modules\/\.bin|\.?venv\/bin)|scripts|bin)\/)[\w.$*-][^,=!?#^[\]]*$|^(?:[\w.-]{1,64}\/){1,16}[\w.-]{1,64}\.(?:sh|py|js|mjs|ps1|rb)$/
 /** `$CMD`, `${cmd}`, `$env:CMD`, `%CMD%`, `$HOME/x1`. A `$` with other letters, `$kQ` or `$kqx`, may be a piece of a password. */
 const VARIABLE = /^(?:\$[A-Z_]{3,}|\$\{(?:env:)?\w{2,}\}|\$env:\w{2,}|%[A-Za-z_]{2,}%)(?:[\\/][\w.$*-]|$)|^\$[a-z_]{3,}[\\/][\w.$*-]/
-/** What may be the name of a command, by itself no sign of one: `Kq8x`, `bin/deploy`, `$X`. */
-const ANY_NAME = /^(?:[A-Za-z_][\w.+/-]+|\$\{?\w+\}?|\$[@*])$/
-/** An option, a path from the root or a reference right behind a word: it is the word of a command, whatever it looks like. */
+/** The option or the path behind `[` and `.`: `[ -f x ]`, `. /x1`. */
 const ARGUMENT = /[ \t]{1,64}(?:--?[A-Za-z0-9]|~?\/[\w.]|\$[\w({])/y
 const SPACES = /[ \t]{1,64}/y
 /** More of the line, but for a comment: `DB_PASSWORD=x1&date # old`. */
 const GOES_ON = /[ \t]{1,64}[^\s#]/y
-/** A setting before the name of a command, and how many there may be: `A=1 B=2 rm`. */
-const SETTING = /^(?:[A-Z_][A-Z0-9_]*|[a-z_]+)\+?=/
-const MAX_SETTINGS = 8
 
-/** Whether what stands at `at`, behind a mark, is a command by a sure sign. */
+/**
+ * Whether what stands at `at`, behind a mark, is a command by a sure sign: the word itself is one. What stands behind a word says
+ * nothing of it: the option of `curl -u bob:x1y2&rain -X POST` is one of curl. A setting, `;A=1 rm x`, is no sign for the same reason.
+ */
 function isCommand(text: string, at: number): boolean {
-  let start = at
-  for (let settings = 0; settings < MAX_SETTINGS; settings++) {
-    WORD.lastIndex = start
-    const read = WORD.exec(text)?.[0]
-    if (read === undefined) return false
-    const end = start + read.length
-    if (!SETTING.test(read)) {
-      const word = withoutQuotes(read)
-      // `[ -f x ]`, `. ./x`
-      if (/^(?:\[\[?|\.)$/.test(word)) return matchesAt(text, ARGUMENT, end) || (matchesAt(text, SPACES, end) && isPath(text, SPACES.lastIndex))
-      if (PATH.test(word) || VARIABLE.test(word)) return true
-      // `rm${IFS}-rf`, and `rm\nls` in a string of JSON. `r\m` is `rm` for a shell.
-      const names = [word.replace(/\$\{?IFS\b[^]*$|(?<=\w)\\+[nrt][^]*$/, ''), word.replaceAll('\\', '')]
-      const goesOn = matchesAt(text, GOES_ON, end)
-      return names.some((name) => isCommandName(name, goesOn)) || (goesOn && /^\$[a-z_]{3,}$/.test(word)) || (ANY_NAME.test(word) && matchesAt(text, ARGUMENT, end))
-    }
-    if (!matchesAt(text, SPACES, end)) return false
-    start = SPACES.lastIndex
-  }
-  return false
+  WORD.lastIndex = at
+  const read = WORD.exec(text)?.[0]
+  if (read === undefined) return false
+  const [word, end] = [withoutQuotes(read), at + read.length]
+  if (/^(?:\[\[?|\.)$/.test(word)) return matchesAt(text, ARGUMENT, end) || (matchesAt(text, SPACES, end) && isPath(text, SPACES.lastIndex))
+  if (PATH.test(word) || VARIABLE.test(word)) return true
+  // `rm${IFS}-rf`, and `rm\nls` in a string of JSON. `r\m` is `rm` for a shell.
+  const names = [word.replace(/\$\{?IFS\b[^]*$|(?<=\w)\\+[nrt][^]*$/, ''), word.replaceAll('\\', '')]
+  const goesOn = matchesAt(text, GOES_ON, end)
+  return names.some((name) => isCommandName(name, goesOn)) || (goesOn && /^\$[a-z_]{3,}$/.test(word))
 }
 
 /** `word` of a shell without its quotes and the brackets that close behind it. */

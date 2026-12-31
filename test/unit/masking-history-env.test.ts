@@ -6,6 +6,7 @@ import { HistoryMasker, maskedData } from '../../src/main/agent/session/masking'
 import type { MaskedSession } from '../../src/main/masking/store'
 import { maskText } from '../../src/shared/masking/engine'
 import { PlaceholderTable } from '../../src/shared/masking/placeholders'
+import { ms } from '../time-scale'
 
 const PASSWORD = ['Tr0uKq', 'N9wXe2'].join('')
 const OTHER = ['q7Wb', 'Zp4s'].join('')
@@ -228,6 +229,8 @@ describe('What stands after a password in a message, in the history of a Linked 
     expect(maskText(`curl -u bob:${whole};rm -rf x`, SETTINGS, table).text).toBe('curl -u bob:\u2039PASSWORD_1\u203a;rm -rf x')
     expect(maskText(`tool --password ${whole}`, SETTINGS, table).text).toBe('tool --password \u2039PASSWORD_1\u203a')
     expect(maskText(`password: ${whole}`, SETTINGS, table).text).not.toContain('rm')
+    // At the end of a sentence too.
+    for (const end of ['.', ',', '. Then', ', then', '!', '?', ':', '...', '\u2026', '."', '.)']) expect(maskText(`curl -u bob:${whole}${end}`, SETTINGS, table).text, end).not.toContain('rm')
     // A text that only starts as the known one is another one.
     const short = new PlaceholderTable()
     short.placeholderFor('PASSWORD', `${PASSWORD};rm`)
@@ -236,6 +239,21 @@ describe('What stands after a password in a message, in the history of a Linked 
     const rest = new PlaceholderTable()
     rest.placeholderFor('PASSWORD', ';reboot', rest.placeholderFor('PASSWORD', PASSWORD))
     expect(maskText('curl -u bob:;reboot', SETTINGS, rest).text).toBe('curl -u bob:;reboot')
+  })
+
+  it('a table of thousands of such passwords is asked in the time of one', () => {
+    const text = `DB_PASSWORD=${PASSWORD}&rm&q;rm x\n`.repeat(3000)
+    const spent = (count: number): number => {
+      const table = new PlaceholderTable()
+      for (let i = 0; i < count; i++) table.placeholderFor('PASSWORD', `${PASSWORD}&rm&${10_000 + i}`)
+      maskText(text, SETTINGS, table)
+      const before = process.threadCpuUsage()
+      maskText(text, SETTINGS, table)
+      const { user, system } = process.threadCpuUsage(before)
+      return (user + system) / 1000
+    }
+    // About 30 ms on a Mac; asked one by one, 4000 take 330 ms and 30,000 seconds.
+    expect(spent(30_000)).toBeLessThan(ms(200))
   })
 
   it.each(RESTS)('%s stays readable where it is text, and hidden right after the password', (rest) => {
