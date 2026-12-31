@@ -24,7 +24,9 @@ import { snapshotThemes } from './snapshots'
 // - over the built out/, on macOS and Windows: the whole way, a window closed by hand, and a first worfy that was killed;
 // - over the packaged app (@packaged), as the Stable copy: beside it nothing of the first worfy has changed;
 // - with WORFY_APP_RECIPES=1: each `app` recipe of this repository opens, with its pictures in
-//   test-results/worfy-guided-acceptance-06-recipes. For whoever writes a recipe; every other run leaves it out.
+//   test-results/worfy-guided-acceptance-06-recipes. For whoever writes a recipe; every other run leaves it out. With
+//   WORFY_APP_RECIPES=look (and WORFY_QUIET_WINDOWS=0) each window waits for you to go through its steps: an answer in its
+//   strip opens the next one.
 // Every name and text is invented.
 
 const PROJECT = 'shop-0000000c'
@@ -340,9 +342,11 @@ function appRecipes(): AppRecipe[] {
 }
 
 test('each `app` recipe of this repository opens', async () => {
-  test.skip(process.env.WORFY_APP_RECIPES !== '1', 'for whoever writes a recipe: WORFY_APP_RECIPES=1')
+  const byHand = process.env.WORFY_APP_RECIPES === 'look'
+  test.skip(process.env.WORFY_APP_RECIPES !== '1' && !byHand, 'for whoever writes a recipe: WORFY_APP_RECIPES=1')
   const recipes = appRecipes()
-  test.setTimeout(ms(60_000 + 60_000 * recipes.length))
+  const lookMs = 15 * 60_000
+  test.setTimeout(ms(60_000 + (byHand ? lookMs : 60_000) * recipes.length))
   // Data of its own for each, so each check starts a copy; a recipe that names none gets a file nobody looks at.
   const none = join(scratch, 'no-data')
   mkdirSync(join(none, 'project'), { recursive: true })
@@ -359,7 +363,9 @@ test('each `app` recipe of this repository opens', async () => {
       const { name } = recipes.find(({ recipe }) => recipe.title === title)!
       await shown(copy)
       await shoot(copy, name, RECIPES)
-      await copy.getByTestId('check-skip').click()
+      // Each check has data of its own, so an answer ends the window.
+      if (byHand) await copy.waitForEvent('close', { timeout: lookMs })
+      else await copy.getByTestId('check-skip').click()
     }
     await expect(launched.window.getByTestId('sitting-summary')).toBeVisible({ timeout: ms(20_000) })
     await gone(await startedCopies(launched.app), shop.projectDataDir)
