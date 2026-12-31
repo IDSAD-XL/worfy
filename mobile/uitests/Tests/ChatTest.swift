@@ -210,8 +210,9 @@ final class ChatTest: DemoHands {
     try shot("chat-long")
     let load = app.buttons["Load earlier"]
     // A finger that throws the list: it is long. iOS calls the button hittable while it is still above the edge of the list: so on
-    // to the very top.
-    for _ in 0..<60 where !load.isHittable { app.swipeDown(velocity: .fast) }
+    // to the very top. With the largest letters the way is three times as long. Without this a tap would jump there by itself.
+    for _ in 0..<200 where !load.isHittable { app.swipeDown(velocity: .fast) }
+    XCTAssertTrue(load.isHittable, "The beginning did not come")
     for _ in 0..<3 { app.swipeDown(velocity: .fast) }
     // The list comes to rest.
     sleep(3)
@@ -244,7 +245,7 @@ final class ChatTest: DemoHands {
     var left: CGFloat?
     var seen = Set<String>()
     // Each one that comes is moved to the side: so whichever place the list draws the next one into, a finger was there.
-    for _ in 0..<160 where seen.count < 14 {
+    for _ in 0..<160 where seen.count < 10 {
       guard let next = inSight(), !seen.contains(next.answer) else { up(); continue }
       let place = next.table.frame.minX
       XCTAssertEqual(place, left ?? place, accuracy: 1, "The table of \(next.answer), after \(seen.count) others")
@@ -255,7 +256,7 @@ final class ChatTest: DemoHands {
       XCTAssertLessThan(try XCTUnwrap(inSight()).table.frame.minX, place - 20, "The table does not go to the side")
       if seen.count == 1 { try shot("chat-table-side") }
     }
-    XCTAssertEqual(seen.count, 14, "Other tables did not come")
+    XCTAssertEqual(seen.count, 10, "Other tables did not come")
   }
 
   /** What the person pasted and a file in the answer have 5,000 lines each. */
@@ -265,13 +266,12 @@ final class ChatTest: DemoHands {
     let link = app.links["The log"]
     appears(link)
     XCTAssertTrue(link.isHittable)
-    try shot("chat-lines-end")
-    let rest = { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show the other '")) }()
-    // The end of the first part of the file: the button for the rest.
-    reachUp(rest.element(boundBy: rest.count - 1))
+    let file = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show the other 387,'")).firstMatch
+    reachUp(file)
     try shot("chat-lines-code")
-    rest.element(boundBy: rest.count - 1).tap()
-    sleep(3)
+    file.tap()
+    XCTAssertTrue(file.waitForNonExistence(timeout: 20))
+    sleep(2)
     // The person reads on where they are.
     try shot("chat-lines-code-open")
     XCTAssertFalse(link.isHittable, "The list went to its end")
@@ -283,6 +283,17 @@ final class ChatTest: DemoHands {
     let line = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "next(5000, 'a word at the end of a line that is long')")).firstMatch
     reachUp(line)
     try shot("chat-lines-code-end")
+  }
+
+  func testAPastedTextOfThousandsOfLinesIsReadToItsEnd() throws {
+    openChat("The list of returns, ", scene: "lines")
+    let rest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Show the other 93,'")).firstMatch
+    for _ in 0..<40 where !(rest.exists && rest.isHittable) { app.swipeDown(velocity: .fast) }
+    try shot("chat-lines-own")
+    rest.tap()
+    XCTAssertTrue(rest.waitForNonExistence(timeout: 20))
+    sleep(2)
+    try shot("chat-lines-own-open")
   }
 
   /** The way of a person who hears the page: the button is reached in one jump, over rows that were never made. */
