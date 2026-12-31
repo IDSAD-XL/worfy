@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import { delimiter, join, sep } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { NO_GIT_MAINTENANCE } from '../git-env'
 import { removeTestTree } from '../remove'
 import { scriptNode } from '../script-node'
 import { ms } from '../time-scale'
@@ -398,10 +397,10 @@ describe('scripts/vitest-electron.mjs: the environment of the tests', () => {
     const path = seen(runStandInWith({ PATH: SYSTEM }, 'summary').stdout).path ?? ''
     const work = tempDir()
     const git = (...args: string[]) => {
-      const run = spawnSync('git', ['-c', 'protocol.file.allow=always', '-c', 'init.defaultBranch=main', ...args], {
+      const run = spawnSync('git', ['-c', 'protocol.file.allow=always', '-c', 'init.defaultBranch=main', '-c', 'maintenance.auto=false', ...args], {
         cwd: work,
         encoding: 'utf8',
-        env: { ...NO_GIT_MAINTENANCE, PATH: path, HOME: work, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com' },
+        env: { PATH: path, HOME: work, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'a', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'a', GIT_COMMITTER_EMAIL: 'a@example.com' },
       })
       expect(run.status, `git ${args.join(' ')}: ${run.stderr}`).toBe(0)
       return run.stdout.trim()

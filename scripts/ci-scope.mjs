@@ -465,7 +465,7 @@ export const MACOS_PATHS = [
   // ci.yml counts only where it changes the job macos-tests, packages the app or runs the e2e tests
   // (ciPackaging): pullRequest drops it otherwise.
   { paths: ['.github/workflows/ci.yml', 'scripts/ci-scope.mjs'], why: 'the CI workflow and this script: what macos-tests runs' },
-  { paths: ['vitest.config.ts', 'scripts/vitest-electron.mjs'], why: 'how the job runs vitest' },
+  { paths: ['vitest.config.ts', 'scripts/vitest-electron.mjs'], why: 'how the job runs vitest, with the git of Xcode on its PATH (vitest-electron.test.ts)' },
   { paths: ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'scripts/postinstall.mjs'], why: 'the dependencies: native packages are installed and built for macOS (node-pty for Electron, fsevents)' },
   { paths: ['build/**', 'electron-builder.yml', '**/*entitlements*', '**/*notariz*', '**/*notaris*'], why: 'packaging, signing and notarizing the .app' },
   { paths: ['scripts/make-icons.mjs'], why: 'renders the icon with sips and iconutil (make-icons.test.ts)' },
