@@ -320,7 +320,12 @@ export class SittingService {
   private write(projectId: string, next: Parts): boolean {
     // A Project removed took its folder with it.
     if (!this.sources.projects().some(({ id }) => id === projectId)) return false
-    const own = (kept: readonly Kept[]): KeptCheck[] => kept.filter((each) => each.projectId === projectId).map(({ projectId: _project, ...each }) => each)
+    // Without the Project's id, as the file is read: it lies in the Project's folder.
+    const own = (kept: readonly Kept[]): KeptCheck[] =>
+      kept.flatMap((each) => {
+        const { projectId: of, ...check } = each
+        return of === projectId ? [check] : []
+      })
     const checks = own(next.checks)
     const held = own(next.held)
     const file: SittingFile | null = checks.length + held.length === 0 ? null : { version: 1, ...this.sitting!, checks, held }

@@ -3,6 +3,9 @@ import { withoutMark } from '../../shared/acceptance/epic-line'
 import { markdownText } from '../../shared/markdown/visible-text'
 import type { EvidenceItem } from '../../shared/workflow/types'
 
+/** Under the words of a decision in a Full mode Project: the `owner-check` line carries them into the repository. */
+export const WORDS_GO_PUBLIC = 'Your words go into the repository with the owner-check line'
+
 /** The item's text without the manual mark it starts with: the pane says "manual" itself. */
 export function shownText(item: Pick<EvidenceItem, 'text' | 'manual'>): string {
   return item.manual ? withoutMark(item.text) : item.text

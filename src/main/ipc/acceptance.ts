@@ -60,8 +60,9 @@ function forLinked(state: AcceptanceState, hidden: ReadonlySet<string>): Accepta
   const shown = { ...without(state, hidden) }
   delete shown.byUse
   const plain = (row: AcceptanceRow): AcceptanceRow => {
-    const { recipe: _recipe, ...rest } = row.kind === 'item' ? row : { ...row, recipe: undefined }
-    return rest
+    const copy = { ...row }
+    if (copy.kind === 'item') delete copy.recipe
+    return copy
   }
   return { ...shown, groups: shown.groups.map(({ group, rows }) => ({ group, rows: rows.map(plain) })) }
 }
