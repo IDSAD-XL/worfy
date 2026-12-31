@@ -175,7 +175,7 @@ beforeEach(() => {
       events[id - 1] = { channel: '', handler: () => undefined }
     },
   } as unknown as WorfyBridge
-  useResultLists.setState({ byProject: {} })
+  useResultLists.setState({ byProject: {}, failed: {} })
   useAskLists.setState({ byProject: {} })
   shownTabs.setState({ byProject: {} })
   useNavigation.setState({ view: 'session', opened: {}, offCanvas: {} })
@@ -427,6 +427,83 @@ describe('Results in the Project panel', () => {
     cleanup()
     await settle()
     expect(asked.filter((each) => each.channel === 'results.close').map((each) => each.input)).toEqual([{ projectId: PROJECT }])
+  })
+})
+
+// worfy-polish ticket 621.
+describe('Results: while the list is read', () => {
+  /** The panel while main has not answered `results.get`; `answer` gives each read its answer, the oldest first. */
+  async function mountReading(owed: Ask[] = []) {
+    const reads: ((reply: unknown) => void)[] = []
+    asks = owed
+    const bridge = (globalThis as unknown as { worfy: { invoke: (channel: string, input: unknown) => Promise<unknown> } }).worfy
+    const { invoke } = bridge
+    bridge.invoke = (channel, input) => (channel === 'results.get' ? new Promise((done) => reads.push(done)) : invoke(channel, input))
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    render(<ProjectPanel blocks={[]} projectId={PROJECT} nodeId="orch" sessionId={null} workSections={[{ id: 'results', Component: Results }]} />)
+    await settle()
+    return async (reply: unknown) => {
+      reads.shift()!(reply)
+      await settle()
+    }
+  }
+  const outlines = () => screen.queryByTestId('results-loading')
+  const shapes = () => outlines()!.querySelector<HTMLElement>('[aria-hidden="true"]')!
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms))
+
+  it('the heading and the outlines of the tiles, seen after 150 ms, until the list is there', async () => {
+    const answer = await mountReading()
+    expect(within(section()!).getByRole('heading', { name: 'Results' })).toBeTruthy()
+    // As many as the tiles of the grid, in its place, so nothing under them moves when they come.
+    expect(shapes().querySelectorAll('.w-results__frame')).toHaveLength(4)
+    expect([shapes().style.visibility, shapes().querySelector('.w-results__tiles')!.getAttribute('data-layout')]).toEqual(['hidden', 'grid'])
+    wait(150)
+    expect(shapes().style.visibility).toBe('')
+    expect(within(outlines()!).getByRole('status').textContent).toBe('Loading the Results\u2026')
+    expect(tiles()).toEqual([])
+    await answer({ ok: true, value: { projectId: PROJECT, results: [card('c1', HOUR)] } })
+    expect([outlines(), tiles().length]).toEqual([null, 1])
+  })
+
+  it('one row of outlines while more than one Ask waits, as the tiles then stand', async () => {
+    await mountReading([ask('a1'), ask('a2')])
+    expect(shapes().querySelectorAll('.w-results__frame')).toHaveLength(2)
+  })
+
+  it('a refusal is said with its reason, and Retry reads the list again', async () => {
+    const answer = await mountReading()
+    await answer({ ok: false, error: 'the disk is full' })
+    expect(outlines()).toBeNull()
+    expect(within(section()!).getByRole('alert').textContent).toContain('The Results were not read: the disk is full')
+    fireEvent.click(within(section()!).getByRole('button', { name: 'Retry' }))
+    await settle()
+    expect([screen.queryByRole('alert'), outlines() !== null]).toEqual([null, true])
+    await answer({ ok: true, value: { projectId: PROJECT, results: [card('c1', HOUR)] } })
+    expect(tiles()).toHaveLength(1)
+  })
+
+  it('a list main sends by itself after a refusal takes its place', async () => {
+    const answer = await mountReading()
+    await answer({ ok: false, error: 'the disk is full' })
+    // The listener of `results.changed`, which the store sets once for the window: an earlier test may have done so.
+    act(() => acceptResults({ projectId: PROJECT, results: [card('c1', HOUR)] }))
+    expect([screen.queryByRole('alert'), tiles().length]).toEqual([null, 1])
+  })
+
+  it('a tile whose picture is on its way shows an outline in its place, after 150 ms; the picture or a failure ends it', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    await mount([screenshot('m/evidence/a.png', HOUR), clip('m/evidence/v.webm', 2 * HOUR), screenshot('m/evidence/b.png', 3 * HOUR, { ticket: 5 }), card('c1', 4 * HOUR)])
+    const loading = () => tiles().map((each) => within(each).queryByTestId('picture-loading') !== null)
+    expect(loading()).toEqual([false, false, false, false])
+    wait(150)
+    // The Card has no picture yet: its drawn tile waits for nothing.
+    expect(loading()).toEqual([true, true, true, false])
+    fireEvent.load(tiles()[0]!.querySelector('img')!)
+    fireEvent.loadedMetadata(tiles()[1]!.querySelector('video')!)
+    fireEvent.error(tiles()[2]!.querySelector('img')!)
+    expect(loading()).toEqual([false, false, false, false])
   })
 })
 

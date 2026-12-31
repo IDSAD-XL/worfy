@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { subagentTypeLabel } from '../../shared/agent/subagent-type'
 import { ORCHESTRATOR_KIND } from '../../shared/ipc/orchestrator'
 import { SHORTCUTS } from '../../shared/shortcuts'
@@ -8,8 +8,8 @@ import { readSessionNodeData, readWorfySessionNodeData, sessionStatus } from '..
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
 import { useLayout } from '../canvas/useLayout'
 import { useSubagentTree } from '../claude-home/subagents'
-import { earlierControl, loadEarlierTranscript, transcriptStateNow, useClaudeHome, useSessionTranscript } from '../claude-home/useClaudeHome'
-import { invoke } from '../ipc'
+import { earlierControl, historyRead, loadEarlierTranscript, readTranscriptAgain, transcriptStateNow, useClaudeHome, useSessionTranscript } from '../claude-home/useClaudeHome'
+import { invoke, readableReason } from '../ipc'
 import { ToOrchestrator } from '../project-panel/ToOrchestrator'
 import { useSessionsWait } from '../projects/confirmed'
 import { writeAction } from '../projects/read-only'
@@ -17,6 +17,7 @@ import { knownSession } from '../polls/poll-store'
 import { PollsContext, usePolls } from '../polls/polls'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { ariaKeys, label, matches } from '../shortcuts/match'
+import { LoadFailed } from '../theme/kit/Skeleton'
 import { StatusChip, type Status } from '../theme/primitives'
 import { useFork } from './fork'
 import { SUBAGENT_CHIPS } from './format'
@@ -113,9 +114,11 @@ const styles = {
 } satisfies Record<string, CSSProperties>
 
 export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, blocks = [], turn }: ExternalSessionPanelProps) {
-  const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
+  const projects = useProjects()
+  const root = projects?.projects.find((project) => project.id === projectId)?.path
   const { live, history, codexElsewhere } = useClaudeHome(root)
   const transcript = useSessionTranscript(root, sessionId, agentId)
+  const read = root !== undefined ? historyRead(transcript, root, sessionId, agentId) : projects === undefined ? ({ state: 'reading' } as const) : undefined
   // Kept per Session and per Subagent (worfy-ui ticket 25): the same choice as the Session's live view.
   const [detailed, setDetailed] = useDetailed(detailedKey({ projectId, nodeId, sessionId, agentId }))
   // ⌘F (worfy-ui ticket 26): over the events read, and in main over the part of the file before them.
@@ -241,8 +244,9 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
         : { root, sessionId, agentId, earlier: transcript.earlier, opening: transcript.opening, loadEarlier: () => loadEarlierTranscript(root, sessionId, agentId), earlierNow: () => transcriptStateNow(root, sessionId, agentId).earlier },
   })
 
-  let empty: string | null = null
-  if (transcript.error !== undefined) empty = `The transcript could not be read: ${transcript.error}`
+  // What stands in place of the Transcript; null: the Transcript itself, which shows that its history is read too.
+  let empty: ReactNode = null
+  if (transcript.error !== undefined) empty = <LoadFailed text="The transcript was not read" reason={readableReason(transcript.error)} onRetry={() => root !== undefined && readTranscriptAgain(root, sessionId, agentId)} />
   else if (transcript.loaded && !transcript.found) empty = agentId !== undefined ? 'No transcript of this Subagent yet' : (ownData?.vendor ?? vendor) === 'codex' && codexElsewhere !== undefined ? `No transcript of this Session. ${codexElsewhere}` : 'No transcript of this Session yet'
   const sequence = empty === null && modes.mode === 'sequence'
   const backName = parentAgentId === null ? sessionTitle : `Subagent ${parent?.name ?? subagentTypeLabel(parent?.subagentType ?? null) ?? parentAgentId}`
@@ -324,6 +328,7 @@ export function ExternalSessionPanel({ projectId, nodeId, sessionId, agentId, bl
                 projectId={projectId}
                 assistantLabel={vendor === undefined ? 'claude' : vendorLabel(vendor, 'agent')}
                 earlier={earlierControl(transcript, root, sessionId, agentId)}
+                read={read}
                 compact={!detailed}
                 find={find.transcript}
                 logRef={logRef}

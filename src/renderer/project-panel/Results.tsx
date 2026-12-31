@@ -8,7 +8,8 @@
 // Machine» only when that Machine's worfy sends no such files; a file that does not come says why. The tiles are buttons, reached with Tab; a screen reader hears the kind, the title and the time of each.
 // The heading's «View all» opens Library (ticket 06, results/Library.tsx); under the tiles, the line «N Code stories since
 // yesterday →» — counted from the start of yesterday, absent when none came — opens it on Code stories only.
-// What it shows is results-tiles.ts; the list, results-store.ts; how a tile opens, open-result.tsx and
+// Until the list is read, the outlines of the tiles stand in their place, or why it was not read with Retry (worfy-polish
+// ticket 621). What it shows is results-tiles.ts; the list, results-store.ts; how a tile opens, open-result.tsx and
 // results-actions.ts.
 import { useState, type ReactNode } from 'react'
 import { needYouCount } from '../../shared/asks/asks'
@@ -18,13 +19,14 @@ import type { Result } from '../../shared/results/result'
 import { useNow } from '../limits/useLimits'
 import { useFileElsewhere } from '../machines/useFileElsewhere'
 import { openLibrary } from '../results/library-store'
+import { LoadFailed, Skeleton, SkeletonBlock } from '../theme/kit/Skeleton'
 import { useAsks } from './asks-store'
 import { openResult, type OpenResultContext, type ResultOverlay } from './open-result'
 import { ResultOverlayView } from './ResultOverlay'
 import { ResultPicture } from './ResultPicture'
 import { resultsActions } from './results-actions'
-import { useResults } from './results-store'
-import { KIND_LABELS, pictureKey, resultAge, resultsLayoutOf, shownTiles, tileLabel } from './results-tiles'
+import { readResultsAgain, useResults, useResultsFailure } from './results-store'
+import { KIND_LABELS, pictureKey, resultAge, resultsLayoutOf, shownTiles, tileLabel, TILES_OF, type ResultsLayout } from './results-tiles'
 import type { WorkSectionProps } from './work-sections'
 
 export interface ResultsListProps extends Omit<OpenResultContext, 'showOverlay'> {
@@ -61,14 +63,41 @@ export function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: 
   )
 }
 
-/** The section for a list of the Project; exported for tests, which pass their own. */
-export function ResultsList({ results, needYou, ...context }: ResultsListProps) {
-  const { projectId, now } = context
-  const [overlay, setOverlay] = useState<ResultOverlay | null>(null)
-  const layout = resultsLayoutOf(needYou)
-  const tiles = shownTiles(results, now, layout)
-  const stories = storiesSinceYesterday(results, now)
+/**
+ * The outlines of `count` tiles in the grid `className` of the place, each as large as a tile (ResultTileButton): the
+ * list is not read yet. Library shows them too (results/Library.tsx).
+ */
+export function ResultTilesLoading({ count, className, layout, testId }: { count: number; className: string; layout?: ResultsLayout; testId: string }) {
+  return (
+    <Skeleton what="the Results" testId={testId}>
+      <div className={className} data-layout={layout}>
+        {Array.from({ length: count }, (_, at) => (
+          <div key={at}>
+            <div className="w-hover-block w-hover-block--flush w-results__tile">
+              <span className="w-results__frame">
+                <SkeletonBlock className="w-skeleton__block--fill" />
+              </span>
+              {/* The space gives each line the height of its text. */}
+              <span className="w-results__caption">
+                <span className="w-results__title">
+                  <SkeletonBlock className="w-skeleton__block--line" style={{ width: '80%' }} />
+                  {'\u00a0'}
+                </span>
+                <span className="w-results__meta">
+                  <SkeletonBlock className="w-skeleton__block--line" style={{ width: '50%' }} />
+                  {'\u00a0'}
+                </span>
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Skeleton>
+  )
+}
 
+/** The section's heading with «View all», over the tiles or what stands in their place. */
+function ResultsSection({ projectId, children }: { projectId: string; children: ReactNode }) {
   return (
     <section className="w-results" aria-labelledby="results-heading" data-testid="results">
       <div className="w-results__head">
@@ -79,6 +108,21 @@ export function ResultsList({ results, needYou, ...context }: ResultsListProps) 
           View all
         </button>
       </div>
+      {children}
+    </section>
+  )
+}
+
+/** The section for a list of the Project; exported for tests, which pass their own. */
+export function ResultsList({ results, needYou, ...context }: ResultsListProps) {
+  const { projectId, now } = context
+  const [overlay, setOverlay] = useState<ResultOverlay | null>(null)
+  const layout = resultsLayoutOf(needYou)
+  const tiles = shownTiles(results, now, layout)
+  const stories = storiesSinceYesterday(results, now)
+
+  return (
+    <ResultsSection projectId={projectId}>
       {tiles.length === 0 ? null : (
         <ul className="w-results__tiles" data-layout={layout} data-testid="results-tiles">
           {tiles.map((tile) => (
@@ -94,23 +138,36 @@ export function ResultsList({ results, needYou, ...context }: ResultsListProps) 
         </button>
       )}
       {overlay === null ? null : <ResultOverlayView overlay={overlay} projectId={projectId} actions={context.actions} onClose={() => setOverlay(null)} />}
-    </section>
+    </ResultsSection>
   )
 }
 
-/** The section Results of the Project the panel stands in; nothing until main's list is read. */
+/** The section Results of the Project the panel stands in: until main's list is read, the outlines of its tiles, or why it was not read. */
 export function Results(props: WorkSectionProps): ReactNode {
   const results = useResults(props.projectId)
+  const failure = useResultsFailure(props.projectId)
   const asks = useAsks(props.projectId)
   const now = useNow()
   const elsewhere = useFileElsewhere()
-  if (results === null) return null
+  const needYou = asks === null ? 0 : needYouCount(asks.asks)
+  if (results === null) {
+    const layout = resultsLayoutOf(needYou)
+    return (
+      <ResultsSection projectId={props.projectId}>
+        {failure === null ? (
+          <ResultTilesLoading count={TILES_OF[layout]} className="w-results__tiles" layout={layout} testId="results-loading" />
+        ) : (
+          <LoadFailed text="The Results were not read" reason={failure} onRetry={() => readResultsAgain(props.projectId)} />
+        )}
+      </ResultsSection>
+    )
+  }
   return (
     <ResultsList
       projectId={props.projectId}
       results={results}
       now={now}
-      needYou={asks === null ? 0 : needYouCount(asks.asks)}
+      needYou={needYou}
       actions={resultsActions(props.projectId)}
       elsewhere={elsewhere}
       openDetail={props.openDetail}

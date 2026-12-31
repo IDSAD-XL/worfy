@@ -621,7 +621,7 @@ function transcriptReader(root: string, sessionId: string, agentId?: string): Tr
     }
     cursor = at
     const shown = current()
-    if (events.length === 0 && shown.found && shown.error === undefined) return
+    if (events.length === 0 && shown.found && shown.loaded && shown.error === undefined) return
     setTranscript(key, { ...capped({ ...shown, events: [...shown.events, ...events], offsets: [...shown.offsets, ...offsets] }), loaded: true, found: true, error: undefined })
   }
 
@@ -779,6 +779,30 @@ export function earlierControl(
 ): { load: () => void; loading: boolean } | undefined {
   if (root === undefined || sessionId === undefined || state.earlier === null || state.earlier === 0) return undefined
   return { load: load ?? (() => void loadEarlierTranscript(root, sessionId, agentId)), loading: state.loadingEarlier }
+}
+
+/** What a chat has in place of its history: it is read now, or it was not read (../session/ChatRead.tsx). */
+export type HistoryRead = { state: 'reading' } | { state: 'failed'; reason: string; retry: () => void }
+
+/**
+ * The read of a history that has no event to show yet; none once it has one, and none once it was read and is empty: that
+ * alone is a chat without messages (worfy-polish ticket 621). What an earlier visit left and is empty is not known to be so
+ * now.
+ */
+export function historyRead(state: TranscriptState, root: string, sessionId: string, agentId?: string): HistoryRead | undefined {
+  if (state.events.length > 0) return undefined
+  if (state.error !== undefined) return { state: 'failed', reason: readableReason(state.error), retry: () => readTranscriptAgain(root, sessionId, agentId) }
+  return state.loaded && state.kept !== true ? undefined : { state: 'reading' }
+}
+
+/** Reads a transcript that was not read once more; until it answers, a chat with no event of it is one being read. */
+export function readTranscriptAgain(root: string, sessionId: string, agentId?: string): void {
+  const key = transcriptKey(root, sessionId, agentId)
+  const reader = readers.get(key)
+  if (reader === undefined) return
+  const state = transcriptNow(key)
+  setTranscript(key, { ...state, error: undefined, loaded: state.events.length > 0 })
+  reader.follow()
 }
 
 /** The root, the Session and the Subagent a transcriptKey names. */

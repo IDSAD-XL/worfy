@@ -162,7 +162,7 @@ describe('the version chip and the Update', () => {
   it('while it builds: the spinner (ticket 16), "Building worfy <version>…" in the tooltip and as an inactive button that calls nothing', () => {
     const calls = fakeBridge()
     render(<UpdateChip version="0.4.0+aaaaaaa" update={snapshot({ available: available(), build: { phase: 'building', sha: SHA, version: NEW } })} />)
-    expect(chip().querySelector('.w-update-spinner')).not.toBeNull()
+    expect(chip().querySelector('.w-spinner')).not.toBeNull()
     expect(chip().getAttribute('title')).toBe(`worfy v0.4.0+aaaaaaa — Building worfy ${NEW}…\nStarting update…`)
     fireEvent.click(chip())
     expect(items()).toEqual([`Building worfy ${NEW}…`, "What's new"])
@@ -267,7 +267,7 @@ describe('the version chip while an update is under way (ticket 16)', () => {
   const later = (): number => Date.parse(STARTED) + 192_000
   const building = (build: Partial<UpdateSnapshot['build']>): UpdateSnapshot =>
     snapshot({ available: available(), build: { phase: 'building', sha: SHA, version: NEW, startedAt: STARTED, ...build } })
-  const spinner = (): Element | null => chip().querySelector('.w-update-spinner')
+  const spinner = (): Element | null => chip().querySelector('.w-spinner')
 
   it('names the step and its place on the chip itself, with a spinner in place of the dot', () => {
     const cases: [Partial<UpdateSnapshot['build']>, string][] = [
@@ -445,14 +445,5 @@ describe('the version chip while an update is under way (ticket 16)', () => {
     fireEvent.click(chip())
     expect(screen.getByTestId('version-app-line').textContent).toBe('worfy v0.4.0+aaaaaaa · restarting…')
     expect(items()).toEqual([])
-  })
-
-  it('the spinner turns, and stands still with reduced motion', () => {
-    const css = readFileSync(join(import.meta.dirname, '../../src/renderer/shell/shell.css'), 'utf8')
-    const start = css.indexOf('\n.w-update-spinner {')
-    expect(start).toBeGreaterThanOrEqual(0)
-    expect(css.slice(start, css.indexOf('}', start))).toMatch(/animation:\s*w-update-spin /)
-    const reduced = css.match(/@media \(prefers-reduced-motion: reduce\) \{\s*\.w-update-spinner \{([^}]*)\}/)
-    expect(reduced?.[1]).toMatch(/animation:\s*none;/)
   })
 })

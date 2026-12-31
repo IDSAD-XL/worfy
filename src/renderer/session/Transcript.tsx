@@ -9,6 +9,7 @@ import { parseQuoted } from '../../shared/chat/quote-comments'
 import { clipText as clip, hookOutput, toolSummary } from '../../shared/transcript/find'
 import { AGENT_TOOLS } from '../../shared/transcript/subagents'
 import { visible } from '../../shared/visible'
+import type { HistoryRead } from '../claude-home/useClaudeHome'
 import { CopyIcons } from '../markdown/CodeBlock'
 import { copyAction, ICON } from '../markdown/copy-action'
 import { openEpicOverview } from '../epic-overview/open'
@@ -20,12 +21,15 @@ import { NodeChips } from '../product/NodeChips'
 import { useProjects } from '../projects/useProjects'
 import { HealthHere } from '../settings/OpenHealthCheck'
 import { openHealthCheck } from '../settings/settings-window'
+import { LoadFailed } from '../theme/kit/Skeleton'
+import { Spinner as LoadingRing } from '../theme/kit/Spinner'
 import { showToast } from '../toast/toasts'
 import { useWorkflow } from '../workflow/useWorkflow'
 import type { StepKind } from '../work-strip/steps'
 import { WorkStrip, type OpenSteps } from '../work-strip/WorkStrip'
 import { advisorLine } from './advisor-status'
 import { AdvisorStatus } from './AdvisorStatus'
+import { ChatRead, EarlierRead } from './ChatRead'
 import { Narration } from './Narration'
 import { formatDuration } from './format'
 import { MessageAttachments } from './MessageAttachments'
@@ -85,6 +89,8 @@ export interface TranscriptProps {
    * without it, or once the events start at the beginning of the file.
    */
   earlier?: EarlierControl | undefined
+  /** The history is read now, or was not read (ChatRead.tsx); without it, a transcript with no rows has no messages. */
+  read?: HistoryRead | undefined
   /**
    * The work between two messages — thinking, tool calls, hooks, what Claude Code added — as one line of icons
    * (work-rows.ts, compactRows) in place of a row for each. Every other row is drawn the same either way.
@@ -1133,7 +1139,7 @@ const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMe
 const aboveBottom = (log: HTMLElement): number => log.scrollHeight - log.scrollTop - log.clientHeight
 
 export function Transcript(props: TranscriptProps) {
-  const { events, firstIndex = 0, earlier, compact = false, find, logRef, sessionId = null, working = false, queued = null, narration = null, jump = null, onJump } = props
+  const { events, firstIndex = 0, earlier, read, compact = false, find, logRef, sessionId = null, working = false, queued = null, narration = null, jump = null, onJump } = props
   const inProduct = useContext(ProductSessionContext)
   // «Move to background» on the rows of running calls (worfy-polish ticket 205).
   const background = useContext(MoveToBackgroundContext)
@@ -1701,6 +1707,7 @@ export function Transcript(props: TranscriptProps) {
           </button>
         </div>
       ) : null}
+      {read?.state === 'reading' && rows.length > 0 ? <EarlierRead /> : null}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions -- one listener for the icons of every row inside, which are buttons: a key on them comes up as a click. */}
       <div
         ref={(element) => {
@@ -1717,9 +1724,11 @@ export function Transcript(props: TranscriptProps) {
           place()
         }}
       >
+        {read?.state === 'failed' && rows.length > 0 ? <LoadFailed text="Earlier messages were not read" reason={read.reason} onRetry={read.retry} /> : null}
         {earlier !== undefined && items.length > 0 ? (
           <div className="w-tr__earlier" data-transcript-earlier="">
             <button type="button" className="w-tr__earlier-button" data-testid="transcript-load-earlier" disabled={earlier.loading} aria-busy={earlier.loading} onClick={loadEarlier}>
+              {earlier.loading ? <LoadingRing /> : null}
               {earlier.loading ? 'Loading earlier…' : 'Load earlier'}
             </button>
           </div>
@@ -1729,7 +1738,7 @@ export function Transcript(props: TranscriptProps) {
             <SubagentLines.Provider value={subagentLines}>
               <SubagentStepsOf.Provider value={live ? steps : null}>
                 <MaskingContext.Provider value={masking}>
-                  <EpicLinksContext.Provider value={epicLinks}>{rows.length === 0 ? <div className="w-tr__empty">No messages yet</div> : rows}</EpicLinksContext.Provider>
+                  <EpicLinksContext.Provider value={epicLinks}>{rows.length > 0 ? rows : read !== undefined ? <ChatRead read={read} /> : <div className="w-tr__empty">No messages yet</div>}</EpicLinksContext.Provider>
                 </MaskingContext.Provider>
               </SubagentStepsOf.Provider>
             </SubagentLines.Provider>

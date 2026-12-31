@@ -1,0 +1,23 @@
+/* The ring of a short action under way (Spinner.tsx): its size comes from the place. */
+.w-spinner {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: w-spinner-turn 0.9s linear infinite;
+}
+@keyframes w-spinner-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.w-spinner[data-still] {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .w-spinner {
+    animation: none;
+  }
+}

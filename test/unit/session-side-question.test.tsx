@@ -35,6 +35,7 @@ beforeEach(() => {
   sideQuestion = () => ({ ok: true, value: { refused: null } })
   maskingInput = null
   const answers: Record<string, unknown> = {
+    'layout.get': { projectId: 'alpha', revision: 0, layout: { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } } },
     'orchestrator.view': { view },
     'orchestrator.open': view,
     'agent.send': undefined,

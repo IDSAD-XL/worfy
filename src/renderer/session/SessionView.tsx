@@ -12,8 +12,8 @@ import { SequenceView } from '../agent-turn/SequenceView'
 import { ViewSwitch } from '../agent-turn/ViewSwitch'
 import { limitsWords, refreshLimits, useSessionLimits } from '../canvas/badges/limits-share'
 import { useOrchestratorView } from '../canvas/nodes/orchestrator-view'
-import { useLayout } from '../canvas/useLayout'
-import { earlierControl, loadEarlierTranscript, loadEarlierUntil, sessionTranscriptNow, useSessionTranscript } from '../claude-home/useClaudeHome'
+import { acceptLayoutState, useLayout } from '../canvas/useLayout'
+import { earlierControl, historyRead, loadEarlierTranscript, loadEarlierUntil, sessionTranscriptNow, useSessionTranscript, type HistoryRead } from '../claude-home/useClaudeHome'
 import { invoke, readableReason } from '../ipc'
 import { WithMachineNotice } from '../machines/WithMachineNotice'
 import { ProjectPanel } from '../project-panel/ProjectPanel'
@@ -24,6 +24,7 @@ import { usePollJump } from '../polls/poll-jump'
 import { PollsContext, usePolls } from '../polls/polls'
 import { useProjects, useReadOnly } from '../projects/useProjects'
 import { Button } from '../theme/Button'
+import { LoadFailed, SkeletonMessages } from '../theme/kit/Skeleton'
 import { showToast } from '../toast/toasts'
 import { apiDollars, shareHeading } from './format'
 import { ExternalSessionPanel } from './ExternalSessionPanel'
@@ -46,7 +47,7 @@ import { SideQuestions } from './SideQuestions'
 import { SnippetRuns } from './SnippetTerminal'
 import { SessionStateChip } from './SessionStateChip'
 import { SessionTabs } from './SessionTabs'
-import { useSessionNodeView } from './node-sessions'
+import { useSessionNodeView, useViewsAnswered } from './node-sessions'
 import { railBlocks, type RailBlock } from './rail/index'
 import { SessionRail } from './SessionRail'
 import { useShowSession } from './shown-session'
@@ -175,17 +176,32 @@ function NotStarted({ reason, onRetry }: { reason: string; onRetry: () => Promis
   )
 }
 
+/** Asks for the Layout once more after it did not come; every view of the Project takes it. */
+function readLayoutAgain(projectId: string): void {
+  void invoke('layout.get', { projectId }).then((result) => {
+    if (result.ok) acceptLayoutState(result.value)
+    else console.error('layout.get failed:', result.error)
+  })
+}
+
 /**
  * The Orchestrator of a Project on a read-only screen (worfy-link ticket 25): its Node as the Layout
  * has it, shown as it runs there; nothing is started. Without one, the empty view says why.
  */
 function ReadOnlyOrchestrator({ projectId, projectName, hint }: { projectId: string; projectName: string | undefined; hint: string }) {
-  const { state } = useLayout(projectId)
+  const { state, error } = useLayout(projectId)
   const node = state?.layout.nodes.find((each) => each.kind === ORCHESTRATOR_KIND)
+  if (state === undefined && error === undefined) {
+    return (
+      <div className="w-session__reading" data-testid="session-view-empty">
+        <SkeletonMessages what="the messages" testId="chat-loading" />
+      </div>
+    )
+  }
   if (node === undefined) {
     return (
       <div className="w-session__empty" data-testid="session-view-empty">
-        {state === undefined ? 'Loading…' : `No Orchestrator yet. ${hint}`}
+        {state === undefined ? <LoadFailed text="The messages were not read" reason={error ?? ''} onRetry={() => readLayoutAgain(projectId)} /> : `No Orchestrator yet. ${hint}`}
       </div>
     )
   }
@@ -254,14 +270,23 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   useShowSession(sessionId)
   const log = useSessionLog(sessionId)
   const live = log.events
-  const root = useProjects()?.projects.find((project) => project.id === projectId)?.path
-  const savedNode = useLayout(projectId).state?.layout.nodes.find((node) => node.id === nodeId)
+  const projects = useProjects()
+  const root = projects?.projects.find((project) => project.id === projectId)?.path
+  const { state: savedLayout, error: layoutError } = useLayout(projectId)
+  const savedNode = savedLayout?.layout.nodes.find((node) => node.id === nodeId)
   // The SDK session whose transcript holds the turns before the live events: the one a Session
   // Node resumed, or the one the Orchestrator's Node saved.
   // The Orchestrator's is known before main has a view of it, while its Session starts.
   const transcriptId = (orchestrator !== undefined || savedNode?.kind === ORCHESTRATOR_KIND ? (savedNode ? readOrchestratorData(savedNode.data).sessionId : null) : nodeSession?.sdkSessionId) ?? undefined
   // The transcript opens on its last window; «Load earlier» puts older windows in front (ticket 21).
   const past = useSessionTranscript(root, transcriptId, undefined, live.length > 0)
+  // Which past Session this is, if any, the Layout and main's view of the Node say: before that nobody knows of no messages.
+  const viewsAnswered = useViewsAnswered(projectId)
+  const told = projects !== undefined && savedLayout !== undefined && (view !== undefined || savedNode === undefined || savedNode.kind === ORCHESTRATOR_KIND || viewsAnswered)
+  let read: HistoryRead | undefined
+  if (root !== undefined && transcriptId !== undefined) read = historyRead(past, root, transcriptId)
+  else if (savedLayout === undefined && layoutError !== undefined) read = { state: 'failed', reason: layoutError, retry: () => readLayoutAgain(projectId) }
+  else if (!told) read = { state: 'reading' }
   // The file names the record of each message, for «Fork from here» (fork.ts): its live events get it from there.
   const records = useMemo(() => transcriptRecords(past.events), [past.events])
   const events = useMemo(() => withRecords(joinPastAndLive(past.events, live), records), [past.events, live, records])
@@ -499,6 +524,7 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
         projectId={projectId}
         assistantLabel={assistantLabel}
         earlier={earlier}
+        read={read}
         compact={!detailed}
         find={find.transcript}
         logRef={logRef}

@@ -304,6 +304,7 @@ beforeEach(() => {
   asked.length = 0
   handlers.clear()
   answers = {
+    'layout.get': () => ({ projectId: 'alpha', revision: 0, layout: { nodes: [], viewport: { x: 0, y: 0, zoom: 1 } } }),
     'orchestrator.view': () => ({ view: view() }),
     'orchestrator.open': () => view(),
     'agent.send': () => undefined,

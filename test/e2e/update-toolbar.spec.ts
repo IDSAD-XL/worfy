@@ -295,7 +295,7 @@ test('an Available update puts a dot on the version chip; "Update worfy" builds 
   await expect(popover).toBeHidden()
   // At once: the version gives way to the spinner and the words, before main has answered.
   await expect(chip).not.toHaveText(/^v/u)
-  await expect(chip.locator('.w-update-spinner')).toBeVisible()
+  await expect(chip.locator('.w-spinner')).toBeVisible()
   // The build holds at `pnpm install`: the step is on the chip itself, the time in its tooltip.
   await expect(chip).toHaveText('Updating · 2/3 Installing dependencies')
   await expect(chip).toHaveAttribute('data-update', 'building')
@@ -334,7 +334,7 @@ test('an Available update puts a dot on the version chip; "Update worfy" builds 
   await snapshots(window, footer, 'update-building-install')
   // Reduced motion: the spinner stands still.
   await window.emulateMedia({ reducedMotion: 'reduce' })
-  expect(await chip.locator('.w-update-spinner').evaluate((element) => (element as unknown as { ownerDocument: { defaultView: { getComputedStyle(element: unknown): { animationName: string } } } }).ownerDocument.defaultView.getComputedStyle(element).animationName)).toBe('none')
+  expect(await chip.locator('.w-spinner').evaluate((element) => (element as unknown as { ownerDocument: { defaultView: { getComputedStyle(element: unknown): { animationName: string } } } }).ownerDocument.defaultView.getComputedStyle(element).animationName)).toBe('none')
   await window.emulateMedia({ reducedMotion: null })
   writeFileSync(installRelease, '')
   await expect(chip).toHaveText('Updating · 3/3 Building app')

@@ -7,11 +7,12 @@
 // out in the tile. A window of a Linked machine shows the pictures of that Machine (ticket 13, result-files.ts) and
 // takes none; a Linked machine whose worfy sends no pictures: «Preview on the other Machine»; a file that does not come
 // says why there, and is asked for again (useResultFile, worfy-polish ticket 495).
-import { useSyncExternalStore, useState, type SyntheticEvent } from 'react'
+import { useSyncExternalStore, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { CARD_PICTURE_FILE_PATTERN, cardPictureUrl, pictureAtWidth, resultFileUrl, TILE_PICTURE_WIDTH, type PictureTheme } from '../../shared/images'
 import type { Result } from '../../shared/results/result'
 import { prototypeOf } from '../../shared/results/rules'
 import { evidenceFileAt } from '../../shared/workflow/evidence'
+import { SkeletonPicture } from '../theme/kit/Skeleton'
 import { CardSnapshot } from './CardSnapshot'
 import { linkedMachineLabel, useResultFile } from './result-files'
 import { DARK_THEME, resultAge } from './results-tiles'
@@ -82,6 +83,9 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
   const { failed: broken, reason, onError } = useResultFile(typeof label === 'string')
   // The address that did not load: of a screenshot, that of the theme shown (its `source`).
   const imageError = ({ currentTarget }: SyntheticEvent<HTMLImageElement | HTMLVideoElement>): void => onError(currentTarget.currentSrc || currentTarget.src)
+  // The address whose picture has come: until then its outline shows in its place (worfy-polish ticket 621).
+  const [arrived, setArrived] = useState<string | null>(null)
+  const onTheWay = (src: string): ReactNode => (arrived === src ? null : <SkeletonPicture />)
   const { image } = result
   // A Linked machine whose worfy sends no pictures (older than worfy-results ticket 13), one whose file did not come, and
   // one without a machine label.
@@ -103,8 +107,9 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
       return (
         <>
           <picture className="w-results__picture" data-testid="result-picture">
-            <img className="w-results__image" src={src} alt="" onError={imageError} />
+            <img className="w-results__image" src={src} alt="" onLoad={() => setArrived(src)} onError={imageError} />
           </picture>
+          {onTheWay(src)}
           {snapshot}
         </>
       )
@@ -126,7 +131,8 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
   if (result.kind === 'clip') {
     return (
       <span className="w-results__clip" data-testid="result-clip">
-        <video className="w-results__image" src={src} muted preload="metadata" aria-hidden="true" tabIndex={-1} onError={imageError} />
+        <video className="w-results__image" src={src} muted preload="metadata" aria-hidden="true" tabIndex={-1} onLoadedMetadata={() => setArrived(src)} onError={imageError} />
+        {onTheWay(src)}
         <span className="w-results__play" data-testid="result-play" aria-hidden="true">
           ▶
         </span>
@@ -144,11 +150,14 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
   const version = image.commit === null ? Date.parse(result.at) : null
   const sized = (url: string): string => (label === null ? pictureAtWidth(url, TILE_PICTURE_WIDTH, version) : url)
   return (
-    <picture className="w-results__picture" data-testid="result-picture">
-      {dark === null ? null : <source media={DARK_THEME} srcSet={sized(dark)} />}
-      {/* Decoded off the main thread, so a scroll past large screenshots does not wait for them (worfy-polish ticket 225). */}
-      <img className="w-results__image" src={sized(src)} alt="" decoding="async" loading="lazy" onError={imageError} />
-    </picture>
+    <>
+      <picture className="w-results__picture" data-testid="result-picture">
+        {dark === null ? null : <source media={DARK_THEME} srcSet={sized(dark)} />}
+        {/* Decoded off the main thread, so a scroll past large screenshots does not wait for them (worfy-polish ticket 225). */}
+        <img className="w-results__image" src={sized(src)} alt="" decoding="async" loading="lazy" onLoad={() => setArrived(src)} onError={imageError} />
+      </picture>
+      {onTheWay(src)}
+    </>
   )
 }
 

@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from 'react'
 import type { UpdateSnapshot } from '../../shared/ipc/update'
 import { buildVersionTooltip, numberedVersion } from '../../shared/version-number'
+import { Spinner } from '../theme/kit/Spinner'
 import { buildStepText, elapsedText, updateVersionLabel, useTicking, useUpdateStore } from './store'
 import { UPDATE_TEXT, updateSignal, type Phase } from './update-signal'
 
 // What the version chip of the footer (shell/footer/VersionChip.tsx) shows for an Update snapshot: see
 // UpdateChip.tsx, whose comment names each case.
 
-/** The spinner of an Update under way; it stands still with reduced motion (shell.css). */
-const spinner = <span className="w-update-spinner" aria-hidden="true" />
+/** The ring of an Update under way, in place of the dot. */
+const spinner = <Spinner size={8} />
 
 export interface ChipFace {
   /** What the chip shows: the version, or the spinner and the step of an Update under way. */
