@@ -210,7 +210,7 @@ a picture, a file of its data. In Silent mode there is no branch to compare, so 
 | `not-supported` | The places `page` and `terminal` and any `version` but 1: names kept for later |
 | `hash` | The item has other words now, so the recipe may be about something else. Not told of a ticked item |
 | `missing` | No such picture, folder of data, Ticket or ADR. The letter case of a name counts on every system |
-| `not-in-git` | A picture or a file of the data is on this disk alone, untracked or ignored; the line names the `git add` that mends it. In Silent mode only when the Workflow folder is a repository itself |
+| `not-in-git` | A recipe, a picture or a file of the data is on this disk alone, untracked or ignored; the line names the `git add` that mends it. In Silent mode only when the Workflow folder is a repository itself |
 | `section` | The heading is not in the document, or stands there more than once |
 | `link` | A recipe no line names; a line without its file; the recipe of another item; a line at an item that is not manual. A rework Ticket may name the recipe of the item it reworks |
 

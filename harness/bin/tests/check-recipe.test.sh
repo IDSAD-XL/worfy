@@ -151,10 +151,10 @@ finds "link: the recipe of another item" "demo/issues/11-meter.md:12: link: 11-2
 sed 's/(by hand) The meter/The meter/' "$D/issues/11-meter.md" >"$T/m" && cp "$T/m" "$D/issues/11-meter.md"
 recipe 11-2.json "$(hash_of "The meter reads well in both themes.")" "$APP"
 finds "link: an item that is not manual" "demo/issues/11-meter.md:10: link: item 2 is not a manual item"
-printf '{}' >"$C/meter.json"
+printf '{}' >"$C/meter.json"; git -C "$R" add .scratch
 finds "link: a file name that is none of a recipe" "demo/checks/meter.json: link: the name is not <NN>-<item>.json, the ticket and the number of its item" \
     "demo/checks/meter.json: form: version: is missing"
-cp "$C/11-8.json" "$C/12-1.json"
+cp "$C/11-8.json" "$C/12-1.json"; git -C "$R" add .scratch
 finds "missing: the ticket of a recipe" "demo/checks/12-1.json: missing: there is no ticket $N12 in this epic"
 awk '/11-2.json/ { print "  - check: checks/11-2.json"; print } { print }' "$D/issues/11-meter.md" >"$T/m" && cp "$T/m" "$D/issues/11-meter.md"
 finds "a check line that is no path, and a second one" "demo/issues/11-meter.md:10: link: the check line is no path of a recipe: expected \"../checks/<NN>-<item>.json\"" \
@@ -192,6 +192,8 @@ git -C "$R" rm -q --cached .scratch/demo/evidence/x-dark.png
 finds "not-in-git: a picture nobody added" "demo/checks/11-3.json: not-in-git: open.files[1].path: demo/evidence/x-dark.png is on this disk alone: \`git add\` it and commit it with the recipe"
 printf '*.png\n' >"$R/.gitignore"; git -C "$R" rm -q --cached .scratch/demo/evidence/x-dark.png
 finds "not-in-git: a picture git ignores" "demo/checks/11-3.json: not-in-git: open.files[1].path: demo/evidence/x-dark.png is on this disk alone, git ignores it: \`git add -f\` it and commit it with the recipe"
+git -C "$R" rm -q --cached .scratch/demo/checks/11-8.json
+finds "not-in-git: the recipe itself" "demo/checks/11-8.json: not-in-git: demo/checks/11-8.json is on this disk alone: \`git add\` it and commit it with the ticket"
 printf 'x' >"$C/data/half-full/new.txt"; printf 'x' >"$C/data/half-full/project/newer.txt"
 finds "not-in-git: files of the data, in one line" "demo/checks/11-2.json: not-in-git: data: demo/checks/data/half-full holds 2 files that are on this disk alone, the first is new.txt: \`git add\` them and commit them with the recipe"
 printf 'x' >"$D/evidence/new.png"; git -C "$R" add .scratch/demo/evidence/new.png
@@ -254,7 +256,7 @@ rm -f "$D/evidence/x-dark.png"; changed "a picture that is deleted" 1 1
 printf '# The spec\n\n## Level\n' >"$D/spec.md"; changed "a heading of the spec that is renamed" 1 1
 printf '\n' >>"$R/decisions/0007-text.md"; changed "a decision record" 1
 printf '\n' >>"$D/issues/11-meter.md"; changed "the ticket that names them all" 7 1
-cp "$C/11-8.json" "$C/12-1.json"; changed "a new file, not in git yet" 1 1
+cp "$C/11-8.json" "$C/12-1.json"; changed "a new file, not in git yet: that, and no such ticket" 1 2
 rm -f "$C/11-7.json"; changed "a recipe that is deleted: its line is left" 0 1
 git -C "$R" checkout -q -b branch; printf '\n' >>"$C/11-7.json"; git -C "$R" commit -q -a -m change; changed "a commit of the branch, by the base of the profile" 1
 git -C "$R" checkout -q -f branch; run "$R" --changed --base branch
@@ -284,6 +286,7 @@ W="$T/sil-wf"; C="$W/.scratch/demo/checks"; mkdir -p "$W/.scratch/demo/issues" "
 printf '# A decision\n\n## Decided\n' >"$W/docs/adr/0007-text.md"
 printf '# 01: One\n\n## Done when\n\n- [ ] (manual) One.\n  - check: ../checks/01-1.json\n' >"$W/.scratch/demo/issues/01-one.md"
 recipe 01-1.json "$(hash_of "(manual) One.")" "$(text '{"from":"adr","adr":7,"section":"## Decided"}')"
+git -C "$W" add -A
 run "$T/sil"
 [ "$rc" -eq 0 ] && [ "$(cat "$T/out")" = "check-recipe: ok (1 recipes)" ] && ok "Silent mode: the recipes and the decision records of the Workflow folder" || bad "Silent mode: exit $rc $(cat "$T/out" "$T/err")"
 printf '# A decision\n' >"$W/docs/adr/0007-text.md"

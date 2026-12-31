@@ -326,7 +326,7 @@ relative, with `/`, and lead to a file or a folder, never through a symbolic lin
   of the section and the pictures too; without a branch (Silent mode, a tickets root outside git) all of them.
 - One line per finding, `<file>[:<line>]: <kind>: [<field>: ]<what is wrong>`. The kinds: `form`; `not-supported` — a place
   or a version kept for later; `hash` — the item has other words than the recipe was written for (not told of a ticked item);
-  `missing` — a picture, the data, a ticket, a decision record; `not-in-git` — a picture or a file of the data that is on
+  `missing` — a picture, the data, a ticket, a decision record; `not-in-git` — a recipe, a picture or a file of the data that is on
   this disk alone, untracked or ignored, with the `git add` that mends it (in Silent mode only when the Workflow folder is
   a repository itself); `section` — no such heading, or more than one; `link` —
   a recipe without its line, a line without its file, the recipe of another item, a line at an item that is not manual.
