@@ -14,6 +14,7 @@ import { AttentionCore } from '../../src/main/assistant/core/attention-core'
 import { attentionFileStore, attentionPaths } from '../../src/main/assistant/core/store'
 import { Duties } from '../../src/main/assistant/duties/duties'
 import { assistantMemoryPath, memoryFileStore } from '../../src/main/assistant/duties/memory'
+import type { Moving } from '../../src/main/assistant/home/app'
 import { NOT_ON_A_PHONE, NOT_THE_PAIR } from '../../src/main/assistant/home/caller'
 import { HomeForward } from '../../src/main/assistant/home/forward'
 import { digestOf, idOn, isForeign } from '../../src/main/assistant/home/ids'
@@ -37,19 +38,19 @@ import { assistantHomeViewHandlers, NOT_HERE, SCREEN_SPACING_MS } from '../../sr
 import { defineHandler, registerIpc } from '../../src/main/ipc/index'
 import { createLinkIpc, LinkPeer, notOpenRefusal } from '../../src/main/link/ipc-adapter'
 import { setErrorMasking } from '../../src/main/link/caller'
-import { errorTextForLinked, NOT_SHOWN } from '../../src/main/agent/client-events'
+import { errorTextForLinked, NOT_SHOWN, requestsForLinked } from '../../src/main/agent/client-events'
 import type { ActionJournalLine } from '../../src/shared/assistant/actions'
 import { ITEM_LINE_MAX, type AttentionEvent, type AttentionItem } from '../../src/shared/assistant/attention'
 import { SUMMARY_HOURS, type AssistantView } from '../../src/shared/assistant/window'
 import type { ScheduleFields } from '../../src/shared/schedules/schedule'
 import { agentSend } from '../../src/shared/ipc/agent'
 import { layoutGet } from '../../src/shared/ipc/layout'
-import { ALREADY_ANSWERED, HOME_OPS, phoneScreenSchema, SCREEN_OPS, worksOn, type PhoneScreen, type SentScreen } from '../../src/shared/ipc/assistant-home-view'
+import { ALREADY_ANSWERED, HOME_OPS, movesTo, phoneScreenSchema, SCREEN_OPS, worksOn, type PhoneScreen, type SentScreen } from '../../src/shared/ipc/assistant-home-view'
 import { definitionOf, IPC_CHANNEL_PREFIX, type IpcResult } from '../../src/shared/ipc/channels'
 import type { AccessLevel } from '../../src/shared/ipc/link'
 import { MAY_HAVE_BEEN_SENT, noAnswer, unreachable } from '../../src/shared/ipc/linked'
 import { sessionsNew } from '../../src/shared/ipc/sessions'
-import { BY_HAND, leaks, maskedSessions, TOKEN } from '../masked-sessions'
+import { BY_HAND, leaks, maskedSessions, PASSWORD, TOKEN } from '../masked-sessions'
 import { removeTestTree } from '../remove'
 
 vi.mock('electron', () => ({
@@ -248,8 +249,9 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord | null, own: {
   const projects: OwnProject[] = own.map((project) => ({ ...project, path: join(dir, project.name) }))
   for (const project of projects) mkdirSync(project.path)
   const now = (): number => clock.now
-  /** `stuck`: why the last try of a move from here failed. */
-  const machine = { record, stuck: null as string | null }
+  /** `stuck`: why the last try of a move from here failed; `coming`: a move here that is not done yet. */
+  const machine = { record, stuck: null as string | null, coming: null as { problem: string | null } | null }
+  const moving = (): Moving | null => (machine.record?.moving === true ? { to: 'there', problem: machine.stuck } : machine.coming === null ? null : { to: 'here', ...machine.coming })
   const core = new AttentionCore({
     now,
     store: attentionFileStore(attentionPaths((project) => join(dir, 'data', project), join(dir, 'data'))),
@@ -329,7 +331,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord | null, own: {
   })
   const unread: string[] = []
   const forward = new HomeForward({
-    pair: () => (machine.record === null ? null : { partner: machine.record.partner, here: isHomeHere(machine.record), moving: machine.record.moving === true ? { to: 'there', problem: machine.stuck } : null }),
+    pair: () => (machine.record === null ? null : { partner: machine.record.partner, here: isHomeHere(machine.record), moving: moving() }),
     self: () => ({ id, name, build: link.build[side] }),
     link: state,
     call: (_machine, channel, input) => link.call(there, channel, input),
@@ -355,6 +357,7 @@ async function worfyOn(side: Side, link: Link, record: HomeRecord | null, own: {
           self: () => ({ id, name }),
           nameOf: (machineId) => state(machineId).name,
           record: () => machine.record,
+          moving,
           section: () => section,
           sessions: () => masking.sessions,
           summary: () => summary,
@@ -1487,6 +1490,13 @@ describe('a phone', () => {
       mac.pauseOver()
       check()
     })
+  /** Whatever changed on `mac` so far has gone out: the section tells of a change after the work of the turn. */
+  const settled = async (mac: Worfy): Promise<void> => {
+    for (let turn = 0; turn < 3; turn++) {
+      await new Promise((done) => setTimeout(done, 0))
+      mac.pauseOver()
+    }
+  }
   const refusal = (words: string) => ({ ok: false, error: expect.stringContaining(words) as unknown })
 
   /** Claude Code asks in the chat of `mac` before it runs `command`; answers the id of what the person picked. */
@@ -1533,8 +1543,8 @@ describe('a phone', () => {
     const [own] = mac.window.view().questions!
     expect(asked).toEqual({
       ...own,
-      reason: 'The target is not known, near [redacted]',
-      input: { command: command.replace(TOKEN, '[redacted]'), env: { password: '[redacted]' }, lines: 200 },
+      reason: 'The target is not known, near ‹API_KEY_1›',
+      input: { command: command.replace(TOKEN, '‹API_KEY_1›'), env: { password: '‹PASSWORD_1›' }, lines: 200 },
     })
     expect(phone.screen()).not.toHaveProperty('asks')
     expect(leaks(phone.heard)).toEqual([])
@@ -1545,6 +1555,38 @@ describe('a phone', () => {
     expect(await picked).toBe('allow')
     await eventually(mac, () => expect(phone.screen()).not.toHaveProperty('questions'))
     expect(mac.window.view()).not.toHaveProperty('questions')
+  })
+
+  // The person allows what they read: a command inside a value runs too, and has to be seen. `shown`: a piece that stays.
+  const RUNS = '$(rm -rf $DIR/*)'
+  it.each<{ what: string; input: Record<string, unknown>; shown?: string; hidden?: string[] }>([
+    { what: 'a command in the value of a variable', input: { command: `API_TOKEN="${RUNS}" ./deploy.sh` }, shown: RUNS },
+    { what: 'a command in the value of an option', input: { command: `./deploy.sh --token "${RUNS}"` }, shown: RUNS },
+    { what: 'a command in back quotes', input: { command: 'DB_PASSWORD=`rm -rf $DIR/*` ./deploy.sh' }, shown: 'rm -rf $DIR/*' },
+    { what: 'a command in the header of a request', input: { command: `curl -H "Authorization: Bearer ${RUNS}" https://files.example.com` }, shown: RUNS },
+    { what: 'a value beside a command', input: { command: `API_TOKEN=${TOKEN} DB_PASSWORD="${PASSWORD}" ./deploy.sh "${RUNS}"` }, shown: RUNS, hidden: [TOKEN, PASSWORD] },
+    { what: 'a token in a URL and a file', input: { command: `git push https://robot:${PASSWORD}@git.example.com/shop && cat > .env <<EOF\nAPI_KEY=${TOKEN}\nEOF` }, hidden: [TOKEN, PASSWORD] },
+    {
+      what: 'a value under the name of a secret',
+      input: { 'X-Api-Key': 'Kq9x7Wz2Lm4T', Authorization: 'Kq9x7Wz3Lm4T', privateKey: 'Kq9x7Wz4Lm4T', pwd: 'Kq9x7Wz5Lm4T', 'API key': 'Kq9x7Wz6Lm4T', '\u043f\u0430\u0440\u043e\u043b\u044c': 'Kq9x7Wz7Lm4T' },
+      hidden: ['Kq9x7Wz'],
+    },
+    { what: 'a long password, and one with a token in it', input: { password: 'Kq9x7Wz2'.repeat(1_100), nested: { password: `${TOKEN} and Kq9x7Wz8` } }, hidden: ['Kq9x7Wz', TOKEN] },
+    { what: 'words behind a name of a secret', input: { command: 'pass=12 fail=1; grep -n token src/login.ts; npm run deploy -- --max-token 4096' }, shown: '--max-token 4096' },
+  ])('$what: the phone sees of a question what it sees of the same request of a Session', async ({ input, shown, hidden = [] }) => {
+    const { link, mac } = await alone()
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
+    const picked = asks(mac, '', { input, reason: `Because of ${typeof input.command === 'string' ? input.command : TOKEN}`, options: [{ id: 'allow', kind: 'allow', label: 'Allow' }, { id: 'host', kind: 'allow', label: `Allow ${TOKEN}.example` }] })
+    await eventually(mac, () => expect(phone.screen()?.questions).toHaveLength(1))
+    const session = { cwd: '/srv/shop', inputMasking: () => undefined, openRequests: () => mac.questions.open() } as unknown as Parameters<typeof requestsForLinked>[1]
+    expect(phone.screen()!.questions).toEqual(wire(requestsForLinked(mac.masking.sessions, session)))
+    const [asked] = phone.screen()!.questions!
+    expect(asked!.options.map(({ id, label }) => [id, label])).toEqual([['allow', 'Allow'], ['host', expect.stringMatching(/^Allow ‹[A-Z_]+_\d›\.example$/u)]])
+    if (shown !== undefined) expect((asked!.input as { command: string }).command).toContain(shown)
+    for (const value of [...hidden, TOKEN]) expect(JSON.stringify(phone.heard)).not.toContain(value)
+    mac.questions.cancel()
+    await picked
   })
 
   it('one question takes one answer: the second, from either side, changes nothing, and the phone hears «Already answered»', async () => {
@@ -1605,12 +1647,11 @@ describe('a phone', () => {
       await phone.open()
       const before = phone.heard.length
       phone.peer.setAccess(level)
-      mac.pauseOver()
       mac.core.ingest(question(`after-${level}`, SHOP))
-      mac.pauseOver()
+      await settled(mac)
       phone.peer.setAccess('all')
       mac.section.changed()
-      mac.pauseOver()
+      await settled(mac)
       expect(phone.heard, level).toHaveLength(before)
       await phone.open()
       expect(phone.screen()!.items.some(({ subject }) => subject.label === `after-${level}`)).toBe(true)
@@ -1637,7 +1678,7 @@ describe('a phone', () => {
     expect(await phone.call('assistantHome.steps', { messageIds: ['m-1'] })).toEqual(where)
     expect(await phone.do('send', { text: 'hi' })).toEqual(where)
     pc.section.changed()
-    pc.pauseOver()
+    await settled(pc)
     expect([phone.heard, mac.chat.asked, pc.chat.asked]).toEqual([[], [], []])
   })
 
@@ -1652,12 +1693,82 @@ describe('a phone', () => {
     expect(phone.heard.at(-1)!.screen).toBeNull()
     const told = phone.heard.length
     mac.section.changed()
-    mac.pauseOver()
+    await settled(mac)
     expect(phone.heard).toHaveLength(told)
     mac.machine.record = { partner: PC, home: MAC, on: true, version: 3 }
     mac.section.changed()
     await eventually(mac, () => expect(phone.heard.length).toBeGreaterThan(told))
     expect((phone.heard.at(-1)!.screen as PhoneScreen).conversation).toMatchObject([{ text: 'Before the move' }])
+  })
+
+  it('a move that hangs: neither computer sends the phone to the other one, each says where the Assistant goes and why it is not there', async () => {
+    const { link, mac, pc } = await pair()
+    const [onMac, onPc] = [phoneOf(link, 'mac'), phoneOf(link, 'pc')]
+    await onMac.open()
+    mac.machine.record = { partner: PC, home: PC, on: true, version: 2, moving: true }
+    mac.section.changed()
+    const moves = { screen: null, elsewhere: 'PC' }
+    await eventually(mac, () => expect(onMac.heard.at(-1)).toEqual({ n: expect.any(Number) as unknown, ...moves, moving: {} }))
+    // The PC took the record, and could not write what came with it.
+    pc.machine.coming = { problem: null }
+    for (const phone of [onMac, onPc]) {
+      for (const [channel, input] of [['assistantHome.open', undefined], ['assistantHome.steps', { messageIds: ['m-1'] }], ['assistantHome.do', { op: 'send', input: { text: 'hi' } }]] as const)
+        expect(await phone.call(channel, input), channel).toEqual({ ok: false, error: expect.stringMatching(/The Assistant is moving to PC$/u) as unknown })
+    }
+    expect(movesTo('PC')).toBe('The Assistant is moving to PC')
+
+    const reason = `PC could not write '/Users/ann/Library/Application Support/worfy/home.json' with ${TOKEN}`
+    mac.machine.stuck = reason
+    pc.machine.coming = { problem: reason }
+    const words = 'PC could not write [path] with [redacted]'
+    mac.section.changed()
+    await eventually(mac, () => expect(onMac.heard.at(-1)).toMatchObject({ ...moves, moving: { reason: words } }))
+    expect(movesTo('PC', words)).toBe(`The Assistant is moving to PC. Last try: ${words}`)
+    for (const phone of [onMac, onPc]) expect(await phone.open()).toEqual(refusal(movesTo('PC', words)))
+    // The other computer of the pair hears what it always did.
+    expect(await link.call('mac', 'assistantHome.open')).toEqual(refusal(NOT_HERE))
+
+    // It is there: each says so as before.
+    mac.machine.record = { partner: PC, home: PC, on: true, version: 2 }
+    mac.section.changed()
+    await eventually(mac, () => expect(onMac.heard.at(-1)).toEqual({ n: expect.any(Number) as unknown, ...moves }))
+    pc.machine.record = { partner: MAC, home: PC, on: true, version: 2 }
+    pc.machine.coming = null
+    expect(await onPc.open()).toMatchObject({ ok: true })
+    expect([mac.chat.asked, pc.chat.asked]).toEqual([[], []])
+  })
+
+  it('the tab Summary open on the phone while the Assistant leaves: nobody looks at it here any more, and it counts again once the phone says so', async () => {
+    const { link, mac } = await pair()
+    const phone = phoneOf(link, 'mac')
+    await phone.open()
+    expect(await phone.do('summary', { op: 'open' })).toMatchObject({ ok: true })
+    const [watcher] = mac.summary.open.mock.calls[0] as [unknown]
+    expect(mac.summary.close).not.toHaveBeenCalledWith(watcher)
+    mac.machine.record = { partner: PC, home: PC, on: true, version: 2 }
+    mac.section.changed()
+    await eventually(mac, () => expect(phone.heard.at(-1)).toMatchObject({ elsewhere: 'PC' }))
+    expect(mac.summary.close).toHaveBeenCalledWith(watcher)
+    // The person closes the tab meanwhile: this computer has no Assistant to ask, and needs none.
+    expect(await phone.do('summary', { op: 'close' })).toEqual(refusal(worksOn('PC')))
+    mac.machine.record = { partner: PC, home: MAC, on: true, version: 3 }
+    mac.section.changed()
+    await eventually(mac, () => expect(phone.heard.at(-1)!.screen).not.toBeNull())
+    expect(mac.summary.open).toHaveBeenCalledTimes(1)
+    expect(await phone.do('summary', { op: 'open' })).toMatchObject({ ok: true })
+    expect(mac.summary.open).toHaveBeenCalledTimes(2)
+  })
+
+  it('an error of a click: the phone reads no path of this computer; the other computer of the pair gets it as before', async () => {
+    const { link, mac, ids } = await pair()
+    const phone = phoneOf(link, 'mac')
+    const said = `EACCES: permission denied, open '/Users/ann/Library/Application Support/worfy/window.json' near ${TOKEN}`
+    vi.spyOn(mac.section, 'snooze').mockImplementation(() => {
+      throw new Error(said)
+    })
+    const click = { op: 'snooze', input: { itemId: ids.onMac.pc, choice: 'hour' } }
+    expect(await phone.call('assistantHome.do', click)).toEqual(refusal('EACCES: permission denied, open [path] near [redacted]'))
+    expect(await link.call('mac', 'assistantHome.do', click)).toEqual(refusal(said.replace(TOKEN, '[redacted]')))
   })
 
   it('what it may do is written out: every operation of the list, and the answer; the card over the Canvas of the computer is not its', async () => {

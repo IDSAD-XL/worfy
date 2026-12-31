@@ -93,6 +93,8 @@ export type ScreenOp = (typeof SCREEN_OPS)[number]
 export const ALREADY_ANSWERED = 'Already answered'
 /** What a phone is refused with on a Machine where the Assistant does not work; `name`: the one where it does. */
 export const worksOn = (name: string): string => `The Assistant works on ${name}`
+/** The same while it is on its way there and works nowhere; `reason`: why the last try failed. */
+export const movesTo = (name: string, reason?: string): string => `The Assistant is moving to ${name}${reason === undefined ? '' : `. Last try: ${reason}`}`
 
 /**
  * The Assistant's screen as the home gives it to the other Machine: without what is each Machine's own — what waits on its
@@ -123,6 +125,8 @@ const sentScreenSchema = z.object({
   screen: z.unknown(),
   /** To a phone alone, and `screen` is null then: the Assistant works on the Machine of this name from now on. It is said once. */
   elsewhere: z.string().optional(),
+  /** Beside `elsewhere`: it is only on its way there, and works nowhere yet; `reason`: why the last try failed. Said again when that changes. */
+  moving: z.object({ reason: z.string().optional() }).optional(),
 })
 export type SentScreen = z.output<typeof sentScreenSchema>
 

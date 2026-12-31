@@ -84,6 +84,7 @@ async function world() {
             self: () => ({ id: idOf(desk), name: desk.service.machine.name }),
             nameOf: (machineId) => desk.service.linkedMachines().find(({ id }) => id === machineId)!.name,
             record,
+            moving: () => null,
             section: () =>
               ({
                 view: () => viewOf(questions),

@@ -6,15 +6,15 @@
 //   machines never goes, for that is not this Machine's to give on; the offer to turn the Assistant on is each Machine's.
 // - Masking: the texts of an item, of a line of the journal and of a card go by the rules of their Project, as in
 //   `assistant.waiting`; those of the other Machine's own items came masked. The chat, the Summary and the rules are of no
-//   Project: every text goes through redactSecrets, and for these, and for a question a phone gets, it is all there is.
+//   Project: every text goes through redactSecrets, and for these it is all there is. A question a phone gets goes as the
+//   request of a Session does (requestOfNoSession).
 // - Names: outward() on what leaves, turn() on what comes, both by turnScreen() and turnInput(). No id with a source's text in it goes.
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import { foreignOf } from '../../../shared/assistant/foreign'
-import type { ChatQuestion, JournalRow, OpenTarget, PrepareView, StartedView, WindowItem, WindowProposal } from '../../../shared/assistant/window'
+import type { JournalRow, OpenTarget, PrepareView, StartedView, WindowItem, WindowProposal } from '../../../shared/assistant/window'
 import type { HomeOp, HomeScreen, PhoneScreen, ScreenOp } from '../../../shared/ipc/assistant-home-view'
-import { REDACTED, redactSecrets } from '../../../shared/terminal-ai/redact'
-import { maskedQuote, type LinkedText } from '../../agent/client-events'
-import { maskedData } from '../../agent/session/masking'
+import { redactSecrets } from '../../../shared/terminal-ai/redact'
+import { maskedQuote, requestOfNoSession, type LinkedText } from '../../agent/client-events'
 import { bareStrip } from '../window/steps'
 import { publicItemId } from '../public-id'
 import { journalId, type AssistantWindow } from '../window/view'
@@ -23,24 +23,16 @@ import { journalItemText, lineOf, sessionOfItem, sessionOfLine, type Hide } from
 
 type TextsOf = (owner: { id: string | null; cwd: string }) => LinkedText
 
-/** Hides the secrets in a text of a call; a text that is one by the name of its field alone, `{ password: … }`, goes whole. */
-const hideOfCall = (text: string, field?: string): string => {
-  const hidden = redactSecrets(text)
-  if (field === undefined || hidden.startsWith(REDACTED)) return hidden
-  const name = JSON.stringify(field)
-  return redactSecrets(`${name}:${JSON.stringify(text)}`).startsWith(`${name}:"${REDACTED}`) ? REDACTED : hidden
-}
+/** What a path starts with: a folder at the root with something in it, `~/`, a drive, a share. Not the path of a URL. */
+const PATH_START = String.raw`(?:file:\/\/)?(?:(?<![\p{L}\p{N}_/.~\\-])(?:~?\/(?!\/)[^\s/'"\u0060]+\/|~\/|[A-Za-z]:[\\/]|\\\\(?!\\))|(?<=file:\/\/)\/)`
+/** One in quotes, up to the last quote of its line, for a name may hold one; and one without, which has no mark of its end but `: ` and `, `. */
+const PATHS = new RegExp(String.raw`(['"\u0060])${PATH_START}[^\n]*\1|${PATH_START}(?:(?![:,] )[^\n'"\u0060])*`, 'gu')
 
 /**
- * A question of the chat as a phone gets it: every field of it, one this worfy gets later too, for the person must see all
- * that Allow lets go. Its texts are hidden as those of the chat are; what the answer is given by stays.
+ * An error for a phone without the paths of this computer in it: they name the person, and nothing there opens them. It may
+ * take a word that stands behind a path, as no mark ends one.
  */
-const questionOut = (question: ChatQuestion): ChatQuestion => ({
-  ...(maskedData(question, hideOfCall) as ChatQuestion),
-  type: question.type,
-  requestId: question.requestId,
-  options: question.options.map(({ id, kind, label }) => ({ id, kind, label: redactSecrets(label) })),
-})
+export const withoutPaths = (words: string): string => words.replace(PATHS, '[path]')
 
 /**
  * The screen now, with the ids of this Machine still: turnScreen() gives them the names that may leave. `to`: a phone gets
@@ -171,8 +163,9 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf, to: 'pair
     ...(compacting === undefined ? {} : { compacting }),
     // The name, the state and the time of each step. What was run, and what came of it, stays here as a question does.
     ...(work === undefined ? {} : { work: bareStrip(work) }),
-    // What is asked, a command, goes to a phone alone, which answers it too; the other Machine of the pair does not.
-    ...(questions.length === 0 ? {} : to === 'phone' ? { questions: questions.map(questionOut) } : { asks: questions.length }),
+    // What is asked, a command, goes to a phone alone, which answers it too; the other Machine of the pair does not. Every
+    // field of it goes, one this worfy gets later too: the person has to see all that Allow lets go.
+    ...(questions.length === 0 ? {} : to === 'phone' ? { questions: questions.map(requestOfNoSession) } : { asks: questions.length }),
   }
 }
 
