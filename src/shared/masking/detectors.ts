@@ -27,6 +27,7 @@ import {
 import { findDumpValues } from './dumps'
 import { decoded } from './encoded'
 import { PLACEHOLDER } from './placeholders'
+import { commandAfter, partsOf, quoteBefore } from './value-end'
 import { FILE_OR_VERSION_OR_TIME, isNameOfSecret, MARK_AFTER_CODE, NOT_A_SECRET, spellingPattern, withoutClosingMarks } from './words'
 
 /** A value found in a text: `text.slice(start, end)`. */
@@ -438,8 +439,8 @@ function findAssignments(text: string, bareEnd: BareEnd): Found[] {
         : quotedEnd(text, doubleQuoted !== undefined ? '"' : "'", span[0], span[1])
     if (end === null) continue
     found.push({ start: span[0], end, type })
-    // A masked value is not read again for names: each character is read once.
-    pattern.lastIndex = end
+    // A masked value is not read again for names, each character is read once, but for a command in it.
+    pattern.lastIndex = commandAfter(text, span[0], end)
   }
   return found
 }
@@ -715,16 +716,58 @@ function optionValues(type: ValueType, names: string, wordIsText = false): Detec
       for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
         const [, doubleQuoted, singleQuoted, bare] = match
         const span = match.indices?.[doubleQuoted !== undefined ? 1 : singleQuoted !== undefined ? 2 : 3]
-        if (!span || !plausibleSecret(doubleQuoted ?? singleQuoted ?? bare ?? '', bare === undefined)) continue
+        if (!span) continue
+        let read = span[1]
+        if (!plausibleSecret(doubleQuoted ?? singleQuoted ?? bare ?? '', bare === undefined)) {
+          if (bare === undefined) continue
+          // A bracket of the shell behind the value says nothing of code: `x1y2;(rm -rf .)`, `(cd x; tool --password x1y2)`.
+          const value = text.slice(span[0], commandAfter(text, span[0], span[1]))
+          read = span[0] + (value.includes('(') ? value : trimEnd(value, ')')).length
+          if (!plausibleSecret(text.slice(span[0], read))) continue
+        }
         if (bare !== undefined && wordIsText && text[span[0] - 1] !== '=' && /^(?:--.*|[A-Za-z_]+[`.,:;!?)\]|]{0,4})$/.test(bare)) continue
-        const end = bare !== undefined ? bareEnd(span[0], span[1]) : quotedEnd(text, doubleQuoted !== undefined ? '"' : "'", span[0], span[1])
+        const end = bare !== undefined ? bareEnd(span[0], read) : quotedEnd(text, doubleQuoted !== undefined ? '"' : "'", span[0], span[1])
         if (end === null) continue
         found.push({ start: span[0], end, type })
-        pattern.lastIndex = end
+        pattern.lastIndex = commandAfter(text, span[0], end)
       }
       return found
     },
   }
+}
+
+/** A name or an option before a value that a substitution stands in or right behind: `NAME=x1y2$(…`, `--password "x1y2$(…`. Groups: the name (1), the option (2), the quote (3). */
+const BEFORE_SUBSTITUTION =
+  /(?:(?<![A-Za-z0-9_.$-])([A-Za-z_][A-Za-z0-9_.-]{0,127})=|(?<![A-Za-z0-9-])--((?:db-)?password|passwd|(?:(?:access|api|auth)-)?token|(?:client-)?secret|api-?key)(?:=|[ \t]{1,64}))("?)(?=[^\s"'`;&|]{0,200}(?:\$\(|`))/g
+const VALUE_WITH_ONE = /[^\s"']{0,256}/y
+const QUOTED_WITH_ONE = /[^"\n]{0,256}/y
+
+/**
+ * The parts of a value beside a command substitution, when the detectors take the whole of it for code: `x1y2z3w4` of
+ * `PASSWORD="x1y2z3w4$(rm -rf .)"`. One of them has to look like a secret with a digit: `TOKEN="build-$(date)"` has none.
+ */
+function findAroundSubstitutions(text: string, bareEnd: BareEnd): Found[] {
+  if (!/\$\(|`/.test(text)) return []
+  const found: Found[] = []
+  let readTo = 0
+  for (const { 0: head, 1: name = '', 2: option, 3: quote = '', index } of text.matchAll(BEFORE_SUBSTITUTION)) {
+    const type = secretType(option ?? name, option === undefined && name === name.toUpperCase())
+    if (type === null || index < readTo) continue
+    const start = index + head.length
+    const end = quote === '' ? bareEnd(start, readOn(text, start, VALUE_WITH_ONE)) : readOn(text, start, QUOTED_WITH_ONE)
+    if (end === null) continue
+    const parts = partsOf(text, start, end, quote === '' ? '' : '"')
+    const isWhole = parts.length === 1 && parts[0]?.start === start && parts[0].end === end
+    const isSecret = ({ start: from, end: to }: { start: number; end: number }): boolean => {
+      const value = text.slice(from, to)
+      return hasDigit(value) && !/\s/.test(value) && plausibleSecret(value, quote !== '')
+    }
+    // Nothing runs in it, so a name inside is one of the same text: each character is read once.
+    if (isWhole) readTo = end
+    if (isWhole || !parts.some(isSecret)) continue
+    found.push(...parts.map((part) => ({ ...part, type, ...(!isSecret(part) && { rest: true as const }) })))
+  }
+  return found
 }
 
 // ---- Private keys ----
@@ -1191,6 +1234,7 @@ const ADDING_DETECTORS: readonly Detector[] = [
   optionValues('PASSWORD', 'db-password', true),
   optionValues('TOKEN', '(?:access|api|auth)-token', true),
   optionValues('SECRET', 'client-secret', true),
+  { type: 'SECRET', find: findAroundSubstitutions },
 ]
 
 /** The values of command-forms.ts. They only widen or add to the finds of DETECTORS (findValues). */
@@ -1244,6 +1288,22 @@ function joinFinds(found: readonly Found[], more: readonly Found[]): Found[] {
 
 /** What stands after a value, not a piece of one: `;`, `.`, `)/`. */
 const MARKS_ONLY = /^[,;&|)}\]>/.:!\u2026]*$/
+
+/**
+ * `found` without what runs in the values of a command line (partsOf in value-end.ts): `rm` of `DB_PASSWORD=x1y2;rm -rf .` stays
+ * in sight. What stands behind a substitution in a value is a rest of it.
+ */
+export function withoutCommands<T extends Found>(text: string, found: readonly T[]): T[] {
+  return found.flatMap((find): T[] => {
+    const { start, end, type } = find
+    if (VALUE_TYPES[type] !== 'secrets' || type === 'PRIVATE_KEY') return [find]
+    const parts = partsOf(text, start, end, quoteBefore(text, start))
+    if (parts.length === 1 && parts[0]?.start === start && parts[0].end === end) return [find]
+    return parts
+      .filter((part) => !MARKS_ONLY.test(text.slice(part.start, part.end)))
+      .map((part) => ({ ...find, start: part.start, end: part.end, ...(part.start > start && { rest: true as const }) }))
+  })
+}
 
 /** The parts of `more` that no flag of `taken` covers, each a find, a `rest` when it is not the whole; their flags are set. */
 export function untakenParts(text: string, taken: Uint8Array, more: readonly Found[]): Found[] {
@@ -1304,7 +1364,8 @@ function findWords(text: string, words: readonly string[]): Found[] {
  * overlap, a dump column's value (dumps.ts) wins, then the one of the earlier detector, then the longer one. A
  * placeholder ‹TYPE_N› is never part of a find. A find of command-forms.ts is joined with those it overlaps. One of
  * ADDING_DETECTORS leaves them as they are and takes the rest of its value: `DB_PASSWORD=ab12)cd` is `ab12` and `)cd`. The
- * table then has `ab12` alone too, and HistoryMasker finds it in a later text.
+ * table then has `ab12` alone too, and HistoryMasker finds it in a later text. The commands in a find are cut off first
+ * (withoutCommands).
  */
 export function findValues(text: string, categories: ReadonlySet<MaskingCategory>, ownWords: readonly string[]): Found[] {
   const bareEnd = bareEnds(text)
@@ -1314,7 +1375,7 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
     .map((found) => ({ ...found, rank: -1 }))
   const candidates: (Found & { rank: number })[] = columns.concat(
     detectors.flatMap((detector, rank) =>
-      categories.has(VALUE_TYPES[detector.type]) ? detector.find(text, bareEnd).map((found) => ({ ...found, rank })) : [],
+      categories.has(VALUE_TYPES[detector.type]) ? withoutCommands(text, detector.find(text, bareEnd)).map((found) => ({ ...found, rank })) : [],
     ),
   )
   // `Kq9x@7Wz2@db.example.com` of a URL has no email in it: of `7Wz2@db.example.com` the part from the `@` on is left, a rest.
@@ -1329,7 +1390,7 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   // every kept find, quadratic on a text of thousands of finds.
   const taken = new Uint8Array(text.length)
   for (const match of text.matchAll(PLACEHOLDER)) taken.fill(1, match.index, match.index + match[0].length)
-  const forms = categories.has('secrets') ? findCommandForms(text, bareEnd).filter(({ start, end }) => !taken.subarray(start, end).includes(1)) : []
+  const forms = categories.has('secrets') ? withoutCommands(text, findCommandForms(text, bareEnd)).filter(({ start, end }) => !taken.subarray(start, end).includes(1)) : []
   const found: Found[] = []
   for (const { start, end, type, rest } of candidates) {
     if (taken.subarray(start, end).includes(1)) continue
@@ -1339,6 +1400,9 @@ export function findValues(text: string, categories: ReadonlySet<MaskingCategory
   const joined = joinFinds(found, forms)
   if (!categories.has('secrets')) return joined
   for (const { start, end } of joined) taken.fill(1, start, end)
-  const more = ADDING_DETECTORS.flatMap((detector) => detector.find(text, bareEnd))
+  const more = withoutCommands(
+    text,
+    ADDING_DETECTORS.flatMap((detector) => detector.find(text, bareEnd)),
+  )
   return [...joined, ...untakenParts(text, taken, more)].sort((a, b) => a.start - b.start)
 }

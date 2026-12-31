@@ -29,6 +29,7 @@ import {
   trimEnd,
   TYPED,
   untakenParts,
+  withoutCommands,
 } from './detectors'
 import { findNamedColumns } from './dumps'
 import { findNamed, namesIn } from './names'
@@ -460,10 +461,14 @@ function findPairs(text: string): Found[] {
 
     const pairStart = start - closing.length
     const pair: Pair = { name, environment, separator, before: text.slice(Math.max(0, pairStart - 8), pairStart) }
-    const add = (span: Span | null): void => {
+    const add = (span: Span | null, inBlock = false): void => {
       if (span === null) return
-      found.push({ ...span, type })
-      hiddenEnds.add(span.end)
+      const find: Found = { ...span, type }
+      // No shell reads a block of YAML.
+      for (const part of inBlock ? [find] : withoutCommands(text, [find])) {
+        found.push(part)
+        hiddenEnds.add(part.end)
+      }
     }
     const afterName = nameEnd + whole.length
     const at = separator === ':' && typed === undefined && spaceAfter !== '' ? readOn(text, afterName, YAML_TAGS) : afterName
@@ -475,7 +480,7 @@ function findPairs(text: string): Found[] {
       if (startOfLine(text, pairStart)?.[2] !== '' || !matchesAt(text, AFTER_VALUE, headEnd) || lines.isInCode(start)) continue
       const under = lines.startUnder(start)
       const value = under === null ? null : valueOfBlock(text, name, under)
-      add(value)
+      add(value, true)
       readTo = value?.end ?? readTo
       continue
     }
