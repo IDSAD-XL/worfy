@@ -1,0 +1,238 @@
+// Check recipes: the file beside a ticket that says what the worfy app opens for one manual item and where to look.
+// `<tickets root>/<epic>/checks/<NN>-<item>.json`, named by the line `- check: ../checks/<NN>-<item>.json` under the
+// item (lib/evidence.cjs). bin/check-recipe reads them with these rules; bin/TICKETS.md, "Check recipe", is the
+// description for people. The worfy app keeps a copy of the rules and is held to this one, word for word, by the shared
+// cases bin/tests/fixtures/recipe/cases.json: a change of a rule goes into both.
+//
+//   readRecipe(text)            {ok: true, recipe} | {ok: false, problems: [{kind, field, text}]}, sorted by field; kind is
+//                               "form" (the file is broken) or "not-supported" (a name or a version kept for later);
+//                               field is `look[0].see`, or "" for the file as a whole
+//   recipeNameOf(name)          {ticket, item} of a file name `<NN>-<item>.json`, or null
+//   recipePictureOf(epic, path) `<epic>/evidence/…` below the tickets root a path of `open.files` leads to, or null
+//   recipeDataOf(epic, path)    `<epic>/checks/…` below the tickets root `data` leads to, or null
+//   recipeIsStale(recipe, {hash, checked})  the recipe was written for other words than the item has now
+//   findSection(text, heading)  {ok: true, from, to} — the lines of the section, `to` exclusive — or {ok: false, reason}:
+//                               "no-section" or "ambiguous"
+//
+// Pure functions, no fs: what needs the disk is bin/check-recipe's. CommonJS, like evidence.cjs.
+"use strict"
+
+const RECIPE_PLACES = ["text", "pictures", "app"]
+// Names kept for later: a recipe with one of them is not broken, it is not supported yet.
+const RECIPE_PLACES_LATER = ["page", "terminal"]
+const RECIPE_CANNOT = ["machine", "account", "time", "system", "live"]
+const RECIPE_VIEWS = ["canvas", "session", "pipeline", "history", "pull-requests", "jira", "acceptance", "schedules", "story", "changes", "epic-overview", "week", "settings"]
+const RECIPE_THEMES = ["light", "dark"]
+const RECIPE_FILE_BYTES = 64 * 1024
+// The limits of the folder of `data`, all its files together.
+const RECIPE_DATA_FILES = 50
+const RECIPE_DATA_BYTES = 2 * 1024 * 1024
+const SOURCES = ["spec", "ticket", "adr", "epic"]
+const TITLE_MAX = 120
+const LINE_MAX = 200
+
+const ITEM = /^[0-9a-f]{16}$/u
+const COMMIT = /^[0-9a-f]{7,40}$/iu
+const HEADING_LINE = /^ {0,3}#{1,6}[ \t]+\S/u
+const NOT_ONE_LINE = /[\p{Cc}\u2028\u2029]/u
+const PICTURE = /[^/]\.(?:png|jpe?g|webp|gif)$/iu
+
+const MISSING = "is missing"
+const NOT_OBJECT = "expected an object"
+
+// --- the rules: a rule takes a value and its field and gives the problems, [[field, text], …] --------------------
+const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
+const why = (test) => (value, field) => {
+    const text = value === undefined ? MISSING : test(value)
+    return text === null ? [] : [[field, text]]
+}
+const line = (most) =>
+    why((v) => {
+        if (typeof v !== "string") return "expected text"
+        if (v.trim() === "") return "is empty"
+        if (NOT_ONE_LINE.test(v)) return "expected one line"
+        return v.length > most ? `is longer than ${most} characters` : null
+    })
+const matching = (pattern, wanted) => why((v) => (typeof v === "string" && pattern.test(v) ? null : `expected ${wanted}`))
+const oneOf = (list) => why((v) => (typeof v === "string" && list.includes(v) ? null : `expected one of ${list.join(", ")}`))
+const number = why((v) => (Number.isSafeInteger(v) && v >= 1 ? null : "expected a whole number from 1"))
+const heading = (value, field) => {
+    const found = line(Infinity)(value, field)
+    return found.length || HEADING_LINE.test(value) ? found : [[field, 'expected the whole heading line, marks included: "## …"']]
+}
+// The folder of the epic does not matter for the form: the path leads out of checks/ to its own evidence/ whatever its name.
+const picture = why((v) =>
+    typeof v === "string" && recipePictureOf("epic", v) !== null
+        ? null
+        : 'expected a picture of the evidence folder of this epic: "../evidence/<name>.png", also jpg, jpeg, webp, gif',
+)
+const dataFolder = why((v) => (typeof v === "string" && recipeDataOf("epic", v) !== null ? null : 'expected a folder inside checks/: "data/<name>"'))
+const optional = (rule) => (value, field) => (value === undefined ? [] : rule(value, field))
+const list = (entry, least, most) => (value, field) => {
+    if (value === undefined) return [[field, MISSING]]
+    if (!Array.isArray(value)) return [[field, "expected a list"]]
+    const size = value.length < least || value.length > most ? [[field, `expected ${least} to ${most} entries, got ${value.length}`]] : []
+    return [...size, ...value.flatMap((each, i) => entry(each, `${field}[${i}]`))]
+}
+const own = (value, key) => (Object.hasOwn(value, key) ? value[key] : undefined)
+// An object with the fields of `shape` and, unless it is `loose`, no other: a misspelt `not_real` must not pass in silence.
+const object = (shape, loose = false) => (value, field) => {
+    if (value === undefined) return [[field, MISSING]]
+    if (!isObject(value)) return [[field, NOT_OBJECT]]
+    const at = (key) => (field === "" ? key : `${field}.${key}`)
+    const extra = loose ? [] : Object.keys(value).filter((key) => !Object.hasOwn(shape, key))
+    return [...Object.keys(shape).flatMap((key) => shape[key](own(value, key), at(key))), ...extra.map((key) => [at(key), "no such field here"])]
+}
+// One of several shapes, told apart by the value of `key`, which is one of `names`.
+const oneShapeOf = (key, names, shapeOf) => (value, field) => {
+    if (!isObject(value)) return [[field, value === undefined ? MISSING : NOT_OBJECT]]
+    const wrong = oneOf(names)(own(value, key), `${field}.${key}`)
+    return wrong.length ? wrong : object({ [key]: () => [], ...shapeOf(value[key]) })(value, field)
+}
+
+// --- the shape of a recipe ------------------------------------------------------------------------------------------
+const known = () => [] // looked at before the shape is chosen
+const common = {
+    version: known,
+    item: matching(ITEM, "the hash of the item's text: 16 hex digits"),
+    title: line(TITLE_MAX),
+    written_for: matching(COMMIT, "a commit: 7 to 40 hex digits"),
+}
+const look = list(object({ do: line(LINE_MAX), see: line(LINE_MAX) }), 1, 3)
+const prepared = optional(list(line(LINE_MAX), 0, 5))
+const notReal = line(LINE_MAX)
+const TEXT_OPEN = {
+    spec: { section: heading },
+    ticket: { ticket: number, section: heading },
+    adr: { adr: number, section: heading },
+    epic: {},
+}
+const SHAPES = {
+    text: { open: oneShapeOf("from", SOURCES, (from) => TEXT_OPEN[from]), not_real: optional(notReal) },
+    pictures: { open: object({ files: list(object({ path: picture, theme: oneOf(RECIPE_THEMES) }), 1, 4) }), not_real: notReal },
+    app: {
+        open: oneShapeOf("view", RECIPE_VIEWS, (view) => (view === "session" ? { session: line(LINE_MAX) } : {})),
+        data: optional(dataFolder),
+        not_real: notReal,
+    },
+}
+const CANNOT_SHAPE = { ...common, cannot: oneOf(RECIPE_CANNOT), why: line(LINE_MAX) }
+
+const byField = (a, b) => (a.field === b.field ? 0 : a.field < b.field ? -1 : 1)
+const form = ([field, text]) => ({ kind: "form", field, text })
+const broken = (...problems) => ({ ok: false, problems: problems.sort(byField) })
+const later = (field, what) => broken({ kind: "not-supported", field, text: `${what} is not supported yet` })
+
+/** The recipe of the file `text`, or everything that is wrong with it, by field. */
+function readRecipe(text) {
+    if (Buffer.byteLength(text, "utf8") > RECIPE_FILE_BYTES) return broken(form(["", "is larger than 64 KB"]))
+    let raw
+    try {
+        raw = JSON.parse(text.replace(/^\uFEFF/u, ""))
+    } catch {
+        // Not the parser's own reason: it quotes the text of the file.
+        return broken(form(["", "is not JSON"]))
+    }
+    if (!isObject(raw)) return broken(form(["", NOT_OBJECT]))
+    const has = (key) => Object.hasOwn(raw, key)
+    if (!has("version")) return broken(form(["version", MISSING]))
+    if (typeof raw.version !== "number") return broken(form(["version", "expected the number 1"]))
+    // Another version has other fields: nothing more can be said of it.
+    if (raw.version !== 1) return later("version", raw.version)
+    if (has("cannot") && has("place")) return broken(form(["cannot", "a recipe has place or cannot, not both"]))
+    const place = own(raw, "place")
+    if (RECIPE_PLACES_LATER.includes(place)) return later("place", place)
+    let problems
+    if (has("cannot")) problems = object(CANNOT_SHAPE)(raw, "")
+    else if (RECIPE_PLACES.includes(place)) problems = object({ ...common, place: known, look, prepared, ...SHAPES[place] })(raw, "")
+    else {
+        // The place is not known: only the fields every recipe has are judged.
+        const wrong = has("place") ? oneOf(RECIPE_PLACES)(place, "place") : [["place", `${MISSING}: a recipe has place or cannot`]]
+        problems = [...wrong, ...object({ ...common, look: optional(look), prepared }, true)(raw, "")]
+    }
+    return problems.length ? broken(...problems.map(form)) : { ok: true, recipe: raw }
+}
+
+/** The ticket and the item a recipe's file name says, `<NN>-<item>.json`; null for another name. */
+function recipeNameOf(name) {
+    const m = /^(\d{2,})-([1-9]\d*)\.json$/u.exec(name)
+    return m ? { ticket: Number(m[1]), item: Number(m[2]) } : null
+}
+
+// `path` from the folder `from` of `epic`, as the parts of a path below the tickets root; null for one that is absolute, has
+// a `\`, a `:`, a space or a backtick, or leaves the tickets root.
+function resolved(epic, from, path) {
+    if (NOT_ONE_LINE.test(path) || /^\/|[\\:\s`]/u.test(path)) return null
+    const parts = [epic, from]
+    for (const part of path.split("/")) {
+        if (part === "" || part === ".") continue
+        if (part !== "..") parts.push(part)
+        else if (parts.pop() === undefined) return null
+    }
+    return parts
+}
+const below = (parts, epic, folder) => (parts !== null && parts.length >= 3 && parts[0] === epic && parts[1] === folder ? parts.join("/") : null)
+
+/** The picture a path of `open.files` names, `<epic>/evidence/…` below the tickets root; null when it is none there. */
+function recipePictureOf(epic, path) {
+    return PICTURE.test(path) ? below(resolved(epic, "checks", path), epic, "evidence") : null
+}
+
+/** The folder `data` names, `<epic>/checks/…` below the tickets root; null when it is not below the epic's checks/. */
+function recipeDataOf(epic, path) {
+    return below(resolved(epic, "checks", path), epic, "checks")
+}
+
+/** Whether the recipe was written for other words than the item has now; the recipe of a ticked item is not opened again. */
+function recipeIsStale(recipe, { hash, checked }) {
+    return !checked && recipe.item !== hash
+}
+
+// --- a section of a document: the rule the worfy app cuts a section out by ----------------------------------------------
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/u
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]|$)/u
+
+/**
+ * Where the section of `heading` — the whole heading line — lies in `text`, by line index (end exclusive): up to the next
+ * heading of its level or above. A `#` line inside a fenced code block is no heading; spaces at the end of the line do not
+ * count. This fence rule is the one of the app's reader of sections, which takes at most three spaces before a fence, so it
+ * is not lib/code-fence.cjs.
+ */
+function findSection(text, heading) {
+    const lines = text.replace(/^\uFEFF/u, "").split(/\r\n|\n|\r/u)
+    // The end of the last line starts no line of its own.
+    if (lines.at(-1) === "") lines.pop()
+    let open = null
+    const levels = lines.map((each) => {
+        const fence = FENCE.exec(each)?.[1]
+        if (open !== null) {
+            if (fence !== undefined && fence[0] === open[0] && fence.length >= open.length && each.trim() === fence) open = null
+            return 0
+        }
+        if (fence !== undefined) open = fence
+        return fence !== undefined ? 0 : (HEADING.exec(each)?.[1].length ?? 0)
+    })
+    const wanted = heading.trimEnd()
+    const at = lines.flatMap((each, i) => (levels[i] > 0 && each.trimEnd() === wanted ? [i] : []))
+    if (at.length !== 1) return { ok: false, reason: at.length ? "ambiguous" : "no-section" }
+    const from = at[0]
+    const next = levels.findIndex((level, i) => i > from && level > 0 && level <= levels[from])
+    return { ok: true, from, to: next < 0 ? lines.length : next }
+}
+
+module.exports = {
+    RECIPE_PLACES,
+    RECIPE_PLACES_LATER,
+    RECIPE_CANNOT,
+    RECIPE_VIEWS,
+    RECIPE_THEMES,
+    RECIPE_FILE_BYTES,
+    RECIPE_DATA_FILES,
+    RECIPE_DATA_BYTES,
+    readRecipe,
+    recipeNameOf,
+    recipePictureOf,
+    recipeDataOf,
+    recipeIsStale,
+    findSection,
+}

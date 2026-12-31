@@ -7,6 +7,7 @@
 //     - evidence: review pass · PR #1190 · - - · 3f2a1b9c
 //   - [ ] (manual) The canvas on the PC
 //     - needs: windows stable
+//     - check: ../checks/16-2.json
 //     - evidence: screenshot pass · `../evidence/16-canvas.webp` · windows installed · bacbbcef · scrub: 2026-11-04
 //
 // This is the second copy of the rules of harness/lib/evidence.cjs (spec of the worfy-evidence Epic, "Model"); the
@@ -36,6 +37,9 @@ const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/
 const CHECKBOX = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\]\s+(.*)$/
 const EVIDENCE = /^\s*[-*+]\s+evidence:(.*)$/
 const NEEDS = /^\s*[-*+]\s+needs:(.*)$/
+const CHECK = /^\s*[-*+]\s+check:(.*)$/
+/** The path of a Check recipe from the Ticket file (src/shared/acceptance/recipe.ts). */
+const RECIPE_PATH = /^\.\.\/checks\/\d{2,}-[1-9]\d*\.json$/
 const HEADING = /^#{1,6}\s/
 const FENCE = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})(.*)$/
 
@@ -177,9 +181,11 @@ export function itemState(item: ReadItem): Pick<EvidenceItem, 'state' | 'reason'
 /**
  * The checkbox items of the "done" section (the Profile's `tickets.done_section`, `## Done when` by default, and the
  * old Russian heading) in file order, each with its Evidence lines and its state. Every checkbox item of the
- * section, at any depth, is numbered from 1; an Evidence or needs line belongs to the nearest checkbox item above it.
+ * section, at any depth, is numbered from 1; an Evidence, needs or check line belongs to the nearest checkbox item above it.
  * An item's text is its text after the checkbox, with its continuation lines joined by one space. Lines in code
- * blocks are not read; a line that does not read goes into the item's `errors` as "line N: why".
+ * blocks are not read; a line that does not read goes into the item's `errors` as "line N: why". A check line that names no
+ * recipe, or a second one, does not: it would take the state `verified` from an item that is proved, and `check-recipe` of
+ * the Harness tells of it.
  */
 export function evidenceItems(markdown: string, headings: Pick<DocHeadings, 'doneSection' | 'manualMark'> = DEFAULT_DOC_HEADINGS): EvidenceItem[] {
   const pick = (value: string, fallback: string): string => value.trim() || fallback
@@ -215,12 +221,16 @@ export function evidenceItems(markdown: string, headings: Pick<DocHeadings, 'don
       const owner = items[items.length - 1]
       const evidence = EVIDENCE.exec(line)
       const needs = evidence ? null : NEEDS.exec(line)
-      if ((evidence || needs) && owner) {
+      const check = evidence || needs ? null : CHECK.exec(line)
+      if ((evidence || needs || check) && owner) {
         current = null
         if (evidence) {
           const read = parseEvidenceLine(evidence[1]!)
           if ('error' in read) owner.errors.push(`line ${no}: ${read.error}`)
           else owner.evidence.push({ ...read.fields, line: no })
+        } else if (check) {
+          const named = check[1]!.trim()
+          if (owner.check === undefined && RECIPE_PATH.test(named)) owner.check = named
         } else {
           const read = parseNeeds(needs![1]!)
           if ('error' in read) owner.errors.push(`line ${no}: ${read.error}`)

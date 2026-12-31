@@ -197,6 +197,7 @@ With `local-green` a green step 6 is the ticket's finish as far as code goes: ne
 (review) and step 11 (close, with the local merge), steps 8–10 are skipped.
 
 Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/step-6-manual-gui-checks.md` before an acceptance item that can only be checked by hand in the GUI, and before any screenshot or app launch for a check: it holds the rules for macOS and Windows — an agent started from inside an app never captures the screen through the OS.
+The ticket has an item with the manual mark, a decision too: read "A Check recipe for a manual item" there before the PR.
 
 ## 7. Review agents on the diff
 
