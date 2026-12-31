@@ -27,8 +27,12 @@ Source: review worfy-mobile/07, круг 2, «outside the diff»
 ## Готово, когда
 
 - [ ] Названные формы — test, красный без правки; слово команды видно, значение скрыто.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-value-end.test.ts --repeats 9` exit 0 · mac - · d8adaf3ce789e7da696281bd816365786234d786
 - [ ] Сравнение на корпусе: числа и каждая разница — в «Итог».
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-frozen.test.ts --repeats 9` exit 0 · mac - · d8adaf3ce789e7da696281bd816365786234d786
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: test-run pass · `pnpm lint` exit 0 · mac - · d8adaf3ce789e7da696281bd816365786234d786
+  - evidence: test-run pass · `pnpm typecheck` exit 0 · mac - · d8adaf3ce789e7da696281bd816365786234d786
 
 ## Итог
 
@@ -83,6 +87,16 @@ qmd: worfy-polish 353 (формы секрета в командной стро�
 - следующая настройка за командой не читается; значение рядом с подстановкой принято за код; email за командой в URL — остаток пароля.
 
 **Скорость.** 78 видов текста по 100 КБ: самый медленный 33 мс процессора, раньше 27 мс.
+
+**Проверено.** Семь изменённых файлов test-ов, каждый отдельно с `--repeats 9`; 87 файлов test-ов Masking и проверок всего репозитория; `plugin-neutral.test.sh`; типы, `pnpm lint`, `hermes-check`, `check-personal`: exit 0.
+
+**Не зелено: gate fast.** Три полных прогона на этом коммите, в каждом 46 713 test-ов прошли и один упал, каждый раз другой, не про Masking:
+
+- `insights-start.test.ts` — в окружении была `WORFY_INSIGHTS_URL` установленной worfy; без неё зелёный;
+- `docs-folder-later.test.ts` — watcher папки не успел; отдельно два раза зелёный, с `--repeats 9` красный;
+- `connect-project.test.tsx` — время вышло под нагрузкой; отдельно два раза зелёный.
+
+**Не проверено.** e2e и приложение на телефоне не запускались.
 
 ## Где в коде
 
