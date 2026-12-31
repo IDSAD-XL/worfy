@@ -157,6 +157,11 @@ export const OUTCOMES: Readonly<Record<string, OutcomeRule>> = {
   'acceptance.byUseNotYet': DONE,
   'actions.gateQueue': DONE,
   'actions.ownerCheck': DONE,
+  'actions.ownerChecks': ({ sent, refused: left }) => {
+    if (!Array.isArray(sent) || !Array.isArray(left)) return null
+    const why = list(left).map(fields).map(({ epic, num, item, reason }) => `item ${String(item)} of ${String(epic)} ${String(num)}: ${String(reason)}`)
+    return why.length === 0 ? done() : refused(`${sent.length} of ${sent.length + why.length} decisions went to the Orchestrator, the rest did not: ${why.join('; ')}`)
+  },
   'actions.prFollow': DONE,
   'actions.prReply': DONE,
   'actions.runWave': DONE,

@@ -64,14 +64,16 @@
 //   before the send. The Acceptance service (src/main/acceptance/service.ts) first checks the item — a manual item
 //   waiting for the owner, its text still the one the owner saw — and refuses otherwise, nothing sent; it keeps the
 //   decision as "Sent" (markSent) only once the text has gone. "Accept by use" sends all its checks in one message, the
-//   list form of the skill (ownerCheckList, worfy-polish ticket 602).
+//   list form of the skill (ownerCheckList, worfy-polish ticket 602); several decisions with words of their own go in one
+//   message too (ownerChecks, worfy-guided-acceptance ticket 04).
 //
 // The agent is then bound to what it was launched for, with source `launch` (resolve.ts): once
 // Claude Code has reported the session id that names its transcript, the Binding goes into
 // `<Project data folder>/bindings.json` (src/main/layout/bindings.ts), so it outlives a restart.
 // The Ticket's status is changed by the agent and the `ticket` script inside the skill, never here;
 // worfy sees the change through its watch on `.scratch` (ticket 10).
-import { emptyTemplateHint, OWNER_CHECK_AUTOPILOT_HINT, ownerCheckListText, ownerCheckState, prFollowState, prReplyState, runWaveState, shipTicketState, ticketNumber, type OwnerCheckDecision } from '../../shared/actions/render-template'
+import { dayOf } from '../../shared/acceptance/by-use'
+import { emptyTemplateHint, OWNER_CHECK_AUTOPILOT_HINT, ownerCheckListText, ownerChecksMessages, ownerCheckState, prFollowState, prReplyState, runWaveState, shipTicketState, ticketNumber, type OwnerCheckDecision, type OwnerCheckPlace } from '../../shared/actions/render-template'
 import type { SkippedTicket } from '../../shared/workflow/waves'
 import { waveWithContinuation } from '../../shared/autopilot/continuation'
 import type { BindingTarget } from '../../shared/binding/resolve'
@@ -107,10 +109,10 @@ import { errorForLinked } from '../link/caller'
 import { GATE_QUEUE, SentWaves, type WaveDeps, type WaveNow } from './sent-waves'
 
 /**
- * The live Session an action talks to, as far as it needs it. `keepUnmasked` (worfy-prompt-privacy ticket 03): absent,
- * the Session masks nothing.
+ * The live Session an action talks to, as far as it needs it. `keepUnmasked` and `maskedAnswer` (worfy-prompt-privacy ticket
+ * 03): absent, the Session masks nothing.
  */
-export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'> & Partial<Pick<Session, 'keepUnmasked'>>
+export type LaunchedSession = Pick<Session, 'send' | 'sdkId' | 'state'> & Partial<Pick<Session, 'keepUnmasked' | 'maskedAnswer'>>
 
 export interface LaunchDeps {
   /** The Project's repository root; throws for a Project that is not in the list. */
@@ -170,7 +172,12 @@ export interface LaunchDeps {
     /** Removes the file of a message that was not sent. */
     remove(file: string): void
   }
-  /** The clock, in ms: the age of a transcript's last record. Date.now by default. */
+  /**
+   * Whether the Harness the Project's Orchestrator runs with reads several decisions in one message (worfy-guided-acceptance
+   * ticket 04). Without it each goes in a message of its own.
+   */
+  readsOwnerChecks?(projectId: string): boolean | Promise<boolean>
+  /** The clock, in ms: the age of a transcript's last record, the day of the owner's decisions. Date.now by default. */
   now?(): number
 }
 
@@ -338,6 +345,21 @@ export interface OwnerCheckListResult extends OwnerCheckResult {
   /** Why each other one did not. */
   refused: readonly { check: OwnerCheckItem; why: string }[]
 }
+
+/** A decision of ownerChecks: with where the owner looked, for the rework Ticket of a Fail. */
+export type PlacedOwnerCheck = SeenOwnerCheck & { state?: OwnerCheckPlace | undefined }
+type ListedDecision = PlacedOwnerCheck & { itemHash: string }
+
+type CheckedItem = Pick<OwnerCheckDecision, 'epic' | 'num' | 'item'>
+
+export interface OwnerChecksResult {
+  /** The decisions that went. */
+  sent: CheckedItem[]
+  /** Why each other one did not. */
+  refused: (CheckedItem & { reason: string })[]
+}
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 export interface GateQueueResult {
   sessionId: string
@@ -692,6 +714,90 @@ export class ActionLauncher {
         }
       }
       return { sessionId, text, delivery, sent, refused }
+    }
+    const done = this.deciding.then(send)
+    this.deciding = done.catch(() => undefined)
+    return done
+  }
+
+  /**
+   * Several decisions of the owner, each with a verdict and words of its own, in one message (worfy-guided-acceptance ticket
+   * 04): refused as a whole as ownerCheck is, and when two are on one item. A decision the Acceptance service does not take
+   * is left out, with its reason. An Orchestrator whose Harness does not read them, and a template of the owner's own, get a
+   * message per decision, in the same order: `state` has no place there.
+   */
+  async ownerChecks(projectId: string, decisions: readonly PlacedOwnerCheck[]): Promise<OwnerChecksResult> {
+    if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
+    const { acceptance } = this.deps
+    if (acceptance === undefined) throw new Error('The Acceptance queue is not running: the decision has nowhere to be kept')
+    const at = ({ epic, num, item }: PlacedOwnerCheck): CheckedItem => ({ epic, num, item })
+    const twice = decisions.find((each, index) => decisions.findIndex((other) => other.epic === each.epic && other.num === each.num && other.item === each.item) !== index)
+    if (twice !== undefined) throw new Error(`Two decisions are on item ${twice.item} of ${twice.epic} ${ticketNumber(twice.num)}: nothing was sent`)
+    const template = this.deps.settings(projectId).actionTemplates.ownerCheck
+    if (!isActionConfigured(template)) throw new Error(emptyTemplateHint('ownerCheck'))
+    const { sessionId } = await this.deps.orchestrators.open(projectId)
+    if (sessionId === null) throw new Error('The Orchestrator has no Session')
+    const date = dayOf(this.deps.now?.() ?? Date.now())
+    const messagesOf = (listed: readonly ListedDecision[]): ReturnType<typeof ownerChecksMessages<ListedDecision>> => ownerChecksMessages({ template, date, decisions: listed })
+    const refused: OwnerChecksResult['refused'] = []
+    // Asked once it is open: the Vendor it runs on is settled then.
+    if (messagesOf([]) === null || (await this.deps.readsOwnerChecks?.(projectId)) !== true) {
+      const sent: CheckedItem[] = []
+      for (const each of decisions) {
+        try {
+          await this.ownerCheck(projectId, each)
+          sent.push(at(each))
+        } catch (error) {
+          // Nothing has gone, and nothing can while the Run goes on: refused as a whole, as one message is.
+          if (sent.length === 0 && this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT, { cause: error })
+          refused.push({ ...at(each), reason: reasonOf(error) })
+        }
+      }
+      return { sent, refused }
+    }
+    const send = async (): Promise<OwnerChecksResult> => {
+      const session = this.deps.registry.get(sessionId)
+      const taken: PlacedOwnerCheck[] = []
+      for (const each of decisions) {
+        try {
+          const { epic, num, item, itemText, verdict } = each
+          await acceptance.check(projectId, { epic, num, item, itemText, verdict })
+          taken.push(each)
+        } catch (error) {
+          refused.push({ ...at(each), reason: reasonOf(error) })
+        }
+      }
+      if (this.autopilot?.running(projectId) === true) throw new Error(OWNER_CHECK_AUTOPILOT_HINT)
+      const root = this.deps.projectRoot(projectId)
+      session.keepUnmasked?.(taken.flatMap(({ epic, num }) => workflowIdentifiers(epic, root, [{ epic, num, slug: '' }])))
+      // The words are masked as they were typed, before they stand in JSON, where a line break is `\n` and its `n` hides the start
+      // of a key or an address. As an answer is, not as a message: a slash at their start names no command. Throws
+      // MaskingUnreadable, and then nothing goes: no other text ever stands in for the owner's words.
+      const messages = messagesOf(taken.map((each) => ({ ...each, itemHash: itemTextHash(each.itemText), words: session.maskedAnswer?.(each.words) ?? each.words })))!
+      // The whole line stays as it is in send, the words in it too. A second look there would read them as JSON: the own word
+      // `nacme` found in `\nacme` leaves a lone backslash, and no decision of the message is read. A second look at the words
+      // alone would find what this one has.
+      session.keepUnmasked?.(messages.map(({ json }) => json))
+      const sent: PlacedOwnerCheck[] = []
+      // One after the other with no await between them: no Run starts and no Session closes in the middle.
+      for (const { text, decisions: listed } of messages) {
+        try {
+          session.send(text)
+          sent.push(...listed)
+        } catch (error) {
+          if (sent.length === 0) throw error
+          refused.push(...listed.map((each) => ({ ...at(each), reason: reasonOf(error) })))
+        }
+      }
+      for (const { epic, num, item, verdict } of sent) {
+        try {
+          await acceptance.markSent(projectId, { epic, num, item, verdict })
+        } catch (error) {
+          // As in ownerCheck: the text has gone.
+          console.warn(`[actions] ${projectId}: ${epic} ${ticketNumber(num)} item ${item} sent, but not kept as Sent`, error)
+        }
+      }
+      return { sent: sent.map(at), refused }
     }
     const done = this.deciding.then(send)
     this.deciding = done.catch(() => undefined)

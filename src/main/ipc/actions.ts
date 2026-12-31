@@ -1,12 +1,12 @@
 // Handlers of the `actions` domain (src/shared/ipc/actions.ts): "Ship ticket", "Run wave",
 // "Process gate queue" (this Machine's role from the app's gate queue reader, ./gate-queue.ts), "Draft replies", "Fix
 // checks", "Resolve conflicts" and "Address comments" (the app's PR inbox, Layouts, Bindings, Claude home, Orchestrators
-// and Session Nodes), "Record owner check" (the app's Acceptance service, ./acceptance.ts, keeps it as "Sent"; many of one click in one file, ../acceptance/list-file.ts), and the Tickets "Ship ticket" has a live Session for. The work itself is src/main/actions/launch.ts;
+// and Session Nodes), "Record owner check" (the app's Acceptance service, ./acceptance.ts, keeps it as "Sent"; many of one click in one file, ../acceptance/list-file.ts; several decisions at once in one message), and the Tickets "Ship ticket" has a live Session for. The work itself is src/main/actions/launch.ts;
 // here it is wired to the app's Projects, Sessions, Orchestrators and Bindings, and its changes go
 // to every client.
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { actionsGateQueue, actionsLaunches, actionsLaunchesChanged, actionsOwnerCheck, actionsPrFollow, actionsPrReply, actionsRunWave, actionsShipTicket, type LaunchesSnapshot } from '../../shared/ipc/actions'
+import { actionsGateQueue, actionsLaunches, actionsLaunchesChanged, actionsOwnerCheck, actionsOwnerChecks, actionsPrFollow, actionsPrReply, actionsRunWave, actionsShipTicket, type LaunchesSnapshot } from '../../shared/ipc/actions'
 import type { VendorId } from '../../shared/vendors/vendor'
 import { canNameLists, removeOwnerCheckList, writeOwnerCheckList } from '../acceptance/list-file'
 import { ActionLauncher, type PrFollowDeps } from '../actions/launch'
@@ -29,7 +29,7 @@ import { sharedGateQueue } from './gate-queue'
 import { defineHandler, emit, type HandlerModule } from './index'
 
 /** The handlers over a launcher; tests pass their own. */
-export function actionsHandlers(launcher: () => Pick<ActionLauncher, 'shipTicket' | 'runWave' | 'gateQueue' | 'prReply' | 'prFollow' | 'ownerCheck' | 'launched'>): HandlerModule {
+export function actionsHandlers(launcher: () => Pick<ActionLauncher, 'shipTicket' | 'runWave' | 'gateQueue' | 'prReply' | 'prFollow' | 'ownerCheck' | 'ownerChecks' | 'launched'>): HandlerModule {
   return [
     defineHandler(actionsShipTicket, ({ projectId, epic, num, near }) =>
       near ? launcher().shipTicket(projectId, epic, num, near) : launcher().shipTicket(projectId, epic, num),
@@ -39,6 +39,7 @@ export function actionsHandlers(launcher: () => Pick<ActionLauncher, 'shipTicket
     defineHandler(actionsPrReply, ({ projectId, repo, pr }) => launcher().prReply(projectId, repo, pr)),
     defineHandler(actionsPrFollow, ({ projectId, repo, pr, action, near }) => (near ? launcher().prFollow(projectId, repo, pr, action, near) : launcher().prFollow(projectId, repo, pr, action))),
     defineHandler(actionsOwnerCheck, ({ projectId, ...decision }) => launcher().ownerCheck(projectId, decision)),
+    defineHandler(actionsOwnerChecks, ({ projectId, decisions }) => launcher().ownerChecks(projectId, decisions)),
     defineHandler(actionsLaunches, ({ projectId }) => launcher().launched(projectId)),
   ]
 }
@@ -101,11 +102,20 @@ const appPrFollow: PrFollowDeps = {
  * Whether the Harness an Orchestrator on `vendor` runs with has the list form of the skill owner-check. Claude Code gets the
  * folder of this build's Harness from worfy (sessionHarnessPlugin), so its files say; with the old Harness it gets none. Codex
  * runs the plugin it installed itself, of a version worfy does not know at the click: the form with one check, which every version reads.
+ * `form`: the file of the skill that came with the form asked about, a list in a file (worfy-polish ticket 602) or decisions
+ * in the message (worfy-guided-acceptance ticket 04): record-list.cjs was there before it could read those.
  */
-export function readsOwnerCheckLists(vendor: VendorId, folder: () => string | null): boolean {
+export function readsOwnerCheckLists(vendor: VendorId, folder: () => string | null, form: 'record-list.cjs' | 'decisions.md' = 'record-list.cjs'): boolean {
   if (vendor !== 'claude') return false
   const dir = folder()
-  return dir !== null && existsSync(join(dir, 'skills', 'owner-check', 'record-list.cjs'))
+  return dir !== null && existsSync(join(dir, 'skills', 'owner-check', form))
+}
+
+/** readsOwnerCheckLists of the Project's Orchestrator, as it runs now. */
+async function orchestratorReads(projectId: string, form: Parameters<typeof readsOwnerCheckLists>[2]): Promise<boolean> {
+  // Loaded at the click, as src/main/ipc/project-instructions.ts does.
+  const [{ sessionHarnessPlugin }, { currentHarness }] = await Promise.all([import('../vendors/claude/options'), import('../harness/locate')])
+  return readsOwnerCheckLists(sharedOrchestrators().runsOn(projectId), () => sessionHarnessPlugin(currentHarness().kind), form)
 }
 
 /** The app's launcher, made on first use; Autopilot (src/main/ipc/autopilot.ts) sends its Waves through it too. */
@@ -133,15 +143,11 @@ export function sharedLauncher(): ActionLauncher {
       markSent: async (projectId, decision) => (await import('./acceptance')).appAcceptance().markSent(projectId, decision),
     },
     ownerCheckLists: {
-      readable: async (projectId) => {
-        if (!canNameLists(projectStore().dataDir(projectId))) return false
-        // Loaded at the click, as src/main/ipc/project-instructions.ts does.
-        const [{ sessionHarnessPlugin }, { currentHarness }] = await Promise.all([import('../vendors/claude/options'), import('../harness/locate')])
-        return readsOwnerCheckLists(sharedOrchestrators().runsOn(projectId), () => sessionHarnessPlugin(currentHarness().kind))
-      },
+      readable: async (projectId) => canNameLists(projectStore().dataDir(projectId)) && (await orchestratorReads(projectId, 'record-list.cjs')),
       write: (projectId, checks, items) => writeOwnerCheckList(projectStore().dataDir(projectId), checks, items, Date.now()),
       remove: removeOwnerCheckList,
     },
+    readsOwnerChecks: (projectId) => orchestratorReads(projectId, 'decisions.md'),
     now: appNow,
   })
   return shared

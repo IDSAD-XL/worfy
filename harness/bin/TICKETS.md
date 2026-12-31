@@ -223,7 +223,8 @@ for one release. `lib/evidence.cjs` holds the grammar and the state rules; `bin/
 - `- needs: <platform> [<copy>]` — optional, the item's requirement, written by the ticket's author.
 - `- check: ../checks/<NN>-<item>.json` — optional, the Check recipe of a manual item (the next section), written by the
   implementer. It changes neither the item's text nor its state: a line of another form, or a second one, is no
-  "unreadable evidence line"; `bin/check-recipe` tells of it.
+  "unreadable evidence line"; `bin/check-recipe` tells of it. A rework ticket of `owner-check` takes the line over with
+  the item, so the same place opens again.
 
 Every checkbox item of the section, at any depth, gets a number in file order from 1; an Evidence, needs or check line
 belongs to the nearest checkbox item above it. Code blocks are not read. The state of an item:

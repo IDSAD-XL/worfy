@@ -26,9 +26,10 @@ on another agent's report, not on a plan or an unattended run that carries no su
 stop. Never write `pass` on a Fail: the verdict is the one the owner gave, word for word, even when
 you think the item works.
 
-A command `/worfy:owner-check list <file>` brings many Passes in one message: read
-`${CLAUDE_PLUGIN_ROOT}/skills/owner-check/list.md` and do as it says (its script is
-`${CLAUDE_PLUGIN_ROOT}/skills/owner-check/record-list.cjs`). The rest of this file is the form with one
+A command `/worfy:owner-check list …` brings many decisions in one message. A number after `list`, and
+a block of JSON under it: read `${CLAUDE_PLUGIN_ROOT}/skills/owner-check/decisions.md`. The path of a file, a
+list of Passes: read `${CLAUDE_PLUGIN_ROOT}/skills/owner-check/list.md`. Do as that file says (the script of
+both is `${CLAUDE_PLUGIN_ROOT}/skills/owner-check/record-list.cjs`). The rest of this file is the form with one
 item.
 
 ## 1. The arguments and the owner's words
@@ -148,10 +149,10 @@ What its output means:
   `<private>` there. Tell the owner which kinds were replaced, never the values.
 - `rework ticket: <epic>/issues/<NN>-rework-…md` — Fail filed the rework ticket: its `Source:` line
   names the epic, the ticket, the item and the date, its "done" section is the same manual item with
-  its `needs:` line, and it has no blockers. Add the project's own sections to it (where in the code,
-  what happens) by the project's ticket conventions, in `language.docs`; keep its header lines and its
-  item as they are: a later Pass on that item reads them to record `owner-check pass` on the item it
-  reworks, and ticks that one too. `rework ticket already there: …` — this Fail filed it before.
+  its `needs:` and `check:` lines, and it has no blockers. A line `**State:** …` says where the owner
+  looked. Add the project's own sections to it (where in the code, what happens) by the project's
+  ticket conventions, in `language.docs`; keep its header lines and its item as they are: a later Pass
+  on that item reads them to record `owner-check pass` on the item it reworks, and ticks that one too. `rework ticket already there: …` — this Fail filed it before.
 - `note: … not recorded: …` — a Pass on a rework item could not reach the item it reworks (that ticket
   is gone, no item has the text now, the one that has it lacks the line of that Fail or failed by itself and has a rework of its own, or several have it and not exactly one of them waits after a Fail): tell the owner which item still waits for their word.
 

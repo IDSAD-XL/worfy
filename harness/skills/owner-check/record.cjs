@@ -1,10 +1,12 @@
 // Records the owner's decision on a manual item of a ticket: the block "owner-check: record the decision" of
 // SKILL.md beside this file runs it with the words that skill names, in their order. A file and not `node -e`: bash
 // on Windows cuts a command off after about 8,000 characters. record-list.cjs runs it once per item of a list, with a last
-// word `list`: there an item that is closed or failed by now is refused, since nobody looked at it again.
+// word `list`: there an item that is closed or failed by now is refused, since nobody looked at it again. For a list of
+// decisions the word is `decisions`, and after it comes the JSON of where the owner looked, for the rework ticket of a Fail.
 const fs = require("fs"), path = require("path"), os = require("os"), cp = require("child_process")
-const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, hash, date, mode] = process.argv.slice(2)
+const [root, epic, nn, itemArg, verdict, platform, copy, sha, wordsFile, hash, date, mode, stateArg] = process.argv.slice(2)
 const { parseDoneSection, itemState, itemTextHash, itemByHash } = require(path.join(root, "lib", "evidence.cjs"))
+const { RECIPE_PLACES, recipeNameOf } = require(path.join(root, "lib", "recipe.cjs"))
 const privacy = require(path.join(root, "lib", "privacy.cjs"))
 const { harnessHome } = require(path.join(root, "hooks", "eval-env.cjs"))
 const { takeTicketLock } = require(path.join(root, "lib", "ticket-lock.cjs"))
@@ -108,9 +110,9 @@ if (verdict === "pass" && isEpicLine(first.it)) {
     })
     if (waits.length) stop(`the owner accepts ${epic} as a whole after its other manual items, and these still wait: ${waits.join(", ")}`)
 }
-// The words: one line, no " · " (it splits the fields), personal data replaced by a stand-in.
+// The words: one line with no control character (a NUL cannot go on to `ticket`), no " · " (it splits the fields), personal data replaced by a stand-in.
 let words = wordsFile === "-" ? "" : fs.readFileSync(wordsFile, "utf8")
-words = words.split(/\r?\n/).map((l) => l.replace(/^\s*>\s?/, "")).join(" ").replace(/·/g, "-").replace(/\s+/g, " ").trim()
+words = words.split(/\r?\n/).map((l) => l.replace(/^\s*>\s?/, "")).join(" ").replace(/·/g, "-").replace(/[\s\p{Cc}]+/gu, " ").trim()
 const STAND_IN = { "home-path": "<home>", host: "<host>", "tailscale-ip": "<ip>", uuid: "<uuid>", email: "<email>", token: "<token>", deny: "<private>" }
 const personalWords = () => { try { return privacy.personal(harnessHome()).deny } catch (e) { stop(e.message) } }
 const privacyOptions = { hostname: os.hostname(), deny: personalWords() }
@@ -135,6 +137,34 @@ if (mode === "list") {
         if (it.checked) stop(`${at} is closed already`)
         if (state === "verified") stop(`${at} is proved already by another line, only its box is not ticked`)
     }
+}
+// One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing.
+const sameLine = (it, lineRef) => it.evidence.some((x) => x.kind === "owner-check" && x.verdict === verdict && x.ref === lineRef && x.platform === platform && x.copy === copy)
+// A message of decisions sent again after its Pass was recorded and the owner failed the item: that Pass must not tick it,
+// nor the item it reworks.
+const failedSince = (it, lineRef) => mode === "decisions" && verdict === "pass" && itemState(it).state === "failed" && sameLine(it, lineRef)
+if (failedSince(first.it, ref)) stop(`item ${itemArg} of ${epic} ${nn} has a Fail after this very Pass: it waits for its rework`)
+// Where the owner looked, as the line of a rework ticket: "" without it. Each part has a form of its own; one that has another
+// is left out with a note, for the decision counts more. A picture is named without a folder: it lies in worfy's data folder.
+const stateLine = (given) => {
+    if (!given) return ""
+    let state
+    try { state = JSON.parse(given) } catch { state = null }
+    if (!state || typeof state !== "object" || Array.isArray(state)) { console.log("note: the state is left out: it is no object"); return "" }
+    const text = (form) => (x) => typeof x === "string" && x.length <= 100 && form.test(x)
+    const parts = [
+        ["place", (x) => RECIPE_PLACES.includes(x), (x) => `place ${x}`],
+        ["step", (x) => [1, 2, 3].includes(x), (x) => `step ${x}`],
+        ["recipe", (x) => typeof x === "string" && x.startsWith("../checks/") && recipeNameOf(x.slice(10)) !== null, (x) => `recipe ${x}`],
+        ["build", text(/^[0-9a-f]{7,40}$/i), (x) => `build ${x}`],
+        ["picture", text(/^[A-Za-z0-9][A-Za-z0-9_-]*\.(?:png|jpe?g|webp)$/), (x) => `picture ${x} on the owner's Machine`],
+    ].flatMap(([name, fits, line]) => {
+        if (state[name] === undefined) return []
+        if (fits(state[name])) return [line(state[name])]
+        console.log(`note: the state goes without its ${name}: it has another form`)
+        return []
+    })
+    return parts.length ? `**State:** ${parts.join(" · ")}` : ""
 }
 // A ticket that is nothing but the owner's checks (an epic's acceptance ticket) has no PR whose merge would close it, so
 // the Pass that ticks its last item does. Only such a ticket: no `PR:`, no `Branch:`, not claimed by anyone, not blocked
@@ -162,8 +192,7 @@ const closeWhole = (e, n) => {
     console.log(`closed: ${e} ${n}: every item is ticked and no PR closes it`)
 }
 const done = new Set()
-// One owner-check line per decision: the same verdict, ref, platform and copy already there adds nothing. `read`: the item
-// as itemOf answered it.
+// Writes the line of the decision, once (sameLine), and on a Pass ticks the item. `read`: the item as itemOf answered it.
 const record = (e, n, read, lineRef) => {
     const k = read.it.index
     const want = itemTextHash(read.it.text)
@@ -173,7 +202,8 @@ const record = (e, n, read, lineRef) => {
     const { file, it, why } = itemOf(e, n, k, want, read.count)
     if (why && lineRef === ref) stop(why)
     if (why) return console.log(`note: not recorded: ${why}`)
-    if (it.evidence.some((x) => x.kind === "owner-check" && x.verdict === verdict && x.ref === lineRef && x.platform === platform && x.copy === copy))
+    if (lineRef !== ref && failedSince(it, lineRef)) return console.log(`note: the reworked item is not recorded: item ${k} of ${e} ${n} has a Fail after this very Pass`)
+    if (sameLine(it, lineRef))
         console.log(`already recorded: ${e} ${n} item ${k}, owner-check ${verdict}, nothing added`)
     else {
         const args = ["evidence", e, n, String(k), "owner-check", verdict, "--ref", lineRef, "--platform", platform, "--copy", copy]
@@ -222,16 +252,19 @@ if (verdict === "fail") {
     if (there) { console.log(`rework ticket already there: ${there}`); process.exit(0) }
     const next = String(Math.max(0, ...names.map((f) => Number((/^(\d+)-/.exec(f) || [])[1] || 0))) + 1).padStart(2, "0")
     const heading = (prof?.tickets?.done_section || "## Done when").replace(/^(?!#)/, "## ")
-    const it = first.it
+    const it = first.it, state = stateLine(stateArg)
     const body = [
         `# ${next}: Rework of ${epic} ${nnPad}, item ${found.index}`, "",
         "Type: task", "Status: open", "Blocked by: None — can start immediately",
         `${source} — ${path.basename(first.file)}`, "",
         `**What to build:** the owner checked item ${found.index} of ${epic} ${nnPad} on ${platform} ${copy} and it failed. ${IN_WORDS}`, "",
         `> ${words || NO_WORDS}`, "",
+        ...(state ? [state, ""] : []),
         heading, "",
         `- [ ] ${it.text}`,
-        ...(it.needs ? [`${it.indent}- needs: ${it.needs.platform}${it.needs.copy ? ` ${it.needs.copy}` : ""}`] : []), "",
+        ...(it.needs ? [`${it.indent}- needs: ${it.needs.platform}${it.needs.copy ? ` ${it.needs.copy}` : ""}`] : []),
+        // The item has the same words, so the hash in its Check recipe holds, and the same place opens again.
+        ...(it.check ? [`${it.indent}- check: ${it.check}`] : []), "",
     ]
     const name = `${next}-rework-${nnPad}-item-${found.index}.md`
     fs.writeFileSync(path.join(dir, name), body.join("\n"))
