@@ -370,7 +370,7 @@ the queue there is no strip, and the view is as described above; any item can st
 - **worfy can open these**: the change can be looked at, the recipe fits the text of the item, the item has no Sent mark,
   and its last Evidence line is not a `fail`. "Can be looked at" is wider than Ready to check: the Ticket is merged; or it
   waits for the owner; or it is open, nobody has taken it, everything it is blocked by is done, and each of its items
-  that is not manual is proved. So the acceptance Ticket of an Epic is offered once the Epic is ready for it. The groups of the
+  that is not manual is ticked. So the acceptance Ticket of an Epic is offered once the Epic is ready for it. The groups of the
   queue stay as they are;
 - **These need more than a screen**, with the reason: "Needs the PC" (or the Mac, the Linux machine), "Needs your
   sign-in", "Needs a week", "Needs macOS itself", "Needs a real Session". A check of worfy's own screens stands here too, "A

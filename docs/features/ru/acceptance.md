@@ -359,7 +359,7 @@ recipe — нет и полосы, вид такой, как описано вы
 
 - **worfy can open these**: изменение можно смотреть, recipe подходит к тексту пункта, у пункта нет отметки Sent, а последняя
   строка Evidence — не `fail`. «Можно смотреть» шире, чем Ready to check: Ticket влит; или он ждёт владельца; или он open, его никто
-  не взял, всё, что его блокирует, done, и каждый его не ручной пункт доказан. Поэтому Ticket приёмки Epic-а предлагается, когда
+  не взял, всё, что его блокирует, done, и каждый его не ручной пункт отмечен. Поэтому Ticket приёмки Epic-а предлагается, когда
   Epic к ней готов. Сами группы очереди прежние;
 - **These need more than a screen**, с причиной: «Needs the PC» (или Mac, машина с Linux), «Needs your sign-in», «Needs a
   week», «Needs macOS itself», «Needs a real Session». Здесь же стоят проверки экранов самой worfy, «A screen of worfy»: их worfy
