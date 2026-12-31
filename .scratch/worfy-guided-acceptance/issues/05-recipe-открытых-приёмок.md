@@ -1,7 +1,8 @@
 # 05: Recipe-ы открытых приёмок, «Prepare older checks» и страница документации
 
 Type: task
-Status: claimed 2026-12-31T14:41Z
+Status: done 2026-12-31T20:58Z
+PR: #3729
 Branch: worfy-guided-acceptance/05
 Blocked by: 03, 04
 Source: [spec.md](../spec.md), «Что это даст, честно»; «Кто готовит проверку»; «Часть 1: Ticket-ы этого Epic-а», 05
@@ -81,29 +82,39 @@ Source: [spec.md](../spec.md), «Что это даст, честно»; «Кт�
 
 - [ ] `check-recipe` по всем Epic-ам с новыми recipe-ами — exit 0; `evidence-check --changed` — exit 0.
   - evidence: test-run pass · `harness/bin/check-recipe` exit 0; `harness/bin/evidence-check --changed` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] Таблица «пункт — recipe — причина» в «Итоге»; сумма равна пересчитанному числу пунктов.
   - evidence: commit pass · docs(acceptance): a Check recipe for 91 waiting checks of the owner · - - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] Через неделю Ticket-а 01 прошло; число сломанных recipe-ов названо и меньше половины, иначе работа остановлена и вопрос у владельца.
 - [ ] Contract test: пять ответов двух Project-ов — два сообщения; `fail` несёт `state`, `pass` нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] Contract test: отказ одного пункта — он в итоге с причиной, остальных в файле подхода нет.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] Contract test: «Ask the agent» — одно сообщение с выбранными пунктами; во время Run-а ничего.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] Component test: двадцать первый пункт не отметить; окно работает с клавиатуры; фраза о Limits видна до нажатия.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-prepare.test.tsx` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] `link-access.test.ts`: новый канал — `local`, поимённо.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] e2e на fixture-ах с recipe-ами: решение, строка «принял Epic» и `cannot` стоят каждый в своей группе; снимки в обеих темах, 1280 и 700 px.
   - evidence: test-run pass · `playwright test test/e2e/acceptance-sitting.spec.ts --workers=1` exit 0, 2 passed · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937
   - evidence: screenshot pass · `../evidence/05-groups-1280-light.png` · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/05-groups-700-dark.png` · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/05-prepare-1280-dark.png` · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/05-prepare-700-light.png` · mac dev · 6718066f18df3a520dd52ee304d235e7b6298937 · scrub: 2026-12-31
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] `node scripts/check-feature-docs.mjs` — exit 0.
   - evidence: test-run pass · `node scripts/check-feature-docs.mjs` exit 0 · mac - · fb30a51fc63bc57fe35eaa50d575e381fbde563c
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 (lint, typecheck, every test); after the review the changed tests, types and lint exit 0 · mac - · 3bf1360d1545a5fc4331e149ffa4e4f8ee42bc7d
+  - evidence: review pass · PR #3726 · - - · 8ecd70086075d763a3ea7cafa59f3866f11b9907
 - [ ] `ci-ok` зелёный на head PR.
 
 ## Итог
