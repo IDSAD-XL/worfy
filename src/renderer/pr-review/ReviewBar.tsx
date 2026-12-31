@@ -15,6 +15,7 @@
 import { useId, useState } from 'react'
 import { submitPending, type ReviewDraft } from '../../shared/ipc/pr-review'
 import { Dialog } from '../theme/kit/Dialog'
+import { Spinner } from '../theme/kit/Spinner'
 import { draftCommitOf, EVENT_WORDS, openOutside, plural, short } from './review-store'
 
 /** Why Finish review is inactive while the Session writes. */
@@ -89,7 +90,7 @@ export function ReviewBar({ draft, count, canChange, moved, finishWhy, onStop, o
   if (writing)
     return (
       <footer className="w-pr-review-bar is-writing" role="status" data-testid="pr-review-bar" data-state="writing">
-        <span className="w-pr-review-bar__spin" aria-hidden="true" />
+        <Spinner size={12} />
         <span className="w-pr-review-bar__what">
           <b>Agent is writing the review…</b>
           <span className="w-changes__muted">

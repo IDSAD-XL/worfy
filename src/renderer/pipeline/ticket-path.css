@@ -56,24 +56,6 @@
   padding: var(--space-2) 0;
   color: var(--text-secondary);
 }
-.w-path__spinner {
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--border-strong);
-  border-top-color: var(--text-secondary);
-  border-radius: 50%;
-  animation: w-path-spin 0.9s linear infinite;
-}
-@keyframes w-path-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .w-path__spinner {
-    animation: none;
-  }
-}
 .w-path__empty,
 .w-path__failed {
   margin: var(--space-2) 0 0;

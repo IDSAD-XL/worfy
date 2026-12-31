@@ -323,23 +323,6 @@
   display: inline-flex;
   color: var(--text-muted);
 }
-/* A Project the window opens for the first time, while the one before it is still on screen (projects/switch-hold.ts):
-   a ring that turns in place of the icon, in its size, and the pointer of a wait over the views, which
-   is the sign while the sidebar is collapsed. */
-.w-project-switcher__opening {
-  box-sizing: border-box;
-  width: 13px;
-  height: 13px;
-  border: 1.5px solid var(--accent);
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: w-update-spin 0.9s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .w-project-switcher__opening {
-    animation: none;
-  }
-}
 /* For a screen reader only. */
 .w-project-switcher__said {
   position: absolute;
@@ -349,7 +332,9 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* By inheritance, not on every element: a rule on `*` would match the styles of a large Canvas again, twice a switch. */
+/* A Project the window opens for the first time, while the one before it is still on screen (projects/switch-hold.ts): the
+   pointer of a wait over the views, the sign while the sidebar is collapsed; its row has a ring in place of the icon.
+   By inheritance, not on every element: a rule on `*` would match the styles of a large Canvas again, twice a switch. */
 :root[data-opening-project] body,
 :root[data-opening-project] .react-flow__pane {
   cursor: progress;
@@ -603,29 +588,6 @@ html[data-platform='linux'] .w-sidebar__titlebar {
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
-}
-/* An Update under way (worfy-update ticket 16): a ring that turns in place of the dot, on the
-   version chip; it stands still with reduced motion, and the words beside it still say the step. */
-@keyframes w-update-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.w-update-spinner {
-  display: inline-block;
-  flex: none;
-  box-sizing: border-box;
-  width: 8px;
-  height: 8px;
-  border: 1.5px solid var(--accent);
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: w-update-spin 0.9s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .w-update-spinner {
-    animation: none;
-  }
 }
 /* The title shrinks first: a long Project name is cut with an ellipsis, the full name is in the title
    attribute, and the controls to the right stay whole. */

@@ -490,7 +490,7 @@ test('a pressed action shows its work: "Installing…" with a spinner, its row "
 
     const busy = harness.getByRole('button', { name: 'Installing…' })
     await expect(busy).toHaveAttribute('aria-disabled', 'true')
-    await expect(busy.locator('.w-update-spinner')).toHaveCount(1)
+    await expect(busy.locator('.w-spinner')).toHaveCount(1)
     await expect(harness.locator('.w-chip')).toHaveText('Running…')
     await expect(harness.getByTestId('first-run-progress')).toHaveText(/^Installing the Harness… \d+:\d\d$/)
     const again = health.getByRole('button', { name: 'Check again' })

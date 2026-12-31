@@ -1,6 +1,8 @@
 // The «Jump to latest» button of the Transcript (worfy-polish ticket 191): shown while the reader is
 // away from the bottom, marked once new rows came below, and the way back to following them. jsdom
 // lays nothing out, so the log's geometry is given here; frames and time are vitest's fake ones.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { showMessage, useMindMapFocus } from '../../src/renderer/product/node-chips'
@@ -90,6 +92,36 @@ afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+// worfy-polish ticket 621.
+describe('the end of the chat while its history is read', () => {
+  it('is where the outlines stood when the rows take their place', () => {
+    const { show } = open([], { read: { state: 'reading' } })
+    expect(screen.getByTestId('chat-loading')).toBeTruthy()
+    show(answers(0, 20), { read: undefined })
+    expect(screen.queryByTestId('chat-loading')).toBeNull()
+    expect(top).toBe(bottom())
+    // The outlines stand at the bottom of the log, as the last messages do.
+    const css = readFileSync(join(import.meta.dirname, '../../src/renderer/session/session.css'), 'utf8')
+    expect(/\.w-tr__loading \{([^}]*)\}/.exec(css)?.[1]).toMatch(/margin-top: auto;/)
+  })
+
+  it('stays when the earlier messages come over those of now', () => {
+    const { show } = open(answers(20, 40), { firstIndex: 20, read: { state: 'reading' } })
+    expect(top).toBe(bottom())
+    show(answers(0, 40), { firstIndex: 0, read: undefined })
+    expect(top).toBe(bottom())
+  })
+
+  it('leaves the row somebody reads in its place when the earlier messages come', () => {
+    const { show } = open(answers(20, 40), { firstIndex: 20, read: { state: 'reading' } })
+    scrollTo(500)
+    const where = () => screen.getByText('answer 25').closest('[data-item]')!.getBoundingClientRect().top
+    const before = where()
+    show(answers(0, 40), { firstIndex: 0, read: undefined })
+    expect(where()).toBe(before)
+  })
 })
 
 describe('the «Jump to latest» button', () => {

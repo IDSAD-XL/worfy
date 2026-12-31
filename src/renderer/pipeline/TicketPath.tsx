@@ -21,6 +21,7 @@ import { StageRowView } from '../flight-recorder/StageRow'
 import { formatDuration } from '../flight-recorder/store'
 import { invoke, readableReason, subscribe } from '../ipc'
 import { Popover } from '../theme/kit/Popover'
+import { Spinner } from '../theme/kit/Spinner'
 import { useTicketReturns } from './useTicketReturns'
 import './ticket-path.css'
 
@@ -165,7 +166,7 @@ function PathBody({ view, name, said, retry }: { view: View; name: string; said:
   if (view.kind === 'reading') {
     return (
       <div role="status" className="w-path__reading" data-testid="path-reading">
-        <span className="w-path__spinner" aria-hidden="true" />
+        <Spinner />
         Reading the path of {name}…
       </div>
     )

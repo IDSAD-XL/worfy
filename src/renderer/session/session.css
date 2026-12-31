@@ -22,6 +22,16 @@
   font-size: var(--text-13);
 }
 
+/* The outlines of a conversation whose Session is not known yet: at the bottom, as in its transcript. */
+.w-session__reading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 14px 24px var(--space-4) var(--space-4);
+}
+
 /* In the place of a transcript it is a row of the column: over it, it would take the clicks of what stands below (worfy-polish ticket 439). */
 .w-session__main > .w-session__empty {
   position: static;
@@ -1236,6 +1246,39 @@
   color: var(--text-muted);
 }
 
+/* The outlines of the last messages while the history is read (ChatRead.tsx): at the bottom, where those will stand. */
+.w-tr__loading {
+  flex: none;
+  margin-top: auto;
+}
+
+/* The messages before those of now are on their way: over the top of the log, in no room of its own. */
+.w-tr-reading {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: 0;
+}
+
+.w-tr-reading__words {
+  position: absolute;
+  top: var(--space-2);
+  right: 24px;
+  max-width: calc(100% - 48px);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--text-12);
+  line-height: 16px;
+}
+
 /*
  * One row of the log, and the space of the rows not drawn above and below the drawn ones (worfy-ui
  * ticket 22). Neither shrinks in the scrolled column; the space is never the element the browser
@@ -1262,6 +1305,9 @@
 }
 
 .w-tr__earlier-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 24px;
   box-sizing: border-box;
   padding: 0 10px;
