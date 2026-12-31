@@ -8,7 +8,7 @@
 // Machine» only when that Machine's worfy sends no such files; a file that does not come says why. The tiles are buttons, reached with Tab; a screen reader hears the kind, the title and the time of each.
 // The heading's «View all» opens Library (ticket 06, results/Library.tsx); under the tiles, the line «N Code stories since
 // yesterday →» — counted from the start of yesterday, absent when none came — opens it on Code stories only.
-// Until the list is read, the outlines of the tiles stand in their place, or why it was not read with Retry (worfy-polish
+// Until the list is read, the outlines of a row of tiles stand in their place, or why it was not read with Retry (worfy-polish
 // ticket 621). What it shows is results-tiles.ts; the list, results-store.ts; how a tile opens, open-result.tsx and
 // results-actions.ts.
 import { useState, type ReactNode } from 'react'
@@ -26,7 +26,7 @@ import { ResultOverlayView } from './ResultOverlay'
 import { ResultPicture } from './ResultPicture'
 import { resultsActions } from './results-actions'
 import { readResultsAgain, useResults, useResultsFailure } from './results-store'
-import { KIND_LABELS, pictureKey, resultAge, resultsLayoutOf, shownTiles, tileLabel, TILES_OF, type ResultsLayout } from './results-tiles'
+import { KIND_LABELS, pictureKey, resultAge, resultsLayoutOf, shownTiles, tileLabel, TILES_OF } from './results-tiles'
 import type { WorkSectionProps } from './work-sections'
 
 export interface ResultsListProps extends Omit<OpenResultContext, 'showOverlay'> {
@@ -66,12 +66,13 @@ export function ResultTileButton({ projectId, tile, now, onOpen }: { projectId: 
 /**
  * The outlines of `count` tiles in the grid `className` of the place, each as large as a tile (ResultTileButton): the
  * list is not read yet. Library shows them too (results/Library.tsx), with the outline of a day's title over them: `head`.
+ * `late`: they take no room before they are seen (Skeleton.tsx).
  */
-export function ResultTilesLoading({ count, className, layout, testId, head = null }: { count: number; className: string; layout?: ResultsLayout; testId: string; head?: ReactNode }) {
+export function ResultTilesLoading({ count, className, late = false, testId, head = null }: { count: number; className: string; late?: boolean; testId: string; head?: ReactNode }) {
   return (
-    <Skeleton what="the Results" testId={testId}>
+    <Skeleton what="the Results" late={late} testId={testId}>
       {head}
-      <div className={className} data-layout={layout}>
+      <div className={className}>
         {Array.from({ length: count }, (_, at) => (
           <div key={at}>
             <div className="w-hover-block w-hover-block--flush w-results__tile">
@@ -152,11 +153,12 @@ export function Results(props: WorkSectionProps): ReactNode {
   const elsewhere = useFileElsewhere()
   const needYou = asks === null ? 0 : needYouCount(asks.asks)
   if (results === null) {
-    const layout = resultsLayoutOf(needYou)
     return (
       <ResultsSection projectId={props.projectId}>
         {failure === null ? (
-          <ResultTilesLoading count={TILES_OF[layout]} className="w-results__tiles" layout={layout} testId="results-loading" />
+          // Nobody knows yet whether the Project has two rows of tiles or none: one row, and only once it is seen, moves
+          // In work the least in both cases.
+          <ResultTilesLoading count={TILES_OF.row} className="w-results__tiles" late testId="results-loading" />
         ) : (
           <LoadFailed text="The Results were not read" reason={failure} onRetry={() => readResultsAgain(props.projectId)} />
         )}

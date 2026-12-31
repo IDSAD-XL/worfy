@@ -27,7 +27,8 @@ the file: after a restart of worfy, or when Autopilot starts the Orchestrator ag
 **While the history is read.** A chat that takes longer than 150 ms to read shows grey outlines of messages at the bottom,
 where the last ones will stand. After 5 seconds words stand over them: "Still loading…", or "Still loading from Studio…"
 in a window of a Linked machine named Studio. When the rows come, the end of the chat stays where it was. "No messages yet" means
-that the history was read and is empty. A history that was not read says why, with "Retry", which reads it again. A chat
+that the history was read and is empty; when only the part read last has no message, "Load earlier" stands there. A history
+that was not read says why, with "Retry", which reads it again. A chat
 shown before opens on its last copy at once, with no outlines. While the history of a Session that runs already is read,
 its new messages are there, and "Loading earlier…" stands over the top of the chat; "Load earlier" turns the same small
 ring while it reads. The same holds in the chat of a Subagent and of a Product Session, and for the Assistant's section

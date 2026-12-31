@@ -781,8 +781,8 @@ export function earlierControl(
   return { load: load ?? (() => void loadEarlierTranscript(root, sessionId, agentId)), loading: state.loadingEarlier }
 }
 
-/** What a chat has in place of its history: it is read now, or it was not read (../session/ChatRead.tsx). */
-export type HistoryRead = { state: 'reading' } | { state: 'failed'; reason: string; retry: () => void }
+/** What a chat has in place of its history: it is read now, `since` when, or it was not read (../session/ChatRead.tsx). */
+export type HistoryRead = { state: 'reading'; since?: number } |{ state: 'failed'; reason: string; retry: () => void }
 
 /**
  * The read of a history that has no event to show yet; none once it has one, and none once it was read and is empty: that

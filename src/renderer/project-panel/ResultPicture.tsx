@@ -132,10 +132,14 @@ export function ResultPicture({ projectId, result }: { projectId: string; result
     return (
       <span className="w-results__clip" data-testid="result-clip">
         <video className="w-results__image" src={src} muted preload="metadata" aria-hidden="true" tabIndex={-1} onLoadedMetadata={() => setArrived(src)} onError={imageError} />
-        {onTheWay(src)}
-        <span className="w-results__play" data-testid="result-play" aria-hidden="true">
-          ▶
-        </span>
+        {/* ▶ stands where the words of a long wait do: only once the clip is there. */}
+        {arrived === src ? (
+          <span className="w-results__play" data-testid="result-play" aria-hidden="true">
+            ▶
+          </span>
+        ) : (
+          <SkeletonPicture />
+        )}
       </span>
     )
   }

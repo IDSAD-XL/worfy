@@ -8,7 +8,7 @@ import { Spinner } from '../theme/kit/Spinner'
 
 /** In place of the rows of a chat that has none yet. */
 export function ChatRead({ read }: { read: HistoryRead }) {
-  if (read.state === 'reading') return <SkeletonMessages what="the messages" className="w-tr__loading" testId="chat-loading" />
+  if (read.state === 'reading') return <SkeletonMessages what="the messages" className="w-tr__loading" since={read.since} testId="chat-loading" />
   return (
     <div className="w-tr__empty">
       <LoadFailed text="The messages were not read" reason={read.reason} onRetry={read.retry} />
@@ -17,8 +17,8 @@ export function ChatRead({ read }: { read: HistoryRead }) {
 }
 
 /** Over the rows of now, at the top of the log: it takes no room, so no row moves when it comes and goes. */
-export function EarlierRead() {
-  const phase = useWait()
+export function EarlierRead({ since }: { since: number | undefined }) {
+  const phase = useWait(since)
   const words = useLongWords()
   return (
     <div className="w-tr-reading">
