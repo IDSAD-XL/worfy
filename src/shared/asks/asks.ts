@@ -333,6 +333,12 @@ export function answerSent(sent: TicketAnswerSent | undefined, ticket: Pick<Tick
 export const needYouCount = (asks: readonly Pick<Ask, 'sent'>[]): number => asks.filter((ask) => ask.sent?.state !== 'sent').length
 
 /**
+ * How many things an Ask stands for (worfy-mobile ticket 17): the one of the pull requests and the one of the checks are of
+ * several, and their text begins with the number (asksOf).
+ */
+export const askSize = ({ kind, text }: Pick<Ask, 'kind' | 'text'>): number => (kind === 'pull-requests' || kind === 'checks' ? Number.parseInt(text, 10) || 1 : 1)
+
+/**
  * How the text of an Ask is made for one reader (worfy-polish ticket 272). `words` gives the whole text, with what is not
  * worfy's own in it — the agent's, a Ticket's, an error — passed through the function it takes: a Linked machine's list
  * masks that (src/main/asks/linked.ts). The cut to ASK_TEXT_MAX comes after: a value cut in two would not be found. So it
