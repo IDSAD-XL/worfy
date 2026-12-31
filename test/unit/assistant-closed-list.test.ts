@@ -583,6 +583,19 @@ describe('wake an Orchestrator while the week of another model is used up', () =
     expect(woken).toBe(2)
   })
 
+  it('an item the Assistant has already been asked about gets no wake after each reset of the own window (worfy-polish ticket 615)', () => {
+    const w = standing()
+    const day = 24 * 60
+    const at = Object.fromEntries(
+      [600, 1200].flatMap((minute) => [
+        [minute, () => w.setLimits({ windows: { five_hour: { utilization: 1, resetsAt: (w.now() + 60 * MIN) / 1000, status: 'rejected', receivedAt: w.now(), source: 'sdk' } } })],
+        [minute + 60, () => w.setLimits({ windows: {} })],
+      ]),
+    )
+    expect(pass(w, day, { continues: false, free: day, at })).toEqual([15])
+    expect(w.escalated).toHaveLength(1)
+  })
+
   it('a line of the journal of before the names: held until its time, or until the first model is free (worfy-polish ticket 615)', () => {
     const kept = memoryActionJournal()
     const old: ActionJournal = { append: (line) => kept.append(line), lines: () => kept.lines().map((line) => ({ ...line, modelResets: undefined })) }

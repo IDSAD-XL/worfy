@@ -908,13 +908,14 @@ four modes.
   bought credits: worfy does not take them into account here, and neither does the user's own click.
   One Orchestrator is woken at most 6 times in 24 hours this way. When it stands again without starting a Subagent and
   without anyone writing to it, the closed list did not help, and the item wakes the Assistant at once, one time per
-  item. When the Limits refused it work in between, it is woken again first.
+  item. When the Limits refused it work in between, it is woken again first; not once the Assistant has the item.
   - *When the week of another Claude model is used up,* the Orchestrator can work, but its Subagents on that model cannot. It is woken once,
     and the text names the model and the time of its reset, and says not to continue its Subagents on that model before then. Until that
     reset neither worfy nor the Assistant wakes it again, after a restart of worfy too; the user's click does. After the reset it
     is woken once more, and of the two only that wake counts among the 6. When several models wait, there is one wake at the reset
     of each, also of one used up only after the last wake, and at once when a model is free before its time. When the Limits tell of
-    room and then refuse with the same reset again, that costs one wake more, and the one at the reset still goes. A model used up
+    room and then refuse with the same reset again, that costs one wake more, and the one at the reset still goes; free
+    before that reset after all, the model gets no third wake, and the Orchestrator waits for the named time. A model used up
     after the last wake and free again while worfy is closed gets no wake of its own. When the Limits name no time of the reset, there is nothing to wait for, and the ordinary rules apply.
 - **In a paused Project** ([the pause of a Project](projects.md#the-pause-of-a-project)) neither of the two above starts by itself, whoever
   asks, worfy or the Assistant: it is refused with "the Project is paused". The user's own click goes. Once the pause is

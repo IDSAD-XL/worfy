@@ -217,6 +217,12 @@ export class ClosedList {
     return { ok: true, line: this.write(this.line(request, verdict, { outcome: 'done', text, ...others })) }
   }
 
+  /** Whether the model of the Assistant was woken for item `itemId` already. */
+  isEscalated(itemId: string): boolean {
+    this.restore()
+    return this.escalated.has(itemId)
+  }
+
   /**
    * The closed list did not help with item `itemId`: a line `escalated`, and the model of the Assistant is woken for it
    * (ticket 06). Once per item: a second call does nothing and answers null.
