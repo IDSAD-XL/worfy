@@ -18,6 +18,8 @@
     "swift": "swift test --package-path modules/worfy-link"
   },
   "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
     "@react-navigation/native": "7.5.5",
     "@react-navigation/native-stack": "7.22.0",
     "expo": "58.1.5",

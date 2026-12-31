@@ -19,10 +19,10 @@ enum TypedText {
     method_setImplementation(method, imp_implementationWithBlock(kept))
   }()
 
-  /** For the UI test, with the made-up computer only: the main thread stands still after the first letter, as on a slow phone. */
+  /** For the UI test, with the made-up computers only: the main thread stands still after the first letter, as on a slow phone. */
   static let hitch: Void = {
     let environment = ProcessInfo.processInfo.environment
-    guard environment["WORFY_DEMO"] == "1", environment["WORFY_HITCH"] == "1" else { return }
+    guard environment["WORFY_DEMO"] != nil, environment["WORFY_HITCH"] == "1" else { return }
     NotificationCenter.default.addObserver(forName: UITextField.textDidChangeNotification, object: nil, queue: nil) { change in
       if (change.object as? UITextField)?.text?.count == 1 { Thread.sleep(forTimeInterval: 0.5) }
     }

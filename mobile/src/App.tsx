@@ -4,34 +4,31 @@ import { useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { sheetOptions } from './kit/sheet'
 import { useTheme } from './kit/theme'
-import { useComputer, useConnection } from './link/use-computer'
-import { AboutScreen, ComputerScreen } from './screens/computer'
+import { computers, useLinkLife, useLinks } from './link/use-computers'
+import { ComputerScreen, ForgetScreen } from './screens/computer'
+import { HomeScreen, homeTitle } from './screens/home'
 import { LinkScreen } from './screens/link'
 
 /** The pages and what each is opened with. */
-export type Pages = { Link: undefined; Computer: undefined; About: undefined }
+export type Pages = { Home: undefined; Link: undefined; Computer: { id: string }; Forget: { id: string; name: string } }
 const Stack = createNativeStackNavigator<Pages>()
 
 export function App() {
-  useConnection()
-  const { paired } = useComputer()
+  useLinkLife()
+  const links = useLinks()
   const theme = useTheme()
   const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme
   // Not known yet: the Keychain is read in a moment.
-  if (paired === undefined) return null
+  if (!links.loaded) return null
   const colors = { ...base.colors, primary: theme.accent, background: theme.bg, card: theme.bg, text: theme.text, border: theme.hair }
   return (
     <SafeAreaProvider>
       <NavigationContainer theme={{ ...base, colors }}>
         <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
-          {paired === null ? (
-            <Stack.Screen name="Link" component={LinkScreen} options={{ title: 'Link your computer' }} />
-          ) : (
-            <>
-              <Stack.Screen name="Computer" component={ComputerScreen} options={{ title: 'worfy' }} />
-              <Stack.Screen name="About" component={AboutScreen} options={sheetOptions(theme)} />
-            </>
-          )}
+          <Stack.Screen name="Home" component={HomeScreen} options={{ title: homeTitle(links) }} />
+          <Stack.Screen name="Link" component={LinkScreen} options={{ title: 'Link a computer' }} />
+          <Stack.Screen name="Computer" component={ComputerScreen} options={({ route }) => ({ title: computers.get().computers.find(({ id }) => id === route.params.id)?.name ?? '' })} />
+          <Stack.Screen name="Forget" component={ForgetScreen} options={sheetOptions(theme)} />
         </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>
