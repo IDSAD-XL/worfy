@@ -146,5 +146,7 @@ Source: [spec.md](../spec.md), «Что лежит в recipe»; «Кто гот�
 
 ### Не проверено
 
+- `pnpm test` целиком зелёным не был: в одном запуске на перегруженном Mac три test-а чужих мест красные (`schedule-run-queue-app`, `update-build`, `jira-context-view`: timeout и
+  папка, которая не удалилась). Отдельно эти три файла зелёные. `pnpm lint` и `pnpm typecheck` в том же запуске — exit 0. Слово за `ci-ok`.
 - Windows: `check-recipe` и его shell test там запускает только CI.
 - Не видно ни одному правилу: `do`, который просит открыть окно, или имя Session, которой нет в данных. Первое держит текст step 6, второе — Ticket 06.

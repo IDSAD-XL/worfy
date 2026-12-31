@@ -185,6 +185,9 @@ printf '# 12: Rework\n\nSource: owner-check fail 2026-01-02 of demo 11, item 2\n
 printf '# 13: Rework of the rework\n\nSource: owner-check fail 2026-01-03 of demo 12, item 1\n\n## Acceptance\n\n- [ ] %s\n  - check: ../checks/11-2.json\n' "$METER" >"$D/issues/13-again.md"
 run "$R" demo
 [ "$rc" -eq 0 ] && ok "a rework ticket, and the rework of it, name the recipe of the item that failed: exit 0" || bad "rework: exit $rc $(cat "$T/out" "$T/err")"
+sed 's/^Source: .*/Source: owner-check fail 2026-01-04 of demo 13, item 1/' "$D/issues/12-rework.md" >"$T/m" && cp "$T/m" "$D/issues/12-rework.md"
+run "$R" demo
+[ "$rc" -eq 1 ] && [ "$(grep -c 'is the recipe of another item' "$T/out")" -eq 2 ] && ok "two tickets that rework each other: the check ends, and neither has a right to the recipe" || bad "a circle: exit $rc $(cat "$T/out" "$T/err")"
 sed 's/^Source: .*/Source: spec.md/' "$D/issues/13-again.md" >"$D/issues/12-rework.md"; rm -f "$D/issues/13-again.md"
 finds "the same line in a ticket that reworks nothing" "demo/issues/12-rework.md:8: link: 11-2.json is the recipe of another item: this one is 12-1.json"
 
