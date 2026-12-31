@@ -336,7 +336,7 @@ A refusal is a short note in the line or in the panel. Fix shows the same texts 
 
 | Note | Cause |
 |---|---|
-| Limits reached until 14:20 | The Limits reject the request. Another day is named. The panel and Fix write the time by the clock of the computer that shows them, the line of the shell by the clock of the Terminal's Machine. At that time the panel and the toast of Fix take the note away by themselves, or within a minute after the computer wakes when it slept then; the line of the shell keeps it until its next prompt. |
+| Limits reached until 14:20 | The Limits reject the request. Another day is named. The panel and Fix write the time by the clock of the computer that shows them, the line of the shell by the clock of the Terminal's Machine. At that time the panel and the toast of Fix take the note away by themselves, or within a minute after the computer wakes when it slept then; a toast with the pointer or the keyboard focus on it goes when they leave it. The line of the shell keeps it until its next prompt. |
 | Terminal AI is off | The function is off in Settings. |
 | Terminal is busy | A command is running, or a full-screen program holds the Terminal. One that died without leaving the alternate screen, for example when ssh lost its connection, holds it only until its command ends. |
 | Cancelled | A command started in the Terminal, a newer request took its place, the Node left the screen, or, for Fix, the line changed. |

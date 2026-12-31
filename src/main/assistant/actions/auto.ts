@@ -9,8 +9,8 @@
 //   it stands again with neither — or the closed list refuses the wake by its cap (WAKES_PER_DAY wakes in 24 hours,
 //   closed-list.ts) — the closed list did not help: the item is escalated (the model of the Assistant wakes for it,
 //   ticket 06; the closed list escalates an item once), and no further wake goes. A wake while the Limits of another model
-//   are used up (its Subagents may be on it) is not that one: the closed list holds the next until their reset, and lets
-//   it go then (worfy-polish ticket 610).
+//   are used up (its Subagents may be on it) is not that one: the closed list holds the next until one of them is free, and
+//   lets it go then (worfy-polish tickets 610 and 615). Nor is a wake after which the Limits refuse again.
 //
 // A look runs after each change of what main follows (the items, the Limits, the waits, the Mac's wake) and every
 // AUTO_LOOK_MS: the reset of the Limits comes by the clock, with no event.
@@ -24,7 +24,7 @@ import type { ClosedList } from './closed-list'
 export const AUTO_LOOK_MS = 60_000
 
 export interface ClosedListAutoDeps {
-  list: Pick<ClosedList, 'check' | 'act' | 'escalate'>
+  list: Pick<ClosedList, 'check' | 'act' | 'escalate' | 'noteLimits'>
   /** What the duties show now (Duties.look over every item of the attention core). */
   shown(): readonly ShownItem[]
   /** Every event of every Session (SessionRegistry.observe): what an Orchestrator did after its wake. */
@@ -61,6 +61,7 @@ export function runClosedListAuto(deps: ClosedListAutoDeps): ClosedListAuto {
   }
 
   const pass = (): void => {
+    deps.list.noteLimits()
     for (const shown of deps.shown()) {
       for (const proposal of shown.proposals) {
         if (!isClosedAction(proposal.action) || (proposal.mode !== 'self' && proposal.mode !== 'pre-approved')) continue
@@ -71,6 +72,8 @@ export function runClosedListAuto(deps: ClosedListAutoDeps): ClosedListAuto {
           continue
         }
         const target = shown.item.subject.id
+        // The Limits refuse again what the last wake was for: the next one, once they allow it, is a new try and not a second one in vain.
+        if (refusal === 'limits') woken.delete(target)
         // It stands again, and every other check holds: the closed list did not help.
         if (refusal === 'cap' || (refusal === null && woken.has(target))) {
           deps.list.escalate(shown.item.id)

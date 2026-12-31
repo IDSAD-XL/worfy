@@ -88,6 +88,10 @@ export type ActionActor = (typeof ACTION_ACTORS)[number]
 export const ACTION_REFUSALS = ['not-in-list', 'no-item', 'not-proposed', 'mode', 'no-target', 'paused', 'run-owns', 'busy', 'limits', 'cap', 'failed'] as const
 export type ActionRefusal = (typeof ACTION_REFUSALS)[number]
 
+/** One reset of the Limits of one model: its name, the time (ms), how many wakes went for it, and whether the model is not waited for now. */
+export const modelResetSchema = z.object({ model: z.string(), until: z.number(), wakes: z.number(), over: z.boolean() })
+export type ModelReset = z.infer<typeof modelResetSchema>
+
 /**
  * One line of the Assistant's journal of actions: the action, who asked, the item that caused it and its duty, the
  * mode in force, the Session it went to, what became of it and the exact text sent. `escalated`: the closed list did not
@@ -113,6 +117,12 @@ export const actionJournalLineSchema = z.object({
   text: z.string().optional(),
   /** Of a wake sent while the Limits of other models were used up: when the first of them resets (ms). Until then no wake follows it by itself (worfy-polish ticket 610). */
   modelsWaitUntil: z.number().optional(),
+  /**
+   * Of a wake by main or the Assistant: the resets of other models it leaves to wait for, each with its own wake to come
+   * (worfy-polish ticket 615; src/main/assistant/actions/model-resets.ts). Absent when there is none, and in a line of
+   * before it, which reads by `modelsWaitUntil` alone.
+   */
+  modelResets: z.array(modelResetSchema).optional(),
   /**
    * What main's own function answered for an action outside the closed list that the Assistant asked for through
    * `worfy-app` (pr-follow, autopilot-start; ticket 10): what it did, or why it refused.

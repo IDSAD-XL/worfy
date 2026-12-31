@@ -73,6 +73,17 @@ describe('time on screen', () => {
       expect(texts()).toEqual([])
     })
 
+    it('is over in the queue too: it does not come out after that time', () => {
+      const shown = Array.from({ length: MAX_SHOWN }, (_, index) => showToast(error(`failed ${index}`)))
+      showToast(over(1))
+      expect(all()).toContain('over in 1')
+      expect(texts()).not.toContain('over in 1')
+      vi.advanceTimersByTime(60_000)
+      expect(all()).not.toContain('over in 1')
+      dismissToast(shown[0]!)
+      expect(texts()).toEqual(['failed 1', 'failed 2'])
+    })
+
     it('stays while the pointer is on it, and closes as it leaves', () => {
       const id = showToast(over(1))
       holdToast(id, 'hover', true)
