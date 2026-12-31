@@ -331,6 +331,12 @@ The folder of `data` is what the copy shows; every part is optional, and nothing
   the seconds from the start of the talk, `content` the text or the blocks as Claude Code keeps them; `result` is the
   `toolUseResult` of a tool's answer, `agent` the id of the subagent whose talk the line is of.
 
+What an `app` recipe can prove is the look and the behaviour of a screen. The copy runs the build of the app that opened
+it, so a Yes there closes `- needs: <platform> stable` of such an item when that app is the stable one. It proves nothing about
+a live model, an account, another machine, an update or a notification: all of these are off in the copy, and such an item
+is `"cannot"`. The made-up project has no epic, so the views of one epic (`story`, `changes`, `epic-overview`) do not open in
+the copy: write no recipe with them.
+
 A field that is not of the table is an error, so a misspelt one does not pass in silence. The file is JSON up to 64 KB. Paths are
 relative, with `/`, and lead to a file or a folder, never through a symbolic link.
 
