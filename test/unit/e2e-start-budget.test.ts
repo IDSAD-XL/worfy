@@ -254,12 +254,12 @@ describe('a slow runner against a slow worfy (machineOf, startLimits; worfy-poli
     expect(
       Number.parseInt(devDependencies.electron, 10),
       'package.json has another major Electron than RUNNER_PROBE was measured on. Measure the usual probe time again: take the "runner speed:" lines of ' +
-        'the windows-e2e jobs that run test/e2e/epic-frame.spec.ts, and write usualMs, source and electronMajor into test/e2e/runner-reference-start.ts',
+        'the windows-e2e and macos-e2e jobs that run test/e2e/epic-frame.spec.ts, and write usualMs, source and electronMajor into test/e2e/runner-reference-start.ts',
     ).toBe(RUNNER_PROBE.electronMajor)
   })
 
   it('keeps the plain limits when the machine is not measured: a failed probe, no probe, a system without a usual time', () => {
-    for (const machine of [machineOf([1200, null, 1200], 'win32'), machineOf([], 'win32'), machineOf([1200, 1200, 1200], 'darwin')]) {
+    for (const machine of [machineOf([1200, null, 1200], 'win32'), machineOf([], 'win32'), machineOf([1200, 1200, 1200], 'linux')]) {
       expect(machine).toBeNull()
       expect(startLimits(machine)).toEqual({ referenceMs: REFERENCE_LIMIT_MS, ceilingMs: RUNNER_START_CAP_MS })
     }
@@ -268,6 +268,55 @@ describe('a slow runner against a slow worfy (machineOf, startLimits; worfy-poli
 
   it('changes nothing off GitHub Actions', () => {
     expect(startFailures(3_001, 0, {}, windows(1200))).toEqual(startFailures(3_001, 0, {}))
+  })
+})
+
+describe('a slow macOS runner against a slow worfy (RUNNER_PROBE; worfy-polish ticket 624)', () => {
+  // The green macos-e2e jobs of main and of batches, 2026-12-29..31: the one-Ticket start R, the Auberge-sized start N and the
+  // median probe window of the same job.
+  const GREEN = [
+    { reference: 1078, auberge: 2129, probe: 665 },
+    { reference: 1230, auberge: 2603, probe: 686 },
+    { reference: 1333, auberge: 2578, probe: 741 },
+    { reference: 1612, auberge: 3631, probe: 835 },
+    { reference: 1466, auberge: 2751, probe: 868 },
+    { reference: 1562, auberge: 2822, probe: 880 },
+    { reference: 1669, auberge: 3846, probe: 891 },
+    { reference: 1543, auberge: 3005, probe: 930 },
+    { reference: 1593, auberge: 3178, probe: 931 },
+    { reference: 1876, auberge: 5059, probe: 963 },
+    { reference: 1493, auberge: 2964, probe: 976 },
+    { reference: 1604, auberge: 3487, probe: 1029 },
+    { reference: 1610, auberge: 3324, probe: 1033 },
+    { reference: 1610, auberge: 3449, probe: 1052 },
+    { reference: 1688, auberge: 3318, probe: 1063 },
+    { reference: 1695, auberge: 4369, probe: 1134 },
+    { reference: 2171, auberge: 4966, probe: 1156 },
+    { reference: 1792, auberge: 4112, probe: 1179 },
+    { reference: 1885, auberge: 3562, probe: 1317 },
+    { reference: 2142, auberge: 3410, probe: 1525 },
+    { reference: 2154, auberge: 4509, probe: 1589 },
+  ]
+  // Run 52941163277, macos-e2e (3/3), 2026-12-31: both attempts on one runner, red on the one-Ticket start alone.
+  const SLOW_RUNNER = [
+    { reference: 2817, auberge: 5200, probe: 1825 },
+    { reference: 2578, auberge: 5125, probe: 1821 },
+  ]
+  const mac = (probe: number) => machineOf([probe, probe, probe], 'darwin')
+
+  it('has the median of the green jobs for the usual time', () => {
+    expect(RUNNER_PROBE.usualMs.darwin).toBe(GREEN.map(({ probe }) => probe).sort((a, b) => a - b)[Math.floor(GREEN.length / 2)])
+  })
+
+  it('passes every start of the green jobs and both of the slow runner, which failed without its speed', () => {
+    for (const { reference, auberge, probe } of [...GREEN, ...SLOW_RUNNER]) expect(startFailures(auberge, reference, CI, mac(probe)), `${auberge} against ${reference}`).toEqual([])
+    for (const { reference, auberge } of SLOW_RUNNER) expect(startFailures(auberge, reference, CI)).not.toEqual([])
+  })
+
+  it('fails a worfy twice as slow on each of them', () => {
+    for (const { reference, auberge, probe } of [...GREEN, ...SLOW_RUNNER]) {
+      expect(startFailures(2 * auberge, 2 * reference, CI, mac(probe)).join('\n'), `${2 * reference} at ${probe}`).toMatch(/one-Ticket Project became interactive .*the start of worfy got slower/)
+    }
   })
 })
 
