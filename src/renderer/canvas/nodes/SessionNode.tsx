@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { AgentEvent } from '../../../shared/agent/events'
 import { SIDE_QUESTION_ELSEWHERE, sideQuestionIn } from '../../../shared/agent/side-question'
 import { chatCommandToast } from '../../../shared/autopilot/chat-command'
+import { statusTracker } from '../../../shared/chat/agent-status'
 import { TRANSCRIPT_WINDOW_BYTES } from '../../../shared/ipc/claude-home'
 import { LINK_LOST_ANSWER, MAY_HAVE_BEEN_SENT, mayHaveBeenSent, PREVIOUS_MAY_HAVE_BEEN_SENT, QUEUE_MAY_BE_LOST } from '../../../shared/ipc/linked'
 import type { ProjectView } from '../../../shared/ipc/projects'
@@ -28,7 +29,6 @@ import { writeAction, writeItem } from '../../projects/read-only'
 import { activeProject, useProjects, useReadOnly } from '../../projects/useProjects'
 import { checkFiles, readFiles, takeAttached } from '../../session/attach-files'
 import { advisorLine } from '../../session/advisor-status'
-import { statusTracker } from '../../session/agent-status'
 import { chipOf, GONE_NOT_SENT, mustRead, readChips } from '../../session/draft-attachments'
 import { ApartMessages } from '../../session/ApartMessage'
 import { clearDraft, draftHolder, draftKey, giveBack, queueClosed, readMayBeSent, useApart, useAttachments, useDraft, useFieldProblem, useMayBeSent, useQueueLost, whereBack, type FieldAttachments } from '../../session/drafts'
@@ -75,7 +75,7 @@ import type { CanvasNodeProps } from './index'
 //   message main kept for it (src/main/agent/continuity.ts). Until the live
 //   Session answers, a resumed Node shows the last answer of its transcript (worfy-daily ticket 22).
 //   While a turn runs, one status line under the line of its Vendor says what the agent does now and for how long
-//   (session/agent-status.ts; worfy-agent-activity ticket 03), where «Working…» stood; once it ended, no line.
+//   (src/shared/chat/agent-status.ts; worfy-agent-activity ticket 03), where «Working…» stood; once it ended, no line.
 //   A file or an image dropped on the Node goes with the next message, as one dropped on the input
 //   field of the Session view does (session/attach-files.ts): main checks it, it shows as a chip
 //   above the Node's input field, and a refusal shows in the Node's problem line. A drop on a Node

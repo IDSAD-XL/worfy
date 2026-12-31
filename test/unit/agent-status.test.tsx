@@ -1,4 +1,4 @@
-// The status line of an agent (worfy-agent-activity ticket 02, src/renderer/session/agent-status.ts): one line for the
+// The status line of an agent (worfy-agent-activity ticket 02, src/shared/chat/agent-status.ts): one line for the
 // Session's main thread and one for each Subagent, from the Session's events, one event at a time; and the one timer of
 // the window (src/renderer/session/window-clock.ts) that ticks the time of every line shown.
 import { readFileSync } from 'node:fs'
@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent } from '../../src/shared/agent/events'
-import { agentStatusLines, agentStatusOf, EMPTY_AGENT_STATUS, nextAgentStatus, statusTracker, type AgentStatus } from '../../src/renderer/session/agent-status'
+import { agentStatusLines, agentStatusOf, EMPTY_AGENT_STATUS, nextAgentStatus, statusTracker, type AgentStatus } from '../../src/shared/chat/agent-status'
 import { AdvisorStatus } from '../../src/renderer/session/AdvisorStatus'
 import { stepTime } from '../../src/renderer/session/format'
 import { useWindowClock } from '../../src/renderer/session/window-clock'
@@ -387,9 +387,9 @@ describe('a request beside which the turn goes on (worfy-polish ticket 413)', ()
 
 describe('without the model', () => {
   it('the module reads only the Session’s events: it imports nothing that could ask a model or the main process', () => {
-    const source = readFileSync(join(__dirname, '../../src/renderer/session/agent-status.ts'), 'utf8')
+    const source = readFileSync(join(__dirname, '../../src/shared/chat/agent-status.ts'), 'utf8')
     const imports = [...source.matchAll(/from '([^']+)'/gu)].map((match) => match[1])
-    expect(imports).toEqual(['../../shared/agent/events', '../../shared/agent/subagent-type'])
+    expect(imports).toEqual(['../agent/events', '../agent/subagent-type'])
   })
 })
 

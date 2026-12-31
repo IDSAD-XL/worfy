@@ -1,7 +1,7 @@
-import { MAX_ATTACHMENTS, type Attachment, type ImageMediaType } from '../../shared/agent/attachments'
-import { CODE_FOR_AGENT, GENERAL, INDENT, parseQuoted } from '../../shared/agent/quoted-message'
+import { MAX_ATTACHMENTS, type Attachment, type ImageMediaType } from '../agent/attachments'
+import { CODE_FOR_AGENT, GENERAL, INDENT, parseQuoted } from '../agent/quoted-message'
 
-export { blockKey, CODE_FOR_AGENT, parseQuoted, quoteAnchor, type ParsedCode, type ParsedMessage, type ParsedQuote } from '../../shared/agent/quoted-message'
+export { blockKey, CODE_FOR_AGENT, parseQuoted, quoteAnchor, type ParsedCode, type ParsedMessage, type ParsedQuote } from '../agent/quoted-message'
 
 // Comments on quotes of an agent's message (worfy-polish ticket 102): the user selects a part of an
 // answer, writes a comment on it (text, images, or both), and sends every comment of the round as

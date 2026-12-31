@@ -1,15 +1,15 @@
 // What the Assistant did for an answer in its chat, above the answer: the strip of icons of a Session (worfy-polish ticket
-// 558; ../work-strip/WorkStrip.tsx), made by the Session's own rules (../session/work-rows.ts, agent-status.ts), with the
-// Session's own rows for the steps opened under it. The chat has one strip for each answer, so a call that started a
-// Subagent is an icon too.
+// 558; ../work-strip/WorkStrip.tsx), made by the Session's own rules (../session/work-rows.ts and agent-status.ts in
+// src/shared/chat/), with the Session's own rows for the steps opened under it. The chat has one strip for each answer, so a
+// call that started a Subagent is an icon too.
 //
 // The strip comes with the short fields of each step (src/main/assistant/window/steps.ts). A step opened is asked for whole;
 // until it is here, or when it cannot be read, its row says what the strip knows. On the Machine of a pair where the
 // Assistant does not work the steps come without their texts (ChatStrip.bare), and a step opened says where they are.
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { ChatQuestion, ChatStrip } from '../../shared/assistant/window'
-import { agentStatusLines, EMPTY_AGENT_STATUS, nextAgentStatus } from '../session/agent-status'
-import { foldTranscript, rowOrder } from '../session/fold'
+import { agentStatusLines, EMPTY_AGENT_STATUS, nextAgentStatus } from '../../shared/chat/agent-status'
+import { foldTranscript, rowOrder } from '../../shared/chat/fold'
 import { SubagentStatusLine } from '../session/SubagentStatusLine'
 import { PartRow } from '../session/Transcript'
 import { allParts, partRuns, workStepOf, type WorkPart } from '../session/work-rows'

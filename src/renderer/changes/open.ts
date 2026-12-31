@@ -14,9 +14,9 @@
 // modules (find/canvas-requests.ts).
 import { create } from 'zustand'
 import type { ChangesScope } from '../../shared/changes/types'
+import type { CodeComment, CommentImage } from '../../shared/chat/quote-comments'
 import type { Ticket } from '../../shared/workflow/types'
 import { showsChanges } from '../canvas/ticket-card'
-import type { CodeComment, CommentImage } from '../session/quote-comments'
 import { setView, useNavigation } from '../session/navigation'
 
 /** What the Changes view shows: the Ticket. Part 2 adds a Session and a PR. */

@@ -4,7 +4,7 @@
 // bridge: no main process, no ~/.claude.
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { foldTranscript } from '../../src/renderer/session/fold'
+import { foldTranscript } from '../../src/shared/chat/fold'
 import { transcriptRecords, withRecords } from '../../src/renderer/session/fork'
 import { agentEvent, type AgentEvent } from '../../src/shared/agent/events'
 import type { WorfyBridge } from '../../src/shared/ipc/channels'

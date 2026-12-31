@@ -3,8 +3,8 @@
 // from there, whichever way its first task ended, and its second task ends as its own end says.
 import { describe, expect, it } from 'vitest'
 import { treeOf } from '../../src/renderer/claude-home/subagents'
-import { agentStatusOf } from '../../src/renderer/session/agent-status'
-import { foldTranscript } from '../../src/renderer/session/fold'
+import { agentStatusOf } from '../../src/shared/chat/agent-status'
+import { foldTranscript } from '../../src/shared/chat/fold'
 import { agentTurns } from '../../src/shared/agent-turn/model'
 import { emptyTaskFold, foldTaskEvent, liveTasks } from '../../src/shared/agent/background-tasks'
 import type { AgentEvent } from '../../src/shared/agent/events'

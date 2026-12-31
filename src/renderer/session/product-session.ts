@@ -1,7 +1,7 @@
 import { createContext } from 'react'
 import type { QueuedMessage, QueueSnapshot, SessionState } from '../../shared/agent/events'
 import { ASK_USER_QUESTION, parseQuestions, type Question } from '../../shared/agent/questions'
-import type { ToolCall, TranscriptItem } from './fold'
+import type { ToolCall, TranscriptItem } from '../../shared/chat/fold'
 
 // What the Session view's parts share about a Product Session (worfy-product-session ticket 07), apart
 // from its body (ProductSessionPanel.tsx): a file of components may export nothing else.

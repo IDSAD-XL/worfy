@@ -11,7 +11,7 @@
 //   Ticket with neither — its `Blocked reason:` and a field, marked «No question recorded». Details opens «What
 //   happens» of the Ticket file and the link of its `Source:`; Open Ticket leads to the Canvas. The answer goes to the
 //   Orchestrator as a message (`agent.send`, as from the conversation's field, so a Run journals it as `human-input`):
-//   worfy's words, then the owner's unchanged (needs-you.ts, ticketAnswerMessage). Then the hub keeps «Sent»
+//   worfy's words, then the owner's unchanged (src/shared/chat/ticket-answer.ts). Then the hub keeps «Sent»
 //   (`asks.answerSent`), and after 24 hours without a change of the Ticket the Ask reads «Not recorded yet», Send again.
 //   The window shows «Sent» at once, but only until the hub's next list, which says itself whether the answer is kept.
 // - Review «N PRs need you» and Accept «N checks are ready» are one line each that opens its view.
@@ -39,6 +39,7 @@
 // the Asks show and every answer is inactive, its tooltip saying why (projects/read-only.ts).
 import { useContext, useEffect, useId, useMemo, useState } from 'react'
 import { askSessionTitle, needYouCount, ORCHESTRATOR_TITLE, ticketForm, type Ask } from '../../shared/asks/asks'
+import { ticketActionDoneMessage, ticketAnswerMessage, type AnsweredTicket } from '../../shared/chat/ticket-answer'
 import { sendProblem } from '../../shared/ipc/linked'
 import { saysRound } from '../../shared/polls/text'
 import type { Ticket } from '../../shared/workflow/types'
@@ -60,7 +61,7 @@ import { AskProblem } from './AskProblem'
 import { chooseAsk, useAskDrafts, useAskProblem, useAskSending, useAskWords } from './ask-drafts'
 import { useAsks } from './asks-store'
 import { sessionNodeOf, useAutopilotEpic } from './in-work-sources'
-import { actionTarget, isOrchestratorAsk, openAsk, opensInPlace, RESUME_KINDS, RUN_GOES_ON, ticketActionDoneMessage, ticketAnswerMessage, ticketDetails, type AnsweredTicket } from './needs-you'
+import { actionTarget, isOrchestratorAsk, openAsk, opensInPlace, RESUME_KINDS, RUN_GOES_ON, ticketDetails } from './needs-you'
 import { needsYouActions, type NeedsYouActions } from './needs-you-actions'
 import { ResumeAsk } from './ResumeAsk'
 import type { WorkSectionProps } from './work-sections'

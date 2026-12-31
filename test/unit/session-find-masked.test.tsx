@@ -30,8 +30,8 @@ const { SessionFind } = await import('../../src/renderer/session/SessionFind')
 const { Transcript } = await import('../../src/renderer/session/Transcript')
 const { PollsContext, usePolls } = await import('../../src/renderer/polls/polls')
 const { setView } = await import('../../src/renderer/session/navigation')
-const { agentText } = await import('../../src/renderer/session/quote-comments')
-const { parseQuoted } = await import('../../src/renderer/session/quote-comments')
+const { agentText } = await import('../../src/shared/chat/quote-comments')
+const { parseQuoted } = await import('../../src/shared/chat/quote-comments')
 type FindSource = import('../../src/renderer/session/transcript-find').FindSource
 
 const EMAIL = 'anna.made-up@example.com'

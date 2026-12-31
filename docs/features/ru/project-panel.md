@@ -321,7 +321,7 @@ Unpin неактивны при любом доступе ([Results and Library]
 | Каналы `asks.get`, `asks.changed`, `asks.answerSent`, `asks.dismissRun` | `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts` |
 | Ask-и в окне | `src/renderer/project-panel/asks-store.ts` |
 | Project panel, её вкладки, её место, полоса | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/tab.ts`, `src/renderer/project-panel/project-panel.css` |
-| Needs you, ответ на Ticket, Ask-и Resume | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ask-drafts.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
+| Needs you, ответ на Ticket, Ask-и Resume | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/shared/chat/ticket-answer.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/ask-drafts.ts`, `src/renderer/project-panel/ResumeAsk.tsx` |
 | Toast, который придерживается, пока открыта Work | `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts` |
 | Waiting | `src/renderer/project-panel/Waiting.tsx` |
 | In work | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts` |

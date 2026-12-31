@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { chipWords, linesLabel, type CodeComment, type QuoteComment } from '../../shared/chat/quote-comments'
 import { SHORTCUTS } from '../../shared/shortcuts'
 import type { ChangesTarget } from './line-comments'
-import { chipWords, linesLabel, type CodeComment, type QuoteComment } from '../session/quote-comments'
 import { matches as matchesShortcut } from '../shortcuts/match'
 import { Menu, MenuRadioGroup, MenuRadioItem } from '../theme/kit/Menu'
 

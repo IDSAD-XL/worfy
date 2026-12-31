@@ -887,7 +887,7 @@ describe('a quiet Subagent', () => {
 })
 
 // worfy-agent-activity ticket 04: what a working Subagent does now, on its Node, in the rail and on its row of the transcript.
-// The line comes from the Session's live events (src/renderer/session/agent-status.ts): a Claude Code Subagent's steps are
+// The line comes from the Session's live events (src/shared/chat/agent-status.ts): a Claude Code Subagent's steps are
 // the `tool_use` and `tool_result` events whose `parentToolUseId` is its Agent call, in the background too; a Codex
 // Subagent's are its thread's items, which main gives with the thread's id as `parentToolUseId` (codex/items.ts, follow).
 describe('the status line of a working Subagent', () => {

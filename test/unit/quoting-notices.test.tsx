@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { sequenceOf } from '../../src/renderer/agent-turn/sequence'
 import { transcriptText } from '../../src/renderer/find/search-index'
-import { foldTranscript } from '../../src/renderer/session/fold'
+import { foldTranscript } from '../../src/shared/chat/fold'
 import { agentTurns } from '../../src/shared/agent-turn/model'
 import { agentEvent, type AgentEvent } from '../../src/shared/agent/events'
 import { mcpInputNotice, notStartedNotice, quotingNotice } from '../../src/shared/agent/quoting-notices'

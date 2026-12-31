@@ -3,11 +3,11 @@
 // the text before and after it (worfy-live-blocks ticket 08). What the Assistant writes by itself is text.
 import type { ReactElement, ReactNode } from 'react'
 import { isAnswerToUser, type ConversationMessage } from '../../shared/assistant/window'
+import { quoteAnchor } from '../../shared/chat/quote-comments'
 import { byClockHere } from '../../shared/clock-text'
 import { LiveBlock } from '../live-blocks/Tasks'
 import { Poll } from '../polls/Poll'
 import type { PollsHere } from '../polls/polls'
-import { quoteAnchor } from '../session/quote-comments'
 import { AssistantWords } from './parts'
 
 const liveBlock = (source: string, code: ReactNode): ReactElement => <LiveBlock source={source} code={code} />

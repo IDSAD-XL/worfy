@@ -307,7 +307,7 @@ question.
   nothing.
 - `src/main/vendors/one-shot.ts`: the request's `model` option; the Claude driver (`src/main/vendors/claude/one-shot.ts`)
   runs it as the request's model.
-- `src/renderer/session/DontAskAgain.tsx`: the action; `src/renderer/session/asking.ts`: which message asks;
+- `src/renderer/session/DontAskAgain.tsx`: the action; `src/shared/chat/asking.ts`: which message asks;
   `src/renderer/session/QuestionCard.tsx` and `src/renderer/session/Transcript.tsx` draw it.
   `src/renderer/session/habits-asks.ts`: `openHabitDraft()`, which keeps the draft until the chip of the Project takes it
   or the owner discards it.

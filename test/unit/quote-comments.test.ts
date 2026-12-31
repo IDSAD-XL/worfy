@@ -1,4 +1,4 @@
-// Comments on quotes of an agent's message (worfy-polish ticket 102, src/renderer/session/quote-comments.ts):
+// Comments on quotes of an agent's message (worfy-polish ticket 102, src/shared/chat/quote-comments.ts):
 // where a quote lies in its message and where it is found again, the rule against overlaps, the order
 // of a round, the text the agent gets (the 200-character cut in the middle, `[image N]` marks, the
 // limits of 3 and 10 images), how a sent message reads back into quote blocks, and the image scaling.
@@ -37,7 +37,7 @@ import {
   type CodeComment,
   type CommentImage,
   type MessageComment,
-} from '../../src/renderer/session/quote-comments'
+} from '../../src/shared/chat/quote-comments'
 
 const image = (name: string): CommentImage => ({ kind: 'image', name, mediaType: 'image/png', size: 4, ref: createHash('sha256').update(name).digest('hex') })
 /** The bytes of a comment's image, as the hook reads them back from main's copy. */

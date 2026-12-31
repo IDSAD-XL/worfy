@@ -1236,7 +1236,7 @@ Project открыть нельзя, toast ошибки говорит поче�
 - **worfy — это view.** Session работает с настройками, `CLAUDE.md` и hook-ами самого пользователя, а своё состояние worfy
   хранит только в своей папке данных ([ADR-0002](../../adr/0002-worfy-is-a-view-over-the-workflow.md),
   [ADR-0005](../../adr/0005-worfy-own-state-inventory.md)).
-- **Строка статуса выводится из событий, а не запрашивается.** Один модуль, `src/renderer/session/agent-status.ts`, берёт
+- **Строка статуса выводится из событий, а не запрашивается.** Один модуль, `src/shared/chat/agent-status.ts`, берёт
   каждое новое событие Session и сдвигает на шаг строку её главного потока и строку каждого её Subagent-а
   (`statusTracker`); заново по списку событий он не идёт. У окна один таймер на все строки на экране
   (`src/renderer/session/window-clock.ts`): он тикает раз в секунду, пока видна хоть одна строка, и останавливается с
@@ -1298,7 +1298,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Одна Session: состояния, отправка, Interrupt, crash | `src/main/agent/session.ts`, `src/main/agent/session/` |
 | Вопрос перед Interrupt, пока агенты или команды работают в фоне | `src/renderer/session/useInterruptQuestion.tsx`, `src/renderer/session/InterruptQuestion.tsx`, `src/renderer/session/interrupt.ts` |
 | Тихий turn: правило, признаки, которые читает main, chip и строка с Interrupt и Restart | `src/shared/agent/quiet.ts`, `src/main/agent/session/quiet-signs.ts`, `src/renderer/session/SessionStateChip.tsx`, `src/renderer/session/composer/QuietTurn.tsx` |
-| Строка статуса идущего turn-а: Session view и Session Node | `src/renderer/session/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
+| Строка статуса идущего turn-а: Session view и Session Node | `src/shared/chat/agent-status.ts`, `src/renderer/session/advisor-status.ts` (`advisorLine`), `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/session/Transcript.tsx`, `src/renderer/canvas/nodes/SessionNode.tsx` |
 | Один таймер окна для строк статуса и форма их времени | `src/renderer/session/window-clock.ts`, `src/renderer/session/format.ts` (`stepTime`) |
 | Context meter и Context Map: части в событии `context`, числа, popover и цвета частей | `src/shared/agent/events.ts` (`contextBreakdownSchema`), `src/shared/vendors/claude/events.ts` (`contextBreakdownOf`), `src/renderer/session/composer/ContextMeter.tsx`, `src/renderer/session/context-map.ts`, `src/renderer/session/ContextMap.tsx`, `src/renderer/session/context-map.css`, `src/renderer/theme/tokens.css` |
 | Registry живых Session-ов, test-агент | `src/main/agent/session/registry.ts`, `src/main/agent/app-registry.ts`, `src/main/agent/fake-query.ts` |
@@ -1313,7 +1313,7 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Правила Resume и закрытия | `src/main/agent/resume.ts`; вопрос: `src/renderer/session/EndTasksQuestion.tsx`; ожидание закрытого процесса: `src/main/agent/session/registry.ts` |
 | Fork from here: копия transcript-а в worker thread, новый Node, пункт | `src/main/vendors/claude/fork.ts`, `src/main/vendors/claude/fork-worker.ts`, `src/main/vendors/claude/fork-copy.ts`, `src/main/agent/node-sessions.ts` (`fork`), `src/renderer/session/fork.ts`, `src/renderer/session/Transcript.tsx` |
 | Move to background: вызовы, которые можно перевести, кнопки, вызов к агенту | `src/renderer/session/move-to-background.ts`, `src/renderer/session/MoveToBackground.tsx`, `src/main/agent/session.ts` (`moveToBackground`), `src/main/vendors/claude/session.ts` |
-| Иконки под сообщением: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/renderer/session/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
+| Иконки под сообщением: Copy, Fork from here | `src/renderer/session/Transcript.tsx`, `src/shared/chat/fold.ts` (`copyText`), `src/renderer/session/session.css` (`.w-tr__actions`) |
 | Copy у блока кода; иконки, галочка и «Copied» | `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/markdown/copy-action.ts`, `src/renderer/markdown/markdown.css` (`.w-md__code`, `.w-icon-action`) |
 | Run у блока команды, Snippet terminal под ним | `src/shared/terminal/snippet.ts` (какой блок, что запускается), `src/renderer/markdown/CodeBlock.tsx`, `src/renderer/session/SnippetTerminal.tsx`, `src/renderer/session/snippet-terminals.ts`, `src/main/terminal/snippets.ts` |
 | Live Session Node, Orchestrator | `src/main/agent/node-sessions.ts`, `src/main/agent/orchestrator.ts` |
@@ -1328,13 +1328,13 @@ Claude Code не доходит. `bash.exe` из Path может оказать�
 | Группа «Finished» в sidebar | `src/renderer/session/finished-sessions.ts`, `src/renderer/session/FinishedSessions.tsx`, `src/renderer/canvas/archive-now.ts` |
 | Ряд вкладок: store и что сохраняется, что рисует вкладка, сам ряд и «All Sessions» | `src/renderer/session/session-tabs.ts`, `src/renderer/session/session-tab-items.ts`, `src/renderer/session/session-picker.ts`, `src/renderer/session/SessionTabs.tsx`, `src/renderer/session/session-tabs.css`, `src/renderer/theme/kit/Tabs.tsx` (`focusOnly`) |
 | Project panel и «← Orchestrator» | `src/renderer/project-panel/ProjectPanel.tsx`, `src/renderer/project-panel/place.ts`, `src/renderer/project-panel/ToOrchestrator.tsx`, `src/renderer/project-panel/tab.ts`, `test/unit/project-panel.test.tsx` |
-| Needs you в Project panel: Ask-и, ответы, «Sent», toast, который она придерживает | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
+| Needs you в Project panel: Ask-и, ответы, «Sent», toast, который она придерживает | `src/renderer/project-panel/NeedsYou.tsx`, `src/renderer/project-panel/ResumeAsk.tsx`, `src/renderer/project-panel/needs-you.ts`, `src/shared/chat/ticket-answer.ts`, `src/renderer/project-panel/needs-you-actions.ts`, `src/renderer/project-panel/asks-store.ts`, `src/renderer/project-panel/work-shown.ts`, `src/renderer/session/question-toast.ts`, `src/shared/ipc/asks.ts`, `src/main/ipc/asks.ts`, `src/main/asks/sources.ts`, `test/unit/project-panel-needs-you.test.tsx`, `test/unit/project-panel-resume.test.tsx`, `test/contract/asks-hub.test.ts` |
 | In work в Project panel | `src/renderer/project-panel/InWork.tsx`, `src/renderer/project-panel/in-work.ts`, `src/renderer/project-panel/in-work-sources.ts`, `src/renderer/project-panel/in-work-actions.ts`, `src/renderer/session/rail/marked-subagent.ts`, `test/unit/project-panel-in-work.test.tsx`, `test/unit/project-panel-in-work-sources.test.tsx` |
 | Вкладка Context: Instructions, которые main перечисляет и открывает, Claude memory | `src/renderer/project-panel/ContextTab.tsx`, `src/main/projects/instructions.ts`, `src/shared/ipc/project-instructions.ts`, `src/main/ipc/project-instructions.ts`, `test/unit/project-instructions.test.ts`, `test/unit/project-instructions-app.test.ts`, `test/unit/project-panel-context.test.tsx` |
-| Черновики полей ввода, их вложения, высота поля | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts`, `src/renderer/session/line-ends.ts`, `src/renderer/session/type-into.ts` |
+| Черновики полей ввода, их вложения, высота поля | `src/renderer/session/drafts.ts`, `src/renderer/session/draft-attachments.ts`, `src/renderer/session/growing-field.ts`, `src/shared/chat/line-ends.ts`, `src/renderer/session/type-into.ts` |
 | Неотправленное сообщение, которое ждёт рядом со своим полем | `src/renderer/session/ApartMessage.tsx` |
 | Строки перед потерей cache: правила, строка над полем, hook-и cache, что даёт ledger | `src/renderer/session/cache-lines.ts`, `src/renderer/session/CacheLine.tsx`, `src/main/vendors/claude/options.ts` (`cacheHooks`), `src/main/usage/service.ts` (`cache`), `src/shared/ipc/ledger.ts` (`ledger.cache`) |
-| Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/renderer/session/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
+| Комментарии к цитатам: модель и текст для агента, store, слой и bubble | `src/shared/chat/quote-comments.ts`, `src/renderer/session/quote-store.ts`, `src/renderer/session/QuoteComments.tsx`, `src/renderer/session/QuoteCommentParts.tsx`, `src/renderer/session/QuotedPrompt.tsx`, `src/renderer/session/comment-image.ts` |
 | Store в renderer, соединение прошлых и live-событий | `src/renderer/session/store.ts` |
 | Карточки; почему Claude Code спрашивает, простыми словами | `src/renderer/session/PermissionCard.tsx`, `src/renderer/session/QuestionCard.tsx`; `src/main/vendors/claude/ask-reason.ts` |
 | Опросы: раунд, текст ответа и его обратное чтение; какие сообщения — опросы и их состояние; опрос в чате; вызванный skill в Session Codex | `src/shared/polls/round.ts`, `src/shared/polls/answer.ts`, `src/shared/polls/text.ts`; `src/shared/polls/read-polls.ts`, `src/renderer/polls/polls.ts`, `src/renderer/polls/poll-store.ts`; `src/renderer/polls/Poll.tsx`; для поиска `src/renderer/polls/poll-find.ts`, для щелчка в Needs you `src/renderer/polls/poll-jump.ts`; для skill-а `src/main/vendors/codex/items.ts`, `src/main/vendors/codex/history.ts` |
@@ -1532,7 +1532,7 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 - **Строка статуса берётся из live-событий, а не из файлов.** Шаги Subagent-а Claude Code несут id его вызова Agent
   (`parentToolUseId`), и у foreground, и у background; файл читается раз в несколько секунд и отставал бы. Item-ы
   Subagent-а Codex приходят по собственному соединению Session с id его thread-а, и driver Codex отдаёт его команды,
-  изменения файлов и вызовы MCP как вызовы под этим id. Один модуль (`src/renderer/session/agent-status.ts`) превращает
+  изменения файлов и вызовы MCP как вызовы под этим id. Один модуль (`src/shared/chat/agent-status.ts`) превращает
   события в строки, по одному событию за раз, а их время двигает один таймер окна. Строка видна, только пока дерево
   говорит, что Subagent работает, поэтому шаг, так и не получивший ответа, не переживает Subagent-а.
 
@@ -1548,9 +1548,9 @@ Subagent-а Session на Codex файла нет, и отметки он не п
 | Когда ответ читается снова и отправляется | `src/main/push/scheduler.ts`, `src/main/push/transcripts.ts`, `src/main/usage/transcript-index/changes.ts` |
 | Подписки renderer | `src/renderer/push.ts` |
 | Состояние в renderer, свёртка, подписи | `src/renderer/claude-home/subagents.ts` |
-| Строка статуса работающего Subagent-а | `src/renderer/session/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
-| Шаги работающего Subagent-а | `src/renderer/session/store.ts` (`steps`), `src/renderer/session/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
-| Вызовы, которые пропустил Auto-approval All | `src/renderer/session/approved-calls.ts`, `src/renderer/session/store.ts` (`approved`) |
+| Строка статуса работающего Subagent-а | `src/shared/chat/agent-status.ts`, `src/renderer/session/SubagentStatusLine.tsx`, `src/renderer/claude-home/subagents.ts` (`useSubagentLine`), `src/main/vendors/codex/items.ts` (`follow`) |
+| Шаги работающего Subagent-а | `src/renderer/session/store.ts` (`steps`), `src/shared/chat/fold.ts` (`subagentSteps`), `src/renderer/session/Transcript.tsx` |
+| Вызовы, которые пропустил Auto-approval All | `src/shared/chat/approved-calls.ts`, `src/renderer/session/store.ts` (`approved`) |
 | Rail | `src/renderer/session/rail/SubagentsRail.tsx` |
 | Canvas | `src/renderer/canvas/sources/subagents.ts`, `src/renderer/canvas/nodes/SubagentNode.tsx` |
 

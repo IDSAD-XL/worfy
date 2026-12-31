@@ -17,6 +17,7 @@ const FILES = {
   'src/main/git/branch.ts': "export async function makeBranch(): Promise<void> {\n  throw new Error('the branch already exists on the disk')\n}\n",
   'src/main/other/stop.ts': "export function stopAll(): void {\n  finish('no-answer')\n}\n",
   'src/renderer/Panel.tsx': "export function Panel(): string {\n  return 'the branch already exists on the disk'\n}\n",
+  'src/shared/chat/line.ts': "export function chatLine(): string {\n  return 'the branch already exists on the disk'\n}\n",
   'src/main/types.d.ts': 'declare function makeBranch(): void\n',
 }
 
@@ -55,6 +56,11 @@ describe('the files of an error', () => {
     expect(chosen({ label: 'autopilot', template: 'the cycle ended <n> seconds late' })[0]).toBe('src/main/autopilot/cycle.ts')
     // A comment names none.
     expect(chosen({ label: 'comment' })).toEqual([])
+  })
+
+  it('are none of the window or of the rules of its chat by their words, only by a function', () => {
+    expect(chosen({ template: 'the branch already exists on the disk' })).toEqual(['src/main/git/branch.ts', 'src/main/autopilot/start.ts'])
+    expect(chosen({ functions: ['Panel', 'chatLine'] })).toEqual(['src/renderer/Panel.tsx', 'src/shared/chat/line.ts'])
   })
 
   it('do the work of a channel, and stop Autopilot for a reason', () => {

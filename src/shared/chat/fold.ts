@@ -7,11 +7,11 @@
 // (parentToolUseId set) belong to the subagent tree (ticket 15); a working Subagent's row opens into its latest
 // steps (subagentSteps, worfy-agent-activity ticket 05). Bookkeeping events (init,
 // status, commands, account, rate limits, unknown SDK messages) draw nothing.
-import { typedText, type MessageAttachment } from '../../shared/agent/attachments'
-import type { AgentEvent } from '../../shared/agent/events'
-import { hookSide, hookTool } from '../../shared/agent/hook-calls'
-import { shownNotice } from '../../shared/agent/quoting-notices'
-import { visibleLines } from '../../shared/visible'
+import { typedText, type MessageAttachment } from '../agent/attachments'
+import type { AgentEvent } from '../agent/events'
+import { hookSide, hookTool } from '../agent/hook-calls'
+import { shownNotice } from '../agent/quoting-notices'
+import { visibleLines } from '../visible'
 import { stepText } from './agent-status'
 import { NO_APPROVALS, type ApprovedCalls, type SubagentApprovals } from './approved-calls'
 import { INTERRUPT_NOTICE } from './history'
@@ -393,10 +393,6 @@ export function subagentSteps(events: readonly AgentEvent[], most = SHOWN_STEPS)
 }
 
 // ── the rows the Transcript draws (worfy-ui ticket 22) ──────────────────────────
-
-// The row window lives in row-window.ts, shared with the Sequence view (worfy-agent-turn ticket 03); its
-// names stay importable from here.
-export { DRAW_ALL_UP_TO, FIRST_DRAWN, MAX_DRAWN, OVERSCAN, rowWindow, spanOf, stepOf } from './row-window'
 
 /** The height a row not measured yet is taken to have, while no row is measured: 60, and the 12 a message's icons add (session.css, .w-tr__actions). */
 export const ROW_ESTIMATE = 72

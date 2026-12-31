@@ -11,8 +11,8 @@ import { habitText, PROPOSE_CONTEXT_MAX, type Habit } from '../../src/shared/hab
 import type { WorfyBridge } from '../../src/shared/ipc/channels'
 import { habitsPropose } from '../../src/shared/ipc/habits'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
-import { askingKey, beforeQuestion, trailingQuestion } from '../../src/renderer/session/asking'
-import { foldTranscript } from '../../src/renderer/session/fold'
+import { askingKey, beforeQuestion, trailingQuestion } from '../../src/shared/chat/asking'
+import { foldTranscript } from '../../src/shared/chat/fold'
 
 const PROJECT = 'p1'
 const SESSION = 's'

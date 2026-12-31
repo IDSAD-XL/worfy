@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useSyncExternalStore, type CSSProperties } from 'react'
 import { subagentTypeLabel } from '../../../shared/agent/subagent-type'
+import type { AgentStatusLine } from '../../../shared/chat/agent-status'
 import { flattenSubagents, subagentQuietLabel, type SubagentInfo } from '../../../shared/transcript/subagents'
 import {
   finishedIds,
@@ -18,7 +19,6 @@ import {
 } from '../../claude-home/subagents'
 import { useProjects, useReadOnly } from '../../projects/useProjects'
 import { StatusChip, type Status } from '../../theme/primitives'
-import type { AgentStatusLine } from '../agent-status'
 import { openSession } from '../navigation'
 import { SubagentStatusLine } from '../SubagentStatusLine'
 import type { RailBlockProps } from './index'

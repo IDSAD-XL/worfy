@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { SentQuote } from './quote-comments'
+import type { SentQuote } from '../../shared/chat/quote-comments'
 
 // What the Session view tells the bubbles of its sent messages about the quotes they carried
 // (worfy-polish ticket 102; QuoteComments.tsx gives it, QuotedPrompt.tsx reads it). A view without

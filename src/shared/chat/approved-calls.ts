@@ -3,7 +3,7 @@
 // store (store.ts, SessionLog.approved) keeps them here, beside the events: in the list of the main thread they would halve
 // the history it keeps, and a wave of Subagents would push the first messages of the chat out of it. fold.ts puts them on
 // the rows, whichever came first: the approval, its call or its Subagent.
-import type { AgentEvent } from '../../shared/agent/events'
+import type { AgentEvent } from '../agent/events'
 
 /** The ids of approved calls of the main thread a Session keeps at most: as many as the events it keeps (store.ts, KEEP_EVENTS), so no row in sight loses its mark. */
 export const KEEP_APPROVED_CALLS = 5000
