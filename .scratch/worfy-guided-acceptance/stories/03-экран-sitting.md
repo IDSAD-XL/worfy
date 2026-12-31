@@ -75,7 +75,7 @@ Code: `src/main/acceptance/sitting.ts:146-162` · key lines: 151, 158, 160
     const none = { ...check, commit: null, shown: '', words: '', step: null, problem: null, sendingAt: null }
     let next: Kept = { ...none, answer: 'skip' }
     if (answer.kind === 'broken') {
-      const row = rowOf(rows, check)
+      const row = rowOf(rows, seenAs(check, answer.itemText))
       // Before the answer: a window that hears of the answer knows then that the recipe is broken, and does not open it again.
       if (row !== undefined) this.sources.acceptance.placeFailed(check.projectId, rowCheckKey(row), answer.step, answer.error)
       next = goes(check) ? { ...check, problem: placeGone(answer.error) } : { ...none, answer: 'broken', problem: answer.error }
@@ -93,12 +93,13 @@ Code: `src/main/acceptance/sitting.ts:146-162` · key lines: 151, 158, 160
 
 ## 5. Уходит ответ на тот пункт, который видел человек
 
-Code: `src/main/acceptance/sitting.ts:477-496` · key lines: 478, 482, 485, 495
+Code: `src/main/acceptance/sitting.ts:477-497` · key lines: 478, 480, 483, 486, 496
 
 ```ts
     const rows = itemRows(queue)
     const row = rowOf(rows, now)
     if (row === undefined) return stay(whyNoRow(rows, now))
+    if (isDecided(row)) return stay(CHECK_DECIDED)
     // The skill owner-check refuses this Pass too, but only in the Orchestrator's chat, where nobody looks for it.
     const open = now.answer === 'yes' && isWholeEpic(row) ? openOthers(rows, row).length : 0
     if (open > 0) return stay(openOthersText(open))
@@ -118,7 +119,7 @@ Code: `src/main/acceptance/sitting.ts:477-496` · key lines: 478, 482, 485, 495
     return 'sent'
 ```
 
-- Что делает: находит пункт по тексту, а не по номеру. «Yes» на Epic целиком не отправляет, пока в нём открыта другая ручная проверка. Пишет отметку `sendingAt` до отправки, после неё стирает ответ вместе со словами. Отказ возвращает ответ в итог с причиной, начавшийся Run откладывает его.
+- Что делает: находит пункт по тексту, а не по номеру; два пункта с одним текстом после переезда не угадывает. На пункт, который тем временем получил Pass или Fail в панелях, ответ не уходит. «Yes» на Epic целиком не отправляет, пока в нём открыта другая ручная проверка. Пишет отметку `sendingAt` до отправки, после неё стирает ответ вместе со словами. Отказ возвращает ответ в итог с причиной, начавшийся Run откладывает его.
 - Почему здесь: отправлять Ticket просит через `ActionLauncher.ownerCheck`, по одному решению; этот файл назван в Ticket-е. Окно Epic тоже проверяет, но между ответом и отправкой могло открыться новое.
 - Без него: ответ «Yes» закрыл бы пункт, чей текст человек не читал, а отказ skill-а `owner-check` остался бы в chat-е Orchestrator-а, пока итог говорит «closed».
 - Требование: [5. Итог](../issues/03-экран-sitting.md#5-итог)
@@ -157,13 +158,13 @@ Code: `src/main/acceptance/sitting.ts:315-332` · key lines: 319, 320, 326, 329
 
 ## 7. Ответить можно только на то, что показано
 
-Code: `src/renderer/acceptance/Sitting.tsx:285-293` · key lines: 287, 288, 292
+Code: `src/renderer/acceptance/Sitting.tsx:287-295` · key lines: 289, 290, 294
 
 ```tsx
   const given = answered(check)
   // The answer was given while the place opened: it stays, and its words may still be changed.
   const stays = given && !changed && (fell !== null || (instead !== null && instead !== 'reading' && !instead.gone))
-  const notShown = ready === null || seen === null || fell !== null ? NOT_SHOWN : null
+  const notShown = fell ?? (instead !== null && instead !== 'reading' ? instead.text : seen === null ? NOT_SHOWN : null)
   const saving = busy ? 'Saving…' : null
   const rows = itemRows(queue)
   const others = row !== undefined && isWholeEpic(row) ? openOthers(rows, row, yesOf(sitting)).length : 0
@@ -190,7 +191,7 @@ Code: `src/renderer/acceptance/Sitting.tsx:285-293` · key lines: 287, 288, 292
 - Нарочные поломки кода, каждая даёт красный test; список — в «Итоге» Ticket-а.
 - Остальные test-ы Acceptance, каналов, стилей и страниц docs — exit 0.
 - Снимки каждого состояния в обеих темах, 1280 и 700 px. Это HTML компонентов в headless Chrome, а не собранная worfy.
-- `test/e2e/acceptance-sitting.spec.ts` после правки автор не запускал: его запускает Orchestrator.
+- `test/e2e/acceptance-sitting.spec.ts` запускал Orchestrator в собранной worfy, зелёный на `5016c3c00`; после второго круга правок не запускался.
 
 ## Проверить себя
 

@@ -96,30 +96,39 @@ Source: [spec.md](../spec.md), «Как это выглядит для чело�
 - [ ] Unit test `canBeChecked`: каждая ветка; приёмка `open` с открытым пунктом без метки не готова; группы очереди на тех же данных прежние.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-queue.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-queue.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-queue.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] Contract test: recipe читается из commit-а main, а не из папки; в Silent mode — с диска; символическая ссылка не читается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-recipes.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-recipes.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-recipes.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] Contract test: ответы и слова пережили новый экземпляр службы; после отправки слов в файле нет; ответ со старой версией отклонён.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] Contract test: «Skip» и закрытое окно не отправили ничего; до **Send** не ушло ни одного сообщения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] Contract test: Run идёт — ничего не ушло; кончился — ушло ровно по одному разу, и после перезапуска worfy между ними тоже.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] Contract test: текст пункта сменился — ответ не ушёл, остальные ушли.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] Component test: «Yes» неактивна до показа; Enter после перехода не отвечает; без слов не сохранить; строка «принял Epic» последняя.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx test/unit/acceptance-sitting-rules.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx test/unit/acceptance-sitting-rules.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx test/unit/acceptance-sitting-rules.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] Component test: сломанный recipe уводит пункт в «Could not be prepared», подход идёт дальше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] `link-access.test.ts`: каждый новый канал — `local`, поимённо; ответ для Linked machine без поля `recipe`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
 - [ ] e2e: от Start checking до Send на трёх пунктах; снимки в обеих темах, 1280 и 700 px, сравнены с прототипом.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6ac43f991ab2eaf8eba54649386808393261f0f1
@@ -159,6 +168,23 @@ Source: [spec.md](../spec.md), «Как это выглядит для чело�
 Оставлено как есть: после `kill` посреди записи в папке Project-а может остаться временный файл `.acceptance-sitting.json.*.tmp` (права 0600), а повреждённый файл ответов откладывается
 рядом копией `*.unreadable-*`. В обоих могут быть слова владельца, и сама worfy их не удаляет.
 
+### После второго review
+
+- Место пропало, пока человек пишет «What is wrong?», — поле, слова и фокус остаются, Save неактивна и говорит причину. Рядом со Skip несохранённые слова тоже видны.
+- Send и Change, которые закончились после ухода из итога, никуда человека не переводят. О неушедших ответах говорит toast.
+- «This check changed» стоит только у пункта с другими словами. Ticket-ы не прочитались — ответ можно оставить или поправить его слова.
+- Слова, дописанные во время «Saving…», остаются черновиком. Двойной щелчок по шагу оставляет его выбранным.
+- На пункт с Pass или Fail из панелей ответ не уходит: так считает итог и так решает `deliver`. До правки «Yes» уходил и на пункт, у которого Fail уже записан в Ticket.
+- Два пункта с одним текстом: ответ помнит номера обоих (`twins`). Номера сменились — `CHECK_CHANGED`, а не догадка. Одного «номер больше не подходит» мало: на номер ответа встаёт
+  второй такой же пункт. Проверку остаётся пропустить, о ней спросит следующий Sitting.
+- Место изменившегося пункта не открылось — очередь тоже показывает его сломанным, с кнопкой для агента.
+
+Известные пределы:
+
+- Список неудалённых файлов убранных Project-ов живёт только в памяти: worfy закрылась раньше, чем файл удалился, — он останется на диске.
+- Skip стирает сохранённые слова ответа.
+- У двух пунктов с одним текстом общий черновик: несохранённые слова одного видны в поле другого.
+
 ### Вне списка файлов
 
 `src/main/acceptance/service.ts` раз в 60 секунд пересчитывает очередь, пока есть непрочитанный recipe. `src/main/storage/json-file.ts` получил права файла (`mode`), `src/main/index.ts` после старта разрешает отправку отложенных ответов, `src/main/assistant/calls/closed.ts` и `outcomes.ts` —
@@ -191,10 +217,13 @@ Source: [spec.md](../spec.md), «Как это выглядит для чело�
 | второй щелчок проходит (по test-у на каждую пару кнопок); «Yes» на Epic активна; новое место не сбрасывает показ; переход к пункту не закрывает проверку; фокус не возвращается | `acceptance-sitting.test.tsx` |
 | пункт ищут по номеру, а не по тексту | все три файла `acceptance-sitting*` |
 
+Второй круг: новые test-ы сначала запущены на коде до правок. Красными были три в contract `acceptance-sitting.test.ts` из первого запуска и четвёртый после уточнения, два в
+`acceptance-sitting-rules.test.ts` и десять в `acceptance-sitting.test.tsx`. Зелёным с самого начала был test на `stands` (ответ убранного Project-а не возвращается): его держит mutant без
+этой строки. Ещё один mutant — место, ушедшее с экрана, считается показанным.
+
 ### Не проверено
 
-- `test/e2e/acceptance-sitting.spec.ts`: на прежнем head красный, потому что сценарий `orchestrator` stand-in agent-а не заканчивает первый ход. Теперь сценарий `turn`; после правки не
-  запускался, запускает Orchestrator. Снимки сделаны с HTML компонентов в headless Chrome, а не с собранной worfy.
+- `test/e2e/acceptance-sitting.spec.ts` запускал Orchestrator в собранной worfy: зелёный на `5016c3c00`, после второго круга не запускался. Снимки сделаны с HTML компонентов в headless Chrome, а не с собранной worfy.
 - Gate fast после правок review не запускался: только test-ы изменённых модулей, types и eslint.
 - Windows: права 0600 там ничего не значат, остальное проверит CI.
 - Живой Orchestrator ответов Sitting-а не получал.
