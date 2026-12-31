@@ -678,6 +678,27 @@ describe('one message per Project (worfy-guided-acceptance ticket 05)', () => {
     expect(await service.get()).toMatchObject({ checks: [], held: [] })
   })
 
+  it('more than ten held answers of a Project go in messages of ten at most, each answer once and the Epic as a whole last', async () => {
+    items = { [SHOP]: [...Array.from({ length: 13 }, (_, at) => `thing ${at + 1}`), WHOLE], [NOTES]: [] }
+    writeRecipes()
+    await publish()
+    await vi.waitFor(async () => expect(await readyRows()).toHaveLength(14), { timeout: ms(10_000) })
+    const service = await worfy()
+    running.add(SHOP)
+    for (const size of [10, 4]) {
+      await service.start()
+      for (let at = 0; at < size; at += 1) await say(service, at, 'yes')
+      expect(await send(service)).toMatchObject({ sent: 0, held: size })
+    }
+    running.clear()
+    await service.flush()
+    const went = listsTo(SHOP).map((each) => each.map(({ item }) => item))
+    expect(went.map((each) => each.length)).toEqual([10, 4])
+    expect(went.flat().toSorted((a, b) => a - b)).toEqual(Array.from({ length: 14 }, (_, at) => at + 1))
+    expect(went.flat().at(-1)).toBe(14)
+    expect(await service.get()).toMatchObject({ checks: [], held: [] })
+  })
+
   it('a Run that begins while the answers are on their way holds those that did not go', async () => {
     readsList = false
     items = { [SHOP]: ['first', 'second', WHOLE], [NOTES]: [] }

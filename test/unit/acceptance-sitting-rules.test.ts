@@ -137,7 +137,8 @@ describe('the words of a check', () => {
 
   it('names why a check needs more than a screen', () => {
     expect([reasonText('machine', 'windows'), reasonText('machine', 'mac'), reasonText('machine', undefined)]).toEqual(['Needs the PC', 'Needs the Mac', 'Needs another machine'])
-    expect([reasonText('account', undefined), reasonText('time', undefined), reasonText('system', 'mac'), reasonText('live', undefined)]).toEqual(['Needs your sign-in', 'Needs a week', 'Needs macOS itself', 'Needs a real Session'])
+    expect([reasonText('machine', 'mac', 'mac'), reasonText('machine', 'windows', 'mac'), reasonText('system', 'mac', 'mac')], 'the machine the person sits at is not what is missing').toEqual(['Needs another machine', 'Needs the PC', 'Needs macOS itself'])
+    expect([reasonText('account', undefined), reasonText('time', undefined), reasonText('system', 'mac'), reasonText('live', undefined)]).toEqual(['Needs your sign-in', 'Needs time', 'Needs macOS itself', 'Needs a real Session'])
   })
 
   it('says what the answers do once they are sent, and what is held', () => {

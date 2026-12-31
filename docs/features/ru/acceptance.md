@@ -362,8 +362,8 @@ recipe — нет и полосы, вид такой, как описано вы
   строка Evidence — не `fail`. «Можно смотреть» шире, чем Ready to check: Ticket влит; или он ждёт владельца; или он open, его никто
   не взял, всё, что его блокирует, done, и каждый его не ручной пункт отмечен. Поэтому Ticket приёмки Epic-а предлагается, когда
   Epic к ней готов. Сами группы очереди прежние;
-- **These need more than a screen**, с причиной: «Needs the PC» (или Mac, машина с Linux), «Needs your sign-in», «Needs a
-  week», «Needs macOS itself», «Needs a real Session». Здесь же стоят проверки экранов самой worfy, «A screen of worfy»: их worfy
+- **These need more than a screen**, с причиной: «Needs the PC» (или Mac, машина с Linux; «another machine», если нужна вторая рядом с этой), «Needs your sign-in», «Needs
+  time», «Needs macOS itself», «Needs a real Session». Здесь же стоят проверки экранов самой worfy, «A screen of worfy»: их worfy
   пока не открывает; и recipe для более новой worfy;
 - **Could not be prepared**: recipe сломан или написан для другого текста пункта, или его места нет. **Ask the agent to fix it**
   отправляет Orchestrator-у Project-а пункт, файл, шаг и ошибку. Пока в Project-е идёт Autopilot, кнопка неактивна, как и

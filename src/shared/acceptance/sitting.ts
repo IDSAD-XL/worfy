@@ -179,15 +179,16 @@ export function placeText(recipe: AcceptanceReady): string {
 const SYSTEMS: Readonly<Record<string, string>> = { mac: 'macOS', windows: 'Windows', linux: 'Linux' }
 const MACHINES: Readonly<Record<string, string>> = { mac: 'the Mac', windows: 'the PC', linux: 'the Linux machine' }
 
-/** Why a check needs more than a screen. `platform`: the machine the item's `needs:` line names. */
-export function reasonText(reason: RecipeReason, platform: string | undefined): string {
+/** Why a check needs more than a screen. `platform`: the machine the item's `needs:` line names; `here`: the one the person sits at. */
+export function reasonText(reason: RecipeReason, platform: string | undefined, here?: string): string {
   switch (reason) {
     case 'machine':
-      return `Needs ${(platform === undefined ? undefined : MACHINES[platform]) ?? 'another machine'}`
+      // The line names the machine to sit at: when it is this one, the check needs a second beside it.
+      return `Needs ${(platform === undefined || platform === here ? undefined : MACHINES[platform]) ?? 'another machine'}`
     case 'account':
       return 'Needs your sign-in'
     case 'time':
-      return 'Needs a week'
+      return 'Needs time'
     case 'system':
       return `Needs ${(platform === undefined ? undefined : SYSTEMS[platform]) ?? 'the system'} itself`
     case 'live':

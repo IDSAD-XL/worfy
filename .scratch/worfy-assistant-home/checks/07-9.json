@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "item": "ab6914a6d75f46f4",
+  "title": "Assistant на спящем ПК",
+  "cannot": "machine",
+  "why": "Нужен второй компьютер, который можно усыпить, пока Assistant работает на нём",
+  "written_for": "32fef14af"
+}

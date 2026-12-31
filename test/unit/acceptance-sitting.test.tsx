@@ -323,6 +323,19 @@ describe('one check', () => {
     expect(groups()['Could not be prepared 1']).toHaveLength(1)
   })
 
+  it('while the answers are on their way the summary does not call them decided in the panes; before Send it does', async () => {
+    const sentRow = row(3, 1, CARTS.item.text, undefined, { sent: { verdict: 'pass', at: '2026-12-31T08:00:00.000Z', state: 'sent' } as AcceptanceItemRow['sent'] })
+    const given = fresh([CARTS]).map((each) => ({ ...each, ...YES }))
+    preload(queue([sentRow, MAIL]), {}, { version: 1, checks: given })
+    await show()
+    await click('sitting-review')
+    const words = (): string => screen.getByTestId('sitting-summary-row').textContent
+    expect(words()).toContain('This check has a Pass or a Fail already')
+    act(() => emit('acceptance.sitting.changed', { version: 1, checks: given, held: [], sending: true, unread: [] }))
+    expect(screen.getByTestId('sitting-send').textContent).toBe('Sending…')
+    expect(words()).not.toContain('This check has a Pass or a Fail already')
+  })
+
   it('a check passed or failed in the panes meanwhile says so instead of loading for ever', async () => {
     const sentRow = row(3, 1, CARTS.item.text, undefined, { sent: { verdict: 'pass', at: '2026-12-31T08:00:00.000Z', state: 'sent' } as AcceptanceItemRow['sent'] })
     const failedRow = row(3, 2, MAIL.item.text, undefined, { item: { ...MAIL.item, state: 'failed' } })
@@ -607,7 +620,7 @@ describe('the check on the screen changes', () => {
 
   it.each([
     ['its Ticket is not ready', row(3, 1, CARTS.item.text, { state: 'later', why: 'Ticket 03 waits for other Tickets' }), 'This check cannot be looked at now: Ticket 03 waits for other Tickets'],
-    ['it needs more than a screen', row(3, 1, CARTS.item.text, { state: 'cannot', title: null, reason: 'time', why: 'Seven days of use' }), 'Needs a week: Seven days of use'],
+    ['it needs more than a screen', row(3, 1, CARTS.item.text, { state: 'cannot', title: null, reason: 'time', why: 'Seven days of use' }), 'Needs time: Seven days of use'],
     ['its recipe line is gone', { ...row(3, 1, CARTS.item.text, undefined), item: { ...CARTS.item, check: undefined } }, 'This check has no Check recipe any more'],
     ['it waits no more', null, 'This check does not wait for you any more'],
   ])('says why there is nothing to look at when %s, and Skip goes on', async (_what, now, words) => {

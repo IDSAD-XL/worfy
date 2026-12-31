@@ -373,8 +373,8 @@ the queue there is no strip, and the view is as described above; any item can st
   waits for the owner; or it is open, nobody has taken it, everything it is blocked by is done, and each of its items
   that is not manual is ticked. So the acceptance Ticket of an Epic is offered once the Epic is ready for it. The groups of the
   queue stay as they are;
-- **These need more than a screen**, with the reason: "Needs the PC" (or the Mac, the Linux machine), "Needs your
-  sign-in", "Needs a week", "Needs macOS itself", "Needs a real Session". A check of worfy's own screens stands here too, "A
+- **These need more than a screen**, with the reason: "Needs the PC" (or the Mac, the Linux machine; "another machine" when it is a second one beside this), "Needs your
+  sign-in", "Needs time", "Needs macOS itself", "Needs a real Session". A check of worfy's own screens stands here too, "A
   screen of worfy": worfy cannot open those yet; so does a recipe for a newer worfy;
 - **Could not be prepared**: the recipe is broken or was written for another text of the item, or its place is not there. **Ask
   the agent to fix it** sends the Orchestrator of the Project the item, the file, the step and the error. While Autopilot runs in
