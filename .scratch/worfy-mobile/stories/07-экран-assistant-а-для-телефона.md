@@ -59,33 +59,32 @@ export const SCREEN_OPS = [
 
 ## 4. Вопрос уходит целиком, но без токенов
 
-Code: `src/main/assistant/home/screen.ts:38-43` · key lines: 39, 41
+Code: `src/main/agent/client-events.ts:462-466` · key lines: 464, 465
 
 ```ts
-const questionOut = (question: ChatQuestion): ChatQuestion => ({
-  ...(maskedData(question, hideOfCall) as ChatQuestion),
-  type: question.type,
-  requestId: question.requestId,
-  options: question.options.map(({ id, kind, label }) => ({ id, kind, label: redactSecrets(label) })),
-})
+export function requestOfNoSession<E extends OpenRequestEvent>(request: E): E {
+  const store: HistoryMasking['store'] = { table: () => new PlaceholderTable(), saveTable: () => undefined }
+  const masker = historyMaskers({ settings: () => DEFAULT_MASKING, store }, '')({ vendor: UNNAMED_VENDOR, id: '' })
+  return withLabels(request, masker.masked(request, shapeOf(request)))
+}
 ```
 
-- Что делает: отдаёт все поля вопроса, и те, что появятся позже. В каждом тексте скрыты токены, а значение поля с именем вроде `password` скрыто целиком. То, по чему приходит ответ, не меняется.
-- Почему здесь: рядом собирается остальной экран для другой Machine. Человек должен видеть всё, что разрешает; brief: «whole and masked».
+- Что делает: отдаёт все поля вопроса, и те, что появятся позже, и скрывает в них секреты так же, как в запросе Session-ы нового Project-а. На месте токена стоит placeholder, а команда внутри значения, `API_TOKEN="$(rm -rf …)"`, видна.
+- Почему здесь: здесь же скрываются запросы Session-ов для другой Machine. Review нашёл, что прежний `redactSecrets` прятал такую команду вместе со значением, и человек разрешал бы то, чего не видел.
 - Без него: либо телефон не показал бы часть вызова, который человек разрешает, либо токен из команды ушёл бы на него.
 - Требование: [Что строить](../issues/07-экран-assistant-а-для-телефона.md#что-строить)
-- Риски и пробелы test-ов: слова, которые скрывает Masking одного Project-а, в вопросе видны, как и в чате: чат ни к какому Project-у не относится (ADR-0129, пункт 8). Очень большой вопрос, который не влезает в сообщение link, экран не отправит; test-а на это нет.
+- Риски и пробелы test-ов: значение, похожее на слово или имя из кода (`Bearer sunshine`), видно, как и в запросе Session-ы; раньше его скрывал `redactSecrets`. Слова, которые скрывает Masking одного Project-а, в вопросе видны, как и в чате: чат ни к какому Project-у не относится (ADR-0129, пункт 8). Очень большой вопрос, который не влезает в сообщение link, экран не отправит; test-а на это нет.
 
 ## 5. Куда идёт изменение
 
-Code: `src/main/ipc/assistant-home-view.ts:99-106` · key lines: 103, 105
+Code: `src/main/ipc/assistant-home-view.ts:119-126` · key lines: 123, 125
 
 ```ts
-  const goesTo = (client: LinkSender): 'screen' | { elsewhere: string } | null => {
+  const goesTo = (client: LinkSender): 'screen' | Away | null => {
     const record = deps.record()
     const here = record === null || isHomeHere(record)
     // It was a computer when it asked, and may only read.
-    if (client.isPhone) return client.readOnly ? null : here ? 'screen' : { elsewhere: deps.nameOf(record.partner) }
+    if (client.isPhone) return client.readOnly ? null : here ? 'screen' : awayBy(record)
     // The pair may have ended, be another one, or have its home there, over the same connection.
     return record?.partner === client.machineId && here ? 'screen' : null
   }
@@ -97,13 +96,34 @@ Code: `src/main/ipc/assistant-home-view.ts:99-106` · key lines: 103, 105
 - Требование: [Что строить](../issues/07-экран-assistant-а-для-телефона.md#что-строить)
 - Риски и пробелы test-ов: сразу после переезда новая `home` ещё может назвать старую, тогда приложение спрашивает снова; это для Ticket-а 08.
 
-## 6. Что сознательно не меняли
+## 6. Пока Assistant в пути
 
-Вторая Machine пары видит то же, что раньше: число вопросов, без текста. `assistantHome.join` закрыт только телефону: компьютер вне пары, как и раньше, проходит до него. В окне компьютера поздний ответ по-прежнему убирает карточку без слов «Already answered»: эти слова получает только телефон. ADR-0133 не менялся, хотя его пункт 3 говорит, что на платформе не держится ни одно право; уточнение записано в ADR-0066.
+Code: `src/main/ipc/assistant-home-view.ts:108-115` · key lines: 110, 112, 113
 
-## 7. Как проверено
+```ts
+  const awayBy = (record: HomeRecord): Away => {
+    const moving = deps.moving()
+    if (moving === null) return { elsewhere: deps.nameOf(record.partner) }
+    return {
+      elsewhere: moving.to === 'here' ? deps.self().name : deps.nameOf(record.partner),
+      moving: moving.problem === null ? {} : { reason: withoutPaths(redactSecrets(moving.problem)) },
+    }
+  }
+```
 
-Сначала test-ы: 11 новых были красными до кода. Потом 13 нарочных ошибок: доступ Read only, отказ телефону в каналах пары и в `join`, список операций, ответ второй Machine, «Already answered», скрытие по имени поля, `elsewhere`, вопросы вместо числа, платформа в `service.ts`. Две из них сначала прошли незамеченными: test ждал, что ничего не придёт, раньше, чем новость могла уйти, а платформа, названная уже после связи, не проверялась. Test-ы исправлены, теперь красны все. Команды с их exit code — в разделе «Готово, когда» Ticket-а. Весь `pnpm test`, `gate fast`, e2e и настоящий телефон не запускались.
+- Что делает: говорит телефону, где Assistant. Если переезд ещё не кончился, называет Machine, куда он едет, и причину последней неудачи, без путей этого компьютера.
+- Почему здесь: одни и те же слова нужны отказу и событию, а о переезде знает эта Machine.
+- Без него: старая Machine отправляла бы телефон к новой, а новая — обратно к старой, пока переезд висит.
+- Требование: [Что строить](../issues/07-экран-assistant-а-для-телефона.md#что-строить)
+- Риски и пробелы test-ов: новая Machine узнаёт о переезде из разговора со старой. До него и после перезапуска worfy она назовёт старую, пока обе не соединятся.
+
+## 7. Что сознательно не меняли
+
+Вторая Machine пары видит то же, что раньше: число вопросов, без текста. `assistantHome.join` закрыт только телефону: компьютер вне пары, как и раньше, проходит до него. В окне компьютера поздний ответ по-прежнему убирает карточку без слов «Already answered»: эти слова получает только телефон. Через Assistant-а телефон видит и вторую Machine пары, какой бы уровень ни был у него там: поведение то же, теперь оно записано в ADR-0066 и ADR-0129. Пункт 3 ADR-0133 уточнён его Amendment-ом.
+
+## 8. Как проверено
+
+Сначала test-ы: 11 новых были красными до кода. Потом 13 нарочных ошибок: доступ Read only, отказ телефону в каналах пары и в `join`, список операций, ответ второй Machine, «Already answered», скрытие по имени поля, `elsewhere`, вопросы вместо числа, платформа в `service.ts`. Две из них сначала прошли незамеченными: test ждал, что ничего не придёт, раньше, чем новость могла уйти, а платформа, названная уже после связи, не проверялась. Test-ы исправлены, теперь красны все. После review — ещё 13 test-ов, красных до кода, и 9 ошибок, все красные: `redactSecrets` поверх вопроса, открытый `label` варианта, переезд, забытый Summary, пути в ошибках, «сказать один раз». Команды с их exit code — в разделе «Готово, когда» Ticket-а. Весь `pnpm test`, `gate fast`, e2e и настоящий телефон не запускались.
 
 - Требование: [Готово, когда](../issues/07-экран-assistant-а-для-телефона.md#готово-когда)
 
@@ -114,4 +134,4 @@ Code: `src/main/ipc/assistant-home-view.ts:99-106` · key lines: 103, 105
    - Строки: `src/main/assistant/home/caller.ts:28-33`
 2. Assistant уехал на другой компьютер, а телефон смотрел на его экран. Что он получит?
    - Ответ: один раз — имя другой Machine вместо экрана. С той Machine у телефона должна быть своя связь.
-   - Строки: `src/main/ipc/assistant-home-view.ts:99-106`
+   - Строки: `src/main/ipc/assistant-home-view.ts:119-126`

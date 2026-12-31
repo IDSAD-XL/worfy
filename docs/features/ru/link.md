@@ -167,7 +167,8 @@ worfy, и уходит, когда worfy закрыли.
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
 
 То, что она iPhone, Machine говорит о себе сама. От этого зависит одно право — экран Assistant-а, и к Full access оно ничего
-не добавляет: Machine с этим уровнем может запустить здесь Terminal и прочитать через него то, что читает Assistant.
+не добавляет: Machine с этим уровнем может запустить здесь Terminal и прочитать через него то, что читает Assistant. С одним
+Assistant-ом на две Machine на этом экране видно и делается и то, что относится к другой, какой бы доступ ни был там у iPhone.
 
 #### Состояния Linked machine
 

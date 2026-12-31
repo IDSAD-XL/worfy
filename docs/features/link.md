@@ -168,7 +168,8 @@ worfy is open on it, and leaves when that is closed.
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
 
 A Machine says of itself that it is an iPhone. One right depends on it, the screen of the Assistant, and it adds nothing to
-Full access: a Machine with that level can start a Terminal here, and read by it what the Assistant reads.
+Full access: a Machine with that level can start a Terminal here, and read by it what the Assistant reads. With one Assistant
+for two machines this screen also shows and does things of the other one, whatever access the iPhone has there.
 
 #### States of a Linked machine
 

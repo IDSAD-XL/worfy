@@ -15,6 +15,13 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 tab Assistant, `src/data/assistant.ts` на `assistantHome.*`: What I noticed, карточки, чат, вопросы о командах, три подсказки.
 
+Из Ticket-а [07](07-экран-assistant-а-для-телефона.md), «Итог»:
+
+- `n` сравнивать только внутри одного `assistantHome.open`: при каждом `open` начинать с его `n` и забывать прежний. После перезапуска worfy счёт идёт
+  снова с 1, а у каждой Machine он свой: сохранённый `n` остановил бы экран.
+- `elsewhere` вместе с `moving` — Assistant ещё в пути: «The Assistant is moving to …», а не «works on».
+- После `elsewhere` открытый tab Summary на компьютере забыт: когда экран вернулся, снова прислать `summary` с `open`.
+
 ## Готово, когда
 
 - [ ] в Node с настоящим `LinkService`: один компьютер без пары; пара; Assistant переехал на другой компьютер при открытом tab-е;

@@ -660,12 +660,18 @@ and Jira.
 - **It can** do on the list and the proposals what the window can: Snooze, rate, Start, Dismiss, Apply and Undo of a «before →
   after» card. It can write in the chat, stop an answer and start a new chat. What it does shows on the computer too.
 - **It can answer a question of the chat**, such as whether a command may run. It gets the whole question: the command, the
-  reason and the choices, with tokens as "[redacted]". One answer counts, the first one, wherever it was given. A later one gets
-  "Already answered", and nothing runs by it.
+  reason and the choices. Secrets go as [placeholders](masking.md) such as `‹API_KEY_1›`, as in a request of a Session, and what
+  such a request shows is shown here too: a command inside a value, `API_TOKEN="$(…)"`, and a value that reads as a plain word or
+  a name of code. One answer counts, the first one, wherever it was given. A later one gets "Already answered", and nothing runs by it.
+- **With one Assistant for two machines it sees and does things of the other computer too**: its items are in the list and
+  its Projects can get a Start, whatever access the iPhone has there, also Off or no link at all. What counts is Full access here, on
+  the computer where the Assistant works, and the access this computer has to the other one.
 - **It cannot** run the Assistant itself, share it, move it or open its settings. Of the steps of an answer it gets the name, the state
   and the time, and it does not get the cards of what the chat changed in worfy.
 - **The Assistant works on the other computer of the two**: this one answers "The Assistant works on PC". The iPhone needs its own
-  link with that computer, and Full access there.
+  link with that computer, and Full access there. While the Assistant is still on its way, the answer is "The Assistant is moving to PC", with
+  the reason when the last try failed. Known limit: the computer it goes to may not know of the move yet, or no more after a restart of
+  worfy, and names the old one until the two are connected.
 - **Full access taken away, or Remove**: the iPhone hears nothing more from that moment.
 
 ### How it works
@@ -766,10 +772,15 @@ a phone with Read only is refused.
 
 - `do` takes the operations of `SCREEN_OPS` from a phone, a list written out: all of the window's but `cardClosed`, and `answer`.
   From the other Machine of the pair `answer` is refused.
-- The screen has `questions` in place of `asks`: every field of each question, its texts through `redactSecrets`. A value whose field alone
-  says it is a secret, `password`, is hidden too. An `answer` to a question that is gone is the error `Already answered`.
-- Where the Assistant does not work, `open`, `steps` and `do` are the error `The Assistant works on <name>`. A phone that follows when it
-  moves away gets one `assistantHome.changed` with `screen: null` and that name in `elsewhere`, and the whole screen when the Assistant is back.
+- The screen has `questions` in place of `asks`: every field of each question, masked by `requestOfNoSession` as a request of a
+  Session with the level Secrets is, its placeholders counted from 1 in each question. An `answer` to a question that is gone is the
+  error `Already answered`. The chat, the Summary and the errors go through `redactSecrets`, as to the other Machine of a pair.
+- Where the Assistant does not work, `open`, `steps` and `do` are the error `The Assistant works on <name>`, or `The Assistant is moving
+  to <name>` with `Last try: <reason>`. A phone that follows then gets one `assistantHome.changed` with `screen: null`, that name in
+  `elsewhere` and, during a move, `moving: { reason? }`; another when one of these changes; and the whole screen when the Assistant is
+  back. Its open tab Summary is forgotten with the first: it sends `summary` again after the return.
+- The errors of `do`, the `problem` of a Start and the reason of a move name no path of this computer to a phone: `[path]` stands in its
+  place. The other Machine of a pair gets them as before.
 - A lower access or Remove destroys the client of that Machine, and its subscription goes in the same turn.
 
 **What is done on the other Machine of a pair.** Two channels, both open only at Full access, and both checked again in main
