@@ -98,3 +98,53 @@ Source: [spec.md](../spec.md), «Что лежит в recipe»; «Кто гот�
 - [ ] Test-ы Harness-а проходят на macOS и на Windows; `plugin-neutral` и `skill-blocks` зелёные.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
 - [ ] `ci-ok` зелёный на head PR.
+
+## Итог
+
+Рядом с Ticket-ом может лежать Check recipe: файл `checks/<NN>-<item>.json`, который говорит, что открыть для ручного пункта и куда смотреть. Пункт называет его
+строкой `- check:`. `check-recipe` находит сломанный recipe до PR. На экране ничего не изменилось: открывать recipe worfy начнёт с Ticket-а 03, вид `app` — с 06.
+
+### Решено без владельца
+
+- **Обе копии правил отвечают слово в слово**: `readRecipe(text)` даёт recipe или список `{kind, field, text}` по порядку полей. `kind` — `form` или `not-supported`.
+- **`not-supported` — один ответ на весь файл**: у другой версии и у мест `page` и `terminal` другие поля, и судить о них нечем.
+- **`cannot` стоит один**: `look`, `open`, `prepared` рядом с ним — ошибка, их никто не увидел бы. `not_real` у `text` необязателен, `theme` у снимка обязателен.
+- **`section` — вся строка заголовка с `#`**: так её ищет `findSection`, а через неё — Ticket 03.
+- **`--changed` берёт recipe и тогда, когда изменилось то, на чём он стоит**: Ticket, документ раздела, снимок, файл данных, удалённые тоже. Без ветки (Silent mode, Tickets root
+  вне git) проверяются все, и stderr говорит об этом. Добавлены `--root` и `--base`, как у `evidence-check`.
+- **Имя файла сравнивается с регистром букв** на любой системе: worfy читает файлы из git, и там `A.png` и `a.png` — разные.
+- **Ticket доработки может назвать recipe пункта, который он дорабатывает** (строка `Source: owner-check fail …`, и дальше по цепочке). Это нужно Ticket-у 04: он переносит `check:`.
+- **qmd** (один запрос до работы) ничего не добавил: только Ticket-ы этого Epic-а, `docs/features/evidence.md`, `docs/features/acceptance.md` и worfy-guide-refresh/19.
+
+### Что изменилось в десяти recipe-ах
+
+Они лежат в `test/fixtures/recipe-trial/` с пунктами настоящих Ticket-ов; `trial/` не тронут. Снимки там — картинки в один пиксель, данные выдуманы.
+
+| Было | Стало | Где |
+|---|---|---|
+| `ticket` и `number` | нет: это говорит имя файла | все |
+| `open.file`, `section` без `#`, `quote` | `from` и `section` с `#`; цитаты нет, worfy покажет сам раздел | auth-check, 4 |
+| источник — Code story | раздел spec-а о том же: источника `story` в формате нет | auth-check, 3 (10.53, 10.55, 10.56) |
+| `not_real` у решения | нет: ненастоящего там ничего | auth-check, 4 |
+| снимки по именам | список `files` с `theme`, только из `evidence/` | guide-refresh, 2 |
+| «Переключи Light и Dark», «Нажми EN» | «сравни снимки»: таких кнопок не будет | guide-refresh, 2 |
+| имя данных | путь `data/<имя>` | app, 4 |
+| `view: canvas` вместе с `session` | `view: session`; первый шаг «Дважды щёлкни Node» убран, `do` начинается с того, что уже на экране | app, 2 (polish 75.10, product-session 26.5) |
+
+**Ticket-у 05**: восемь решений auth-check записаны только в Code story. В формате такого источника нет: нужен раздел spec-а или Ticket-а с этим решением.
+
+### Какой mutant что показал
+
+| Пункт | Mutant | Красный test |
+|---|---|---|
+| 1 | вторая строка `check:` попадает в `errors` | `evidence-rules-agree.test.ts` |
+| 2 | `recipe.ts` пропускает незнакомое поле | `recipe-rules-agree.test.ts` |
+| 3 | строка `check:` не сдвигает `end`; пункт с `[x]` считается устаревшим; строка у любого пункта; символическая ссылка читается; rework без права на чужой recipe | `check-recipe.test.sh`, пять запусков |
+| 4 | Silent mode ищет ветку | `check-recipe.test.sh` |
+| 5 | `check` обязателен в схеме | `test/unit/evidence.test.ts` |
+| 6 | решение требует `not_real` | `recipe-trial.test.ts` |
+
+### Не проверено
+
+- Windows: `check-recipe` и его shell test там запускает только CI.
+- Не видно ни одному правилу: `do`, который просит открыть окно, или имя Session, которой нет в данных. Первое держит текст step 6, второе — Ticket 06.
