@@ -34,6 +34,11 @@ final class NeedsTest: DemoHands {
     if XCTWaiter().wait(for: [said], timeout: 30) != .completed { XCTFail("It says \(element("reply").exists ? element("reply").label : "nothing") and not \(words)") }
     reach(element("reply"))
   }
+  /** Down a page of many screens, which `reach` is too slow for; with the largest letters the long command has over forty. */
+  private func hurry(to thing: XCUIElement) {
+    for _ in 0..<60 where !(thing.exists && thing.isHittable) { app.swipeUp(velocity: .fast) }
+    XCTAssertTrue(thing.isHittable, "The page does not come to it")
+  }
   /** Nobody finds a button in four seconds that they have to scroll to. */
   private func undoIsInSight() {
     let seen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isHittable == true"), object: app.buttons["Undo"])
@@ -65,10 +70,10 @@ final class NeedsTest: DemoHands {
     appears(element("need-code"))
     try shot("long")
     let more = row("Show the other ")
-    for _ in 0..<12 where !(more.exists && more.isHittable) { app.swipeUp(velocity: .fast) }
+    hurry(to: more)
     try shot("long-more")
     // What is hidden is said, and nobody allows it: only a refusal can be pressed.
-    reach(app.buttons["Deny"])
+    hurry(to: app.buttons["Deny"])
     XCTAssertEqual(element("need-hidden").label, hidden)
     XCTAssertFalse(app.buttons["Allow"].isEnabled)
     XCTAssertFalse(app.buttons[always].isEnabled)
@@ -78,7 +83,7 @@ final class NeedsTest: DemoHands {
     more.tap()
     let last = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "npm run labels -- --from labels/table.csv --delete-old")).firstMatch
     appears(last)
-    for _ in 0..<12 where !(app.buttons["Deny"].exists && app.buttons["Deny"].isHittable) { app.swipeUp(velocity: .fast) }
+    hurry(to: app.buttons["Deny"])
     XCTAssertFalse(element("need-hidden").exists)
     XCTAssertTrue(app.buttons["Allow"].isEnabled)
     XCTAssertTrue(app.buttons[always].isEnabled)
@@ -94,7 +99,7 @@ final class NeedsTest: DemoHands {
     XCTAssertTrue(element("need-code").label.hasPrefix("labels/shelf-01/small.csv\nlabels/shelf-01/middle.csv"))
     XCTAssertEqual(element("need-note").label, "Deletes: labels/shelf-14/small.csv, labels/shelf-14/middle.csv, labels/shelf-14/large.csv")
     try shot("change")
-    reach(app.buttons["Decline and stop the turn"])
+    hurry(to: app.buttons["Decline and stop the turn"])
     XCTAssertEqual(answers, ["Accept", "Accept for this Session, for the rest of this Session", "Decline", "Decline and stop the turn"])
     XCTAssertTrue(app.buttons["Accept"].isEnabled)
     try shot("change-end")
