@@ -188,7 +188,17 @@ worfy is open on it, and leaves when that is closed.
   encrypts and opens only while the iPhone is unlocked. It holds the names and states and the words of what waits, masked as
   everything for a Linked machine, and no line of a chat. Off, Remove here and "Forget this computer" delete it, the first two as
   soon as the iPhone hears of them. An iPhone that never connects again keeps it.
-- **A chat and a thing that waits** have their pages, which for now say how it is and where to open it: on the computer.
+- **A chat is read there from its end**, from Read only on, and goes on live: what was said with its lists, tables and code, the
+  steps of the agent as one line that opens, its subagents, and the row "Waits for you" while it asks something. "Load
+  earlier" reads what came before. A poll stands there as one line that says to open the chat at the computer. After a lost connection
+  the chat is as here again: nothing is missing and nothing stands twice.
+- **It writes to a chat**, with Full access: to a Session and to the Orchestrator. "Continue" starts a closed one again. A text
+  that is not sent stays with its chat, also when the app ends. What this computer refuses comes back into the field with the
+  reason. When the connection is lost before the answer, the iPhone sends nothing a second time by itself: it says "May have
+  been sent: check the chat", and the message is settled when the chat shows it, or when you say "It arrived" or "Put it back".
+  These texts lie in a file of their own that iOS encrypts; Remove here and "Forget this computer" delete them, access Off does not. No
+  line of a chat is written down on the iPhone.
+- **A thing that waits** has its page, which for now says how it is and where to open it: on the computer.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).

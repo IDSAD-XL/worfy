@@ -8,6 +8,8 @@ import { size } from './theme'
 
 /** So near its end the list counts as being there. */
 const NEAR = 60
+/** So long, in milliseconds, rows that were put before the others get their real heights. */
+const SETTLES = 700
 
 export interface EndListRef {
   toEnd: () => void
@@ -37,12 +39,50 @@ export function EndList<T extends { key: string }>({ rows, draw, kindOf, extra, 
   }, [])
   useImperativeHandle(ref, () => ({ toEnd: () => ((at.current.end = true), (at.current.finger = false), toEnd()) }), [toEnd])
 
-  const onScroll = useCallback(({ nativeEvent: { contentOffset, contentSize, contentInset, layoutMeasurement } }: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { length, y } = at.current
-    if (contentSize.height + contentInset.bottom - contentOffset.y - layoutMeasurement.height < NEAR) at.current.end = true
-    // The person went up: the list itself did not change. Something that was added below moves the end away, not them.
-    else if (contentSize.height === length && contentOffset.y < y) at.current.end = false
-    Object.assign(at.current, { length: contentSize.height, y: contentOffset.y })
+  /** The first row whose beginning is in sight, and how far under the edge of the list it stands. `first`: the first row of all then. */
+  const seen = useRef<{ first: string; key: string; place: number } | null>(null)
+  /** Until then the row of `seen` is held where it is: rows were put before it, and their heights are not known at once. */
+  const held = useRef(0)
+  const look = useCallback(() => {
+    const view = list.current
+    if (view === null || rows.length === 0) return
+    const placeOf = (index: number): number => (view.getLayout(index)?.y ?? 0) + view.getFirstItemOffset() - at.current.y
+    const top = Math.min(Math.max(0, view.computeVisibleIndices().startIndex), rows.length - 1)
+    const row = placeOf(top) < 0 && top + 1 < rows.length ? top + 1 : top
+    seen.current = { first: rows[0]!.key, key: rows[row]!.key, place: placeOf(row) }
+  }, [rows])
+  // FlashList holds the topmost row, and when that is a new one of an unknown height, everything under it moves.
+  const hold = useCallback(() => {
+    const [view, row] = [list.current, seen.current]
+    const index = row === null ? -1 : rows.findIndex(({ key }) => key === row.key)
+    if (view === null || row === null || index < 0 || Date.now() > held.current) return
+    view.scrollToOffset({ offset: (view.getLayout(index)?.y ?? 0) + view.getFirstItemOffset() - row.place, animated: false })
+  }, [rows])
+  const onLaidOut = useCallback(() => {
+    const [row, first] = [seen.current, rows[0]?.key]
+    if (row !== null && first !== undefined && first !== row.first && !at.current.end && rows.some(({ key }) => key === row.first)) {
+      held.current = Date.now() + SETTLES
+      row.first = first
+    }
+    // After what FlashList itself moves, which it does in this same task.
+    if (Date.now() <= held.current) queueMicrotask(hold)
+    else look()
+  }, [rows, hold, look])
+
+  const onScroll = useCallback(
+    ({ nativeEvent: { contentOffset, contentSize, contentInset, layoutMeasurement } }: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { length, y } = at.current
+      if (contentSize.height + contentInset.bottom - contentOffset.y - layoutMeasurement.height < NEAR) at.current.end = true
+      // The person went up: the list itself did not change. Something that was added below moves the end away, not them.
+      else if (contentSize.height === length && contentOffset.y < y) at.current.end = false
+      Object.assign(at.current, { length: contentSize.height, y: contentOffset.y })
+      if (Date.now() > held.current) look()
+    },
+    [look],
+  )
+  const onFinger = useCallback(() => {
+    at.current.finger = true
+    held.current = 0
   }, [])
 
   return (
@@ -59,7 +99,8 @@ export function EndList<T extends { key: string }>({ rows, draw, kindOf, extra, 
       maintainVisibleContentPosition={{ startRenderingFromBottom: true }}
       renderScrollComponent={useKeyboardScroll()}
       onScroll={onScroll}
-      onScrollBeginDrag={() => (at.current.finger = true)}
+      onCommitLayoutEffect={onLaidOut}
+      onScrollBeginDrag={onFinger}
       onScrollEndDrag={() => (at.current.finger = false)}
       onContentSizeChange={toEnd}
       onLayout={toEnd}

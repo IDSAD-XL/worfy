@@ -20,7 +20,8 @@ export function Composer({ label, text, onText, onSend, can }: { label: string; 
       <TextInput
         testID="message"
         nativeID={FIELD}
-        accessibilityLabel={label}
+        // React Native reads the placeholder aloud after the label: the same words twice.
+        accessibilityLabel={text === '' ? undefined : label}
         placeholder={label}
         placeholderTextColor={theme.muted}
         multiline

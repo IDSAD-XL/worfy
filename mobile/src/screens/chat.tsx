@@ -24,6 +24,8 @@ import { ChatLineView, isStamped } from './chat-line'
 import { OldList, useGone } from './project'
 
 const kindOf = ({ kind }: ChatLine): string => kind
+/** A view, though an empty one: without any iOS shows the title of the page itself. */
+const NO_TITLE = () => <View style={styles.noTitle} />
 
 export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 'Chat'>) {
   const { computer, project: id, node, session, title } = route.params
@@ -43,7 +45,7 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
   const orchestrator = page?.orchestrator === true
   useEffect(() => {
     // The name stands on the page itself, whole; the title is for the list of pages behind the back button.
-    navigation.setOptions({ title: name, headerTitle: () => null, headerStyle: { backgroundColor: orchestrator ? theme.orchTint : theme.bg }, headerTintColor: orchestrator ? theme.orchText : theme.accent })
+    navigation.setOptions({ title: name, headerTitle: NO_TITLE, headerStyle: { backgroundColor: orchestrator ? theme.orchTint : theme.bg }, headerTintColor: orchestrator ? theme.orchText : theme.accent })
   }, [navigation, name, orchestrator, theme])
 
   const open = useCallback((key: string) => setOpened((all) => (all.has(key) ? new Set([...all].filter((one) => one !== key)) : new Set([...all, key]))), [])
@@ -197,6 +199,7 @@ function Foot({ chat, foot, orchestrator, onSend }: { chat: OpenChat; foot: Retu
 
 const styles = StyleSheet.create({
   head: { paddingHorizontal: size.page, paddingBottom: 10, gap: 2, borderBottomWidth: StyleSheet.hairlineWidth },
+  noTitle: { width: 1, height: 1 },
   name: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   state: { flexDirection: 'row', alignItems: 'center', gap: 5, marginLeft: -3 },
   grow: { flex: 1 },

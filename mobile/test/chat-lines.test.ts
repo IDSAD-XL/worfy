@@ -107,4 +107,16 @@ describe('the lines of a chat', () => {
     expect(all.slice(-3).map((line, n) => line === more[n])).toEqual([true, true, true])
     expect(new Set(all.map(({ key }) => key)).size).toBe(all.length)
   })
+
+  it('the line of steps a chat begins with stays the same line when older steps come before them', () => {
+    const read = chatLines()
+    const events = [calls('t2', 'Bash'), gives('t2'), says('Sorted.')]
+    const { lines } = read(parts(events, { first: 10, whole: false }))
+    const older = [me('Sort the list'), calls('t1', 'Read'), gives('t1')]
+    const all = read(parts([...older, ...events], { first: 7 })).lines
+    expect(all.map(({ kind }) => kind)).toEqual(['me', 'steps', 'text'])
+    expect(all[1]).toMatchObject({ key: lines[0]!.key, steps: [{ name: 'Read' }, { name: 'Bash' }] })
+    // And also later.
+    expect(read(parts([...older, ...events, says('And more.')], { first: 7 })).lines[1]).toBe(all[1])
+  })
 })

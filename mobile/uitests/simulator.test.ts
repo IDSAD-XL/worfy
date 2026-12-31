@@ -15,6 +15,7 @@ import { PushScheduler } from '../../src/main/push/scheduler'
 import { LinkBench } from '../../test/contract/link-bench'
 import { autopilotState, HomeStandIn } from '../../test/home-parts'
 import { removeTestTree } from '../../test/remove'
+import { asks, chatDesk, says } from '../test/chat-desk'
 import { buildHands, hands, SIMULATOR } from './hands'
 
 vi.mock('electron', () => ({
@@ -36,7 +37,9 @@ beforeAll(async () => {
 
 let bench: LinkBench | undefined
 let folder: string | undefined
+const stops: (() => unknown)[] = []
 afterEach(async () => {
+  for (const stop of stops.splice(0)) stop()
   await bench?.close()
   if (folder !== undefined) removeTestTree(folder)
   bench = folder = undefined
@@ -53,6 +56,12 @@ it('shows the Projects of the made-up computers, their chats, and what can be do
   const { status, output } = await hands('ProjectsTest')
   expect(status, output).toBe(0)
   expect(output).toContain('Executed 8 tests, with 0 failures')
+})
+
+it('reads a chat of the made-up computers, writes to it, and holds its end', async () => {
+  const { status, output } = await hands('ChatTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 10 tests, with 0 failures')
 })
 
 /** What `simctl` does to the app in the Simulator of these tests. */
@@ -86,6 +95,22 @@ it('reads the Projects of a real LinkService, and has them from its own file onc
   await desk.service.stop()
   await phone('testAProjectIsListed', { ROW: 'lantern, attic-desk is not connected, Autopilot' })
   push.dispose()
+})
+
+it('writes to a chat of a real LinkService, once, and reads what the agent answers', async () => {
+  folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-uitest-')))
+  const desk = await chatDesk(folder, stops)
+  bench = desk.bench
+  const id = '0d6f4c9e-1111-4222-8333-00000000000a'
+  desk.run(id)
+  desk.show([{ nodeId: 'node-mails', sessionId: id, sdkSessionId: id, title: 'Words of the mails' }])
+  desk.write(id, asks('Which mails have no words yet?'), says('Three of them.'))
+  desk.onSend = (text) => desk.both(id, asks(text), says('The first one is written.'))
+  const code = await bench.codeOf(desk.machine)
+  await phone('testTheAppIsLinkedAndFindsTheComputerAgain', { ADDRESS: `127.0.0.1:${bench.portOf(desk.machine)}`, CODE: code, NAME: 'desk', WORDS: 'Access is off' })
+  desk.machine.service.settings.setLevel(desk.machine.service.linkedMachines()[0]!.id, 'all')
+  await phone('testAChatIsWrittenTo', { PROJECT: 'returns-shop', CHAT: 'Words of the mails, ', BEFORE: 'Three of them.', SAY: 'Write the first one', ANSWER: 'The first one is written.' })
+  expect(desk.sent).toEqual(['Write the first one'])
 })
 
 it('is linked with a real LinkService, outlives a new installation, and is gone from the list of the computer after Forget', async () => {

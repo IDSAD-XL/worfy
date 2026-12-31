@@ -79,8 +79,7 @@ final class ProjectsTest: DemoHands {
     try shot("need")
     element("open-chat").tap()
     appears(app.navigationBars["Print the return label"])
-    appears(element("on-the-computer-title"))
-    try shot("chat")
+    appears(element("chat-title"))
     element("chat-need").tap()
     appears(element("need-text"))
   }

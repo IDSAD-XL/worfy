@@ -75,7 +75,9 @@ describe('the columns of a table', () => {
   const widths = (head: string[], rows: string[][], room = 0, letters = 1): number[] => columnsOf({ head: cells(...head), rows: rows.map((row) => cells(...row)) }, room, letters)
 
   it('are as wide as their words, and a long text goes on under itself', () => {
-    expect(widths(['Case', 'What happens'], [['Short', 'It is '.repeat(40)]])).toEqual([64, 167])
+    expect(widths(['Case', 'What happens'], [['Short', 'It is '.repeat(40)]])).toEqual([66, 167])
+    // The digits of a number are wide, and it stays on one line.
+    expect(widths(['Now'], [['1 300 ms']])).toEqual([100])
     // A name of a file is not broken in the middle, unless it is longer than a column may be.
     expect(widths(['File'], [['src/shared/chat/steps.ts']])).toEqual([216])
     expect(widths(['File'], [['x'.repeat(300)]])).toEqual([250])
@@ -84,7 +86,7 @@ describe('the columns of a table', () => {
 
   it('fill the page when they are narrower, and grow with the letters', () => {
     expect(widths(['A', 'B'], [['1', '2']], 300)).toEqual([150, 150])
-    expect(widths(['Case'], [['Short']], 0, 2)).toEqual([128])
+    expect(widths(['Case'], [['Short']], 0, 2)).toEqual([133])
     expect(widths([], [], 300)).toEqual([])
   })
 })

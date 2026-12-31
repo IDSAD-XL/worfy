@@ -117,6 +117,11 @@ export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[];
   const status = statusTracker()
   const polls = pollReader()
   let before = new Map<string, ChatLine>()
+  /**
+   * The line each step stood in. «Load earlier» puts older steps before those of the first line: it stays the same line, else the
+   * list loses the place the person looks at, and a line they opened closes.
+   */
+  let lineOf = new Map<string, string>()
   let last: readonly ChatLine[] = []
 
   return ({ events, first, whole, approved, subagents, turn, asking, queue, sent }) => {
@@ -172,11 +177,15 @@ export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[];
     for (const { id, text } of personsQueued({ items: queue.items })) lines.push({ key: `queue-${id}`, kind: 'me', at: null, text, files: '', state: queue.paused ? 'held' : 'queued' })
     if (sent !== null) lines.push({ key: 'sent', kind: 'me', at: sent.at, text: sent.text, files: '', state: sent.state })
 
+    const taken = new Set(lines.map(({ key }) => key))
     const shared = lines.map((line) => {
-      const old = before.get(line.key)
-      return old !== undefined && same(old, line) ? old : line
+      const known = line.kind === 'steps' && !before.has(line.key) ? line.steps.map(({ key }) => lineOf.get(key)).find((key) => key !== undefined) : undefined
+      const mine = known === undefined || taken.has(known) ? line : { ...line, key: known }
+      const old = before.get(mine.key)
+      return old !== undefined && same(old, mine) ? old : mine
     })
     before = new Map(shared.map((line) => [line.key, line]))
+    lineOf = new Map(shared.flatMap((line) => (line.kind === 'steps' ? line.steps.map(({ key }): [string, string] => [key, line.key]) : [])))
     if (shared.length !== last.length || shared.some((line, at) => line !== last[at])) last = shared
     return { lines: last, now: turn && statuses.main !== null ? { text: statuses.main.text, since: statuses.main.since } : null }
   }
