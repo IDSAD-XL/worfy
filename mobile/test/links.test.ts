@@ -631,6 +631,8 @@ describe('the app is deleted and installed again', () => {
     const first = await linked()
     first.front(false)
     wire.stop()
+    // It writes when it was last connected, into the files the next one has too.
+    await until(() => expect(viewOf(first)?.state).not.toBe('on'))
     const next = await nodeWire(wire)
     next.files.clear()
     const kept = next.kept.bind(next)
@@ -638,6 +640,9 @@ describe('the app is deleted and installed again', () => {
     const computers = await app(next)
     computers.front(false)
     computers.front(true)
+    // A write would be there by now: that file is what says that the app was not deleted.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect([...next.files.keys()]).toEqual([])
     next.kept = kept
     await computers.start()
     expect(computers.get()).toMatchObject({ error: '', found: true, computers: [{ name: 'desk' }] })
