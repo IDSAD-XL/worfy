@@ -1,0 +1,30 @@
+{
+  // Not an extension of expo/tsconfig.base: vitest in the root reads this file also where mobile/node_modules is not installed.
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "customConditions": ["react-native"],
+    "lib": ["ESNext", "DOM"],
+    "jsx": "react-jsx",
+    "types": ["react", "react-native", "node"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    // The shared code of worfy stands outside this folder: its packages come from here too, as in the bundle (metro.config.js).
+    // Expo reads these for the bundle as well, so a package is named by its code and never by its types.
+    "paths": {
+      "zod": ["./node_modules/zod"],
+      "remark-gfm": ["./node_modules/remark-gfm"],
+      "remark-parse": ["./node_modules/remark-parse"],
+      "remark-rehype": ["./node_modules/remark-rehype"],
+      "unified": ["./node_modules/unified"]
+    }
+  },
+  "include": ["index.ts", "app.config.ts", "src", "modules/*/index.ts", "hermes/both.ts"]
+}

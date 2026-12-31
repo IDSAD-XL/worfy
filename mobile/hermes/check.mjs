@@ -121,8 +121,11 @@ function compareExpressions(expressions, [node, hermes]) {
     if (places === null) {
       if (texts.length > 0) continue
       process.stderr.write(`Hermes reads ${literal} as Node does now: take it out of mobile/hermes/check.mjs and its rule out of scripts/hermes-check.mjs\n`)
-    } else if (texts.length === 0) continue
-    elseprocess.stderr.write(`${places.join(', ')}: ${literal}\n    on ${JSON.stringify(expressionTexts[texts[0]].slice(0, 60))} and ${texts.length - 1} more\n${apart(node[at][texts[0]], hermes[at][texts[0]])}`)
+    } else {
+      if (texts.length === 0) continue
+      const [first] = texts
+      process.stderr.write(`${places.join(', ')}: ${literal}\n    on ${JSON.stringify(expressionTexts[first].slice(0, 60))} and ${texts.length - 1} more\n${apart(node[at][first], hermes[at][first])}`)
+    }
     differences++
   }
   return differences
