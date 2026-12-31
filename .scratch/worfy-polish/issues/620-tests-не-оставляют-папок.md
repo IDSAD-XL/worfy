@@ -1,7 +1,8 @@
 # 620: Test-ы не оставляют папок во временной папке
 
 Type: task
-Status: claimed 2026-12-31T04:45Z
+Status: done 2026-12-31T12:36Z
+PR: #3725
 Branch: worfy-polish/620
 Blocked by: None — can start immediately
 Source: уборка диска 2026-12-31: 40 000 папок test-ов во временной папке Mac
@@ -27,6 +28,7 @@ Source: уборка диска 2026-12-31: 40 000 папок test-ов во в�
 - [ ] Проверка красная, когда test оставил папку.
   - evidence: test-run pass · `vitest test/contract/temp-folders-check.test.ts test/unit/temp-folders.test.ts` exit 0 · mac - · 41bf29597f451df9f21e373605f810620f2bed0b
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3719 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 
 ## Где в коде
 

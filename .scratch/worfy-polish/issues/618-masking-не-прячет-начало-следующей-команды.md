@@ -1,7 +1,8 @@
 # 618: Masking не прячет начало следующей команды
 
 Type: task
-Status: open
+Status: done 2026-12-31T12:36Z
+PR: #3725
 Blocked by: None — can start immediately
 Source: review worfy-mobile/07, круг 2, «outside the diff»
 
@@ -30,10 +31,12 @@ Source: review worfy-mobile/07, круг 2, «outside the diff»
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-value-end.test.ts --repeats 9` exit 0 · mac - · d8adaf3ce789e7da696281bd816365786234d786
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-value-end.test.ts --repeats 9` exit 0 · mac - · 1647bd13f5161351f3b9bf4ff74838d09a72f747
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-value-end.test.ts --repeats 9` exit 0 · mac - · 56b74d24b921b20f6aaece2a1b0c666bc598578a
+  - evidence: review pass · PR #3718 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Сравнение на корпусе: числа и каждая разница — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-frozen.test.ts --repeats 9` exit 0 · mac - · d8adaf3ce789e7da696281bd816365786234d786
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-frozen.test.ts --repeats 9` exit 0 · mac - · 1647bd13f5161351f3b9bf4ff74838d09a72f747
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/masking-frozen.test.ts --repeats 9` exit 0 · mac - · 56b74d24b921b20f6aaece2a1b0c666bc598578a
+  - evidence: review pass · PR #3718 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
   - evidence: test-run pass · `pnpm lint` exit 0 · mac - · d8adaf3ce789e7da696281bd816365786234d786
   - evidence: test-run pass · `pnpm typecheck` exit 0 · mac - · d8adaf3ce789e7da696281bd816365786234d786

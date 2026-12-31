@@ -1,7 +1,8 @@
 # 623: test-ы с git на Mac не запускают `xcodebuild` при каждом вызове
 
 Type: task
-Status: open
+Status: done 2026-12-31T12:36Z
+PR: #3725
 Blocked by: None — can start immediately
 Source: замер 2026-12-31 на Mac владельца; нагрузка 290–390 при пяти одновременных запусках test-ов
 
@@ -28,10 +29,13 @@ Source: замер 2026-12-31 на Mac владельца; нагрузка 290�
 
 - [ ] Test: на macOS у дочернего процесса первый в PATH — папка с одним git; при отказе `xcrun` PATH прежний; на Windows и Linux ничего не меняется.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vitest-electron.test.ts test/unit/no-rmsync.test.ts test/unit/insights-start.test.ts` exit 0 · mac - · 0a9c436a9201e832b8fc2d88d59196bd083bcdb1
+  - evidence: review pass · PR #3723 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Test: `WORFY_INSIGHTS_URL` вызывающего нет в окружении test-ов.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/vitest-electron.test.ts test/unit/no-rmsync.test.ts test/unit/insights-start.test.ts` exit 0 · mac - · 0a9c436a9201e832b8fc2d88d59196bd083bcdb1
+  - evidence: review pass · PR #3723 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Замер до и после на трёх файлах test-ов с git — в «Итог».
   - evidence: test-run pass · `node scripts/vitest-electron.mjs <file>`, each alone, before and after: test/contract/changes-read.test.ts, main-branch, add-project-git exit 0 · mac - · 0a9c436a9201e832b8fc2d88d59196bd083bcdb1
+  - evidence: review pass · PR #3723 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0; `ci-ok` зелёный на head PR.
 
 ## Где в коде

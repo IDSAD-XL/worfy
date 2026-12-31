@@ -1,7 +1,8 @@
 # 03: Экран Sitting-а: решения и картинки по порядку, три ответа, итог
 
 Type: task
-Status: claimed 2026-12-31T06:57Z
+Status: done 2026-12-31T12:36Z
+PR: #3725
 Branch: worfy-guided-acceptance/03
 Blocked by: 02
 Source: [spec.md](../spec.md), «Как это выглядит для человека»; «Как открывается место»; «Что подготовила машина и что увидел человек»; «Подход из
@@ -97,42 +98,52 @@ Source: [spec.md](../spec.md), «Как это выглядит для чело�
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-queue.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-queue.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-queue.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Contract test: recipe читается из commit-а main, а не из папки; в Silent mode — с диска; символическая ссылка не читается.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-recipes.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-recipes.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-recipes.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Contract test: ответы и слова пережили новый экземпляр службы; после отправки слов в файле нет; ответ со старой версией отклонён.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Contract test: «Skip» и закрытое окно не отправили ничего; до **Send** не ушло ни одного сообщения.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Contract test: Run идёт — ничего не ушло; кончился — ушло ровно по одному разу, и после перезапуска worfy между ними тоже.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Contract test: текст пункта сменился — ответ не ушёл, остальные ушли.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Component test: «Yes» неактивна до показа; Enter после перехода не отвечает; без слов не сохранить; строка «принял Epic» последняя.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx test/unit/acceptance-sitting-rules.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx test/unit/acceptance-sitting-rules.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx test/unit/acceptance-sitting-rules.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] Component test: сломанный recipe уводит пункт в «Could not be prepared», подход идёт дальше.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/acceptance-sitting.test.tsx` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] `link-access.test.ts`: каждый новый канал — `local`, поимённо; ответ для Linked machine без поля `recipe`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · b7931fcbe6de30ccc31729db46298f4cf1c56bbe
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · c788b814b170954e628926c2cf2b0532c27c8372
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/link-access.test.ts test/contract/acceptance-sitting.test.ts` exit 0 · mac - · 868d4e81185bef3e8b9a6286aa2ff8cbc4aef5bc
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] e2e: от Start checking до Send на трёх пунктах; снимки в обеих темах, 1280 и 700 px, сравнены с прототипом.
   - evidence: test-run pass · `node_modules/.bin/playwright test test/e2e/acceptance-sitting.spec.ts --workers=1` exit 0 · mac dev · 63da6903426e6c9a387b55a288b30e699e5c55af
   - evidence: screenshot pass · `../evidence/03-decision-700-light.png` · mac dev · 63da6903426e6c9a387b55a288b30e699e5c55af · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/03-summary-1280-dark.png` · mac dev · 63da6903426e6c9a387b55a288b30e699e5c55af · scrub: 2026-12-31
+  - evidence: review pass · PR #3722 · - - · 941359491d9514ca75a6bc21518fa9dfba721ba2
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
   - evidence: gate pass · `gate fast` exit 0 · mac - · 6ac43f991ab2eaf8eba54649386808393261f0f1
 - [ ] `ci-ok` зелёный на head PR.
