@@ -18,12 +18,19 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 ## Готово, когда
 
 - [ ] contract test по Link-у: полный ответ, потом patch с одним изменившимся Project-ом; `patched` даёт то же, что новый полный ответ;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-home.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
 - [ ] 20 Project-ов из fixture-ов: размер полного ответа и patch-а записан; обычный набор не больше 100 KB, иначе поля урезаны;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-read.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
 - [ ] смена только `now` шлёт Project не чаще раза в 5 секунд;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-read.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
 - [ ] тексты после Masking; Project-а «только на этом компьютере» нет; доступ забрали — подписка кончилась;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/link-home.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
 - [ ] никто не подписан — ни одного чтения; test главного потока зелёный с 20 Project-ами;
+  - evidence: test-run pass · `WORFY_PERF_BUDGET=full CI=true node scripts/vitest-electron.mjs test/contract/main-thread-budget.test.ts -t home` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
 - [ ] цена источников Results измерена отдельно: сегодня их держит только открытое окно (`src/main/results/hub.ts`), а `home` держал бы для всех Project-ов. Дорого — `results` читается без слежения, при подписке и по таймеру;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-read.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
 - [ ] незнакомый вид Ask-а и лишние поля не роняют чтение на телефоне.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/home-shared.test.ts --repeats 9` exit 0 · mac - · 953357b12529346a462171ed998f9c38ce75c79b
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
 
 ## Итог
@@ -66,7 +73,7 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 Слежение вдвое дороже главному потоку и держит 242 handle-а. Поэтому Results читаются без слежения: при подписке и через 5 минут после конца прошлого круга, Project за Project-ом. Новый Result приходит с опозданием до 5 минут; первые — следующим изменением после полного ответа.
 
-**Главный поток.** Сценарий `home` в `test/contract/main-thread-budget.test.ts` (20 Project-ов, `WORFY_PERF_BUDGET=full CI=true`): p99 2,4 ms, самая долгая остановка 49,8 ms.
+**Главный поток.** Сценарий `home` в `test/contract/main-thread-budget.test.ts` (20 Project-ов, `WORFY_PERF_BUDGET=full CI=true`): p99 2,4 ms, самая долгая остановка 49,8 ms. Ещё раз на перегруженном Mac, вдвое медленнее: p99 30,3 ms, 132 ms, тоже зелёный.
 
 **Masking.** Тексты проходят `linkedAnswer`: чат — по таблице своего Session-а, Ticket и Result — по детекторам Project-а; Ask-и приходят из hub-а уже скрытыми. Сначала Masking, потом обрезка. Имена Project-а, Epic-а и Schedule-а идут как есть, как в нынешних ответах.
 
@@ -83,4 +90,8 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 **Вне списка файлов Ticket-а:** `src/shared/asks/asks.ts` (`askSize`), `src/main/ipc/epic.ts` (`epicSpec`), `src/main/ipc/results.ts` (`appResultsNow`: чтение без слежения; список для окна собран из тех же частей), `src/main/assistant/calls/closed.ts`.
 
-**Не проверено:** настоящий телефон и настоящая сеть (в test-е две стороны Link-а без сети), Windows, e2e.
+**Test-ы.** Каждый изменённый файл test-ов отдельно с `--repeats 9` — exit 0; `main-thread-budget.test.ts` — только сценарий `home`, без повторов. 257 файлов, которые называют изменённое или читают репозиторий, четырьмя частями с `WORFY_TEST_TIMEOUT_SCALE=6`: красный один, `test/unit/insights-start.test.ts:102`. Он красный и отдельно, и на базе этой ветки без её изменений; с Ticket-ом не связан. Test-ы приложения в `mobile/`, типы и eslint — exit 0.
+
+**Mutant-ы:** 14, все красные. Двое сначала выжили (таймер Results не кончается; неизменившийся Project — новый объект), для них добавлены test-ы.
+
+**Не проверено:** настоящий телефон и настоящая сеть (в test-е две стороны Link-а без сети), Windows, e2e, полный `pnpm test`, gate fast.
