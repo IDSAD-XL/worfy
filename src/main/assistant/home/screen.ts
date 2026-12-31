@@ -1,18 +1,20 @@
-// The Assistant's screen as its home gives it to the other Machine of the pair (worfy-assistant-home ticket 03; ADR-0129).
+// The Assistant's screen as its home gives it to the other Machine of the pair (worfy-assistant-home ticket 03; ADR-0129),
+// and to a phone, with a pair or without one (worfy-mobile ticket 07).
 //
 // - What goes: the section's view without what is of a Project local to this Machine (AssistantWindow.sources), field by
 //   field, so that a field the view gets later stays here until someone decides how it goes. What waits on other Linked
 //   machines never goes, for that is not this Machine's to give on; the offer to turn the Assistant on is each Machine's.
 // - Masking: the texts of an item, of a line of the journal and of a card go by the rules of their Project, as in
 //   `assistant.waiting`; those of the other Machine's own items came masked. The chat, the Summary and the rules are of no
-//   Project: every text goes through redactSecrets, and for these it is all there is.
+//   Project: every text goes through redactSecrets, and for these it is all there is. A question a phone gets goes as the
+//   request of a Session does (requestOfNoSession).
 // - Names: outward() on what leaves, turn() on what comes, both by turnScreen() and turnInput(). No id with a source's text in it goes.
 import type { AttentionItem } from '../../../shared/assistant/attention'
 import { foreignOf } from '../../../shared/assistant/foreign'
 import type { JournalRow, OpenTarget, PrepareView, StartedView, WindowItem, WindowProposal } from '../../../shared/assistant/window'
-import type { HomeOp, HomeScreen } from '../../../shared/ipc/assistant-home-view'
+import type { HomeOp, HomeScreen, PhoneScreen, ScreenOp } from '../../../shared/ipc/assistant-home-view'
 import { redactSecrets } from '../../../shared/terminal-ai/redact'
-import { maskedQuote, type LinkedText } from '../../agent/client-events'
+import { maskedQuote, requestOfNoSession, type LinkedText } from '../../agent/client-events'
 import { bareStrip } from '../window/steps'
 import { publicItemId } from '../public-id'
 import { journalId, type AssistantWindow } from '../window/view'
@@ -21,8 +23,22 @@ import { journalItemText, lineOf, sessionOfItem, sessionOfLine, type Hide } from
 
 type TextsOf = (owner: { id: string | null; cwd: string }) => LinkedText
 
-/** The screen now, with the ids of this Machine still: turnScreen() gives them the names that may leave. */
-export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScreen & { conversation: NonNullable<HomeScreen['conversation']> } {
+/** What a path starts with: a folder at the root with something in it, `~/`, a drive, a share. Not the path of a URL. */
+const PATH_START = String.raw`(?:file:\/\/)?(?:(?<![\p{L}\p{N}_/.~\\-])(?:~?\/(?!\/)[^\s/'"\u0060]+\/|~\/|[A-Za-z]:[\\/]|\\\\(?!\\))|(?<=file:\/\/)\/)`
+/** One in quotes, up to the last quote of its line, for a name may hold one; and one without, which has no mark of its end but `: ` and `, `. */
+const PATHS = new RegExp(String.raw`(['"\u0060])${PATH_START}[^\n]*\1|${PATH_START}(?:(?![:,] )[^\n'"\u0060])*`, 'gu')
+
+/**
+ * An error for a phone without the paths of this computer in it: they name the person, and nothing there opens them. It may
+ * take a word that stands behind a path, as no mark ends one.
+ */
+export const withoutPaths = (words: string): string => words.replace(PATHS, '[path]')
+
+/**
+ * The screen now, with the ids of this Machine still: turnScreen() gives them the names that may leave. `to`: a phone gets
+ * the questions of the chat, the other Machine of the pair their number.
+ */
+export function homeScreen(section: AssistantWindow, textsOf: TextsOf, to: 'pair' | 'phone' = 'pair'): PhoneScreen & { conversation: NonNullable<HomeScreen['conversation']> } {
   const view = section.view({ shared: true })
   const { projects, items, lines, proposals } = section.sources({ shared: true })
   const paths = new Map(projects.map((project) => [project.id, project.path]))
@@ -147,8 +163,9 @@ export function homeScreen(section: AssistantWindow, textsOf: TextsOf): HomeScre
     ...(compacting === undefined ? {} : { compacting }),
     // The name, the state and the time of each step. What was run, and what came of it, stays here as a question does.
     ...(work === undefined ? {} : { work: bareStrip(work) }),
-    // What is asked, a command as it is, stays here: only this Machine answers it.
-    ...(questions.length === 0 ? {} : { asks: questions.length }),
+    // What is asked, a command, goes to a phone alone, which answers it too; the other Machine of the pair does not. Every
+    // field of it goes, one this worfy gets later too: the person has to see all that Allow lets go.
+    ...(questions.length === 0 ? {} : to === 'phone' ? { questions: questions.map(requestOfNoSession) } : { asks: questions.length }),
   }
 }
 
@@ -186,7 +203,7 @@ export function turnScreen(screen: HomeScreen, names: Names): HomeScreen {
  * The input of the operation `op`, a click on such a screen, with its ids named by `names`. An item gone by now keeps the
  * name that came, for the section to say so.
  */
-export function turnInput(op: HomeOp, input: unknown, names: Names): unknown {
+export function turnInput(op: HomeOp | ScreenOp, input: unknown, names: Names): unknown {
   if (typeof input !== 'object' || input === null) return input
   const fields = input as Record<string, unknown>
   const item = (id: unknown): unknown => (typeof id === 'string' ? (names.item(id) ?? id) : id)
@@ -214,6 +231,7 @@ export function turnInput(op: HomeOp, input: unknown, names: Names): unknown {
     case 'unsend':
     case 'apply':
     case 'undo':
+    case 'answer':
     case 'summary':
       return input
   }

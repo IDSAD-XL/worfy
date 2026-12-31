@@ -164,7 +164,12 @@ worfy is open on it, and leaves when that is closed.
   picked another, an iPhone that was away does not know it. It stays Offline until the new address is typed on it, for
   worfy does not call it.
 
-A Machine says of itself that it is an iPhone. No right depends on it.
+- **It can show the Assistant of this computer**, with Full access alone
+  ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
+
+A Machine says of itself that it is an iPhone. One right depends on it, the screen of the Assistant, and it adds nothing to
+Full access: a Machine with that level can start a Terminal here, and read by it what the Assistant reads. With one Assistant
+for two machines this screen also shows and does things of the other one, whatever access the iPhone has there.
 
 #### States of a Linked machine
 
@@ -527,7 +532,7 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   their one Assistant works, or that the sender shares none with the other
   ([ADR-0129](../adr/0129-one-assistant-for-a-pair-of-machines.md)). The pair itself is made, moved and ended over IPC
   channels, `assistantHome.*` ([Assistant](assistant.md#one-assistant-for-two-machines)): what changes the other Machine
-  needs Full access there, what moves with the Assistant and what it asks of the Projects there are read with Read only too, and only the Machine of the pair gets it. `assistantHome.tell`, which asks the other Machine to show the Assistant's one
+  needs Full access there, what moves with the Assistant and what it asks of the Projects there are read with Read only too, and only the Machine of the pair gets it. The screen of the Assistant goes to a phone with Full access too ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)). `assistantHome.tell`, which asks the other Machine to show the Assistant's one
   notification, goes with Read only too. `hello` also carries the build version and,
   since worfy-acceptance ticket 07, the platform (`mac`, `windows` or `linux`; `ios` for a phone, since worfy-mobile
   ticket 02). Main keeps both for the connection the calls use while it is open, and windows get them with
@@ -623,6 +628,7 @@ of everything it subscribed to there with a call that has a closing one, such as
   Windows firewall hint, "Certificate changed" and Health check), `test/contract/link-window-state.test.ts` (new
   addresses in an open window, the hint of another link protocol), `test/contract/link-phone.test.ts` and
   `test/contract/link-phone-app.test.ts` (an iPhone: linked without a port, never dialled, its addresses, older builds),
+  `test/contract/assistant-home-phone.test.ts` (an iPhone as a screen of the Assistant),
   `test/contract/linked-ipc.test.ts`,
   `test/contract/acceptance-linked.test.ts` (the queue and the decision over the link, the build from `hello`),
   `test/contract/schedules-linked.test.ts` (what a Linked machine sees of the Schedules, the pause at each level).

@@ -69,3 +69,9 @@ Epic `worfy-mobile`, Ticket [02](../../.scratch/worfy-mobile/issues/02-worfy-з�
 - **Узнавать телефон по порту 9 или по имени.** Отвергнуто: догадка. Порт 9 остаётся, чтобы работать со старым worfy.
 - **Web-страница на экране «Домой».** Отвергнуто: таблица выше.
 - **Отдавать адреса каждой Linked machine.** Отвергнуто: компьютеры находят друг друга по Bonjour, имени и MagicDNS, а список адресов — лишнее знание о сети.
+
+## Amendments
+
+- 2026-12-31 — Ticket [07](../../.scratch/worfy-mobile/issues/07-экран-assistant-а-для-телефона.md) Epic-а `worfy-mobile`. Уточняет пункт 3: на платформе держится
+  одно право — экран Assistant-а (`assistantHome.open`, `.changed`, `.steps`, `.do`), и только вместе с Full access. Остальные права от неё не зависят. Слова
+  «Чат Assistant-а телефону пока отказан» больше не действуют. Подробно — Amendment 2026-12-31 в [ADR-0066](0066-read-only-access-for-a-linked-machine.md).

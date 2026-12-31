@@ -572,7 +572,7 @@ The box to write goes with that screen, but not from under the person who is wri
 more text, and sends nothing, "Mac cannot be asked now", until the screen is back. It goes when the focus leaves it.
 
 What the chat may do, it does at the home: with the files, the logins and the choice under "What the chat may do" of that
-Machine. A question of Claude Code is answered only there. The other Machine shows a card without buttons, "Assistant waits
+Machine. A question of Claude Code is answered only there, or on [an iPhone](#the-assistant-on-an-iphone). The other Machine shows a card without buttons, "Assistant waits
 for your answer on Mac", and the same marks; the command itself does not go to it.
 
 The settings of the Assistant are the home's: a duty turned on or off, a pause, a check now is refused on the other
@@ -650,6 +650,30 @@ Masking hides on that Machine comes as placeholders, and when Masking cannot tel
 worfy could not mask this text" comes in place of each text. When the Machine is offline, or its access is Off, the
 Assistant says so and does not guess. Projects local to that Machine, Sessions outside its Projects and its Schedules stay there.
 
+#### The Assistant on an iPhone
+
+[An iPhone](link.md#an-iphone) linked to this computer can be a screen of its Assistant: the same list of what waits, the
+same Summary, Journal and chat, with one Assistant for two machines or without. It needs Full access in Settings →
+Machines. With Read only or Off it gets nothing of the Assistant, not even the list, for the chat may hold texts of Slack
+and Jira.
+
+- **It can** do on the list and the proposals what the window can: Snooze, rate, Start, Dismiss, Apply and Undo of a «before →
+  after» card. It can write in the chat, stop an answer and start a new chat. What it does shows on the computer too.
+- **It can answer a question of the chat**, such as whether a command may run. It gets the whole question: the command, the
+  reason and the choices. Secrets go as [placeholders](masking.md) such as `‹API_KEY_1›`, as in a request of a Session, and what
+  such a request shows is shown here too: a command inside a value, `API_TOKEN="$(…)"`, and a value that reads as a plain word or
+  a name of code. One answer counts, the first one, wherever it was given. A later one gets "Already answered", and nothing runs by it.
+- **With one Assistant for two machines it sees and does things of the other computer too**: its items are in the list and
+  its Projects can get a Start, whatever access the iPhone has there, also Off or no link at all. What counts is Full access here, on
+  the computer where the Assistant works, and the access this computer has to the other one.
+- **It cannot** run the Assistant itself, share it, move it or open its settings. Of the steps of an answer it gets the name, the state
+  and the time, and it does not get the cards of what the chat changed in worfy.
+- **The Assistant works on the other computer of the two**: this one answers "The Assistant works on PC". The iPhone needs its own
+  link with that computer, and Full access there. While the Assistant is still on its way, the answer is "The Assistant is moving to PC", with
+  the reason when the last try failed. Known limit: the computer it goes to may not know of the move yet, or no more after a restart of
+  worfy, and names the old one until the two are connected.
+- **Full access taken away, or Remove**: the iPhone hears nothing more from that moment.
+
 ### How it works
 
 **Items.** The attention core in main turns events into Attention items: Sessions (a question, a permission, an error,
@@ -726,7 +750,7 @@ that Project, dimmed, treats them as those of a Machine it cannot ask, names the
 goes by one table, `HOME_ROUTES`: a click goes to the home as `assistantHome.do`, the screen comes over
 `assistantHome.open` and `assistantHome.changed`, the steps of the chat's answers over `assistantHome.steps`, of each only its name, state and time (`bareStrip`), `assistant.settings`, `assistant.waiting` and the way a system notification opens the section stay
 here, and the settings of the home are refused, and so is an answer to a question of the chat: of these only the number goes over, `asks`. `do` holds its input and its answer to the schemas of the channel it stands for, and runs that channel's handler
-at the home. A third Linked machine is refused with Full access too.
+at the home. A third Linked machine is refused with Full access too, unless it is a phone (see below).
 Stop and the × of a waiting message go by `do`, so they need Full access; the steps are seen with Read only too. A home with
 an older worfy has none of the three: the section says to update worfy there.
 
@@ -740,6 +764,24 @@ an older worfy has none of the three: the section says to update worfy there.
   that went with it.
 - `assistant/home.json` marks a move the other Machine has not confirmed; until then the section says "Moving to …". It
   marks a new pair the home has not confirmed as well: the Machine keeps its own messages of no Project that long, unseen.
+
+**The screen on a phone.** A phone with Full access calls the same `assistantHome.open`, `.steps` and `.do` and hears
+`assistantHome.changed`, with a pair or without one. `screenCaller()` lets it through; every other handler of `assistantHome.*` asks `pairCaller()`,
+which refuses a phone always, and `assistantHome.join` refuses it too. The mark `read` of these channels is the pair's:
+a phone with Read only is refused.
+
+- `do` takes the operations of `SCREEN_OPS` from a phone, a list written out: all of the window's but `cardClosed`, and `answer`.
+  From the other Machine of the pair `answer` is refused.
+- The screen has `questions` in place of `asks`: every field of each question, masked by `requestOfNoSession` as a request of a
+  Session with the level Secrets is, its placeholders counted from 1 in each question. An `answer` to a question that is gone is the
+  error `Already answered`. The chat, the Summary and the errors go through `redactSecrets`, as to the other Machine of a pair.
+- Where the Assistant does not work, `open`, `steps` and `do` are the error `The Assistant works on <name>`, or `The Assistant is moving
+  to <name>` with `Last try: <reason>`. A phone that follows then gets one `assistantHome.changed` with `screen: null`, that name in
+  `elsewhere` and, during a move, `moving: { reason? }`; another when one of these changes; and the whole screen when the Assistant is
+  back. Its open tab Summary is forgotten with the first: it sends `summary` again after the return.
+- The errors of `do`, the `problem` of a Start and the reason of a move name no path of this computer to a phone: `[path]` stands in its
+  place. The other Machine of a pair gets them as before.
+- A lower access or Remove destroys the client of that Machine, and its subscription goes in the same turn.
 
 **What is done on the other Machine of a pair.** Two channels, both open only at Full access, and both checked again in main
 of the Machine that acts: the caller is the Machine of the pair, its record has the same version, and the Assistant is on,
@@ -846,7 +888,7 @@ Main tests: `test/unit/assistant-attention-core.test.ts`, `test/unit/assistant-a
 `test/unit/assistant-linked-waits.test.ts`, `test/contract/assistant-two-machines.test.ts`,
 `test/contract/assistant-home-items.test.ts`, `test/contract/assistant-joined-app.test.ts`, `test/contract/assistant-home-wire.test.ts`,
 `test/unit/assistant-home-ids.test.ts`, `test/unit/assistant-partner-items.test.ts`,
-`test/contract/assistant-home-view.test.ts`, `test/unit/assistant-home-screen.test.ts`,
+`test/contract/assistant-home-view.test.ts`, `test/contract/assistant-home-phone.test.ts`, `test/unit/assistant-home-screen.test.ts`,
 `test/unit/assistant-home-routes.test.ts`, `test/unit/assistant-pair.test.tsx`,
 `test/contract/assistant-home-acts.test.ts`, `test/contract/assistant-home-serve-app.test.ts`, `test/contract/assistant-home-serve-link.test.ts`,
 `test/unit/assistant-home-serve.test.ts`, `test/contract/assistant-home-read.test.ts`,

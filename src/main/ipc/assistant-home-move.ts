@@ -1,7 +1,7 @@
 // Handlers of the channels by which two Linked machines come to share one Assistant, move it and part
 // (src/shared/ipc/assistant-home-move.ts; worfy-assistant-home ticket 05; ADR-0129), and of the three by which the window
 // asks for it (`assistant.pair*`, src/shared/ipc/assistant.ts). The link lets only a Machine with Full access here call
-// `join`, `yield` and `separate`. `join` answers any Linked machine, for there is no pair before it; the others ask
+// `join`, `yield` and `separate`. `join` answers any Linked computer, for there is no pair before it, and no phone; the others ask
 // pairCaller() first, so a third Machine reads and ends nothing.
 import { chatRightsOf, type AssistantSettings } from '../../shared/assistant/settings'
 import type { AssistantScheduleSettings } from '../../shared/assistant/schedule/settings'
@@ -13,7 +13,7 @@ import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, maskedQuote, type MaskedSessions } from '../agent/client-events'
 import { appDuties } from '../assistant/duties/app'
 import { appAssistantHome } from '../assistant/home/app'
-import { pairCaller } from '../assistant/home/caller'
+import { NOT_ON_A_PHONE, pairCaller } from '../assistant/home/caller'
 import { NOT_READY, type HomeMove } from '../assistant/home/move'
 import { appHomeMove } from '../assistant/home/move-app'
 import type { HomeRecord } from '../assistant/home/record'
@@ -43,6 +43,7 @@ export function assistantHomeMoveHandlers(deps: AssistantHomeMoveDeps): HandlerM
     defineHandler(assistantHomeJoin, (request, { event }) => {
       const { sender } = event
       if (!(sender instanceof LinkSender)) throw new Error('Only a Linked machine may ask this')
+      if (sender.isPhone) throw new Error(NOT_ON_A_PHONE)
       return deps.move().joined(sender.machineId, request)
     }),
     defineHandler(assistantHomeYield, ({ version }, { event }) => ({ version: deps.move().yielded(partner(event), version) })),

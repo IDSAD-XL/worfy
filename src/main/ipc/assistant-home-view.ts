@@ -1,29 +1,36 @@
 // Handlers of `assistantHome.open`, `.steps`, `.do` and `.tell` (src/shared/ipc/assistant-home-view.ts; worfy-assistant-home
 // tickets 03 and 07; ADR-0129): what the home of the Assistant gives the other Machine of its pair, and what a click there does
-// here. Each asks pairCaller() first, so any other Linked machine is refused; the access level is the link adapter's
-// (`open` and `steps` are `read`, `do` is `write`). The screen is that of the section, masked and named for the way out
-// (../assistant/home/screen.ts).
+// here. The first three are open to a phone with Full access too, with a pair or without one (worfy-mobile ticket 07):
+// screenCaller() says who may, and any other Linked machine is refused; `tell` is the pair's alone. The access level is the
+// link adapter's (`open` and `steps` are `read`, `do` is `write`). The screen is that of the section, masked and named for
+// the way out (../assistant/home/screen.ts).
 //
 // - After each change the caller gets the whole screen, SCREEN_SPACING_MS apart at least and one at a time (Client.deliver),
 //   the last one at the end; the chat in it only when it is another than it got last. The section looks each minute: a
 //   screen it already has does not go.
 // - `do` runs the handler of the channel `assistant.<op>` itself, on the input its schema passed, so a click there is a
 //   click here. The errors of a handler may quote the chat or a source: through redactSecrets, then by the link adapter
-//   through errorTextForLinked.
+//   through errorTextForLinked. To a phone they go without the paths of this computer (withoutPaths).
+// - A phone does what SCREEN_OPS lists. It gets the questions of the chat themselves and answers them; the other Machine of
+//   the pair gets their number. The first answer counts, whoever gave it; one that comes later hears ALREADY_ANSWERED.
+// - Where the Assistant does not work, a phone is told where it does, or that it is still on its way there, as far as this
+//   Machine knows of a move (appMoving). One that looks meanwhile hears each of these once.
 // - `tell` goes the other way: the home asks the Machine where the Assistant does not work to show a notification.
 // - The tab Summary: the caller counts as one window that shows it, until it says it does not, or is gone.
 import { NOT_THIS_MACHINE, type AssistantWindow } from '../assistant/window/view'
-import { assistantHomeChanged, assistantHomeDo, assistantHomeOpen, assistantHomeSteps, assistantHomeTell, type HomeOp, type SentScreen, type ToldAnswer, type ToldNote } from '../../shared/ipc/assistant-home-view'
+import { assistantAnswer } from '../../shared/ipc/assistant'
+import { ALREADY_ANSWERED, assistantHomeChanged, assistantHomeDo, assistantHomeOpen, assistantHomeSteps, assistantHomeTell, movesTo, SCREEN_OPS, worksOn, type HomeOp, type ScreenOp, type SentScreen, type ToldAnswer, type ToldNote } from '../../shared/ipc/assistant-home-view'
 import { redactSecrets } from '../../shared/terminal-ai/redact'
 import { sharedRegistry } from '../agent/app-registry'
 import { linkedAnswer, type MaskedSessions } from '../agent/client-events'
-import { appAssistantHome } from '../assistant/home/app'
-import { pairCaller } from '../assistant/home/caller'
+import { appAssistantHome, appMoving, type Moving } from '../assistant/home/app'
+import { NOT_ON_A_PHONE, pairCaller, screenCaller } from '../assistant/home/caller'
 import { channelOf } from '../assistant/home/forward'
 import { appSelf } from '../assistant/home/forward-app'
 import { outward, turn } from '../assistant/home/ids'
+import { appLinkTo } from '../assistant/home/joined-app'
 import { isHomeHere, type HomeRecord } from '../assistant/home/record'
-import { homeScreen, turnInput, turnScreen } from '../assistant/home/screen'
+import { homeScreen, turnInput, turnScreen, withoutPaths } from '../assistant/home/screen'
 import { hiddenIn, hiddenRefusal } from '../assistant/home/start-there'
 import { appAssistantSummary } from '../assistant/summary/app'
 import type { SummaryTeller } from '../assistant/summary/teller'
@@ -44,7 +51,11 @@ export const NOT_FROM_HOME = 'Only the Machine where the Assistant works tells o
 export interface AssistantHomeViewDeps {
   /** This Machine. */
   self(): { id: string; name: string }
+  /** The name of a Linked machine. */
+  nameOf(machineId: string): string
   record(): HomeRecord | null
+  /** The move under way; null: none is. */
+  moving(): Moving | null
   section(): AssistantWindow
   sessions(): MaskedSessions
   summary(): Pick<SummaryTeller, 'open' | 'close' | 'again'> | null
@@ -56,10 +67,13 @@ export interface AssistantHomeViewDeps {
   later?(run: () => void, ms: number): () => void
 }
 
-/** What a client of the other Machine got last, and what waits for it. */
+/** Where the Assistant is when it does not work here, as a phone hears it. */
+type Away = Required<Pick<SentScreen, 'elsewhere'>> & Pick<SentScreen, 'moving'>
+
+/** What a client of the other Machine, or of a phone, got last, and what waits for it. */
 interface Follower {
   chat: string | null
-  /** The rest of the screen, without what the clock alone changes. */
+  /** The rest of the screen, without what the clock alone changes; or, for a phone, where the Assistant works. */
   rest: string | null
   /** Cancels the pause after a screen; null: none. */
   pause: (() => void) | null
@@ -82,14 +96,50 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
 
   const caller = (event: HandlerContext['event']): LinkSender => {
     const record = deps.record()
-    const client = pairCaller(event, record)
-    if (record === null || !isHomeHere(record)) throw new Error(NOT_HERE)
+    const client = screenCaller(event, record, deps.self().name)
+    if (record !== null && !isHomeHere(record)) throw new Error(client.isPhone ? awayWords(awayBy(record)) : NOT_HERE)
     return client
   }
 
+  /** The words of an error, as `client` hears them. */
+  const errorFor = (client: LinkSender, words: string): string => (client.isPhone ? withoutPaths(redactSecrets(words)) : redactSecrets(words))
+
+  /** What a phone hears of an Assistant that does not work here by `record`. A move that hangs may name the other computer as well as this one. */
+  const awayBy = (record: HomeRecord): Away => {
+    const moving = deps.moving()
+    if (moving === null) return { elsewhere: deps.nameOf(record.partner) }
+    return {
+      elsewhere: moving.to === 'here' ? deps.self().name : deps.nameOf(record.partner),
+      moving: moving.problem === null ? {} : { reason: withoutPaths(redactSecrets(moving.problem)) },
+    }
+  }
+  const awayWords = ({ elsewhere, moving }: Away): string => (moving === undefined ? worksOn(elsewhere) : movesTo(elsewhere, moving.reason))
+
+  /** What a change sends `client`: the screen, or where the Assistant is; null: nothing. */
+  const goesTo = (client: LinkSender): 'screen' | Away | null => {
+    const record = deps.record()
+    const here = record === null || isHomeHere(record)
+    // It was a computer when it asked, and may only read.
+    if (client.isPhone) return client.readOnly ? null : here ? 'screen' : awayBy(record)
+    // The pair may have ended, be another one, or have its home there, over the same connection.
+    return record?.partner === client.machineId && here ? 'screen' : null
+  }
+
+  /**
+   * Where the Assistant is now, once; null: `follower` knows. Of the screen it had it keeps nothing, so its tab Summary is
+   * open here no more: a `close` would be refused, and the text be written for nobody after the return.
+   */
+  const awayFor = (client: LinkSender, follower: Follower, away: Away): SentScreen | null => {
+    const rest = JSON.stringify(away)
+    if (rest === follower.rest) return null
+    Object.assign(follower, { chat: null, rest })
+    deps.summary()?.close(client)
+    return { n: ++sent, screen: null, ...away }
+  }
+
   /** The screen now, the chat in it only when `follower` has another; null: it has all of it. */
-  const screenFor = (follower: Follower): SentScreen | null => {
-    const { conversation, ...rest } = linkedAnswer(deps.sessions(), (textsOf) => homeScreen(deps.section(), textsOf))
+  const screenFor = (client: LinkSender, follower: Follower): SentScreen | null => {
+    const { conversation, ...rest } = linkedAnswer(deps.sessions(), (textsOf) => homeScreen(deps.section(), textsOf, client.isPhone ? 'phone' : 'pair'))
     const chat = JSON.stringify(conversation)
     // Its hour moves with each minute, and the other Machine counts it itself (HomeForward.view).
     const now = JSON.stringify({ ...rest, summary: { ...rest.summary, since: 0 } })
@@ -113,12 +163,11 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
   }
 
   const send = (client: LinkSender, follower: Follower): void => {
-    const record = deps.record()
-    // The pair may have ended, be another one, or have its home there, over the same connection.
-    if (client.isDestroyed() || record?.partner !== client.machineId || !isHomeHere(record)) return
+    const goes = client.isDestroyed() ? null : goesTo(client)
+    if (goes === null) return
     rest(client, follower)
     try {
-      const screen = screenFor(follower)
+      const screen = goes === 'screen' ? screenFor(client, follower) : awayFor(client, follower, goes)
       if (screen === null) return
       let fits = true
       follower.leaving = true
@@ -159,8 +208,11 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
     return turn({ from: partner, to: deps.self().id, items: [...lines.map((line) => ({ id: line.item, revision: '' })), ...items] })
   }
 
-  const run = async (op: HomeOp, input: unknown, client: LinkSender, context: HandlerContext): Promise<unknown> => {
-    const channel = channelOf(op)
+  const run = async (op: HomeOp | ScreenOp, input: unknown, client: LinkSender, context: HandlerContext): Promise<unknown> => {
+    if (client.isPhone && !(SCREEN_OPS as readonly string[]).includes(op)) throw new Error(NOT_ON_A_PHONE)
+    // What the chat may do is allowed on the Machine it does it on, or from the person's phone.
+    if (!client.isPhone && op === 'answer') throw new Error(`Answer this on ${deps.self().name}`)
+    const channel = op === 'answer' ? assistantAnswer : channelOf(op)
     const parsed = channel.input.safeParse(input)
     if (!parsed.success) throw new Error('invalid input')
     const turned = turnInput(op, parsed.data, named(client.machineId))
@@ -181,8 +233,9 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
     const handler = deps.operations().find((each) => each.channel.name === channel.name)
     if (handler === undefined) throw new Error(`${channel.name} has no handler`)
     const answer = channel.output.parse(await handler.handle(turned, context)) as Record<string, unknown>
+    if (op === 'answer' && answer.answered !== true) throw new Error(ALREADY_ANSWERED)
     const names = outward(deps.self().id)
-    if (op === 'start') return { ...answer, projectId: names.project(answer.projectId as string), ...(typeof answer.problem === 'string' ? { problem: redactSecrets(answer.problem) } : {}) }
+    if (op === 'start') return { ...answer, projectId: names.project(answer.projectId as string), ...(typeof answer.problem === 'string' ? { problem: errorFor(client, answer.problem) } : {}) }
     const rule = op === 'rate' ? (answer.rule as { id: string; text: string } | null) : null
     return rule === null ? answer : { rule: { id: rule.id, text: redactSecrets(rule.text) } }
   }
@@ -195,7 +248,7 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
       Object.assign(follower, { chat: null, rest: null })
       follower.pause?.()
       rest(client, follower)
-      return screenFor(follower)!
+      return screenFor(client, follower)!
     }),
     defineHandler(assistantHomeSteps, async ({ messageIds, index }, { event }) => {
       caller(event)
@@ -212,7 +265,7 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
       try {
         return { value: await run(op, input, client, context) }
       } catch (error) {
-        throw new Error(redactSecrets(error instanceof Error ? error.message : String(error)), { cause: error })
+        throw new Error(errorFor(client, error instanceof Error ? error.message : String(error)), { cause: error })
       }
     }),
   ]
@@ -220,7 +273,9 @@ export function assistantHomeViewHandlers(deps: AssistantHomeViewDeps): HandlerM
 
 export default assistantHomeViewHandlers({
   self: appSelf,
+  nameOf: (machineId) => appLinkTo(machineId).name,
   record: () => appAssistantHome().record(),
+  moving: appMoving,
   section: appAssistantWindow,
   sessions: sharedRegistry,
   summary: appAssistantSummary,

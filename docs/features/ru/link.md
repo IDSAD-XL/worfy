@@ -163,7 +163,12 @@ worfy, и уходит, когда worfy закрыли.
   iPhone, которого в это время не было, об этом не знает. Он остаётся Offline, пока на нём не введут новый адрес: сам worfy
   ему не звонит.
 
-То, что она iPhone, Machine говорит о себе сама. Ни одно право от этого не зависит.
+- **Он может показывать Assistant-а этого компьютера**, но только с Full access
+  ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
+
+То, что она iPhone, Machine говорит о себе сама. От этого зависит одно право — экран Assistant-а, и к Full access оно ничего
+не добавляет: Machine с этим уровнем может запустить здесь Terminal и прочитать через него то, что читает Assistant. С одним
+Assistant-ом на две Machine на этом экране видно и делается и то, что относится к другой, какой бы доступ ни был там у iPhone.
 
 #### Состояния Linked machine
 
@@ -521,7 +526,7 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   Machine работает их один Assistant, или что общего с другой у отправителя нет
   ([ADR-0129](../../adr/0129-one-assistant-for-a-pair-of-machines.md)). Сама пара создаётся, переезжает и кончается по
   каналам IPC `assistantHome.*` ([Assistant](assistant.md#one-assistant-for-two-machines)): то, что меняет другую Machine,
-  требует Full access на ней; то, что переезжает с Assistant-ом и что он спрашивает о Project-ах там, читается и с Read only, и только Machine пары. `assistantHome.tell`, который просит другую Machine показать
+  требует Full access на ней; то, что переезжает с Assistant-ом и что он спрашивает о Project-ах там, читается и с Read only, и только Machine пары. Экран Assistant-а получает ещё и телефон с Full access ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)). `assistantHome.tell`, который просит другую Machine показать
   единственное уведомление Assistant-а, тоже работает с Read only. `hello` несёт ещё
   версию сборки и, начиная с
   Ticket-а 07 Epic-а worfy-acceptance, платформу (`mac`, `windows` или `linux`; `ios` у телефона, начиная с Ticket-а 02 Epic-а
@@ -618,6 +623,7 @@ Tailscale CLI ищется в Path, затем в папке Tailscale внут�
   `test/contract/link-window-state.test.ts` (новые адреса в открытом окне, подсказка о другом протоколе link),
   `test/contract/link-phone.test.ts` и `test/contract/link-phone-app.test.ts` (iPhone: связан без порта, без dial, его адреса,
   более старые сборки),
+  `test/contract/assistant-home-phone.test.ts` (iPhone как экран Assistant-а),
   `test/contract/linked-ipc.test.ts`,
   `test/contract/acceptance-linked.test.ts` (очередь и решение по связи, сборка из `hello`),
   `test/contract/schedules-linked.test.ts` (что Linked machine видит из Schedule-ов, пауза при каждом уровне).

@@ -28,6 +28,7 @@ import type { EventName, IpcContract } from '../../shared/ipc/channels'
 import type { ReturnedMessage } from '../../shared/ipc/sessions'
 import { PLACEHOLDER, PlaceholderTable } from '../../shared/masking/placeholders'
 import { isNotMasked, NOT_MASKED_THERE } from '../../shared/masking/unreadable'
+import { DEFAULT_MASKING } from '../../shared/projects/action-templates'
 import { UNNAMED_VENDOR, VENDOR_IDS } from '../../shared/vendors/vendor'
 import { emit, type EventTarget } from '../ipc/index'
 import { isRemoteCall } from '../link/caller'
@@ -444,11 +445,24 @@ function labelForLinked({ label, kind }: PermissionOption, masked: string): stri
   return masked === NOT_SHOWN ? LABEL_OF_KIND[kind] : masked
 }
 
-/** `event` of `session` as a Linked machine gets it. */
-function eventForLinked<E extends AgentEvent>(sessions: MaskedSessions, session: Session, event: E): E {
-  const masked = maskedForLinked(sessions, session, event, shapeOf(event))
+/** `masked`, made of `event`, with the labels of its options as a Linked machine gets them. */
+function withLabels<E extends AgentEvent>(event: E, masked: E): E {
   if (event.type !== 'permission_request' || masked.type !== 'permission_request') return masked
   return { ...masked, options: masked.options.map((option, index) => ({ ...option, label: labelForLinked(event.options[index]!, option.label) })) }
+}
+
+/** `event` of `session` as a Linked machine gets it. */
+const eventForLinked = <E extends AgentEvent>(sessions: MaskedSessions, session: Session, event: E): E => withLabels(event, maskedForLinked(sessions, session, event, shapeOf(event)))
+
+/**
+ * `request` of a chat that is no Session of the registry and of no Project, the Assistant's, as a Linked machine gets the same
+ * one of a new Session whose Project has DEFAULT_MASKING. A command inside a value stays in sight, `TOKEN="$(rm -rf $DIR)"`,
+ * as redactSecrets() would not leave it: the person allows what they read. Each request names its values from 1 on.
+ */
+export function requestOfNoSession<E extends OpenRequestEvent>(request: E): E {
+  const store: HistoryMasking['store'] = { table: () => new PlaceholderTable(), saveTable: () => undefined }
+  const masker = historyMaskers({ settings: () => DEFAULT_MASKING, store }, '')({ vendor: UNNAMED_VENDOR, id: '' })
+  return withLabels(request, masker.masked(request, shapeOf(request)))
 }
 
 /** The open requests of `session` as a Linked machine gets them. */
