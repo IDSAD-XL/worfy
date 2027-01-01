@@ -32,9 +32,12 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 - данные: заполнение, черновик, отправка, «Already answered», дочитывание до 4 MB (`mobile/test/chats.test.ts`, `chat-lines.test.ts`, `polls.test.ts`);
 - карточка poll-а и карточки разрешения и вопроса в чате, переход «Open the chat» к раунду;
 - страницы docs на обоих языках и `mobile/README.md`;
-- Simulator, `PollTest`: 3 теста из 4 зелёные; падение `toSorted` (в Hermes его нет) исправлено.
+- Simulator, `PollTest`: все 4 теста зелёные; падение на выборе варианта (`toSorted`, в Hermes его нет) нашёл этот тест, оно исправлено;
+- снимки всех состояний poll-а в светлой теме просмотрены;
+- `--repeats 9` четырёх изменённых файлов `mobile/test/`: 125 тестов, exit 0;
+- мутации: без `stands.is === 'open'` краснеют 4 теста, без `isAsked` и с `SEEK = 0` ещё 4.
 
 Дальше:
-- `PollTest.testARoundIsFilledInLeftAndSent` после правки проверки выбранного варианта; `ChatTest`, `ProjectsTest`, `NeedsTest`, `OverviewTest`, `BackTest`;
+- `ChatTest`, `ProjectsTest`, `NeedsTest`, `OverviewTest`, `BackTest` в Simulator;
 - снимки в тёмной теме и с крупным текстом;
-- мутации, `--repeats 9`, scanning tests, lint, gate fast, Code story, PR.
+- scanning tests, lint, gate fast, Evidence, Code story, PR.
