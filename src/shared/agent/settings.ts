@@ -86,6 +86,12 @@ export const modelOptionSchema = z.object({
 })
 export type ModelOption = z.output<typeof modelOptionSchema>
 
+/** A pick of the model `next` of `models`; `effort`, the level picked before, goes back to the model's default with it when that model does not take it. */
+export function modelChange(models: readonly ModelOption[], effort: string | null, next: string | null): { model: string | null; effort?: null } {
+  const target = models.find((row) => row.value === next)
+  return target !== undefined && effort !== null && !target.efforts.includes(effort) ? { model: next, effort: null } : { model: next }
+}
+
 /**
  * The settings fields of stored data (src/main/agent/session-settings.ts) that pass the schema, over the defaults: a
  * damaged field falls back to its default rather than losing the others.

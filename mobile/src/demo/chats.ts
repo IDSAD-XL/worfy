@@ -157,6 +157,8 @@ export function madeChats(kind: string, { push, drop, lose, list }: Around): Rec
   const fileOf = (session: string): string => session.replace(/^live-/, '00000000-')
   function chatOf(session: string): Made {
     const name = fileOf(session)
+    // Nothing was said yet in one that was just begun (new-session.ts).
+    if (name.startsWith('00000000-new-') && !chats.has(name)) chats.set(name, { file: [], busy: false, queue: { items: [], paused: false } })
     const known = chats.get(name)
     if (known !== undefined) return known
     const file = name.endsWith('-list') ? (kind === 'long' ? long(1_000_000) : kind === 'lines' ? LINES() : LIST()) : name.endsWith('-mail') ? MAIL() : name.endsWith('-label') ? LABEL() : name.endsWith('-orchestrator') ? LEAD() : OLD()
