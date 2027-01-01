@@ -269,6 +269,17 @@ describe('the answer to a Ticket', () => {
     expect(home.get().size).toBe(1)
   })
 
+  // The id of a Project is the name of its folder and a hash.
+  it('an answer is over also in a Project whose folder has a space in its name', () => {
+    const { needs } = answers()
+    const at = askPlace('s', 'My Shop-a2cd477b', QUESTION)
+    needs.pick(at, [{ selected: [], other: 'Later' }])
+    needs.listed('s', [], new Set(['My-a2cd477b']))
+    expect(needs.picks(at)).toBeDefined()
+    needs.listed('s', [], new Set(['My Shop-a2cd477b']))
+    expect(needs.picks(at)).toBeUndefined()
+  })
+
   it.each<[string, Partial<HomeProjectShown>]>([
     ['was not read', { asks: [], asksRead: false }],
     ['has only the first of many', { asks: [], asksMore: 4 }],

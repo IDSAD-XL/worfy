@@ -26,6 +26,8 @@ export interface Queue {
   waits: number
   /** Whether worfy counts several pull requests, or several checks, of a Project as one: then that number is less than the rows say. */
   folded: boolean
+  /** How the keys begin of the Projects whose list does not say all that waits: what is missing there may wait all the same. */
+  unsure: string[]
 }
 
 const NOTHING: Replies = new Map()
@@ -38,6 +40,7 @@ export function queueOf(homes: Homes, computers: readonly ComputerView[], replie
   const there: QueueRow[] = []
   /** The keys of the Tickets whose answer was sent and that do not show it yet: worfy counts them no more. */
   const sent = new Set<string>()
+  const unsure: string[] = []
   let waits = 0
   for (const computer of computers) {
     const home = homes.get(computer.id) ?? NO_HOME
@@ -45,8 +48,10 @@ export function queueOf(homes: Homes, computers: readonly ComputerView[], replie
     const away = awayWord(computer)
     // Why the list is old says more than where it is.
     const old = away !== '' ? `, ${away}` : pale && home.problem !== '' ? `, an old list of ${computer.name}` : ''
-    for (const { id, name, asks, asksMore, counts } of home.projects ?? []) {
+    for (const project of home.projects ?? []) {
+      const { id, name, asks, asksMore, counts } = project
       waits += counts.waits
+      if (!saysAll(project)) unsure.push(`${computer.id} ${id} `)
       const whole = whose(name, computer, computers)
       const where = old === '' ? whole : `${name}${old}`
       for (const ask of asks) {
@@ -78,7 +83,7 @@ export function queueOf(homes: Homes, computers: readonly ComputerView[], replie
   }
   const rank = ({ key, at }: QueueRow): number => (sent.has(key) ? 2 : at === null ? 1 : 0)
   const folded = [...homes.values()].some(({ projects }) => projects?.some(({ counts }) => counts.review > 1 || counts.accept > 1))
-  return { rows: rows.sort((a, b) => rank(a) - rank(b) || (a.at ?? 0) - (b.at ?? 0)), there, waits, folded }
+  return { rows: rows.sort((a, b) => rank(a) - rank(b) || (a.at ?? 0) - (b.at ?? 0)), there, waits, folded, unsure }
 }
 
 /** By each new list an answer that was given is over, or its thing waits anew (`listed` of needs.ts). Answers what ends it. */
@@ -98,7 +103,7 @@ export function quietWords(homes: Homes, computers: readonly ComputerView[]): st
   const fresh = read.filter((computer) => !isOld(computer, homes.get(computer.id)!))
   const names = (some: readonly ComputerView[]): string => some.map(({ name }) => name).join(' and ')
   const all = read.flatMap(({ id }) => homes.get(id)!.projects!)
-  if (all.some(({ counts, asksMore }) => counts.review + counts.accept + asksMore > 0)) return `Nothing to answer here. ${fresh.length === 0 ? `What waited when the phone last heard ${names(read)}` : 'What waits'} is on the computer.`
+  if (all.some(({ counts, asksMore }) => counts.review + counts.accept + asksMore > 0)) return `${all.every(({ asksRead }) => asksRead) ? 'Nothing to answer here' : 'The list has nothing to answer now'}. ${fresh.length === 0 ? `What waited when the phone last heard ${names(read)}` : 'What waits'} is on the computer.`
   if (fresh.length === 0) return `Nothing waited for you when the phone last heard ${names(read)}.`
   if (!all.every(({ asksRead }) => asksRead)) return fresh.length === 1 ? `The list of ${names(fresh)} has nothing for you now.` : `The lists of ${names(fresh)} have nothing for you now.`
   return fresh.length === computers.length ? 'Nothing waits for you.' : `Nothing waits for you on ${names(fresh)}.`
@@ -106,12 +111,13 @@ export function quietWords(homes: Homes, computers: readonly ComputerView[]): st
 
 /**
  * The keys of what the person goes through, in the order they met it. What comes meanwhile goes to the end; what waits no more is
- * left out, except the one that is `here`: it stays until the person goes on.
+ * left out, except the one that is `here`: it stays until the person goes on. What a list that is `unsure` (Queue) misses keeps its
+ * place too: worfy that has just started has not read all that waits yet.
  */
-export function roundOf(before: readonly string[], rows: readonly QueueRow[], here: string): string[] {
+export function roundOf(before: readonly string[], rows: readonly QueueRow[], here: string, unsure: readonly string[] = []): string[] {
   const now = new Set(rows.map(({ key }) => key))
   const known = new Set(before)
-  return [...before.filter((key) => key === here || now.has(key)), ...rows.map(({ key }) => key).filter((key) => !known.has(key))]
+  return [...before.filter((key) => key === here || now.has(key) || unsure.some((start) => key.startsWith(start))), ...rows.map(({ key }) => key).filter((key) => !known.has(key))]
 }
 
 /** Where the person is in a `round`: «2 of 4» of what still waits, '' when this one does not; the next one after it, and how many are left beside it. */

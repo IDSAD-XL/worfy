@@ -390,7 +390,8 @@ export function createNeeds({
       if (!key.startsWith(`${computer}  `)) continue
       const reply = replies.get(key)
       if (!there.has(key)) {
-        if (!whole.has(key.split(' ')[2]!)) continue
+        // The id of a Project is the name of its folder and a hash, so it may have spaces.
+        if (![...whole].some((id) => key.startsWith(`${computer}  ${id} `))) continue
         gone.add(key)
         drafts.delete(key)
         if (reply?.state === 'taken') set(key, { state: 'sent', words: reply.words })

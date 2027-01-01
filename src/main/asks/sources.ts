@@ -512,8 +512,9 @@ export function askSources(parts: AppAskParts): AsksHubSources {
         pullRequests: pullRequestsOf(project.id),
         readyToCheck: ready.filter((row) => row.ticket.projectId === project.id),
         schedules: planned,
-        // Those of the last good read stand for Tickets that cannot be read now.
-        unread: unread || !tickets.has(project.id),
+        // Those of the last good read stand for Tickets that cannot be read now; one whose branch could not be read has the status
+        // of the checkout, so what its branch says it waits for is missing.
+        unread: unread || !(tickets.get(project.id)?.every((ticket) => ticket.unreadBranch === undefined) ?? false),
       }
       // A read with no listener (the hub's list or markSent with no window): no event would clear what it kept.
       if (!listening) forget()

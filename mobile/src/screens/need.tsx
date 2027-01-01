@@ -41,10 +41,10 @@ type Screen = NativeStackScreenProps<Pages, 'Need'>
 
 export function NeedScreen({ navigation, route }: Screen) {
   const { computer, project, ask } = route.params
-  const { rows } = useQueue()
+  const { rows, unsure } = useQueue()
   const here = `${computer} ${project} ${ask}`
   const [before, setBefore] = useState<readonly string[]>([])
-  const round = useMemo(() => roundOf(before, rows, here), [before, rows, here])
+  const round = useMemo(() => roundOf(before, rows, here, unsure), [before, rows, here, unsure])
   if (round.join('\n') !== before.join('\n')) setBefore(round)
   const { title: place, next, left } = standing(round, rows, here)
   // What does not wait any more has no place among those that do: then the title only says whose it is.
@@ -59,7 +59,7 @@ export function NeedScreen({ navigation, route }: Screen) {
   const onward =
     next?.ask == null ? (
       <Words look="small" color="muted" testID="need-last">
-        Nothing else waits for you here.
+        {unsure.length === 0 ? 'Nothing else waits for you here.' : 'Nothing else is in the list now.'}
       </Words>
     ) : (
       <Button title="Next" note={left === 1 ? '1 more waits' : `${left} more wait`} onPress={() => navigation.setParams({ computer: next.computer, project: next.project, ask: next.ask! })} />

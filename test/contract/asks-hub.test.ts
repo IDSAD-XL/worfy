@@ -904,6 +904,23 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect(hub.whole(ALPHA)).toBe(!['the journal of Autopilot', 'the state of Autopilot', 'the Tickets', 'the Schedules'].includes(_name))
   })
 
+  // A Ticket whose branch was not read has the status of the checkout, so its own Ask is missing (worfy-mobile ticket 19).
+  it('a Ticket whose branch could not be read: the list does not say that it is whole', async () => {
+    const h = standIns()
+    const model = h.parts.workflow.model
+    const ticket = { epic: 'demo', num: 7, title: 'Seven', state: 'open', unreadBranch: 'demo/7' }
+    h.parts.workflow = { ...h.parts.workflow, model: async (root: string) => ({ ...(await model(root)), tickets: [ticket] }) as never }
+    await start(h)
+    expect(hub.whole(ALPHA)).toBe(false)
+  })
+
+  it('a journal the system refuses to read: an older run stands for the newest one, and the list does not say that it is whole', async () => {
+    const h = standIns()
+    h.parts = { ...h.parts, journal: { ...h.parts.journal, newest: async (_projectId: string, leftOut?: (run: string) => void) => (leftOut?.('run-2'), null) } }
+    await start(h)
+    expect(hub.whole(ALPHA)).toBe(false)
+  })
+
   it("the journal of Autopilot is read again at the next build after a read that failed (worfy-polish ticket 518)", async () => {
     const h = standIns()
     let broken = true

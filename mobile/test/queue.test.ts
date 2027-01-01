@@ -158,6 +158,8 @@ describe('what waits over two computers', () => {
     expect(quietWords(new Map([['s', there]]), [STUDIO])).toBe('Nothing to answer here. What waits is on the computer.')
     expect(quietWords(new Map([['s', there]]), [{ ...STUDIO, state: 'away' }])).toBe('Nothing to answer here. What waited when the phone last heard Studio Mac is on the computer.')
     const unread = home(project('lantern', []), project('kite', [], { asksRead: false }))
+    expect(queueOf(new Map([['s', unread]]), [STUDIO]).unsure).toEqual(['s kite '])
+    expect(quietWords(new Map([['s', home(project('lantern', [], { counts: { review: 1, accept: 0, waits: 1 } }), project('kite', [], { asksRead: false }))]]), [STUDIO])).toBe('The list has nothing to answer now. What waits is on the computer.')
     expect(quietWords(new Map([['s', unread]]), [STUDIO])).toBe('The list of Studio Mac has nothing for you now.')
     expect(quietWords(new Map([['s', home()], ['a', unread]]), [STUDIO, ATTIC])).toBe('The lists of Studio Mac and Attic PC have nothing for you now.')
   })
@@ -195,5 +197,13 @@ describe('one after another', () => {
     // Once it is left it is gone.
     expect(told(roundOf(round, rows, key('c')), rows, 'c')).toEqual(['2 of 2', 'a', 1])
     expect(told(roundOf(round, at(), key('b')), at(), 'b')).toEqual(['', null, 0])
+  })
+
+  it('a list that was not read takes nobody out of the round: worfy started again at the computer, say', () => {
+    const before = roundOf([], at('a', 'b', 'c', 'd'), key('b'))
+    const unread = roundOf(before, at(), key('c'), ['s kite '])
+    expect(told(unread, at(), 'c')).toEqual(['', null, 0])
+    const rows = at('a', 'b', 'c', 'd')
+    expect(told(roundOf(unread, rows, key('c')), rows, 'c')).toEqual(['3 of 4', 'd', 3])
   })
 })
