@@ -12,7 +12,7 @@ new Update and starts none of the jobs that test the window.
 | Folder | What it holds |
 |---|---|
 | `src/screens/` | one file for each page; `src/App.tsx` puts them together |
-| `src/kit/` | colours and sizes (`theme.ts`), text, row, card, button, field, page, sheet, and `Problem`: an error that VoiceOver reads aloud. `List` is a page of many rows, of which only those near the screen are made; `Sign` the signs of a state; `Search` the field over a list; `Code` a command with every letter of it, `Long` words that may be of any length, `Option` one of several answers. For a chat: `KeyboardPage` and `Composer` a field that goes with the keyboard, `EndList` a list that stays at its end, `markdown/` the text of an agent, `StepIcon` the icons of its steps. A screen takes its parts from here |
+| `src/kit/` | colours and sizes (`theme.ts`), text, row, card, button, field, page, sheet, and `Problem`: an error that VoiceOver reads aloud. `List` is a page of many rows, of which only those near the screen are made; `Sign` the signs of a state; `Search` the field over a list; `Code` a command with every letter of it, `Long` words that may be of any length, `Option` one of several answers. For a chat: `KeyboardPage` and `Composer` a field that goes with the keyboard, `EndList` a list that stays at its end or opens at one of its rows, `markdown/` the text of an agent, `StepIcon` the icons of its steps. A screen takes its parts from here |
 | `src/link/` | the link, without React Native: `computers.ts` holds the linked computers, finds each and keeps its connection; `transport.ts` calls a channel of worfy and checks both sides of it; `words.ts` says how a computer is; `pairing.ts`, `connection.ts` and `sockets.ts` are what the two sides say to each other. `wire.ts` is all they need from the phone, and `use-computers.ts` gives them to a screen |
 | `src/data/` | what the phone knows of its computers, without React Native: `home.ts` the Projects of all of them, `autopilot.ts` what a press on Autopilot did, `earlier.ts` the history of a Project, `projects.ts` which row goes where, `needs.ts` an answer to a permission or a question and `need-words.ts` what its page says, `queue.ts` all that waits in one order, `asks.ts` the answer to a Ticket and a press on what stands still; `use-home.ts`, `use-needs.ts` and `use-queue.ts` give them to a screen. `chats.ts` the open chats, `drafts.ts` what the person writes, `chat-lines.ts` and `chat-page.ts` what stands on the page of one; `use-chat.ts` gives them to it. And `seen.ts`: when a computer was last there |
 | `src/push/` | what the app does with pushes: `push.ts`, without React Native, leads a pressed one to its page; `use-push.ts` gives that and the permission to a screen |
@@ -83,7 +83,7 @@ bar of the tabs is out of sight there. `OverviewScreen` is a list of `sections`:
 
 The pages and what each is opened with are `Pages` in the same file. A new one is a line there, a `Stack.Screen` below it, and
 `navigation.navigate('Need', { computer, project, ask })` where it is opened. `Chat` takes `{ computer, project, node, session, title }`: `node` of a chat worfy runs now,
-`session` the id its history is read by.
+`session` the id its history is read by; with `poll` it opens at the round of questions that waits.
 
 **The way back has no words** (`headerBackButtonDisplayMode` in `src/App.tsx`). iOS 27.3 draws a back button with a title twice: it changes with the
 page that goes, then its words vanish and come once more. An app of UIKit alone does the same, so nothing in this app or in React Native can stop it;
@@ -110,7 +110,23 @@ iOS or `react-native-screens`, look at it again before giving a page `headerBack
   Lists and quotes in each other move to the side six times at most; forty deep, the text stands there as it was written. A line that cannot be drawn does too (`src/kit/plain.ts`).
 - **A code block or a message of thousands of lines** shows its first 10,000 characters and "Show the other N characters". What the person opened is remembered by the key of its line (`src/kit/opened.ts`),
   for the list draws one line into the place of another.
-- **A poll** is one line that leads to the computer. What waits for the person is a row that leads to the page `Need`.
+- **What waits for the person** stands under the last line (`src/screens/chat-waits.tsx`): a permission and a question by the card of their own page
+  (`src/screens/needs/cards/request.tsx`), so an answer in one place is the answer in the other; anything else is a row that leads to the page `Need`.
+
+## How a round of questions is answered
+
+A round is a line of its chat with the kind `poll`; what is one, and what its answer says, is `src/shared/polls/`, the same as in the window of worfy. The card is
+`src/screens/needs/cards/poll.tsx`.
+
+- **What is filled in** is a part of the draft of the chat (`drafts.ts`, `polls`, by the anchor of the message): it outlives the page and the app, and goes with
+  Forget, or once the chat shows the answer. The ten rounds touched last are kept.
+- **What can be pressed** says `pollCan` in `polls.ts`, and what became of an answer `pollCard`.
+- **The computer says which round is open.** The phone reads the end of a chat, so it cannot always tell a round from a copy of one that the agent read
+  further up. `askedRound` is what the list of the computer names as waiting: no other round gets an answer.
+- **The answer** (`chats.answer`) first reads the chat again. A round that was answered or replaced meanwhile, or that is not named any more, gets nothing. Then
+  it goes once, as every message: see `unknown` above.
+- **A round above what was read** is looked for by itself, one page of 512 KB after another, eight at most. `view.round` is `seeking` then, and `missing` when it was not found.
+- **`Chat` with `poll: true`** opens at the round that waits (`toRow` of `src/kit/end-list.tsx`). A `Field` in that list keeps itself between the head of the page and the keyboard.
 
 ## How an answer is sent
 
@@ -227,7 +243,7 @@ So `uitests/` tries the permission and the press, the Swift tests the opening, a
 | Keychain, only on this phone, from the first unlock after a start | the key of the pushes. In a group of its own, `<bundle id>.push`, which the extension shares: it cannot reach the row above | **stays** |
 | `seen.json` of the app, encrypted, in no backup | when each computer was last there, which ones removed this phone and what was left after "Forget" until the person has read it, when the app was last put away | goes |
 | `home.json` of the app, encrypted, readable only while the phone is unlocked, in no backup | the last list of the Projects of each computer and until when it was the newest: names, states, the words of what waits. No line of a chat. Forget, Remove at the computer and the access Off delete what is of that computer | goes |
-| `drafts.json` of the app, kept as `home.json` | what the person wrote to a chat and did not send, and a message on its way until its answer. No line of a chat. Forget and Remove at the computer delete what is of that computer, the access Off does not: it is nothing the computer showed | goes |
+| `drafts.json` of the app, kept as `home.json` | what the person wrote to a chat and did not send, and a message on its way until its answer; what is filled in of a round of questions, and its answer on its way, which names the questions. No line of a chat. Forget and Remove at the computer delete what is of that computer, the access Off does not: it is nothing the computer showed | goes |
 
 The app writes `home.json` 15 seconds after a change at most and when it leaves the front, so what changed right before iOS ended it may be missing. The
 history of a Project and everything else is in memory only, also an answer that is held and what is typed into a question.
@@ -273,7 +289,7 @@ xcrun simctl ui "iPhone 17" content_size accessibility-extra-large
 With those letters two texts have no room beside each other: `useStacked` of `src/kit/theme.ts` says when the second goes under the first.
 
 The app opens with a made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456. Other values show other states: `off`, `read`,
-`away`, `two`, `found`, `stopped`, `cut`, `muted` (no notifications), `many` (20 Projects and 200 earlier chats), `long` (a chat of 1 MB), `lines` (a message and a file of 5,000 lines each), `talks` (an agent that does not stop), `asks` (each kind of request, `src/demo/needs.ts`), `closed` (a chat ends while its page is open), `queue` (Tickets of two computers, `src/demo/tickets.ts`), `still` (one of each thing that stands still), `late` (a list comes without its Asks), `there` (what waits is on the computer), `strange` (a kind this app does not know) and the rest of `SCENES` in `src/demo/computer.ts`.
+`away`, `two`, `found`, `stopped`, `cut`, `muted` (no notifications), `many` (20 Projects and 200 earlier chats), `long` (a chat of 1 MB), `lines` (a message and a file of 5,000 lines each), `talks` (an agent that does not stop), `asks` (each kind of request, `src/demo/needs.ts`), `closed` (a chat ends while its page is open), `queue` (Tickets of two computers, `src/demo/tickets.ts`), `still` (one of each thing that stands still), `late` (a list comes without its Asks), `there` (what waits is on the computer), `polls` and `polls-read` (rounds of questions, `src/demo/chats.ts`), `strange` (a kind this app does not know) and the rest of `SCENES` in `src/demo/computer.ts`.
 
 With `WORFY_MEASURE=1`, also on a phone with a real computer, the head of a chat says how soon its text was there: "Text after 73 ms: 510 KB came after 25 ms, were
 read in 22 ms and drawn in 27 ms". The time runs from the beginning of the page. An app on a phone gets it so:
@@ -289,8 +305,8 @@ of React Native needs a look at that file.
 
 ## What it does not do yet
 
-- It shows the Projects and their chats, reads and writes a chat, answers what waits, and stops and starts Autopilot. A poll, and what is reviewed and accepted, is
-  answered on the computer: their pages come with their own tickets. A paused Schedule stays there: worfy lets no linked device resume one.
+- It shows the Projects and their chats, reads and writes a chat, answers what waits, and stops and starts Autopilot. What is reviewed and accepted is
+  answered on the computer: its pages come with their own tickets. A paused Schedule stays there: worfy lets no linked device resume one.
 - A chat goes without files and pictures: they are named, not shown, and none can be sent.
 - It does not show the section «What happens» of a Ticket that asks, nor opens the place a step names: both are on the computer.
 - An answer that main refuses because the Masking settings cannot be read has no "Send as is" here: that is allowed on the computer only.
