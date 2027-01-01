@@ -120,7 +120,8 @@ iOS or `react-native-screens`, look at it again before giving a page `headerBack
   that runs) is left alone, and a new one is made. Without an answer to the first call nothing is made until the person says that there is no chat.
 - **What it can run on** says `sessions.models`. An older worfy does not have that channel: then there is no choice of a model.
 - **The menu of a chat** (`src/data/chat-menu.ts`) asks `agent.controls` what works in the background at each press on Interrupt and sends its number as `endTasks`, with the words of the
-  window (`src/shared/agent/background-work.ts`). When more works by then, main refuses and the person is asked anew. Without an answer nothing is sent again.
+  window (`src/shared/agent/background-work.ts`). The agents of a turn of Codex are no background tasks:
+  they come from `claudeHome.subagents`, and the person is asked too when that, or the Vendor, is not known. When more works by then, main refuses and the person is asked anew. Without an answer nothing is sent again.
 
 ## How an answer is sent
 

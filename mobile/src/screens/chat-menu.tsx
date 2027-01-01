@@ -125,7 +125,10 @@ function Question({ now, name }: { now: ChatMenu; name: string }) {
   const { names, more } = workNames(work ?? NOTHING)
   return (
     <>
-      <Words testID="interrupt-words">{work === null ? `worfy on ${name} is older than this app: ${workUnknown('Interrupt')}` : interruptText('Interrupt', now.turn !== false, work)}</Words>
+      <Words testID="interrupt-words">
+        {work === null ? `worfy on ${name} is older than this app: ${workUnknown('Interrupt')}` : now.blind ? `worfy on ${name} does not say which agents work in this turn. Interrupt may stop them too.` : interruptText('Interrupt', now.turn !== false, work)}
+      </Words>
+      {work !== null && now.blind && work.items.length > 0 && <Words>{interruptText('Interrupt', now.turn !== false, work)}</Words>}
       {names.length > 0 && (
         <Card>
           {names.map((one) => (

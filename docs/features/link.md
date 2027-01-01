@@ -206,7 +206,7 @@ worfy is open on it, and leaves when that is closed.
   makes a new one only when you say that there is none. An older worfy does not say its models: then the chat starts on the default one.
 - **The menu of a chat**, three dots at its top, changes the model and the effort from the next message on, opens its Project, and has Interrupt
   while a turn runs. Interrupt asks first when something works in the background: it names it and says how much there is, as the window does, and ends no
-  more than that. Without any it stops the turn at once. A Product Session keeps its model. With Read only the menu only opens the Project.
+  more than that. The agents of a Codex turn count too, and when nobody can say what works, it asks as well. Without any it stops the turn at once. A Product Session keeps its model. With Read only the menu only opens the Project.
 - **A permission and a question are answered on their own page**, with Full access, without opening the chat. A permission shows
   the command and what else it asks for, as the card in worfy does, and under it the buttons of the request in its order. A very
   long text shows its beginning and opens the rest by a button; until all of it is open, it can only be refused, and the page

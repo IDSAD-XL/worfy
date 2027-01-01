@@ -1,5 +1,6 @@
 // What works in the background of a Session, and the words of the question before an Interrupt that ends it (worfy-polish
 // ticket 561): the window asks in InterruptQuestion.tsx, the phone on the menu of a chat (worfy-mobile ticket 20).
+import { flattenSubagents, type SubagentInfo } from '../transcript/subagents'
 import type { BackgroundTask } from './background-tasks'
 import { subagentTypeLabel } from './subagent-type'
 import { UNNAMED_VENDOR } from '../vendors/vendor'
@@ -22,6 +23,9 @@ interface SubagentAtWork {
   description: string | null
   subagentType: string | null
 }
+
+/** Who of such a tree is at work: the agents of the running turn too, which are no background tasks. */
+export const subagentsAtWork = (tree: readonly SubagentInfo[]): readonly SubagentInfo[] => flattenSubagents(tree).filter((info) => info.status === 'running')
 
 /** What works in the background of a Session; `sure`: an Interrupt ends it; `tasks`: how many of it main counts (`endTasks`). */
 export interface BackgroundWork {

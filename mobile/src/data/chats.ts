@@ -739,6 +739,8 @@ export function createChats({
     },
     /** The live Session of the chat, by the id of the `agent.*` channels; null while worfy runs none, or nobody knows. */
     live: (at: ChatPlace): string | null => find(at)?.live ?? null,
+    /** The folder of its Project at the computer; null while no list named it. */
+    root: (at: ChatPlace): string | null => find(at)?.root ?? null,
     /** «Load earlier». */
     async earlier(at: ChatPlace): Promise<void> {
       const open = find(at)

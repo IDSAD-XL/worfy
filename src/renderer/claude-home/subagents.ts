@@ -21,6 +21,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import { useShallow } from 'zustand/react/shallow'
+import { subagentsAtWork } from '../../shared/agent/background-work'
 import type { AgentEvent } from '../../shared/agent/events'
 import { agentStatusLines, statusTracker, type AgentStatus, type AgentStatusLine } from '../../shared/chat/agent-status'
 import type { SessionLog } from '../../shared/chat/session-log'
@@ -307,7 +308,7 @@ export function useSubagentTree(root: string | undefined, sessionId: string | nu
  */
 export function vendorSubagentsAtWork(sessionId: string, { bySession }: SubagentsStore = useSubagentsStore.getState()): readonly SubagentInfo[] {
   const key = Object.keys(bySession).find((each) => each.endsWith(`\0${sessionId}`))
-  return flattenSubagents((key === undefined ? undefined : bySession[key]?.tree) ?? EMPTY_TREE).filter((info) => info.status === 'running')
+  return subagentsAtWork((key === undefined ? undefined : bySession[key]?.tree) ?? EMPTY_TREE)
 }
 
 /** The same, kept current while the calling component is mounted. */

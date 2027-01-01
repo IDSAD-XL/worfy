@@ -10,6 +10,7 @@ import type { BackgroundTask } from '../../src/shared/agent/background-tasks'
 import { agentConfigure, agentControls, agentInterrupt, agentModels } from '../../src/shared/ipc/agent'
 import type { InvokeChannel } from '../../src/shared/ipc/channels'
 import { sessionsModels, sessionsNew, sessionsStart } from '../../src/shared/ipc/sessions'
+import type { SubagentInfo } from '../../src/shared/transcript/subagents'
 import { removeTestTree } from '../../test/remove'
 import { ms } from '../../test/time-scale'
 import { type ChatMenuStore, createChatMenu, MAYBE_INTERRUPTED } from '../src/data/chat-menu'
@@ -493,6 +494,64 @@ describe('the menu of a chat', () => {
     expect(menu.get()).toMatchObject({ interrupt: 'asks', work: null, turn: null })
     await menu.agree()
     expect(ends).toEqual([undefined])
+  })
+
+  // A Codex Session's background tasks are only the agents left from an earlier turn: those of the turn stand in its tree.
+  const agentOf = (agentId: string, status: SubagentInfo['status'], children: SubagentInfo[] = []): SubagentInfo => ({ id: `agent:${agentId}`, agentId, toolUseId: null, parentAgentId: null, name: null, subagentType: null, model: null, description: `Agent ${agentId}`, status, background: false, startedAt: null, durationMs: null, summary: null, verdict: null, depth: 1, transcript: false, children })
+  const ofCodex = (tree?: SubagentInfo[]): void => {
+    const [node, view] = [...desk.nodes][0]!
+    desk.nodes.set(node, { ...view, vendor: 'codex' })
+    desk.answers.set('claudeHome.subagents', { found: tree !== undefined, signals: [], files: [], ...(tree === undefined ? {} : { tree }) })
+  }
+
+  it('asks before it ends the agents of a turn of Codex, which are no background tasks', async () => {
+    await opened([task('left', 'Agent left', 'local_agent')])
+    ofCodex([agentOf('a', 'done', [agentOf('b', 'running')]), agentOf('left', 'running')])
+    heard()
+    await menu.read()
+    await menu.interrupt()
+    expect(menu.get()).toMatchObject({ interrupt: 'asks', blind: false, work: { sure: false, tasks: 1, items: [{ name: 'Agent b', kind: 'agent' }, { name: 'Agent left', kind: 'agent' }] } })
+    expect(ends).toEqual([])
+    await menu.agree()
+    expect(ends).toEqual([1])
+  })
+
+  it('interrupts a turn of Codex without a question when its tree names nobody at work', async () => {
+    await opened()
+    ofCodex([agentOf('a', 'done')])
+    heard()
+    await menu.read()
+    await menu.interrupt()
+    expect(ends).toEqual([0])
+  })
+
+  it.each(['there is no tree', 'the call is refused', 'the call stays without an answer'])('asks when the agents of a turn of Codex are not known: %s', async (how) => {
+    await opened()
+    ofCodex()
+    if (how === 'the call is refused') desk.refusals.set('claudeHome.subagents', 'the disk is full')
+    if (how === 'the call stays without an answer') desk.held.set('claudeHome.subagents', new Promise(() => undefined))
+    heard()
+    await menu.read()
+    await menu.interrupt()
+    expect(menu.get()).toMatchObject({ interrupt: 'asks', blind: true, work: { tasks: 0, items: [] } })
+    expect(ends).toEqual([])
+    await menu.agree()
+    expect(ends).toEqual([0])
+  })
+
+  it('asks when nobody says whose agent it is, and not any more once it is known', async () => {
+    await opened()
+    desk.refusals.set('sessions.views', 'the disk is full')
+    menu = createChatMenu({ transport: phone.transport, chats: phone.chats }, { computer: id, project: SHOP, node: [...desk.nodes.keys()][0]!, session: null })
+    heard()
+    await menu.read()
+    await menu.interrupt()
+    expect(menu.get()).toMatchObject({ interrupt: 'asks', blind: true })
+    expect(ends).toEqual([])
+    desk.refusals.clear()
+    menu = createChatMenu({ transport: phone.transport, chats: phone.chats }, { computer: id, project: SHOP, node: [...desk.nodes.keys()][0]!, session: null })
+    await menu.interrupt()
+    expect(ends).toEqual([0])
   })
 
   it('sends nothing again when no answer came', async () => {
