@@ -20,8 +20,8 @@ final class PollTest: NeedsHands {
   private func sends(_ count: String) -> XCUIElement { app.buttons["Send answers, \(count) answered"] }
 
   private func isChosen(_ words: String, _ on: Bool = true) {
-    let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in option(words).exists && (option(words).value as? String == "checkbox, checked" || option(words).isSelected || (option(words).value as? String)?.hasPrefix("1") == true) == on }, object: nil)
-    if XCTWaiter().wait(for: [chosen], timeout: 20) != .completed { XCTFail("\(words): \(option(words).value ?? "no value"), selected \(option(words).isSelected)") }
+    let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in option(words).exists && (option(words).value as? String == "radio button, checked") == on }, object: nil)
+    if XCTWaiter().wait(for: [chosen], timeout: 20) != .completed { XCTFail("\(words): \(option(words).value ?? "no value")") }
   }
 
   func testARoundIsFilledInLeftAndSent() throws {

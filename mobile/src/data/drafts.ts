@@ -133,7 +133,8 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
   /** The rounds of `place` with `next` in the one at `anchor`. */
   const withPoll = (place: DraftPlace, anchor: string, next: Partial<PollEntry>): Draft['polls'] => {
     const all = Object.entries({ ...pollsOf(place), [anchor]: { ...(pollsOf(place)[anchor] ?? NO_POLL), ...next } })
-    return Object.fromEntries(all.toSorted(([, a], [, b]) => b.at - a.at).slice(0, POLLS))
+    // Not toSorted: the engine of the app has none.
+    return Object.fromEntries(all.sort(([, a], [, b]) => b.at - a.at).slice(0, POLLS))
   }
 
   /**

@@ -22,3 +22,19 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 - [ ] начало раунда дальше прочитанного куска: чат дочитывает его сам;
 - [ ] на poll ответили на компьютере, пока он открыт на телефоне, — «Already answered».
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+
+## Итог
+
+Работа идёт, PR ещё нет.
+
+Сделано:
+- правила заполненного poll-а вынесены в `src/shared/polls/draft.ts`, окно и телефон берут одни и те же;
+- данные: заполнение, черновик, отправка, «Already answered», дочитывание до 4 MB (`mobile/test/chats.test.ts`, `chat-lines.test.ts`, `polls.test.ts`);
+- карточка poll-а и карточки разрешения и вопроса в чате, переход «Open the chat» к раунду;
+- страницы docs на обоих языках и `mobile/README.md`;
+- Simulator, `PollTest`: 3 теста из 4 зелёные; падение `toSorted` (в Hermes его нет) исправлено.
+
+Дальше:
+- `PollTest.testARoundIsFilledInLeftAndSent` после правки проверки выбранного варианта; `ChatTest`, `ProjectsTest`, `NeedsTest`, `OverviewTest`, `BackTest`;
+- снимки в тёмной теме и с крупным текстом;
+- мутации, `--repeats 9`, scanning tests, lint, gate fast, Code story, PR.
