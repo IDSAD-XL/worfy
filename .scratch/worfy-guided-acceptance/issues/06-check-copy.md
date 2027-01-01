@@ -94,7 +94,9 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-services.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-services.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
 - [ ] e2e на упакованной сборке: рядом работает «настоящая» worfy; за всю проверку её папка данных, её Claude home и файл рядом со Stable copy не изменились.
+  - evidence: test-run pass · `pnpm exec playwright test test/e2e/check-copy.spec.ts --grep @packaged` exit 0 · mac dev · 0daf24b42827e8e077b4590fd42b86fa597727c8
 - [ ] e2e: копия открыла вид, ответ дошёл, папка удалена, процессов не осталось — на macOS и на Windows.
+  - evidence: test-run pass · `pnpm exec playwright test test/e2e/check-copy.spec.ts` exit 0 · mac dev · 0daf24b42827e8e077b4590fd42b86fa597727c8
 - [ ] Contract test: `ready` не пришёл; окно закрыто; родитель убит; pid занят чужой программой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-process.test.ts test/contract/check-copy-side.test.ts test/contract/check-copy-driver.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-process.test.ts test/contract/check-copy-side.test.ts test/contract/check-copy-driver.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
@@ -102,6 +104,7 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-pictures.test.ts test/contract/acceptance-sitting.test.ts test/contract/actions-owner-check.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-pictures.test.ts test/contract/acceptance-sitting.test.ts test/contract/actions-owner-check.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
 - [ ] Каждый recipe `app` открыт агентом; `check-recipe` — exit 0; снимки обеих тем посмотрены.
+  - evidence: test-run pass · `WORFY_APP_RECIPES=1 pnpm exec playwright test test/e2e/check-copy.spec.ts` exit 0, five recipes, pictures of both themes looked at · mac dev · 0daf24b42827e8e077b4590fd42b86fa597727c8
 - [ ] (вручную) Сделай: в Stable worfy пройди один пункт об экране → Должно быть: открылось второе окно с полосой «Check copy», после ответа твоя worfy
       показывает его в подходе, в конце второе окно закрылось само; macOS ничего не спросила.
   - needs: mac stable

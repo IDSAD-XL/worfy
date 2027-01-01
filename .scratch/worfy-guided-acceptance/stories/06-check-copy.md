@@ -197,7 +197,7 @@ export async function sweepCheckCopies(projectDataDirs: readonly string[], syste
 
 ## 8. Ответ из второго окна
 
-Code: `src/main/acceptance/check-copy-driver.ts:198-218` · key lines: 199, 202, 203, 204, 210, 217
+Code: `src/main/acceptance/check-copy-driver.ts:210-230` · key lines: 211, 214, 215, 216, 222, 229
 
 ```ts
     try {
