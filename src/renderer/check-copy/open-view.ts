@@ -6,7 +6,7 @@ import { readWorfySessionNodeData } from '../claude-home/session-nodes'
 import { activeProject, projectsNow } from '../projects/useProjects'
 import { nodeSession, openSession, setView, useNavigation } from '../session/navigation'
 import { isRunning, sessionNodeViewOf } from '../session/node-sessions'
-import { closeSettings, openSettings } from '../settings/settings-window'
+import { openSettings } from '../settings/settings-window'
 
 const LOOK_MS = 200
 /** Half of what main gives a check (SHOWN_WITHIN_MS, src/main/acceptance/check-copy.ts): the reason comes from here, not from its clock. */
@@ -41,21 +41,25 @@ function stands(view: Open['view']): boolean {
   return place !== null && place.querySelector('[aria-busy="true"]') === null
 }
 
-const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, LOOK_MS))
+/** Waits for the next look, and answers how long that took: at most a second, as the computer may sleep in between. */
+async function pause(): Promise<number> {
+  const from = Date.now()
+  await new Promise((resolve) => setTimeout(resolve, LOOK_MS))
+  return Math.min(Date.now() - from, 1_000)
+}
 
 /** Null once the view stands, else why it does not. Stops, with null, when `signal` says so. */
 export async function openView(open: Open, signal: AbortSignal): Promise<string | null> {
-  if (open.view !== 'settings') closeSettings()
-  const until = Date.now() + WITHIN_MS
+  let waited = 0
   while (!signal.aborted && !ask(open)) {
-    if (Date.now() > until) return open.view === 'session' ? 'The Session of the check is not in the made-up Project' : `This worfy has no view "${open.view}"`
-    await pause()
+    if (waited > WITHIN_MS) return open.view === 'session' ? 'The Session of the check is not in the made-up Project' : `This worfy has no view "${open.view}"`
+    waited += await pause()
   }
   // Two looks in a row: between two reads of one view nothing waits for a moment.
   for (let seen = 0; !signal.aborted && seen < 2; ) {
-    await pause()
+    waited += await pause()
     seen = stands(open.view) ? seen + 1 : 0
-    if (Date.now() > until) return `The view "${open.view}" was still loading after ${WITHIN_MS / 1000} seconds`
+    if (waited > WITHIN_MS) return `The view "${open.view}" was still loading after ${WITHIN_MS / 1000} seconds`
   }
   return null
 }

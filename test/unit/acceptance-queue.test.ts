@@ -361,6 +361,16 @@ describe('canBeChecked', () => {
     expect(recipes).toEqual([[2, 1, app], [1, 1, { state: 'later', why: 'your Stable copy does not have the change yet: update worfy first' }], [1, 2, text]])
   })
 
+  it('a screen of worfy asks for the build in every group: of a Ticket that waits for the owner without a merge, and of one done long ago', () => {
+    const app: AcceptanceRecipe = { state: 'ready', file: 'f', commit: null, writtenFor: 'abcdef1', title: 't', look: [], prepared: [], notReal: null, place: 'app', open: { view: 'canvas' }, data: null }
+    const out: AcceptanceStable = { state: 'out', text: 'Not in your Stable copy yet', update: null }
+    const later = { state: 'later', why: 'your Stable copy does not have the change yet: update worfy first' }
+    const tickets = [ticket('e', 1, 'done', [own], { statusAt: '2026-10-01' }), ticket('e', 2, 'blocked', [own], { waits: 'owner' }), ticket('e', 3, 'open', [own])]
+    const groups = queue([project('p', tickets)], { recipe: () => app, stable: () => out })
+    expect(shape(groups)).toMatchObject({ older: ['p e 01.1'], work: ['p e 03.1'] })
+    expect(groups.flatMap((group) => group.rows).flatMap((row) => (row.kind === 'item' ? [row.recipe] : []))).toEqual([later, later, later])
+  })
+
   it('an item without a recipe says "later" too while its Ticket is not ready, and nothing once it is', () => {
     const bare = item(1)
     const rows = queue([project('p', [...built, ticket('e', 3, 'done', [bare]), ticket('e', 4, 'work', [bare])])], { recipe: () => undefined }).flatMap((group) => group.rows)

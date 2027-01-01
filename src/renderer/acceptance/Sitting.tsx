@@ -41,7 +41,7 @@ import { SITTING_WORDS_MAX, type AcceptanceItemRow, type AcceptanceReady, type A
 import { currentPlatform } from '../platform'
 import { useProjects } from '../projects/useProjects'
 import { Button } from '../theme/Button'
-import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
+import { LookList, StepPicker } from './check-parts'
 import { CheckPlace, DocumentOutlines } from './CheckPlace'
 import { PICTURE, WORDS_GO_PUBLIC, plainText } from './item-text'
 import { AnswerMark } from './SittingSummary'
@@ -449,19 +449,7 @@ function Look({ recipe, shown }: { recipe: AcceptanceReady; shown: boolean }) {
     <>
       <section>
         <h3 className="w-acc-pane__subtitle">Look here</h3>
-        <ol className="w-sitting-look" data-testid="sitting-look">
-          {recipe.look.map((each, at) => (
-            <li key={at}>
-              <span className="w-sitting-look__num" aria-hidden="true">
-                {at + 1}
-              </span>
-              <span>
-                <b>{each.do}</b>
-                <span className="w-sitting-look__see">{each.see}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
+        <LookList look={recipe.look} testId="sitting-look" />
       </section>
       <section>
         <h3 className="w-acc-pane__subtitle">Prepared by worfy</h3>
@@ -508,14 +496,7 @@ function Wrong({ root, about, pictured, draft, onDraft }: WrongProps) {
       {look.length > 1 ? (
         <section>
           <h3 className="w-acc-pane__subtitle">Which step is it? You may leave this open</h3>
-          {/* The second click of a double one would take the step back. */}
-          <ToggleGroup aria-label="Which step is it?" className="w-segmented w-sitting-steps" onClickCapture={(event) => void (event.detail > 1 && event.stopPropagation())} value={draft.step === null ? null : String(draft.step)} onValueChange={(value: string | null) => onDraft({ ...draft, step: value === null ? null : Number(value) })}>
-            {look.map((each, at) => (
-              <ToggleGroupItem key={at} value={String(at + 1)} className="w-segmented__item" title={each.do}>
-                Step {at + 1}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <StepPicker look={look} step={draft.step} onStep={(step) => onDraft({ ...draft, step })} label="Which step is it?" className="w-sitting-steps" />
         </section>
       ) : null}
       {goes.length > 0 ? (

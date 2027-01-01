@@ -1,7 +1,8 @@
 // The strip "Check copy" (worfy-guided-acceptance ticket 06): it stands across the bottom of the second worfy a check of a screen opens in,
 // under the whole window, with what to look at and the three answers of the Acceptance view. In every other worfy
 // it is nothing. main says what is to be shown and takes the answer (src/main/acceptance/check-copy-side.ts); the worfy that
-// started this one keeps it, and the strip goes on with the next check it names.
+// started this one keeps it, and opens a window of its own for the next check. What comes here after the check is only why an
+// answer was not taken: the words, the step and the picture stay.
 //
 // The strip is no part of the screen that is checked: it is above every layer, and a press on it closes no menu and takes no
 // focus, so the picture taken at "Something is wrong" has what the person was looking at.
@@ -9,10 +10,11 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 're
 import { createPortal } from 'react-dom'
 import { SITTING_WORDS_MAX } from '../../shared/ipc/acceptance'
 import type { CheckAnswer, CheckAsk } from '../../shared/ipc/check-copy'
+import { LookList, StepPicker } from '../acceptance/check-parts'
+import { ANSWER_TEXT } from '../acceptance/useSitting'
 import { hasPreloadBridge, invoke, readableReason, subscribe, windowMachine } from '../ipc'
 import { Button } from '../theme/Button'
 import { Checkbox } from '../theme/kit/Checkbox'
-import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
 import { openView } from './open-view'
 import './check-strip.css'
 
@@ -46,7 +48,6 @@ function keepPress(event: Event): void {
 export function CheckStrip() {
   const ask = useAsk()
   const strip = useRef<HTMLElement>(null)
-  const [folded, setFolded] = useState(false)
   const there = ask !== null
   useLayoutEffect(() => {
     if (!there) return
@@ -70,16 +71,16 @@ export function CheckStrip() {
   return createPortal(
     // aria-live: a window of worfy that hides the page behind it from a screen reader leaves such a place alone (theme/kit/Dialog.tsx).
     <section ref={strip} className="w-check-strip" aria-label="Check copy" aria-live="off" data-check-strip="" data-testid="check-strip">
-      <Check key={ask.n} ask={ask} folded={folded} onFold={setFolded} />
+      <Check ask={ask} />
     </section>,
     document.body,
   )
 }
 
 type Answer = Exclude<CheckAnswer['kind'], 'shown' | 'failed'>
-const ANSWERED: Record<Answer, string> = { yes: 'Yes', wrong: 'Something is wrong', skip: 'Skipped' }
 
-function Check({ ask, folded, onFold }: { ask: CheckAsk; folded: boolean; onFold: (folded: boolean) => void }) {
+function Check({ ask }: { ask: CheckAsk }) {
+  const [folded, setFolded] = useState(false)
   const [view, setView] = useState<{ state: 'opening' | 'shown' } | { state: 'failed'; why: string }>({ state: 'opening' })
   /** The answer on its way, and the refusal that stood when it went: another one gives the check back. */
   const [sent, setSent] = useState<{ kind: Answer; before: number } | null>(null)
@@ -92,7 +93,7 @@ function Check({ ask, folded, onFold }: { ask: CheckAsk; folded: boolean; onFold
   const title = useRef<HTMLHeadingElement>(null)
 
   const say = async (answer: CheckAnswer): Promise<void> => {
-    const result = await invoke('checkCopy.say', { n: ask.n, answer })
+    const result = await invoke('checkCopy.say', { answer })
     if (result.ok) return
     setSent(null)
     setProblem(readableReason(result.error))
@@ -110,7 +111,7 @@ function Check({ ask, folded, onFold }: { ask: CheckAsk; folded: boolean; onFold
     void say(why === null ? { kind: 'shown' } : { kind: 'failed', error: why })
   })
   useEffect(() => {
-    // Not a button of the check before: Enter pressed once more answers nothing.
+    // Not a button: Enter pressed for the check before answers nothing.
     title.current?.focus({ preventScroll: true })
     const leaving = new AbortController()
     void open(leaving.signal).then((why) => {
@@ -128,7 +129,7 @@ function Check({ ask, folded, onFold }: { ask: CheckAsk; folded: boolean; onFold
   const pressedWrong = async (): Promise<void> => {
     const taken = await invoke('checkCopy.look')
     setWrong({ picture: taken.ok && taken.value })
-    onFold(false)
+    setFolded(false)
   }
 
   return (
@@ -141,7 +142,7 @@ function Check({ ask, folded, onFold }: { ask: CheckAsk; folded: boolean; onFold
         <span className="w-acc-muted" data-testid="check-place">
           {ask.ref} · check {ask.at} of {ask.of}
         </span>
-        <Button variant="link" aria-expanded={!folded} onClick={() => onFold(!folded)} data-testid="check-fold">
+        <Button variant="link" aria-expanded={!folded} onClick={() => setFolded(!folded)} data-testid="check-fold">
           {folded ? 'Show the steps' : 'Hide the steps'}
         </Button>
       </div>
@@ -156,7 +157,7 @@ function Check({ ask, folded, onFold }: { ask: CheckAsk; folded: boolean; onFold
       )}
       <div className="w-check-strip__answers" role="group" aria-label="Your answer">
         <p className="w-check-strip__state" role="status" data-testid="check-state" data-state={given === null ? view.state : 'sent'} data-fault={given === null && (refused !== null || view.state === 'failed') ? '' : undefined}>
-          {given !== null ? `${ANSWERED[given]}. worfy goes on\u2026` : (refused ?? (view.state === 'failed' ? `It did not open: ${view.why}` : view.state === 'opening' ? 'Opening the view\u2026' : wrong === null ? 'Is it as the steps say?' : null))}
+          {given !== null ? `${ANSWER_TEXT[given]}. worfy goes on\u2026` : (refused ?? (view.state === 'failed' ? `It did not open: ${view.why}` : view.state === 'opening' ? 'Opening the view\u2026' : wrong === null ? 'Is it as the steps say?' : null))}
         </p>
         {wrong === null ? (
           <>
@@ -188,19 +189,7 @@ function Check({ ask, folded, onFold }: { ask: CheckAsk; folded: boolean; onFold
 function Steps({ ask }: { ask: CheckAsk }) {
   return (
     <>
-      <ol className="w-check-strip__steps" data-testid="check-steps">
-        {ask.look.map((each, at) => (
-          <li key={at}>
-            <span className="w-sitting-look__num" aria-hidden="true">
-              {at + 1}
-            </span>
-            <span>
-              <b>{each.do}</b>
-              <span className="w-sitting-look__see">{each.see}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
+      <LookList look={ask.look} testId="check-steps" />
       <p className="w-acc-muted" data-testid="check-not-real">
         This is a second worfy on made-up data. {ask.notReal}
       </p>
@@ -230,21 +219,13 @@ function Wrong({ ask, words, onWords, step, onStep, picture }: WrongProps) {
         <textarea ref={field} className="w-acc-decision__words" placeholder="In your own words" rows={2} maxLength={SITTING_WORDS_MAX} value={words} onChange={(event) => onWords(event.target.value)} data-testid="check-words" />
       </label>
       <div className="w-check-strip__with">
-        {ask.look.length > 1 ? (
-          <ToggleGroup aria-label="Which step is it? You may leave this open" className="w-segmented" value={step === null ? null : String(step)} onValueChange={(value: string | null) => onStep(value === null ? null : Number(value))}>
-            {ask.look.map((each, at) => (
-              <ToggleGroupItem key={at} value={String(at + 1)} className="w-segmented__item" title={each.do}>
-                Step {at + 1}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        ) : null}
+        {ask.look.length > 1 ? <StepPicker look={ask.look} step={step} onStep={onStep} label="Which step is it? You may leave this open" /> : null}
         {picture === null ? null : (
           <Checkbox checked={picture.attach} onCheckedChange={picture.onAttach} data-testid="check-picture">
             Attach this picture
           </Checkbox>
         )}
-        <span className="w-acc-muted">{picture === null ? 'Your words go into the Ticket.' : 'Your words go into the Ticket. The picture is this window as it was when you pressed; only the agent gets it.'}</span>
+        <span className="w-acc-muted">{picture === null ? 'This computer gave no picture of the window: your words go into the Ticket without one.' : 'Your words go into the Ticket. The picture is this window as it was when you pressed; only the agent gets it.'}</span>
       </div>
     </>
   )

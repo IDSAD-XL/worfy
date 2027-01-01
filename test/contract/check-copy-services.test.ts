@@ -2,7 +2,7 @@
 // with the mark and without it. The start without the mark is the control: it calls every one of the same functions, so a
 // service that is silent in the copy is silent because of the mark. And the table of src/main/check-copy-mode.ts is whole:
 // whatever index.ts uses in its start is a row of it, or one of the helpers named below, which start nothing.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import ts from 'typescript'
@@ -116,8 +116,8 @@ function copyEnv(without?: string): Record<string, string> {
   const copy = join(root, `c${++folders}`)
   for (const name of ['data', 'agent']) mkdirSync(join(copy, name), { recursive: true })
   // What it is to show, from the worfy that started it: this process stands in for that one (check-copy-side.ts).
-  const ask = { n: 1, title: 'Check', ref: 'shop 03', at: 1, of: 1, open: { view: 'canvas', node: null }, look: [], notReal: '', refused: null }
-  writeFileSync(join(copy, 'ask.json'), JSON.stringify({ version: 1, parent: process.platform === 'win32' ? process.pid : process.ppid, ask }))
+  const ask = { title: 'Check', ref: 'shop 03', at: 1, of: 1, open: { view: 'canvas', node: null }, look: [], notReal: '', refused: null }
+  writeFileSync(join(copy, 'ask.json'), JSON.stringify({ version: 1, front: 0, parent: process.platform === 'win32' ? process.pid : process.ppid, ask }))
   const env: Record<string, string> = {
     WORFY_CHECK_COPY: '1',
     WORFY_DATA_DIR: join(copy, 'data'),
@@ -196,15 +196,9 @@ describe('the start of a Check copy', () => {
     })
     await expect(start(copyEnv('WORFY_DATA_DIR'))).rejects.toThrow('the process has ended')
     expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain('WORFY_DATA_DIR')
-    expect(electron.lock).not.toHaveBeenCalled()
-  }, ms(30_000))
-
-  it.each(['WORFY_AGENT', 'WORFY_AGENT_SCRIPTS', 'WORFY_CODEX', 'WORFY_CLAUDE_HOME'])('without %s it does not start: exit code 1, no lock taken, no folder set', async (name) => {
-    await start(copyEnv(name))
     expect(electron.exit).toHaveBeenCalledWith(1)
     expect(electron.lock).not.toHaveBeenCalled()
     expect(electron.setPath).not.toHaveBeenCalled()
-    expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain(name)
     expect(started).toEqual([])
   }, ms(30_000))
 
@@ -263,6 +257,30 @@ function usedInStart(source: string): { used: Set<string>; kept: Map<string, Set
   return { used, kept }
 }
 
+/** How the functions that start something by themselves are named here. */
+const SERVICE_NAME = /^(start|install|follow|continue|refresh|sweep|register|run|watch)[A-Z]/
+/** Named so, and nothing a copy may not do: they work over its own Canvas, images, Health, Claude home and Project folder. */
+const HARMLESS = new Set(['startAppArchiver', 'sweepImages', 'followHarnessRow', 'followTranscripts', 'followFolder'])
+
+/** The services by name that one of these functions of the source calls, beside the start. */
+function servicesBeside(source: string, asked: (name: string) => boolean): string[] {
+  const file = ts.createSourceFile('index.ts', source, ts.ScriptTarget.Latest, true)
+  return file.statements.flatMap((statement) => (ts.isFunctionDeclaration(statement) && asked(statement.name!.text) ? servicesCalled(statement.body!) : []))
+}
+
+/** The services by name that a module calls as it is loaded. */
+function servicesAtLoad(source: string): string[] {
+  const file = ts.createSourceFile('module.ts', source, ts.ScriptTarget.Latest, true)
+  return file.statements.flatMap((statement) => (ts.isExpressionStatement(statement) ? servicesCalled(statement) : []))
+}
+
+function servicesCalled(node: ts.Node): string[] {
+  const own = ts.isCallExpression(node) && ts.isIdentifier(node.expression) && SERVICE_NAME.test(node.expression.text) && !HARMLESS.has(node.expression.text) ? [node.expression.text] : []
+  const inside: string[] = []
+  ts.forEachChild(node, (child) => void inside.push(...servicesCalled(child)))
+  return [...own, ...inside]
+}
+
 describe('the table of the services of a Check copy', () => {
   const source = readFileSync(join(__dirname, '..', '..', 'src', 'main', 'index.ts'), 'utf8')
   const rows: Readonly<Record<string, { copy: string }>> = CHECK_COPY_SERVICES
@@ -287,5 +305,21 @@ describe('the table of the services of a Check copy', () => {
     expect(gaps(inStart('startRadio()'))).toEqual(['startRadio: no row in the table'])
     expect(gaps(inStart("app.on('ready', startRadio)"))).toEqual(['startRadio: no row in the table'])
     expect(gaps(inStart('startLink()'))).toEqual(['startLink: off, and started past unlessCheckCopy'])
+  })
+
+  // A copy calls the functions of index.ts that the table does not have off, and loads every module of src/main/ipc.
+  const runs = (name: string): boolean => name !== 'start' && rows[name]?.copy !== 'off'
+
+  it('knows no service that starts in a function beside the start, or as a module of src/main/ipc is loaded', () => {
+    expect(servicesBeside(source, runs)).toEqual([])
+    const ipc = join(__dirname, '..', '..', 'src', 'main', 'ipc')
+    const atLoad = readdirSync(ipc).filter((name) => name.endsWith('.ts')).flatMap((name) => servicesAtLoad(readFileSync(join(ipc, name), 'utf8')).map((service) => `${name}: ${service}`))
+    expect(atLoad).toEqual([])
+  })
+
+  it('misses one put there', () => {
+    const beside = source.replace('function bringWindow(): void {\n', 'function bringWindow(): void {\n  startRadio()\n')
+    expect(servicesBeside(beside, runs)).toEqual(['startRadio'])
+    expect(servicesAtLoad("import { startRadio } from './radio'\nvoid startRadio().then(() => watchWaves())\nconst later = () => startRadio()\n")).toEqual(['startRadio', 'watchWaves'])
   })
 })

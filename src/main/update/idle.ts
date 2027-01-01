@@ -11,6 +11,7 @@
 // its Orchestrator are. Terminals do not count: worfy closes their processes on quit anyway. A move of a Project's
 // workflow files is work until it ends (worfy-polish ticket 505): the exit of worfy ends the git it runs. So is an answer of
 // the Assistant's chat, with a question of it that waits (worfy-polish ticket 556): it may be in the middle of a push.
+// So is the open window of a check (worfy-guided-acceptance ticket 06): it goes with worfy, and the words typed in it.
 //
 // A Canvas that could not be written to the disk holds the restart as work does (worfy-polish ticket 472): nobody is
 // there to agree to the loss of its last changes. The write is tried again by itself (src/main/layout/store.ts), and the
@@ -24,6 +25,7 @@
 import type { AgentEvent, SessionState } from '../../shared/agent/events'
 import type { AutopilotState } from '../../shared/ipc/autopilot'
 import type { LayoutUnsaved } from '../../shared/ipc/layout'
+import { checkWindowOpen } from '../acceptance/check-window'
 import { chatWorking } from '../assistant/session/chat-work'
 import { movesInFlight } from '../projects/moves-in-flight'
 import { scheduledRunsInFlight } from '../schedules/scheduler'
@@ -75,7 +77,7 @@ const inQuietWait = (run: IdleRun): boolean => run.status === 'waiting' && !run.
 export function idle({ sessions, autopilot, unsaved, asking }: IdleSources): boolean {
   if ((unsaved?.() ?? []).length > 0 || asking?.() === true) return false
   if (sessions().some((session) => inTurn(session.state) || session.backgroundTasks > 0 || (session.openRequests ?? 0) > 0 || session.messageGoes === true)) return false
-  if (scheduledRunsInFlight() > 0 || movesInFlight() > 0 || chatWorking()) return false
+  if (scheduledRunsInFlight() > 0 || movesInFlight() > 0 || chatWorking() || checkWindowOpen()) return false
   return autopilot().every(inQuietWait)
 }
 

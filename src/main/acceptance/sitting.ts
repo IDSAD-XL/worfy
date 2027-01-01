@@ -163,26 +163,30 @@ export class SittingService {
     return this.state()
   }
 
-  /** `png`: the picture of the Check copy that goes with a `wrong`. The channel has none: only the copy takes one. */
-  async answer({ id, version, answer }: SittingAnswer, png?: Buffer): Promise<SittingState> {
+  /**
+   * `png`: the picture of the Check copy that goes with a `wrong`; null: it goes without one, and the picture before is deleted.
+   * Absent, as from the channel, which takes none: only the words change, and the picture stays with them.
+   */
+  async answer({ id, version, answer }: SittingAnswer, png?: Buffer | null): Promise<SittingState> {
     await this.load()
     const rows = itemRows(await this.sources.acceptance.get())
     if (this.sending) throw new Error(ON_ITS_WAY)
     const check = this.parts.checks.find((each) => each.id === id)
     if (version !== this.version || check === undefined) throw new Error(OLDER_VERSION)
-    const none = { ...check, commit: null, shown: '', words: '', step: null, picture: undefined, problem: null, sendingAt: null }
+    const none = { ...check, commit: null, shown: '', words: '', step: null, picture: undefined, copy: undefined, problem: null, sendingAt: null }
     let next: Kept = { ...none, answer: 'skip' }
     if (answer.kind === 'broken') {
       const row = rowOf(rows, seenAs(check, answer.itemText))
       // Before the answer: a window that hears of the answer knows then that the recipe is broken, and does not open it again.
       if (row !== undefined) this.sources.acceptance.placeFailed(check.projectId, rowCheckKey(row), answer.step, answer.error)
       next = goes(check) ? { ...check, problem: placeGone(answer.error) } : { ...none, answer: 'broken', problem: answer.error }
-    } else if (answer.kind !== 'skip') next = judged(check, none, answer, rows)
+    } else if (answer.kind !== 'skip') next = judged(check, none, answer, rows, this.sources.runs?.() ?? 'dev')
     const { pictures } = this.sources
     const { projectId } = check
     if (answer.kind === 'wrong') {
       // The words changed later in the Acceptance view are still about what the picture shows, as long as the item is the same one.
-      const picture = png === undefined ? (next.text === check.text ? check.picture : undefined) : pictures?.keep(projectId, next, png)
+      const kept = next.text === check.text ? check.picture : undefined
+      const picture = png === undefined ? kept : png === null ? undefined : pictures?.keep(projectId, next, png)
       next = { ...next, picture }
     }
     try {
@@ -606,19 +610,19 @@ export class SittingService {
 /** The item of `check` as a window saw it, with the text it had there: the twins of another text say nothing of this one. */
 const seenAs = (check: Kept, text: string): Kept => (text === check.text ? check : { ...check, text, twins: undefined })
 
-/** `check` with the Yes or the "Something is wrong" of a window; throws when it was not given on what the queue shows now. */
-function judged(check: Kept, none: Kept, answer: Extract<SittingAnswer['answer'], { kind: 'yes' | 'wrong' }>, rows: readonly AcceptanceItemRow[]): Kept {
+/** `check` with the Yes or the "Something is wrong" of a window; throws when it was not given on what the queue shows now. `runs`: what this worfy is. */
+function judged(check: Kept, none: Kept, answer: Extract<SittingAnswer['answer'], { kind: 'yes' | 'wrong' }>, rows: readonly AcceptanceItemRow[], runs: OwnerCheckCopy): Kept {
   const said = answer.kind === 'wrong' ? { words: answer.words.trim(), step: answer.step } : {}
   // The place does not open any more, or the Tickets do not read: the words of an answer given before may still be changed.
   if (answer.shown === null) {
     if (!goes(check) || check.text !== answer.itemText) throw new Error(CHECK_CHANGED)
-    return { ...none, answer: answer.kind, shown: check.shown, commit: check.commit, problem: check.problem, ...said }
+    return { ...none, answer: answer.kind, shown: check.shown, commit: check.commit, copy: check.copy, problem: check.problem, ...said }
   }
   const seen = seenAs(check, answer.itemText)
   const row = rowOf(rows, seen)
   if (row === undefined) throw new Error(whyNoRow(rows, seen))
   if (row.recipe?.state !== 'ready' || shownText(row.recipe) !== answer.shown) throw new Error(CHECK_CHANGED)
-  return { ...none, item: row.item.index, text: answer.itemText, twins: twinsOf(rows, seen), answer: answer.kind, shown: answer.shown, commit: answer.commit, ...said }
+  return { ...none, item: row.item.index, text: answer.itemText, twins: twinsOf(rows, seen), answer: answer.kind, shown: answer.shown, commit: answer.commit, copy: row.recipe.place === 'app' ? runs : undefined, ...said }
 }
 
 const FIELD_MAX = 200
@@ -632,14 +636,13 @@ function oneLine(text: string): string {
  * The decision as "Record owner check" takes it: what worfy showed goes with the owner's words, and of a Fail also apart, for
  * its rework Ticket. In the words it reaches an Orchestrator that takes one decision at a time too, which has no `state`.
  *
- * A screen of worfy was looked at in the build that ran, so its line names that copy and that commit, whatever the Stable
- * copy is by now.
+ * A screen of worfy was looked at in the build that ran at the answer, so its line names that copy and that commit, whatever
+ * worfy, the Stable copy or the recipe is by now.
  */
-function decisionOf(check: Kept, row: AcceptanceItemRow, { platform, runs, pictures }: Pick<SittingSources, 'platform' | 'runs' | 'pictures'>, stableCommit: string | null): PlacedOwnerCheck {
+function decisionOf(check: Kept, row: AcceptanceItemRow, { platform, pictures }: Pick<SittingSources, 'platform' | 'pictures'>, stableCommit: string | null): PlacedOwnerCheck {
   const needed = OWNER_CHECK_COPIES.find((each) => each === row.item.needs?.copy)
-  const screen = row.recipe?.state === 'ready' && row.recipe.place === 'app'
-  const copy: OwnerCheckCopy = screen ? (runs?.() ?? 'dev') : row.stable?.state === 'in' ? 'stable' : (needed ?? 'installed')
-  const commit = screen ? check.commit : copy === 'stable' ? stableCommit : null
+  const copy: OwnerCheckCopy = check.copy ?? (row.stable?.state === 'in' ? 'stable' : (needed ?? 'installed'))
+  const commit = check.copy !== undefined ? check.commit : copy === 'stable' ? stableCommit : null
   const shown = oneLine(check.shown)
   // One that is there no more, after its thirty days, is not named either.
   const pictureFile = check.picture === undefined ? undefined : (pictures?.path(check.projectId, check.picture) ?? undefined)
@@ -654,7 +657,7 @@ function decisionOf(check: Kept, row: AcceptanceItemRow, { platform, runs, pictu
     copy,
     sha: commit !== null && OWNER_CHECK_SHA.test(commit) ? commit : '-',
     words: check.answer === 'yes' ? `yes (prepared data: ${shown})` : `${check.words}\n(worfy showed: ${where})`,
-    ...(check.answer === 'yes' ? {} : { state: { place: row.recipe?.state === 'ready' ? row.recipe.place : undefined, recipe: row.item.check, step: check.step ?? undefined, build: check.commit ?? undefined, picture: pictureFile === undefined ? undefined : check.picture }, pictureFile }),
+    ...(check.answer === 'yes' ? {} : { state: { place: check.copy !== undefined ? 'app' : row.recipe?.state === 'ready' ? row.recipe.place : undefined, recipe: row.item.check, step: check.step ?? undefined, build: check.commit ?? undefined, picture: pictureFile === undefined ? undefined : check.picture }, pictureFile }),
   }
 }
 

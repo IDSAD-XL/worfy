@@ -318,7 +318,7 @@ describe('the answers are kept', () => {
     const folder = (): string => join(dataDir(SHOP), ACCEPTANCE_PICTURES)
     const onDisk = (): string[] => (existsSync(folder()) ? readdirSync(folder()).filter((file) => file.endsWith('.png')) : [])
     const wrong = (words = WORDS) => ({ kind: 'wrong', itemText: textOf('first'), shown: 'spec.md, "first"', commit: 'abcdef1', words, step: 2 }) as const
-    const answer = async (service: SittingService, given: InvokeInput<'acceptance.sitting.answer'>['answer'], png?: Buffer): Promise<SittingState> => {
+    const answer = async (service: SittingService, given: InvokeInput<'acceptance.sitting.answer'>['answer'], png?: Buffer | null): Promise<SittingState> => {
       const { version, checks } = await service.get()
       return service.answer({ id: checks[0]!.id, version, answer: given }, png)
     }
@@ -353,6 +353,10 @@ describe('the answers are kept', () => {
       await answer(service, wrong(), PNG)
       expect(onDisk()).toHaveLength(1)
       expect(onDisk()).not.toContain(first)
+      // Null is no silence about the picture: the words go without one, and the file with it.
+      expect((await answer(service, wrong('Words alone'), null)).checks[0]).not.toHaveProperty('picture')
+      expect(onDisk()).toEqual([])
+      await answer(service, wrong(), PNG)
       expect((await say(service, 0, 'yes')).checks[0]).not.toHaveProperty('picture')
       expect(onDisk()).toEqual([])
     })
@@ -547,7 +551,7 @@ describe('sending', () => {
     expect(sentTo(NOTES)).toHaveLength(1)
   })
 
-  it('a screen was looked at in the worfy that runs: the line names that copy and its commit', async () => {
+  it('a screen was looked at in the worfy that ran at the answer: the line names that copy and its commit, whatever runs as it goes', async () => {
     const file = join(scratch, SHOP, 'tickets', 'demo', 'checks', '01-1.json')
     writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), place: 'app', open: { view: 'canvas' }, not_real: 'No Session runs' }))
     // Another service: a recipe that was read is read again only with a change of the Tickets.
@@ -559,7 +563,10 @@ describe('sending', () => {
     const at = checks.findIndex(({ text }) => text === textOf('first'))
     const seen = { itemText: textOf('first'), shown: 'an empty Project', commit: 'fedcba9876' }
     await give(service, at, { kind: 'yes', ...seen })
-    await send(service)
+    // The next start is of another copy, and the screen does not open there.
+    const later = await worfy({ over: { runs: () => 'dev' } })
+    await give(later, at, noSection('first'))
+    await send(later)
     expect(sentTo(SHOP)).toEqual([`/worfy:owner-check demo 01 1 pass mac stable fedcba9876 ${itemTextHash(textOf('first'))}\n\nOwner's words:\n> yes (prepared data: an empty Project)`])
   })
 

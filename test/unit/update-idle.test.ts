@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentEvent, SessionState } from '../../src/shared/agent/events'
 import type { AutopilotState } from '../../src/shared/ipc/autopilot'
+import { setCheckWindowOpen } from '../../src/main/acceptance/check-window'
 import { chatWorkStarted } from '../../src/main/assistant/session/chat-work'
 import { moveStarted } from '../../src/main/projects/moves-in-flight'
 import type { RunStarted } from '../../src/main/schedules/run'
@@ -64,6 +65,16 @@ describe('idle (spec R6)', () => {
     over[0]!()
     expect(idle(quiet)).toBe(false)
     over[1]!()
+    expect(idle(quiet)).toBe(true)
+  })
+
+  it('is false while a check window is open: words typed in it would go with the restart (worfy-guided-acceptance ticket 06)', () => {
+    setCheckWindowOpen(true)
+    try {
+      expect(idle(quiet)).toBe(false)
+    } finally {
+      setCheckWindowOpen(false)
+    }
     expect(idle(quiet)).toBe(true)
   })
 

@@ -57,10 +57,17 @@ export interface RefusalSystem {
   folderThere: (path: string) => boolean
 }
 
-const thisSystem = (): RefusalSystem => ({ platform: process.platform, home: userInfo().homedir, folderThere: isFolder })
+const thisSystem: RefusalSystem = {
+  platform: process.platform,
+  // Read under the mark alone: the system may know no such account (userInfo throws then), and an ordinary worfy starts all the same.
+  get home() {
+    return userInfo().homedir
+  },
+  folderThere: isFolder,
+}
 
 /** Why a worfy with the mark may not start; null when it may, and for a worfy without the mark. */
-export function checkCopyRefusal(env: Env = process.env, system: RefusalSystem = thisSystem()): string | null {
+export function checkCopyRefusal(env: Env = process.env, system: RefusalSystem = thisSystem): string | null {
   if (!isCheckCopy(env)) return null
   const refused = (why: string): string => `${CHECK_COPY_VAR} is set, and ${why}: a Check copy never runs over the real data`
   const { platform, home } = system

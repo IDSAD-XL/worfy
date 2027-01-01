@@ -13,11 +13,10 @@ import type { CheckAnswer, CheckAsk } from '../../src/shared/ipc/check-copy'
 import { ms } from '../time-scale'
 
 const PROJECT = 'sample-0000000a'
-const askOf = (n: number, over: Partial<CheckAsk> = {}): CheckAsk => ({
-  n,
-  title: `The list opens ${n}`,
+const askOf = (over: Partial<CheckAsk> = {}): CheckAsk => ({
+  title: 'The list opens',
   ref: 'Shop \u00b7 demo 03 \u00b7 1',
-  at: n,
+  at: 1,
   of: 5,
   open: { view: 'schedules', node: null },
   look: [{ do: 'Open the menu', see: 'Three rows' }, { do: 'Press Esc', see: 'It closes' }],
@@ -31,8 +30,8 @@ let ask: CheckAsk | null
 let look: IpcResult<boolean>
 let emit: (payload: CheckAsk) => void
 const said = (): CheckAnswer[] => calls.filter(({ channel }) => channel === 'checkCopy.say').map(({ input }) => (input as { answer: CheckAnswer }).answer)
-/** What main asks for next. */
-const next = (now: CheckAsk): void => act(() => emit(now))
+/** The Sitting did not take the answer `seq`, and says why. */
+const refuse = (seq: number, text: string): void => act(() => emit(askOf({ refused: { seq, text } })))
 
 /** The place of a view in the shell. */
 function place(view: string): HTMLElement {
@@ -54,7 +53,7 @@ beforeEach(() => {
   })
   calls = []
   look = { ok: true, value: true }
-  ask = askOf(1)
+  ask = askOf()
   let id = 0
   const handlers = new Map<number, (payload: unknown) => void>()
   emit = (payload) => handlers.forEach((handler) => handler(payload))
@@ -96,7 +95,7 @@ describe('the strip', () => {
     schedules.innerHTML = '<div aria-busy="true"></div>'
     render(<CheckStrip />)
     await screen.findByTestId('check-strip')
-    expect(screen.getByTestId('check-title').textContent).toBe('The list opens 1')
+    expect(screen.getByTestId('check-title').textContent).toBe('The list opens')
     expect(document.activeElement).toBe(screen.getByTestId('check-title'))
     expect(screen.getByTestId('check-place').textContent).toBe('Shop \u00b7 demo 03 \u00b7 1 \u00b7 check 1 of 5')
     expect(screen.getByTestId('check-steps').textContent).toBe('1Open the menuThree rows2Press EscIt closes')
@@ -134,17 +133,38 @@ describe('the strip', () => {
     expect(screen.getByTestId('check-picture').getAttribute('aria-checked')).toBe('true')
     click('check-save')
     expect(said().at(-1)).toEqual({ kind: 'wrong', words: 'The third row is cut', step: 2, picture: true })
-    // Refused by the Sitting: the words stand, with the reason, and can go once more.
-    next(askOf(1, { refused: { seq: 2, text: 'The check changed: look at it again' } }))
-    expect(screen.getByTestId('check-state').textContent).toBe('The check changed: look at it again')
+    // Refused by the Sitting: the words, the step and the tick stand, with the reason, and can go once more; the view is not opened again.
+    refuse(2, 'The picture did not come')
+    expect(screen.getByTestId('check-state').textContent).toBe('The picture did not come')
     expect(screen.getByTestId('check-state').hasAttribute('data-fault')).toBe(true)
     expect((screen.getByTestId('check-words') as HTMLTextAreaElement).value).toBe('The third row is cut')
+    expect(screen.getByRole('button', { name: 'Step 2' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('check-picture').getAttribute('aria-checked')).toBe('true')
     click('check-picture')
     click('check-save')
-    expect(said().at(-1)).toMatchObject({ kind: 'wrong', picture: false })
+    expect(said().at(-1)).toEqual({ kind: 'wrong', words: 'The third row is cut', step: 2, picture: false })
+    // The same refusal stands no more once the answer is on its way again; another one gives the check back.
+    expect(screen.getByTestId('check-state').textContent).toBe('Something is wrong. worfy goes on\u2026')
+    refuse(3, 'This check changed')
+    expect(screen.getByTestId('check-state').textContent).toBe('This check changed')
+    expect(said().filter(({ kind }) => kind === 'shown')).toHaveLength(1)
   })
 
-  it('offers no picture when the system gave none', async () => {
+  it('a double click on a step picks it, and does not let it go again', async () => {
+    place('schedules')
+    render(<CheckStrip />)
+    await until(() => expect(inactive('check-wrong')).toBe(false))
+    click('check-wrong')
+    await screen.findByTestId('check-words')
+    const step = screen.getByRole('button', { name: 'Step 1' })
+    fireEvent.click(step, { detail: 1 })
+    fireEvent.click(step, { detail: 2 })
+    expect(step.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(step, { detail: 1 })
+    expect(step.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('says so when the system gave no picture, and offers none', async () => {
     look = { ok: true, value: false }
     place('schedules')
     render(<CheckStrip />)
@@ -152,25 +172,9 @@ describe('the strip', () => {
     click('check-wrong')
     fireEvent.change(await screen.findByTestId('check-words'), { target: { value: 'Cut' } })
     expect(screen.queryByTestId('check-picture')).toBeNull()
+    expect(screen.getByText('This computer gave no picture of the window: your words go into the Ticket without one.')).toBeTruthy()
     click('check-save')
     expect(said().at(-1)).toMatchObject({ picture: false })
-  })
-
-  it('goes on with the next check from nothing: its title has the focus, no words are kept, and it is opened anew', async () => {
-    place('schedules')
-    place('pipeline')
-    render(<CheckStrip />)
-    await until(() => expect(inactive('check-wrong')).toBe(false))
-    click('check-wrong')
-    fireEvent.change(await screen.findByTestId('check-words'), { target: { value: 'Cut' } })
-    click('check-save')
-    next(askOf(2, { open: { view: 'pipeline', node: null } }))
-    expect(screen.queryByTestId('check-words')).toBeNull()
-    expect(screen.getByTestId('check-title').textContent).toBe('The list opens 2')
-    expect(document.activeElement).toBe(screen.getByTestId('check-title'))
-    expect(inactive('check-yes')).toBe(true)
-    await until(() => expect(said().at(-1)).toEqual({ kind: 'shown' }))
-    expect(useNavigation.getState().view).toBe('pipeline')
   })
 
   it('folds to one row, and shows what is in it again for the words', async () => {
@@ -207,7 +211,7 @@ describe('the strip', () => {
 
 describe('what it opens', () => {
   it('a Session by its Node, as soon as the Project and its Canvas are read', async () => {
-    ask = askOf(1, { open: { view: 'session', node: 'session-2' } })
+    ask = askOf({ open: { view: 'session', node: 'session-2' } })
     place('session')
     render(<CheckStrip />)
     await screen.findByTestId('check-strip')
@@ -219,17 +223,13 @@ describe('what it opens', () => {
     expect(useNavigation.getState()).toMatchObject({ view: 'session', opened: { [PROJECT]: { nodeId: 'session-2', external: { sessionId: 's-2' } } } })
   })
 
-  it('Settings over the view, and closes them for the next check', async () => {
-    ask = askOf(1, { open: { view: 'settings', node: null } })
-    place('schedules')
+  it('Settings, which are a window over the view', async () => {
+    ask = askOf({ open: { view: 'settings', node: null } })
     const settings = document.createElement('div')
     settings.dataset['testid'] = 'settings'
     document.body.append(settings)
     render(<CheckStrip />)
     await until(() => expect(said()).toEqual([{ kind: 'shown' }]))
     expect(useSettingsWindow.getState().open).toBe(true)
-    next(askOf(2))
-    await until(() => expect(said()).toHaveLength(2))
-    expect(useSettingsWindow.getState().open).toBe(false)
   })
 })

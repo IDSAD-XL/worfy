@@ -17,8 +17,9 @@ import { checkAnswerFileSchema, checkAskFileSchema, type CheckAnswer, type Check
 import { findOnPath, powershellScriptCommand } from '../agent/env'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { removeFile, removeTree, removeTreeAsync } from '../storage/remove'
+import { withoutHome } from '../storage/without-home'
 import { killTree, type KilledChild } from '../workflow/profile'
-import { checkCopyEnv, type CopyEnvInput } from './check-copy-env'
+import { checkCopyEnv } from './check-copy-env'
 import { CHECK_COPIES, copyFolder, copyGit, layOut, makeRepository, type CopyData, type CopyFolder, type CopyGit, type LaidOut } from './check-copy-folder'
 
 /** The argument that names the folder of a copy in its command line; the program itself reads it nowhere. */
@@ -31,8 +32,10 @@ export const copyArgument = (id: string): string => `--worfy-check-copy=${id}`
  */
 export const copyArguments = (id: string, platform: NodeJS.Platform): string[] => [copyArgument(id), ...(platform === 'darwin' ? ['-ApplePersistenceIgnoreState', 'YES'] : [])]
 
-/** How long the copy has to show a check, from the moment it was asked. */
+/** How long the copy has to show its check, from its start. */
 export const SHOWN_WITHIN_MS = 60_000
+/** Two looks that far apart: the computer slept between them, and the copy with it. That time does not count. */
+const SLEPT_MS = 5_000
 /** How often each side looks at the file of the other. */
 export const TALK_POLL_MS = 250
 /** How long a copy has to leave by itself, and then its killed processes to go. */
@@ -45,11 +48,6 @@ export interface CopySystem {
   execPath: string
   /** What stands before the mark in the arguments: the app's folder for a worfy that is not packaged. */
   args: readonly string[]
-  packaged: boolean
-  env: CopyEnvInput['parent']
-  user: string
-  home: string
-  tmp: string
   git: CopyGit
   spawn: (file: string, args: readonly string[], options: SpawnOptions) => ChildProcess
   kill: (child: KilledChild) => void
@@ -91,11 +89,6 @@ export const appSystem = (): CopySystem => ({
   platform: process.platform,
   execPath: process.execPath,
   args: app.isPackaged ? [] : [app.getAppPath()],
-  packaged: app.isPackaged,
-  env: process.env,
-  user: userInfo().username,
-  home: homedir(),
-  tmp: tmpdir(),
   git: copyGit,
   spawn: (file, args, options) => spawn(file, args, options),
   kill: (child) => killTree(child),
@@ -128,21 +121,19 @@ async function removeFolder(root: string): Promise<void> {
 
 /** The last lines a copy wrote to stderr, without the paths of this computer: what the person reads when it did not start. */
 export function lastLines(stderr: string, homes: readonly string[]): string {
-  let text = stderr
-  for (const home of homes.filter((each) => each.length > 3)) {
-    for (const form of new Set([home, home.replaceAll('\\', '/'), encodeURI(home.replaceAll('\\', '/'))])) text = text.replace(new RegExp(form.replace(/[\\^$.*+?()[\]{}|]/gu, '\\$&'), 'giu'), '~')
-  }
+  // encodeURI: a path in an address, as the engine of the window writes it.
+  const text = homes.flatMap((home) => [home, encodeURI(home.replaceAll('\\', '/'))]).reduce(withoutHome, stderr)
   const lines = text.split(/\r?\n/u).map((line) => line.trimEnd()).filter((line) => line !== '')
   return lines.slice(-20).join('\n').slice(-900)
 }
 
 export interface CopyEvents {
-  /** The copy said something of the ask `n`. Each `seq` comes once. */
-  onSaid: (said: { seq: number; n: number; answer: CheckAnswer }) => void
+  /** The copy said something. Each `seq` comes once. */
+  onSaid: (said: { seq: number; answer: CheckAnswer }) => void
   /** The process ended without being asked to. `closed`: the person closed its window. */
   onGone: (how: { closed: boolean; stderr: string }) => void
-  /** The ask `n` was not shown in time. */
-  onLate: (n: number, stderr: string) => void
+  /** The check was not shown in time. */
+  onLate: (stderr: string) => void
 }
 
 export interface StartInput extends CopyEvents {
@@ -156,18 +147,20 @@ const STDERR_KEPT = 64 * 1024
 const PICTURE_MAX_BYTES = 50 * 1024 * 1024
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex')
 
-/** One copy that runs. */
+/** One copy that runs, for one check: the next check gets its own, over made-up data nobody has used. */
 export class CheckCopy {
   private seq = 0
   private stderr = ''
-  private asked: { n: number; until: number } | null = null
+  private front = 0
+  /** How long it has been waited for by the last look, `at`; null once it has said anything. */
+  private waited: { at: number; ms: number } | null
   private ending: Promise<void> | null = null
   private gone = false
   private readonly timer: NodeJS.Timeout
 
   private constructor(
     readonly folder: CopyFolder,
-    readonly laid: LaidOut,
+    private ask: CheckAsk,
     private readonly child: ChildProcess,
     private readonly events: CopyEvents,
     private readonly system: CopySystem,
@@ -176,6 +169,7 @@ export class CheckCopy {
     child.on('error', () => this.left(false))
     // `close`, not `exit`: the last lines of stderr are read by then.
     child.on('close', (code) => this.left(code === 0))
+    this.waited = { at: system.now(), ms: 0 }
     this.timer = setInterval(() => this.look(), TALK_POLL_MS)
   }
 
@@ -187,11 +181,11 @@ export class CheckCopy {
     try {
       const folder = copyFolder(realpathSync(root))
       const laid = await layOut(folder, input.data, system.now())
-      const git = findOnPath('git', system.env)
-      const env = checkCopyEnv({ platform: system.platform, parent: system.env, user: system.user, tmp: system.tmp, folder, gitDir: git === null ? null : dirname(git), packaged: system.packaged, script: laid.script })
+      const git = findOnPath('git', process.env)
+      const env = checkCopyEnv({ platform: system.platform, parent: process.env, user: userInfo().username, tmp: tmpdir(), folder, gitDir: git === null ? null : dirname(git), packaged: app.isPackaged, script: laid.script })
       await makeRepository(folder, env, system.git)
       const ask = first(laid)
-      writeAsk(folder, ask)
+      writeAsk(folder, { front: 0, ask })
       const child = system.spawn(system.execPath, [...system.args, ...copyArguments(id, system.platform)], {
         cwd: folder.root,
         env,
@@ -201,9 +195,7 @@ export class CheckCopy {
         // Hidden, Windows would hide the window of the check too.
         windowsHide: false,
       })
-      const copy = new CheckCopy(folder, laid, child, input, system)
-      copy.expect(ask.n)
-      return copy
+      return new CheckCopy(folder, ask, child, input, system)
     } catch (error) {
       await removeFolder(root)
       throw error
@@ -215,11 +207,14 @@ export class CheckCopy {
     return !this.gone && this.ending === null
   }
 
-  /** Shows another check, or the same one with a reason why its answer was not taken. */
-  ask(ask: CheckAsk): void {
-    if (!this.running) return
-    writeAsk(this.folder, ask)
-    if (ask.refused === null) this.expect(ask.n)
+  /** Says why its answer was not taken: the check stands, with the words in it. */
+  refuse(refused: NonNullable<CheckAsk['refused']>): void {
+    this.tell(this.front, { ...this.ask, refused })
+  }
+
+  /** Brings its window to the front; nothing in the window changes. */
+  toFront(): void {
+    this.tell(this.front + 1, this.ask)
   }
 
   /** The picture of its window the last answer names, once: the file goes. Null when there is none, or it is no PNG. */
@@ -253,14 +248,17 @@ export class CheckCopy {
     }
   }
 
-  private expect(n: number): void {
-    this.asked = { n, until: this.system.now() + SHOWN_WITHIN_MS }
+  private tell(front: number, ask: CheckAsk): void {
+    if (!this.running) return
+    writeAsk(this.folder, { front, ask })
+    this.front = front
+    this.ask = ask
   }
 
   private async leave(): Promise<void> {
     if (!this.gone) {
       try {
-        writeJsonFile(this.folder.ask, checkAskFileSchema, { version: 1, parent: process.pid, ask: null })
+        writeAsk(this.folder, { front: this.front, ask: null })
         await waitFor(() => this.gone, LEAVES_WITHIN_MS)
       } catch {
         // Without its folder the copy leaves too, and is killed when it does not.
@@ -296,23 +294,26 @@ export class CheckCopy {
     }
     if (said !== undefined && said.seq > this.seq) {
       this.seq = said.seq
-      if (this.asked?.n === said.n && (said.answer.kind === 'shown' || said.answer.kind === 'failed')) this.asked = null
+      this.waited = null
       this.events.onSaid(said)
       return
     }
-    if (this.asked === null || this.gone || this.system.now() < this.asked.until) return
-    const { n } = this.asked
-    this.asked = null
-    this.events.onLate(n, this.lines())
+    if (this.waited === null || this.gone) return
+    const now = this.system.now()
+    const since = now - this.waited.at
+    this.waited = { at: now, ms: this.waited.ms + (since < SLEPT_MS ? since : 0) }
+    if (this.waited.ms < SHOWN_WITHIN_MS) return
+    this.waited = null
+    this.events.onLate(this.lines())
   }
 
   private lines(): string {
-    return lastLines(this.stderr, [this.folder.root, this.system.home])
+    return lastLines(this.stderr, [this.folder.root, homedir()])
   }
 }
 
-function writeAsk(folder: CopyFolder, ask: CheckAsk): void {
-  writeJsonFile(folder.ask, checkAskFileSchema, { version: 1, parent: process.pid, ask })
+function writeAsk(folder: CopyFolder, said: { front: number; ask: CheckAsk | null }): void {
+  writeJsonFile(folder.ask, checkAskFileSchema, { version: 1, parent: process.pid, ...said })
 }
 
 /** The pids in `listing` that are the program `execPath` with the mark of one of `ids`. */

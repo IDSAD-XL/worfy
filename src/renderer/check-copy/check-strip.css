@@ -59,23 +59,11 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-.w-check-strip__steps {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+/* The steps side by side: the strip is wide and low. */
+.w-check-strip .w-sitting-look {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: var(--space-2) var(--space-4);
-}
-.w-check-strip__steps li {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  gap: 10px;
-  overflow-wrap: anywhere;
-}
-.w-check-strip__steps b {
-  display: block;
-  font-weight: 600;
 }
 .w-check-strip__words {
   display: flex;

@@ -20,7 +20,7 @@ export function checkCopyHandlers(driver: () => Pick<CheckCopyDriver, 'state' | 
     defineHandler(checkCopyClose, () => driver().close()),
     defineHandler(checkCopyAsk, () => side()?.ask() ?? null),
     defineHandler(checkCopyLook, (_input, { event }) => takePicture(inCopy(), () => event.sender.capturePage())),
-    defineHandler(checkCopySay, ({ n, answer }) => inCopy().say(n, answer)),
+    defineHandler(checkCopySay, ({ answer }) => inCopy().say(answer)),
   ]
 }
 

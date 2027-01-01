@@ -1,7 +1,7 @@
 // The mark of a Check copy (worfy-guided-acceptance ticket 06): with it worfy starts only over folders and stand-ins that its
 // environment names, and it is never the Stable copy that looks for an Update.
 import { describe, expect, it } from 'vitest'
-import { CHECK_COPY_SERVICES, checkCopyRefusal, isCheckCopy, type RefusalSystem, unlessCheckCopy } from '../../src/main/check-copy-mode'
+import { checkCopyRefusal, isCheckCopy, type RefusalSystem } from '../../src/main/check-copy-mode'
 import { runsFromStableCopy, updateEnabled } from '../../src/main/update/stable-copy'
 
 const mac: RefusalSystem = { platform: 'darwin', home: '/Users/user', folderThere: () => true }
@@ -45,6 +45,12 @@ describe('the mark of a Check copy', () => {
     expect(checkCopyRefusal({ ...env, WORFY_CHECK_COPY: '', WORFY_DATA_DIR: undefined }, mac)).toBeNull()
   })
 
+  it('asks the system for the account under the mark alone: one it does not know starts an ordinary worfy', () => {
+    const nobody: RefusalSystem = { ...mac, get home(): string { throw new Error('uv_os_get_passwd returned ENOENT') } }
+    expect(checkCopyRefusal({}, nobody)).toBeNull()
+    expect(() => checkCopyRefusal(env, nobody)).toThrow('ENOENT')
+  })
+
   it('starts when every folder and stand-in is named, on both systems', () => {
     expect(checkCopyRefusal(env, mac)).toBeNull()
     expect(checkCopyRefusal(windowsEnv, windows)).toBeNull()
@@ -74,18 +80,6 @@ describe('the mark of a Check copy', () => {
 
   it('refuses when the folder of the stand-in is not there: the real agent would not be asked, but nothing would answer', () => {
     expect(checkCopyRefusal(env, { ...mac, folderThere: () => false })).toContain('WORFY_AGENT_SCRIPTS')
-  })
-})
-
-describe('the services of a Check copy', () => {
-  it('starts none that the table has off, and every one without the mark', () => {
-    const started: string[] = []
-    const names = Object.entries(CHECK_COPY_SERVICES).flatMap(([name, row]) => (row.copy === 'off' ? [name as 'startLink'] : []))
-    expect(names.length).toBeGreaterThan(20)
-    for (const name of names) expect(unlessCheckCopy(name, () => started.push(name), env)).toBeUndefined()
-    expect(started).toEqual([])
-    for (const name of names) unlessCheckCopy(name, () => started.push(name), {})
-    expect(started).toEqual(names)
   })
 })
 

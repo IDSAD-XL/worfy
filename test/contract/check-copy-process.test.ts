@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appSystem, CheckCopy, type CopyEvents, type CopySystem, copyArgument, copyArguments, lastLines, leftCopies, PROCESS_LINES_SCRIPT, processLines, SHOWN_WITHIN_MS, sweepCheckCopies } from '../../src/main/acceptance/check-copy'
-import type { CopyData } from '../../src/main/acceptance/check-copy-folder'
+import { appSystem, CheckCopy, type CopyEvents, type CopySystem, copyArgument, copyArguments, isAlive, lastLines, leftCopies, PROCESS_LINES_SCRIPT, processLines, SHOWN_WITHIN_MS, sweepCheckCopies, TALK_POLL_MS } from '../../src/main/acceptance/check-copy'
+import { type CopyData, copyGit, type LaidOut } from '../../src/main/acceptance/check-copy-folder'
 import { readRecipeData } from '../../src/shared/acceptance/recipe'
 import type { CheckAsk } from '../../src/shared/ipc/check-copy'
 import { removeTestTree } from '../remove'
@@ -21,13 +21,16 @@ const COPY = join(__dirname, '..', 'fixtures', 'check-copy', 'copy.mjs')
 
 let scratch: string
 let dataDir: string
+/** The clock of the copies, and how far it goes on between two looks at it. */
 let clock: number
+let step: number
 let copies: CheckCopy[]
 let children: ChildProcess[]
 
 const FILES: Record<string, string> = {
   'project/README.md': '# Sample\n',
   'project/src/rows.ts': 'export const rows = 1\n',
+  'agent/unnamed.jsonl': '{"fake":"exit"}\n',
   'sessions.json': JSON.stringify({ version: 1, sessions: [{ title: 'Orchestrator', kind: 'orchestrator', talk: 'talks/a.jsonl', repeat: 2 }, { title: 'Product', kind: 'product' }] }),
   'talks/a.jsonl': [
     { type: 'user', at: 0, content: '{{n}}. Hello' },
@@ -46,12 +49,12 @@ function data(): CopyData {
   return { files: new Map(Object.entries(FILES).map(([name, text]) => [name, Buffer.from(text)])), data: read.data }
 }
 
-const ask = (n: number, over: Partial<CheckAsk> = {}): CheckAsk => ({ n, title: `Check ${n}`, ref: 'shop 03', at: n, of: 2, open: { view: 'canvas', node: null }, look: [{ do: 'Look', see: 'A row' }], notReal: 'The data is made up', refused: null, ...over })
+const ASK: CheckAsk = { title: 'The rows', ref: 'shop 03', at: 1, of: 2, open: { view: 'canvas', node: null }, look: [{ do: 'Look', see: 'A row' }], notReal: 'The data is made up', refused: null }
 
 const system = (mode: string, over: Partial<CopySystem> = {}): CopySystem => ({
   ...appSystem(),
   args: [COPY],
-  now: () => clock,
+  now: () => (clock += step),
   spawn: (file, args, options) => {
     // The program of the tests is Electron as Node. The mode is told past the environment of the copy, whose list is exact.
     const child = spawn(file, args, { ...options, env: { ...options.env, ELECTRON_RUN_AS_NODE: '1', CHECK_COPY_MODE: mode } })
@@ -62,21 +65,30 @@ const system = (mode: string, over: Partial<CopySystem> = {}): CopySystem => ({
 })
 
 interface Told extends CopyEvents {
-  said: { seq: number; n: number; answer: { kind: string } }[]
+  said: { seq: number; answer: { kind: string } }[]
   gone: { closed: boolean; stderr: string }[]
-  late: { n: number; stderr: string }[]
+  late: string[]
 }
 function events(): Told {
   const told: Omit<Told, keyof CopyEvents> = { said: [], gone: [], late: [] }
-  return { ...told, onSaid: (said) => told.said.push(said), onGone: (how) => told.gone.push(how), onLate: (n, stderr) => told.late.push({ n, stderr }) }
+  return { ...told, onSaid: (said) => told.said.push(said), onGone: (how) => told.gone.push(how), onLate: (stderr) => told.late.push(stderr) }
 }
 
-async function start(mode: string, over: Partial<CopySystem> = {}): Promise<{ copy: CheckCopy; told: Told }> {
+async function start(mode: string, over: Partial<CopySystem> = {}): Promise<{ copy: CheckCopy; told: Told; laid: LaidOut }> {
   const told = events()
-  const copy = await CheckCopy.start({ projectDataDir: dataDir, data: data(), ...told }, () => ask(1), system(mode, over))
+  let laid: LaidOut
+  const first = (where: LaidOut): CheckAsk => {
+    laid = where
+    return ASK
+  }
+  const copy = await CheckCopy.start({ projectDataDir: dataDir, data: data(), ...told }, first, system(mode, over))
   copies.push(copy)
-  return { copy, told }
+  return { copy, told, laid: laid! }
 }
+
+/** What lies in the folder of the copy for it to read. */
+const asked = (copy: CheckCopy): unknown => JSON.parse(readFileSync(copy.folder.ask, 'utf8'))
+const nothing = (within: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, within))
 
 const alive = (child: ChildProcess): boolean => child.exitCode === null && child.signalCode === null
 const until = (check: () => void | Promise<void>): Promise<void> => vi.waitFor(check, { timeout: ms(20_000), interval: 20 })
@@ -85,6 +97,7 @@ beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'worfy-check-copy-')))
   dataDir = join(scratch, 'shop-1a2b3c4d')
   clock = Date.UTC(2026, 11, 31, 12)
+  step = 0
   copies = []
   children = []
 })
@@ -99,7 +112,8 @@ afterEach(async () => {
 describe('a Check copy', { timeout: ms(60_000) }, () => {
   it('starts in a folder of its own, below the data folder of the Project, with the environment of the list', async () => {
     const { copy, told } = await start('shows')
-    await until(() => expect(told.said).toEqual([{ version: 1, seq: 1, n: 1, answer: { kind: 'shown' } }]))
+    await until(() => expect(told.said).toEqual([{ version: 1, seq: 1, answer: { kind: 'shown' } }]))
+    expect(asked(copy)).toEqual({ version: 1, parent: process.pid, front: 0, ask: ASK })
     const { root } = copy.folder
     expect(join(root, '..')).toBe(join(dataDir, 'check-copy'))
     if (process.platform !== 'win32') expect(statSync(root).mode & 0o777).toBe(0o700)
@@ -116,8 +130,13 @@ describe('a Check copy', { timeout: ms(60_000) }, () => {
   })
 
   it('has the Project in a repository worfy made, its Sessions and their talks', async () => {
-    const { copy } = await start('shows')
+    const environments: Record<string, string>[] = []
+    const { copy, laid } = await start('shows', { git: (args, options) => (environments.push(options.env), copyGit(args, options)) })
     const { folder } = copy
+    // Not the configuration of the computer: a hook named there would run at the commit. The person's is not in the home of the copy.
+    expect(environments.map(({ GIT_CONFIG_NOSYSTEM }) => GIT_CONFIG_NOSYSTEM)).toEqual(['1', '1', '1'])
+    // Of the scripts only the one its Sessions get, which the rules of a recipe have read.
+    expect(readdirSync(folder.agent)).toEqual(['check-copy.jsonl'])
     const projects = JSON.parse(readFileSync(join(folder.data, 'projects.json'), 'utf8')) as { projects: { id: string; path: string }[]; activeId: string }
     expect(projects.projects).toMatchObject([{ id: projects.activeId, name: 'Sample project', path: folder.project }])
     const git = (...args: string[]): string => execFileSync('git', args, { cwd: folder.project, encoding: 'utf8' }).trim()
@@ -128,7 +147,7 @@ describe('a Check copy', { timeout: ms(60_000) }, () => {
 
     const layout = JSON.parse(readFileSync(join(folder.data, projects.activeId, 'layout.json'), 'utf8')) as { nodes: { id: string; data: { sessionId?: string; kind?: string } }[] }
     expect(layout.nodes.map(({ id }) => id)).toEqual(['orch', 'session-2'])
-    expect([...copy.laid.nodes]).toEqual([['Orchestrator', 'orch'], ['Product', 'session-2']])
+    expect([...laid.nodes]).toEqual([['Orchestrator', 'orch'], ['Product', 'session-2']])
     expect(layout.nodes[1]?.data).toEqual({ origin: 'worfy', vendor: 'claude', kind: 'product' })
     const sessionId = layout.nodes[0]!.data.sessionId!
     const transcripts = join(folder.claude, 'projects', folder.project.replace(/[^a-zA-Z0-9]/gu, '-'))
@@ -142,12 +161,25 @@ describe('a Check copy', { timeout: ms(60_000) }, () => {
     expect(lines.at(-2)?.timestamp).toBe('2026-12-31T11:50:00.000Z')
   })
 
-  it('shows the next check in the same process, and leaves with its folder when it is asked to', async () => {
+  it('hears why its answer was not taken, and is brought to the front without another word', async () => {
+    const { copy } = await start('shows')
+    const refused = { seq: 2, text: 'The check changed' }
+    copy.refuse(refused)
+    expect(asked(copy)).toMatchObject({ front: 0, ask: { ...ASK, refused } })
+    copy.toFront()
+    copy.toFront()
+    expect(asked(copy)).toMatchObject({ front: 2, ask: { ...ASK, refused } })
+    await copy.end()
+    // Nothing makes the folder of a copy that has ended again.
+    copy.refuse(refused)
+    copy.toFront()
+    expect(existsSync(copy.folder.root)).toBe(false)
+  })
+
+  it('leaves with its folder when it is asked to', async () => {
     const kill = vi.fn()
     const { copy, told } = await start('shows', { kill })
     await until(() => expect(told.said).toHaveLength(1))
-    copy.ask(ask(2))
-    await until(() => expect(told.said.map(({ n }) => n)).toEqual([1, 2]))
     await copy.end()
     expect(children).toHaveLength(1)
     expect(children[0]?.exitCode).toBe(0)
@@ -157,32 +189,40 @@ describe('a Check copy', { timeout: ms(60_000) }, () => {
     expect(told.gone).toEqual([])
   })
 
-  it('is killed when it does not leave by itself', async () => {
-    const { copy, told } = await start('stays')
+  it('is killed with the processes it started when it does not leave by itself', async () => {
+    const { copy, told } = await start('helped')
     await until(() => expect(told.said).toHaveLength(1))
+    const helper = Number(readFileSync(join(copy.folder.root, 'helper.pid'), 'utf8'))
+    expect(isAlive(helper)).toBe(true)
     await copy.end()
     expect(alive(children[0]!)).toBe(false)
+    await until(() => expect(isAlive(helper)).toBe(false))
     expect(existsSync(copy.folder.root)).toBe(false)
     expect(told.gone).toEqual([])
   })
 
-  it('that never says it shows the check is late after 60 seconds, once', async () => {
+  it('that never says it shows the check is late once 60 seconds were waited, and says so once', async () => {
     const { told } = await start('silent')
-    clock += SHOWN_WITHIN_MS - 1
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    expect(told.late).toEqual([])
-    clock += 1
-    await until(() => expect(told.late).toEqual([{ n: 1, stderr: '' }]))
-    clock += SHOWN_WITHIN_MS
-    await new Promise((resolve) => setTimeout(resolve, 600))
+    const began = clock
+    step = 4_000
+    await until(() => expect(told.late).toEqual(['']))
+    expect(clock - began).toBeGreaterThanOrEqual(SHOWN_WITHIN_MS)
+    await nothing(600)
     expect(told.late).toHaveLength(1)
+  })
+
+  it('is not late for the time the computer slept', async () => {
+    const { told } = await start('silent')
+    clock += 60 * SHOWN_WITHIN_MS
+    await nothing(600)
+    expect(told.late).toEqual([])
   })
 
   it('that shows the check is not late, however long the person looks', async () => {
     const { told } = await start('shows')
     await until(() => expect(told.said).toHaveLength(1))
-    clock += 10 * SHOWN_WITHIN_MS
-    await new Promise((resolve) => setTimeout(resolve, 600))
+    step = SHOWN_WITHIN_MS / 15
+    await nothing(20 * TALK_POLL_MS)
     expect(told.late).toEqual([])
   })
 
@@ -225,7 +265,7 @@ describe('a Check copy', { timeout: ms(60_000) }, () => {
   })
 
   it('that could not be started leaves no folder', async () => {
-    const failing = CheckCopy.start({ projectDataDir: dataDir, data: data(), ...events() }, () => ask(1), system('shows', { git: () => Promise.reject(new Error('git init failed')) }))
+    const failing = CheckCopy.start({ projectDataDir: dataDir, data: data(), ...events() }, () => ASK, system('shows', { git: () => Promise.reject(new Error('git init failed')) }))
     await expect(failing).rejects.toThrow('git init failed')
     expect(existsSync(join(dataDir, 'check-copy'))).toBe(true)
     expect(readdirSync(join(dataDir, 'check-copy'))).toEqual([])

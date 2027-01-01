@@ -10,7 +10,6 @@ import { dirname } from 'node:path'
 import { app, BrowserWindow, type NativeImage } from 'electron'
 import { checkAnswerFileSchema, checkAskFileSchema, checkCopyAsked, type CheckAnswer, type CheckAsk } from '../../shared/ipc/check-copy'
 import { toEveryWindow } from '../broadcast'
-import { isCheckCopy } from '../check-copy-mode'
 import { emit } from '../ipc/index'
 import { quietWindows } from '../quiet-windows'
 import { appWindows } from '../sign-in-windows'
@@ -34,13 +33,14 @@ export interface SideSystem {
 export class CheckCopySide {
   private now: CheckAsk | null = null
   private seq = 0
+  private front = 0
   private taken: Buffer | null = null
   private timer: NodeJS.Timeout | undefined
 
   constructor(
     private readonly folder: Pick<CopyFolder, 'root' | 'ask' | 'answer' | 'picture'>,
-    /** `fresh`: another check to show, not the same one with a reason why its answer was not taken. */
-    private readonly onAsk: (ask: CheckAsk, fresh: boolean) => void,
+    /** `ask` null: nothing in the window changes. `front`: the window comes to the front. */
+    private readonly onAsk: (ask: CheckAsk | null, front: boolean) => void,
     private readonly system: SideSystem,
   ) {}
 
@@ -64,10 +64,10 @@ export class CheckCopySide {
     this.taken = picture
   }
 
-  /** Writes the answer to the ask `n`; one for a check that is not shown any more is refused. */
-  say(n: number, answer: CheckAnswer): void {
+  /** Writes the answer; one that comes while the copy ends is refused. */
+  say(answer: CheckAnswer): void {
     // Without its folder the copy is ending: writing would make the folder again.
-    if (this.now === null || this.now.n !== n || !existsSync(this.folder.root)) throw new Error('This check is not open any more')
+    if (this.now === null || !existsSync(this.folder.root)) throw new Error('This check is not open any more')
     let said = answer
     if (answer.kind === 'wrong') {
       const picture = answer.picture ? this.taken : null
@@ -76,7 +76,7 @@ export class CheckCopySide {
       said = { ...answer, picture: picture !== null }
     }
     this.seq += 1
-    writeJsonFile(this.folder.answer, checkAnswerFileSchema, { version: 1, seq: this.seq, n, answer: said }, { mode: 0o600 })
+    writeJsonFile(this.folder.answer, checkAnswerFileSchema, { version: 1, seq: this.seq, answer: said }, { mode: 0o600 })
   }
 
   private look(): void {
@@ -93,13 +93,14 @@ export class CheckCopySide {
       this.system.exit()
       return
     }
-    const { ask } = file
+    const { ask, front } = file
     const before = this.now
-    if (before !== null && before.n === ask.n && before.refused?.seq === ask.refused?.seq) return
+    const same = before !== null && before.refused?.seq === ask.refused?.seq
+    const toFront = before === null || front !== this.front
+    if (same && !toFront) return
     this.now = ask
-    const fresh = before?.n !== ask.n
-    if (fresh) this.taken = null
-    this.onAsk(ask, fresh)
+    this.front = front
+    this.onAsk(same ? null : ask, toFront)
   }
 
   private left(parent: number): boolean {
@@ -109,7 +110,7 @@ export class CheckCopySide {
 
 let side: CheckCopySide | undefined
 
-/** The window of the check comes to the front with each check: the person answers there. */
+/** The window of the check comes to the front as it opens, and when the person asks for it in the Acceptance view. */
 function toFront(window: BrowserWindow | undefined): void {
   if (window === undefined || !quietWindows().takesFocus) return
   if (window.isMinimized()) window.restore()
@@ -125,17 +126,17 @@ export function startCheckCopySide(exit: () => void): void {
   })
   side = new CheckCopySide(
     copyFolder(dirname(dataRoot())),
-    (ask, fresh) => {
-      toEveryWindow((client) => emit(client, checkCopyAsked, ask))
-      if (fresh) toFront(appWindows(BrowserWindow.getAllWindows())[0])
+    (ask, front) => {
+      if (ask !== null) toEveryWindow((client) => emit(client, checkCopyAsked, ask))
+      if (front) toFront(appWindows(BrowserWindow.getAllWindows())[0])
     },
     { platform: process.platform, ppid: () => process.ppid, alive: isAlive, exit },
   )
   side.start()
 }
 
-/** The side of the copy this worfy is; undefined in every other worfy. */
-export const appCheckCopySide = (): CheckCopySide | undefined => (isCheckCopy() ? side : undefined)
+/** The side of the copy this worfy is; undefined in every other worfy, which starts none (src/main/index.ts). */
+export const appCheckCopySide = (): CheckCopySide | undefined => side
 
 /** How long the system has for the picture: the person waits for the field to write in. */
 const PICTURE_WITHIN_MS = 3_000

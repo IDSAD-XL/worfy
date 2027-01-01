@@ -32,8 +32,9 @@ export interface QueueOptions {
   now: number
   /**
    * The Stable copy line of a Ticket whose items are in Ready to check or Update first (src/main/acceptance/stable-line.ts),
-   * asked only for those and once per Ticket: `out` puts its items in Update first; any other line, or null (not known
-   * yet), leaves them in Ready to check. The rows of the other groups carry no line.
+   * and in any group of one with a recipe of a screen of worfy; asked once per Ticket. `out` puts its items in Update first and
+   * holds the screen back until the Update; any other line, or null (not known yet), leaves them in Ready to check. The rows of
+   * the other groups carry no line.
    */
   stable?: (projectId: string, ticket: Ticket) => AcceptanceStable | null
   /** The decision sent for an item and not recorded yet (src/main/acceptance/sent-store.ts); none by default. */
@@ -145,8 +146,9 @@ export function acceptanceQueue(projects: readonly QueueProject[], options: Queu
         const group = groupOf(ticket, item, options.now, stable)
         const sent = options.sent?.(project.projectId, ticket, item) ?? null
         const said = group !== 'failed' && sent?.state !== 'sent' && options.recipe !== undefined ? recipeOf(ticket, item, options.recipe) : undefined
-        // A screen of worfy opens in the build that runs, and this one is from before the change.
-        const recipe: AcceptanceRecipe | undefined = group === 'update' && said?.state === 'ready' && said.place === 'app' ? { state: 'later', why: 'your Stable copy does not have the change yet: update worfy first' } : said
+        // A screen of worfy opens in the build that runs, and this one is from before the change. The group does not say it: an
+        // item done long ago, or of a Ticket that waits for the owner, stands in one that asks for no build.
+        const recipe: AcceptanceRecipe | undefined = said?.state === 'ready' && said.place === 'app' && stable()?.state === 'out' ? { state: 'later', why: 'your Stable copy does not have the change yet: update worfy first' } : said
         const row: AcceptanceRow = {
           kind: 'item',
           ticket: ticketOf(project, ticket),

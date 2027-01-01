@@ -13,10 +13,8 @@ import { RECIPE_VIEWS } from '../acceptance/recipe'
 import { SITTING_WORDS_MAX } from './acceptance'
 import { eventChannel, invokeChannel } from './channels'
 
-/** What the copy shows for one check, and what stands in its strip. */
+/** What a copy shows, and what stands in its strip: one check, the same for as long as the copy runs. */
 export const checkAskSchema = z.object({
-  /** Counts the asks of one copy: an answer names the one it is for. */
-  n: z.number().int().positive(),
   title: z.string(),
   /** The Project and the check, as the Sitting names it. */
   ref: z.string(),
@@ -31,9 +29,11 @@ export const checkAskSchema = z.object({
 })
 export type CheckAsk = z.infer<typeof checkAskSchema>
 
-/** `ask.json`. `ask` null: the copy ends. `parent`: the pid of the worfy that started it. */
-export const checkAskFileSchema = z.object({ version: z.literal(1), parent: z.number().int().positive(), ask: checkAskSchema.nullable() })
-export type CheckAskFile = z.infer<typeof checkAskFileSchema>
+/**
+ * `ask.json`. `ask` null: the copy ends. `parent`: the pid of the worfy that started it. `front`: how many times the window was
+ * to come to the front; a number that went up brings it up, and changes nothing in it.
+ */
+export const checkAskFileSchema = z.object({ version: z.literal(1), parent: z.number().int().positive(), front: z.number().int().nonnegative(), ask: checkAskSchema.nullable() })
 
 const stepSchema = z.number().int().min(1).max(3).nullable()
 const answerShapes = [
@@ -49,9 +49,8 @@ const answerShapes = [
 export const checkAnswerSchema = z.discriminatedUnion('kind', answerShapes)
 export type CheckAnswer = z.infer<typeof checkAnswerSchema>
 
-/** `answer.json`: the last thing the copy said. `seq` counts them, `n` is the ask it is for. */
-export const checkAnswerFileSchema = z.object({ version: z.literal(1), seq: z.number().int().positive(), n: z.number().int().positive(), answer: checkAnswerSchema })
-export type CheckAnswerFile = z.infer<typeof checkAnswerFileSchema>
+/** `answer.json`: the last thing the copy said; `seq` counts them. */
+export const checkAnswerFileSchema = z.object({ version: z.literal(1), seq: z.number().int().positive(), answer: checkAnswerSchema })
 
 // ── the worfy of the person ──────────────────────────────────────────────────
 
@@ -72,7 +71,7 @@ export const checkCopyStateSchema = z.object({
 export type CheckCopyState = z.infer<typeof checkCopyStateSchema>
 
 export const checkCopyGet = invokeChannel('checkCopy.get', z.void(), checkCopyStateSchema, 'local')
-/** Opens the copy for a check of the Sitting; one that runs takes the check when it has the data of it. */
+/** Opens a copy for a check of the Sitting; one that shows this check already only comes to the front. */
 export const checkCopyOpen = invokeChannel('checkCopy.open', z.object({ check: z.string().min(1) }), checkCopyStateSchema, 'local')
 export const checkCopyClose = invokeChannel('checkCopy.close', z.void(), z.void(), 'local')
 export const checkCopyChanged = eventChannel('checkCopy.changed', checkCopyStateSchema, 'local')
@@ -84,7 +83,7 @@ export const checkCopyAsk = invokeChannel('checkCopy.ask', z.void(), checkAskSch
 export const checkCopyAsked = eventChannel('checkCopy.asked', checkAskSchema, 'local')
 /** "Something is wrong" was pressed: the picture of the window is taken now, before the words cover it. False: there is none. */
 export const checkCopyLook = invokeChannel('checkCopy.look', z.void(), z.boolean(), 'local')
-export const checkCopySay = invokeChannel('checkCopy.say', z.object({ n: z.number().int().positive(), answer: checkAnswerSchema }), z.void(), 'local')
+export const checkCopySay = invokeChannel('checkCopy.say', z.object({ answer: checkAnswerSchema }), z.void(), 'local')
 
 declare module './channels' {
   interface IpcContract {
