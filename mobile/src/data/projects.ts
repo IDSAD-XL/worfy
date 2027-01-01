@@ -189,25 +189,49 @@ export interface ChatsPage {
   older: number
 }
 
+const needRow = (ask: HomeAsk, chat: HomeChat | undefined, pale: boolean): NeedRow => ({
+  key: ask.id,
+  ask: ask.id,
+  node: chat?.nodeId ?? null,
+  session: chat?.sdkSessionId ?? null,
+  title: ask.title,
+  tone: askTone(ask),
+  word: askWord(ask),
+  line: ask.text,
+  at: ask.since,
+  count: 0,
+  pale,
+})
+
+export interface ChatPage {
+  /** Empty: the list does not name it. */
+  title: string
+  orchestrator: boolean
+  tone: Tone
+  word: string
+  /** worfy runs it, as far as the list knows. */
+  live: boolean
+  needs: NeedRow[]
+}
+/** What the list says of one chat, for its page: `node` or `session` is the one it is known by. */
+export function chatPage(project: HomeProjectShown, { node, session }: { node: string | null; session: string | null }, pale = false): ChatPage {
+  const chat = chatsIn(project).find(({ nodeId, sdkSessionId }) => nodeId === node || (sdkSessionId !== null && sdkSessionId === session))
+  if (chat === undefined) return { title: '', orchestrator: false, tone: 'quiet', word: 'Closed', live: false, needs: [] }
+  const needs = project.asks.filter((ask) => isOf(ask, chat)).map((ask) => needRow(ask, chat, pale))
+  // It waits, and its Ask is one of those that did not come.
+  if (needs.length === 0 && chat.state === 'needs_permission') needs.push({ ...chatRow(chat, pale), word: chatWord(chat), ask: null })
+  const [first] = needs
+  const [tone, word] = first === undefined ? [chatTone(chat), sentence([chatWord(chat), tasksWords(chat.tasks)])] : [first.tone, first.tone === 'waits' ? 'Waits for you' : first.word]
+  return { title: chat.title, orchestrator: chat.nodeId === project.orchestrator?.nodeId, tone, word, live: chat.state !== 'closed', needs }
+}
+
 /** The chats of `project`, each in one place. `history` is null until it was read. */
 export function chatsPage(project: HomeProjectShown, history: readonly Earlier[] | null, pale = false): ChatsPage {
   const { orchestrator, live, asks, asksMore, counts } = project
   const chats = chatsIn(project)
   const asked = asks.map((ask) => ({ ask, chat: chats.find((chat) => isOf(ask, chat)) }))
   const waiting = new Set(asked.map(({ chat }) => chat?.nodeId))
-  const needOf = ({ ask, chat }: (typeof asked)[number]): NeedRow => ({
-    key: ask.id,
-    ask: ask.id,
-    node: chat?.nodeId ?? null,
-    session: chat?.sdkSessionId ?? null,
-    title: ask.title,
-    tone: askTone(ask),
-    word: askWord(ask),
-    line: ask.text,
-    at: ask.since,
-    count: 0,
-    pale,
-  })
+  const needOf = ({ ask, chat }: (typeof asked)[number]): NeedRow => needRow(ask, chat, pale)
   // It waits, and its Ask is one of those that did not come.
   const bare = live.filter((chat) => !waiting.has(chat.nodeId) && (chat.state === 'needs_permission' || chat.state === 'error'))
   const isOrchestrators = ({ chat }: (typeof asked)[number]): boolean => chat !== undefined && chat.nodeId === orchestrator?.nodeId

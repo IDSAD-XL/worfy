@@ -26,6 +26,11 @@
 //   read, and the older events go: a chat that begins later is right, one with a gap or in a wrong order is not. So they do
 //   when another conversation began (`/clear`) and its file was read.
 //
+// A client keeps so many events (Keep.events). What goes then is the beginning of the chat as it is shown, never of one source
+// alone: what only the file told would vanish from the middle with it, or what only the stream told. So the two are joined
+// first, the joined chat loses its oldest events, and of `file` only what it shares with the rest stays. When that took events heard
+// since the last follow, a read may end before the rest begins (`cut`): then it is left out, for nobody knows what is between.
+//
 // Not told apart: a message missed while away and one with the same words sent right after. They show as one until the file
 // that was read holds what the agent said between them. A message sent during a turn is written only when the agent
 // takes it: one missed right before the follow may come after the two reads of that call, so read on from the cursor once
@@ -55,9 +60,14 @@ export interface FollowedChat {
   read: boolean
   /** The place in the whole Session where another conversation began, whose file was not read yet; null: none did. */
   begins: number | null
+  /** Of what was heard since the last follow the oldest went: a read tells of this chat only when it has an event of the log. */
+  cut: boolean
 }
 
-export const EMPTY_CHAT: FollowedChat = { log: EMPTY_LOG, holes: [], file: [], read: false, begins: null }
+export const EMPTY_CHAT: FollowedChat = { log: EMPTY_LOG, holes: [], file: [], read: false, begins: null, cut: false }
+
+/** So much of Keep.events stays when more came: the join is then done once for many events, and not with each. */
+const STAYS = 0.8
 
 /**
  * Whether two events are one, by what only one event carries. The blocks of one answer share its message id, so their text
@@ -93,7 +103,7 @@ export function chatFollowed(chat: FollowedChat): FollowedChat {
   const events = withoutUnfinished(held)
   const steps: SubagentSteps | undefined = chat.log.steps && Object.fromEntries(Object.entries(chat.log.steps).map(([id, list]) => [id, withoutUnfinished(list)]))
   const hole = first + events.length
-  return { ...chat, log: { ...chat.log, events, first, ...(steps === undefined ? {} : { steps }) }, holes: [...holes.filter((each) => each < hole), hole], read: false }
+  return { ...chat, log: { ...chat.log, events, first, ...(steps === undefined ? {} : { steps }) }, holes: [...holes.filter((each) => each < hole), hole], read: false, cut: false }
 }
 
 /**
@@ -106,16 +116,38 @@ export function chatHeard(chat: FollowedChat, event: TimedEvent, keep: Keep): Fo
     return { ...settled, file: [], begins: settled.log.first + settled.log.events.length }
   }
   if (holdsRequest(chat.log, event) || (hasId(event) && chat.log.events.some((each) => repeats(event, each)))) return chat
-  return { ...chat, log: logAfter(chat.log, event, keep) }
+  const log = logAfter(chat.log, event, { ...keep, events: Infinity })
+  const next = { ...chat, log }
+  return log.events === chat.log.events || log.events.length <= keep.events ? next : shortened(next, Math.floor(keep.events * STAYS))
+}
+
+/** The last `most` events of the chat. */
+function shortened(chat: FollowedChat, most: number): FollowedChat {
+  const { events: all, first: from, holes: open, last } = joined(chat)
+  const gone = Math.max(0, all.length - most)
+  const [events, first] = [all.slice(gone), from + gone]
+  const holes = open.filter((hole) => hole >= first)
+  return { ...chat, log: { ...chat.log, events, first }, holes, file: chat.file.slice(sharedFrom(events, chat.file)), read: false, cut: chat.cut || (gone > 0 && (last === null || last < first)) }
 }
 
 /** The file was read: its end (`end`), or on from the cursor of the last read (`cursor`). */
 export function chatRead(chat: FollowedChat, events: readonly AgentEvent[], from: 'end' | 'cursor', keep: Keep): FollowedChat {
   const all = from === 'end' ? events : [...chat.file, ...events]
-  const file = all.length > keep.events ? all.slice(all.length - keep.events) : all
+  const reaches = !chat.cut || exactPlaces(chat.log.events, all).some((place) => place >= 0)
+  const file = !reaches ? [] : all.length > keep.events ? all.slice(all.length - keep.events) : all
   if (chat.begins === null || events.length === 0) return { ...chat, file, read: true }
   const older = Math.max(0, chat.begins - chat.log.first)
-  return { log: { ...chat.log, events: chat.log.events.slice(older), first: chat.log.first + older }, holes: chat.holes, file, read: true, begins: null }
+  return { ...chat, log: { ...chat.log, events: chat.log.events.slice(older), first: chat.log.first + older }, file, read: true, begins: null }
+}
+
+/**
+ * The chat begins where the file that was read does: what was heard before that goes. For a client that begins anew with the end
+ * of the file though it heard the chat all the time: it reads the file above that end later, and the log must not hold it too.
+ */
+export function chatFromFile(chat: FollowedChat): FollowedChat {
+  const { log, file } = chat
+  const begins = exactPlaces(log.events, file).find((place) => place >= 0) ?? 0
+  return begins === 0 ? chat : { ...chat, log: { ...log, events: log.events.slice(begins), first: log.first + begins } }
 }
 
 /** The events of the chat in the order of the conversation, each once, and the place of the first in the whole Session, as in a SessionLog. */
@@ -128,12 +160,15 @@ const NOWHERE = -1
 /** In the log already, at a place that tells nothing: before that of an event the file has earlier. */
 const ELSEWHERE = -2
 
-/** chatEvents, and the holes the file told nothing of. */
-function joined({ log, holes: every, file, read }: FollowedChat): Pick<SessionLog, 'events' | 'first'> & { holes: readonly number[] } {
-  if (!read || file.length === 0) return { events: log.events, first: log.first, holes: every }
+/** chatEvents, and the holes the file told nothing of. `last`: where that of the last follow is now. */
+function joined({ log, holes: every, file, read }: FollowedChat): Pick<SessionLog, 'events' | 'first'> & { holes: readonly number[]; last: number | null } {
+  const asHeard = { events: log.events, first: log.first, holes: every, last: every.at(-1) ?? null }
+  if (!read || file.length === 0) return asHeard
   let { events: known, first } = log
   // Before the first event kept there is no hole: what is missed there is older than all of the log.
   let holes = every.map((hole) => hole - first).filter((hole) => hole > 0 && hole <= known.length)
+  /** So many events were heard since the last follow. */
+  let since = every.length === 0 ? null : Math.max(0, first + known.length - every.at(-1)!)
   let places = exactPlaces(known, file)
   const waiting: AgentEvent[] = []
   /** The events before `place` go, but for a request the person has not answered. */
@@ -151,6 +186,7 @@ function joined({ log, holes: every, file, read }: FollowedChat): Pick<SessionLo
       if (!goes(place)) count += 1
     })
     moved.push(count)
+    if (since !== null) since = count - moved[Math.max(0, known.length - since)]!
     known = known.filter((_, place) => !goes(place))
     holes = holes.map((hole) => moved[hole]!).filter((hole) => hole > 0)
     places = places.map((place) => (place < 0 ? place : moved[place]!))
@@ -171,7 +207,7 @@ function joined({ log, holes: every, file, read }: FollowedChat): Pick<SessionLo
     const found = firstPlace()
     const uncovered = holes.findLast((hole) => hole <= found)
     if (uncovered !== undefined) beginAt(uncovered)
-  } else if (holes.length > 0) return { events: log.events, first: log.first, holes: every }
+  } else if (holes.length > 0) return asHeard
   const ends = placeEnds(places, known, holes, file)
   if (ends.size > 0) leaveOut((place) => ends.has(place))
 
@@ -181,12 +217,30 @@ function joined({ log, holes: every, file, read }: FollowedChat): Pick<SessionLo
   const last = places.reduce((most, place) => Math.max(most, place), NOWHERE)
   const left: number[] = []
   const events: AgentEvent[] = []
+  let newest: number | null = null
   for (let place = 0; place <= known.length; place += 1) {
     events.push(...(missed.get(place) ?? []))
+    if (since !== null && place === known.length - since) newest = start + events.length
     if (last < place && (place === 0 || holes.includes(place))) left.push(start + events.length)
     if (place < known.length) events.push(known[place]!)
   }
-  return { events, first: start, holes: left }
+  return { events, first: start, holes: left, last: newest }
+}
+
+/** Where that part of `file` begins which `known` holds too, to its end: by the events with an id, and the prompts right before the first of them. */
+function sharedFrom(known: readonly AgentEvent[], file: readonly AgentEvent[]): number {
+  const places = exactPlaces(known, file)
+  const found = places.findIndex((place) => place >= 0)
+  let from = found < 0 ? file.length : found
+  let place = found < 0 ? known.length : places[found]!
+  for (let at = from - 1; at >= 0 && !hasId(file[at]!); at -= 1) {
+    const words = typed(file[at]!)
+    if (words === null) continue
+    place = known.slice(0, place).findLastIndex((event) => typed(event) === words)
+    if (place < 0) break
+    from = at
+  }
+  return from
 }
 
 /** For each event of the file with an id of its own: its place in `known`; the places grow. */

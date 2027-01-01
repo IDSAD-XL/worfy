@@ -26,5 +26,9 @@ enum TypedText {
     NotificationCenter.default.addObserver(forName: UITextField.textDidChangeNotification, object: nil, queue: nil) { change in
       if (change.object as? UITextField)?.text?.count == 1 { Thread.sleep(forTimeInterval: 0.5) }
     }
+    // The field of a chat has several lines, and is of another class.
+    NotificationCenter.default.addObserver(forName: UITextView.textDidChangeNotification, object: nil, queue: nil) { change in
+      if (change.object as? UITextView)?.text.count == 1 { Thread.sleep(forTimeInterval: 0.5) }
+    }
   }()
 }

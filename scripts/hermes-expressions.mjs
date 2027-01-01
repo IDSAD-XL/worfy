@@ -18,7 +18,7 @@ const PHONE = ['src/shared/**/*.{ts,mjs}', 'mobile/index.ts', 'mobile/src/**/*.{
 export const phoneModules = () => globSync(PHONE, { cwd: root }).map((file) => join(root, file))
 
 /** Packages that load only in an app: React Native, Expo and what stands on them. */
-const NATIVE = /^(?:react|expo|react-native(?:-[\w-]+)?|expo-[\w-]+|@(?:react-native|react-navigation|expo)\/[\w-]+)(?:\/|$)/
+const NATIVE = /^(?:react|expo|react-native(?:-[\w-]+)?|expo-[\w-]+|@(?:react-native|react-navigation|expo|shopify)\/[\w-]+)(?:\/|$)/
 /** What stands for them here: any name is there, may be called and gives the same again (`StyleSheet.create({…}).row`). */
 const STAND_IN = `const anything = new Proxy(function () {}, {
   get: (target, name) => (name === 'prototype' ? target.prototype : name === 'then' ? undefined : name === Symbol.toPrimitive ? () => '' : anything),

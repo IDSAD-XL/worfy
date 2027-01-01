@@ -1115,7 +1115,7 @@ Project's Machine. "Open in Editor" and file links show `File is on <Machine>` i
   accepted advice, [sessions](sessions.md)).
   `src/renderer/product/useMindMap.ts`: one topic kept current; it holds the Project's documents open through `useDocs`.
 - `src/renderer/canvas/nodes/HandoffNode.tsx`: the Node. `src/renderer/shell/sidebar/AdrSection.tsx`: the section and the panel.
-- `src/renderer/markdown/Markdown.tsx`, `src/renderer/markdown/links.ts`, `src/renderer/markdown/autolink-edges.ts`,
+- `src/renderer/markdown/Markdown.tsx`, `src/renderer/markdown/links.ts`, `src/shared/markdown/autolink-edges.ts`,
   `src/renderer/markdown/markdown.css`: the renderer, what a link leads to, where a bare address ends and how a link looks.
 - `src/main/ipc/shell.ts`: `shell.openInEditor` and `shell.openExternal` (`http:` and `https:` only). `src/renderer/machines/useFileElsewhere.ts`: `File is on <Machine>`.
 - `src/renderer/palette/commands.ts`: "Go to" an ADR. `src/renderer/find/search-index.ts`: Find in HANDOFF.

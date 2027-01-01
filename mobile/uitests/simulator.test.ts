@@ -17,6 +17,7 @@ import { LinkBench } from '../../test/contract/link-bench'
 import { autopilotState, HomeStandIn } from '../../test/home-parts'
 import { removeTestTree } from '../../test/remove'
 import { madeUp, secretsOf } from '../scripts/push-check.mjs'
+import { asks, chatDesk, says } from '../test/chat-desk'
 import { buildHands, hands, SIMULATOR } from './hands'
 
 vi.mock('electron', () => ({
@@ -39,7 +40,9 @@ beforeAll(async () => {
 
 let bench: LinkBench | undefined
 let folder: string | undefined
+const stops: (() => unknown)[] = []
 afterEach(async () => {
+  for (const stop of stops.splice(0)) stop()
   await bench?.close()
   if (folder !== undefined) removeTestTree(folder)
   bench = folder = undefined
@@ -58,8 +61,20 @@ it('shows the Projects of the made-up computers, their chats, and what can be do
   expect(output).toContain('Executed 8 tests, with 0 failures')
 })
 
+it('reads a chat of the made-up computers, writes to it, and holds its end', async () => {
+  const { status, output } = await hands('ChatTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 14 tests, with 0 failures')
+})
+
 it('answers what waits at the made-up computers: a permission and a question, once, with Undo, and also when the app is left', async () => {
   const { status, output } = await hands('NeedsTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 9 tests, with 0 failures')
+})
+
+it('shows what waits on all made-up computers in one list, two presses from the first answer, and goes from one to the next', async () => {
+  const { status, output } = await hands('OverviewTest')
   expect(status, output).toBe(0)
   expect(output).toContain('Executed 9 tests, with 0 failures')
 })
@@ -118,11 +133,12 @@ function deliver(payload: object): void {
 
 // A Simulator does not start the extension of the app for a push of simctl (iOS 27.3). So the first push here is as the extension leaves
 // one (PushNotice.swift, held by PushTests.swift), and the second is one it was not started for.
-it('opens the closed app at the thing a pressed push is about, and at the Projects for the general line', async () => {
+it('opens the closed app at the thing a pressed push is about, and at Overview for the general line', async () => {
   const text = 'Which plan do you want?'
   const { desk, push } = await readable((stand) => {
     stand.add('lantern')
-    stand.ask('lantern', { sessions: [{ id: 's1', title: 'Plans', requests: [{ requestId: 'r1', type: 'question', at: stand.now, text }], error: null, restart: null, product: null, poll: null }] })
+    const asks = (id: string, title: string, at: number, words: string) => ({ id, title, requests: [{ requestId: 'r1', type: 'question' as const, at, text: words }], error: null, restart: null, product: null, poll: null })
+    stand.ask('lantern', { sessions: [asks('s1', 'Plans', stand.now - 60_000, text), asks('s2', 'Colours', stand.now, 'Which colour has the lamp?')] })
   })
   await phone('testNotificationsAreAllowedByAPress', {}, 'PushTest')
   // The key of the phone, as scripts/push-check.mjs gets it, which also sees that its file is gone. No token: a Simulator would go to Apple.
@@ -137,8 +153,24 @@ it('opens the closed app at the thing a pressed push is about, and at the Projec
   }
 
   deliver({ aps: { alert: { body: OPEN_TEXT }, 'mutable-content': 1 }, text: await madeUp(key, 1, { broken: true }) })
-  await phone('testAPushThatDidNotOpenLeadsToTheProjects', { BODY: OPEN_TEXT }, 'PushTest')
+  await phone('testAPushThatDidNotOpenLeadsToOverview', { BODY: OPEN_TEXT }, 'PushTest')
   push.dispose()
+})
+
+it('writes to a chat of a real LinkService, once, and reads what the agent answers', async () => {
+  folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'worfy-uitest-')))
+  const desk = await chatDesk(folder, stops)
+  bench = desk.bench
+  const id = '0d6f4c9e-1111-4222-8333-00000000000a'
+  desk.run(id)
+  desk.show([{ nodeId: 'node-mails', sessionId: id, sdkSessionId: id, title: 'Words of the mails' }])
+  desk.write(id, asks('Which mails have no words yet?'), says('Three of them.'))
+  desk.onSend = (text) => desk.both(id, asks(text), says('The first one is written.'))
+  const code = await bench.codeOf(desk.machine)
+  await phone('testTheAppIsLinkedAndFindsTheComputerAgain', { ADDRESS: `127.0.0.1:${bench.portOf(desk.machine)}`, CODE: code, NAME: 'desk', WORDS: 'Access is off' })
+  desk.machine.service.settings.setLevel(desk.machine.service.linkedMachines()[0]!.id, 'all')
+  await phone('testAChatIsWrittenTo', { PROJECT: 'returns-shop', CHAT: 'Words of the mails, ', BEFORE: 'Three of them.', SAY: 'Write the first one', ANSWER: 'The first one is written.' })
+  expect(desk.sent).toEqual(['Write the first one'])
 })
 
 it('is linked with a real LinkService, outlives a new installation, and is gone from the list of the computer after Forget', async () => {

@@ -74,6 +74,10 @@ export const SCENES: Record<string, Scene> = {
   lost: { linked: [STUDIO], home: { [STUDIO.id]: 'lost' } },
   unread: { linked: [STUDIO], home: { [STUDIO.id]: 'unread' } },
   many: { linked: [STUDIO], home: { [STUDIO.id]: 'many' } },
+  talks: { linked: [STUDIO], home: { [STUDIO.id]: 'talks' } },
+  long: { linked: [STUDIO], home: { [STUDIO.id]: 'long' } },
+  lines: { linked: [STUDIO], home: { [STUDIO.id]: 'lines' } },
+  leaves: { linked: [STUDIO], home: { [STUDIO.id]: 'leaves' } },
   asks: { linked: [STUDIO], home: { [STUDIO.id]: 'asks' } },
   // What a slow Simulator needs longer for than four seconds: Undo, and leaving the app before the answer goes by itself.
   held: { linked: [STUDIO], home: { [STUDIO.id]: 'asks' }, hold: 600_000 },
@@ -157,6 +161,7 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
               lost.add(made.id)
               end(socket, 1006)
             },
+            drop: () => end(socket, 1006),
           })
     tell(socket, { t: 'msg', name: 'hello', payload: { id: made.id, name: made.name, protocol: PROTOCOL, build: '1.4.0+demo', port: 51234, stream: random(9), addresses: ['100.64.0.20:51234', made.address] } })
     tell(socket, { t: 'msg', name: 'projects-access', payload: { on: access !== 'off', level: access } })

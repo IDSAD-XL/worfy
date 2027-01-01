@@ -3,22 +3,31 @@
 import type { z } from 'zod'
 import type { OpenRequestEvent } from '../../../src/shared/agent/events'
 import type { Ask } from '../../../src/shared/asks/asks'
-import type { agentPermission, agentRequests } from '../../../src/shared/ipc/agent'
-import { type autopilotDiscard, type autopilotForceStop, type autopilotResume, type autopilotStart, type autopilotStop } from '../../../src/shared/ipc/autopilot'
+import type { agentPermission, agentRequests, agentSend } from '../../../src/shared/ipc/agent'
+import { type autopilotDiscard, type autopilotForceStop, type autopilotInclude, type autopilotResume, type autopilotStart, type autopilotStop } from '../../../src/shared/ipc/autopilot'
 import type { claudeHomeClose, claudeHomeSessions, HistorySession } from '../../../src/shared/ipc/claude-home'
 import { type Home, type HomeChat, type homePushed, type HomeProject, type HomeRun, type homeWatch } from '../../../src/shared/ipc/home'
+import type { sessionNodeViewSchema, sessionsStart, sessionsViews } from '../../../src/shared/ipc/sessions'
+import type { workflowClose, workflowOpen } from '../../../src/shared/ipc/workflow'
+import { madeChats } from './chats'
 import { REQUESTS } from './needs'
+import { OTHER_ASKS, OTHER_TICKETS, STILL_ASKS, STRANGE_ASK, TICKET_ASKS, TICKETS } from './tickets'
 
 /**
  * `usual`, or what is special about it. `waits`: its run waits for a busy Orchestrator. `stuck`: its run was cut off and cannot be
  * discarded. `lost`: the connection ends in the middle of Stop. `unread`: it cannot read its lists until it is asked for a history
- * the second time. `asks`: its agents ask for each kind of thing, one of them twice. `taken`: somebody at the computer is always
+ * the second time. `talks`, `long`, `lines` and `leaves` are of the first chat that is opened (chats.ts). `asks`: its agents ask for each kind of thing, one of them twice. `taken`: somebody at the computer is always
  * faster with an answer. `broken`: the connection ends in the middle of one. `refuses`: it refuses each.
- * `closed`: a chat ends soon after its request was read. `lively`: its list changes five times in a second.
+ * `closed`: a chat ends soon after its request was read. `tickets`: Tickets of every form wait beside a permission. `markless`: the
+ * same, and it cannot keep that an answer was sent. `dropped`: the connection ends in the middle of the answer to one. `vanishes`:
+ * the oldest one is answered at the computer soon after it was read. `folded`: one Ticket waits. `still`: one thing of every kind
+ * stands still. `late`: soon after a Ticket was read its list comes without the Asks, as when they were not read in time, and
+ * later with them. `there`: what waits is only looked at on the computer. `strange`: it asks something this app does not know.
+ * `lively`: its list changes five times in a second.
  */
-export type MadeKind = 'usual' | 'lively' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed'
+export type MadeKind = 'usual' | 'lively' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'talks' | 'long' | 'lines' | 'leaves' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed' | 'tickets' | 'markless' | 'dropped' | 'vanishes' | 'folded' | 'still' | 'late' | 'there' | 'strange'
 
-/** What the computer answers on a channel; `undefined`: it does not know the channel. An error it throws is its answer too. */
+/** What the computer answers on a channel; it does not know one that is not here. An error it throws is its answer too. */
 export type Answers = Map<string, (input: Record<string, unknown>) => unknown>
 
 const MINUTE = 60_000
@@ -29,7 +38,7 @@ const chat = (nodeId: string, title: string, over: Partial<HomeChat> = {}): Home
 const lead = (id: string, over: Partial<HomeChat>): HomeChat => chat(`${id}-orchestrator`, '', { kind: 'orchestrator', ...over })
 const ask = (id: string, over: Partial<Ask> & Pick<Ask, 'title' | 'text' | 'target'>): Ask => ({ id, verb: 'Answer', kind: 'session-question', since: ago(5), answerHere: true, sent: null, ...over })
 const project = (name: string, over: Partial<HomeProject> = {}): HomeProject => ({
-  id: name, name, path: `/Users/user/work/${name}`, paused: false, at: ago(60 * 26), asks: [], asksMore: 0, counts: { review: 0, accept: 0, waits: 0 },
+  id: name, name, path: `/Users/user/work/${name}`, paused: false, at: ago(60 * 26), asks: [], asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: 0 },
   run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over,
 })
 
@@ -76,6 +85,8 @@ const MORE_ASKS = [
   ask('g1', { ...permission, title: 'The basket keeps its goods', text: 'Bash: npm test', target: { kind: 'session', sessionId: 'live-photo', requestId: 'g1' } }),
 ]
 
+const asAsk = ({ minutes, ...over }: (typeof TICKET_ASKS)[number]): Ask => ask(over.id, { ...over, since: ago(minutes) })
+
 const QUIET = ['orchard', 'tide-table', 'paper-boat', 'kite-club', 'night-train', 'salt-map']
 const usual = (): HomeProject[] => [
   project('lantern', { at: ago(4), live: [chat('wick', 'The light follows the sunset', { state: 'busy', at: ago(4), now: 'Measuring how long the lamp takes to go dim.' }), chat('glass', 'A second colour', { at: ago(190) })] }),
@@ -102,6 +113,20 @@ function made(kind: MadeKind): HomeProject[] {
       return [lantern, { ...quietly, run: { ...RUN, status: 'stopped', cutOff: true, endsBy: null, tickets: [] } }, ...rest]
     case 'asks':
       return [lantern, { ...returns, asks: [...returns.asks, ...MORE_ASKS], counts: { ...returns.counts, waits: returns.counts.waits + MORE_ASKS.length } }, ...rest]
+    case 'tickets':
+    case 'markless':
+    case 'dropped':
+    case 'vanishes':
+    case 'late':
+      return [lantern, { ...returns, asks: [returns.asks[1]!, ...TICKET_ASKS.map(asAsk)], counts: { review: 2, accept: 1, waits: TICKET_ASKS.length + 2 } }, ...rest]
+    case 'there':
+      return [lantern, { ...quietly, run: null, counts: { review: 3, accept: 2, waits: 2 } }, ...rest]
+    case 'strange':
+      return [lantern, { ...quietly, asks: [asAsk(STRANGE_ASK)], counts: { review: 0, accept: 0, waits: 1 } }, ...rest]
+    case 'folded':
+      return [project('paper-boat', { at: ago(90), orchestrator: lead('boat', { at: ago(90) }), asks: OTHER_ASKS.map(asAsk), counts: { review: 0, accept: 0, waits: OTHER_ASKS.length } })]
+    case 'still':
+      return [lantern, { ...quietly, live: returns.live.slice(1).map((one) => (one.nodeId === 'photo' ? { ...one, state: 'error' } : one)), asks: STILL_ASKS.map(asAsk), counts: { review: 0, accept: 0, waits: STILL_ASKS.length } }, ...rest]
     case 'many':
       return Array.from({ length: 20 }, (_, n) => {
         const one = n % 4 === 0 ? returns : n % 4 === 1 ? lantern : project(QUIET[n % QUIET.length]!, { at: ago(60 * n), finished: rest[0]!.finished })
@@ -120,9 +145,9 @@ type Answer<C extends { output: z.ZodType }> = z.input<C['output']>
 
 /**
  * The answers of a computer of `kind`. `push`: what it tells the phone by itself. `lose`: the connection ends, and the computer is
- * not there any more.
+ * not there any more. `drop`: it ends, and the phone finds the computer again.
  */
-export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: string, payload: unknown) => void; lose: () => void }): Answers {
+export function madeHome(kind: MadeKind, { push, lose, drop = lose }: { push: (channel: string, payload: unknown) => void; lose: () => void; drop?: () => void }): Answers {
   let home: Home = { projects: made(kind) }
   let version = 1
   const list = (next: (project: HomeProject) => HomeProject): void => {
@@ -130,11 +155,20 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
     version += 1
     push('home.pushed', { version, result: { ok: true, value: home } } satisfies z.input<(typeof homePushed)['payload']>)
   }
+  /** Without these Asks, and without them in the number. */
+  const freed = (one: HomeProject, isOver: (ask: Ask) => boolean): HomeProject => {
+    const asks = one.asks.filter((each) => !isOver(each))
+    return asks.length === one.asks.length ? one : { ...one, asks, counts: { ...one.counts, waits: one.counts.waits - one.asks.length + asks.length } }
+  }
+  /** What was pressed is done, and the list is told later, as at a real computer. */
+  const goes = (isOver: (ask: Ask) => boolean): void => void setTimeout(() => list((one) => freed(one, isOver)), 700)
   const change = (id: unknown, run: HomeRun | null): void =>
-    list((one) => (one.id === id ? { ...one, run, orchestrator: run?.status === 'running' ? one.orchestrator : (one.orchestrator && { ...one.orchestrator, state: 'idle', tasks: 0 }) } : one))
+    list((one) => (one.id === id ? { ...freed(one, ({ target }) => target.kind === 'run'), run, orchestrator: run?.status === 'running' ? one.orchestrator : (one.orchestrator && { ...one.orchestrator, state: 'idle', tasks: 0 }) } : one))
   /** What was answered: each counts once, also here. */
   const over = new Set<string>()
-  const waiting = (sessionId: unknown): readonly OpenRequestEvent[] => (REQUESTS[String(sessionId)] ?? []).filter(({ requestId }) => !over.has(requestId))
+  /** Only what the list names waits in a chat too: else an agent that works would wait there. */
+  const asked = new Set(home.projects.flatMap(({ asks }) => asks.flatMap(({ target }) => (target.kind === 'session' ? [target.requestId] : []))))
+  const waiting = (sessionId: unknown): readonly OpenRequestEvent[] => (REQUESTS[String(sessionId)] ?? []).filter(({ requestId }) => asked.has(requestId) && !over.has(requestId))
   function takes({ sessionId, requestId }: Record<string, unknown>): Answer<typeof agentPermission> | undefined {
     if (kind === 'broken') return void lose()
     if (kind === 'refuses') throw new Error('agent.permission: worfy closes and takes no answers')
@@ -165,12 +199,48 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
   }
   const stopped: HomeRun = { ...RUN, status: 'stopped', stoppedByYou: true, endsBy: null, tickets: [] }
   if (kind === 'lively') setInterval(() => list((one) => ({ ...one, live: one.live.map((each) => (each.state === 'busy' ? { ...each, now: `Reads file ${version}.` } : each)) })), 200)
-  let asked = 0
+  let histories = 0
+  const node = (nodeId: string, sessionId: string): z.input<typeof sessionNodeViewSchema> => ({ projectId: 'returns-shop', nodeId, sessionId, sdkSessionId: null, state: 'closed', error: null, cwd: '/Users/user/work/returns-shop', model: null, version: 1 })
+  const chats = madeChats(kind, {
+    push,
+    drop,
+    lose,
+    list: (projectId, next) => {
+      home = { projects: home.projects.map((one) => (one.id === projectId ? next(one) : one)) }
+      version += 1
+      push('home.pushed', { version, result: { ok: true, value: home } } satisfies z.input<(typeof homePushed)['payload']>)
+    },
+  })
   const channels = {
+    'workflow.open': ({ root }: Record<string, unknown>): Answer<typeof workflowOpen> => {
+      if (kind === 'vanishes') setTimeout(() => list((one) => freed(one, ({ target }) => target.kind === 'ticket' && target.num === 21)), 2_500)
+      if (kind === 'late') {
+        const { projects } = home
+        setTimeout(() => list((one) => ({ ...one, asks: [], asksRead: false })), 2_500)
+        setTimeout(() => list((one) => projects.find(({ id }) => id === one.id)!), 12_000)
+      }
+      return { root: String(root), epics: [], tickets: [...(kind === 'folded' ? OTHER_TICKETS : TICKETS)], error: null, branchErrors: [] }
+    },
+    'workflow.close': (): Answer<typeof workflowClose> => ({ closed: true }),
+    'asks.answerSent': ({ epic, num }: Record<string, unknown>): void => {
+      if (kind === 'markless') throw new Error('asks.answerSent: its disk is full')
+      const isIt = ({ target }: Ask): boolean => target.kind === 'ticket' && target.epic === epic && target.num === num
+      setTimeout(() => list((one) => (one.asks.some(isIt) ? { ...one, asks: one.asks.map((each) => (isIt(each) ? { ...each, sent: { at: Date.now(), state: 'sent' } } : each)), counts: { ...one.counts, waits: one.counts.waits - 1 } } : one)), 700)
+    },
+    'asks.dismissRun': ({ runId }: Record<string, unknown>): void => goes(({ target }) => target.kind === 'run' && target.runId === runId),
+    'autopilot.include': ({ projectId, ticket }: Record<string, unknown>): Answer<typeof autopilotInclude> => {
+      goes(({ kind: what, target }) => what === 'side-effects' && target.kind === 'ticket' && target.num === ticket)
+      return state(projectId)
+    },
+    'sessions.views': (): Answer<typeof sessionsViews> => ({ views: [node('photo', 'live-photo'), node('old', 'live-old')] }),
+    'sessions.start': (): Answer<typeof sessionsStart> => {
+      goes(({ kind: what }) => what === 'session-cut-off')
+      return node('old', 'live-old')
+    },
     'home.watch': (): Answer<typeof homeWatch> => ({ version, result: kind === 'unread' ? { ok: false, error: 'its disk does not answer' } : { ok: true, value: home } }),
     'claudeHome.sessions': ({ projectRoot }: Record<string, unknown>): Answer<typeof claudeHomeSessions> => {
-      asked += 1
-      if (kind === 'unread' && asked === 1) throw new Error('its disk does not answer')
+      histories += 1
+      if (kind === 'unread' && histories === 1) throw new Error('its disk does not answer')
       if (kind === 'unread') setTimeout(() => change(null, null), 700)
       return { live: [], history: history(kind === 'many' ? 200 : String(projectRoot).endsWith('returns-shop') ? 9 : 2) }
     },
@@ -192,6 +262,13 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
       kind === 'stuck'
         ? state(projectId, { status: 'stopped', message: 'Could not discard the Run: the disk is full', cutOff: { at: ago(9), after: 'crash' } })
         : told(projectId, null, state(projectId, { status: 'stopped', reason: 'discarded' })),
+    ...chats,
+    // A chat takes the message, and what waited for one is over.
+    'agent.send': (input: Record<string, unknown>): unknown => {
+      if (kind === 'dropped') return void lose()
+      goes(({ kind: what, target }) => what === 'session-error' && target.kind === 'session' && target.sessionId === input['sessionId'])
+      return chats['agent.send']!(input)
+    },
   }
   return new Map<string, (input: Record<string, unknown>) => unknown>(Object.entries(channels))
 }

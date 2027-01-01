@@ -60,6 +60,7 @@
     "push-server/scripts/try-apns-worker.ts",
     "push-server/test/apple.ts",
     "mobile/src/data/*.ts",
+    "mobile/src/kit/markdown/*.ts",
     "mobile/src/kit/typed.ts",
     "mobile/src/link/computers.ts",
     "mobile/src/link/connection.ts",

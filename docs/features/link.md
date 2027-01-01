@@ -188,6 +188,16 @@ worfy is open on it, and leaves when that is closed.
   encrypts and opens only while the iPhone is unlocked. It holds the names and states and the words of what waits, masked as
   everything for a Linked machine, and no line of a chat. Off, Remove here and "Forget this computer" delete it, the first two as
   soon as the iPhone hears of them. An iPhone that never connects again keeps it.
+- **A chat is read there from its end**, from Read only on, and goes on live: what was said with its lists, tables and code, the
+  steps of the agent as one line that opens, its subagents, and the row "Waits for you" while it asks something. "Load
+  earlier" reads what came before. A poll stands there as one line that says to open the chat at the computer. After a lost connection
+  the chat is as here again: nothing is missing and nothing stands twice.
+- **It writes to a chat**, with Full access: to a Session and to the Orchestrator. "Continue" starts a closed one again. A text
+  that is not sent stays with its chat, also when the app ends. What this computer refuses comes back into the field with the
+  reason. When the connection is lost before the answer, the iPhone sends nothing a second time by itself: it says "May have
+  been sent: check the chat", and the message is settled when the chat shows it, or when you say "It arrived" or "Put it back".
+  These texts lie in a file of their own that iOS encrypts; Remove here and "Forget this computer" delete them, access Off does not. No
+  line of a chat is written down on the iPhone.
 - **A permission and a question are answered on their own page**, with Full access, without opening the chat. A permission shows
   the command and what else it asks for, as the card in worfy does, and under it the buttons of the request in its order. A very
   long text shows its beginning and opens the rest by a button; until all of it is open, it can only be refused, and the page
@@ -198,11 +208,23 @@ worfy is open on it, and leaves when that is closed.
   says "Already answered", and when the chat has ended meanwhile, "This chat is closed". When the connection was lost in the
   middle, it says that nobody knows whether the answer arrived, sends nothing again by itself and asks this computer with each new
   connection whether the request still waits, also when the page is closed; if it does, it can be answered again. With Read only
-  the request is there, and no button. A poll is answered in its chat, and anything else that waits on the computer.
-- **A chat** has a page, which for now says how it is and where to open it: on the computer.
+  the request is there, and no button. A poll is answered on the computer.
+- **It opens with what waits for you**, the tab Overview: the open Asks of all its computers in one list, the one that waits longest
+  first. The tab shows their number, as worfy counts it. A tap opens one, "2 of 4" says how many still wait, and Next goes on to
+  the following; the page never changes by itself. When nothing is left to answer but something waits on the computer, Overview says
+  that. A Ticket is answered by an option, in your own words or with Done: the message goes
+  to the Orchestrator, as from Needs you in worfy, and the Ticket counts as answered. Without a running Orchestrator nothing is sent.
+  When the message arrived and this computer could not keep that it did, the page says so and sends nothing twice. What stands still
+  goes on by one press: a run that was cut off or failed, a chat that ended in an error or that a restart cut off, a Ticket with calls
+  nobody knows the end of. "Done" stands there only once the list of this computer has it no more; until then the page says that the
+  computer took it. A thing that is missing in a list counts as over only when the list had read everything that waits: else the page
+  says "Not in the list now", keeps what was typed and sent, and sends nothing again. For a computer with an older worfy, which
+  does not say so, it stays that way. These too have the four seconds of
+  Undo and need Full access. A paused Schedule, what is to review and to accept, and the pull requests and checks are listed or
+  counted, and dealt with on the computer.
 - **It asks for notifications only when you press "Allow notifications"** on its page Computers, which says why first. iOS asks
   once; after a no the same page opens the settings of iOS. worfy does not send notifications to an iPhone yet: the iPhone can
-  already open a sealed one, and a press on it leads to the thing it is about.
+  already open a sealed one, and a press on it leads to Overview and to the thing it is about.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
@@ -608,7 +630,8 @@ The Tailscale CLI is looked for on the Path, then in the Tailscale folder under 
   this Machine only is not in the answer, and nothing counts it. While no phone is subscribed, main reads, follows and times
   nothing for it. Results are not followed even then: they are read at the subscription and every 5 minutes, one Project
   after another, so a new one comes up to 5 minutes late. An answer waits for its sources for 2 seconds in all. What one that
-  takes longer, or cannot be read, told last stands until it answers; its fields are empty only while it never did. An answer
+  takes longer, or cannot be read, told last stands until it answers; its fields are empty only while it never did. `asksRead`
+  says whether the Asks of a Project are all there and read for this answer: only then is an Ask that is missing over. An answer
   of a chat, or the input of a call, over 100,000 characters is not shown: it is too long to be masked whole each time. A
   Project that does not fit the schema goes by its name alone, and the log says so once.
 - **An answer of a newer shape fails on an older build.** The calling side checks a call's answer against the
