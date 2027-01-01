@@ -14,9 +14,9 @@ import { REQUESTS } from './needs'
  * discarded. `lost`: the connection ends in the middle of Stop. `unread`: it cannot read its lists until it is asked for a history
  * the second time. `asks`: its agents ask for each kind of thing, one of them twice. `taken`: somebody at the computer is always
  * faster with an answer. `broken`: the connection ends in the middle of one. `refuses`: it refuses each.
- * `closed`: a chat ends soon after its request was read.
+ * `closed`: a chat ends soon after its request was read. `lively`: its list changes five times in a second.
  */
-export type MadeKind = 'usual' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed'
+export type MadeKind = 'usual' | 'lively' | 'other' | 'empty' | 'stopped' | 'waits' | 'cut' | 'stuck' | 'elsewhere' | 'lost' | 'unread' | 'many' | 'asks' | 'taken' | 'broken' | 'refuses' | 'closed'
 
 /** What the computer answers on a channel; `undefined`: it does not know the channel. An error it throws is its answer too. */
 export type Answers = Map<string, (input: Record<string, unknown>) => unknown>
@@ -164,6 +164,7 @@ export function madeHome(kind: MadeKind, { push, lose }: { push: (channel: strin
     return answer
   }
   const stopped: HomeRun = { ...RUN, status: 'stopped', stoppedByYou: true, endsBy: null, tickets: [] }
+  if (kind === 'lively') setInterval(() => list((one) => ({ ...one, live: one.live.map((each) => (each.state === 'busy' ? { ...each, now: `Reads file ${version}.` } : each)) })), 200)
   let asked = 0
   const channels = {
     'home.watch': (): Answer<typeof homeWatch> => ({ version, result: kind === 'unread' ? { ok: false, error: 'its disk does not answer' } : { ok: true, value: home } }),

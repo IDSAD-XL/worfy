@@ -82,6 +82,11 @@ The pages and what each is opened with are `Pages` in `src/App.tsx`. A new one i
 `navigation.navigate('Need', { computer, project, ask })` where it is opened. `Chat` takes `{ computer, project, node, session, title }`: `node` of a chat worfy runs now,
 `session` the id its history is read by.
 
+**The way back has no words** (`headerBackButtonDisplayMode` in `src/App.tsx`). iOS 27.3 draws a back button with a title twice: it changes with the
+page that goes, then its words vanish and come once more. An app of UIKit alone does the same, so nothing in this app or in React Native can stop it;
+the sign without words is drawn once, and is what iOS itself shows, for example in Settings. A long press on it still names the pages. With a new
+iOS or `react-native-screens`, look at it again before giving a page `headerBackTitle`: `BackTest.swift` refuses one.
+
 ## How an answer is sent
 
 `needs.ts` sends the answers to a permission and a question. A page gives it the answer and draws what became of it:
