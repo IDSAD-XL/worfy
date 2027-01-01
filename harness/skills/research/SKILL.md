@@ -3,7 +3,7 @@ name: research
 description: Use when the user wants a topic researched, docs or API facts gathered from primary sources, or reading delegated to a background agent. Writes the findings as a Markdown file in the repo.
 ---
 
-Spin up a **background agent** to do the research, so you keep working while it reads.
+Spin up a **background agent** to do the research, so you keep working while it reads. Start it with a fresh context window.
 
 Its job:
 

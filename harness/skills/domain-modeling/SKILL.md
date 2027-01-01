@@ -11,7 +11,7 @@ Actively build and sharpen the project's domain model as you design. This is the
 
 In a worfy project the glossary is the file `docs.context` of the project profile (`"${CLAUDE_PLUGIN_ROOT}/bin/profile" --field docs.context.path`) and the ADRs live in `docs.adr_dir`: read `GLOSSARY.md` and `docs/adr/` below as those files, and a missing glossary as `${CLAUDE_PLUGIN_ROOT}/bin/TICKETS.md`, section "Wayfinding operations", says.
 
-Most repos have a single context:
+Most repos have a single [bounded context](https://martinfowler.com/bliki/BoundedContext.html), in the DDD sense:
 
 ```
 /
@@ -50,6 +50,10 @@ When the user uses a term that conflicts with the existing language in `GLOSSARY
 ### Sharpen fuzzy language
 
 When the user uses vague or overloaded terms, propose a precise canonical term. "You're saying 'account': do you mean the Customer or the User? Those are different things."
+
+### Qualify generic nouns
+
+When a generic noun (action, event, status, type) would mean two things in one context, **qualify** it with the concept that owns it: **Message Action**, not **Action**. Across contexts, leave it bare: the context already **qualifies** it.
 
 ### Discuss concrete scenarios
 

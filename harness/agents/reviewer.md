@@ -59,9 +59,8 @@ that the `qmd` index is a snapshot from the start of the session: fresh decision
 its silence proves nothing.
 
 **A separate lens that is rarely assigned but must always be asked: what did the change remove.**
-Implementers' reports tend to be right about what was added and silent about what disappeared — that
-is how a refusal notice and a whole ADR rule were lost. Compare behaviour before and after, not only
-where the ticket is looking.
+Implementers' reports tend to be right about what was added and silent about what disappeared.
+Compare behaviour before and after, not only where the ticket looks.
 
 **Scope — the change, not the code around it.** A finding is about one of three things:
 - a line the diff adds, changes or removes; removed lines are part of the diff, so the question
@@ -76,8 +75,8 @@ scope too: the finding names the changed line that breaks it. An old defect that
 the change, one the change neither causes nor was asked to fix, is not a finding: it goes on a
 separate "outside the diff: …" line, without a severity.
 
-**Two defects that lenses rarely name.** Every reviewer looks for them; if your lens does not cover
-the one you found, it goes on the "outside the lens: …" line.
+**Three defects that lenses rarely name.** Every reviewer looks for them; one your lens does not
+cover goes on the "outside the lens: …" line.
 - **A broken local build or run.** The change renames or adds an environment variable, reads secrets
   from another place, moves a port, or adds a script that has to be run before the project builds,
   starts or passes its tests. The scenario of the finding: a developer pulls the branch, does what
@@ -86,6 +85,7 @@ the one you found, it goes on the "outside the lens: …" line.
 - **A leak from behind a feature flag.** A feature leaks from behind its feature flag or an
   internal-only check when the diff adds a path to it that skips the check: a new route, an export,
   a changed default, a condition that no longer asks the flag. Name the path.
+- **Mock drift.** A mock does what the real dependency never would, so its test proves nothing.
 
 **No unfinished research.** A conclusion that rests on a guess about the other side of a call is
 unfinished: "the client sends X unchecked, which is fine if the server validates it". When the other

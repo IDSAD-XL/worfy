@@ -31,9 +31,9 @@ plugin carries sixteen skills of worfy's own and twenty copied from Matt Pocock'
 | `product-ideas` | The model, when the Product owner asks for ideas or "what next" | Reads the roadmap, specs, open Tickets and the topic, and answers three to five ideas: for whom, why now, a cost in Tickets and how to tell it worked, at least one of them against a named roadmap item. Each idea becomes a Mind map node with `advice: true`; without the Mind map tools the ideas stay in the reply. It drafts no Epic until the owner says yes to an idea |
 | `variants` | `/worfy:variants`, "show me variants", or the model, for a new screen whose layout the person has not described | Offers three directions, one line each, with "Make 3 variants" and "Build without variants", and makes nothing before the answer. Then three [Cards](cards.md) next to each other, each a working page by its own Subagent, all on the same invented data. The person compares them in [focus mode](focus-mode.md), preset Columns, and picks in words ("header of A, list of C"): the parts are put together as a fourth Card, D. What the model would have built alone is written down before the pages and told after the pick. The Project's code is not changed. Without a Canvas, outside worfy, the work goes to `prototype`. A Session without a person and a Subagent are not offered it: they build what the task says. A [Product Session](product-session.md) makes no Cards and prototypes by its own rules |
 
-**Matt Pocock's skills.** Twenty skills are a copy of Matt Pocock's skills, version 1.3.1 of the plugin
-`mattpocock-skills`, under the MIT licence. `harness/skills/THIRD_PARTY.md` names the author, the upstream commit and
-the licence file, and lists every line that differs from 1.3.1. A reference to another skill names it `worfy:<name>`.
+**Matt Pocock's skills.** Twenty skills are a copy of Matt Pocock's skills, a commit of the plugin
+`mattpocock-skills` after version 1.3.2, under the MIT licence. `harness/skills/THIRD_PARTY.md` names the author, the upstream commit and
+the licence file, and lists every line that differs from it. A reference to another skill names it `worfy:<name>`.
 Where a skill asked for its upstream setup skill, it now reads the Project's Ticket folder (`tickets.root` of the
 Profile) as its tracker, with the operations of `harness/bin/TICKETS.md`, and points a Project without a Profile to
 `/worfy:connect-project`. `to-tickets` writes worfy's Ticket header (`Type`, `Status: open`, `Blocked by`) and puts

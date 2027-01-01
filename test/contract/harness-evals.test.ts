@@ -1502,7 +1502,7 @@ describe('harness/evals: reviewer-simplification is the diff the case describes'
   }, process.platform === 'win32' ? ms(53_000) : undefined)
 })
 
-// The cases of the skills copied from mattpocock-skills 1.3.1 (worfy-skills 05). A run installs only
+// The cases of the skills copied from mattpocock-skills (worfy-skills 05). A run installs only
 // the plugin under test, so a case sees the copies under their plugin names, `worfy:<skill>`.
 describe('harness/evals: the cases of the copied skills', () => {
   const SKILL_CASES = CASES.map(([name]) => name).filter((name) => name.startsWith('skill-'))

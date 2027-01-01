@@ -121,7 +121,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/ship-ticket/implementer-early-review.md` when
 
 Steps 5–6 are mandatory in both cases, with exactly these commands, even if the skill did not load:
 5. While you work, run the unit and contract tests of the modules you touch — every test file of
-   each, not the whole `commands.test`; the runs go into the report's `commands`. Before the PR, one
+   each, not the whole `commands.test`; the runs go into the report's `commands`. A mock returns, throws
+   and writes only what the real dependency does: take that from a recorded answer, its types or docs, or
+   a contract test, never from a guess. Before the PR, one
    bare gate fast and, in the same line, its answer about your tree:
    `node "${CLAUDE_PLUGIN_ROOT}/hooks/gate.mjs" fast </dev/null; echo "EXIT=$?"; "${CLAUDE_PLUGIN_ROOT}/bin/verify" --json -C <your tree>; echo "EXIT=$?"`. The gate
    runs lint, typecheck and tests itself: no separate `<commands.verify>`, and no second gate run

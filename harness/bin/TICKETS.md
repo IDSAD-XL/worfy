@@ -625,7 +625,7 @@ folder that holds this file's `bin/`.
   `--force` only when that session is gone.
 - **Resolve**: write the answer under an `## Answer` heading of the ticket, then
   `"${CLAUDE_PLUGIN_ROOT}/bin/ticket" done <epic> <NN>` — the word is `done`, not `resolved` or
-  closed — then append the context pointer (gist and link) to Decisions-so-far in `map.md`. A ticket
+  closed — then add the context pointer (gist and link) under the `## Decisions so far` heading of `map.md`. A ticket
   ruled out of scope is resolved the same way, its answer saying so.
 - **Comments**: append to the ticket file under a `## Comments` heading.
 - **Labels**: none. worfy tickets carry no labels: no triage labels (`needs-triage`,
