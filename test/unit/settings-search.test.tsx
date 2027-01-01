@@ -564,7 +564,8 @@ describe('unsaved edits (worfy-polish ticket 448)', () => {
       expect(question()).toBeNull()
       fireEvent.click(screen.getByTestId('pipeline-save'))
       expect((await screen.findByTestId('pipeline-commit-warning')).textContent).toContain('no commit here')
-      expect([shownTitle(), useSettingsUnsaved.getState().edits, left()]).toEqual(['Pipeline', null, [['Workflow', 'Pipeline -', 'Pull requests 1']]])
+      // The editor lets go of its edits in an effect after the render that shows the warning.
+      await waitFor(() => expect([shownTitle(), useSettingsUnsaved.getState().edits, left()]).toEqual(['Pipeline', null, [['Workflow', 'Pipeline -', 'Pull requests 1']]]))
       search('digest ')
       expect(shownTitle()).toBe('Pull requests')
     })
