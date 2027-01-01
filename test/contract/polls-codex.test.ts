@@ -159,7 +159,7 @@ function codex({ refused = false }: { refused?: boolean } = {}) {
   }
 }
 
-const states = (events: readonly AgentEvent[]): [string, string][] => [...pollReader()(events, true).values()].map(({ round, state }) => [round.questions.map(({ title }) => title).join(', '), state.kind])
+const states = (events: readonly AgentEvent[]): [string, string][] => [...pollReader()(events).values()].map(({ round, state }) => [round.questions.map(({ title }) => title).join(', '), state.kind])
 
 describe('a round of questions of a Codex Session', () => {
   it('is a poll after /worfy:grill-me, and a round of a file the shell showed is text, live and from the history; Codex gets the messages of the person alone', async () => {
@@ -173,7 +173,7 @@ describe('a round of questions of a Codex Session', () => {
 
     const past = mainThreadEvents(await h.history.read(THREAD, root))
     expect(states(past)).toEqual(states(h.chat()))
-    expect([...pollReader()(past, true).keys()]).toEqual([...pollReader()(h.chat(), true).keys()])
+    expect([...pollReader()(past).keys()]).toEqual([...pollReader()(h.chat()).keys()])
     // Without the output of the command that read the file, the same message is a poll: the output is what tells.
     expect(states(past.filter((event) => event.type !== 'tool_result'))).toEqual([['Storage, Retries', 'answered'], ['Price', 'open']])
 
@@ -182,12 +182,12 @@ describe('a round of questions of a Codex Session', () => {
     expect(h.sent()[0]?.params?.developerInstructions ?? null).toBeNull()
   })
 
-  it('is one by the command that read the skill alone, when the model took it by itself', async () => {
+  it('is one whether or not its history tells of a skill (worfy-polish ticket 625)', async () => {
     const h = codex()
     await h.turn(`/worfy:grill-me ${PLAN}`)
     const asked = h.chat().filter((event) => event.type !== 'notice')
     expect(states(asked)).toEqual([['Storage, Retries', 'open']])
-    expect(states(asked.filter((event) => event.type !== 'tool_use'))).toEqual([])
+    expect(states(asked.filter((event) => event.type !== 'tool_use'))).toEqual([['Storage, Retries', 'open']])
   })
 
   it('waits in Needs you until it is answered; one the agent repeated from a file does not', async () => {

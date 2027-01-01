@@ -227,7 +227,7 @@ export function createChats({
     const asking = new Set(asked.flatMap(({ toolUseId }) => (toolUseId === null ? [] : [toolUseId])))
     const now = drafts.get(place).sent
     open.sent = now
-    const { lines, now: doing } = open.lines({ events, first, whole, approved: chat.log.approved, subagents: chat.log.steps, turn: turn && live !== null, asking, queue, sent: now && { text: now.text, at: now.at, state: now.state } })
+    const { lines, now: doing } = open.lines({ events, first, approved: chat.log.approved, subagents: chat.log.steps, turn: turn && live !== null, asking, queue, sent: now && { text: now.text, at: now.at, state: now.state } })
     open.view = {
       lines,
       read: open.read,

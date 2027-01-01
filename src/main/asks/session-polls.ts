@@ -1,6 +1,6 @@
 // The round of questions a Session waits with (worfy-live-blocks ticket 06): what Needs you says of a Session that asked
 // in its text. The chat draws such a round as a poll, and the reader that decides it there (src/shared/polls/read-polls.ts)
-// decides it here, over the same history: what the Session read before it, and whether it called the skill that asks so.
+// decides it here, over the same history: what the Session read before it.
 //
 // The round stands while the chat shows an open poll: from the end of the turn that asked it until the person says
 // something or a newer round takes its place. What else the agent writes or does meanwhile changes nothing: an Orchestrator
@@ -8,11 +8,11 @@
 //
 // Main keeps no history of a Session, so the history is read from Claude Code's transcript, or asked of Codex (ticket 07;
 // history-reads.ts), for each message that looks like a round; what is kept of it is the numbers and titles of the questions and a time,
-// never the text (PollFold). A Session with no transcript yet has what worfy heard of it: whether the skill was called.
+// never the text (PollFold).
 import type { AgentEvent } from '../../shared/agent/events'
 import { quoteAnchor } from '../../shared/agent/quoted-message'
 import { isAnswer, parseAnswer } from '../../shared/polls/answer'
-import { callsSkill, isOwnText, pollReader, saidIn, tellsOfPolls, type ShownPoll } from '../../shared/polls/read-polls'
+import { isOwnText, pollReader, saidIn, tellsOfPolls, type ShownPoll } from '../../shared/polls/read-polls'
 import { parseRound } from '../../shared/polls/round'
 import { mainThreadEvents, parseTranscriptLines } from '../../shared/transcript/parse'
 import { lastLinesOf, readNewLines, type TailCursor } from '../claude-home/tail'
@@ -37,11 +37,9 @@ export interface PollFold {
    * an answer that comes late, from a poll opened again: it is theirs, and leaves a newer round open.
    */
   asked: readonly AskedRound[]
-  /** Whether the skill was called, as far as worfy heard. */
-  called: boolean
 }
 
-const NOTHING: PollFold = { asked: [], called: false }
+const NOTHING: PollFold = { asked: [] }
 
 /** How many rounds of a Session are kept. */
 const KEPT_ROUNDS = 20
@@ -81,7 +79,6 @@ const endsTurn = (event: AgentEvent): boolean => event.type === 'result' || (eve
 
 /** The fold after one more event of the Session. The same fold when the event says nothing of its rounds. */
 export function pollAfter(fold: PollFold, event: AgentEvent, now: number): PollFold {
-  if (!fold.called && callsSkill(event)) return { ...fold, called: true }
   if (isOwnText(event)) {
     const round = roundIn(event)
     return round === null ? fold : { ...fold, asked: [...fold.asked, round].slice(-KEPT_ROUNDS) }
@@ -100,8 +97,8 @@ export function pollAfter(fold: PollFold, event: AgentEvent, now: number): PollF
 /** Whether a line of a transcript is a message to the agent, the person's or not: no result of a tool. */
 const isMessage = (line: string): boolean => (line.includes('"type":"user"') && !line.includes('"tool_use_id"')) || line.includes('"queued_command"')
 
-/** What any other line that tells the reader anything holds: the mark or a number of a question, or the name of the skill. */
-const TELLING = /❓|\\u2753|q\d|grilling/i
+/** What any other line that tells the reader anything holds: the mark or a number of a question. */
+const TELLING = /❓|\\u2753|q\d/i
 
 /** The events of `lines` that tell the reader anything. */
 const pollEventsIn = (lines: readonly string[]): AgentEvent[] => mainThreadEvents(parseTranscriptLines(lines.filter((line) => TELLING.test(line) || isMessage(line)))).filter(tellsOfPolls)
@@ -139,13 +136,11 @@ async function pollEvents(path: History, own: readonly OwnMessage[] = []): Promi
   }
 }
 
-const SKILL_CALLED: AgentEvent = { type: 'tool_use', id: 'called', name: 'Skill', input: { skill: 'grilling' }, parentToolUseId: null }
-
 /** Whether the chat of the Session shows the round of `event`, its last message, as a poll to answer. */
-export async function showsPoll(path: History | null, event: TextEvent, called: boolean): Promise<boolean> {
+export async function showsPoll(path: History | null, event: TextEvent): Promise<boolean> {
   const before = path === null ? [] : await pollEvents(path)
   // The file may have the message already: the reader takes the later one of the two.
-  return pollReader()([...(called ? [SKILL_CALLED] : []), ...before, event], true).get(quoteAnchor(event.messageId, event.text))?.state.kind === 'open'
+  return pollReader()([...before, event]).get(quoteAnchor(event.messageId, event.text))?.state.kind === 'open'
 }
 
 /**
@@ -218,17 +213,17 @@ export async function roundsAsked(path: History, now: number, turnGoesOn: boolea
   if (typeof path !== 'string') {
     const events = await pollEvents(path, own)
     const turns = turnsIn(path)
-    return roundsOf(events, [...pollReader()(events, true)], (messageId) => turns.get(messageId), now, turnGoesOn)
+    return roundsOf(events, [...pollReader()(events)], (messageId) => turns.get(messageId), now, turnGoesOn)
   }
   const read = (lines: readonly string[]): AgentEvent[] => pollEventsIn(lines).map(withOwn(own))
   const tail = await lastLinesOf(path, (window) => read(window).some(settles), SEARCHED_BYTES, 'stop')
   if (tail === null) return []
   // Without the beginning the reader takes a round for a poll sooner, never later: none open here is none at all.
   let events = read(tail.lines)
-  let polls = [...pollReader()(events, false)]
+  let polls = [...pollReader()(events)]
   if (polls.some(([, { state }]) => state.kind === 'open')) {
     events = await pollEvents(path, own)
-    polls = [...pollReader()(events, true)]
+    polls = [...pollReader()(events)]
   }
   const turns = turnsOf(tail.lines)
   const turnOf = (messageId: string): TurnTold | undefined => {
@@ -350,7 +345,7 @@ export class SessionPolls {
     const before = this.folds.get(sessionId) ?? NOTHING
     const after = pollAfter(before, event, this.parts.now())
     if (after !== before) this.folds.set(sessionId, after)
-    if (isOwnText(event) && round !== null) this.find(sessionId, round.questions, event, after.called)
+    if (isOwnText(event) && round !== null) this.find(sessionId, round.questions, event)
     return (waits(before) || waits(after)) && (after !== before || event.type === 'queue')
   }
 
@@ -438,7 +433,7 @@ export class SessionPolls {
   }
 
   /** Finds out whether the chat shows the round `questions` of `event`, and drops it when not. */
-  private find(sessionId: string, questions: AskedRound['questions'], event: TextEvent, called: boolean): void {
+  private find(sessionId: string, questions: AskedRound['questions'], event: TextEvent): void {
     /** Takes the answer in; the id the Session has by now, undefined once it is forgotten. */
     const found = (shows: boolean): string | undefined => {
       const [id, fold] = [...this.folds].find(([, { asked }]) => asked.some((round) => round.questions === questions)) ?? []
@@ -452,7 +447,7 @@ export class SessionPolls {
     if (history === null) return void found(false)
     void history
       .transcript()
-      .then((path) => showsPoll(path, event, called))
+      .then((path) => showsPoll(path, event))
       .then(found)
       .catch((error: unknown) => {
         this.parts.log(`[asks] the history of ${sessionId} could not be read`, error)

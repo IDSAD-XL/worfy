@@ -66,7 +66,7 @@ export function chatPollReader(): (conversation: readonly ConversationMessage[])
       const next = line === 'not-continued' ? conversation.findIndex((message, index) => index >= from && message.who === 'you') : -1
       const reader = readers.get(first.id) ?? pollReader()
       readers.set(first.id, reader)
-      const read = reader([...part, ...(next < 0 ? [] : [next])].flatMap((index) => eventsOf(conversation, index)), false)
+      const read = reader([...part, ...(next < 0 ? [] : [next])].flatMap((index) => eventsOf(conversation, index)))
       for (const [anchor, poll] of read) polls.set(anchor, at === conversation.length ? poll : { ...poll, state: above(poll.state) })
     }
     return polls

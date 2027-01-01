@@ -39,8 +39,7 @@ describe('the samples of the check on models', () => {
     it(`stays text: ${sample.name}`, () => {
       const read = parseRound(sample.text)
       const copy = read.kind === 'round' && (sample.foreign ?? []).some((text) => standsIn(read, text))
-      // A Session that never called the skill is known by its history: test/unit/poll-read.test.ts.
-      if (sample.skillCalled !== false) expect(read.kind === 'none' || copy).toBe(true)
+      expect(read.kind === 'none' || copy).toBe(true)
     })
   }
 })

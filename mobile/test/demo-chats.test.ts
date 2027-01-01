@@ -21,7 +21,7 @@ function computer(kind = 'usual') {
   return { told, changes, drop, lose, call }
 }
 const at = (sessionId: string) => ({ projectRoot: '/Users/user/work/returns-shop', sessionId, brief: true })
-const linesOf = ({ call }: ReturnType<typeof computer>, session: string): readonly ChatLine[] => chatLines()({ events: call(claudeHomeTranscript, { ...at(session), back: { bytes: READ.end } }).events, first: 0, whole: true, turn: true, asking: new Set(), queue: { items: [], paused: false }, sent: null }).lines
+const linesOf = ({ call }: ReturnType<typeof computer>, session: string): readonly ChatLine[] => chatLines()({ events: call(claudeHomeTranscript, { ...at(session), back: { bytes: READ.end } }).events, first: 0, turn: true, asking: new Set(), queue: { items: [], paused: false }, sent: null }).lines
 
 describe('the made-up chats', () => {
   it.each(['live-list', 'live-mail', 'live-label', 'live-returns-orchestrator', 'live-wick'])('%s is followed and read as a real one', (session) => {

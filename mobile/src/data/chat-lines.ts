@@ -54,8 +54,6 @@ export interface ChatParts {
   /** In the order of the conversation, and the place of the first in the whole Session. */
   events: readonly AgentEvent[]
   first: number
-  /** `events` begin where the Session does. */
-  whole: boolean
   approved?: ApprovedCalls | undefined
   /** The latest events of each Subagent, which are not among `events`. */
   subagents?: SubagentSteps | undefined
@@ -144,9 +142,9 @@ export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[];
   let lineOf = new Map<string, string>()
   let last: readonly ChatLine[] = []
 
-  return ({ events, first, whole, approved, subagents, turn, asking, queue, sent }) => {
+  return ({ events, first, approved, subagents, turn, asking, queue, sent }) => {
     const statuses = agentStatusLines(status(events, first), subagents)
-    const found = polls(events, whole)
+    const found = polls(events)
     const lines: ChatLine[] = []
 
     const calls = (row: Extract<TranscriptItem, { kind: 'tools' }>): void => {

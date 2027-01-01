@@ -137,7 +137,7 @@ describe('find over masked values', () => {
     ]
     function Chat() {
       const log = useRef<HTMLDivElement>(null)
-      const polls = usePolls({ events, whole: true, session: 'p/n/s', sessionId: 's', refusal: null })
+      const polls = usePolls({ events, session: 'p/n/s', sessionId: 's', refusal: null })
       const find = useTranscriptFind({ events, firstIndex: 0, compact: false, source: undefined, log, polls })
       return (
         <PollsContext.Provider value={polls}>

@@ -1439,7 +1439,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect(rounds(window).map((ask) => [ask.text, ask.since])).toEqual([['2 questions: Price, Retries', T0 + HOUR]])
   })
 
-  it('no Ask for a round copied from a file, one asked without the skill, or one of a Session that has no history to read', async () => {
+  it('no Ask for a round copied from a file, or one of a Session that has no history to read; one asked without a skill gives its Ask', async () => {
     const h = standIns()
     const { window } = await start(h)
     writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, { type: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-read', content: `# Notes\n\n${ROUND}` }] }))
@@ -1452,13 +1452,14 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     h.session('p1', text(ROUND))
     h.session('p1', done(T0 + SECOND))
     await settle()
-    expect(rounds(window)).toEqual([])
-    h.others.add('p1')
-    h.session('p1', SKILL)
-    h.session('p1', text(ROUND, 'm-2'))
-    h.session('p1', done(T0 + SECOND))
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Storage, Retries' }])
+    h.sessions.push({ sessionId: 'p2', sdkSessionId: 'p2', cwd: projects[0]!.path, state: 'idle' })
+    h.others.add('p2')
+    h.session('p2', SKILL)
+    h.session('p2', text(ROUND, 'm-2'))
+    h.session('p2', done(T0 + SECOND))
     await settle()
-    expect(rounds(window)).toEqual([])
+    expect(rounds(window)).toHaveLength(1)
   })
 
   it('a Codex Session with a round gives an Ask, which goes with the answer; not for a round its shell showed (worfy-live-blocks ticket 07)', async () => {

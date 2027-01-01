@@ -668,7 +668,7 @@ or cancelled: it is there after a Subagent's window, another view or another Ses
 same. A window that reloads starts the card empty. When Masking could not check what was typed, the answer does not go, and
 the card shows why with «Send as is» ([Masking](masking.md), "Settings that cannot be read").
 
-**Polls.** A round of questions of `/grill-me`, `/grill-with-docs` or `/wayfinder` is drawn as a poll in the chat of a
+**Polls.** A round of questions of `/grill-me`, `/grill-with-docs` or `/wayfinder`, and one the agent asks in the same format by itself, is drawn as a poll in the chat of a
 Session, of Claude Code and of Codex alike, and of a Product Session. Every question of the round is on screen with its number, its text and the
 agent's advice. Options stand one under another as lines of text, and only the chosen one has a frame. The option the
 advice names carries the mark "Advice", with the reason under it, without the option's letter. Advice

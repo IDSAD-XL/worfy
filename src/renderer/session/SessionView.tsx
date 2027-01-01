@@ -437,12 +437,10 @@ export function SessionPanel({ projectId, projectName, nodeId, blocks, workSecti
   // its Vendor and the Vendor's id of it.
   const masking = claudeSessionId === null || !isVendorId(conversationVendor) ? null : { vendor: conversationVendor, id: claudeSessionId }
 
-  // A round of questions in the chat is a poll (../polls/Poll.tsx), whoever's agent asked it; `whole`: the events begin
-  // where the Session does, so a skill not called in them was not called.
+  // A round of questions in the chat is a poll (../polls/Poll.tsx), whoever's agent asked it.
   const polls = usePolls({
     events,
     latest: () => withRecords(joinPastAndLive(past.events, sessionId === null ? live : (useSessionLogs.getState().logs[sessionId]?.events ?? live)), records),
-    whole: !pastControl && log.first === 0 && (transcriptId === undefined || (past.loaded && past.first <= 0)),
     // Under the id the comments on quotes are kept by. Before a Session has one, its agent has said nothing.
     session: quotesKey,
     sessionId,

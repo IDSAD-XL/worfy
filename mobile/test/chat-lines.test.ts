@@ -12,7 +12,7 @@ const says = (text: string, messageId = `m${clock}`): AgentEvent => at({ type: '
 const calls = (id: string, name: string, input: object = {}): AgentEvent => at({ type: 'tool_use', id, name, input, parentToolUseId: null })
 const gives = (id: string, content = 'ok', isError = false): AgentEvent => at({ type: 'tool_result', toolUseId: id, content, isError, parentToolUseId: null })
 const result = (over: object = {}): AgentEvent => at({ type: 'result', subtype: 'success', isError: false, error: null, text: null, costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, terminalReason: null, interrupted: false, ...over })
-const parts = (events: AgentEvent[], over: Partial<ChatParts> = {}): ChatParts => ({ events, first: 0, whole: true, turn: false, asking: new Set(), queue: { items: [], paused: false }, sent: null, ...over })
+const parts = (events: AgentEvent[], over: Partial<ChatParts> = {}): ChatParts => ({ events, first: 0, turn: false, asking: new Set(), queue: { items: [], paused: false }, sent: null, ...over })
 const linesOf = (events: AgentEvent[], over: Partial<ChatParts> = {}): readonly ChatLine[] => chatLines()(parts(events, over)).lines
 
 const ROUND = 'Two things first.\n\n\u2753 **Q1** - **Which list comes first**: the open or the closed one?\n\n\u27a1\ufe0f The open one.\n\n---\n\n\u2753 **Q2** - **Names**: is a name shown?\n\n\u27a1\ufe0f Yes.'
@@ -134,7 +134,7 @@ describe('the lines of a chat', () => {
   it('the line of steps a chat begins with stays the same line when older steps come before them', () => {
     const read = chatLines()
     const events = [calls('t2', 'Bash'), gives('t2'), says('Sorted.')]
-    const { lines } = read(parts(events, { first: 10, whole: false }))
+    const { lines } = read(parts(events, { first: 10 }))
     const older = [me('Sort the list'), calls('t1', 'Read'), gives('t1')]
     const all = read(parts([...older, ...events], { first: 7 })).lines
     expect(all.map(({ kind }) => kind)).toEqual(['me', 'steps', 'text'])

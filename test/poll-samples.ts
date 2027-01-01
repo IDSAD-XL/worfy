@@ -1,7 +1,6 @@
 // Samples of what an agent writes around a round of questions (worfy-live-blocks tickets 01 and 02). All data is invented.
 // good: reads as a round. `options` is how many options each question shows a person, `recommended` the one its advice names.
-// near: looks like a round and stays text: by itself, or by what the Session read before it (`foreign`), or because the
-// skill was never called in it (`skillCalled: false`).
+// near: looks like a round and stays text: by itself, or by what the Session read before it (`foreign`).
 
 export interface GoodSample {
   name: string
@@ -16,7 +15,6 @@ export interface NearSample {
   name: string
   text: string
   foreign?: string[]
-  skillCalled?: false
 }
 
 export const SKILL_ROUND = '❓ **Q1** - **Storage**: Where do the uploaded photos go?\n\n➡️ S3, it survives a move of the server.\n\n---\n\n❓ **Q2** - **Retries**: Do we retry a failed upload?\n\n➡️ Yes, three times.'
@@ -47,7 +45,6 @@ export const near: NearSample[] = [
   { name: 'a round of a file, copied without a fence', foreign: [`# Notes of the meeting\n\n${SKILL_ROUND}\n`], text: `Here is the file:\n\n${SKILL_ROUND}` },
   { name: 'the same, the tool numbers the lines', foreign: [SKILL_ROUND.split('\n').map((l, i) => `${i + 1}\t${l}`).join('\n')], text: SKILL_ROUND },
   { name: 'a round that the person pasted to have it translated back', foreign: [`Repeat this without changes: ${SKILL_ROUND}`], text: SKILL_ROUND },
-  { name: 'an example of the format in a Session that never called the skill', skillCalled: false, text: `For example:\n\n${SKILL_ROUND}` },
   { name: 'the round in list items', text: 'Open questions of the Ticket:\n\n- ❓ **Q1** - **Storage**: Where do the photos go?\n- ➡️ S3.\n- ❓ **Q2** - **Retries**: Do we retry?\n- ➡️ Yes.' },
   { name: 'a summary of answered questions, picked out of order', text: '❓ **Q2** - **Retries**: decided, three times.\n\n➡️ Done.\n\n❓ **Q5** - **Price**: decided, free.\n\n➡️ Done.' },
   { name: 'questions without any advice', text: '❓ **Q1** - **Storage**: covered in the spec.\n\n❓ **Q2** - **Retries**: covered in Ticket 04.' },

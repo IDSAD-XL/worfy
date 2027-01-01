@@ -40,7 +40,7 @@ interface ChatProps {
 }
 
 function Chat({ events, refusal = null, latest, queued }: ChatProps) {
-  const polls = usePolls({ events, whole: true, session: 'p/n/s1', sessionId: 's1', refusal, queued, ...(latest === undefined ? {} : { latest }) })
+  const polls = usePolls({ events, session: 'p/n/s1', sessionId: 's1', refusal, queued, ...(latest === undefined ? {} : { latest }) })
   return (
     <PollsContext.Provider value={polls}>
       <Transcript events={events} sessionId="s1" />
@@ -105,7 +105,7 @@ const sendAll = async () => {
 }
 
 describe('a poll in a chat that is no Session', () => {
-  const [[anchor, shown]] = [...pollReader()(ASKED, true)] as [[string, ReturnType<ReturnType<typeof pollReader>> extends ReadonlyMap<string, infer Shown> ? Shown : never]]
+  const [[anchor, shown]] = [...pollReader()(ASKED)] as [[string, ReturnType<ReturnType<typeof pollReader>> extends ReadonlyMap<string, infer Shown> ? Shown : never]]
   const alone = (state: PollState, send?: PollsHere['send']) => {
     const polls = new Map([[anchor, { ...shown, state }]])
     const here: PollsHere = { polls, now: () => polls, session: 'assistant', sessionId: 'chat', refusal: null, queued: null, ...(send === undefined ? {} : { send }) }
@@ -788,7 +788,7 @@ describe('«Send answers»', () => {
     cleanup()
     // The first render with the message, before the store lets the answers go.
     const events = [...ASKED, person(masked)]
-    const polls = pollReader()(events, true)
+    const polls = pollReader()(events)
     render(
       <PollsContext.Provider value={{ polls, now: () => polls, session: 'p/n/s1', sessionId: 's1', refusal: null, queued: [] }}>
         <Transcript events={events} sessionId="s1" />

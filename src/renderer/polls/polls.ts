@@ -29,22 +29,20 @@ interface PollsOptions extends Pick<PollsHere, 'sessionId' | 'refusal'> {
   events: readonly AgentEvent[]
   /** The events as they are now, not as of the last render; absent: `events`. */
   latest?: () => readonly AgentEvent[]
-  /** The events begin where the Session does. */
-  whole: boolean
   /** Null: the Session has no polls. */
   session: string | null
   queued?: readonly string[] | null | undefined
 }
 
 /** The polls of the Session `events` belong to; null for one that has none. */
-export function usePolls({ events, latest, whole, session, sessionId, refusal, queued = null }: PollsOptions): PollsHere | null {
+export function usePolls({ events, latest, session, sessionId, refusal, queued = null }: PollsOptions): PollsHere | null {
   const [read] = useState(pollReader)
-  const polls = useMemo(() => (session === null ? null : read(events, whole)), [read, events, whole, session])
-  const fresh = useRef({ events: () => events, whole, polls })
+  const polls = useMemo(() => (session === null ? null : read(events)), [read, events, session])
+  const fresh = useRef({ events: () => events, polls })
   useLayoutEffect(() => {
-    fresh.current = { events: latest ?? (() => events), whole, polls }
+    fresh.current = { events: latest ?? (() => events), polls }
   })
-  const now = useCallback(() => read(fresh.current.events(), fresh.current.whole), [read])
+  const now = useCallback(() => read(fresh.current.events()), [read])
   useEffect(() => {
     if (session !== null && sessionId !== null) noteLivePolls(sessionId, session)
   }, [session, sessionId])
