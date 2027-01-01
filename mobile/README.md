@@ -180,7 +180,7 @@ xcrun simctl ui "iPhone 17" content_size accessibility-extra-large
 With those letters two texts have no room beside each other: `useStacked` of `src/kit/theme.ts` says when the second goes under the first.
 
 The app opens with a made-up computer when `WORFY_DEMO=1` stands in its environment; its pairing code is 123456. Other values show other states: `off`, `read`,
-`away`, `two`, `found`, `stopped`, `cut`, `many` (20 Projects and 200 earlier chats), `long` (a chat of 1 MB), `talks` (an agent that does not stop), `asks` (each kind of request, `src/demo/needs.ts`), `closed` (a chat ends while its page is open) and the rest of `SCENES` in `src/demo/computer.ts`.
+`away`, `two`, `found`, `stopped`, `cut`, `many` (20 Projects and 200 earlier chats), `long` (a chat of 1 MB), `lines` (a message and a file of 5,000 lines each), `talks` (an agent that does not stop), `asks` (each kind of request, `src/demo/needs.ts`), `closed` (a chat ends while its page is open) and the rest of `SCENES` in `src/demo/computer.ts`.
 
 With `WORFY_MEASURE=1`, also on a phone with a real computer, the head of a chat says how soon its text was there: "Text after 73 ms: 510 KB came after 25 ms, were
 read in 22 ms and drawn in 27 ms". The time runs from the beginning of the page. An app on a phone gets it so:

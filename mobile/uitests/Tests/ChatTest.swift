@@ -210,8 +210,9 @@ final class ChatTest: DemoHands {
     try shot("chat-long")
     let load = app.buttons["Load earlier"]
     // A finger that throws the list: it is long. iOS calls the button hittable while it is still above the edge of the list: so on
-    // to the very top. With the largest letters the way is three times as long. Without this a tap would jump there by itself.
-    for _ in 0..<200 where !load.isHittable { app.swipeDown(velocity: .fast) }
+    // to the very top. Without the check a tap would jump there by itself. With the largest letters the way has some three hundred of these:
+    // there testTheBeginningIsReachedInOneJump is the one that looks.
+    for _ in 0..<100 where !load.isHittable { app.swipeDown(velocity: .fast) }
     XCTAssertTrue(load.isHittable, "The beginning did not come")
     for _ in 0..<3 { app.swipeDown(velocity: .fast) }
     // The list comes to rest.
