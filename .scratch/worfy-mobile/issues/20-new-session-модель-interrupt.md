@@ -18,8 +18,11 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 ## Готово, когда
 
 - [ ] отказ на любом из трёх вызовов (создать, модель, сообщение) не теряет текст и не создаёт второй Session при повторе;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs mobile/test/new-session.test.ts --config mobile/vitest.config.ts --repeats 9` exit 0 · mac - · 713de2e5e56c9e43509d3d69484fd0bc87a1034f
 - [ ] Interrupt с фоновыми задачами говорит, сколько их, и шлёт `endTasks`;
+  - evidence: test-run pass · `npm run uitest` NewSessionTest with large text, exit 0 · mac - · 713de2e5e56c9e43509d3d69484fd0bc87a1034f
 - [ ] worfy без `sessions.models`: строки Model нет, остальное работает.
+  - evidence: test-run pass · `npm run uitest` NewSessionTest/testAnOlderWorfyAndReadOnly exit 0 · mac - · 713de2e5e56c9e43509d3d69484fd0bc87a1034f
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
 
 ## Итог
