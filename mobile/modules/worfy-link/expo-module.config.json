@@ -1,1 +1,1 @@
-{ "platforms": ["apple"], "apple": { "modules": ["WorfyLinkModule"] } }
+{ "platforms": ["apple"], "apple": { "modules": ["WorfyLinkModule", "WorfyPushModule"], "appDelegateSubscribers": ["PushDelegate"] } }

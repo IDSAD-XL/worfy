@@ -65,7 +65,7 @@ export interface HomeParts {
   projects: () => readonly (HomeListed & { readonly localOnly?: true })[]
   onProjectsChange: (listener: () => void) => () => void
   paused: (projectId: string) => boolean
-  asks: () => Pick<AsksHub, 'subscribe' | 'unsubscribe' | 'list'>
+  asks: () => Pick<AsksHub, 'subscribe' | 'unsubscribe' | 'list' | 'whole'>
   sessions: () => MaskedSessions & Pick<SessionRegistry, 'observe'>
   /** The views of the Project's Session Nodes, those of closed Sessions too. */
   chats: (projectId: string) => readonly ChatView[]
@@ -176,19 +176,21 @@ export function homeSources(parts: HomeParts): HomeSources {
   /**
    * What `read` answers of `what`; what was known last, else `empty`, when it fails and when it takes longer than the answer
    * waits. A read that takes longer goes on: no other of the same begins beside it, and once it is there the Project is told
-   * of, and the next answer takes it without a read, unless something changed since it began.
+   * of, and the next answer takes it without a read, unless something changed since it began. `older` makes of a value that was
+   * not read for this answer what the answer has of it.
    */
-  const within = async <T>({ projectId, since, fresh: freshly }: Asking, what: string, read: () => Promise<T>, empty: T): Promise<T> => {
+  const within = async <T>({ projectId, since, fresh: freshly }: Asking, what: string, read: () => Promise<T>, empty: T, older: (known: T) => T = (known) => known): Promise<T> => {
     const { sources, changes } = heard
     const source: Source = sources.get(what) ?? { reading: false, late: null }
     sources.set(what, source)
-    const last = (): T => (source.known === undefined ? empty : (source.known.value as T))
+    const known = (): T => (source.known === undefined ? empty : (source.known.value as T))
+    const last = (): T => older(known())
     const count = (): number => changes.get(projectId) ?? 0
     if (source.reading) return last()
     const { late } = source
     source.late = null
     const began = count()
-    if (late === began && !freshly) return last()
+    if (late === began && !freshly) return known()
     source.reading = true
     let over = false
     const answer = (async () => read())().then(
@@ -473,13 +475,22 @@ export function homeSources(parts: HomeParts): HomeSources {
         heard.asks.delete(id)
         heard.schedules = null
       }
-      const [asks, model, chats] = await Promise.all([
-        within<readonly Ask[]>(asking, `the Asks of ${id}`, async () => heard.asks.get(id) ?? (await parts.asks().list(id, words)).asks, []),
+      const [{ asks, asksRead }, model, chats] = await Promise.all([
+        within<Pick<HomeFacts, 'asks' | 'asksRead'>>(
+          asking,
+          `the Asks of ${id}`,
+          async () => {
+            const list = heard.asks.get(id) ?? (await parts.asks().list(id, words)).asks
+            return { asks: list, asksRead: parts.asks().whole(id) }
+          },
+          { asks: [], asksRead: false },
+          (known) => ({ ...known, asksRead: false }),
+        ),
         modelOf(project, asking),
         chatsOf(project, asking),
       ])
       const { run, runAt } = await runFacts(project, asking, model, asks)
-      return { paused: parts.paused(id), asks, run, runAt, ...chats, finished: finishedOf(model?.tickets ?? []), results: heard.results.get(id) ?? [], next: nextOf(id) }
+      return { paused: parts.paused(id), asks, asksRead, run, runAt, ...chats, finished: finishedOf(model?.tickets ?? []), results: heard.results.get(id) ?? [], next: nextOf(id) }
     },
   }
 }

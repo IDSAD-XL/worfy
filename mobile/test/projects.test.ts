@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest'
 import type { HomeAsk, HomeProjectShown } from '../../src/shared/home/read'
 import type { HomeChat, HomeRun } from '../../src/shared/ipc/home'
 import type { ComputerHome } from '../src/data/home'
-import { chatsPage, EARLIER_MAX, emptyWords, isNamed, isOld, oldWords, projectsPage, sameRow } from '../src/data/projects'
+import { chatPage, chatsPage, EARLIER_MAX, emptyWords, isNamed, isOld, oldWords, projectsPage, sameRow } from '../src/data/projects'
 import type { ComputerView } from '../src/link/computers'
 
 const computer = (id: string, name: string, over: Partial<ComputerView> = {}): ComputerView => ({ id, name, state: 'on', slow: false, justLost: false, why: '', access: 'all', sleeping: false, lastSeen: 1, address: '', build: '1', nearby: false, epoch: 1, ...over })
-const project = (name: string, over: Partial<HomeProjectShown> = {}): HomeProjectShown => ({ id: name, name, path: `/home/user/${name}`, paused: false, at: 5, asks: [], asksMore: 0, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over })
+const project = (name: string, over: Partial<HomeProjectShown> = {}): HomeProjectShown => ({ id: name, name, path: `/home/user/${name}`, paused: false, at: 5, asks: [], asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over })
 const chat = (nodeId: string, over: Partial<HomeChat> = {}): HomeChat => ({ nodeId, sessionId: `live-${nodeId}`, sdkSessionId: `sdk-${nodeId}`, kind: 'session', title: `Chat ${nodeId}`, state: 'idle', at: 5, now: null, tasks: 0, ...over })
 const run: HomeRun = { epic: 'returns', status: 'running', stopping: false, stoppedByYou: false, cutOff: false, waitingFor: null, resumesAt: null, wave: 4, waves: 6, done: 3, total: 8, endsBy: null, tickets: [] }
 const ask = (id: string, node: string | null, over: object = {}): HomeAsk => ({ known: true, id, verb: 'Answer', kind: 'session-question', title: `Asks ${id}`, text: 'Which plan?', since: 3, target: node === null ? { kind: 'run', runId: 'r', epic: 'returns' } : { kind: 'session', sessionId: `live-${node}` }, answerHere: true, sent: null, ...over }) as HomeAsk
@@ -159,5 +159,29 @@ describe('the chats of a Project', () => {
     expect(page.earlier).toHaveLength(EARLIER_MAX)
     expect(page.earlier[0]).toMatchObject({ title: `Session ${EARLIER_MAX + 6}`, pale: true })
     expect(names(chatsPage(project('lantern'), null).earlier)).toEqual([])
+  })
+})
+
+describe('the page of one chat', () => {
+  const all = project('lantern', {
+    orchestrator: chat('o', { kind: 'orchestrator', title: '', state: 'busy' }),
+    live: [chat('asks', { tasks: 1 }), chat('late', { state: 'needs_permission', now: 'npm install' }), chat('stuck'), chat('works', { state: 'busy', tasks: 2 }), chat('over', { state: 'closed' })],
+    asks: [ask('1', 'asks'), ask('2', 'asks', { verb: 'Allow', kind: 'permission' }), ask('3', 'stuck', { verb: 'Resume', kind: 'run-failed' })],
+  })
+  const at = (node: string | null, session: string | null = null) => chatPage(all, { node, session })
+
+  it('is found by its Node or by its history, and says how it is', () => {
+    expect(at('works')).toEqual({ title: 'Chat works', orchestrator: false, tone: 'works', word: 'Works, 2 background tasks', live: true, needs: [] })
+    expect(at(null, 'sdk-works')).toEqual(at('works'))
+    expect(at('o')).toMatchObject({ title: 'Orchestrator', orchestrator: true, live: true })
+    expect(at('over')).toMatchObject({ word: 'Closed', live: false })
+    expect(at(null, 'sdk-gone')).toEqual({ title: '', orchestrator: false, tone: 'quiet', word: 'Closed', live: false, needs: [] })
+    expect(at(null, null)).toMatchObject({ title: '' })
+  })
+
+  it('has every thing that waits in it, also one whose Ask did not come', () => {
+    expect(at('asks')).toMatchObject({ tone: 'waits', word: 'Waits for you', needs: [{ ask: '1', word: 'Question' }, { ask: '2', word: 'Permission' }] })
+    expect(at('late')).toMatchObject({ tone: 'waits', word: 'Waits for you', needs: [{ ask: null, word: 'Waits for you', line: 'npm install' }] })
+    expect(at('stuck')).toMatchObject({ tone: 'stopped', word: 'Stopped', needs: [{ ask: '3' }] })
   })
 })

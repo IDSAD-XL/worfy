@@ -1102,7 +1102,7 @@ Project-а. «Open in Editor» и ссылки на файлы показыва�
   советов, [sessions](sessions.md)). `src/renderer/product/useMindMap.ts`: одна тема в актуальном виде; он держит документы
   Project-а открытыми через `useDocs`.
 - `src/renderer/canvas/nodes/HandoffNode.tsx`: Node. `src/renderer/shell/sidebar/AdrSection.tsx`: секция и панель.
-- `src/renderer/markdown/Markdown.tsx`, `src/renderer/markdown/links.ts`, `src/renderer/markdown/autolink-edges.ts`,
+- `src/renderer/markdown/Markdown.tsx`, `src/renderer/markdown/links.ts`, `src/shared/markdown/autolink-edges.ts`,
   `src/renderer/markdown/markdown.css`: renderer, то, куда ведёт ссылка, где кончается голый адрес и как выглядит ссылка.
 - `src/main/ipc/shell.ts`: `shell.openInEditor` и `shell.openExternal` (только `http:` и `https:`).
   `src/renderer/machines/useFileElsewhere.ts`: `File is on <Machine>`.

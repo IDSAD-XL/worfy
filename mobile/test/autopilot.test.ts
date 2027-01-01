@@ -10,13 +10,14 @@ import type { HomeRun } from '../../src/shared/ipc/home'
 import { autopilotState } from '../../test/home-parts'
 import { type Act, actsOf, askedOf, createAutopilot } from '../src/data/autopilot'
 import { createEarlier } from '../src/data/earlier'
+import { createFolders } from '../src/data/folders'
 import type { Homes } from '../src/data/home'
 import { type Computers, NotConnected } from '../src/link/computers'
 import { Unanswered } from '../src/link/connection'
 import { createTransport } from '../src/link/transport'
 
 const run: HomeRun = { epic: 'returns', status: 'running', stopping: false, stoppedByYou: false, cutOff: false, waitingFor: null, resumesAt: null, wave: 4, waves: 6, done: 3, total: 8, endsBy: null, tickets: [] }
-const project = (id: string, now: HomeRun | null): HomeProjectShown => ({ id, name: id, path: '/home/user/shop', paused: false, at: 5, asks: [], asksMore: 0, counts: { review: 0, accept: 0, waits: 0 }, run: now, orchestrator: null, live: [], finished: [], results: [], next: [] })
+const project = (id: string, now: HomeRun | null): HomeProjectShown => ({ id, name: id, path: '/home/user/shop', paused: false, at: 5, asks: [], asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: 0 }, run: now, orchestrator: null, live: [], finished: [], results: [], next: [] })
 const STOPPED: HomeRun = { ...run, status: 'stopped', stoppedByYou: true }
 const CUT: HomeRun = { ...run, status: 'stopped', cutOff: true }
 
@@ -205,7 +206,7 @@ describe('the history of a Project', () => {
 
   it('is read, and the subscription that comes with it is given back', async () => {
     const { transport, calls } = computers()
-    const earlier = createEarlier(transport)
+    const earlier = createEarlier(createFolders(transport))
     earlier.read('s', ROOT)
     calls[0]!.done(answer([session('one', { title: 'The refund form', lastAt: '2026-12-31T10:00:00.000Z' }), session('two', { vendor: 'codex', lastAt: 'soon' })]))
     await settle()
@@ -219,9 +220,28 @@ describe('the history of a Project', () => {
     expect(earlier.get('s', ROOT).sessions).toBeNull()
   })
 
+  it('does not end what an open chat hears of the same folder: the last one who needs it gives it back', async () => {
+    const { transport, calls } = computers()
+    const folders = createFolders(transport)
+    const closed = () => calls.filter(({ channel }) => channel === 'claudeHome.close').length
+    const stop = folders.hear('s', ROOT, () => undefined)
+    createEarlier(folders).read('s', ROOT)
+    calls[0]!.done(answer([session('one')]))
+    await settle()
+    expect(closed()).toBe(0)
+    // One that is being read when the chat goes needs it until it is answered: else the computer would go on telling.
+    createEarlier(folders).read('s', ROOT)
+    stop()
+    stop()
+    expect(closed()).toBe(0)
+    calls.at(-1)!.done(answer([]))
+    await settle()
+    expect(closed()).toBe(1)
+  })
+
   it('leaves out only the Session of a newer worfy it cannot read', async () => {
     const { transport, calls } = computers()
-    const earlier = createEarlier(transport)
+    const earlier = createEarlier(createFolders(transport))
     earlier.read('s', ROOT)
     calls[0]!.done({ live: 'many', history: [session('one', { title: 5 }), { name: 'x' }] })
     await settle()
@@ -230,7 +250,7 @@ describe('the history of a Project', () => {
 
   it('is asked for again while worfy waits for Codex, a few times', async () => {
     const { transport, calls } = computers()
-    const earlier = createEarlier(transport)
+    const earlier = createEarlier(createFolders(transport))
     earlier.read('s', ROOT)
     const asked = () => calls.filter(({ channel }) => channel === 'claudeHome.sessions')
     for (let n = 1; n <= 8; n += 1) {
@@ -242,7 +262,7 @@ describe('the history of a Project', () => {
 
   it('keeps what it had when it cannot be read, and hears nothing after its end', async () => {
     const { transport, calls } = computers()
-    const earlier = createEarlier(transport)
+    const earlier = createEarlier(createFolders(transport))
     earlier.read('s', ROOT)
     calls[0]!.done(answer([session('one')]))
     await settle()
@@ -256,7 +276,7 @@ describe('the history of a Project', () => {
     expect(earlier.get('s', ROOT)).toMatchObject({ sessions: [{ id: 'one' }], problem: '' })
     const second = earlier.read('s', ROOT)
     second()
-    calls[4]!.done(answer([]))
+    calls.at(-1)!.done(answer([]))
     await settle()
     expect(earlier.get('s', ROOT)).toMatchObject({ sessions: [{ id: 'one' }] })
   })

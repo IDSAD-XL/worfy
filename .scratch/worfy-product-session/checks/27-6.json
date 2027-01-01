@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "item": "30f3bb640b4ecec1",
+  "title": "Полоса и шапка Product Session",
+  "place": "app",
+  "open": { "view": "session", "session": "Product Session" },
+  "data": "data/product-map",
+  "look": [
+    { "do": "Нажми Resume внизу", "see": "Слева Mind map, справа разговор, у правого края узкая полоса с кнопками" },
+    { "do": "Посмотри на шапку", "see": "Фиолетовая метка «Product Session», тема и доля советов; переключателя 50/50 · 60/40 нет" },
+    { "do": "Посмотри на полосу", "see": "Она выглядит частью этого экрана, а не чужой" }
+  ],
+  "prepared": ["Открыла вторую worfy с выдуманным Project-ом", "Положила в неё Product Session с картой из 12 узлов, критиком, идеями и черновиком"],
+  "not_real": "Агент — stand-in: модель не отвечает. Твоих Project-ов здесь нет",
+  "written_for": "32fef14a"
+}

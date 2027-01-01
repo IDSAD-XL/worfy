@@ -13,7 +13,8 @@
 **Где Update включён.** Только в Stable copy: в упакованном приложении, которое запущено из того места, куда ставит
 `pnpm install:stable`, — `~/Applications/worfy-stable.app` на macOS и `%LOCALAPPDATA%\worfy-stable` на Windows.
 Dev-сборка, копия установщика и упакованная сборка в любом другом месте Update не проверяют и ничего о нём не показывают.
-Так worfy никогда не заменяет Stable copy, которая не запущена.
+Так worfy никогда не заменяет Stable copy, которая не запущена. У второй worfy, которую открывает проверка
+([Acceptance](acceptance.md#sitting), «Окно проверки»), Update тоже выключен, хотя запущена она из того же места.
 
 **Проверка.** Через десять секунд после старта и потом раз в час worfy без входа спрашивает GitHub о голове `main`
 публичного репозитория `IDSAD-XL/worfy`. Голова — Available update, когда выполнено всё это:
@@ -52,7 +53,7 @@ main process. Плановая проверка на экране ничего �
 |---|---|---|
 | «New worfy <version> available» | Update, Later | Available update, пока «Update automatically» выключен |
 | «worfy <version> ready» | Restart now, Later; пока что-то работает — Restart when idle, Restart now, Later | Сборка готова. Кнопки меняются на месте, когда работа начинается или кончается |
-| «worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, every Canvas is saved and GitHub answers» | Нет | После кнопки «Restart when idle» в toast-е «ready», когда worfy начинает ждать |
+| «worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, no check window is open, every Canvas is saved and GitHub answers» | Нет | После кнопки «Restart when idle» в toast-е «ready», когда worfy начинает ждать |
 | «Update failed» | Show log | Сборка упала; если нет git, node или pnpm: «Update failed: git, node and pnpm are needed, and <tool> was not found». Один раз на упавшую сборку: перезапуск, который застаёт ту же упавшую сборку, ничего не показывает. Когда причину знает сам worfy, например полный диск, текст — «Update failed: <reason>»; у сборки, которая не смогла начаться, нет ни log-а, ни кнопки |
 | «The update did not start: <reason>» | Show log, если сборка оставила log | «Update worfy» получил отказ: новой версии для сборки нет, или этот Update уже собирается |
 | «Harness out of date: <from> → <to>» | Update, Later | Установленный Harness отстаёт от Harness этой копии |
@@ -75,7 +76,7 @@ available.», «Building worfy <version>…» или «worfy <version> is ready.
 добавляет шаг и время с начала сборки, например «Building worfy <version>… 2/3 Installing dependencies · 3:12», а «Show
 log» открывает log сборки на этот момент. Если проверка, которую запустил «Check now», была пропущена, под строкой видна
 причина. Пока «Restart when idle» ждёт, под строкой видно «worfy restarts when no Session and no chat with the
-Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, every Canvas is saved and GitHub
+Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, no check window is open, every Canvas is saved and GitHub
 answers», а её кнопка «Restart when idle» неактивна; «Restart now» остаётся активной. В строке «Update
 automatically» переключатель, в «Roll back to previous version» — кнопка «Roll back» (см. ниже). Где Update выключен,
 блока нет.
@@ -265,7 +266,7 @@ background task; придержанная очередь не считается
 повтора после ошибки API или своего Orchestrator-а, run, который останавливается, и остановленный run, который ещё ждёт
 background tasks своего Orchestrator-а. Terminal-ы не считаются: их процессы worfy и так закрывает при выходе.
 Перенос файлов workflow Project-а между Full mode и Silent mode ([Projects](projects.md)) считается работой, пока не
-кончится, и для «Roll back» тоже.
+кончится, и для «Roll back» тоже. Открытое окно проверки ([Acceptance](acceptance.md#sitting)) — тоже работа: оно закрывается вместе с worfy, и набранное в нём пропадает.
 «Restart when idle» перезапускает сам, как только всё стихло. Если в этот миг worfy читает состояние своего Harness-а из
 Claude Code и Codex или ставит Harness, этот перезапуск и перезапуск на границе Wave дожидаются конца, не дольше 2 минут:
 worfy, который только что обновился, делает это при старте. «Restart now» и «Roll back» не ждут. Ход, начатый за это время, заставляет ждать дальше, а

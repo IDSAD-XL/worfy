@@ -47,8 +47,13 @@ beforeEach(() => {
   vi.stubEnv('WORFY_HARNESS_HOME', join(scratch, 'harness-home'))
   vi.stubEnv('WORFY_AGENT', 'fake')
 })
-afterEach(async () => {
+/** What the app of these modules still has to write: the Layout, and the journal of its Sessions' states, which is written after they close. */
+async function written(): Promise<void> {
   await saveLayoutNow()
+  await (await import('../../src/main/agent/app-registry')).sessionStatesWritten()
+}
+afterEach(async () => {
+  await written()
   vi.unstubAllEnvs()
   removeTestTree(scratch)
 })
@@ -111,7 +116,7 @@ it.each([
         await sharedLiveSessions().settled()
         sharedLiveSessions().stop()
         sharedRegistry().closeAll()
-        await saveLayoutNow()
+        await written()
       },
     }
   }

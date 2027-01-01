@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "item": "49f634f767c570d8",
+  "title": "Четыре кнопки полосы и их счётчики",
+  "place": "app",
+  "open": { "view": "session", "session": "Product Session" },
+  "data": "data/product-map",
+  "look": [
+    { "do": "Нажми Resume внизу и посмотри на полосу у правого края", "see": "Четыре кнопки с разными иконками: Agents, Critic, Idea generator, Drafts" },
+    { "do": "Посмотри на числа у кнопок", "see": "У Agents — 2, у Drafts — 1, оба фиолетовые" }
+  ],
+  "prepared": ["Открыла вторую worfy с выдуманным Project-ом", "Положила в неё Product Session с критиком, генератором идей и одним черновиком"],
+  "not_real": "Агент — stand-in: модель не отвечает. Твоих Project-ов здесь нет",
+  "written_for": "32fef14a"
+}

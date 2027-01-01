@@ -1,5 +1,5 @@
 // A bare address in an agent's text becomes a link (remark-gfm's autolink literal), and its edges are
-// right in Russian text too (src/renderer/markdown/autolink-edges.ts, worfy-polish ticket 101): the
+// right in Russian text too (src/shared/markdown/autolink-edges.ts, worfy-polish ticket 101): the
 // closing guillemet, quote or ellipsis after the address stays outside the link. Inside code nothing
 // is a link; a scheme other than http(s) is never one.
 import { fireEvent, render } from '@testing-library/react'

@@ -900,6 +900,25 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     const { first } = await start(h)
     expect(first.asks.map((ask) => ask.kind)).toEqual(['permission', 'session-cut-off'])
     if (_name !== 'the pull requests') expect(told).toContain('EACCES')
+    // Of these four an Ask may be missing that a phone would show, so nobody may take it for gone (worfy-mobile ticket 19).
+    expect(hub.whole(ALPHA)).toBe(!['the journal of Autopilot', 'the state of Autopilot', 'the Tickets', 'the Schedules'].includes(_name))
+  })
+
+  // A Ticket whose branch was not read has the status of the checkout, so its own Ask is missing (worfy-mobile ticket 19).
+  it('a Ticket whose branch could not be read: the list does not say that it is whole', async () => {
+    const h = standIns()
+    const model = h.parts.workflow.model
+    const ticket = { epic: 'demo', num: 7, title: 'Seven', state: 'open', unreadBranch: 'demo/7' }
+    h.parts.workflow = { ...h.parts.workflow, model: async (root: string) => ({ ...(await model(root)), tickets: [ticket] }) as never }
+    await start(h)
+    expect(hub.whole(ALPHA)).toBe(false)
+  })
+
+  it('a journal the system refuses to read: an older run stands for the newest one, and the list does not say that it is whole', async () => {
+    const h = standIns()
+    h.parts = { ...h.parts, journal: { ...h.parts.journal, newest: async (_projectId: string, leftOut?: (run: string) => void) => (leftOut?.('run-2'), null) } }
+    await start(h)
+    expect(hub.whole(ALPHA)).toBe(false)
   })
 
   it("the journal of Autopilot is read again at the next build after a read that failed (worfy-polish ticket 518)", async () => {
@@ -1420,7 +1439,7 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     expect(rounds(window).map((ask) => [ask.text, ask.since])).toEqual([['2 questions: Price, Retries', T0 + HOUR]])
   })
 
-  it('no Ask for a round copied from a file, one asked without the skill, or one of a Session that has no history to read', async () => {
+  it('no Ask for a round copied from a file, or one of a Session that has no history to read; one asked without a skill gives its Ask', async () => {
     const h = standIns()
     const { window } = await start(h)
     writeFileSync(join(scratch, 's1.jsonl'), lines(CALLED, { type: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu-read', content: `# Notes\n\n${ROUND}` }] }))
@@ -1433,13 +1452,14 @@ describe("the hub's sources (src/main/asks/sources.ts) over stand-in parts of th
     h.session('p1', text(ROUND))
     h.session('p1', done(T0 + SECOND))
     await settle()
-    expect(rounds(window)).toEqual([])
-    h.others.add('p1')
-    h.session('p1', SKILL)
-    h.session('p1', text(ROUND, 'm-2'))
-    h.session('p1', done(T0 + SECOND))
+    expect(rounds(window)).toMatchObject([{ text: '2 questions: Storage, Retries' }])
+    h.sessions.push({ sessionId: 'p2', sdkSessionId: 'p2', cwd: projects[0]!.path, state: 'idle' })
+    h.others.add('p2')
+    h.session('p2', SKILL)
+    h.session('p2', text(ROUND, 'm-2'))
+    h.session('p2', done(T0 + SECOND))
     await settle()
-    expect(rounds(window)).toEqual([])
+    expect(rounds(window)).toHaveLength(1)
   })
 
   it('a Codex Session with a round gives an Ask, which goes with the answer; not for a round its shell showed (worfy-live-blocks ticket 07)', async () => {

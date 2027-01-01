@@ -8,7 +8,7 @@
 // are not sent yet. Its channels, `acceptance.sitting.*`, are `local`: the words of the owner stay on this Machine until
 // they are sent. main keeps it in src/main/acceptance/sitting.ts.
 import { z } from 'zod'
-import { RECIPE_CANNOT, RECIPE_THEMES } from '../acceptance/recipe'
+import { RECIPE_CANNOT, RECIPE_THEMES, RECIPE_VIEWS } from '../acceptance/recipe'
 import { epicNameSchema } from '../binding/resolve'
 import { evidenceItemSchema, ticketStateSchema } from '../workflow/types'
 import { eventChannel, invokeChannel } from './channels'
@@ -90,11 +90,8 @@ export const acceptanceTicketSchema = z.object({
 })
 export type AcceptanceTicket = z.infer<typeof acceptanceTicketSchema>
 
-/**
- * Why worfy cannot open a check: the reasons a Check recipe names itself; `app` — the place is a screen of worfy, which
- * worfy does not open yet (worfy-guided-acceptance ticket 06); `newer` — the recipe is for a newer worfy.
- */
-export const RECIPE_REASONS = [...RECIPE_CANNOT, 'app', 'newer'] as const
+/** Why worfy cannot open a check: the reasons a Check recipe names itself; `newer` — the recipe is for a newer worfy. */
+export const RECIPE_REASONS = [...RECIPE_CANNOT, 'newer'] as const
 export type RecipeReason = (typeof RECIPE_REASONS)[number]
 
 const readyShared = {
@@ -125,6 +122,8 @@ export const acceptanceReadySchema = z.discriminatedUnion('place', [
   }),
   /** `file` below the Tickets root, `<epic>/evidence/...`. */
   z.object({ ...readyShared, place: z.literal('pictures'), pictures: z.array(z.object({ file: z.string(), theme: z.enum(RECIPE_THEMES) })) }),
+  /** A screen of worfy, in a second worfy on made-up data (ticket 06). `data`: the folder of it below the Epic's `checks/`; null: an empty Project. */
+  z.object({ ...readyShared, place: z.literal('app'), open: z.object({ view: z.enum(RECIPE_VIEWS), session: z.string().optional() }), data: z.string().nullable() }),
 ])
 export type AcceptanceReady = z.infer<typeof acceptanceReadySchema>
 
@@ -273,6 +272,8 @@ export const sittingCheckSchema = z.object({
   words: z.string(),
   /** Which step of "Look here" is wrong, when the owner said it. */
   step: stepSchema,
+  /** The name of the picture of the Check copy that goes with the words; absent without one. No window gets the picture. */
+  picture: z.string().min(1).optional(),
   /** What the owner saw (shownText of src/shared/acceptance/sitting.ts), '' before an answer, and its commit. */
   shown: z.string(),
   commit: z.string().nullable(),

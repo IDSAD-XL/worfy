@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     name: 'mobile',
     environment: 'node',
-    include: ['mobile/test/**/*.test.ts'],
+    include: ['mobile/test/**/*.test.{ts,tsx}'],
     testTimeout: ms(15_000),
     globalSetup: ['test/global-setup-contract.ts'],
     setupFiles: ['test/setup-waits.ts', 'test/setup-no-remote-fetch.ts', 'test/setup-contract.ts'],

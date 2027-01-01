@@ -2,7 +2,7 @@
 // thousand rows scroll as ten do. It takes the place of kit/page.tsx, and the title bar shrinks over it in the same way.
 import { memo, type ReactElement } from 'react'
 import { Pressable, SectionList, StyleSheet, View } from 'react-native'
-import { type ListRow, sameRow } from '../data/projects'
+import { type ListRow, rowLabel, sameRow } from '../data/projects'
 import { ageOf } from '../../../src/shared/home/words'
 import { Sign, TONE_COLOR } from './sign'
 import { size, useStacked, useTheme } from './theme'
@@ -85,12 +85,11 @@ export const ListRowView = memo(
     const theme = useTheme()
     const stacked = useStacked()
     const { title, tone, word, line, count, pale } = row
-    const label = [title, word, count > 0 ? `${count} wait for you` : '', line, age].filter((part) => part !== '').join(', ')
     return (
       <Pressable
         testID="row"
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={rowLabel(row, age)}
         onPress={() => onPress(row)}
         style={({ pressed }) => [{ backgroundColor: pressed ? theme.press : theme.surface }, first && styles.first, last && styles.last]}
       >

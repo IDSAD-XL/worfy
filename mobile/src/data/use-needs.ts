@@ -7,12 +7,15 @@ import type { QuestionPick } from '../../../src/shared/agent/questions'
 import { holdOf } from '../demo/computer'
 import type { ComputerView } from '../link/computers'
 import { computers, transport, wire } from '../link/use-computers'
-import { createNeeds, endOf, type NeedPlace, readRequest, type Replies, type Reply, type RequestRead } from './needs'
+import { type AskPlace, createNeeds, endOf, type NeedPlace, readRequest, type Replies, type Reply, type RequestRead } from './needs'
+
+/** The name of a computer, for words about it. */
+export const nameOf = (id: string): string => computers.get().computers.find((one) => one.id === id)?.name ?? 'The computer'
 
 export const needs = createNeeds({
   transport,
   computers,
-  nameOf: (id) => computers.get().computers.find((one) => one.id === id)?.name ?? 'The computer',
+  nameOf,
   awake: (on) => wire.awake(on),
   hold: holdOf(nativeLink.demo),
 })
@@ -28,8 +31,8 @@ export function useNeedsLife(): void {
   }, [])
 }
 
-export const useReply = (place: NeedPlace): Reply | undefined => useSyncExternalStore(needs.subscribe, () => needs.reply(place))
-export const usePicks = (place: NeedPlace): readonly QuestionPick[] | undefined => useSyncExternalStore(needs.subscribe, () => needs.picks(place))
+export const useReply = (place: NeedPlace | AskPlace): Reply | undefined => useSyncExternalStore(needs.subscribe, () => needs.reply(place))
+export const usePicks = (place: NeedPlace | AskPlace): readonly QuestionPick[] | undefined => useSyncExternalStore(needs.subscribe, () => needs.picks(place))
 export const useReplies = (): Replies => useSyncExternalStore(needs.subscribe, needs.replies)
 
 export interface RequestShown {

@@ -28,13 +28,13 @@ const QUESTIONS = [
 const NEXT = SKILL_ROUND.replace('Storage', 'Price').replace('Q1', 'Q3').replace('Q2', 'Q4')
 /** The buttons' answer to SKILL_ROUND. */
 const ANSWER = answerText(QUESTIONS.map((each) => ({ ...each, given: { kind: 'yes' as const } })))
-const after = (...events: AgentEvent[]): PollFold => events.reduce<PollFold>((fold, event) => pollAfter(fold, event, T0 + 1), { asked: [], called: false })
+const after = (...events: AgentEvent[]): PollFold => events.reduce<PollFold>((fold, event) => pollAfter(fold, event, T0 + 1), { asked: [] })
 /** The rounds the person said nothing to. */
 const titles = ({ asked }: PollFold): string[] => asked.filter(({ settled }) => !settled).map(({ questions }) => questions.map(({ title }) => title).join(', '))
 
 describe('what the events of a Session leave of a round', () => {
   it('its titles and the end of its turn', () => {
-    expect(after(prompt('grill me'), SKILL, says(SKILL_ROUND), ended())).toEqual({ asked: [{ questions: QUESTIONS, messageId: 'm1', turnEndedAt: T0, settled: false }], called: true })
+    expect(after(prompt('grill me'), SKILL, says(SKILL_ROUND), ended())).toEqual({ asked: [{ questions: QUESTIONS, messageId: 'm1', turnEndedAt: T0, settled: false }] })
     expect(after(says(SKILL_ROUND)).asked[0]?.turnEndedAt).toBeNull()
   })
 
@@ -84,7 +84,7 @@ describe('what the events of a Session leave of a round', () => {
     expect(titles(fold)).toEqual(['Storage, Retries'])
     expect(JSON.stringify(fold).length).toBeLessThan(200)
     // A Session that asks nothing leaves nothing.
-    const nothing: PollFold = { asked: [], called: false }
+    const nothing: PollFold = { asked: [] }
     expect([prompt(long), says('Done.'), ended()].reduce((kept, event) => pollAfter(kept, event, T0), nothing)).toBe(nothing)
   })
 })
@@ -260,7 +260,7 @@ describe('the round of a Session and the open poll of its chat', () => {
           tell({ type: 'tool_result', toolUseId: 't2', content: textOf(inFile), isError: false, parentToolUseId: null } as unknown as AgentEvent)
         }
         if (step < readFrom) continue
-        const open = [...reader(chat, true).values()].findLast(({ state }) => state.kind === 'open')
+        const open = [...reader(chat).values()].findLast(({ state }) => state.kind === 'open')
         if (open !== undefined) opens += 1
         const titlesOf = (questions: readonly { n: number; title: string }[] | undefined): string => (questions ?? []).map(({ n, title }) => `${n} ${title}`).join()
         await vi.waitFor(() => expect(titlesOf(session.of(id, [])?.questions), `history ${seed}: ${trail.join(' ')}`).toBe(titlesOf(open?.round.questions)), { timeout: ms(1_000), interval: 1 })
@@ -287,7 +287,7 @@ describe('what the transcript of a Session says of a round', () => {
     return path
   }
   /** The rounds of a Session at rest over these lines, by the titles of their questions. */
-  const found = async (...lines: string[]): Promise<string[]> => titles({ asked: await roundsAsked(write(...lines), NOW, false), called: true })
+  const found = async (...lines: string[]): Promise<string[]> => titles({ asked: await roundsAsked(write(...lines), NOW, false) })
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'worfy-session-polls-'))
@@ -295,32 +295,31 @@ describe('what the transcript of a Session says of a round', () => {
   })
   afterEach(() => removeTestTree(dir))
 
-  it('a round is a poll once the skill was called, in the file or as worfy heard', async () => {
-    expect(await showsPoll(write(person('grill me'), skill()), says(SKILL_ROUND), false)).toBe(true)
-    expect(await showsPoll(write(person('grill me')), says(SKILL_ROUND), true)).toBe(true)
-    expect(await showsPoll(write(person('grill me')), says(SKILL_ROUND), false)).toBe(false)
-    expect(await showsPoll(null, says(SKILL_ROUND), true)).toBe(true)
-    expect(await showsPoll(join(dir, 'missing.jsonl'), says(SKILL_ROUND), false)).toBe(false)
+  it('a round is a poll whether or not a skill was called, with a file and without one', async () => {
+    expect(await showsPoll(write(person('grill me'), skill()), says(SKILL_ROUND))).toBe(true)
+    expect(await showsPoll(write(person('What is new there?')), says(SKILL_ROUND))).toBe(true)
+    expect(await showsPoll(null, says(SKILL_ROUND))).toBe(true)
+    expect(await showsPoll(join(dir, 'missing.jsonl'), says(SKILL_ROUND))).toBe(true)
   })
 
   it('a round the Session read before is none, a megabyte back too', async () => {
     const filler = Array.from({ length: 300 }, () => read('x'.repeat(8000)))
-    expect(await showsPoll(write(skill(), read(`# Notes\n\n${SKILL_ROUND}`), ...filler), says(SKILL_ROUND), true)).toBe(false)
-    expect(await showsPoll(write(skill(), ...filler, read(`# Notes\n\n${SKILL_ROUND}`)), says(SKILL_ROUND), true)).toBe(false)
-    expect(await showsPoll(write(skill(), ...filler), says(SKILL_ROUND), true)).toBe(true)
+    expect(await showsPoll(write(skill(), read(`# Notes\n\n${SKILL_ROUND}`), ...filler), says(SKILL_ROUND))).toBe(false)
+    expect(await showsPoll(write(skill(), ...filler, read(`# Notes\n\n${SKILL_ROUND}`)), says(SKILL_ROUND))).toBe(false)
+    expect(await showsPoll(write(skill(), ...filler), says(SKILL_ROUND))).toBe(true)
   })
 
   it('the message may be in the file already', async () => {
-    expect(await showsPoll(write(skill(), wrote(SKILL_ROUND)), says(SKILL_ROUND), true)).toBe(true)
+    expect(await showsPoll(write(skill(), wrote(SKILL_ROUND)), says(SKILL_ROUND))).toBe(true)
   })
 
   it('answers as the reader of the chat does, for every sample, with or without words of the person after it', async () => {
-    const samples = [...good.map(({ text }) => ({ text, foreign: [] as string[], called: true })), ...near.map(({ text, foreign = [], skillCalled = true }) => ({ text, foreign, called: skillCalled }))]
+    const samples = [...good.map(({ text }) => ({ text, foreign: [] as string[] })), ...near.map(({ text, foreign = [] }) => ({ text, foreign }))]
     let shown = 0
-    for (const { text, foreign, called } of samples) {
+    for (const { text, foreign } of samples) {
       for (const rest of [[], [report(), wrote('One more thing is done.', 'm2')], [person('S3, three times')], [person('/compact')]]) {
-        const lines = [person('grill me'), ...(called ? [skill()] : []), ...foreign.map(read), wrote(text), ...rest]
-        const chat = pollReader()(mainThreadEvents(parseTranscriptLines(lines.map((each) => each.trimEnd()))), true)
+        const lines = [person('grill me'), skill(), ...foreign.map(read), wrote(text), ...rest]
+        const chat = pollReader()(mainThreadEvents(parseTranscriptLines(lines.map((each) => each.trimEnd()))))
         const rounds = await found(...lines)
         expect(rounds.length > 0, text).toBe([...chat.values()].some(({ state }) => state.kind === 'open'))
         if (rounds.length > 0) shown += 1
@@ -377,7 +376,7 @@ describe('what the transcript of a Session says of a round', () => {
     const word = 'worfy updated to 2.0.0; continue photos.'
     const sent = person(word)
     const file = write(skill(), wrote(SKILL_ROUND), sent)
-    const told = async (after: number) => titles({ asked: await roundsAsked(file, NOW, false, [{ text: `${word}\n`, at: at(sent) + after }]), called: true })
+    const told = async (after: number) => titles({ asked: await roundsAsked(file, NOW, false, [{ text: `${word}\n`, at: at(sent) + after }]) })
     expect(await told(1_000)).toEqual(['Storage, Retries'])
     expect(await told(60_000)).toEqual([])
     expect(await found(skill(), wrote(SKILL_ROUND), sent)).toEqual([])
@@ -400,11 +399,11 @@ describe('what the transcript of a Session says of a round', () => {
       for (const turnGoesOn of [false, true]) {
         const rounds = await roundsAsked(events, NOW, turnGoesOn, own)
         expect(rounds).toEqual(await roundsAsked(write(...lines), NOW, turnGoesOn, own))
-        counts.push(titles({ asked: rounds, called: true }).length)
+        counts.push(titles({ asked: rounds }).length)
       }
       const last = events.findLast((event) => event.type === 'text') as Text
-      expect(await showsPoll(events, last, false)).toBe(await showsPoll(write(...lines), last, false))
+      expect(await showsPoll(events, last)).toBe(await showsPoll(write(...lines), last))
     }
-    expect(counts).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0])
+    expect(counts).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1])
   })
 })

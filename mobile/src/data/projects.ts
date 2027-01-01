@@ -43,12 +43,18 @@ export interface NeedRow extends ChatRow {
   ask: string | null
 }
 
+export const waitWords = (count: number): string => (count === 0 ? '' : count === 1 ? '1 waits for you' : `${count} wait for you`)
+/** What VoiceOver reads of a row; the number in its badge is left out when its words have it already. */
+export const rowLabel = ({ title, word, count, line }: ListRow, age: string): string => [title, word, word.startsWith(`${count} `) ? '' : waitWords(count), line, age].filter((part) => part !== '').join(', ')
+
 /** Whether both are drawn and pressed alike. `at` is not looked at: it stands there as an age, which changes later. */
 export const sameRow = (a: ListRow, b: ListRow): boolean => ([...Object.keys(a), ...Object.keys(b)] as (keyof ListRow)[]).every((key) => key === 'at' || a[key] === b[key])
 
 export const TONES = { Waits: 'waits', Stopped: 'stopped', Works: 'works', Quiet: 'quiet' } as const
 const chatTone = (chat: HomeChat): Tone => (chat.state === 'needs_permission' ? 'waits' : chat.state === 'error' ? 'stopped' : chatWorks(chat) ? 'works' : 'quiet')
-const askTone = (ask: HomeAsk): Tone => (ask.known && ask.verb === 'Resume' ? 'stopped' : 'waits')
+/** A Ticket whose answer is sent waits for the Orchestrator, not for the person. */
+export const isSent = (ask: HomeAsk): boolean => ask.known && ask.sent?.state === 'sent'
+export const askTone = (ask: HomeAsk): Tone => (isSent(ask) ? 'quiet' : ask.known && ask.verb === 'Resume' ? 'stopped' : 'waits')
 const later = (a: { at: number | null }, b: { at: number | null }): number => (b.at ?? 0) - (a.at ?? 0)
 const sentence = (parts: readonly string[]): string => parts.filter((part) => part !== '').join(', ')
 
@@ -62,6 +68,16 @@ export const awayWord = (computer: ComputerView): string => (seemsOn(computer) |
  * answers in a moment, and until then only the paleness says so.
  */
 export const isOld = (computer: ComputerView, { fresh }: ComputerHome): boolean => !seemsOn(computer) || (computer.state === 'on' && !fresh)
+
+/** Whether the list has all that waits in the Project: main read the Asks for it, and left none out of a long list. */
+export const saysAll = ({ asksRead, asksMore }: HomeProjectShown): boolean => asksRead && asksMore === 0
+
+/**
+ * Whether a thing still waits, by the list the phone has. A missing thing is `gone` only by the newest list, and one that says all:
+ * after a reconnect the first list may come before the Asks were read. `unsure`: else nobody knows.
+ */
+export type Stands = 'waits' | 'gone' | 'unsure'
+export const standsOf = (project: HomeProjectShown, listed: boolean, old: boolean): Stands => (listed ? 'waits' : !old && saysAll(project) ? 'gone' : 'unsure')
 
 /** Why the phone shows an old list, and of when it is; empty when it is the newest, or while the answer is on its way. */
 export function oldWords(computer: ComputerView, { fresh, at, problem }: ComputerHome, now?: number): string {
@@ -189,25 +205,49 @@ export interface ChatsPage {
   older: number
 }
 
+const needRow = (ask: HomeAsk, chat: HomeChat | undefined, pale: boolean): NeedRow => ({
+  key: ask.id,
+  ask: ask.id,
+  node: chat?.nodeId ?? null,
+  session: chat?.sdkSessionId ?? null,
+  title: ask.title,
+  tone: askTone(ask),
+  word: askWord(ask),
+  line: ask.text,
+  at: ask.since,
+  count: 0,
+  pale,
+})
+
+export interface ChatPage {
+  /** Empty: the list does not name it. */
+  title: string
+  orchestrator: boolean
+  tone: Tone
+  word: string
+  /** worfy runs it, as far as the list knows. */
+  live: boolean
+  needs: NeedRow[]
+}
+/** What the list says of one chat, for its page: `node` or `session` is the one it is known by. */
+export function chatPage(project: HomeProjectShown, { node, session }: { node: string | null; session: string | null }, pale = false): ChatPage {
+  const chat = chatsIn(project).find(({ nodeId, sdkSessionId }) => nodeId === node || (sdkSessionId !== null && sdkSessionId === session))
+  if (chat === undefined) return { title: '', orchestrator: false, tone: 'quiet', word: 'Closed', live: false, needs: [] }
+  const needs = project.asks.filter((ask) => isOf(ask, chat)).map((ask) => needRow(ask, chat, pale))
+  // It waits, and its Ask is one of those that did not come.
+  if (needs.length === 0 && chat.state === 'needs_permission') needs.push({ ...chatRow(chat, pale), word: chatWord(chat), ask: null })
+  const [first] = needs
+  const [tone, word] = first === undefined ? [chatTone(chat), sentence([chatWord(chat), tasksWords(chat.tasks)])] : [first.tone, first.tone === 'waits' ? 'Waits for you' : first.word]
+  return { title: chat.title, orchestrator: chat.nodeId === project.orchestrator?.nodeId, tone, word, live: chat.state !== 'closed', needs }
+}
+
 /** The chats of `project`, each in one place. `history` is null until it was read. */
 export function chatsPage(project: HomeProjectShown, history: readonly Earlier[] | null, pale = false): ChatsPage {
   const { orchestrator, live, asks, asksMore, counts } = project
   const chats = chatsIn(project)
   const asked = asks.map((ask) => ({ ask, chat: chats.find((chat) => isOf(ask, chat)) }))
   const waiting = new Set(asked.map(({ chat }) => chat?.nodeId))
-  const needOf = ({ ask, chat }: (typeof asked)[number]): NeedRow => ({
-    key: ask.id,
-    ask: ask.id,
-    node: chat?.nodeId ?? null,
-    session: chat?.sdkSessionId ?? null,
-    title: ask.title,
-    tone: askTone(ask),
-    word: askWord(ask),
-    line: ask.text,
-    at: ask.since,
-    count: 0,
-    pale,
-  })
+  const needOf = ({ ask, chat }: (typeof asked)[number]): NeedRow => needRow(ask, chat, pale)
   // It waits, and its Ask is one of those that did not come.
   const bare = live.filter((chat) => !waiting.has(chat.nodeId) && (chat.state === 'needs_permission' || chat.state === 'error'))
   const isOrchestrators = ({ chat }: (typeof asked)[number]): boolean => chat !== undefined && chat.nodeId === orchestrator?.nodeId

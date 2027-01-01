@@ -27,7 +27,8 @@ final class LinkTest: Hands {
         computer.tap()
         press("Forget this computer")
         press("Forget")
-        if app.buttons["OK"].waitForExistence(timeout: 5) { app.buttons["OK"].tap() }
+        let ok = app.buttons["OK"].firstMatch
+        if ok.waitForExistence(timeout: 5) { ok.tap() }
       }
     }
     appears(first)
@@ -69,6 +70,7 @@ final class LinkTest: Hands {
   /** ROW: how the row of a Project begins. The app is started anew, so without its computer it shows what it wrote down. */
   func testAProjectIsListed() throws {
     start()
+    openProjects()
     let words = try given("ROW")
     appears(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch, 40)
     try shot("real-\(words)")
@@ -76,6 +78,33 @@ final class LinkTest: Hands {
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.state == .runningBackgroundSuspended)
     sleep(2)
+  }
+
+  /**
+   * PROJECT: its name. CHAT: how the row of the chat begins, or Orchestrator. BEFORE: a text that stands in the chat already, empty
+   * for a chat nobody has written to. SAY is written to it, ANSWER is what its agent says to that.
+   */
+  func testAChatIsWrittenTo() throws {
+    start()
+    openProjects()
+    let project = try app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(given("PROJECT")), ")).firstMatch
+    appears(project, 40)
+    project.tap()
+    let chat = try given("CHAT") == "Orchestrator" ? element("orchestrator") : app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", given("CHAT"))).firstMatch
+    appears(chat, 40)
+    chat.tap()
+    let before = try given("BEFORE")
+    if before != "" { appears(app.staticTexts[before], 40) }
+
+    let field = app.textViews["message"]
+    appears(field, 40)
+    field.tap()
+    let words = try given("SAY")
+    field.typeText(words)
+    press("send")
+    appears(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'own' AND label BEGINSWITH %@", "You, \(words)")).firstMatch, 40)
+    try appears(app.staticTexts[given("ANSWER")], 40)
+    try shot("real-chat")
   }
 
   func testForgetEndsTheLink() throws {

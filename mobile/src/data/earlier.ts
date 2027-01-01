@@ -1,27 +1,7 @@
-// The chats of a Project that worfy does not run now, for the end of its page: the history of the computer
-// (`claudeHome.sessions`), read when the page opens and again when a chat there ends. In memory only. The call also subscribes
-// the phone to changes of that history, so the subscription is given back at once: a page that wants them asks for itself.
-//
-// The channel's own schema refuses the whole answer for one field of a newer worfy, so the phone reads it item by item, as
-// src/shared/home/read.ts does.
-import { z } from 'zod'
-import { CODEX_LOADING_RETRY_MS, claudeHomeClose, claudeHomeSessions } from '../../../src/shared/ipc/claude-home'
-import type { Transport } from '../link/transport'
+// The chats of a Project that worfy does not run now, for the end of its page: the history of the computer, read by folders.ts
+// when the page opens and again when a chat there ends. In memory only.
+import { CODEX, type Folders } from './folders'
 import type { Earlier } from './projects'
-
-const session = z
-  .object({ sessionId: z.string().min(1), title: z.string().nullable().catch(null), lastAt: z.string().optional().catch(undefined), modifiedAt: z.number(), vendor: z.string().optional().catch(undefined) })
-  .transform(({ sessionId, title, lastAt, modifiedAt, vendor }): Earlier => {
-    const said = Date.parse(lastAt ?? '')
-    return { id: sessionId, title, at: Number.isNaN(said) ? modifiedAt : said, codex: vendor === 'codex' }
-  })
-const sessions = {
-  ...claudeHomeSessions,
-  output: z.object({
-    history: z.array(z.unknown()).transform((all) => all.flatMap((one) => session.safeParse(one).data ?? [])),
-    codexLoading: z.boolean().optional().catch(undefined),
-  }),
-}
 
 export interface EarlierRead {
   /** null: nothing was read yet. */
@@ -30,10 +10,8 @@ export interface EarlierRead {
   problem: string
 }
 const NOTHING: EarlierRead = { sessions: null, problem: '' }
-/** How often the phone asks again while the computer waits for Codex. */
-const TIMES = 5
 
-export function createEarlier(transport: Transport) {
+export function createEarlier(folders: Pick<Folders, 'read'>) {
   const read = new Map<string, EarlierRead>()
   const listeners = new Set<() => void>()
   const set = (key: string, next: Partial<EarlierRead>): void => {
@@ -54,18 +32,16 @@ export function createEarlier(transport: Transport) {
       let timer: ReturnType<typeof setTimeout> | undefined
       const ask = async (times: number): Promise<void> => {
         try {
-          const { history, codexLoading } = await transport.call(computer, sessions, { projectRoot: root })
-          // Nobody waits for the answer: without it the computer only goes on telling of its changes.
-          void transport.call(computer, claudeHomeClose, { projectRoot: root }).catch(() => undefined)
+          const { history, loading } = await folders.read(computer, root)
           if (over) return
           set(key, { sessions: history, problem: '' })
-          if (codexLoading === true && times > 1) timer = setTimeout(() => void ask(times - 1), CODEX_LOADING_RETRY_MS)
+          if (loading && times > 1) timer = setTimeout(() => void ask(times - 1), CODEX.after)
         } catch (error) {
           if (!over) set(key, { problem: error instanceof Error ? error.message : String(error) })
         }
       }
       if ((read.get(key)?.problem ?? '') !== '') set(key, { problem: '' })
-      void ask(TIMES)
+      void ask(CODEX.times)
       return () => {
         over = true
         clearTimeout(timer)

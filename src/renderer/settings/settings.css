@@ -13,7 +13,9 @@
   width: 720px;
   max-width: calc(100vw - 32px);
   height: 520px;
-  max-height: calc(100vh - 48px);
+  max-height: calc(100vh - 48px - var(--check-strip-height, 0px));
+  /* Above the strip of a Check copy: the backdrop keeps the window in the middle. */
+  margin-bottom: var(--check-strip-height, 0);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;

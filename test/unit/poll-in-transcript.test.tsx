@@ -191,10 +191,9 @@ describe('a Codex Session (worfy-live-blocks ticket 07)', () => {
     expect(polls()).toHaveLength(1)
   })
 
-  it('that never read the skill has it as text', async () => {
-    await live(person('How does a round look?'), ...command('Nothing of it.'), says(SKILL_ROUND))
-    expect(log().textContent).toContain('Q1 - Storage')
-    expect(polls()).toHaveLength(0)
+  it('that never read the skill has it as a poll too', async () => {
+    await live(person('ask me about the photos'), ...command('Nothing of it.'), says(SKILL_ROUND))
+    expect(polls()).toHaveLength(1)
   })
 
   it('has it in the history of one that does not run too, inactive, with where to answer it', async () => {
@@ -449,15 +448,15 @@ describe('a Session of the terminal', () => {
     expect(polls()[0]!.textContent).toContain('Answered in the chat')
   })
 
-  it.each(['in the history', 'in the chat'])('is a poll while the beginning of its history is not loaded, and text once that shows nobody called the skill: %s', async (where) => {
+  it.each(['in the history', 'in the chat'])('is a poll while the beginning of its history is not loaded, and text once that shows it was copied: %s', async (where) => {
     past = file(wrote(SKILL_ROUND))
     const window = { found: true, reset: false, more: false, cursor: { offset: 9_000, fileId: 'f1' } }
     answers['claudeHome.transcript'] = (input) =>
-      (input as { back?: { before?: unknown } }).back?.before === undefined ? { ...window, events: past, offsets: [4_096], earlier: 4_096 } : { ...window, events: file(['user', 'How does a round look?']), offsets: [0], earlier: 0 }
+      (input as { back?: { before?: unknown } }).back?.before === undefined ? { ...window, events: past, offsets: [4_096], earlier: 4_096 } : { ...window, events: file(['user', `Repeat this word for word:\n\n${SKILL_ROUND}`]), offsets: [0], earlier: 0 }
     await (where === 'in the chat' ? live() : stored(past))
     await waitFor(() => expect(states()).toEqual(['open']))
     fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
-    await waitFor(() => expect(log().textContent).toContain('How does a round look?'))
+    await waitFor(() => expect(log().textContent).toContain('Repeat this word for word'))
     expect(states()).toEqual([])
     expect(log().textContent).toContain('Q1 - Storage')
   })
@@ -632,6 +631,12 @@ describe('Copy under the message', () => {
   })
 })
 
+// worfy-polish ticket 625.
+it('a round the agent asks by itself is a poll, though no skill was called', async () => {
+  await live(person('What is new there?'), says(SKILL_ROUND))
+  expect(polls()).toHaveLength(1)
+})
+
 describe('the same text stays text', () => {
   const text = (): void => {
     expect(log().textContent).toContain('Q1 - Storage')
@@ -648,11 +653,6 @@ describe('the same text stays text', () => {
     text()
   })
 
-  it('where the skill was never called', async () => {
-    await live(person('How does a round look?'), says(SKILL_ROUND))
-    text()
-  })
-
   it('of a Subagent', async () => {
     await stored([SKILL, says(SKILL_ROUND)], 'a1')
     text()
@@ -663,7 +663,7 @@ describe('the same text stays text', () => {
     const { Markdown } = await import('../../src/renderer/markdown/Markdown')
     const { PollsContext, usePolls } = await import('../../src/renderer/polls/polls')
     const Page = () => (
-      <PollsContext.Provider value={usePolls({ events: [SKILL, says(SKILL_ROUND)], whole: true, session: 's', sessionId: 's', refusal: null })}>
+      <PollsContext.Provider value={usePolls({ events: [SKILL, says(SKILL_ROUND)], session: 's', sessionId: 's', refusal: null })}>
         <Markdown text={SKILL_ROUND} />
       </PollsContext.Provider>
     )

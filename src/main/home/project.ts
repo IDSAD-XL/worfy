@@ -34,6 +34,8 @@ export interface HomeFacts {
   paused: boolean
   /** Every Ask of the Project, in the order of its list. */
   asks: readonly Ask[]
+  /** They are all there are, read for this answer (`asksRead` of homeProjectSchema). */
+  asksRead: boolean
   run: HomeRun | null
   /** When something last came of the run; null when nothing is known. */
   runAt: number | null
@@ -46,7 +48,7 @@ export interface HomeFacts {
   next: HomeProject['next']
 }
 
-export const NO_FACTS: HomeFacts = { paused: false, asks: [], run: null, runAt: null, orchestrator: null, chats: [], finished: [], results: [], next: [] }
+export const NO_FACTS: HomeFacts = { paused: false, asks: [], asksRead: false, run: null, runAt: null, orchestrator: null, chats: [], finished: [], results: [], next: [] }
 
 /** The verbs whose Asks the phone answers; the others wait at the computer. */
 const ANSWERED: ReadonlySet<AskVerb> = new Set(['Answer', 'Allow', 'Resume'])
@@ -146,6 +148,7 @@ export async function homeProjectOf(project: { readonly id: string; readonly nam
     at: moved.length === 0 ? null : Math.max(...moved),
     asks: answered.slice(0, HOME_MAX.asks).map(askLine),
     asksMore: needYouCount(answered.slice(HOME_MAX.asks)),
+    asksRead: facts.asksRead,
     counts: { review: sizeOf('Review'), accept: sizeOf('Accept'), waits: needYouCount(facts.asks) },
     run,
     orchestrator,

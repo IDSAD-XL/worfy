@@ -175,7 +175,7 @@ describe('the tasks of an answer', () => {
   it('the same block in the chat of a Session, or in other words of the Assistant, is a code block', () => {
     const events: AgentEvent[] = [{ type: 'text', text: listOf(A), messageId: 'm1', parentToolUseId: null, synthetic: false }]
     function Session() {
-      const polls = usePolls({ events, whole: true, session: 'p/n/s', sessionId: 's', refusal: null })
+      const polls = usePolls({ events, session: 'p/n/s', sessionId: 's', refusal: null })
       return (
         <TasksContext.Provider value={taskView()}>
           <PollsContext.Provider value={polls}>

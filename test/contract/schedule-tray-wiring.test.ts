@@ -20,8 +20,10 @@ describe('the Windows background in src/main/index.ts', () => {
   })
 
   it('makes the background before the app is ready, and stops it on will-quit', () => {
-    expect(code).toMatch(/const \{ background, stop: stopBackground \} = startWindowsBackground\(/u)
-    expect(code).toMatch(/app\.on\(\s*'will-quit',\s*stopBackground\s*\)/u)
+    expect(code).toMatch(/const \{ background, stop: stopBackground \} = unlessCheckCopy\('startWindowsBackground', \(\) => startWindowsBackground\(bringWindow\)\) \?\?/u)
+    // onQuit gives it to will-quit; in a Check copy there is none.
+    expect(code).toMatch(/onQuit\(stopBackground\)/u)
+    expect(code).toMatch(/app\.on\('will-quit', stop\)/u)
     expect(code.indexOf('startWindowsBackground(')).toBeLessThan(code.indexOf('.whenReady()'))
   })
 

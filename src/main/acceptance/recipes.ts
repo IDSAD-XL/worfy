@@ -242,7 +242,6 @@ function view({ commit, answer }: Kept, epic: string, file: string, item: Pick<E
   const { recipe } = answer
   if (recipeIsStale(recipe, { hash: itemTextHash(item.text), checked: item.checked })) return broken(recipe.title, 'item', 'the text of the check changed after this recipe was written')
   if ('cannot' in recipe) return { state: 'cannot', title: recipe.title, reason: recipe.cannot, why: recipe.why }
-  if (recipe.place === 'app') return { state: 'cannot', title: recipe.title, reason: 'app', why: 'worfy cannot open its own screens for a check yet' }
   const shared = {
     state: 'ready' as const,
     file,
@@ -254,6 +253,7 @@ function view({ commit, answer }: Kept, epic: string, file: string, item: Pick<E
     notReal: recipe.not_real ?? null,
   }
   if (recipe.place === 'text') return { ...shared, place: 'text', open: recipe.open }
+  if (recipe.place === 'app') return { ...shared, place: 'app', open: recipe.open, data: recipe.data ?? null }
   // Every path was judged by readRecipe: none is null.
   return { ...shared, place: 'pictures', pictures: recipe.open.files.flatMap(({ path, theme }) => (recipePictureOf(epic, path) === null ? [] : [{ file: recipePictureOf(epic, path)!, theme }])) }
 }

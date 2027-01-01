@@ -41,15 +41,16 @@ import { SITTING_WORDS_MAX, type AcceptanceItemRow, type AcceptanceReady, type A
 import { currentPlatform } from '../platform'
 import { useProjects } from '../projects/useProjects'
 import { Button } from '../theme/Button'
-import { ToggleGroup, ToggleGroupItem } from '../theme/kit/ToggleGroup'
+import { LookList, StepPicker } from './check-parts'
 import { CheckPlace, DocumentOutlines } from './CheckPlace'
-import { WORDS_GO_PUBLIC, plainText } from './item-text'
+import { PICTURE, WORDS_GO_PUBLIC, plainText } from './item-text'
 import { AnswerMark } from './SittingSummary'
 import { useAutopilotRuns, useProjectMode } from './useAcceptance'
 import { ANSWER_TEXT, answerCheck, answered, askToFix, checksOf, draftKey, faultKey, goOn, goOnFrom, oneClick, openCheck, setDraft, showList, showSummary, startSitting, useSitting, type Draft } from './useSitting'
 
 const NOT_JUDGED = 'Nobody has judged the result yet: that is your answer.'
 const NOT_SHOWN = 'Wait until the place of the check is shown'
+const NO_WINDOW = 'Look at it in the check window first'
 
 // ── the list: the strip and the groups ──
 
@@ -226,7 +227,13 @@ export function SittingCheckScreen({ queue, sitting, at }: { queue: AcceptanceSt
 }
 
 /** Names what a recipe shows: another section, other pictures or pictures of another state are another place. */
-const placeId = (recipe: AcceptanceReady): string => JSON.stringify(recipe.place === 'text' ? recipe.open : [recipe.writtenFor, recipe.pictures])
+const placeId = (recipe: AcceptanceReady): string => JSON.stringify(recipe.place === 'text' ? recipe.open : recipe.place === 'app' ? [recipe.open, recipe.data] : [recipe.writtenFor, recipe.pictures])
+
+/** The last line of "Prepared by worfy": what the place shows. */
+function openedText(recipe: AcceptanceReady, shown: boolean): string {
+  if (recipe.place !== 'app') return `${shown ? 'Opened' : 'Opening'} ${shownText(recipe)}`
+  return `A second worfy with ${recipe.data === null ? shownText(recipe) : `the made-up data "${shownText(recipe)}"`}`
+}
 
 /** What stands in place of the place of a check; `gone`: no answer to the check counts any more. null: the place can be opened. */
 function insteadOfPlace(queue: AcceptanceState, check: SittingCheck, row: AcceptanceItemRow | undefined): { text: string; gone: boolean } | 'reading' | null {
@@ -255,7 +262,7 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
   const { busy, drafts } = useSitting()
   const root = useProjects()?.projects.find(({ id }) => id === check.projectId)?.path
   /** The place that stands on the screen, and the commit of it; null until one does, and with the id '' once it has left it. */
-  const [shown, setShown] = useState<{ id: string; commit: string } | null>(null)
+  const [shown, setShown] = useState<{ id: string; commit: string | null } | null>(null)
   const [wrong, setWrong] = useState(false)
   const title = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -288,7 +295,7 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
   const given = answered(check)
   // The answer was given while the place opened: it stays, and its words may still be changed.
   const stays = given && !changed && (fell !== null || (instead !== null && instead !== 'reading' && !instead.gone))
-  const notShown = fell ?? (instead !== null && instead !== 'reading' ? instead.text : seen === null ? NOT_SHOWN : null)
+  const notShown = fell ?? (instead !== null && instead !== 'reading' ? instead.text : seen === null ? (ready?.place === 'app' ? NO_WINDOW : NOT_SHOWN) : null)
   const saving = busy ? 'Saving…' : null
   const rows = itemRows(queue)
   const others = row !== undefined && isWholeEpic(row) ? openOthers(rows, row, yesOf(sitting)).length : 0
@@ -305,7 +312,7 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
   if (fell !== null) place = <Note text={fell} />
   else if (instead === 'reading') place = <DocumentOutlines />
   else if (instead !== null) place = <Note text={instead.text} />
-  else if (row !== undefined && ready !== null && id !== null) place = <CheckPlace key={id} row={row} recipe={ready} root={root} sitting={sitting} onShown={(commit) => setShown({ id, commit })} onBroken={broken} />
+  else if (row !== undefined && ready !== null && id !== null) place = <CheckPlace key={id} check={check} row={row} recipe={ready} root={root} sitting={sitting} onShown={(commit) => setShown({ id, commit })} onBroken={broken} />
 
   return (
     <div className="w-sitting-check">
@@ -324,7 +331,7 @@ function Check({ check, row, changed, queue, sitting }: CheckProps) {
           </div>
           {changed ? <Before check={check} typed={drafts[draftKey(check)]?.words ?? ''} /> : wrong ? null : <Given check={check} problem={problemOf(check, row)} />}
           {/* The place may be gone while the person writes: the field stays, with the words and the focus. */}
-          {wrong ? <Wrong root={root} about={about} draft={draft} onDraft={(next) => setDraft(key, next)} /> : ready !== null && fell === null ? <Look recipe={ready} shown={seen !== null} /> : null}
+          {wrong ? <Wrong root={root} about={about} pictured={!changed && check.picture !== undefined} draft={draft} onDraft={(next) => setDraft(key, next)} /> : ready !== null && fell === null ? <Look recipe={ready} shown={seen !== null} /> : null}
           {!wrong && about === null && draft.words.trim() !== '' && draft.words !== check.words ? (
             <section data-testid="sitting-unsaved">
               <h3 className="w-acc-pane__subtitle">Your words, not saved</h3>
@@ -397,6 +404,7 @@ function Answer({ check }: { check: SittingCheck }) {
     <p>
       <AnswerMark answer={check.answer} />
       {check.step === null ? null : ` step ${check.step}`}
+      {check.picture === undefined ? null : `, with ${PICTURE}`}
     </p>
   )
 }
@@ -436,24 +444,12 @@ function Before({ check, typed }: { check: SittingCheck; typed: string }) {
 }
 
 function Look({ recipe, shown }: { recipe: AcceptanceReady; shown: boolean }) {
-  const opened = `${shown ? 'Opened' : 'Opening'} ${shownText(recipe)}`
+  const opened = openedText(recipe, shown)
   return (
     <>
       <section>
         <h3 className="w-acc-pane__subtitle">Look here</h3>
-        <ol className="w-sitting-look" data-testid="sitting-look">
-          {recipe.look.map((each, at) => (
-            <li key={at}>
-              <span className="w-sitting-look__num" aria-hidden="true">
-                {at + 1}
-              </span>
-              <span>
-                <b>{each.do}</b>
-                <span className="w-sitting-look__see">{each.see}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
+        <LookList look={recipe.look} testId="sitting-look" />
       </section>
       <section>
         <h3 className="w-acc-pane__subtitle">Prepared by worfy</h3>
@@ -473,15 +469,24 @@ function Look({ recipe, shown }: { recipe: AcceptanceReady; shown: boolean }) {
   )
 }
 
-/** `about`: what the words are about; null while the place is not there. */
-function Wrong({ root, about, draft, onDraft }: { root: string | undefined; about: { shown: string; commit: string | null; look: AcceptanceReady['look'] } | null; draft: Draft; onDraft: (draft: Draft) => void }) {
+interface WrongProps {
+  root: string | undefined
+  /** What the words are about; null while the place is not there. */
+  about: { shown: string; commit: string | null; look: AcceptanceReady['look'] } | null
+  /** The answer given in the check window has a picture, which other words keep. */
+  pictured: boolean
+  draft: Draft
+  onDraft: (draft: Draft) => void
+}
+
+function Wrong({ root, about, pictured, draft, onDraft }: WrongProps) {
   const mode = useProjectMode(root)
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     field.current?.focus()
   }, [])
   const look = about?.look ?? []
-  const goes = about === null ? [] : [about.shown, ...(draft.step === null ? [] : [`step ${draft.step}`]), ...(about.commit === null ? [] : [`commit ${about.commit.slice(0, 7)}`])]
+  const goes = about === null ? [] : [about.shown, ...(draft.step === null ? [] : [`step ${draft.step}`]), ...(about.commit === null ? [] : [`commit ${about.commit.slice(0, 7)}`]), ...(pictured ? [PICTURE] : [])]
   return (
     <>
       <label className="w-sitting-words">
@@ -491,14 +496,7 @@ function Wrong({ root, about, draft, onDraft }: { root: string | undefined; abou
       {look.length > 1 ? (
         <section>
           <h3 className="w-acc-pane__subtitle">Which step is it? You may leave this open</h3>
-          {/* The second click of a double one would take the step back. */}
-          <ToggleGroup aria-label="Which step is it?" className="w-segmented w-sitting-steps" onClickCapture={(event) => void (event.detail > 1 && event.stopPropagation())} value={draft.step === null ? null : String(draft.step)} onValueChange={(value: string | null) => onDraft({ ...draft, step: value === null ? null : Number(value) })}>
-            {look.map((each, at) => (
-              <ToggleGroupItem key={at} value={String(at + 1)} className="w-segmented__item" title={each.do}>
-                Step {at + 1}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          <StepPicker look={look} step={draft.step} onStep={(step) => onDraft({ ...draft, step })} label="Which step is it?" className="w-sitting-steps" />
         </section>
       ) : null}
       {goes.length > 0 ? (

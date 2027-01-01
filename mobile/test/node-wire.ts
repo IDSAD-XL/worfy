@@ -66,12 +66,16 @@ export async function nodeWire(before?: NodeWire): Promise<NodeWire> {
         return { how: 'unreachable', why: 'offline' }
       }
       sockets.set(socket, ws)
-      ws.on('message', (data: Buffer) => tell('message', { socket, text: data.toString() }))
-      ws.on('pong', () => tell('pong', { socket }))
+      // Each by itself, as they come out of the Swift module: `ws` gives several of one packet without a pause, and what waits for
+      // the first of them would see all the others before it goes on.
+      ws.on('message', (data: Buffer) => setImmediate(() => tell('message', { socket, text: data.toString() })))
+      ws.on('pong', () => setImmediate(() => tell('pong', { socket })))
       ws.on('error', () => undefined)
-      ws.on('close', (code) => {
-        if (sockets.delete(socket)) tell('closed', { socket, code: code === 1006 ? null : code, why: '' })
-      })
+      ws.on('close', (code) =>
+        setImmediate(() => {
+          if (sockets.delete(socket)) tell('closed', { socket, code: code === 1006 ? null : code, why: '' })
+        }),
+      )
       return { how: 'open', fingerprint: hexOf(serverFingerprint) }
     } catch (error) {
       if (!(error instanceof LinkConnectError)) throw error

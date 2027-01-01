@@ -123,6 +123,10 @@ const KNOWN_TOOLS = [
   'test/e2e/helpers.ts: powershell',
   // Electron on the probe window of the tests' own (probe-window.mjs), without worfy: the speed of the machine (worfy-polish ticket 399).
   'test/e2e/probe-start.ts: electron',
+  // No start of the test's: what the worfy under test starts itself, handed on with the environment it gives. The second worfy of a
+  // check has one written from nothing, where WORFY_GH is a file that is not there (test/unit/check-copy-env.test.ts).
+  'test/e2e/check-copies.ts: ...given',
+  'test/e2e/check-copies.ts: file',
 ]
 
 /** The starts that may be the app and do not take the env of directStartEnv. */

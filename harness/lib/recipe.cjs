@@ -7,6 +7,11 @@
 //   readRecipe(text)            {ok: true, recipe} | {ok: false, problems: [{kind, field, text}]}, sorted by field; kind is
 //                               "form" (the file is broken) or "not-supported" (a name or a version kept for later);
 //                               field is `look[0].see`, or "" for the file as a whole
+//   readRecipeSessions(text)    `sessions.json` of the folder of `data`: {ok: true, data} or {ok: false, problems}
+//   readRecipeTalk(text)        a file of its `talks/`: {ok: true, lines} or {ok: false, problems}, one problem, field "line 3"
+//   readRecipeScript(text)      a script of its `agent/`: null, or what is wrong with it, {kind, field: "line 3", text}
+//   recipeFileAllowed(name)     whether a file of the folder may have this path below it, on every system
+//   readRecipeData(open, read)  the folder of `data` as a whole, by a reader of its files: {ok: true, data} or {ok: false, problems}
 //   recipeNameOf(name)          {ticket, item} of a file name `<NN>-<item>.json`, or null
 //   recipePictureOf(epic, path) `<epic>/evidence/…` below the tickets root a path of `open.files` leads to, or null
 //   recipeDataOf(epic, path)    `<epic>/checks/…` below the tickets root `data` leads to, or null
@@ -21,7 +26,8 @@ const RECIPE_PLACES = ["text", "pictures", "app"]
 // Names kept for later: a recipe with one of them is not broken, it is not supported yet.
 const RECIPE_PLACES_LATER = ["page", "terminal"]
 const RECIPE_CANNOT = ["machine", "account", "time", "system", "live"]
-const RECIPE_VIEWS = ["canvas", "session", "pipeline", "history", "pull-requests", "jira", "acceptance", "schedules", "story", "changes", "epic-overview", "week", "settings"]
+// The views of the app but those of one epic, which the made-up project does not have.
+const RECIPE_VIEWS = ["canvas", "session", "pipeline", "history", "pull-requests", "jira", "acceptance", "schedules", "week", "settings"]
 const RECIPE_THEMES = ["light", "dark"]
 const RECIPE_FILE_BYTES = 64 * 1024
 // The limits of the folder of `data`, all its files together.
@@ -153,6 +159,175 @@ function readRecipe(text) {
     return problems.length ? broken(...problems.map(form)) : { ok: true, recipe: raw }
 }
 
+// --- the folder of `data`: what the made-up copy of the app shows ----------------------------------------------------
+const SESSION_KINDS = ["orchestrator", "session", "product"]
+const NAME = "[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
+const DATA_NAME = new RegExp(`^${NAME}$`, "u")
+const TALK_FILE = new RegExp(`^talks/${NAME}\\.jsonl$`, "u")
+const whole = (most) => why((v) => (Number.isSafeInteger(v) && v >= 1 && v <= most ? null : `expected a whole number from 1 to ${most}`))
+const SESSIONS_SHAPE = {
+    version: known,
+    script: optional(matching(DATA_NAME, "the name of a file of agent/, without .jsonl")),
+    sessions: list(
+        object({
+            title: line(TITLE_MAX),
+            kind: oneOf(SESSION_KINDS),
+            talk: optional(matching(TALK_FILE, 'a file of talks/: "talks/<name>.jsonl"')),
+            repeat: optional(whole(500)),
+            // The app takes a Session idle for a day off its canvas.
+            minutes_ago: optional(whole(23 * 60)),
+        }),
+        0,
+        12,
+    ),
+}
+
+/** `sessions.json` of the folder of `data`: the Sessions the copy has, or everything that is wrong with the file. */
+function readRecipeSessions(text) {
+    let raw
+    try {
+        raw = JSON.parse(text.replace(/^\uFEFF/u, ""))
+    } catch {
+        return broken(form(["", "is not JSON"]))
+    }
+    if (!isObject(raw)) return broken(form(["", NOT_OBJECT]))
+    if (!Object.hasOwn(raw, "version")) return broken(form(["version", MISSING]))
+    if (raw.version !== 1) return later("version", raw.version)
+    const problems = object(SESSIONS_SHAPE)(raw, "")
+    if (problems.length) return broken(...problems.map(form))
+    const twice = raw.sessions.flatMap(({ title, kind }, i) => {
+        const before = raw.sessions.slice(0, i)
+        return [
+            ...(before.some((each) => each.title === title) ? [[`sessions[${i}].title`, "another Session has this title"]] : []),
+            ...(kind === "orchestrator" && before.some((each) => each.kind === kind) ? [[`sessions[${i}].kind`, "there is one orchestrator at most"]] : []),
+        ]
+    })
+    return twice.length ? broken(...twice.map(form)) : { ok: true, data: raw }
+}
+
+const TALK_FIELDS = {
+    type: (v) => (v === "user" || v === "assistant" ? null : "expected one of user, assistant"),
+    at: (v) => (Number.isFinite(v) && v >= 0 ? null : "expected the seconds from the start of the talk"),
+    content: (v) => ((typeof v === "string" || Array.isArray(v)) && v.length > 0 ? null : "expected text or a list of blocks"),
+    agent: (v) => (v === undefined || (typeof v === "string" && DATA_NAME.test(v)) ? null : "expected letters, digits, - and _"),
+    result: (v) => (v === undefined || isObject(v) ? null : NOT_OBJECT),
+}
+
+/** A talk of the folder of `data`, one message in a line, or its first line that is wrong. */
+function readRecipeTalk(text) {
+    const lines = []
+    for (const [i, each] of text.replace(/^\uFEFF/u, "").split(/\r?\n/u).entries()) {
+        if (each.trim() === "") continue
+        const wrong = (reason) => broken(form([`line ${i + 1}`, reason]))
+        let value
+        try {
+            value = JSON.parse(each)
+        } catch {
+            return wrong("is not JSON")
+        }
+        if (!isObject(value)) return wrong(NOT_OBJECT)
+        for (const [field, rule] of Object.entries(TALK_FIELDS)) {
+            const reason = rule(own(value, field))
+            if (reason !== null) return wrong(`${field}: ${reason}`)
+        }
+        const extra = Object.keys(value).find((key) => !Object.hasOwn(TALK_FIELDS, key))
+        if (extra !== undefined) return wrong(`${extra}: no such field here`)
+        lines.push(value)
+    }
+    return lines.length ? { ok: true, lines } : broken(form(["", "holds no line"]))
+}
+
+// What a line {"fake": …} of a script of the stand-in agent may say, with the fields of each. The app's own tests know more
+// lines and fields; those name a path of the computer, and the data of a recipe comes from a repository.
+const SCRIPT_LINES = {
+    wait_message: [],
+    wait_interrupt: [],
+    wait_release: ["name"],
+    exit: [],
+    crash: ["error"],
+    stderr: ["text"],
+    context: ["usage", "error"],
+    mcp: ["servers", "error"],
+    permission: ["toolName", "toolUseId", "messageId", "input", "suggestions", "keepSignal", "crash", "bypassImmune", "decisionReason", "agentID"],
+    question: ["toolUseId", "questions", "agentID"],
+    account: ["info", "error"],
+    models: ["models"],
+    commands: ["commands"],
+}
+// A script starts over after its last line: one of these keeps it from running in a circle.
+const SCRIPT_STOPS = ["wait_message", "exit", "crash"]
+
+/** What is wrong with a script of the stand-in agent, a file of `agent/`: its first line that is; null when it may be played. */
+function readRecipeScript(text) {
+    let stops = false
+    for (const [i, each] of text.split(/\r?\n/u).entries()) {
+        if (each.trim() === "") continue
+        const wrong = (reason) => form([`line ${i + 1}`, reason])
+        let value
+        try {
+            value = JSON.parse(each)
+        } catch {
+            return wrong("is not JSON")
+        }
+        if (!isObject(value)) return wrong(NOT_OBJECT)
+        // A message of the agent, shown as it stands.
+        if (!Object.hasOwn(value, "fake")) continue
+        const { fake, ...fields } = value
+        const allowed = typeof fake === "string" && Object.hasOwn(SCRIPT_LINES, fake) ? SCRIPT_LINES[fake] : null
+        if (allowed === null) return wrong(`fake: expected one of ${Object.keys(SCRIPT_LINES).join(", ")}`)
+        const extra = Object.keys(fields).find((key) => !allowed.includes(key))
+        if (extra !== undefined) return wrong(`${extra}: no such field here`)
+        stops ||= SCRIPT_STOPS.includes(fake)
+    }
+    return stops ? null : form(["", 'never waits and never ends: one line has to be {"fake": "wait_message"}, or {"fake": "exit"}'])
+}
+
+// A part of a path no system reads another way: no `..`, no separator or drive of Windows, no device name, no `.git`.
+// eslint-disable-next-line no-control-regex
+const badPart = (part) => /^\.{0,2}$|[\\:*?"<>|\u0000-\u001f\u007f]|[. ]$/u.test(part) || /^(?:\.git|git~\d+|con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/iu.test(part)
+const harmlessPart = (part) => /^\.git(?:ignore|attributes|keep)$/u.test(part)
+
+/** Whether a file of the folder of `data` may have this path below it, `/` between the parts: the copy writes it on either system. */
+const recipeFileAllowed = (name) => name.split("/").every((part) => !badPart(part) || harmlessPart(part))
+
+/**
+ * What the folder of `data` says for a recipe that opens `open`: its Sessions, each with the lines of its talk, or everything
+ * that is wrong. `read(name)` gives the text of a file by its path below the folder, null when there is none.
+ */
+function readRecipeData(open, read) {
+    const problems = []
+    const at = (kind, field, text) => void problems.push({ kind, field, text })
+    const fileProblems = (name, found) => found.forEach((p) => at(p.kind, "data", `${name}: ${p.field === "" ? "" : `${p.field} `}${p.text}`))
+    const file = read("sessions.json")
+    const said = file === null ? { ok: true, data: { version: 1, sessions: [] } } : readRecipeSessions(file)
+    if (!said.ok) {
+        fileProblems("sessions.json", said.problems)
+        return { ok: false, problems }
+    }
+    const { script, sessions } = said.data
+    if (script !== undefined) {
+        const name = `agent/${script}.jsonl`
+        const text = read(name)
+        const wrong = text === null ? null : readRecipeScript(text)
+        if (text === null) at("missing", "data", `there is no ${name}`)
+        else if (wrong !== null) fileProblems(name, [wrong])
+    }
+    const talks = sessions.map((session) => {
+        if (session.talk === undefined) return { ...session, lines: [] }
+        const text = read(session.talk)
+        const talk = text === null ? null : readRecipeTalk(text)
+        if (talk === null) at("missing", "data", `there is no ${session.talk}`)
+        else if (!talk.ok) fileProblems(session.talk, talk.problems)
+        return { ...session, lines: talk !== null && talk.ok ? talk.lines : [] }
+    })
+    if (open.view === "session") {
+        const opened = sessions.find((each) => each.title === open.session)
+        if (opened === undefined) at("form", "open.session", "no Session of the data has this title")
+        else if (opened.kind !== "orchestrator" && opened.talk === undefined) at("form", "open.session", "this Session has no talk to show")
+    }
+    return problems.length ? { ok: false, problems } : { ok: true, data: { ...said.data, sessions: talks } }
+}
+
 /** The ticket and the item a recipe's file name says, `<NN>-<item>.json`; null for another name. */
 function recipeNameOf(name) {
     const m = /^(\d{2,})-([1-9]\d*)\.json$/u.exec(name)
@@ -230,6 +405,11 @@ module.exports = {
     RECIPE_DATA_FILES,
     RECIPE_DATA_BYTES,
     readRecipe,
+    readRecipeSessions,
+    readRecipeTalk,
+    readRecipeScript,
+    recipeFileAllowed,
+    readRecipeData,
     recipeNameOf,
     recipePictureOf,
     recipeDataOf,

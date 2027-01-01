@@ -526,7 +526,12 @@ describe('ci.yml: every pull request and every push to main, one check for the m
   it('mobile-ios runs the shared code in the real Hermes and the app in a Simulator, on the one runner with Xcode 27 (worfy-mobile ticket 01)', () => {
     const ios = job('mobile-ios')
     expect(value(ios, 'runs-on')).toBe('xcode-27')
-    expect(ios).not.toContain('    strategy:')
+    // Each part builds the app and runs one of the two files of mobile/uitests.
+    const strategy = under(ios, '    strategy:')
+    expect(value(strategy, 'fail-fast')).toBe('false')
+    expect(under(strategy, '      matrix:')).toEqual(['        tests: [made-up, simulator]'])
+    expect(readdirSync(join(REPO, 'mobile', 'uitests')).filter((name) => name.endsWith('.test.ts')).sort()).toEqual(['made-up.test.ts', 'simulator.test.ts'])
+    expect(ios.filter((line) => line.trim() === "if: matrix.tests == 'made-up'")).toHaveLength(2)
     expect(runs('mobile-ios')).toEqual([
       'pnpm install --frozen-lockfile --ignore-scripts',
       'npm ci --ignore-scripts --prefix mobile',
@@ -534,7 +539,7 @@ describe('ci.yml: every pull request and every push to main, one check for the m
       'swift test --package-path mobile/modules/worfy-link',
       'echo "SIMULATOR=$(xcrun simctl create worfy "iPhone 17")" >>"$GITHUB_ENV"',
       'node mobile/scripts/install.mjs --simulator "$SIMULATOR"',
-      'node node_modules/vitest/vitest.mjs run --config mobile/uitests/vitest.config.ts',
+      'node node_modules/vitest/vitest.mjs run --config mobile/uitests/vitest.config.ts "mobile/uitests/$TESTS.test.ts"',
     ])
     // Nothing is signed: no account, no key and no secret of a person reaches a public log.
     expect(ios.join('\n')).not.toMatch(/secrets\.|teamId|DEVELOPMENT_TEAM|--device/i)
@@ -1172,8 +1177,9 @@ describe('scripts/ci-scope.mjs', () => {
   let repo = ''
   let base = ''
 
+  // One repository for all cases: repeated, they make thousands of objects, and git would clean up while the next case commits.
   const git = (...args: string[]): string =>
-    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd: repo, encoding: 'utf8' }).trim()
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', '-c', 'maintenance.auto=false', ...args], { cwd: repo, encoding: 'utf8' }).trim()
 
   /** A commit on top of `base` that changes the given files (to `texts[file]`, if given); HEAD is left on it. */
   function commitOnBase(files: string[], texts: Record<string, string> = {}): void {
@@ -1392,6 +1398,9 @@ describe('scripts/ci-scope.mjs', () => {
       'mobile/app.config.ts',
       'mobile/package-lock.json',
       'mobile/modules/worfy-link/ios/Link/Socket.swift',
+      'mobile/plugins/push-extension.ts',
+      'mobile/targets/push/NotificationService.swift',
+      'mobile/targets/push/Info.plist',
       'mobile/hermes/check.mjs',
       'mobile/uitests/simulator.test.ts',
       'src/shared/masking/detectors.ts',

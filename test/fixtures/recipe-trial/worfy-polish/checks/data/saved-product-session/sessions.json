@@ -1,1 +1,1 @@
-[]
+{ "version": 1, "sessions": [{ "title": "Product Session", "kind": "product", "talk": "talks/ideas.jsonl" }] }

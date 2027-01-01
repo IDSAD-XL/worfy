@@ -24,7 +24,9 @@ const light = {
   onBadge: '#ffffff',
   /** Under a field to search in, and what is not ready yet in a bar. */
   track: '#e4e4e9',
-  /** Under a command. */
+  /** Under what the person wrote themselves. */
+  selected: '#e1ecfb',
+  /** Under code and a command. */
   code: '#f2f2f5',
   /** What was done, and its words. */
   readyBg: '#e4f4ec',
@@ -57,6 +59,7 @@ const dark: Theme = {
   blockedText: '#ffae5c',
   onBadge: '#121110',
   track: '#35322e',
+  selected: '#2a2825',
   code: '#0b0a09',
   readyBg: '#23281a',
   readyText: '#c8f25a',

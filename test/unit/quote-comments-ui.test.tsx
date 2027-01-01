@@ -1068,7 +1068,7 @@ describe('a message with a poll in it', () => {
 
   function Chat({ events = NONE_YET, withPolls = true }: { events?: readonly AgentEvent[]; withPolls?: boolean }) {
     const log = useRef<HTMLDivElement>(null)
-    const polls = usePolls({ events, whole: true, session: withPolls ? storeKey : null, sessionId: 'live-1', refusal: null })
+    const polls = usePolls({ events, session: withPolls ? storeKey : null, sessionId: 'live-1', refusal: null })
     const layer = useQuoteComments({ storeKey, sessionId: 'live-1', log, assistant: 'claude', refusal: null, prompts: NONE })
     return (
       <PollsContext.Provider value={polls}>
