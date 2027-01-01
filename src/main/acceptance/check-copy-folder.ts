@@ -1,6 +1,7 @@
 // The folder of one Check copy (worfy-guided-acceptance ticket 06), `<Project data folder>/check-copy/<id>/`, and what is laid
 // out in it before the copy starts: worfy's own data with one Project, and what Claude Code would have kept of its Sessions.
-// Everything the copy reads and writes lies here, and the folder is removed with the copy (check-copy.ts).
+// Everything the copy reads and writes lies here, and the folder is removed with the copy (check-copy.ts). Each check gets one of
+// its own, also when two are over the same data.
 //
 //   data/     WORFY_DATA_DIR: projects.json and the Layout of the Project
 //   claude/   WORFY_CLAUDE_HOME: the transcripts of the Sessions

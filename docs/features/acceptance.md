@@ -435,17 +435,20 @@ in between; until then **Change** takes one back. When worfy stopped at the very
 whether it arrived, the answer stays in the summary and says so, and worfy does not send it again by itself.
 
 **The check window.** A check of a screen of worfy opens a second worfy, the Check copy, on made-up data: its Project and its Sessions
-are files the recipe names, and none of the owner's are in it. The first check of a Sitting that needs it opens it by the button; after an
-answer the window goes on by itself with the next check of a screen, and closes when the next one is no screen or the Sitting ends. One such
-window is open at a time.
+are files the recipe names, and none of the owner's are in it. The first check of a Sitting that needs it opens it by the button. With the
+answer the window closes, and the next check of a screen opens by itself in a new one: what the owner did in one check is not in the next,
+also when both are over the same made-up data. Each opens for some seconds. One such window is open at a time.
 
 - Its title is "worfy — check copy", and a strip "Check copy" stands across its bottom: the title of the check, the steps, what
   is not real, and the same three answers. "Hide the steps" makes it one row and gives the room back to the screen that is looked at.
   The answers wait there until the view stands on the screen.
-- An answer counts once, given there or in the Acceptance view; both windows go on. One that worfy does not take, because
-  the check changed meanwhile, stays in the strip with the reason and the words.
+- An answer counts once, given there or in the Acceptance view; both go on. One that worfy does not take stays in the strip with the reason and the
+  words. When the check changed meanwhile, the window still shows the old one: it is closed and opened again in the Acceptance view.
+- **Bring it to the front** in the Acceptance view brings up the window that is open, with what is typed in it. An Update that waits
+  for a quiet moment waits for the window too; a quit of worfy closes it without a question, and the words in it are gone.
 - **Something is wrong** takes a picture of the window at that moment, before the words cover anything. "Attach this
-  picture" is ticked; without the tick nothing is kept. worfy asks macOS for no permission: it takes its own window, not the
+  picture" is ticked; without the tick nothing is kept, and the picture of an earlier answer to the check goes too. When the computer gives no picture the
+  strip says so, and the words go without one. worfy asks macOS for no permission: it takes its own window, not the
   screen. The summary says "With a picture of the check window". The words go into the Ticket; of the picture only its name does, and the agent that
   mends the check gets the path in the message.
 - The window closed by hand leaves the check without an answer: the Acceptance view offers **Open it again**. A window that does not
@@ -454,7 +457,9 @@ window is open at a time.
   Linked machines, Schedules, the Assistant, Autopilot, Codex and the Report of errors are off. A Terminal opens the person's own shell, in the
   folder of the copy.
 - The views of one Epic (its story, its changes, its overview) do not open there: the made-up Project has no Epic.
-- The window shows the build that runs. A check whose change is not in that build yet is not offered before the Update.
+- The window shows the build that runs. A check whose change is not in that build yet is not offered before the Update, in whatever group it
+  stands: a Ticket just merged, one of an older Epic, and one whose own work is still open.
+- While Settings or another dialog is open in the window, the key Tab stays inside it: the strip is then reached by the mouse alone.
 
 A Yes given for such a check is recorded for the worfy that opened it: `stable` when that is the Stable copy.
 

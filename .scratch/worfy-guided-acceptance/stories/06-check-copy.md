@@ -1,6 +1,6 @@
 # Code story — worfy-guided-acceptance 06: Check copy — worfy открывает второй экземпляр себя на выдуманных данных
 
-Kind: pr · Epic: worfy-guided-acceptance · Ticket: 06 · PR: - · Language: ru
+Kind: pr · Epic: worfy-guided-acceptance · Ticket: 06 · PR: #3733 · Language: ru
 
 ## 1. Что было не так
 
@@ -49,10 +49,10 @@ Code: `src/main/acceptance/check-copy-env.ts:82-107` · key lines: 83, 85, 88, 9
 
 ## 3. С признаком, но без своих папок worfy не стартует
 
-Code: `src/main/check-copy-mode.ts:52-74` · key lines: 53, 59, 70, 72
+Code: `src/main/check-copy-mode.ts:70-92` · key lines: 71, 77, 88, 90
 
 ```ts
-export function checkCopyRefusal(env: Env = process.env, system: RefusalSystem = thisSystem()): string | null {
+export function checkCopyRefusal(env: Env = process.env, system: RefusalSystem = thisSystem): string | null {
   if (!isCheckCopy(env)) return null
   const refused = (why: string): string => `${CHECK_COPY_VAR} is set, and ${why}: a Check copy never runs over the real data`
   const { platform, home } = system
@@ -85,7 +85,7 @@ export function checkCopyRefusal(env: Env = process.env, system: RefusalSystem =
 
 ## 4. Службы стоят в таблице
 
-Code: `src/main/check-copy-mode.ts:146-150` · key lines: 147, 149
+Code: `src/main/check-copy-mode.ts:164-168` · key lines: 165, 167
 
 ```ts
 /** Starts a service that a Check copy has off: in one, nothing is called and the answer is undefined. */
@@ -96,14 +96,35 @@ export function unlessCheckCopy<T>(name: OffService, start: () => T, env: Env = 
 ```
 
 - Что делает: в копии не вызывает службу, у которой в таблице `off`; в любой другой worfy вызывает всегда. Имя, которого в таблице нет, не компилируется.
-- Почему здесь: Ticket даёт таблицу и требует, чтобы новая служба без строки делала test красным. Test разбирает `src/main/index.ts` и находит всё, что старт использует.
+- Почему здесь: Ticket даёт таблицу и требует, чтобы новая служба без строки делала test красным. Test разбирает `src/main/index.ts` и находит всё, что старт использует; отдельно он смотрит функции рядом со стартом и модули `src/main/ipc`, которые что-то запускают при загрузке.
 - Без него: новая служба, добавленная через месяц, запустилась бы и в копии, и никто бы не заметил.
 - Требование: [2. Что в копии выключено](../issues/06-check-copy.md#2-что-в-копии-выключено)
 - Риски и пробелы test-ов: служба, которую запускает не `index.ts`, а обработчик IPC по кнопке, в таблице не стоит. Человек может включить такое в Settings копии.
 
-## 5. Копия уходит сама
+## 5. Сценарий stand-in-а не называет файлов компьютера
 
-Code: `src/main/acceptance/check-copy-side.ts:82-107` · key lines: 90, 98, 101, 106
+Code: `src/shared/acceptance/recipe.ts:344-351` · key lines: 345, 346, 348, 351
+
+```ts
+    const { fake, ...fields } = value
+    const allowed = typeof fake === 'string' && Object.hasOwn(SCRIPT_LINES, fake) ? SCRIPT_LINES[fake]! : null
+    if (allowed === null) return wrong(`fake: expected one of ${Object.keys(SCRIPT_LINES).join(', ')}`)
+    const extra = Object.keys(fields).find((key) => !allowed.includes(key))
+    if (extra !== undefined) return wrong(`${extra}: no such field here`)
+    stops ||= SCRIPT_STOPS.includes(fake)
+  }
+  return stops ? null : form('', 'never waits and never ends: one line has to be {"fake": "wait_message"}, or {"fake": "exit"}')
+```
+
+- Что делает: читает сценарий из данных recipe-а построчно и пропускает только перечисленные строки и поля. `writes`, `fixture` и любое незнакомое поле — отказ; сценарий, который крутился бы без ожидания, тоже.
+- Почему здесь: одно правило для приложения и для `check-recipe`, его копия лежит в `harness/lib/recipe.cjs`. Вторая защита — в самом stand-in-е: под признаком копии он не пишет и не читает вне её папки.
+- Без него: сценарий, сделанный из настоящего разговора, с настоящими путями, переписал бы файл владельца сразу при открытии окна, без вопроса.
+- Требование: [1. Запуск](../issues/06-check-copy.md#1-запуск)
+- Риски и пробелы test-ов: строка для нового вида сценария сначала не пройдёт; её нужно добавить в обе копии правила, их сверяет `recipe-rules-agree.test.ts`.
+
+## 6. Копия уходит сама
+
+Code: `src/main/acceptance/check-copy-side.ts:82-108` · key lines: 90, 98, 99, 103, 107
 
 ```ts
   private look(): void {
@@ -120,13 +141,14 @@ Code: `src/main/acceptance/check-copy-side.ts:82-107` · key lines: 90, 98, 101,
       this.system.exit()
       return
     }
-    const { ask } = file
+    const { ask, front } = file
     const before = this.now
-    if (before !== null && before.n === ask.n && before.refused?.seq === ask.refused?.seq) return
+    const same = before !== null && before.refused?.seq === ask.refused?.seq
+    const toFront = before === null || front !== this.front
+    if (same && !toFront) return
     this.now = ask
-    const fresh = before?.n !== ask.n
-    if (fresh) this.taken = null
-    this.onAsk(ask, fresh)
+    this.front = front
+    this.onAsk(same ? null : ask, toFront)
   }
 
   private left(parent: number): boolean {
@@ -134,15 +156,15 @@ Code: `src/main/acceptance/check-copy-side.ts:82-107` · key lines: 90, 98, 101,
   }
 ```
 
-- Что делает: четыре раза в секунду читает `ask.json`. Файла нет, проверки в нём нет или первой worfy больше нет — копия выходит. Новая проверка стирает снимок прошлой.
+- Что делает: четыре раза в секунду читает `ask.json`. Файла нет, проверки в нём нет или первой worfy больше нет — копия выходит. «Bring it to the front» меняет только число `front`: окно поднимается, а полоса ничего нового не слышит, и набранные слова остаются.
 - Почему здесь: Ticket выбрал файлы вместо порта: порт открыл бы копию другим процессам. На macOS и Linux смотрят на родителя процесса, потому что старый pid может достаться другой программе.
 - Без него: после сбоя первой worfy второе окно осталось бы на экране, и отвечать в нём было бы некому.
 - Требование: [3. Разговор двух копий](../issues/06-check-copy.md#3-разговор-двух-копий)
 - Риски и пробелы test-ов: на Windows занятый заново pid копия не заметит; её завершит следующий старт worfy.
 
-## 6. Что осталось после сбоя, убирает следующий старт
+## 7. Что осталось после сбоя, убирает следующий старт
 
-Code: `src/main/acceptance/check-copy.ts:347-366` · key lines: 358, 363, 364, 365
+Code: `src/main/acceptance/check-copy.ts:348-367` · key lines: 359, 364, 365, 366
 
 ```ts
 export async function sweepCheckCopies(projectDataDirs: readonly string[], system: CopySystem = appSystem()): Promise<void> {
@@ -173,9 +195,9 @@ export async function sweepCheckCopies(projectDataDirs: readonly string[], syste
 - Требование: [3. Разговор двух копий](../issues/06-check-copy.md#3-разговор-двух-копий)
 - Риски и пробелы test-ов: список процессов Windows проверен подстановкой, настоящий PowerShell — в e2e на CI.
 
-## 7. Ответ из второго окна
+## 8. Ответ из второго окна
 
-Code: `src/main/acceptance/check-copy-driver.ts:210-225` · key lines: 211, 214, 219, 221, 224
+Code: `src/main/acceptance/check-copy-driver.ts:198-218` · key lines: 199, 202, 203, 204, 210, 217
 
 ```ts
     try {
@@ -183,33 +205,40 @@ Code: `src/main/acceptance/check-copy-driver.ts:210-225` · key lines: 211, 214,
       const seen = { itemText: row.item.text, shown: shownText(row.recipe), commit: this.sources.build() || null }
       if (answer.kind === 'wrong') {
         const png = answer.picture ? open.copy.takePicture() : null
-        await this.sources.sitting.answer({ id: check.id, version, answer: { kind: 'wrong', ...seen, words: answer.words, step: answer.step } }, png ?? undefined)
+        if (answer.picture && png === null) throw new Error('The picture did not come: try again, or take the tick off and send your words alone')
+        await this.sources.sitting.answer({ id: check.id, version, answer: { kind: 'wrong', ...seen, words: answer.words, step: answer.step } }, png)
       } else await this.sources.sitting.answer({ id: check.id, version, answer: answer.kind === 'skip' ? { kind: 'skip' } : { kind: 'yes', ...seen } })
     } catch (error) {
       // The words stand in the strip still: the person decides what becomes of them.
-      const ask = { ...open.ask, refused: { seq, text: messageOf(error) } }
-      this.open = { ...open, ask }
-      open.copy.ask(ask)
+      const text = messageOf(error)
+      try {
+        open.copy.refuse({ seq, text: text === CHECK_CHANGED ? OPEN_AGAIN : text })
+      } catch (unwritten) {
+        // The strip would wait for this for good.
+        await this.broken(check, row, this.sources.plain(messageOf(unwritten)))
+      }
       return
     }
     await this.goOn(check.id, check.id)
   }
 ```
 
-- Что делает: отдаёт ответ тому же хранителю, что и вкладка, с текстом пункта и commit-ом сборки. Если пункт тем временем изменился, причина возвращается в полосу, а слова остаются в поле.
+- Что делает: отдаёт ответ тому же хранителю, что и вкладка, с текстом пункта и commit-ом сборки. Если пункт тем временем изменился, причина возвращается в полосу, а слова остаются в поле. Снимок `null` значит «без снимка»: прежний удаляется. Потом окно закрывается, а следующая проверка открывается в новой копии.
 - Почему здесь: владелец решил, что список и ответы остаются во вкладке, а копия показывает полосу. Поэтому у ответа один хозяин, и двойного счёта нет.
 - Без него: ответ из второго окна жил бы отдельно, а слова владельца пропали бы при отказе.
 - Требование: [3. Разговор двух копий](../issues/06-check-copy.md#3-разговор-двух-копий)
 - Риски и пробелы test-ов: два настоящих окна вместе проверяет только e2e.
 
-## 8. Что сознательно не меняли
+## 9. Что сознательно не меняли
 
 - Список, шаги и отправка остаются во вкладке Acceptance.
-- Следующая копия заранее не готовится: одна за раз.
+- Следующая копия заранее не готовится: одна за раз, и у каждой проверки своя, даже если данные у двух одни.
+- Пока в копии открыт dialog, клавиша Tab до полосы не доходит, только мышь. Это известное ограничение.
+- Выход из worfy о словах в полосе не спрашивает. Update, который ждёт тишины, открытого окна ждёт.
 - Канала, который отдал бы снимок окну, Linked machine или телефону, нет. Путь получает только агент, в Ticket идёт имя файла.
 - Проверки, где нужна настоящая модель, аккаунт или вторая машина, по-прежнему `cannot`.
 
-## 9. Как проверено
+## 10. Как проверено
 
 - Unit test-ы и contract test-ы модулей — exit 0; новые и изменённые файлы ещё и с `--repeats 9`.
 - 20 нарочных поломок, все красные; перечень — в «Итоге» Ticket-а.
@@ -221,12 +250,12 @@ Code: `src/main/acceptance/check-copy-driver.ts:210-225` · key lines: 211, 214,
 
 ### 1. Кто-то запустил установленную worfy с `WORFY_CHECK_COPY=1` в своём терминале. Что случится?
 Ответ: она не стартует: папки и stand-in не названы, причина уходит в stderr, exit code 1. Обычной worfy без части защиты не выйдет.
-Строки: `src/main/check-copy-mode.ts:57-60`
+Строки: `src/main/check-copy-mode.ts:75-78`
 
 ### 2. Первая worfy убита, а её pid тут же занял другой процесс. Останется ли копия на macOS?
 Ответ: нет. Копия смотрит не на то, жив ли pid, а на то, кто её родитель; после смерти первой worfy родитель другой.
-Строки: `src/main/acceptance/check-copy-side.ts:105-107`
+Строки: `src/main/acceptance/check-copy-side.ts:106-108`
 
 ### 3. После сбоя worfy не смогла получить список процессов. Почему она не удаляет папку копии?
 Ответ: процесс копии может ещё работать в ней. Папка остаётся до следующего старта.
-Строки: `src/main/acceptance/check-copy.ts:357-362`
+Строки: `src/main/acceptance/check-copy.ts:358-363`

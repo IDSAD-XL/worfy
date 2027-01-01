@@ -55,6 +55,11 @@ const TALK = {
     not_real: 'The agent is a stand-in.',
   },
 }
+/** A second check over the made-up data of the first one. */
+const AGAIN = {
+  text: '(manual) The Session shows its first message whole',
+  recipe: { ...TALK.recipe, title: 'The first message is whole', look: [{ do: 'Look at the first message', see: 'No word of it is cut' }] },
+}
 const CANVAS = {
   text: '(manual) The Canvas of a new Project is empty',
   recipe: { title: 'The Canvas is empty', place: 'app', open: { view: 'canvas' }, look: [{ do: 'Look at the Canvas', see: 'It has the Orchestrator alone' }], not_real: 'The agent is a stand-in.' },
@@ -95,19 +100,24 @@ function makeShop(items: readonly Item[], data: Readonly<Record<string, string>>
   git(repo, 'commit', '-q', '-m', 'init')
 
   const claudeHome = join(scratch, 'claude-home')
-  mkdirSync(join(claudeHome, 'bin'), { recursive: true })
+  mkdirSync(claudeHome)
   writeFileSync(join(claudeHome, 'settings.json'), '{}\n')
-  const answer = join(claudeHome, 'epic-status.json')
+  // The plugin Harness, as src/main/harness/locate.ts knows it: with the old one, in the Claude home, the template "Record owner
+  // check" is empty and no answer can be sent.
+  const harnessHome = join(scratch, 'harness-home')
+  const plugin = join(harnessHome, 'plugin')
+  for (const folder of ['bin', '.claude-plugin']) mkdirSync(join(plugin, folder), { recursive: true })
+  writeFileSync(join(plugin, '.claude-plugin', 'plugin.json'), `${JSON.stringify({ name: 'worfy', version: '1.0.0' })}\n`)
+  const answer = join(scratch, 'epic-status.json')
   const ticket = { epic: EPIC, num: 3, slug: 'screens', title: '03 - Screens', statusRaw: 'done', state: 'done', blockedRaw: '', blockedNums: [], blockedParsed: true }
   writeFileSync(answer, JSON.stringify({ ref: 'main', epics: [{ epic: EPIC, hasSpec: true, hasMap: false }], tickets: [ticket] }))
-  writeFileSync(join(claudeHome, 'bin', 'epic-status'), catScript(answer))
-  chmodSync(join(claudeHome, 'bin', 'epic-status'), 0o755)
+  writeFileSync(join(plugin, 'bin', 'epic-status'), catScript(answer))
+  chmodSync(join(plugin, 'bin', 'epic-status'), 0o755)
   const dataDir = join(scratch, 'data')
   const projectDataDir = join(dataDir, PROJECT)
   mkdirSync(projectDataDir, { recursive: true })
   writeFileSync(join(dataDir, 'projects.json'), JSON.stringify({ projects: [{ id: PROJECT, name: 'shop', path: repo }], activeId: PROJECT }))
   writeFileSync(join(projectDataDir, 'layout.json'), JSON.stringify({ nodes: [], viewport: { x: 40, y: 40, zoom: 1 } }))
-  const harnessHome = join(scratch, 'no-harness-home')
   const log = join(scratch, 'agent.jsonl')
   const env = {
     WORFY_DATA_DIR: dataDir,
@@ -136,10 +146,9 @@ function cartTalk(): Record<string, string> {
 async function toAcceptance({ app, window }: LaunchedApp): Promise<void> {
   await followCheckCopies(app)
   await window.setViewportSize({ width: 1280, height: 800 })
-  // The Project's template "Record owner check" set: without the plugin Harness its default is empty.
+  // What the answers are sent by: the default of the plugin Harness.
   const settings = (await bridgeCall(window, 'projects.settings.get', { id: PROJECT })).value as { actionTemplates: Record<string, string> }
-  const set = await bridgeCall(window, 'projects.settings.set', { id: PROJECT, settings: { ...settings, actionTemplates: { ...settings.actionTemplates, ownerCheck: PLUGIN_HARNESS_TEMPLATES.ownerCheck } } })
-  expect(set.ok, set.error).toBe(true)
+  expect(settings.actionTemplates.ownerCheck).toBe(PLUGIN_HARNESS_TEMPLATES.ownerCheck)
   const moved = await bridgeCall(window, 'appSettings.set', { viewButtons: { header: ['canvas', 'session'], rail: ['pull-requests'], footer: ['pipeline', 'history', 'acceptance'] } })
   expect(moved.ok, moved.error).toBe(true)
   await window.getByTestId('acceptance-tab').click()
@@ -181,10 +190,12 @@ function messages(log: string): string[] {
   return readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as { kind: string; text?: string }).flatMap(({ kind, text }) => (kind === 'message' && text !== undefined ? [text] : []))
 }
 
-/** Answers two checks in the second window, the first one with words and a picture, and sends them. */
-async function answerBoth(launched: LaunchedApp, shop: ReturnType<typeof makeShop>, look: (copy: Page, at: string) => Promise<void>): Promise<StartedCopy[]> {
+const viewButtons = async (copy: Page): Promise<unknown> => ((await bridgeCall(copy, 'appSettings.get')).value as { viewButtons?: unknown }).viewButtons
+
+/** Answers the checks TALK, AGAIN and CANVAS in windows of their own, the first one with words and a picture. */
+async function answerAll(launched: LaunchedApp, shop: ReturnType<typeof makeShop>, look: (copy: Page, at: string) => Promise<void>): Promise<void> {
   const { app, window } = launched
-  const copy = await openFirst(launched, 2)
+  const copy = await openFirst(launched, 3)
   await expect(copy.getByTestId('check-title')).toHaveText('The last message is whole')
   await shown(copy)
   await expect(copy.getByText('A cart is kept for thirty days.')).toBeVisible()
@@ -197,11 +208,31 @@ async function answerBoth(launched: LaunchedApp, shop: ReturnType<typeof makeSho
   await copy.getByRole('button', { name: 'Step 1' }).click()
   await expect(copy.getByRole('checkbox', { name: 'Attach this picture' })).toHaveAttribute('aria-checked', 'true')
   await look(copy, 'wrong')
+  // "Bring it to the front" in the first window leaves what is typed in the second one.
+  await window.getByTestId('sitting-open-window').click()
+  await expect(copy.getByTestId('check-words')).toHaveValue(WORDS)
+  expect(await startedCopies(app)).toHaveLength(1)
+  // The person leaves the made-up worfy another than it was.
+  const before = await viewButtons(copy)
+  const changed = await bridgeCall(copy, 'appSettings.set', { viewButtons: { header: ['canvas'], rail: [], footer: ['session'] } })
+  expect(changed.ok, changed.error).toBe(true)
+  expect(await viewButtons(copy)).not.toEqual(before)
   await copy.getByTestId('check-save').click()
 
-  // The answer is in the first worfy, and it has gone on: other data, so another copy.
+  // The answer is in the first worfy, and it has gone on: the same data, and nothing of what was done in them.
+  const answered = Date.now()
+  await expect(window.getByTestId('sitting-title')).toHaveText('The first message is whole', { timeout: ms(20_000) })
+  const again = await copyWindow(app, 1)
+  await expect(again.getByTestId('check-title')).toHaveText('The first message is whole')
+  await shown(again)
+  // What the person waits between two checks: the end of one window and the start of the next.
+  console.log(`check copy: the next check was shown ${((Date.now() - answered) / 1000).toFixed(1)} s after the answer`)
+  await expect(again.getByText('How long is a cart kept?')).toBeVisible()
+  expect(await viewButtons(again)).toEqual(before)
+  await again.getByTestId('check-yes').click()
+
   await expect(window.getByTestId('sitting-title')).toHaveText('The Canvas is empty', { timeout: ms(20_000) })
-  const next = await copyWindow(app, 1)
+  const next = await copyWindow(app, 2)
   await expect(next.getByTestId('check-title')).toHaveText('The Canvas is empty')
   await shown(next)
   const pictures = join(shop.projectDataDir, 'acceptance-pictures')
@@ -217,20 +248,20 @@ async function answerBoth(launched: LaunchedApp, shop: ReturnType<typeof makeSho
   await expect(summary).toBeVisible({ timeout: ms(20_000) })
   await expect(summary).toContainText('With a picture of the check window')
   const copies = await startedCopies(app)
-  expect(copies).toHaveLength(2)
+  expect(copies).toHaveLength(3)
   await gone(copies, shop.projectDataDir)
-  return copies
 }
 
 async function send({ window }: LaunchedApp, { log, projectDataDir }: ReturnType<typeof makeShop>, copy: string): Promise<void> {
   await window.getByTestId('sitting-send').click()
   await expect(window.getByTestId('sitting-summary')).toHaveAttribute('data-sent', 'true', { timeout: ms(30_000) })
-  const sent = () => messages(log).filter((text) => text.startsWith('/worfy:owner-check list 2'))
+  const sent = () => messages(log).filter((text) => text.startsWith('/worfy:owner-check list 3'))
   await expect.poll(() => sent().length, { timeout: ms(30_000) }).toBe(1)
   const json = JSON.parse(/^\{.*\}$/m.exec(sent()[0]!)![0]) as { decisions: { item: number; verdict: string; platform: string; copy: string; words: string; state?: { picture?: string } }[] }
   expect(json.decisions).toMatchObject([
     { item: 1, verdict: 'fail', platform: PLATFORM, copy, words: expect.stringContaining(WORDS) },
     { item: 2, verdict: 'pass', platform: PLATFORM, copy, words: expect.stringContaining('yes (prepared data: ') },
+    { item: 3, verdict: 'pass', platform: PLATFORM, copy, words: expect.stringContaining('yes (prepared data: ') },
   ])
   // The picture: its name for the Ticket, its path for the agent alone.
   const name = json.decisions[0]!.state!.picture!
@@ -240,11 +271,11 @@ async function send({ window }: LaunchedApp, { log, projectDataDir }: ReturnType
 
 test('a check of a screen opens in a second worfy; the answers given there reach the first one, and nothing of the second is left', async () => {
   test.setTimeout(ms(240_000))
-  const shop = makeShop([TALK, CANVAS], cartTalk())
+  const shop = makeShop([TALK, AGAIN, CANVAS], cartTalk())
   const launched = await launchApp({ env: shop.env })
   try {
     await toAcceptance(launched)
-    await answerBoth(launched, shop, shoot)
+    await answerAll(launched, shop, shoot)
     await send(launched, shop, 'dev')
   } finally {
     await launched.close()
@@ -296,7 +327,7 @@ function filesOf(folder: string, skip: (path: string) => boolean = () => false):
 
 test('beside the Stable copy the check leaves its data folder, its Claude home and the file next to it as they were', { tag: '@packaged' }, async () => {
   test.setTimeout(ms(360_000))
-  const shop = makeShop([TALK, CANVAS], cartTalk())
+  const shop = makeShop([TALK, AGAIN, CANVAS], cartTalk())
   // The packaged build in the place of the Stable copy, so the first worfy is one: it looks for an Update and keeps the days it is used on.
   const stable = await inspectableBuild(join(scratch, 'stable'))
   const commit = 'c'.repeat(40)
@@ -313,7 +344,7 @@ test('beside the Stable copy the check leaves its data folder, its Claude home a
     const before = { data: own(), claude: filesOf(shop.claudeHome), beside: filesOf(dirname(beside), (path) => path.includes('/')) }
     expect(Object.keys(before.data)).toContain('projects.json')
     expect(Object.keys(before.beside)).toHaveLength(1)
-    await answerBoth(launched, shop, () => Promise.resolve())
+    await answerAll(launched, shop, () => Promise.resolve())
     expect({ data: own(), claude: filesOf(shop.claudeHome), beside: filesOf(dirname(beside), (path) => path.includes('/')) }).toEqual(before)
     await send(launched, shop, 'stable')
   } finally {
@@ -347,7 +378,7 @@ test('each `app` recipe of this repository opens', async () => {
   const recipes = appRecipes()
   const lookMs = 15 * 60_000
   test.setTimeout(ms(60_000 + (byHand ? lookMs : 60_000) * recipes.length))
-  // Data of its own for each, so each check starts a copy; a recipe that names none gets a file nobody looks at.
+  // The data under the name of its recipe, as two Epics may have one name; a recipe that names none gets a file nobody looks at.
   const none = join(scratch, 'no-data')
   mkdirSync(join(none, 'project'), { recursive: true })
   writeFileSync(join(none, 'project', 'README.md'), '# Sample\n')
@@ -363,7 +394,7 @@ test('each `app` recipe of this repository opens', async () => {
       const { name } = recipes.find(({ recipe }) => recipe.title === title)!
       await shown(copy)
       await shoot(copy, name, RECIPES)
-      // Each check has data of its own, so an answer ends the window.
+      // Each check has a window of its own, so an answer ends this one.
       if (byHand) await copy.waitForEvent('close', { timeout: lookMs })
       else await copy.getByTestId('check-skip').click()
     }
