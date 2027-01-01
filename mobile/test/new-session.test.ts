@@ -213,6 +213,20 @@ describe('a new chat', () => {
     expect(desk.calls('sessions.new')).toBe(1)
   })
 
+  it('that worfy does not start again gives way to another one when the person says so', async () => {
+    const phone = await planned()
+    desk.refusals.set('agent.configure', 'sonnet is not there')
+    await start(phone)
+    desk.refusals.clear()
+    desk.refusals.set('sessions.start', 'its history cannot be read')
+    expect(await start(phone)).toBeNull()
+    expect(now(phone)).toMatchObject({ text: TEXT, note: MADE_ALREADY, problem: 'its history cannot be read' })
+    phone.fresh.settle(id, SHOP)
+    expect(await start(phone)).not.toBeNull()
+    expect(desk.calls('sessions.new')).toBe(2)
+    await until(() => expect(desk.sent).toEqual([TEXT]))
+  })
+
   it('takes the default after all when its model was refused', async () => {
     const phone = await planned()
     desk.refusals.set('agent.configure', 'sonnet is not there')

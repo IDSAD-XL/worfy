@@ -137,10 +137,10 @@ export function createNewChats({ drafts, transport, chats }: { drafts: Drafts; t
     },
     /** An effort of `vendor`, also when the person chose no model: the default of the computer may become another Vendor. */
     pickEffort: (computer: string, project: string, vendor: string, effort: string | null): void => void drafts.change(newPlace(computer, project), { vendor, effort }),
-    /** The person looked in the Project, and there is no chat: the next press makes one. */
+    /** The person looked in the Project, and there is no chat; or the one that was made does not go on. The next press makes one. */
     settle(computer: string, project: string): void {
-      const at = newPlace(computer, project)
-      if (get(computer, project).step === 'unknown') void drafts.change(at, { making: false })
+      const { step, plan } = get(computer, project)
+      if (step === 'unknown' || (step === 'idle' && plan.made !== null)) void drafts.change(newPlace(computer, project), { making: false, made: null })
     },
     /** Begins the chat. Answers where it is once its message is on its way; null: it did not get that far, and `get` says why. */
     async start(computer: string, project: string): Promise<ChatPlace | null> {

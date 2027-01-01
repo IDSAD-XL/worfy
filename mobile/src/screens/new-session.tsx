@@ -69,7 +69,12 @@ export function NewSessionScreen({ navigation, route }: NativeStackScreenProps<P
                 <Button title="There is none: make a new chat" look="plain" disabled={!can || text.trim() === ''} onPress={anew} />
               </>
             ) : (
-              full && <Button title={START[step]} disabled={!can || busy || text.trim() === ''} onPress={() => void start()} />
+              full && (
+                <>
+                  <Button title={START[step]} disabled={!can || busy || text.trim() === ''} onPress={() => void start()} />
+                  {note !== '' && problem !== '' && <Button title="Make another chat" look="plain" disabled={!can || text.trim() === ''} onPress={anew} />}
+                </>
+              )
             )}
           </View>
         </Fixed>
