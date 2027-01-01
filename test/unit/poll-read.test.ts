@@ -48,6 +48,14 @@ describe('whether a skill was called', () => {
     expect(states([says(SKILL_ROUND)])).toEqual(['open'])
   })
 
+  // The chat opens on the end of the history and the beginning comes a moment later: the poll showed and went.
+  it('the poll stands while the rest of the history comes', () => {
+    const events = [person('What is new there?'), result('the notes'), says('Reading them.', 'm0'), says(SKILL_ROUND)]
+    const read = pollReader()
+    const kinds = events.map((_, index) => [...read(events.slice(events.length - 1 - index)).values()].map(({ state }) => state.kind))
+    expect(kinds).toEqual([['open'], ['open'], ['open'], ['open']])
+  })
+
   it('a message of the history of Codex that calls a skill answers no poll, as the typed command of a live chat does not; words that name a skill do', () => {
     const typed = (text: string, ...skills: string[]): AgentEvent => ({ type: 'notice', kind: 'user', text, skills })
     const asked = [typed('$worfy:grill-me the storage', 'worfy:grill-me'), says(SKILL_ROUND)]
