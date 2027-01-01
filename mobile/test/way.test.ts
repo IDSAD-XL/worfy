@@ -1,8 +1,11 @@
 // The way of a pressed push through the pages (src/push/push.ts), by the routers of React Navigation itself. That App.tsx goes it:
 // uitests/simulator.test.ts.
-import { type NavigationAction, StackRouter, TabRouter } from '@react-navigation/routers'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mayOpen, toOverview } from '../src/push/push'
+
+type Router = (options: object) => { getStateForAction(state: State, action: object, options: object): unknown }
+// Not an import: the type check of the root reads this file also where mobile/node_modules is not installed.
+const { StackRouter, TabRouter } = await vi.importActual<{ StackRouter: Router; TabRouter: Router }>('@react-navigation/routers')
 
 type State = { key: string; index: number; routes: { key: string; name: string; state?: State }[] }
 const stack = (key: string, ...names: string[]): State => ({ key, index: names.length - 1, routes: names.map((name) => ({ key: `${key} ${name}`, name })) })
@@ -17,12 +20,12 @@ function pages({ over = [], tab, overview = ['Overview'], projects = ['Projects'
 }
 
 /** Does `action` where it belongs, as the navigators do. */
-function after(state: State, action: NavigationAction): State {
+function after(state: State, action: { target?: string | undefined }): State {
   if (state.key !== action.target) return { ...state, routes: state.routes.map((route) => (route.state === undefined ? route : { ...route, state: after(route.state, action) })) }
   const router = state.key === 'tabs' ? TabRouter({}) : StackRouter({})
   const options = { routeNames: state.routes.map(({ name }) => name), routeParamList: {}, routeGetIdList: {} }
   const whole = { ...state, stale: false, type: state.key === 'tabs' ? 'tab' : 'stack', routeNames: options.routeNames, history: [], preloadedRoutes: [], preloadedRouteKeys: [] }
-  return router.getStateForAction(whole as never, action as never, options) as unknown as State
+  return router.getStateForAction(whole, action, options) as State
 }
 const openPage = (state: State): string => {
   const route = state.routes[state.index]!

@@ -85,6 +85,7 @@ final class LinkTest: Hands {
    */
   func testAChatIsWrittenTo() throws {
     start()
+    openProjects()
     let project = try app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(given("PROJECT")), ")).firstMatch
     appears(project, 40)
     project.tap()

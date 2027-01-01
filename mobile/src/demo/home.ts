@@ -3,7 +3,7 @@
 import type { z } from 'zod'
 import type { OpenRequestEvent } from '../../../src/shared/agent/events'
 import type { Ask } from '../../../src/shared/asks/asks'
-import type { agentPermission, agentRequests, agentSend } from '../../../src/shared/ipc/agent'
+import type { agentPermission, agentRequests } from '../../../src/shared/ipc/agent'
 import { type autopilotDiscard, type autopilotForceStop, type autopilotInclude, type autopilotResume, type autopilotStart, type autopilotStop } from '../../../src/shared/ipc/autopilot'
 import type { claudeHomeClose, claudeHomeSessions, HistorySession } from '../../../src/shared/ipc/claude-home'
 import { type Home, type HomeChat, type homePushed, type HomeProject, type HomeRun, type homeWatch } from '../../../src/shared/ipc/home'
