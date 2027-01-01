@@ -241,10 +241,10 @@ Code: `src/main/acceptance/check-copy-driver.ts:198-218` · key lines: 199, 202,
 ## 10. Как проверено
 
 - Unit test-ы и contract test-ы модулей — exit 0; новые и изменённые файлы ещё и с `--repeats 9`.
-- 20 нарочных поломок, все красные; перечень — в «Итоге» Ticket-а.
+- 36 нарочных поломок, все красные; перечень — в «Итоге» Ticket-а.
 - `check-recipe` — exit 0, 105 recipe-ов.
 - Полоса и вкладка сняты с настоящих компонентов в 1280 и 700 px в обеих темах и посмотрены.
-- e2e `test/e2e/check-copy.spec.ts` написан и не запускался: это делают Orchestrator и CI.
+- e2e `test/e2e/check-copy.spec.ts` Orchestrator запускал до доработки; после неё он изменён и ещё не запускался.
 
 ## Проверить себя
 

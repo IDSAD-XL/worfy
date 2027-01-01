@@ -140,7 +140,8 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
 - **Отказ старта.** С признаком worfy стартует, только если названы все папки и все stand-in и ни одна папка не настоящая. Проверка стоит в первом загруженном модуле, до хранилищ и до
   single-instance lock. Причина идёт в stderr, exit code 1, без окна.
 - **Службы** — таблица `CHECK_COPY_SERVICES`: 27 выключены, 21 работает с причиной. Ticket называл не все: добавлены отчёт об ошибках, Limits, login item Windows, предупреждения о памяти, перенос Assistant-а,
-  дни использования Stable copy и другие. Служба без строки не компилируется, а запущенная мимо таблицы делает test красным.
+  дни использования Stable copy и другие. Служба без строки не компилируется, а запущенная мимо таблицы делает test красным: он смотрит
+  и функции рядом со стартом, и то, что делают модули `src/main/ipc` при загрузке.
 - **macOS.** Имя программы у копии то же, поэтому macOS открыла бы в ней окна настоящей worfy, а после сбоя настоящая спросила бы о чужих окнах. Копия получает `-ApplePersistenceIgnoreState YES`.
 - **Сценарий stand-in-а** не называет файлов компьютера. `check-recipe` и приложение принимают только перечисленные строки: `writes`, `fixture` и сценарий, который крутится без ожидания, — отказ. Кроме того,
   под признаком копии stand-in не пишет и не читает вне её папки, а в папку кладётся только сценарий, который назвал `sessions.json`.
@@ -179,22 +180,24 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
 
 ### Полный запуск test-ов
 
-`gate fast` запускался четыре раза, зелёным не был ни разу. Lint и типы — exit 0. Первый запуск нашёл одно моё: `e2e-gh-stub.test.ts` не знал, как test подменяет `spawn`; это исправлено. Остальное красное
+После доработки по слову Orchestrator-а запускались только test-ы изменённых модулей, lint и типы; весь набор test-ов запускает CI.
+
+До неё `gate fast` запускался четыре раза, зелёным не был ни разу. Lint и типы — exit 0. Первый запуск нашёл одно моё: `e2e-gh-stub.test.ts` не знал, как test подменяет `spawn`; это исправлено. Остальное красное
 этих файлов не касается: `wave-gate-lock.test.sh` падает сам около Нового года, другие test-ы были красными только на загруженном Mac-е, а отдельно проходят. Среди них `epic-read` упал дважды: git ещё писал
 в папку, которую test удалял.
 
 ### Mutant-ы
 
-По одному изменению в файле, потом восстановлено; `git status` чист. 20 из 20 красные.
+Каждое изменение потом восстановлено; `git status` чист. До review 20 из 20 красные, после доработки ещё 16 из 16.
 
 | Что сломано | Красный test |
 |---|---|
 | в окружение попал `CLAUDE_CONFIG_DIR` | `check-copy-env`, «on macOS is this list and nothing else» |
 | `runsFromStableCopy`, `updateEnabled` не смотрят на признак | `check-copy-mode`, «looks for no Update and is not the Stable copy…» |
-| `WORFY_AGENT` не требуется | `check-copy-services`, «without WORFY_AGENT it does not start…» |
+| `WORFY_AGENT` не требуется | `check-copy-mode`, «refuses without WORFY_AGENT, and names it» |
 | настоящая папка разрешена | `check-copy-mode`, «refuses the real folder of the account…» |
 | `startPrInbox` запущен мимо таблицы | `check-copy-services`, «starts not one service that the table has off…» |
-| нет срока в 60 секунд | `check-copy-process`, «that never says it shows the check is late…» |
+| нет срока в 60 секунд | `check-copy-process`, «that never says it shows the check is late once 60 seconds were waited…» |
 | программа в command line не сверяется | `check-copy-process`, «another program with the mark» |
 | папка удалена, хотя процесс не ушёл | `check-copy-process`, «stays when the processes could not be listed…» |
 | копия не замечает смерть родителя: вообще; только на Windows | `check-copy-side`, «ends when the worfy that started it was killed…» |
@@ -203,3 +206,16 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
 | права 0600 сняты: у копии; у worfy | `check-copy-side`, «is a file only when it goes with the words…»; `acceptance-pictures`, «is for its user alone…» |
 | снимок не уходит: после Pass; через 30 дней; с Project-ом; когда ответ не принят | `acceptance-pictures`, `acceptance-sitting` |
 | в Ticket идёт путь, а не имя | `acceptance-sitting`, «its path goes to the agent below the decisions…» |
+| **После доработки:** копия запущена без своей группы процессов | `check-copy-process`, «is killed with the processes it started…» |
+| при выходе worfy копию не завершают | `check-copy-process`, «goes at once when this worfy quits» |
+| время сна входит в 60 секунд | `check-copy-process`, «is not late for the time the computer slept» |
+| git копии читает настройки системы; в папку кладётся каждый сценарий из `agent/` | `check-copy-process`, «has the Project in a repository worfy made…» |
+| ответ после удаления создаёт папку заново | `check-copy-side`, «does not make its folder again…» |
+| «Bring it to the front» открывает проверку заново | `check-copy-driver`, «"Bring it to the front" of the check it shows…» |
+| не дошедший снимок молча пропущен | `check-copy-driver`, «says that a picture asked for did not come…» |
+| отказ не записался, и об этом никто не узнал | `check-copy-driver`, «and cannot say so in the strip…» |
+| снятая галочка оставляет прежний снимок: в окне; в подходе | `check-copy-driver`, «the picture of the window comes with what is wrong…»; `acceptance-sitting`, «stays when only the words change…» |
+| Update не ждёт окна проверки | `update-idle`, «is false while a check window is open…» |
+| домашняя папка читается и без признака | `check-copy-mode`, «asks the system for the account under the mark alone…» |
+| второй click снимает выбор шага | `check-strip`, «a double click on a step picks it…» |
+| к проверке экрана не записано, какая worfy её открыла | `acceptance-sitting`, «a screen was looked at in the worfy that ran at the answer…» |

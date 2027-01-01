@@ -283,6 +283,7 @@ function readRecipeScript(text) {
 }
 
 // A part of a path no system reads another way: no `..`, no separator or drive of Windows, no device name, no `.git`.
+// eslint-disable-next-line no-control-regex
 const badPart = (part) => /^\.{0,2}$|[\\:*?"<>|\u0000-\u001f\u007f]|[. ]$/u.test(part) || /^(?:\.git|git~\d+|con|prn|aux|nul|com\d|lpt\d)(?:\..*)?$/iu.test(part)
 const harmlessPart = (part) => /^\.git(?:ignore|attributes|keep)$/u.test(part)
 
