@@ -111,7 +111,7 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
 
   // ---- The list of the Projects: one Project, whose chats are the test's.
   let version = 1
-  let project: HomeProject = { id: 'returns-shop', name: 'returns-shop', path: repo, paused: false, at: 5, asks: [], asksMore: 0, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [] }
+  let project: HomeProject = { id: 'returns-shop', name: 'returns-shop', path: repo, paused: false, at: 5, asks: [], asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [] }
   const list: HandlerModule = [
     defineHandler(homeWatch, (_input, { event }) => {
       phones.add(event.sender as unknown as Client)

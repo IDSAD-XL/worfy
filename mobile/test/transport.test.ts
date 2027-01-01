@@ -187,7 +187,9 @@ describe('the made-up computers', () => {
 
   it('answer about Tickets and what stands still as worfy does, and take each off the list once it is done', async () => {
     let last: string[] = []
-    const push = (_: string, payload: unknown): void => {
+    const push = (channel: string, payload: unknown): void => {
+      // A chat that took the message tells of its answer too.
+      if (channel !== homePushed.name) return
       const { result } = homePushed.payload.parse(payload) as { result: { value: { projects: { asks: { id: string; sent: object | null }[] }[] } } }
       last = result.value.projects.flatMap(({ asks }) => asks.map(({ id, sent }) => `${id}${sent === null ? '' : ' sent'}`))
     }
