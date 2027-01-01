@@ -39,7 +39,7 @@ export const PAGES: Readonly<Record<AskKind, 'answer' | 'ticket' | 'resume' | 'c
 
 ## 3. Один порядок на все компьютеры
 
-Code: `mobile/src/data/queue.ts:72-82` · key lines: 79, 81
+Code: `mobile/src/data/queue.ts:77-87` · key lines: 84, 86
 
 ```ts
       const numbers = [[asksMore, 'more to answer'], [counts.review, 'to review'], [counts.accept, 'to accept']] as const
@@ -51,7 +51,7 @@ Code: `mobile/src/data/queue.ts:72-82` · key lines: 79, 81
   }
   const rank = ({ key, at }: QueueRow): number => (sent.has(key) ? 2 : at === null ? 1 : 0)
   const folded = [...homes.values()].some(({ projects }) => projects?.some(({ counts }) => counts.review > 1 || counts.accept > 1))
-  return { rows: rows.sort((a, b) => rank(a) - rank(b) || (a.at ?? 0) - (b.at ?? 0)), there, waits, folded }
+  return { rows: rows.sort((a, b) => rank(a) - rank(b) || (a.at ?? 0) - (b.at ?? 0)), there, waits, folded, unsure }
 }
 ```
 
@@ -63,13 +63,13 @@ Code: `mobile/src/data/queue.ts:72-82` · key lines: 79, 81
 
 ## 4. Порядок держится, пока человек внутри
 
-Code: `mobile/src/data/queue.ts:111-124` · key lines: 114, 121, 123
+Code: `mobile/src/data/queue.ts:117-130` · key lines: 120, 127, 129
 
 ```ts
-export function roundOf(before: readonly string[], rows: readonly QueueRow[], here: string): string[] {
+export function roundOf(before: readonly string[], rows: readonly QueueRow[], here: string, unsure: readonly string[] = []): string[] {
   const now = new Set(rows.map(({ key }) => key))
   const known = new Set(before)
-  return [...before.filter((key) => key === here || now.has(key)), ...rows.map(({ key }) => key).filter((key) => !known.has(key))]
+  return [...before.filter((key) => key === here || now.has(key) || unsure.some((start) => key.startsWith(start))), ...rows.map(({ key }) => key).filter((key) => !known.has(key))]
 }
 
 /** Where the person is in a `round`: «2 of 4» of what still waits, '' when this one does not; the next one after it, and how many are left beside it. */
@@ -165,7 +165,7 @@ Code: `mobile/src/data/asks.ts:130-144` · key lines: 139, 142
 
 ## 8. Чего нет в списке, то ещё не закончено
 
-Code: `mobile/src/data/needs.ts:387-400` · key lines: 393, 396, 398
+Code: `mobile/src/data/needs.ts:387-401` · key lines: 394, 397, 399
 
 ```ts
   function listed(computer: string, places: readonly AskPlace[], whole: ReadonlySet<string>): void {
@@ -174,7 +174,8 @@ Code: `mobile/src/data/needs.ts:387-400` · key lines: 393, 396, 398
       if (!key.startsWith(`${computer}  `)) continue
       const reply = replies.get(key)
       if (!there.has(key)) {
-        if (!whole.has(key.split(' ')[2]!)) continue
+        // The id of a Project is the name of its folder and a hash, so it may have spaces.
+        if (![...whole].some((id) => key.startsWith(`${computer}  ${id} `))) continue
         gone.add(key)
         drafts.delete(key)
         if (reply?.state === 'taken') set(key, { state: 'sent', words: reply.words })
@@ -220,10 +221,10 @@ Code: `mobile/src/screens/need.tsx:42-68` · key lines: 48, 55, 65
 ```tsx
 export function NeedScreen({ navigation, route }: Screen) {
   const { computer, project, ask } = route.params
-  const { rows } = useQueue()
+  const { rows, unsure } = useQueue()
   const here = `${computer} ${project} ${ask}`
   const [before, setBefore] = useState<readonly string[]>([])
-  const round = useMemo(() => roundOf(before, rows, here), [before, rows, here])
+  const round = useMemo(() => roundOf(before, rows, here, unsure), [before, rows, here, unsure])
   if (round.join('\n') !== before.join('\n')) setBefore(round)
   const { title: place, next, left } = standing(round, rows, here)
   // What does not wait any more has no place among those that do: then the title only says whose it is.
@@ -238,7 +239,7 @@ export function NeedScreen({ navigation, route }: Screen) {
   const onward =
     next?.ask == null ? (
       <Words look="small" color="muted" testID="need-last">
-        Nothing else waits for you here.
+        {unsure.length === 0 ? 'Nothing else waits for you here.' : 'Nothing else is in the list now.'}
       </Words>
     ) : (
       <Button title="Next" note={left === 1 ? '1 more waits' : `${left} more wait`} onPress={() => navigation.setParams({ computer: next.computer, project: next.project, ask: next.ask! })} />
@@ -327,7 +328,7 @@ Test-ы в Node отвечают настоящему `LinkService`: Ticket чи
    - Строки: `mobile/src/data/asks.ts:183-196`
 2. Человек читает второй пункт из трёх, и приходит Ticket, который ждёт дольше всех. Куда поведёт Next?
    - Ответ: к третьему, как и раньше. Новый Ticket встал в конец раунда; первым он будет, когда человек войдёт из списка заново.
-   - Строки: `mobile/src/data/queue.ts:111-124`
+   - Строки: `mobile/src/data/queue.ts:117-130`
 3. Человек нажал Resume, компьютер ответил без ошибки, и тут связь пропала и вернулась. Первый список пришёл без Ask-ов: они не прочитались вовремя. Скажет ли страница «Done»?
    - Ответ: нет. В этом списке `asksRead: false`, и пункт считается не законченным, а неизвестным. «Done» появится, когда его не будет в списке, который прочитал всё.
    - Строки: `mobile/src/data/asks.ts:130-144`, `src/main/home/sources.ts:479-488`
