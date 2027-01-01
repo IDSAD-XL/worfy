@@ -10,11 +10,13 @@ import { z } from 'zod'
 import type { AgentEvent, QueuedMessage } from '../../../src/shared/agent/events'
 import { typed } from '../../../src/shared/chat/past-and-live'
 import { agentSend } from '../../../src/shared/ipc/agent'
+import { unsentOf } from '../../../src/shared/polls/draft'
 import { type Computers, NotConnected } from '../link/computers'
 import { jsonOf } from '../link/pairing'
 import { ContractError, MaybeDone, type Transport } from '../link/transport'
 import type { Wire } from '../link/wire'
-import type { OnItsWay } from './chat-lines'
+import type { ChatLine, OnItsWay } from './chat-lines'
+import { NO_POLL, type PollEntry } from './polls'
 
 const FILE = 'drafts.json'
 export const NOT_SENT = 'Not connected. Your text stays here'
@@ -43,16 +45,29 @@ export interface Draft {
   problem: string
   /** What worfy said to it: a command to Autopilot is answered in words. */
   told: string
+  /** What is filled in of the rounds of questions of the chat, by the anchor of each. */
+  polls: Readonly<Record<string, PollEntry>>
 }
-export const NO_DRAFT: Draft = { text: '', sent: null, problem: '', told: '' }
+export const NO_DRAFT: Draft = { text: '', sent: null, problem: '', told: '', polls: {} }
+/** So many rounds of one chat are kept, the ones touched last: a round is answered soon, or never. */
+const POLLS = 10
 
+const savedPoll = z.object({
+  picks: z.record(z.string(), z.union([z.literal('yes'), z.literal('no'), z.number().int()])),
+  words: z.record(z.string(), z.string()),
+  message: z.string().nullable(),
+  at: z.number(),
+})
 const savedOne = z.object({
   computer: z.string(),
   node: z.string().nullable(),
   session: z.string().nullable(),
   text: z.string(),
-  sent: z.object({ text: z.string(), at: z.number(), mark: z.object({ after: z.string().nullable(), times: z.number() }).nullable() }).nullable(),
+  sent: z.object({ text: z.string(), at: z.number(), mark: z.object({ after: z.string().nullable(), times: z.number() }).nullable(), poll: z.string().optional() }).nullable(),
+  // A file of an older build has none, and what is not understood here must not take the text along.
+  polls: z.record(z.string(), savedPoll).optional().catch(undefined),
 })
+const isEmpty = ({ picks, words, message }: PollEntry): boolean => message === null && Object.keys(picks).length === 0 && Object.values(words).every((text) => text.trim() === '')
 const saved = z.array(z.unknown())
 
 interface Entry extends DraftPlace {
@@ -93,7 +108,11 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
     saving = null
     if (!dirty || !loaded) return writing
     dirty = false
-    const kept = entries.flatMap(({ draft: { text, sent }, ...place }) => (text === '' && sent === null ? [] : [{ ...place, text, sent: sent && { text: sent.text, at: sent.at, mark: sent.mark } }]))
+    const kept = entries.flatMap(({ draft: { text, sent, polls }, ...place }) => {
+      const filled = Object.entries(polls).flatMap(([anchor, one]) => (isEmpty(one) ? [] : [[anchor, { picks: one.picks, words: one.words, message: one.message, at: one.at }] as const]))
+      if (text === '' && sent === null && filled.length === 0) return []
+      return [{ ...place, text, sent: sent && { text: sent.text, at: sent.at, mark: sent.mark, poll: sent.poll }, ...(filled.length === 0 ? {} : { polls: Object.fromEntries(filled) }) }]
+    })
     const text = kept.length === 0 ? null : JSON.stringify(kept)
     return (writing = writing.then(() => wire.write(FILE, text)).catch(later))
   }
@@ -108,6 +127,37 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
     entries = old === undefined ? [...entries, entry] : entries.map((one) => (one === old ? entry : one))
     later()
     for (const listener of listeners) listener()
+  }
+
+  const pollsOf = (place: DraftPlace): Draft['polls'] => find(place)?.draft.polls ?? {}
+  /** The rounds of `place` with `next` in the one at `anchor`. */
+  const withPoll = (place: DraftPlace, anchor: string, next: Partial<PollEntry>): Draft['polls'] => {
+    const all = Object.entries({ ...pollsOf(place), [anchor]: { ...(pollsOf(place)[anchor] ?? NO_POLL), ...next } })
+    return Object.fromEntries(all.toSorted(([, a], [, b]) => b.at - a.at).slice(0, POLLS))
+  }
+
+  /**
+   * Sends `sent`, and says what becomes of it: `refused`: why it did not go; else `done`, with what worfy said and with the text
+   * as the agent gets it, when it tells that.
+   */
+  async function go(place: DraftPlace, live: string, sent: NonNullable<Draft['sent']>, from: Partial<Draft>, refused: (problem: string) => Partial<Draft>, done: (told: string, text: string) => Partial<Draft>): Promise<void> {
+    set(place, { ...from, sent, problem: '', told: '' })
+    await save()
+    // Forgotten meanwhile.
+    if (find(place)?.draft.sent !== sent) return
+    let next: () => Partial<Draft>
+    try {
+      const answer = await transport.call(place.computer, agentSend, { sessionId: live, text: sent.text, ...(sent.poll === undefined ? {} : { answerText: true }) })
+      const command = answer?.autopilot
+      next = command?.kind === 'refused' ? () => refused(command.message) : () => done(command?.message ?? '', answer?.text ?? sent.text)
+    } catch (error) {
+      // An answer nobody understands is an answer: the message was taken.
+      if (error instanceof ContractError) next = () => done('', sent.text)
+      else if (error instanceof MaybeDone) next = () => ({ sent: { ...sent, state: 'unknown' } })
+      else next = () => refused(error instanceof NotConnected ? NOT_SENT : error instanceof Error ? error.message : String(error))
+    }
+    if (find(place)?.draft.sent === sent) set(place, { sent: null, ...next() })
+    void save()
   }
 
   /** What the person wrote meanwhile stays under it. */
@@ -130,9 +180,10 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
     for (const one of all.success ? all.data : []) {
       const read = savedOne.safeParse(one)
       if (!read.success || find(read.data) !== undefined) continue
-      const { text, sent, ...place } = read.data
+      const { text, sent, polls = {}, ...place } = read.data
+      const filled = Object.fromEntries(Object.entries(polls).map(([anchor, one]) => [anchor, { ...NO_POLL, ...one }]))
       // The app was ended before the answer came.
-      entries = [...entries, { ...place, draft: { ...NO_DRAFT, text, sent: sent && { ...sent, state: 'unknown' } } }]
+      entries = [...entries, { ...place, draft: { ...NO_DRAFT, text, sent: sent && { ...sent, state: 'unknown' }, polls: filled } }]
     }
     loaded = true
     if (dirty) later()
@@ -151,37 +202,49 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
     async send(place: DraftPlace, live: string, mark: Mark | null): Promise<void> {
       const draft = find(place)?.draft
       if (draft === undefined || draft.sent !== null || draft.text.trim() === '') return
-      const sent = { text: draft.text.trim(), at: Date.now(), state: 'sending' as const, mark }
-      set(place, { text: '', sent, problem: '', told: '' })
-      await save()
-      // Forgotten meanwhile.
-      if (find(place)?.draft.sent !== sent) return
-      const refused = (problem: string): Partial<Draft> => ({ sent: null, text: withText(find(place)?.draft ?? NO_DRAFT, sent.text), problem })
-      let next: Partial<Draft>
-      try {
-        const command = (await transport.call(place.computer, agentSend, { sessionId: live, text: sent.text }))?.autopilot
-        next = command?.kind === 'refused' ? refused(command.message) : { sent: null, told: command?.message ?? '' }
-      } catch (error) {
-        // An answer nobody understands is an answer: the message was taken.
-        if (error instanceof ContractError) next = { sent: null }
-        else if (error instanceof MaybeDone) next = { sent: { ...sent, state: 'unknown' } }
-        else next = refused(error instanceof NotConnected ? NOT_SENT : error instanceof Error ? error.message : String(error))
-      }
-      if (find(place)?.draft.sent === sent) set(place, next)
-      void save()
+      const text = draft.text.trim()
+      await go(place, live, { text, at: Date.now(), state: 'sending', mark }, { text: '' }, (problem) => ({ text: withText(find(place)?.draft ?? NO_DRAFT, text), problem }), (told) => ({ told }))
+    },
+    /** Something of the round at `anchor` is filled in, or what the page says of it changes. */
+    fill: (place: DraftPlace, anchor: string, next: Partial<PollEntry>): void => set(place, { polls: withPoll(place, anchor, { ...next, at: Date.now() }) }),
+    /** Sends `text`, the answer to the round at `anchor`, as a message like any other; what is filled in stays until the chat shows it. */
+    async answer(place: DraftPlace, live: string, anchor: string, text: string, mark: Mark | null): Promise<void> {
+      if (find(place)?.draft.sent != null) return
+      const sent = { text, at: Date.now(), state: 'sending' as const, mark, poll: anchor }
+      const to = (next: Partial<PollEntry>): Partial<Draft> => ({ polls: withPoll(place, anchor, { checking: false, at: Date.now(), ...next }) })
+      await go(place, live, sent, to({ problem: '' }), (problem) => to({ problem }), (told, message) => ({ told, ...to({ message }) }))
     },
     /** The chat was read or heard on: does it hold the message on its way? */
     look(place: DraftPlace, events: readonly AgentEvent[], queue: readonly QueuedMessage[]): void {
       const sent = find(place)?.draft.sent
       if (sent == null || sent.mark === null) return
       const times = timesAfter(events, queue, sent.text, sent.mark.after)
-      if (times !== null && times > sent.mark.times) set(place, { sent: null })
+      if (times !== null && times > sent.mark.times) set(place, { sent: null, ...(sent.poll === undefined ? {} : { polls: withPoll(place, sent.poll, { message: sent.text, at: Date.now() }) }) })
     },
-    /** The person takes a message nobody knows of back into the field, or away. */
+    /** What became of the rounds, by the chat: an answer it holds is on its way no more, and what was filled in for it goes. */
+    settled(place: DraftPlace, lines: readonly ChatLine[]): void {
+      for (const line of lines) {
+        if (line.kind !== 'poll' || (line.stands.is !== 'answered' && line.stands.is !== 'queued')) continue
+        const draft = find(place)?.draft
+        const entry = draft?.polls[line.anchor]
+        const sent = draft?.sent?.poll === line.anchor ? draft.sent : null
+        // The call itself says what becomes of one that is still on its way.
+        if (draft === undefined || (entry === undefined && sent === null) || sent?.state === 'sending') continue
+        const { is, text, answers } = line.stands
+        const own = text === entry?.message || text === sent?.text || (entry !== undefined && unsentOf(line.round, entry, answers).length === 0)
+        if (is === 'queued' && (!own || sent === null)) continue
+        if (is === 'answered' && !own && sent === null && entry?.message === null) continue
+        const { [line.anchor]: _gone, ...rest } = draft.polls
+        set(place, { ...(sent === null ? {} : { sent: null }), polls: is === 'answered' && own ? rest : withPoll(place, line.anchor, { message: is === 'queued' ? text : null }) })
+      }
+    },
+    /** The person takes a message nobody knows of back into the field, or away. Of a round: back to its questions, or it arrived. */
     settle(place: DraftPlace, how: 'back' | 'away'): void {
       const draft = find(place)?.draft
       if (draft?.sent?.state !== 'unknown') return
-      set(place, { sent: null, ...(how === 'back' ? { text: withText(draft, draft.sent.text) } : {}) })
+      const { poll, text } = draft.sent
+      if (poll !== undefined) set(place, { sent: null, polls: withPoll(place, poll, { message: how === 'away' ? text : null, at: Date.now() }) })
+      else set(place, { sent: null, ...(how === 'back' ? { text: withText(draft, draft.sent.text) } : {}) })
       void save()
     },
     /** Reads the file and follows the links from then on; returns what stops it. */

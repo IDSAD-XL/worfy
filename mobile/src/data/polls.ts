@@ -31,10 +31,10 @@ export const NO_POLL: PollEntry = { picks: {}, words: {}, message: null, at: 0, 
 /** How a round stands by what was read of the chat. */
 export type PollStands =
   | { is: 'open' }
-  /** An answer to it, `text`, waits in the queue until the turn is over. */
+  /** An answer to it waits in the queue until the turn is over. `text`: the message. */
   | { is: 'queued'; answers: PollAnswer[]; text: string }
   /** `elsewhere`: it was open on this phone, and the answer is not of this phone. */
-  | { is: 'answered'; answers: PollAnswer[]; elsewhere: boolean }
+  | { is: 'answered'; answers: PollAnswer[]; text: string; elsewhere: boolean }
   /** The person wrote something else, or the agent asked a newer round. */
   | { is: 'chat' | 'replaced' }
 
@@ -86,7 +86,7 @@ export function pollCan(round: Pick<Round, 'questions'>, { view, home, asked, ch
   if (asked !== null && isAsked(asked, round)) return { reads: false, fill: true, send: true, why: '' }
   return waits(chat.turn ? 'The answers can go once the agent has ended its turn.' : unaskedWords(view.name))
 }
-export const unaskedWords = (name: string): string => `${name} does not show these questions as waiting, so no answer goes from here. Answer them there, or write in the chat.`
+const unaskedWords = (name: string): string => `${name} does not show these questions as waiting, so no answer goes from here. Answer them there, or write in the chat.`
 
 /** What a poll shows. */
 export interface PollCard {
@@ -119,8 +119,10 @@ export function pollCard(stands: PollStands, round: Pick<Round, 'questions'>, en
       return card(stands.elsewhere || unsent.length > 0 ? 'Already answered' : 'Answered', '', { answers: stands.answers, unsent })
     }
     case 'chat':
-      return card('Answered in the chat', '', { unsent: unsentOf(round, entry, null) })
-    case 'replaced':
-      return card('Newer questions stand below', '', { unsent: unsentOf(round, entry, null) })
+    case 'replaced': {
+      const why = stands.is === 'chat' ? 'Answered in the chat' : 'Newer questions stand below'
+      const unsent = entry.message === null && sent === null ? unsentOf(round, entry, null) : []
+      return unsent.length === 0 ? card(why, '') : card('Already answered', `${why}. Nothing was sent from here.`, { unsent })
+    }
   }
 }
