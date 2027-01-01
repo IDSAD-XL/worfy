@@ -15,8 +15,11 @@ Source: владелец, 2027-01-01: «в соседней сессии не о
 ## Готово, когда
 
 - [ ] раунд без вызова skill-а — опрос в чате Session: test красный до правки;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/poll-in-transcript.test.tsx` exit 0 · mac dev · 42199b2d84d36c2ba40e0d530396417213fe563b
 - [ ] «Needs you» называет такой раунд так же, как чат;
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/session-polls.test.ts test/contract/asks-hub.test.ts` exit 0 · mac dev · 42199b2d84d36c2ba40e0d530396417213fe563b
 - [ ] раунд, который Session прочитала раньше, остаётся текстом.
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/poll-read.test.ts` exit 0 · mac dev · 42199b2d84d36c2ba40e0d530396417213fe563b
 
 ## Тесты
 
