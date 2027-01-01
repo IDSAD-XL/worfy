@@ -62,6 +62,12 @@ it('goes back from every page by a sign without words, which iOS draws once, and
   expect(output).toContain('Executed 2 tests, with 0 failures')
 })
 
+it('begins a chat on the chosen model, makes no second one when something fails, and interrupts one by its menu', async () => {
+  const { status, output } = await hands('NewSessionTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 6 tests, with 0 failures')
+})
+
 /** What `simctl` does to the app in the Simulator of these tests. */
 function simctl(...args: string[]): void {
   const { status, stderr } = spawnSync('xcrun', ['simctl', ...args], { encoding: 'utf8' })
