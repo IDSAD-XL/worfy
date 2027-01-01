@@ -117,8 +117,11 @@ const chatRow = (chat: HomeChat, pale: boolean): ChatRow => ({
   pale,
 })
 
+/** The chat that is known by `node` or by `session`. */
+export const chatOf = (project: HomeProjectShown, { node, session }: { node: string | null; session: string | null }): HomeChat | undefined =>
+  chatsIn(project).find(({ nodeId, sdkSessionId }) => nodeId === node || (sdkSessionId !== null && sdkSessionId === session))
 /** Whether `ask` is a thing of `chat`. */
-const isOf = (ask: HomeAsk, { sessionId, sdkSessionId }: HomeChat): boolean => {
+export const isOf = (ask: HomeAsk, { sessionId, sdkSessionId }: HomeChat): boolean => {
   const target = ask.known ? ask.target : null
   return target?.kind === 'session' && (target.sessionId === sessionId || target.sessionId === sdkSessionId)
 }
@@ -230,8 +233,8 @@ export interface ChatPage {
   needs: NeedRow[]
 }
 /** What the list says of one chat, for its page: `node` or `session` is the one it is known by. */
-export function chatPage(project: HomeProjectShown, { node, session }: { node: string | null; session: string | null }, pale = false): ChatPage {
-  const chat = chatsIn(project).find(({ nodeId, sdkSessionId }) => nodeId === node || (sdkSessionId !== null && sdkSessionId === session))
+export function chatPage(project: HomeProjectShown, at: { node: string | null; session: string | null }, pale = false): ChatPage {
+  const chat = chatOf(project, at)
   if (chat === undefined) return { title: '', orchestrator: false, tone: 'quiet', word: 'Closed', live: false, needs: [] }
   const needs = project.asks.filter((ask) => isOf(ask, chat)).map((ask) => needRow(ask, chat, pale))
   // It waits, and its Ask is one of those that did not come.
