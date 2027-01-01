@@ -140,9 +140,9 @@ describe('a new chat', () => {
     const at = await start(phone)
     expect(phone.chats.live(at!)).toBe([...desk.lives.keys()][0])
     stops.push(phone.chats.open(at!))
-    expect(phone.chats.get(at!)).toMatchObject({ read: true, runs: true, problem: '', lines: [{ kind: 'me', text: TEXT }] })
+    // It is neither closed nor still being read: nothing was said in it before.
+    await until(() => expect(phone.chats.get(at!)).toMatchObject({ read: true, fresh: true, runs: true, problem: '' }))
     await begun(phone, at)
-    await until(() => expect(phone.chats.get(at!)).toMatchObject({ fresh: true, runs: true, problem: '' }))
   })
 
   it('on the default of the computer needs no call for its model', async () => {
@@ -377,7 +377,7 @@ describe('the menu of a chat', () => {
     // The page of the chat lies under the menu: it follows the Session.
     stops.push(phone.chats.open(at))
     await until(() => expect(desk.sent).toEqual([TEXT]))
-    await until(() => expect(desk.calls('agent.follow')).toBe(1))
+    await until(() => expect(phone.chats.get(at).fresh).toBe(true))
     Object.assign(live(), { busy: true, tasks })
     menu = createChatMenu({ transport: phone.transport, chats: phone.chats }, at)
     stops.push(menu.follow())
