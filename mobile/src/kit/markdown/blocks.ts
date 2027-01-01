@@ -202,7 +202,13 @@ export function blocksOf(markdown: string): Block[] {
 
 /** So long, one paragraph of many lines is drawn as several: iOS leaves a text of many thousand letters empty. */
 const PARAGRAPH = 2_000
-/** A paragraph in pieces that are cut at the ends of its lines. */
+/** Where a line is cut that has no room: after a space near the end of it, else between two letters, never in the middle of one. */
+function cutOf(line: string, room: number): number {
+  const space = line.lastIndexOf(' ', room - 1) + 1
+  if (space > room - 200 && space > 0) return space
+  return /[\ud800-\udbff]/.test(line[room - 1] ?? '') ? room - 1 : room
+}
+/** A paragraph in pieces that are cut at the ends of its lines, and inside a line that is longer than a piece. */
 export function piecesOf(spans: Span[]): Span[][] {
   if (spans.reduce((sum, { text }) => sum + text.length, 0) <= PARAGRAPH) return [spans]
   const all: Span[][] = [[]]
@@ -213,10 +219,19 @@ export function piecesOf(spans: Span[]): Span[][] {
         all.push([])
         length = 0
       } else if (at > 0) add(all.at(-1)!, '\n', look)
-      add(all.at(-1)!, line, look)
-      length += line.length + 1
+      let left = line
+      // A few letters over are better than a line cut where its look changes.
+      while (length + left.length > PARAGRAPH + 200) {
+        const at = cutOf(left, PARAGRAPH - length)
+        add(all.at(-1)!, left.slice(0, at), look)
+        left = left.slice(at)
+        all.push([])
+        length = 0
+      }
+      add(all.at(-1)!, left, look)
+      length += left.length + 1
     }
-  return all
+  return all.filter((piece) => piece.length > 0)
 }
 
 export const plainOf = (spans: readonly Span[]): string => spans.map(({ text }) => text).join('')

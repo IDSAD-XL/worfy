@@ -126,6 +126,18 @@ it('a paragraph of thousands of lines is drawn in pieces, cut at the ends of its
   expect(piecesOf(short)).toEqual([short])
 })
 
+it.each([
+  ['one line without a space, as a base64', 'a'.repeat(51_000)],
+  ['one long line of words', 'word '.repeat(3_000)],
+  ['one line of letters that are two in the computer', `a${'\u{1f4e6}'.repeat(4_000)}`],
+  ['a short beginning, then a long line', `${'b'.repeat(1_999)}\n${'c'.repeat(5_000)}`],
+])('is drawn in pieces also when it is %s', (_what, whole) => {
+  const all = piecesOf([{ text: whole.slice(0, 40) }, { text: whole.slice(40), bold: true }]).map(plainOf)
+  expect(all.length).toBeGreaterThan(1)
+  for (const piece of all) expect([piece.length > 0 && piece.length <= 2_200, piece.isWellFormed()]).toEqual([true, true])
+  expect(all.join('').replaceAll('\n', '')).toBe(whole.replaceAll('\n', ''))
+})
+
 describe('the columns of a table', () => {
   const cells = (...texts: string[]) => texts.map((text) => [{ text }])
   const widths = (head: string[], rows: string[][], room = 0, letters = 1): number[] => columnsOf({ head: cells(...head), rows: rows.map((row) => cells(...row)) }, room, letters)
