@@ -33,6 +33,8 @@ interface Fake {
   /** How often it was brought to the front. */
   raised: number
   ended: boolean
+  /** It was told to go, and may take its time (`ending`). */
+  leaving: boolean
   running: boolean
   seq: number
   /** What lies in its folder as the picture of its window. */
@@ -52,6 +54,11 @@ let failing: string | null
 let unwritten: string | null
 let broken: { step: string; error: string }[]
 let pictures: AcceptancePictures
+let sources: DriverSources
+/** What the start and the end of a copy wait for, and how many starts were asked for. */
+let starting: Promise<void> | null
+let ending: Promise<void> | null
+let asked: number
 
 const recipe = (n: number, over: Record<string, unknown> = {}): AcceptanceRecipe =>
   ({ state: 'ready', file: `demo/checks/01-${n}.json`, commit: 'abcdef1', writtenFor: 'abcdef1', title: `Check ${n}`, look: [{ do: 'Look', see: 'A row' }], prepared: ['A Session'], notReal: 'No model answers', place: 'app', open: { view: 'session', session: 'Orchestrator' }, data: 'demo/checks/data/long-talk', ...over }) as AcceptanceRecipe
@@ -69,11 +76,13 @@ const rows = (): AcceptanceItemRow[] =>
 const queue = (): AcceptanceState => ({ groups: ACCEPTANCE_GROUPS.map((group) => ({ group, rows: group === 'ready' ? rows() : [] })) })
 
 const start: DriverSources['start'] = async (input, first) => {
+  asked += 1
   if (failing !== null) throw new Error(failing)
+  if (starting !== null) await starting
   // The window before has gone: two never stand beside each other, and its folder is not in the way.
   expect(copies.filter(({ ended }) => !ended)).toEqual([])
   const ask = first({ nodes: new Map([['Orchestrator', 'orch']]), script: 'check-copy' })
-  const fake: Fake = { input, ask, refused: [], raised: 0, ended: false, running: true, seq: 0, picture: null }
+  const fake: Fake = { input, ask, refused: [], raised: 0, ended: false, leaving: false, running: true, seq: 0, picture: null }
   copies.push(fake)
   const copy: RunningCopy = {
     get running() {
@@ -86,6 +95,8 @@ const start: DriverSources['start'] = async (input, first) => {
     toFront: () => void (fake.raised += 1),
     takePicture: () => fake.picture,
     end: async () => {
+      fake.leaving = true
+      if (ending !== null) await ending
       fake.ended = true
       fake.running = false
     },
@@ -129,6 +140,9 @@ beforeEach(() => {
   sittingStates = []
   failing = null
   unwritten = null
+  starting = null
+  ending = null
+  asked = 0
   broken = []
   pictures = new AcceptancePictures((id) => join(scratch, id))
   const acceptance = {
@@ -145,8 +159,9 @@ beforeEach(() => {
       driver.follow(state)
     },
   )
+  sources = { acceptance, sitting, rootOf: (id) => (id === SHOP ? join(scratch, 'shop') : undefined), dataDir: (id) => join(scratch, id), readData: async () => ({ files: new Map(), data: { version: 1, sessions: [] } }), start, build: () => BUILD, plain: (reason) => reason.replaceAll(scratch, '~') }
   driver = new CheckCopyDriver(
-    { acceptance, sitting, rootOf: (id) => (id === SHOP ? join(scratch, 'shop') : undefined), dataDir: (id) => join(scratch, id), readData: async () => ({ files: new Map(), data: { version: 1, sessions: [] } }), start, build: () => BUILD, plain: (reason) => reason.replaceAll(scratch, '~') },
+    sources,
     (state) => states.push(state),
   )
 })
@@ -319,6 +334,41 @@ describe('without an answer', () => {
     copy().input.onGone({ closed: true, stderr: '' })
     await until(() => expect(last()).toMatchObject({ check: first, state: 'closed' }))
     expect(broken).toEqual([])
+  })
+
+  it('a quit takes the window that starts, and the one that is being closed, and opens no more', async () => {
+    const all = await shown()
+    const first = copy()
+    let end!: () => void
+    ending = new Promise((done) => (end = done))
+    say({ kind: 'yes' })
+    await until(() => expect(first.leaving).toBe(true))
+    driver.quit()
+    expect(first.ended).toBe(true)
+    end()
+    await settled()
+    expect(copies).toHaveLength(1)
+    ending = null
+
+    // Another worfy: it quits while the process of its window starts.
+    driver = new CheckCopyDriver(sources)
+    let go!: () => void
+    starting = new Promise((done) => (go = done))
+    const opens = driver.show(all[1]!)
+    await until(() => expect(asked).toBe(2))
+    driver.quit()
+    go()
+    await opens
+    expect(copies).toHaveLength(2)
+    expect(copy().ended).toBe(true)
+  })
+
+  it('a window that has just closed by itself opens anew with a press, before worfy has heard of it', async () => {
+    const all = await shown()
+    copy().running = false
+    copy().ended = true
+    await driver.show(all[0]!)
+    expect(copies).toHaveLength(2)
   })
 
   it('a window that is closed right after the answer does not come back by itself', async () => {

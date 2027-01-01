@@ -458,7 +458,7 @@ also when both are over the same made-up data. Each opens for some seconds. One 
   folder of the copy.
 - The views of one Epic (its story, its changes, its overview) do not open there: the made-up Project has no Epic.
 - The window shows the build that runs. A check whose change is not in that build yet is not offered before the Update, in whatever group it
-  stands: a Ticket just merged, one of an older Epic, and one whose own work is still open.
+  stands: a Ticket just merged, one of an older Epic, and one whose own work is still open. Without an answer from GitHub worfy cannot tell, and offers it.
 - While Settings or another dialog is open in the window, the key Tab stays inside it: the strip is then reached by the mouse alone.
 
 A Yes given for such a check is recorded for the worfy that opened it: `stable` when that is the Stable copy.

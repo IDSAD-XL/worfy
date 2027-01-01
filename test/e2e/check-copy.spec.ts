@@ -334,7 +334,9 @@ test('beside the Stable copy the check leaves its data folder, its Claude home a
   const beside = stableMetadataPath(process.platform, stable)
   writeFileSync(beside, `${JSON.stringify({ commit })}\n`)
   const stub = await startUpdateStub({ head: commit }, { stable })
-  const launched = await launchApp({ executablePath: packagedExecutable(stable), env: { ...shop.env, WORFY_UPDATE_STABLE: stable, WORFY_UPDATE_API: stub.url } })
+  // A packaged build holds no scripts of the stand-in agent.
+  const scripts = join(repoRoot, 'test', 'fixtures', 'agent-scripts')
+  const launched = await launchApp({ executablePath: packagedExecutable(stable), env: { ...shop.env, WORFY_AGENT_SCRIPTS: scripts, WORFY_UPDATE_STABLE: stable, WORFY_UPDATE_API: stub.url } })
   try {
     await toAcceptance(launched)
     await expect(launched.window.getByTestId('sitting-start')).toBeVisible({ timeout: ms(30_000) })

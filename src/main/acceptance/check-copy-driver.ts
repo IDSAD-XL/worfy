@@ -49,6 +49,9 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 export class CheckCopyDriver {
   private open: Open | null = null
+  /** It was told to go, and its process may take a while. */
+  private closing: RunningCopy | null = null
+  private quitting = false
   private now: Omit<CheckCopyState, 'build'> = NONE
   private queue: Promise<unknown> = Promise.resolve()
 
@@ -97,9 +100,11 @@ export class CheckCopyDriver {
     if (check !== null && !checks.some(({ id }) => id === check)) void this.close()
   }
 
-  /** This worfy quits, and waits for nothing. */
+  /** This worfy quits, and waits for nothing. It may still live for a while (a Terminal, the link): no window starts any more. */
   quit(): void {
+    this.quitting = true
     this.open?.copy.endNow()
+    this.closing?.endNow()
   }
 
   /** One thing at a time: a copy that starts, an answer on its way, a window closed meanwhile. */
@@ -123,7 +128,12 @@ export class CheckCopyDriver {
   private async drop(): Promise<void> {
     const { open } = this
     this.open = null
-    await open?.copy.end()
+    this.closing = open?.copy ?? null
+    try {
+      await open?.copy.end()
+    } finally {
+      this.closing = null
+    }
   }
 
   /** Says `now` at once, and waits for the end of the copy: the next one starts after it. */
@@ -154,6 +164,7 @@ export class CheckCopyDriver {
       refused: null,
     })
     await this.leave({ check: id, state: 'opening', left })
+    if (this.quitting) return true
     /** The copy these events are of: a later one may run when they are looked at. */
     const mine = (): Open | null => (this.open !== null && this.open.copy === copy ? this.open : null)
     let copy: RunningCopy | null = null
@@ -184,6 +195,7 @@ export class CheckCopyDriver {
         askFor,
       )
       this.open = { check, row, copy }
+      if (this.quitting) copy.endNow()
     } catch (error) {
       await this.broken(check, row, this.sources.plain(messageOf(error)))
     }

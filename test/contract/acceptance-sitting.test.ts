@@ -551,7 +551,10 @@ describe('sending', () => {
     expect(sentTo(NOTES)).toHaveLength(1)
   })
 
-  it('a screen was looked at in the worfy that ran at the answer: the line names that copy and its commit, whatever runs as it goes', async () => {
+  it.each([
+    ['whatever runs as it goes', null, 'pass', 'yes (prepared data: an empty Project)'],
+    ['also when its words are changed there', WORDS, 'fail', `${WORDS}\n> (worfy showed: an empty Project, commit fedcba9)`],
+  ])('a screen was looked at in the worfy that ran at the answer: the line names that copy and its commit, %s', async (_when, changed, verdict, words) => {
     const file = join(scratch, SHOP, 'tickets', 'demo', 'checks', '01-1.json')
     writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), place: 'app', open: { view: 'canvas' }, not_real: 'No Session runs' }))
     // Another service: a recipe that was read is read again only with a change of the Tickets.
@@ -566,8 +569,9 @@ describe('sending', () => {
     // The next start is of another copy, and the screen does not open there.
     const later = await worfy({ over: { runs: () => 'dev' } })
     await give(later, at, noSection('first'))
+    if (changed !== null) await give(later, at, { kind: 'wrong', itemText: textOf('first'), shown: null, commit: null, words: changed, step: null })
     await send(later)
-    expect(sentTo(SHOP)).toEqual([`/worfy:owner-check demo 01 1 pass mac stable fedcba9876 ${itemTextHash(textOf('first'))}\n\nOwner's words:\n> yes (prepared data: an empty Project)`])
+    expect(sentTo(SHOP)).toEqual([`/worfy:owner-check demo 01 1 ${verdict} mac stable fedcba9876 ${itemTextHash(textOf('first'))}\n\nOwner's words:\n> ${words}`])
   })
 
   it('once an answer has gone, its words are in no file', async () => {
