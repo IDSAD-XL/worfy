@@ -15,7 +15,7 @@
     "phone": "node scripts/install.mjs",
     "push-check": "node scripts/push-check.mjs",
     "simulator": "node scripts/install.mjs --simulator",
-    "uitest": "cd .. && node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts",
+    "uitest": "cd .. && node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts",
     "swift": "swift test --package-path modules/worfy-link"
   },
   "dependencies": {

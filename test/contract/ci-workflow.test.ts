@@ -526,7 +526,12 @@ describe('ci.yml: every pull request and every push to main, one check for the m
   it('mobile-ios runs the shared code in the real Hermes and the app in a Simulator, on the one runner with Xcode 27 (worfy-mobile ticket 01)', () => {
     const ios = job('mobile-ios')
     expect(value(ios, 'runs-on')).toBe('xcode-27')
-    expect(ios).not.toContain('    strategy:')
+    // Each part builds the app and runs one of the two files of mobile/uitests.
+    const strategy = under(ios, '    strategy:')
+    expect(value(strategy, 'fail-fast')).toBe('false')
+    expect(under(strategy, '      matrix:')).toEqual(['        tests: [made-up, simulator]'])
+    expect(readdirSync(join(REPO, 'mobile', 'uitests')).filter((name) => name.endsWith('.test.ts')).sort()).toEqual(['made-up.test.ts', 'simulator.test.ts'])
+    expect(ios.filter((line) => line.trim() === "if: matrix.tests == 'made-up'")).toHaveLength(2)
     expect(runs('mobile-ios')).toEqual([
       'pnpm install --frozen-lockfile --ignore-scripts',
       'npm ci --ignore-scripts --prefix mobile',
@@ -534,7 +539,7 @@ describe('ci.yml: every pull request and every push to main, one check for the m
       'swift test --package-path mobile/modules/worfy-link',
       'echo "SIMULATOR=$(xcrun simctl create worfy "iPhone 17")" >>"$GITHUB_ENV"',
       'node mobile/scripts/install.mjs --simulator "$SIMULATOR"',
-      'node node_modules/vitest/vitest.mjs run --config mobile/uitests/vitest.config.ts',
+      'node node_modules/vitest/vitest.mjs run --config mobile/uitests/vitest.config.ts "mobile/uitests/$TESTS.test.ts"',
     ])
     // Nothing is signed: no account, no key and no secret of a person reaches a public log.
     expect(ios.join('\n')).not.toMatch(/secrets\.|teamId|DEVELOPMENT_TEAM|--device/i)

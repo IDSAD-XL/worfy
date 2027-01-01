@@ -1,6 +1,8 @@
 // The app in a Simulator, by XCUITest (uitests/Tests): with its made-up computers, and with the real Link of worfy, which runs in
 // this process on 127.0.0.1. macOS with Xcode only:
 //
+// Its first long tests with the made-up computers are in made-up.test.ts: CI runs the two files on two machines.
+//
 //   npm run simulator     (in mobile/) builds the app and puts it into the Simulator
 //   npm run uitest        runs these tests on the app that is there
 import { spawnSync } from 'node:child_process'
@@ -46,25 +48,6 @@ afterEach(async () => {
   await bench?.close()
   if (folder !== undefined) removeTestTree(folder)
   bench = folder = undefined
-})
-
-it('says every state of the link with the made-up computers', async () => {
-  const { status, output } = await hands('DemoTest')
-  if (process.env.SHOTS !== undefined) process.stdout.write(`${output.split('\n').filter((line) => line.includes('PAIRING')).join('\n')}\n`)
-  expect(status, output).toBe(0)
-  expect(output).toContain('Executed 10 tests, with 0 failures')
-})
-
-it('shows the Projects of the made-up computers, their chats, and what can be done with Autopilot', async () => {
-  const { status, output } = await hands('ProjectsTest')
-  expect(status, output).toBe(0)
-  expect(output).toContain('Executed 8 tests, with 0 failures')
-})
-
-it('reads a chat of the made-up computers, writes to it, and holds its end', async () => {
-  const { status, output } = await hands('ChatTest')
-  expect(status, output).toBe(0)
-  expect(output).toContain('Executed 14 tests, with 0 failures')
 })
 
 it('answers what waits at the made-up computers: a permission and a question, once, with Undo, and also when the app is left', async () => {

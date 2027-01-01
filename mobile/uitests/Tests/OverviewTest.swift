@@ -103,7 +103,8 @@ final class OverviewTest: NeedsHands {
     try shot("not-recorded")
     press("Send again")
     choose("Yes")
-    replies("You answered: Yes")
+    // "You answered: Yes" stands only until the list of the computer has the new answer, less than a second here.
+    replies("Sent")
 
     openNeed("queue", "The colour of the button, ")
     replies("Sent")

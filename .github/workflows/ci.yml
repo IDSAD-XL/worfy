@@ -105,9 +105,9 @@ name: CI
 #   src/shared/, src/main/link/, the scripts of these checks, package.json or this file (isMobilePath of
 #   scripts/ci-scope.mjs), never on a push.
 # - mobile-ios: the same app on macOS with Xcode 27: the answers of the shared code in the real Hermes against
-#   those of Node, the tests of the Swift module, the app in a Simulator. Only on a pull request that changes
-#   the app, the shared code whose answers are compared, src/main/link/ or this job (isMobileIosPath), never
-#   on a push. A pull request that changes the app alone runs these two jobs and lint-typecheck.
+#   those of Node, the tests of the Swift module, the app in a Simulator, in two parts. Only on a pull
+#   request that changes the app, the shared code whose answers are compared, src/main/link/ or this job
+#   (isMobileIosPath), never on a push. A pull request that changes the app alone runs these two jobs and lint-typecheck.
 # - ci-ok: green when every job the run needs succeeded (scripts/ci-ok.mjs). A merge reads this check.
 #
 # The Electron binary. Electron 44 downloads it on the first require('electron'), not at install, and
@@ -908,9 +908,15 @@ jobs:
     needs: changes
     if: fromJSON(needs.changes.outputs.expect)['mobile-ios']
     runs-on: xcode-27
-    # Usually about 40; on a slow runner the Simulator alone takes minutes to install and to start the app.
+    # In one job the build took 27 min and the tests over 63 on a slow runner, past this limit (run 53076623821, 2027-01-01). Each
+    # part builds the app, and runs one of the two files of mobile/uitests: about 60 min there.
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: [made-up, simulator]
     env:
+      TESTS: ${{ matrix.tests }}
       # The newest release of Xcode on the runner that has a Simulator with its own iOS; the default one there, 27.1, has
       # none for an iPhone 17. The runner keeps every minor version of Xcode 27.
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
@@ -926,11 +932,13 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: npm ci --ignore-scripts --prefix mobile
       - run: node mobile/hermes/check.mjs
+        if: matrix.tests == 'made-up'
       - run: swift test --package-path mobile/modules/worfy-link
+        if: matrix.tests == 'made-up'
       # A Simulator of its own: the runner has several by the name iPhone 17, one for each iOS.
       - run: echo "SIMULATOR=$(xcrun simctl create worfy "iPhone 17")" >>"$GITHUB_ENV"
       - run: node mobile/scripts/install.mjs --simulator "$SIMULATOR"
-      - run: node node_modules/vitest/vitest.mjs run --config mobile/uitests/vitest.config.ts
+      - run: node node_modules/vitest/vitest.mjs run --config mobile/uitests/vitest.config.ts "mobile/uitests/$TESTS.test.ts"
 
   # Runs whatever happened before it (always()), so the check reports on every run; a cancelled run
   # reads as red, never as a skipped check.
