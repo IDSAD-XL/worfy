@@ -13,6 +13,7 @@ import { StepIcon } from '../kit/step-icon'
 import { size, useStacked, useTheme } from '../kit/theme'
 import { Words } from '../kit/words'
 import { timeOf } from '../link/words'
+import { Poll } from './needs/cards/poll'
 
 const STATE_WORDS: Readonly<Record<Extract<ChatLine, { kind: 'me' }>['state'], string>> = {
   '': '',
@@ -24,7 +25,7 @@ const STATE_WORDS: Readonly<Record<Extract<ChatLine, { kind: 'me' }>['state'], s
 const minuteOf = (line: ChatLine | undefined): number | null => (line !== undefined && 'at' in line && line.at !== null ? Math.floor(line.at / 60_000) : null)
 
 /** Whether the time stands over an answer: not when the line before it is of the same minute. */
-export const isStamped = (line: ChatLine, before: ChatLine | undefined): boolean => line.kind === 'text' && line.at !== null && minuteOf(line) !== minuteOf(before)
+export const isStamped = (line: ChatLine, before: ChatLine | undefined): boolean => (line.kind === 'text' || line.kind === 'poll') && line.at !== null && minuteOf(line) !== minuteOf(before)
 
 interface Props {
   line: ChatLine
@@ -82,11 +83,7 @@ function Inside({ line, open, onOpen }: Omit<Props, 'stamped'>) {
         </Card>
       )
     case 'poll':
-      return (
-        <Card>
-          <Row testID="poll" dot="blocked" title={line.questions === 1 ? '1 question waits for you' : `${line.questions} questions wait for you`} note="Open the chat at the computer" />
-        </Card>
-      )
+      return <Poll line={line} open={open} onOpen={onOpen} />
     case 'note':
       return (
         <View style={styles.note}>

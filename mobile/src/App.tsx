@@ -41,8 +41,11 @@ export type Pages = {
   /** `name` and `title`: the title until the page has its own. */
   Project: Place & { name: string }
   Autopilot: Place & { act: Act }
-  /** `node`: of a chat worfy runs now. `session`: the id its history is read by. A chat has one of them at least, most often both. */
-  Chat: Place & { node: string | null; session: string | null; title: string }
+  /**
+   * `node`: of a chat worfy runs now. `session`: the id its history is read by. A chat has one of them at least, most often both.
+   * `poll`: the page opens at the round of questions that waits in it.
+   */
+  Chat: Place & { node: string | null; session: string | null; title: string; poll?: boolean }
   /** `ask`: the id of one thing that waits. */
   Need: Place & { ask: string }
 }

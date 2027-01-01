@@ -1,30 +1,36 @@
 // A chat: what was said, what its agent does now, what in it waits for the person, and the field to write to it. It is read and
 // followed by src/data/chats.ts; what a person can do here now, src/data/chat-page.ts says.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import type { Round } from '../../../src/shared/polls/round'
 import type { Pages } from '../App'
 import type { ChatLine } from '../data/chat-lines'
 import { footOf } from '../data/chat-page'
-import { awayWord, type ChatPage, chatPage, isOld, type NeedRow } from '../data/projects'
+import { pollCan, type PollEntry } from '../data/polls'
+import { awayWord, type ChatPage, chatPage, isOld } from '../data/projects'
 import { type OpenChat, useChat } from '../data/use-chat'
-import { useProject } from '../data/use-home'
+import { useNow, useProject } from '../data/use-home'
 import { useMeasure } from '../data/use-measure'
 import { Button } from '../kit/button'
-import { Card } from '../kit/card'
 import { Composer } from '../kit/composer'
 import { EndList, type EndListRef } from '../kit/end-list'
 import { KeyboardPage } from '../kit/keyboard-page'
-import { Opened } from '../kit/opened'
+import { Opened, type OpenedThings } from '../kit/opened'
+import { Reveal } from '../kit/page'
 import { Problem } from '../kit/problem'
-import { Row } from '../kit/row'
 import { OrchestratorSign, Sign, TONE_COLOR } from '../kit/sign'
 import { size, useTheme } from '../kit/theme'
 import { Fixed, Words } from '../kit/words'
 import { ChatLineView, isStamped } from './chat-line'
+import { ChatWaits } from './chat-waits'
+import { Polls, type PollsHere } from './needs/cards/poll'
 import { OldList, useGone } from './project'
 
-const kindOf = ({ kind }: ChatLine): string => kind
+/** An answer to a round of questions that the chat does not show after so many milliseconds may be lost: its queue was emptied. */
+const LOST = 10_000
+/** Each round is a page of its own: none is drawn into the place of another. */
+const kindOf = ({ kind, key }: ChatLine): string => (kind === 'poll' ? key : kind)
 /** A view, though an empty one: without any iOS shows the title of the page itself. */
 const NO_TITLE = () => <View style={styles.noTitle} />
 
@@ -54,6 +60,27 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
   const openLong = useCallback((key: string) => (list.current?.stay(), open(key)), [open])
   const things = useMemo(() => ({ all: opened, onOpen: openLong }), [opened, openLong])
   const draw = useCallback((line: ChatLine, before: ChatLine | undefined) => <ChatLineView line={line} stamped={isStamped(line, before)} open={opened.has(line.key)} onOpen={line.kind === 'me' ? openLong : open} />, [opened, open, openLong])
+  const { asked, fresh, turn, runs, draft, fill, answer } = chat
+  const now = useNow()
+  const polls = useMemo((): PollsHere | null => {
+    if (view === undefined) return null
+    const can = (round: Round) => pollCan(round, { view, home, asked, chat: { fresh, turn, runs }, busy: draft.sent !== null })
+    const isLost = (round: Round, { message, at }: PollEntry): boolean => message !== null && now - at > LOST && can(round).send
+    return { entries: draft.polls, sent: draft.sent, can, isLost, fill, send: answer }
+  }, [view, home, asked, fresh, turn, runs, draft.polls, draft.sent, fill, answer, now])
+  const waits = chat.lines.findLastIndex((line) => line.kind === 'poll' && line.stands.is === 'open')
+  const pollKey = waits === -1 ? '' : chat.lines[waits]!.key
+  // A word of the agent may stand under it.
+  const near = waits !== -1 && waits >= chat.lines.length - 2
+  const toPoll = useCallback(() => list.current?.toRow(pollKey), [pollKey])
+  // Opened from a round that waits: straight to it, once it is there.
+  const jump = useRef(route.params.poll === true)
+  useEffect(() => {
+    if (!jump.current || pollKey === '' || !fresh) return
+    jump.current = false
+    toPoll()
+  }, [pollKey, fresh, toPoll])
+  const reveal = useCallback(() => list.current?.toEnd(), [])
   if (view === undefined || project === undefined || page === null) return null
 
   const { lines, problem, read } = chat
@@ -89,7 +116,7 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
         </View>
       </Fixed>
       <View style={[styles.grow, old && styles.pale]}>
-        <Opened value={things}>
+        <Around things={things} polls={polls} reveal={reveal}>
           <EndList
             ref={list}
             testID="chat"
@@ -113,16 +140,25 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
                     </Words>
                   </View>
                 )}
-                {page.needs.length > 0 && <Needs needs={page.needs} onPress={(ask) => navigation.navigate('Need', { computer, project: id, ask })} />}
+                <ChatWaits view={view} home={home} project={project} needs={page.needs} chat={chat} near={near} onNeed={(ask) => navigation.navigate('Need', { computer, project: id, ask })} onPoll={toPoll} />
                 <Problem text={problem === '' ? '' : read ? problem : `The chat could not be read: ${problem}`} testID="chat-problem" />
               </View>
             }
           />
-        </Opened>
+        </Around>
       </View>
     </KeyboardPage>
   )
 }
+
+/** What the lines and the cards under them take from their page. */
+const Around = ({ things, polls, reveal, children }: PropsWithChildren<{ things: OpenedThings; polls: PollsHere | null; reveal: () => void }>) => (
+  <Opened value={things}>
+    <Polls value={polls}>
+      <Reveal value={reveal}>{children}</Reveal>
+    </Polls>
+  </Opened>
+)
 
 /** How the chat is, and in which Project. */
 function State({ page: { tone, word }, old, project }: { page: ChatPage; old: boolean; project: string }) {
@@ -154,18 +190,6 @@ function Above({ above, name, can, onEarlier }: { above: OpenChat['above']; name
         <Button small title={above === 'reading' ? 'Reading\u2026' : 'Load earlier'} look="plain" disabled={!can || above === 'reading'} onPress={onEarlier} />
       )}
     </View>
-  )
-}
-
-/** What waits for the person in this chat. It is answered on its own page. */
-function Needs({ needs, onPress }: { needs: readonly NeedRow[]; onPress: (ask: string) => void }) {
-  return (
-    <Card>
-      {needs.map(({ key, ask, tone, word, line }) => {
-        const title = tone === 'waits' && word !== 'Waits for you' ? `Waits for you: ${word}` : word
-        return ask === null ? <Row key={key} testID="chat-need" dot="blocked" title={title} note={line === '' ? 'Open the chat at the computer' : line} /> : <Row key={key} testID="chat-need" leads dot={tone === 'stopped' ? 'critical' : 'blocked'} title={title} note={line} onPress={() => onPress(ask)} />
-      })}
-    </Card>
   )
 }
 

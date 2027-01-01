@@ -234,7 +234,7 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
         const own = text === entry?.message || text === sent?.text || (entry !== undefined && unsentOf(line.round, entry, answers).length === 0)
         if (is === 'queued' && (!own || sent === null)) continue
         if (is === 'answered' && !own && sent === null && entry?.message === null) continue
-        const { [line.anchor]: _gone, ...rest } = draft.polls
+        const rest = Object.fromEntries(Object.entries(draft.polls).filter(([anchor]) => anchor !== line.anchor))
         set(place, { ...(sent === null ? {} : { sent: null }), polls: is === 'answered' && own ? rest : withPoll(place, line.anchor, { message: is === 'queued' ? text : null }) })
       }
     },

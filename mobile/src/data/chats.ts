@@ -252,7 +252,7 @@ export function createChats({
     if (now !== from.sent) read = linesWith(now)
     open.sent = now
     const { lines, now: doing, polls } = read
-    const round = open.asking === null || turn || !open.fresh || [...polls.values()].some((poll) => isAsked(open.asking!, poll.round)) ? 'here' : open.paging || (open.sought < SEEK && open.earlier !== null && open.earlier !== 0) ? 'seeking' : 'missing'
+    const round = open.asking === null || !open.fresh || [...polls.values()].some((poll) => isAsked(open.asking!, poll.round)) ? 'here' : open.paging || (open.sought < SEEK && open.earlier !== null && open.earlier !== 0) ? 'seeking' : 'missing'
     if (round === 'seeking' && !open.paging) void seekRound(open)
     open.view = {
       turn: turn && live !== null,
