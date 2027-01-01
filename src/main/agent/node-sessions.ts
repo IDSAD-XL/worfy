@@ -66,6 +66,7 @@ import {
   type ResumeVerdict,
   type ReturnedMessage,
   type SessionKind,
+  type SessionModels,
   type SessionNodeView,
   type SessionVendors,
   type WorfySessionNodeData,
@@ -114,7 +115,8 @@ export interface NodeSessionsDeps {
    * no account is recorded or checked.
    */
   account?(projectId: string, vendor: VendorId): SessionAccount
-  registry: Pick<SessionRegistry, 'start' | 'list' | 'leavingPids'>
+  /** `offerOf` absent: no Vendor names its models before a Session. */
+  registry: Pick<SessionRegistry, 'start' | 'list' | 'leavingPids'> & Partial<Pick<SessionRegistry, 'offerOf'>>
   /** Where the picked model, effort and permission mode of a Node are kept (session-settings.ts). */
   settings: {
     read(projectId: string, nodeId: string): SessionSettings | undefined
@@ -394,6 +396,23 @@ export class NodeSessions {
     const order = [first, ...VENDOR_IDS.filter((each) => each !== first)]
     const choices = await Promise.all(order.map(async (vendor) => ({ vendor, refusal: (await this.deps.vendorRefusal?.(vendor)) ?? null })))
     return { defaultVendor: first, choices }
+  }
+
+  /**
+   * What a new Session of the Project can run on before there is one (`sessions.models`, worfy-mobile ticket 20): the Vendors in
+   * the order of the picker, each with what it offers (SessionRegistry.offerOf). A Vendor whose Session lives is signed
+   * in: nothing of it is asked.
+   */
+  async models(projectId: string): Promise<SessionModels> {
+    this.deps.projectPath(projectId)
+    const first = this.defaultVendor(projectId)
+    const vendors = await Promise.all(
+      [first, ...VENDOR_IDS.filter((each) => each !== first)].map(async (vendor) => {
+        const { models, efforts, live } = (await this.deps.registry.offerOf?.(vendor, this.accountOf(projectId, vendor))) ?? { models: [], efforts: [], live: false }
+        return { vendor, refusal: live ? null : ((await this.deps.vendorRefusal?.(vendor)) ?? null), models, efforts }
+      }),
+    )
+    return { defaultVendor: first, vendors }
   }
 
   /**

@@ -508,6 +508,8 @@ describe('the read-or-write mark of `project` channels', () => {
     // The Schedules of the Machine and the runs of one (worfy-schedules ticket 03; Q17): files of worfy are read.
     'schedules.history',
     'schedules.list',
+    // What a new Session can run on (worfy-mobile ticket 20): the models a live Session lists, as agent.models, and the Vendors below.
+    'sessions.models',
     'sessions.resumable',
     // The Vendor picker of "New session" (worfy-multi-vendor ticket 24): the settings and each Vendor's sign-in are read.
     'sessions.vendors',
