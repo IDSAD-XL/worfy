@@ -52,14 +52,15 @@ export function ChatMenuScreen({ navigation, route }: NativeStackScreenProps<Pag
   if (interrupt !== 'no' && interrupt !== 'reading') {
     if (interrupt !== 'asks') {
       return (
-        <Sheet title="Interrupt">
+        <Sheet key="said" title="Interrupt">
           <Words testID="interrupt-words">{interrupt === 'sending' ? 'Interrupting\u2026' : now.said}</Words>
           {close()}
         </Sheet>
       )
     }
     return (
-      <Sheet title={interruptTitle('Interrupt', now.turn !== false, now.work ?? NOTHING)}>
+      // A sheet of its own: with large letters the menu was scrolled, and this has to begin at its title.
+      <Sheet key="asks" title={interruptTitle('Interrupt', now.turn !== false, now.work ?? NOTHING)}>
         <Question now={now} name={view.name} />
         {reason}
         <Button title="Interrupt" look="critical" disabled={!can} onPress={() => void menu.agree()} />
@@ -70,7 +71,7 @@ export function ChatMenuScreen({ navigation, route }: NativeStackScreenProps<Pag
 
   if (part === 'model' && settings !== null && models !== null) {
     return (
-      <Sheet title="Model">
+      <Sheet key="model" title="Model">
         <Words look="line" color="text2">
           It changes from the next message on.
         </Words>
