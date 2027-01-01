@@ -1,7 +1,8 @@
 # 06: Check copy — worfy открывает второй экземпляр себя на выдуманных данных
 
 Type: task
-Status: open
+Status: done 2027-01-01T01:47Z
+PR: #3734
 Blocked by: 05
 Source: [spec.md](../spec.md), «Как открывается место», `app`; «Ответ "Something is wrong"»; «Риски»; «Решения Orchestrator-а», 1 и 4
 
@@ -87,30 +88,40 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
 - [ ] Unit test: окружение копии — ровно перечень; токен, `CLAUDE_CONFIG_DIR` и `ANTHROPIC_BASE_URL` родителя в него не попали.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-env.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-env.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] Contract test: с признаком `updateEnabled` и `runsFromStableCopy` — «нет» даже по пути Stable copy и при `WORFY_UPDATE=1`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-mode.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-mode.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] Contract test: каждая служба таблицы не стартовала; новая служба без строки в таблице делает test красным.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-services.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-services.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] e2e на упакованной сборке: рядом работает «настоящая» worfy; за всю проверку её папка данных, её Claude home и файл рядом со Stable copy не изменились.
   - evidence: test-run pass · `pnpm exec playwright test test/e2e/check-copy.spec.ts --grep @packaged` exit 0 · mac dev · 0daf24b42827e8e077b4590fd42b86fa597727c8
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] e2e: копия открыла вид, ответ дошёл, папка удалена, процессов не осталось — на macOS и на Windows.
   - evidence: test-run pass · `pnpm exec playwright test test/e2e/check-copy.spec.ts` exit 0 · mac dev · 0daf24b42827e8e077b4590fd42b86fa597727c8
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] Contract test: `ready` не пришёл; окно закрыто; родитель убит; pid занят чужой программой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-process.test.ts test/contract/check-copy-side.test.ts test/contract/check-copy-driver.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-process.test.ts test/contract/check-copy-side.test.ts test/contract/check-copy-driver.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] Contract test: снимок удалён после Pass и через 30 дней; в Ticket-е нет пути.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-pictures.test.ts test/contract/acceptance-sitting.test.ts test/contract/actions-owner-check.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-pictures.test.ts test/contract/acceptance-sitting.test.ts test/contract/actions-owner-check.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] Каждый recipe `app` открыт агентом; `check-recipe` — exit 0; снимки обеих тем посмотрены.
   - evidence: test-run pass · `WORFY_APP_RECIPES=1 pnpm exec playwright test test/e2e/check-copy.spec.ts` exit 0, five recipes, pictures of both themes looked at · mac dev · 0daf24b42827e8e077b4590fd42b86fa597727c8
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] (вручную) Сделай: в Stable worfy пройди один пункт об экране → Должно быть: открылось второе окно с полосой «Check copy», после ответа твоя worfy
       показывает его в подходе, в конце второе окно закрылось само; macOS ничего не спросила.
   - needs: mac stable
   - check: ../checks/06-9.json
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` — exit 0.
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] `ci-ok` зелёный на head PR.
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] Полоса копии и её место во вкладке Acceptance сняты с настоящих компонентов в 1280 и 700 px в обеих темах и посмотрены (дописан при работе: пункт 8 ждёт сборки, а
       снимкам нужна строка).
   - evidence: screenshot pass · `../evidence/06-strip-1280-light.png` · mac dev · b798377c5ea2cd76977adbdc4c57e8b398f48028 · scrub: 2026-12-31
@@ -121,6 +132,7 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
   - evidence: screenshot pass · ../evidence/06-wrong-700-dark.png · mac dev · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b · scrub: 2027-01-01
   - evidence: screenshot pass · ../evidence/06-tab-700-dark.png · mac dev · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b · scrub: 2027-01-01
   - evidence: screenshot pass · ../evidence/06-settings-700-light.png · mac dev · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b · scrub: 2027-01-01
+  - evidence: review pass · PR #3733 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 
 ## Итог
 

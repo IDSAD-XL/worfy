@@ -1,7 +1,8 @@
 # 19: Needs you: всё, что ждёт, подряд
 
 Type: task
-Status: open
+Status: done 2027-01-01T01:47Z
+PR: #3734
 Blocked by: 04, 06
 Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
@@ -23,6 +24,7 @@ tab Overview, пока с одним разделом Needs you; на стран
   - evidence: screenshot pass · `../evidence/19-schedule-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
   - evidence: screenshot pass · `../evidence/19-unknown-kind-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
   - evidence: screenshot pass · `../evidence/19-resume-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: review pass · PR #3731 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] до ответа на первый пункт не больше двух нажатий;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d
@@ -30,21 +32,26 @@ tab Overview, пока с одним разделом Needs you; на стран
   - evidence: screenshot pass · `../evidence/19-ticket-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
   - evidence: screenshot pass · `../evidence/19-overview-large.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
   - evidence: screenshot pass · `../evidence/19-undo-dark.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: review pass · PR #3731 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] пункт исчез, пока открыт, — «Already answered» и следующий;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d
   - evidence: screenshot pass · `../evidence/19-gone-dark.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
   - evidence: screenshot pass · `../evidence/19-not-in-the-list-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: review pass · PR #3731 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] ответ на Ticket и отметка о нём: второе не прошло — это сказано, первое не повторяется;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/asks.test.ts` exit 0 · mac - · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/asks.test.ts` exit 0 · mac - · 3bb8c1fcce558bff586871bbe4b8e8495457937d
   - evidence: screenshot pass · `../evidence/19-not-marked-dark.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: review pass · PR #3731 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] два компьютера: порядок и имена верны.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/queue.test.ts` exit 0 · mac - · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/queue.test.ts` exit 0 · mac - · 3bb8c1fcce558bff586871bbe4b8e8495457937d
   - evidence: screenshot pass · `../evidence/19-overview-end-dark.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
   - evidence: screenshot pass · `../evidence/19-only-on-the-computer-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: review pass · PR #3731 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+  - evidence: review pass · PR #3731 · - - · b88a481d8a4978cee05b6e37519f135a49d1e15f
 
 ## Итог
 
