@@ -1,7 +1,8 @@
 # 626: skills Matt Pocock обновлены до `main` от 2026-12-28
 
 Type: task
-Status: claimed 2027-01-01T01:39Z
+Status: done 2027-01-01T08:24Z
+PR: #3735
 Branch: worfy-polish/626
 Blocked by: None — can start immediately
 Source: владелец 2027-01-01, «все да» на три вопроса об обновлениях upstream
@@ -22,10 +23,13 @@ Source: владелец 2027-01-01, «все да» на три вопроса 
 
 - [ ] Файлы копии равны upstream `558baad3`, кроме правок из `THIRD_PARTY.md`; hash-и в contract test-е новые, test зелёный.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/harness-third-party-skills.test.ts` exit 0 · mac - · 1adf4e0510b57f56461c2a775d49cfce69198d4e
+  - evidence: review pass · PR #3735 · - - · a94b1598921d7656ec8191fa6aefc99d515df041
 - [ ] `worfy:implementer`, `worfy:reviewer` и правила памяти несут новые строки, test-ы Harness зелёные.
   - evidence: test-run pass · gate fast exit 0, verify green; agents-text, start-context, rules-hooks exit 0 · mac - · 1adf4e0510b57f56461c2a775d49cfce69198d4e
+  - evidence: ci-check pass · https://github.com/IDSAD-XL/worfy/actions/runs/53073797948/job/164353522733 · ci - · a94b1598921d7656ec8191fa6aefc99d515df041
 - [ ] Eval-ы затронутых skills прогнаны, результат и цена в «Итоге».
   - evidence: test-run pass · eval:harness: 40 из 40 cases, после правок ревью 15 из 15, порог 0.8 · mac - · 1adf4e0510b57f56461c2a775d49cfce69198d4e
+  - evidence: review pass · PR #3735 · - - · a94b1598921d7656ec8191fa6aefc99d515df041
 
 ## Где в коде
 

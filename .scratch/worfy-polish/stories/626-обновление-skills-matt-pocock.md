@@ -94,3 +94,16 @@ your report.
 2. Что случится, если следующее обновление возьмёт `ADR-FORMAT.md` из upstream целиком?
    - Ответ: test станет красным: в новом тексте есть указание удалить старый ADR, а в worfy его сохраняют.
    - Строки: `test/contract/harness-third-party-skills.test.ts:347`
+
+## 8. Что нашёл review и что осталось
+
+> VERIFIED: worfy-polish 626, review depth low (one reviewer, lens: text that agents follow)
+>
+> No high or med findings. The reviewer read the first commit `e667e02fd`; three low remarks are fixed in `1adf4e051`:
+> - `harness/README.md` and two test comments still named version 1.3.1.
+> - `harness/bin/TICKETS.md` said "append to Decisions-so-far" where the updated `wayfinder` says "under the heading".
+> - `code-review`, section Agent review: one diff command for both sub-agents, as the section needs.
+>
+> Checked against upstream `558baad3`: every difference of the 20 folders is listed in `THIRD_PARTY.md`, no worfy edit is lost, the licence is the same file, the shortened sentences of `reviewer.md` and `orchestrator.md` keep their rules.
+>
+> The fixes after the review were checked by gate fast (green on `1adf4e051`), the contract test of the copy and 15 repeated eval cases, not by a second review round. The head adds only the ticket's evidence and result.
