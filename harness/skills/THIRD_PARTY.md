@@ -6,10 +6,11 @@ Twenty folders of `skills/` are a copy of Matt Pocock's skills, not skills writt
 
 - Upstream: <https://github.com/mattpocock/skills>, plugin `mattpocock-skills` of the
   `claude-plugins-official` marketplace.
-- Version: 1.3.1, upstream commit `49dd158d1076134a641b33efb035946536778336`.
+- Version: upstream commit `558baad362af1352fb24c7998d758ba15ed8d581` of 2026-12-28, on `main` after release
+  1.3.2. Before it the copy was 1.3.1, commit `49dd158d1076134a641b33efb035946536778336`.
 - Author: Matt Pocock (<https://www.aihero.dev>).
 - Licence: MIT. The licence text is [`LICENSE.mattpocock-skills`](LICENSE.mattpocock-skills), the
-  `LICENSE` of the 1.3.1 copy byte for byte.
+  `LICENSE` of that commit byte for byte.
 
 ## Copied skills
 
@@ -37,9 +38,9 @@ these folders alone: upstream links the files of a skill relatively, not through
 
 ## Reference edits
 
-Every file is the 1.3.1 file byte for byte, except the references, the ticket header, the two
+Every file is the file of that commit byte for byte, except the references, the ticket header, the two
 pointers to the profile, the Agent review section of `code-review` and one sentence of its step 4, the manual-item rule of `to-tickets`, the Waves section of
-`to-spec` and `to-tickets`, the place of the ticket files of `to-tickets`, the two kinds of questions of `grilling` and the `description` of five skills below. Nothing else in the text changed: words such as issue, label,
+`to-spec` and `to-tickets`, the place of the ticket files of `to-tickets`, the two kinds of questions of `grilling`, the ADR format of `domain-modeling` and the `description` of five skills below. Nothing else in the text changed: words such as issue, label,
 `resolved` and `GLOSSARY.md` stay upstream's, and `bin/TICKETS.md`, section "Wayfinding operations", reads them in worfy's terms.
 
 - A call of the Skill tool names the skill `worfy:<name>` instead of `<name>`.
@@ -56,6 +57,8 @@ pointers to the profile, the Agent review section of `code-review` and one sente
 - `domain-modeling` says, under "File structure", that the glossary of a worfy project is the file
   `docs.context` of the profile and its ADRs live in `docs.adr_dir`, so it does not create a
   `GLOSSARY.md` at the root of a project that names another file.
+- `domain-modeling/ADR-FORMAT.md` stays the 1.3.1 file. Upstream now deletes an ADR whose decision changed and drops its
+  Status line; a worfy project keeps an accepted ADR as written and changes it by a new ADR or a dated amendment.
 - The local ticket template of `to-tickets` puts its acceptance criteria under `## Done when`, the
   heading `tickets.done_section` of the profile: Evidence (`bin/ticket evidence`) attaches only to
   the items of that section.
@@ -101,21 +104,21 @@ pointers to the profile, the Agent review section of `code-review` and one sente
 | `skills/code-review/SKILL.md` | 82-138 | the section "When worfy runs you for Agent review" |
 | `skills/codebase-design/SKILL.md` | 3 | the `description` |
 | `skills/diagnosing-bugs/SKILL.md` | 3 | the `description` |
+| `skills/domain-modeling/ADR-FORMAT.md` | 21, 24-25 | the Status line; no section "When a decision changes" |
 | `skills/domain-modeling/SKILL.md` | 3 | the `description` |
 | `skills/domain-modeling/SKILL.md` | 12 | the glossary and the ADR folder of the profile |
 | `skills/grill-me/SKILL.md` | 7 | Skill tool: `"worfy:grilling"` |
 | `skills/grill-with-docs/SKILL.md` | 7 | Skill tool: `"worfy:grilling"`, `"worfy:domain-modeling"` |
 | `skills/grilling/SKILL.md` | 13-30 | the example round; the two kinds of questions |
 | `skills/improve-codebase-architecture/SKILL.md` | 13, 71 | Skill tool: `"worfy:codebase-design"` |
-| `skills/improve-codebase-architecture/SKILL.md` | 54 | `/worfy:codebase-design` |
-| `skills/improve-codebase-architecture/SKILL.md` | 64 | Skill tool: `"worfy:grilling"` |
-| `skills/improve-codebase-architecture/SKILL.md` | 66 | Skill tool: `"worfy:domain-modeling"` |
-| `skills/improve-codebase-architecture/HTML-REPORT.md` | 42, 108, 123 | `/worfy:codebase-design` |
+| `skills/improve-codebase-architecture/SKILL.md` | 54 | the `worfy:codebase-design` skill |
+| `skills/improve-codebase-architecture/SKILL.md` | 64 | Skill tool: `"worfy:grilling"`, `"worfy:domain-modeling"` |
+| `skills/improve-codebase-architecture/HTML-REPORT.md` | 42, 108, 123 | the `worfy:codebase-design` skill |
 | `skills/research/SKILL.md` | 3 | the `description` |
 | `skills/retro/SKILL.md` | 11 | Skill tool: `worfy:writing-for-agents` |
 | `skills/retro/SKILL.md` | 44 | the `worfy:writing-for-agents` skill |
 | `skills/tdd/SKILL.md` | 26 | Skill tool: `"worfy:codebase-design"` |
-| `skills/tdd/SKILL.md` | 38 | the `worfy:code-review` skill |
+| `skills/tdd/SKILL.md` | 39 | the `worfy:code-review` skill |
 | `skills/teach/SKILL.md` | 12 | `/worfy:teach` |
 | `skills/to-spec/SKILL.md` | 9 | tracker sentence |
 | `skills/to-spec/SKILL.md` | 19 | no triage label; publish after the Waves section of step 4 |
@@ -134,7 +137,7 @@ pointers to the profile, the Agent review section of `code-review` and one sente
 | `skills/wayfinder/SKILL.md` | 77, 115 | Skill tool: `"worfy:research"` |
 | `skills/wayfinder/SKILL.md` | 78 | Skill tool: `"worfy:prototype"` |
 | `skills/wayfinder/SKILL.md` | 79, 111, 124 | Skill tool: `"worfy:grilling"`, `"worfy:domain-modeling"` |
-`test/contract/harness-third-party-skills.test.ts` pins the sha256 of every 1.3.1 file: a file not
+`test/contract/harness-third-party-skills.test.ts` pins the sha256 of every file of that commit: a file not
 in this table must match it, a file in the table must differ from it and match the hash the test
 pins for the edited file.
 
