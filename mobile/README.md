@@ -116,7 +116,8 @@ iOS or `react-native-screens`, look at it again before giving a page `headerBack
 
 - **Three calls begin a chat** (`src/data/new-session.ts`): `sessions.new`, `agent.configure` and the `agent.send` of the chat itself. The text lies in `drafts.json` under
   `new:<Project>` with a `plan`: what was chosen, the Node of the chat once there is one, and `making` while the first call is on its way. So the next press goes on with that
-  Node (`sessions.start`, which changes nothing when it runs), also after the app was ended. Without an answer to the first call nothing is made until the person says that there is no chat.
+  Node (`sessions.start`, which changes nothing when it runs), also after the app was ended, and the page says so. A Node in which something was said meanwhile (`sdkSessionId`, or a turn
+  that runs) is left alone, and a new one is made. Without an answer to the first call nothing is made until the person says that there is no chat.
 - **What it can run on** says `sessions.models`. An older worfy does not have that channel: then there is no choice of a model.
 - **The menu of a chat** (`src/data/chat-menu.ts`) asks `agent.controls` what works in the background at each press on Interrupt and sends its number as `endTasks`, with the words of the
   window (`src/shared/agent/background-work.ts`). When more works by then, main refuses and the person is asked anew. Without an answer nothing is sent again.

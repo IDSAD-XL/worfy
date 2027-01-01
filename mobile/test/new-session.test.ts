@@ -17,7 +17,7 @@ import { type Chats, type ChatPlace, createChats } from '../src/data/chats'
 import { createDrafts, type Drafts } from '../src/data/drafts'
 import { createFolders } from '../src/data/folders'
 import { createHome } from '../src/data/home'
-import { createNewChats, MADE_IS_GONE, MAYBE_MADE, type NewChats, readOffer } from '../src/data/new-session'
+import { createNewChats, MADE_ALREADY, MADE_IS_GONE, MAYBE_MADE, type NewChats, readOffer } from '../src/data/new-session'
 import { madeHome } from '../src/demo/home'
 import { type Computers, createComputers } from '../src/link/computers'
 import { WAITS } from '../src/link/connection'
@@ -296,6 +296,45 @@ describe('a new chat', () => {
     // Its Session ended meanwhile: worfy starts it again, on the same Node.
     desk.lives.clear()
     await begun(later, await start(later))
+  })
+
+  it('says that Start goes on with a chat already made, also after the app was ended', async () => {
+    const phone = await planned()
+    expect(now(phone).note).toBe('')
+    desk.refusals.set('agent.configure', 'not now')
+    await start(phone)
+    expect(now(phone).note).toBe(MADE_ALREADY)
+    const later = await again(phone)
+    await until(() => expect(now(later)).toMatchObject({ text: TEXT, problem: '', note: MADE_ALREADY }))
+  })
+
+  // `sdkSessionId` is null before the first turn of a Session (src/shared/ipc/sessions.ts); a turn without an id yet is busy.
+  it.each([
+    { name: 'and runs', used: { sdkSessionId: 'sdk-x' }, ends: false, starts: 0 },
+    { name: 'and waits for its first answer', used: { state: 'busy' as const }, ends: false, starts: 0 },
+    { name: 'and was closed', used: { sdkSessionId: 'sdk-x', state: 'closed' as const }, ends: true, starts: 0 },
+    { name: 'before worfy started anew, which shows no view of it', used: { sdkSessionId: 'sdk-x' }, ends: true, starts: 1 },
+  ])('leaves the chat alone that was made for it when the person went on there, $name', async ({ used, ends, starts }) => {
+    const phone = await planned()
+    desk.refusals.set('agent.configure', 'not now')
+    await start(phone)
+    desk.refusals.clear()
+    const [node, view] = [...desk.nodes][0]!
+    desk.nodes.set(node, { ...view, ...used })
+    const settings = { ...[...desk.lives.values()][0]!.settings }
+    if (ends) desk.lives.clear()
+    if (starts > 0) desk.answers.set('sessions.views', { views: [] })
+    const later = await again(phone)
+    await until(() => expect(now(later).text).toBe(TEXT))
+    later.fresh.type(id, SHOP, 'Write the release notes')
+    const at = await start(later)
+    expect(at!.node).not.toBe(node)
+    await until(() => expect(desk.sent).toEqual(['Write the release notes']))
+    expect(made()).toBe(2)
+    expect(desk.calls('sessions.start')).toBe(starts)
+    expect(desk.calls('agent.configure')).toBe(2)
+    if (!ends) expect([...desk.lives.values()][0]!.settings).toEqual(settings)
+    expect(now(later)).toMatchObject({ text: '', step: 'idle', note: '' })
   })
 
   it('that somebody took away at the computer is said, and made once more at the next press', async () => {

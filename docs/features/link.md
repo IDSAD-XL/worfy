@@ -202,7 +202,7 @@ worfy is open on it, and leaves when that is closed.
   The Session works in the folder of the Project, in the permission mode set on this computer. The models are those a running Session of the
   same account lists here, or listed last since worfy started; before that only the default one is offered, for worfy starts no agent to ask. What
   is written stays when the page is left or the app ends. When something is refused, the page says what, and the next press goes on with the chat
-  that is already there. When the connection was lost before the answer, nobody knows whether there is a chat: the page says so, leads to the Project, and
+  that is already there, unless somebody wrote in it meanwhile: then it makes a new one. When the connection was lost before the answer, nobody knows whether there is a chat: the page says so, leads to the Project, and
   makes a new one only when you say that there is none. An older worfy does not say its models: then the chat starts on the default one.
 - **The menu of a chat**, three dots at its top, changes the model and the effort from the next message on, opens its Project, and has Interrupt
   while a turn runs. Interrupt asks first when something works in the background: it names it and says how much there is, as the window does, and ends no

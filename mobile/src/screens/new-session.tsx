@@ -26,7 +26,7 @@ const nameOf = (text: string): string => text.trim().split('\n')[0]!.slice(0, 70
 export function NewSessionScreen({ navigation, route }: NativeStackScreenProps<Pages, 'NewSession'>) {
   const { computer, project: id } = route.params
   const { view, home, project } = useProject(route.params)
-  const { text, plan, step, problem } = useNewChat(route.params)
+  const { text, plan, step, problem, note } = useNewChat(route.params)
   const full = view?.access === 'all'
   const can = view?.state === 'on' && full && !isOld(view, home)
   const { offer, problem: unread } = useOffer(route.params, can)
@@ -58,6 +58,11 @@ export function NewSessionScreen({ navigation, route }: NativeStackScreenProps<P
               </Words>
             )}
             <Problem text={problem} testID="new-problem" />
+            {note !== '' && (
+              <Words look="small" color="muted" testID="new-note">
+                {note}
+              </Words>
+            )}
             {step === 'unknown' ? (
               <>
                 <Button title={`Look in ${project.name}`} onPress={() => navigation.goBack()} />

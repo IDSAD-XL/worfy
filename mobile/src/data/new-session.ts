@@ -2,14 +2,14 @@
 // the first message. No React Native here.
 //
 // Each call may be refused or stay without an answer, and no second chat may come of it. So the text and the choice lie in the file
-// of the drafts (drafts.ts), with the Node of the chat once there is one: the next press goes on with that chat. The file says before
+// of the drafts (drafts.ts), with the Node of the chat once there is one: the next press goes on with that chat, unless something was said in it meanwhile. The file says before
 // the first call that a chat is being made: when no answer comes, or the app is ended, nobody knows whether there is one. Then
 // nothing is made until the person, who can look in the Project, says so. The last call is that of the chat itself: its page shows
 // what became of the message.
 import { z } from 'zod'
 import { modelChange } from '../../../src/shared/agent/settings'
 import { agentConfigure } from '../../../src/shared/ipc/agent'
-import { type SessionModels, sessionsModels, sessionsNew, sessionsStart } from '../../../src/shared/ipc/sessions'
+import { type SessionModels, sessionsModels, sessionsNew, sessionsStart, sessionsViews } from '../../../src/shared/ipc/sessions'
 import { NotConnected } from '../link/computers'
 import { ContractError, MaybeDone, type Transport } from '../link/transport'
 import type { ChatPlace, Chats } from './chats'
@@ -23,15 +23,22 @@ export interface NewChat {
   step: Step
   /** Why the last press did not get through; else empty. */
   problem: string
+  /** What the next Start goes on with; else empty. */
+  note: string
 }
 
+export const MADE_ALREADY = 'The chat for this is made already: Start goes on with it. If somebody wrote there meanwhile, Start makes a new one'
 export const MAYBE_MADE = 'The connection was lost. The chat may have been made, without your message. Look in the Project: a new chat without words is the one. Your text stays here'
 export const MADE_IS_GONE = 'The chat that was made for this is not on the computer any more. Start makes a new one'
 
 /** Only what is needed here: a Vendor of a newer worfy is no reason to call the chat unknown. */
-const made = z.object({ nodeId: z.string().min(1), sessionId: z.string().min(1), sdkSessionId: z.string().min(1).nullable(), vendor: z.string().optional().catch(undefined) })
+const made = z.object({ nodeId: z.string().min(1), sessionId: z.string().min(1), sdkSessionId: z.string().min(1).nullable(), vendor: z.string().optional().catch(undefined), state: z.string().optional().catch(undefined) })
+type Made = z.output<typeof made>
 const makes = { ...sessionsNew, output: made }
 const starts = { ...sessionsStart, output: made }
+const views = { ...sessionsViews, output: z.object({ views: z.array(z.unknown()).transform((all) => all.flatMap((one) => made.safeParse(one).data ?? [])) }) }
+/** Something was said in the chat: a Session has no id of its own before its first turn, and that turn runs before the id is known. */
+const used = ({ sdkSessionId, state }: Made): boolean => sdkSessionId !== null || state === 'busy' || state === 'needs_permission'
 
 const why = (error: unknown): string => (error instanceof NotConnected ? NOT_SENT : error instanceof Error ? error.message : String(error))
 
@@ -48,7 +55,7 @@ export async function readOffer(transport: Pick<Transport, 'call'>, computer: st
 export function createNewChats({ drafts, transport, chats }: { drafts: Drafts; transport: Pick<Transport, 'call'>; chats: Pick<Chats, 'began'> }) {
   /** What goes on now, or why it did not get through. An app that was ended knows neither. */
   const now = new Map<string, Pick<NewChat, 'problem'> & { step: 'idle' | 'making' | 'setting' }>()
-  const views = new Map<string, NewChat>()
+  const shown = new Map<string, NewChat>()
   const listeners = new Set<() => void>()
   const keyOf = (computer: string, project: string): string => `${computer} ${project}`
 
@@ -58,10 +65,12 @@ export function createNewChats({ drafts, transport, chats }: { drafts: Drafts; t
     const { text } = drafts.get(at)
     const plan = drafts.plan(at)
     const { step, problem } = now.get(key) ?? { step: 'idle', problem: '' }
-    const next: NewChat = step === 'idle' && plan.making ? { text, plan, step: 'unknown', problem: MAYBE_MADE } : { text, plan, step, problem }
-    const last = views.get(key)
+    // `note` follows from the plan and the step, which are compared below.
+    const note = step === 'idle' && plan.made !== null ? MADE_ALREADY : ''
+    const next: NewChat = step === 'idle' && plan.making ? { text, plan, step: 'unknown', problem: MAYBE_MADE, note: '' } : { text, plan, step, problem, note }
+    const last = shown.get(key)
     if (last !== undefined && last.text === next.text && last.plan === next.plan && last.step === next.step && last.problem === next.problem) return last
-    views.set(key, next)
+    shown.set(key, next)
     return next
   }
   function say(computer: string, project: string, step: 'idle' | 'making' | 'setting', problem = ''): void {
@@ -70,15 +79,23 @@ export function createNewChats({ drafts, transport, chats }: { drafts: Drafts; t
   }
 
   /** The chat for the text: a new one, or the one made before, which worfy may have to start again. null: there is none, and the page says why. */
-  async function chatFor(computer: string, project: string): Promise<z.output<typeof made> | null> {
+  async function chatFor(computer: string, project: string): Promise<Made | null> {
     const at = newPlace(computer, project)
     const { made: node, vendor } = drafts.plan(at)
     // The computer may be forgotten while it answers: then nothing of it is written down again.
     const keep = async (next: Partial<Plan>): Promise<void> => void (drafts.get(at).text !== '' && (await drafts.change(at, next)))
     if (node !== null) {
       try {
+        // Looked at first: a chat in which the person went on and which they closed is not started again. After a new start of
+        // worfy the list does not have it, and the call below says it.
+        const all = await transport.call(computer, views, { projectId: project }).catch(() => null)
+        const there = all?.views.find(({ nodeId }) => nodeId === node)
         // A Node whose Session runs only answers which one it is.
-        return await transport.call(computer, starts, { projectId: project, nodeId: node })
+        const chat = there !== undefined && used(there) ? there : await transport.call(computer, starts, { projectId: project, nodeId: node })
+        if (!used(chat)) return chat
+        // Another conversation by now: this text is not for it, and neither is the model.
+        await keep({ made: null })
+        if (drafts.get(at).text === '') return (say(computer, project, 'idle'), null)
       } catch (error) {
         const gone = /is not a Session Node of worfy/.test(why(error))
         if (gone) await keep({ made: null })
@@ -141,7 +158,7 @@ export function createNewChats({ drafts, transport, chats }: { drafts: Drafts; t
         } catch (error) {
           // Setting it twice is setting it once: the next press does it again, in the same chat.
           const set = error instanceof ContractError
-          if (!set) say(computer, project, 'idle', error instanceof MaybeDone ? 'The chat is made. Nobody knows whether its model was set. Start goes on with it' : `The chat is made, and its model was not set: ${why(error)}`)
+          if (!set) say(computer, project, 'idle', error instanceof MaybeDone ? 'The chat is made. Nobody knows whether its model was set' : `The chat is made, and its model was not set: ${why(error)}`)
           if (!set) return null
         }
       }
