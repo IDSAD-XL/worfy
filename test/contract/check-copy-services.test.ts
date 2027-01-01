@@ -282,7 +282,8 @@ function servicesCalled(node: ts.Node): string[] {
 }
 
 describe('the table of the services of a Check copy', () => {
-  const source = readFileSync(join(__dirname, '..', '..', 'src', 'main', 'index.ts'), 'utf8')
+  // Git for Windows checks the file out with CRLF.
+  const source = readFileSync(join(__dirname, '..', '..', 'src', 'main', 'index.ts'), 'utf8').replaceAll('\r\n', '\n')
   const rows: Readonly<Record<string, { copy: string }>> = CHECK_COPY_SERVICES
 
   /** What is wrong between the source and the table, in words. */

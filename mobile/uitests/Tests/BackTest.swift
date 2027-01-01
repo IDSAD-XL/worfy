@@ -29,7 +29,7 @@ final class BackTest: DemoHands {
     back()
     appears(element("gist"))
     tap("The list of returns, ")
-    appears(element("on-the-computer-title"))
+    appears(element("chat-title"))
     try shot("back")
     back()
     appears(element("gist"))
