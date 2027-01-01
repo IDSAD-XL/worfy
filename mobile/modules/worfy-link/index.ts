@@ -1,6 +1,7 @@
 // The Swift module of the Link (ios/WorfyLinkModule.swift) with its types; src/link/wire.ts says what each call does.
 import { NativeModule, requireNativeModule } from 'expo'
 import type { Wire, WireEvents } from '../../src/link/wire'
+import type { PushWire } from '../../src/push/push'
 
 declare class WorfyLink extends NativeModule<WireEvents> implements Wire {
   /** The scene a UI test asked for (src/demo/computer.ts); empty for the real thing. */
@@ -22,3 +23,13 @@ declare class WorfyLink extends NativeModule<WireEvents> implements Wire {
 }
 
 export const nativeLink = requireNativeModule<WorfyLink>('WorfyLink')
+
+/** The pushes (ios/WorfyPushModule.swift); src/push/push.ts says what each call does. */
+declare class WorfyPush extends NativeModule<{ pressed(): void }> implements PushWire {
+  permission: PushWire['permission']
+  ask: PushWire['ask']
+  address: PushWire['address']
+  take: PushWire['take']
+}
+
+export const nativePush = requireNativeModule<WorfyPush>('WorfyPush')

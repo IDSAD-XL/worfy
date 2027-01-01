@@ -1,5 +1,6 @@
-import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native'
+import { DarkTheme, DefaultTheme, NavigationContainer, useNavigationContainerRef } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
+import { useState } from 'react'
 import { useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import type { Act } from './data/autopilot'
@@ -9,6 +10,7 @@ import { BarButton } from './kit/bar-button'
 import { sheetOptions } from './kit/sheet'
 import { useTheme } from './kit/theme'
 import { computers, useLinkLife, useLinks } from './link/use-computers'
+import { usePresses } from './push/use-push'
 import { AutopilotScreen } from './screens/autopilot'
 import { ChatScreen } from './screens/chat'
 import { ComputerScreen, ForgetScreen } from './screens/computer'
@@ -39,6 +41,9 @@ export function App() {
   useLinkLife()
   useHomeLife()
   useNeedsLife()
+  const pages = useNavigationContainerRef<Pages>()
+  const [ready, setReady] = useState(false)
+  usePresses(pages, ready)
   const links = useLinks()
   const theme = useTheme()
   const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme
@@ -47,7 +52,7 @@ export function App() {
   const colors = { ...base.colors, primary: theme.accent, background: theme.bg, card: theme.bg, text: theme.text, border: theme.hair }
   return (
     <SafeAreaProvider>
-      <NavigationContainer theme={{ ...base, colors }}>
+      <NavigationContainer ref={pages} onReady={() => setReady(true)} theme={{ ...base, colors }}>
         <Stack.Navigator screenOptions={{ headerLargeTitleEnabled: true }}>
           <Stack.Screen name="Home" component={HomeScreen} options={({ navigation }) => ({ title: homeTitle(links), headerRight: homeTitle(links) === PROJECTS ? () => <BarButton title="Computers" onPress={() => navigation.navigate('Computers')} /> : undefined })} />
           <Stack.Screen name="Project" component={ProjectScreen} options={({ route }) => ({ title: route.params.name })} />

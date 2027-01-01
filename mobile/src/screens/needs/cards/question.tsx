@@ -95,6 +95,7 @@ export function QuestionShown({ request, picks, disabled, onPick, onAnswer }: Pr
             editable={!disabled}
             multiline
             maxLength={OWN_MAX}
+            kept
           />
         )}
       </View>

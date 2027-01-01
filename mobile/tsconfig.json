@@ -26,5 +26,5 @@
       "unified": ["./node_modules/unified"]
     }
   },
-  "include": ["index.ts", "app.config.ts", "src", "modules/*/index.ts", "hermes/both.ts"]
+  "include": ["index.ts", "app.config.ts", "plugins", "src", "modules/*/index.ts", "hermes/both.ts"]
 }

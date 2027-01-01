@@ -200,6 +200,9 @@ worfy is open on it, and leaves when that is closed.
   connection whether the request still waits, also when the page is closed; if it does, it can be answered again. With Read only
   the request is there, and no button. A poll is answered in its chat, and anything else that waits on the computer.
 - **A chat** has a page, which for now says how it is and where to open it: on the computer.
+- **It asks for notifications only when you press "Allow notifications"** on its page Computers, which says why first. iOS asks
+  once; after a no the same page opens the settings of iOS. worfy does not send notifications to an iPhone yet: the iPhone can
+  already open a sealed one, and a press on it leads to the thing it is about.
 
 - **It can show the Assistant of this computer**, with Full access alone
   ([The Assistant on an iPhone](assistant.md#the-assistant-on-an-iphone)).
