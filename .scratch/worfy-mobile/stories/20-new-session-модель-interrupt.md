@@ -33,7 +33,7 @@ Code: `src/main/agent/session/registry.ts:243-252` · key lines: 244, 251
 
 ## 3. Первый вызов: «делается» записано до него
 
-Code: `mobile/src/data/new-session.ts:89-100` · key lines: 89, 92, 96, 97
+Code: `mobile/src/data/new-session.ts:106-117` · key lines: 106, 109, 113, 114
 
 ```ts
     await drafts.change(at, { making: true })
@@ -58,18 +58,19 @@ Code: `mobile/src/data/new-session.ts:89-100` · key lines: 89, 92, 96, 97
 
 ## 4. Interrupt завершает не больше, чем сказано
 
-Code: `mobile/src/data/chat-menu.ts:120-134` · key lines: 124, 128, 133
+Code: `mobile/src/data/chat-menu.ts:142-157` · key lines: 147, 151, 156
 
 ```ts
     async interrupt(): Promise<void> {
       if (view.interrupt !== 'no' && view.interrupt !== 'failed') return
       set({ interrupt: 'reading', said: '' })
       try {
+        if (vendor === null) await readVendor().catch(() => undefined)
         await readControls()
       } catch (error) {
         return set({ interrupt: 'failed', said: why(error) })
       }
-      if (view.work !== null && view.work.items.length === 0) return send(0)
+      if (view.work !== null && !view.blind && view.work.items.length === 0) return send(0)
       set({ interrupt: 'asks' })
     },
     /** The person agreed to end what works: that much, and no more. */
@@ -82,7 +83,7 @@ Code: `mobile/src/data/chat-menu.ts:120-134` · key lines: 124, 128, 133
 - Почему здесь: Ticket требует назвать число и послать `endTasks`; правило то же, что у окна, слова общие: `src/shared/agent/background-work.ts`.
 - Без него: вместе с turn-ом молча закончились бы фоновые агенты и команды.
 - Требование: [Готово, когда](../issues/20-new-session-модель-interrupt.md#готово-когда)
-- Риски и пробелы test-ов: worfy более старой версии не называет фоновые задачи: тогда вопрос задаётся без числа и `endTasks` не шлётся.
+- Риски и пробелы test-ов: worfy более старой версии не называет фоновые задачи: тогда вопрос задаётся без числа и `endTasks` не шлётся. Агенты turn-а Codex — не фоновые задачи: они читаются отдельно, а если это не удалось (`blind`), вопрос задаётся всегда.
 
 ## 5. Что сознательно не меняли
 
@@ -94,7 +95,7 @@ Permission mode телефон не выбирает и не показывае�
 
 1. Почему «создаётся» пишется в файл до вызова, а не после ответа?
    - Ответ: ответ может не прийти, а iOS может закрыть приложение. Запись до вызова говорит следующему запуску, что чат, возможно, уже есть, и второй сам не создаётся.
-   - Строки: `mobile/src/data/new-session.ts:89-100`
+   - Строки: `mobile/src/data/new-session.ts:106-117`
 2. Что будет, если между вопросом и «Interrupt» начала работать ещё одна задача?
    - Ответ: телефон посылает число, на которое согласился человек; main видит больше и отказывает, и вопрос задаётся снова уже с новым числом.
-   - Строки: `mobile/src/data/chat-menu.ts:120-134`
+   - Строки: `mobile/src/data/chat-menu.ts:142-157`
