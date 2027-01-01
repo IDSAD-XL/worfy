@@ -103,7 +103,7 @@ export function NewSessionScreen({ navigation, route }: NativeStackScreenProps<P
                 disabled={!can || busy}
                 // The keyboard covers the other half of the choice.
                 onModel={(of, model, models) => (Keyboard.dismiss(), newChats.pickModel(computer, id, of, model, models))}
-                onEffort={(effort) => (Keyboard.dismiss(), newChats.pickEffort(computer, id, effort))}
+                onEffort={(effort) => (Keyboard.dismiss(), newChats.pickEffort(computer, id, vendor, effort))}
               />
             )}
           </View>

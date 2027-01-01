@@ -107,7 +107,7 @@ async function planned(): Promise<Phone> {
   const phone = await linked()
   phone.fresh.type(id, SHOP, TEXT)
   phone.fresh.pickModel(id, SHOP, 'claude', 'sonnet', MODELS.vendors[0]!.models)
-  phone.fresh.pickEffort(id, SHOP, 'low')
+  phone.fresh.pickEffort(id, SHOP, 'claude', 'low')
   return phone
 }
 const made = (): number => desk.nodes.size
@@ -157,9 +157,33 @@ describe('a new chat', () => {
 
   it('takes back an effort that the model does not have', async () => {
     const phone = await linked()
-    phone.fresh.pickEffort(id, SHOP, 'high')
+    phone.fresh.pickEffort(id, SHOP, 'claude', 'high')
     phone.fresh.pickModel(id, SHOP, 'claude', 'sonnet', MODELS.vendors[0]!.models)
     expect(now(phone).plan).toMatchObject({ model: 'sonnet', effort: null })
+  })
+
+  it('does not take an effort of the default Vendor along to another one', async () => {
+    const phone = await linked()
+    phone.fresh.pickEffort(id, SHOP, 'claude', 'max')
+    phone.fresh.pickModel(id, SHOP, 'codex', null, [])
+    expect(now(phone).plan).toMatchObject({ vendor: 'codex', model: null, effort: null })
+  })
+
+  it.each(['goes', 'is refused'])('keeps the words that stood in the field of its page already when its message %s', async (how) => {
+    const phone = await planned()
+    desk.refusals.set('agent.configure', 'not now')
+    await start(phone)
+    desk.refusals.clear()
+    const there = { computer: id, project: SHOP, node: [...desk.nodes.keys()][0]!, session: null }
+    phone.drafts.type(there, 'Not finished yet')
+    if (how === 'is refused') desk.refusals.set('agent.send', 'The queue is full')
+    const at = (await start(phone))!
+    await until(() => expect(desk.calls('agent.send')).toBe(1))
+    await until(() => expect(phone.drafts.get(at).sent).toBeNull())
+    expect(desk.sent).toEqual(how === 'goes' ? [TEXT] : [])
+    expect(phone.drafts.get(at).text).toBe(how === 'goes' ? 'Not finished yet' : `${TEXT}\nNot finished yet`)
+    await phone.drafts.save()
+    expect(JSON.parse(wire.files.get('drafts.json')!)).toHaveLength(1)
   })
 
   it('without a word is not begun', async () => {
@@ -195,7 +219,7 @@ describe('a new chat', () => {
     await start(phone)
     desk.refusals.clear()
     phone.fresh.pickModel(id, SHOP, 'claude', null, MODELS.vendors[0]!.models)
-    phone.fresh.pickEffort(id, SHOP, null)
+    phone.fresh.pickEffort(id, SHOP, 'claude', null)
     expect(await start(phone)).not.toBeNull()
     await until(() => expect(desk.sent).toEqual([TEXT]))
     expect([...desk.lives.values()][0]!.settings).toMatchObject({ model: null, effort: null })

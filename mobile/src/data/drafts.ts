@@ -177,17 +177,23 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
       set(place, {}, { ...(find(place)?.plan ?? NO_PLAN), ...next })
       await save()
     },
-    /** The text at `from` is for the chat `to` from now on. One step, and one write: it is never at both. */
+    /** The text at `from` is for the chat `to` from now on, above what stands in its field. One step, and one write: it is never at both. */
     move(from: DraftPlace, to: DraftPlace): void {
       const old = find(from)
-      if (old !== undefined) put(old, { ...to, draft: old.draft, plan: null })
+      if (old === undefined) return
+      const there = find(to)
+      entries = entries.filter((one) => one !== there)
+      put(old, { ...to, draft: there === undefined ? old.draft : { ...there.draft, text: withText(there.draft, old.draft.text) }, plan: null })
     },
-    /** Sends the text of the field to the live Session `live`. One message at a time: nothing goes while another is on its way. */
-    async send(place: DraftPlace, live: string, mark: Mark | null): Promise<void> {
+    /**
+     * Sends the text of the field to the live Session `live`; `first`: only this, with which the field begins (`move`), and the
+     * rest stays. One message at a time: nothing goes while another is on its way.
+     */
+    async send(place: DraftPlace, live: string, mark: Mark | null, first?: string): Promise<void> {
       const draft = find(place)?.draft
       if (draft === undefined || draft.sent !== null || draft.text.trim() === '') return
-      const sent = { text: draft.text.trim(), at: Date.now(), state: 'sending' as const, mark }
-      set(place, { text: '', sent, problem: '', told: '' })
+      const sent = { text: (first ?? draft.text).trim(), at: Date.now(), state: 'sending' as const, mark }
+      set(place, { text: first === undefined ? '' : draft.text.slice(first.length + 1), sent, problem: '', told: '' })
       await save()
       // Forgotten meanwhile.
       if (find(place)?.draft.sent !== sent) return

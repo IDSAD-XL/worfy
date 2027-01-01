@@ -135,7 +135,8 @@ export function createNewChats({ drafts, transport, chats }: { drafts: Drafts; t
       if (node !== null && old !== null && old !== vendor) return
       void drafts.change(at, { vendor, effort: old !== null && old !== vendor ? null : effort, ...(old !== null && old !== vendor ? { model } : modelChange(models, effort, model)) })
     },
-    pickEffort: (computer: string, project: string, effort: string | null): void => void drafts.change(newPlace(computer, project), { effort }),
+    /** An effort of `vendor`, also when the person chose no model: the default of the computer may become another Vendor. */
+    pickEffort: (computer: string, project: string, vendor: string, effort: string | null): void => void drafts.change(newPlace(computer, project), { vendor, effort }),
     /** The person looked in the Project, and there is no chat: the next press makes one. */
     settle(computer: string, project: string): void {
       const at = newPlace(computer, project)
@@ -164,12 +165,13 @@ export function createNewChats({ drafts, transport, chats }: { drafts: Drafts; t
       }
       const to: ChatPlace = { computer, project, node: chat.nodeId, session: chat.sdkSessionId }
       // Forgotten, or the access is gone, while the calls were on their way.
-      if (drafts.get(at).text === '') return (say(computer, project, 'idle'), null)
+      const words = drafts.get(at).text
+      if (words === '') return (say(computer, project, 'idle'), null)
       chats.began(to, chat.sessionId)
       drafts.move(at, to)
       say(computer, project, 'idle')
-      // Nothing was said in it: the first words of the person there are these.
-      void drafts.send(to, chat.sessionId, { after: null, times: 0 })
+      // Nothing was said in it: the first words of the person there are these. What else stands in its field was not sent off.
+      void drafts.send(to, chat.sessionId, { after: null, times: 0 }, words)
       return to
     },
   }
