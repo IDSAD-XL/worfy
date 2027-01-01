@@ -128,7 +128,7 @@ A computer seals the text, the phone opens it; the push server and Apple see one
 - **What is typed stays.** While the person has something typed into a `Field` (`src/kit/typed.ts`), a press brings the app to the front and is dropped: they stay on
   that page, and the thing waits in the list. A field that is not `Field` or `Search` has to call `noteTyped` itself. `kept` says that the words outlive the page, as those of a question do: then a press leads away. `Search` needs none: the page of the Projects stays as it is.
 - **`nativePush.address()`** gives the device token and the key: what a computer needs to send. Both are secrets: over the link only, into no file and no log.
-  iOS may say nothing about the token, neither yes nor no: after 20 seconds the call fails and says so (`ios/DeviceToken.swift`). It asks iOS once the app is on the screen.
+  Ask for it only once notifications are allowed: before that iOS says nothing, neither yes nor no. After 20 seconds the call fails and says so (`ios/DeviceToken.swift`). It asks iOS once the app is on the screen.
 
 **Try it on your iPhone.** You need a push server with its address and the key of a sender ([push-server/README.md](../push-server/README.md)), and the app on the phone
 (`npm run phone`, see "Work on it").
@@ -142,7 +142,7 @@ A computer seals the text, the phone opens it; the push server and Apple see one
 
 | You see | What it is |
 |---|---|
-| `the device token is missing: iOS gave no device token within 20 seconds` | the phone does not reach Apple's push service: another network, no VPN, no filter; then once more |
+| `the device token is missing: iOS gave no device token within 20 seconds` | step 1 is not done: iOS gives no token until notifications are allowed, and says nothing about it. When "On" stands there, the phone does not reach Apple's push service: try another network |
 | `the key is missing` | the Keychain did not give it; the number after `status:` says why, `-34018` that the app is signed without its group |
 | `the app wrote no file` | the phone was locked, or the app did not start. When it could not write, the log of the phone says why: Console on the Mac, `push-check` |
 | `the file with the key is still on the phone` | the phone was locked when the script wanted to remove it: unlock it and open worfy once |

@@ -161,7 +161,7 @@ Code: `mobile/modules/worfy-link/ios/DeviceToken.swift:17-36` · key lines: 20, 
       clock = clock ?? Task { [weak self, within] in
         try? await Task.sleep(for: within)
         if Task.isCancelled { return }
-        self?.told(.failure(LinkError("iOS gave no device token within \((within / .seconds(1)).formatted(.number.locale(Locale(identifier: "en_US")))) seconds. Apple's push service may be out of reach: another network may help, and a VPN or a filter may be in the way")))
+        self?.told(.failure(LinkError("iOS gave no device token within \((within / .seconds(1)).formatted(.number.locale(Locale(identifier: "en_US")))) seconds. It gives none until notifications are allowed: Computers, Allow notifications. When they are, Apple's push service may be out of reach: another network may help")))
       }
       register()
     }

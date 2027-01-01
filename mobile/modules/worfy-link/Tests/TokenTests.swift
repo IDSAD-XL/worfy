@@ -45,6 +45,7 @@ import XCTest
     XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.19)
     XCTAssertEqual(Set(silent).count, 1)
     XCTAssertTrue(silent[0].hasPrefix("iOS gave no device token within 0.2 seconds"), silent[0])
+    XCTAssertTrue(silent[0].contains("until notifications are allowed"), silent[0])
     token.told(.success(Data([1])))
     token.told(.failure(Refused()))
     // It is not taken for the answer to the next question either.

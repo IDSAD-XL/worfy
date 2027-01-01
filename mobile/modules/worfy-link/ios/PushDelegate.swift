@@ -56,8 +56,8 @@ public final class PushDelegate: ExpoAppDelegateSubscriber, UNUserNotificationCe
 }
 
 /**
- * Until the app is active. Asked for while the app still started, on 2026-12-31, an iPhone said neither the token nor why there is none.
- * Whether that was the reason nobody knows; an app that is active is the one iOS surely answers.
+ * Until the app is active, which is the app iOS surely answers. That alone is not enough: an iPhone (iOS 27.2, 2027-01-01) said neither
+ * the token nor why there is none until the person allowed notifications, and then gave it at once.
  */
 @MainActor private func onTheScreen() async {
   // It listens before it looks, so that nothing falls between the two.
