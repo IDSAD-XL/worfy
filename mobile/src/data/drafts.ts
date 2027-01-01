@@ -46,17 +46,35 @@ export interface Draft {
 }
 export const NO_DRAFT: Draft = { text: '', sent: null, problem: '', told: '' }
 
+const savedPlan = z.object({
+  /** What the person chose; null: the default of the computer. */
+  vendor: z.string().nullable(),
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
+  /** The Node of the chat that was made for it. */
+  made: z.string().nullable(),
+  /** The computer is being asked to make one. In a file it says that the app was ended before the answer. */
+  making: z.boolean(),
+})
+/** Of a text that waits for a chat of its own (new-session.ts). */
+export type Plan = z.output<typeof savedPlan>
+export const NO_PLAN: Plan = { vendor: null, model: null, effort: null, made: null, making: false }
+/** Where the first message of a new chat in `project` lies until there is the chat. No Node has such an id. */
+export const newPlace = (computer: string, project: string): DraftPlace => ({ computer, node: `new:${project}`, session: null })
+
 const savedOne = z.object({
   computer: z.string(),
   node: z.string().nullable(),
   session: z.string().nullable(),
   text: z.string(),
   sent: z.object({ text: z.string(), at: z.number(), mark: z.object({ after: z.string().nullable(), times: z.number() }).nullable() }).nullable(),
+  plan: savedPlan.nullable().optional().catch(null),
 })
 const saved = z.array(z.unknown())
 
 interface Entry extends DraftPlace {
   draft: Draft
+  plan: Plan | null
 }
 
 /** The id by which the file and the stream tell of the same words or call of the agent. */
@@ -93,7 +111,9 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
     saving = null
     if (!dirty || !loaded) return writing
     dirty = false
-    const kept = entries.flatMap(({ draft: { text, sent }, ...place }) => (text === '' && sent === null ? [] : [{ ...place, text, sent: sent && { text: sent.text, at: sent.at, mark: sent.mark } }]))
+    const kept = entries.flatMap(({ draft: { text, sent }, plan, ...place }) =>
+      text === '' && sent === null && plan === null ? [] : [{ ...place, text, sent: sent && { text: sent.text, at: sent.at, mark: sent.mark }, ...(plan === null ? {} : { plan }) }],
+    )
     const text = kept.length === 0 ? null : JSON.stringify(kept)
     return (writing = writing.then(() => wire.write(FILE, text)).catch(later))
   }
@@ -101,10 +121,13 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
     dirty = true
     saving ??= setTimeout(() => void save(), wait)
   }
-  function set(place: DraftPlace, next: Partial<Draft>): void {
+  function set(place: DraftPlace, next: Partial<Draft>, plan?: Plan | null): void {
     const { computer, node, session } = place
     const old = find(place)
-    const entry: Entry = { computer, node: node ?? old?.node ?? null, session: session ?? old?.session ?? null, draft: { ...(old?.draft ?? NO_DRAFT), ...next } }
+    const entry: Entry = { computer, node: node ?? old?.node ?? null, session: session ?? old?.session ?? null, draft: { ...(old?.draft ?? NO_DRAFT), ...next }, plan: plan === undefined ? (old?.plan ?? null) : plan }
+    put(old, entry)
+  }
+  function put(old: Entry | undefined, entry: Entry): void {
     entries = old === undefined ? [...entries, entry] : entries.map((one) => (one === old ? entry : one))
     later()
     for (const listener of listeners) listener()
@@ -130,9 +153,9 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
     for (const one of all.success ? all.data : []) {
       const read = savedOne.safeParse(one)
       if (!read.success || find(read.data) !== undefined) continue
-      const { text, sent, ...place } = read.data
+      const { text, sent, plan = null, ...place } = read.data
       // The app was ended before the answer came.
-      entries = [...entries, { ...place, draft: { ...NO_DRAFT, text, sent: sent && { ...sent, state: 'unknown' } } }]
+      entries = [...entries, { ...place, plan, draft: { ...NO_DRAFT, text, sent: sent && { ...sent, state: 'unknown' } } }]
     }
     loaded = true
     if (dirty) later()
@@ -147,12 +170,30 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
       return () => listeners.delete(listener)
     },
     type: (place: DraftPlace, text: string): void => set(place, { text }),
-    /** Sends the text of the field to the live Session `live`. One message at a time: nothing goes while another is on its way. */
-    async send(place: DraftPlace, live: string, mark: Mark | null): Promise<void> {
+    /** The same object until it changes. */
+    plan: (place: DraftPlace): Plan => find(place)?.plan ?? NO_PLAN,
+    /** Changes what is planned, in the file too: once it has ended, an app that is ended knows of it. */
+    async change(place: DraftPlace, next: Partial<Plan>): Promise<void> {
+      set(place, {}, { ...(find(place)?.plan ?? NO_PLAN), ...next })
+      await save()
+    },
+    /** The text at `from` is for the chat `to` from now on, above what stands in its field. One step, and one write: it is never at both. */
+    move(from: DraftPlace, to: DraftPlace): void {
+      const old = find(from)
+      if (old === undefined) return
+      const there = find(to)
+      entries = entries.filter((one) => one !== there)
+      put(old, { ...to, draft: there === undefined ? old.draft : { ...there.draft, text: withText(there.draft, old.draft.text) }, plan: null })
+    },
+    /**
+     * Sends the text of the field to the live Session `live`; `first`: only this, with which the field begins (`move`), and the
+     * rest stays. One message at a time: nothing goes while another is on its way.
+     */
+    async send(place: DraftPlace, live: string, mark: Mark | null, first?: string): Promise<void> {
       const draft = find(place)?.draft
       if (draft === undefined || draft.sent !== null || draft.text.trim() === '') return
-      const sent = { text: draft.text.trim(), at: Date.now(), state: 'sending' as const, mark }
-      set(place, { text: '', sent, problem: '', told: '' })
+      const sent = { text: (first ?? draft.text).trim(), at: Date.now(), state: 'sending' as const, mark }
+      set(place, { text: first === undefined ? '' : draft.text.slice(first.length + 1), sent, problem: '', told: '' })
       await save()
       // Forgotten meanwhile.
       if (find(place)?.draft.sent !== sent) return

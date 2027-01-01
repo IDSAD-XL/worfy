@@ -1126,13 +1126,15 @@ export class Session {
 
   /** The model picker's rows: those of the live process, or else the model of the last `init`. */
   async models(): Promise<ModelOption[]> {
-    const handle = this.run?.handle
-    if (handle) {
-      const listed = await handle.models()
-      if (listed.length > 0) return listed
-    }
+    const listed = await this.listedModels()
+    if (listed.length > 0) return listed
     const model = this.initModel ?? this.settingsValue.model
     return model === null || !isSelectableModel(model) ? [] : [{ value: model, displayName: model, efforts: [] }]
+  }
+
+  /** The rows the live process lists; none without one, or while it lists none. */
+  async listedModels(): Promise<ModelOption[]> {
+    return (await this.run?.handle?.models()) ?? []
   }
 
   /**

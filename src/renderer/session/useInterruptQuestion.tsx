@@ -16,9 +16,9 @@
 // then with what is known here, and says that nothing answers. An answer that comes later brings its own numbers into it
 // and answers nothing by itself (worfy-polish ticket 582).
 import { useRef, useState, type ReactNode } from 'react'
+import { type InterruptAction, workOf } from '../../shared/agent/background-work'
 import { vendorSubagentsAtWork } from '../claude-home/subagents'
-import { workOf } from './background-work'
-import { InterruptQuestion, type InterruptAction } from './InterruptQuestion'
+import { InterruptQuestion } from './InterruptQuestion'
 import { loadControls, saysTasks, tasksOf } from './store'
 
 /** How long a press waits for main before the window opens without its answer; the call itself goes on. */

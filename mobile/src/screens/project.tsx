@@ -14,6 +14,7 @@ import { withReplies } from '../data/need-words'
 import { awayWord, type ChatRow, chatsPage, isOld, type NeedRow, oldWords, TONES } from '../data/projects'
 import { autopilot, type Place, useDoing, useEarlier, useNow, useProject } from '../data/use-home'
 import { useReplies } from '../data/use-needs'
+import { BarButton } from '../kit/bar-button'
 import { Button } from '../kit/button'
 import { Card } from '../kit/card'
 import { List, type Section } from '../kit/list'
@@ -50,6 +51,8 @@ export function ProjectScreen({ navigation, route }: NativeStackScreenProps<Page
     },
     [navigation, place],
   )
+  const full = view?.access === 'all'
+  useEffect(() => navigation.setOptions({ headerRight: full ? () => <BarButton title="New Session" onPress={() => navigation.navigate('NewSession', place)} /> : undefined }), [navigation, full, place])
   const old = view === undefined || isOld(view, home)
   const replies = useReplies()
   const page = useMemo(() => (project === undefined ? null : withReplies(chatsPage(project, history.sessions, old), project, computer, replies)), [project, history.sessions, old, computer, replies])

@@ -26,8 +26,11 @@ import { readProjectSettings, writeProjectSettings } from '../../src/main/projec
 import type { AccountConnection } from '../../src/main/vendors/account'
 import { claudeSessions } from '../../src/main/vendors/claude/session'
 import { codexSessions } from '../../src/main/vendors/codex/session'
+import { vendorDriver } from '../../src/main/vendors/registry'
+import { EFFORT_LEVELS } from '../../src/shared/agent/settings'
 import type { SessionNodeView } from '../../src/shared/ipc/sessions'
 import { defaultProjectSettings } from '../../src/shared/projects/action-templates'
+import type { SessionAccount } from '../../src/shared/vendors/account'
 import type { VendorId } from '../../src/shared/vendors/vendor'
 import type { LayoutNode } from '../../src/shared/layout/types'
 import { removeTestTree } from '../remove'
@@ -90,6 +93,8 @@ interface Options {
   /** Where a thread it lacks may be. */
   codexElsewhere?: string
   vendorRefusal?: (vendor: VendorId) => Promise<string | null>
+  /** The account new Sessions of the Project run under. */
+  account?: () => SessionAccount
 }
 
 /** One run of the app: the Layout store, a registry with both Vendors on their fakes, the Node Sessions over the Project's settings. */
@@ -123,6 +128,8 @@ function harness(options: Options = {}) {
       asked.push(vendor)
       return vendor === 'claude' ? claude : codex
     },
+    // As the app's (app-registry.ts).
+    partsOf: (vendor) => vendorDriver(vendor),
   })
   registries.push(registry)
   const bindings = new BindingStore((projectId) => join(scratch, 'data', projectId))
@@ -133,6 +140,7 @@ function harness(options: Options = {}) {
     // As the app reads it (app-node-sessions.ts): the Project's settings.json.
     defaultVendor: () => readProjectSettings(dataDir, 'plugin').defaultVendor,
     ...(options.vendorRefusal === undefined ? {} : { vendorRefusal: options.vendorRefusal }),
+    ...(options.account === undefined ? {} : { account: options.account }),
     vendorSessions: (vendor) => Promise.resolve(vendor === 'codex' ? { live: [], history: options.codexThreads ?? [], elsewhere: options.codexElsewhere } : { live: [], history: [] }),
     registry,
     settings: new SessionSettingsStore((projectId) => join(scratch, 'data', projectId)),
@@ -413,6 +421,55 @@ describe('the Vendor picker of New session (worfy-multi-vendor ticket 24)', () =
     // Asking starts nothing and makes no Node.
     expect(signedIn.asked).toEqual([])
     expect(signedIn.nodes()).toEqual([])
+  })
+
+  it('sessions.models: the models a live Session lists, also once it closed, and no process only to list them (worfy-mobile ticket 20)', async () => {
+    const check = vi.fn((vendor: VendorId) => Promise.resolve(connections(true)[vendor]))
+    const h = harness({ codexScript: 'default-model', vendorRefusal: signInRefusal((vendor) => ({ check: () => check(vendor) }), { trusted: new Set<VendorId>(['claude']) }) })
+    // Nothing runs: no Vendor names its models, and Claude Code's levels are known without it.
+    expect(await h.sessions.models(PROJECT)).toStrictEqual({
+      defaultVendor: 'claude',
+      vendors: [
+        { vendor: 'claude', refusal: null, models: [], efforts: [...EFFORT_LEVELS] },
+        { vendor: 'codex', refusal: null, models: [], efforts: [] },
+      ],
+    })
+    expect(h.asked).toEqual([])
+    expect(h.nodes()).toEqual([])
+
+    const claude = await h.sessions.open(PROJECT, 'claude')
+    await h.until(claude.nodeId, 'idle')
+    const codex = await h.sessions.open(PROJECT, 'codex')
+    await h.until(codex.nodeId, 'idle')
+    const listed = (await h.sessions.models(PROJECT)).vendors
+    const rows = await h.registry.get(h.view(claude.nodeId).sessionId).models()
+    expect(rows.length).toBeGreaterThan(1)
+    expect(listed[0]).toStrictEqual({ vendor: 'claude', refusal: null, models: rows, efforts: [...EFFORT_LEVELS] })
+    // The level one thread runs at is not that of a new one.
+    const threads = await h.registry.get(h.view(codex.nodeId).sessionId).models()
+    expect(threads.some((row) => row.defaultEffort !== undefined)).toBe(true)
+    expect(listed[1]!.models.map(({ value }) => value)).toEqual(threads.map(({ value }) => value))
+    expect(listed[1]!.models.some((row) => 'defaultEffort' in row)).toBe(false)
+    expect(listed[1]!.efforts.length).toBeGreaterThan(0)
+
+    const before = { asked: h.asked.length, checks: check.mock.calls.length }
+    h.registry.closeAll()
+    expect((await h.sessions.models(PROJECT)).vendors).toStrictEqual(listed)
+    expect({ asked: h.asked.length, checks: check.mock.calls.length }).toEqual(before)
+  })
+
+  it('sessions.models: the models of another account are not named, and a Vendor nobody is signed in to says why', async () => {
+    let account = 'claude-first'
+    const h = harness({ account: () => ({ account, signInFingerprint: null }), vendorRefusal: (vendor) => Promise.resolve(vendor === 'codex' ? 'Sign in to Codex in Settings \u2192 Vendors' : null) })
+    const made = await h.sessions.open(PROJECT, 'claude')
+    await h.until(made.nodeId, 'idle')
+    const first = (await h.sessions.models(PROJECT)).vendors
+    expect(first[0]!.models.length).toBeGreaterThan(1)
+    expect(first[1]).toMatchObject({ vendor: 'codex', refusal: 'Sign in to Codex in Settings \u2192 Vendors', models: [] })
+    account = 'claude-second'
+    const second = await h.sessions.models(PROJECT)
+    expect(second.vendors[0]!.models).toEqual([])
+    expect(JSON.stringify([first, second])).not.toMatch(/claude-first|claude-second/)
   })
 
   it('without a sign-in check every Vendor can start', async () => {

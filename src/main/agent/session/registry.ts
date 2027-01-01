@@ -3,7 +3,8 @@
 // ticket 04) it holds every Session (depart) and then interrupts their turns and closes them, waiting for their
 // processes to exit (haltAll, ADR-0064).
 import { isMainOnlyEvent } from '../../../shared/agent/events'
-import type { SessionSettings } from '../../../shared/agent/settings'
+import type { ModelOption, SessionSettings } from '../../../shared/agent/settings'
+import { sameSessionAccount, type SessionAccount } from '../../../shared/vendors/account'
 import type { VendorId } from '../../../shared/vendors/vendor'
 import type { UserEffortReader, UserModelReader } from '../../claude-home/user-model'
 import { claudeSessions, type UserDefaults } from '../../vendors/claude/session'
@@ -27,6 +28,12 @@ export interface VendorSessions {
   partsOf?(vendor: VendorId): SessionVendorParts
 }
 
+/** The model picker's rows of a Vendor and its effort levels, lowest first. */
+export interface VendorOffer {
+  models: ModelOption[]
+  efforts: string[]
+}
+
 /** Every live Session of the app, by id; a Session is also found by its temporary id. */
 export class SessionRegistry {
   private readonly sessions = new Map<string, Session>()
@@ -42,6 +49,8 @@ export class SessionRegistry {
   private readonly starters: VendorSessions
   /** The Vendor of each Session started here (modelsOf). */
   private readonly vendors = new WeakMap<Session, VendorId>()
+  /** What the live Sessions of each Vendor and account named when offerOf last asked. */
+  private offers: readonly { vendor: VendorId; account: SessionAccount | null; offer: VendorOffer }[] = []
 
   /**
    * `sessions` starts the agent of each Session: the app's gives each Vendor its driver's session
@@ -222,6 +231,33 @@ export class SessionRegistry {
       if (models.length > 0) return models
     }
     return []
+  }
+
+  /**
+   * What a new Session of `vendor` under `account` can run on (worfy-mobile ticket 20): the picker's rows and the effort
+   * levels a live Session of that account names, `live` then, or named when this was last asked. Without either no row, and the levels
+   * the Vendor has as such. Starts no process, and waits for none that starts.
+   */
+  async offerOf(vendor: VendorId, account: SessionAccount | null): Promise<VendorOffer & { live: boolean }> {
+    const same = (one: SessionAccount | null): boolean => account === null || sameSessionAccount(one, account, vendor)
+    for (const session of this.live()) {
+      if (this.vendors.get(session) !== vendor || session.state === 'starting' || session.state === 'closed' || !same(session.account)) continue
+      try {
+        const [listed, { effortLevels }] = await Promise.all([session.listedModels(), session.capabilities()])
+        if (listed.length === 0) continue
+        // The level one Session runs at says nothing of a new one.
+        const models = listed.map(({ value, displayName, efforts }) => ({ value, displayName, efforts }))
+        const offer = { models, efforts: [...effortLevels] }
+        this.offers = [...this.offers.filter((one) => one.vendor !== vendor || !same(one.account)), { vendor, account: session.account, offer }]
+        return { ...offer, live: true }
+      } catch (error) {
+        console.warn(`[agent] the models of ${vendor} could not be read from ${session.id}`, error)
+      }
+    }
+    const known = this.offers.find((one) => one.vendor === vendor && same(one.account))
+    if (known !== undefined) return { ...known.offer, live: false }
+    const { effortLevels } = await (this.starters.partsOf?.(vendor) ?? STATIC_CLAUDE_PARTS).capabilities()
+    return { models: [], efforts: [...effortLevels], live: false }
   }
 
   /** Auto-approval of a Project was turned to All: each live Session answers the permission cards it covers (Session.approveOpen). */
