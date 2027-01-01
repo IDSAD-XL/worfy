@@ -7,6 +7,7 @@ import type { AcceptanceItemRow, AcceptanceReady, AcceptanceState, SittingCheck 
 const shared = { state: 'ready' as const, file: 'f', commit: null, writtenFor: 'abcdef1', title: 't', look: [], prepared: [], notReal: null }
 const text = (open: Extract<AcceptanceReady, { place: 'text' }>['open'] = { from: 'spec', section: '## Decision' }): AcceptanceReady => ({ ...shared, place: 'text', open })
 const pictures = (...files: string[]): AcceptanceReady => ({ ...shared, place: 'pictures', pictures: files.map((file) => ({ file, theme: 'light' })) })
+const app = (data: string | null): AcceptanceReady => ({ ...shared, place: 'app', open: { view: 'canvas' }, data })
 
 const row = (projectId: string, epic: string, num: number, item: number, recipe: AcceptanceItemRow['recipe'], words = '(manual) x'): AcceptanceItemRow => ({
   kind: 'item',
@@ -21,9 +22,10 @@ const state = (...rows: AcceptanceItemRow[]): AcceptanceState => ({ groups: [{ g
 const names = (rows: readonly AcceptanceItemRow[]): string[] => rows.map(({ ticket, item }) => `${ticket.projectId} ${ticket.epic} ${ticket.num}.${item.index}`)
 
 describe('the order of a Sitting', () => {
-  it('goes by Project as listed, by Epic, text before pictures, and the line that the owner accepted the Epic last', () => {
+  it('goes by Project as listed, by Epic, text before pictures before screens, and the line that the owner accepted the Epic last', () => {
     const queue = state(
       row('beta', 'a', 1, 1, text()),
+      row('alpha', 'b', 1, 3, app(null)),
       row('alpha', 'b', 1, 2, pictures('b/evidence/x.png')),
       row('alpha', 'b', 1, 1, text(), '(manual) The owner accepted the Epic'),
       row('alpha', 'b', 9, 1, text()),
@@ -32,7 +34,7 @@ describe('the order of a Sitting', () => {
       row('alpha', 'a', 4, 1, { state: 'cannot', title: null, reason: 'time', why: 'x' }),
       row('alpha', 'a', 5, 1, undefined),
     )
-    expect(names(rowsWith(queue, 'ready', ['alpha', 'beta']))).toEqual(['alpha a 3.1', 'alpha b 9.1', 'alpha b 1.2', 'alpha b 2.1', 'alpha b 1.1', 'beta a 1.1'])
+    expect(names(rowsWith(queue, 'ready', ['alpha', 'beta']))).toEqual(['alpha a 3.1', 'alpha b 9.1', 'alpha b 1.2', 'alpha b 1.3', 'alpha b 2.1', 'alpha b 1.1', 'beta a 1.1'])
     expect(names(rowsWith(queue, 'cannot', ['alpha', 'beta']))).toEqual(['alpha a 4.1'])
     expect(rowsWith(null, 'ready', [])).toEqual([])
   })
@@ -133,6 +135,7 @@ describe('the words of a check', () => {
 
   it('names the place in the list', () => {
     expect([placeText(text()), placeText(text({ from: 'epic' })), placeText(pictures('a')), placeText(pictures('a', 'b'))]).toEqual(['Text to read', 'The whole Epic', 'A picture', '2 pictures'])
+    expect([placeText(app('data/long-talk')), shownText(app('data/long-talk')), shownText(app(null))]).toEqual(['A screen of worfy', 'long-talk', 'an empty Project'])
   })
 
   it('names why a check needs more than a screen', () => {

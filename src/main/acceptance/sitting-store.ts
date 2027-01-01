@@ -8,6 +8,7 @@
 import { join } from 'node:path'
 import { z } from 'zod'
 import { SITTING_WORDS_MAX } from '../../shared/ipc/acceptance'
+import { OWNER_CHECK_COPIES } from '../../shared/projects/action-templates'
 import { readJsonFile, writeJsonFile } from '../storage/json-file'
 import { removeFile } from '../storage/remove'
 
@@ -30,6 +31,10 @@ const keptCheckSchema = z.object({
   answer: z.enum(['yes', 'wrong', 'skip', 'broken']).nullable(),
   words: z.string().max(SITTING_WORDS_MAX),
   step: z.number().int().min(1).max(3).nullable(),
+  /** The name of the picture that goes with the words (./pictures.ts); absent without one. */
+  picture: z.string().min(1).optional(),
+  /** What this worfy was when a screen of it was answered about; absent for every other place, and without an answer. */
+  copy: z.enum(OWNER_CHECK_COPIES).optional(),
   problem: z.string().nullable(),
   /**
    * Written before the answer goes to the Orchestrator, in ms since the epoch: worfy that ended in between finds it at its

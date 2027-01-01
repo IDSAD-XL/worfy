@@ -17,6 +17,13 @@ const NAME = /^WORFY_[A-Z0-9_]+$/
 
 /** The names the code sets that no Session gets, each with the process it is for. */
 const NOT_OF_A_SESSION: Readonly<Record<string, string>> = {
+  // The second worfy of a check, whose Sessions run on the stand-in agent.
+  ...Object.fromEntries(
+    [
+      'AGENT', 'AGENT_SCRIPT', 'AGENT_SCRIPTS', 'ASSISTANT_OFFER_AUTO', 'CHECK_COPY', 'CLAUDE', 'CLAUDE_HOME', 'CODEX', 'DATA_DIR', 'FIRST_RUN_AUTO',
+      'GETTING_STARTED_AUTO', 'GH', 'KEEP_PAINTING', 'LINK_BONJOUR', 'LINK_HOST', 'OPEN_ON', 'QUIET_WINDOWS', 'TAILSCALE',
+    ].map((name) => [`WORFY_${name}`, 'the second worfy of a check (src/main/acceptance/check-copy-env.ts)']),
+  ),
   WORFY_CODEX_SCRIPTS: 'the fake Codex of the tests (src/main/vendors/codex/launch.ts)',
   WORFY_GIT_TOKEN: "one git command of worfy's own over the network, under the GitHub account of the Project (src/main/github/account-git.ts)",
   WORFY_PROCESS_IDS: 'the PowerShell that reads the processes on Windows (src/main/claude-home/registry.ts)',

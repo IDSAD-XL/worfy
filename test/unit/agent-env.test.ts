@@ -496,6 +496,15 @@ describe('the registry stand-in of WORFY_REGISTRY_STAND_IN', () => {
     expect((await capture({ source, readKey: undefined })).env.Path).toBe('C:\\other\\bin')
   })
 
+  it('a Check copy does not read the registry of the person: it has the Path of its own environment and nothing else', async () => {
+    const powershell = vi.fn(() => async () => [{ name: 'GH_TOKEN', type: 'REG_SZ', value: 'made-up-token' }])
+    const read = registryReader({ WORFY_CHECK_COPY: '1', SystemRoot: 'C:\\Windows', Path: 'C:\\Program Files\\Git\\cmd;C:\\Windows' }, powershell)
+    expect(await Promise.all(PERSISTENT_ENV_KEYS.map((key) => read(key)))).toEqual([[{ name: 'Path', type: 'REG_SZ', value: 'C:\\Program Files\\Git\\cmd;C:\\Windows' }], []])
+    expect(powershell).not.toHaveBeenCalled()
+    // Without the mark it is read.
+    expect(await registryReader({ SystemRoot: 'C:\\Windows' }, powershell)(PERSISTENT_ENV_KEYS[0])).toHaveLength(1)
+  })
+
   it('no code of the app sets it: src/ names it only in env.ts, which reads it from worfy\'s environment', () => {
     const sources = readdirSync(join(__dirname, '..', '..', 'src'), { recursive: true, encoding: 'utf8' })
       .filter((file) => /\.tsx?$/.test(file))

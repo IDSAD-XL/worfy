@@ -56,7 +56,7 @@ export const CLOSED: readonly ClosedGroup[] = [
   },
   {
     reason: "it holds the user's own answers to the checks worfy shows them, and their words are private until they send them",
-    channels: ['acceptance.sitting.'],
+    channels: ['acceptance.sitting.', 'checkCopy.'],
   },
   {
     reason: 'whether worfy sends its daily reports is decided by the user, with the switch in Settings -> Diagnostics',

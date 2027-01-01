@@ -2,11 +2,12 @@
 // files in the Project data folders (sitting-store.ts, sent-store.ts) and the real ActionLauncher before a stand-in Session
 // that keeps what it is sent. The Tickets and the Check recipes of two Projects lie on the disk, as in Silent mode. A new
 // SittingService over the same folders is worfy after a restart. The clock is given; no gh, no agent.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { IpcMainInvokeEvent } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ACCEPTANCE_PICTURES, AcceptancePictures } from '../../src/main/acceptance/pictures'
 import { itemTextHash } from '../../src/main/acceptance/sent-store'
 import { AcceptanceService } from '../../src/main/acceptance/service'
 import { SittingService, type SittingSources } from '../../src/main/acceptance/sitting'
@@ -41,6 +42,9 @@ let now: number
 let items: Record<string, string[]>
 /** The words of the items with a Fail in their Evidence. */
 let failed: Set<string>
+/** The words of the items with a Pass in their Evidence, after any Fail. */
+let passed: Set<string>
+let pictures: AcceptancePictures
 /** The words of the items without a Check recipe. */
 let noRecipe: Set<string>
 /** Projects whose model cannot be read. */
@@ -94,7 +98,7 @@ function writeRecipes(): void {
 
 function model(root: string): WorkflowModel {
   const { id } = everyProject().find(({ path }) => path === root)!
-  const lines = items[id]!.flatMap((words, at) => [`- [ ] ${textOf(words)}`, ...(noRecipe.has(words) ? [] : [`  - check: ../checks/01-${at + 1}.json`]), ...(failed.has(words) ? ['  - evidence: owner-check fail · 2026-12-31: not so · mac stable · 94d475ba'] : [])])
+  const lines = items[id]!.flatMap((words, at) => [`- [ ] ${textOf(words)}`, ...(noRecipe.has(words) ? [] : [`  - check: ../checks/01-${at + 1}.json`]), ...(failed.has(words) ? ['  - evidence: owner-check fail · 2026-12-31: not so · mac stable · 94d475ba'] : []), ...(passed.has(words) ? ['  - evidence: owner-check pass · 2026-12-31: yes · mac stable · 94d475ba'] : [])])
   const ticket = {
     epic: 'demo',
     num: 1,
@@ -131,6 +135,7 @@ function makeAcceptance(): AcceptanceService {
       projects,
       onProjectsChange,
       dataDir,
+      pictures,
       recipes: { layout: async (root) => ({ root, mode: 'silent', workflowFolder: root, ticketsRoot: join(root, 'tickets'), repos: [], workspace: null, reason: null, failed: false }), platform: 'mac' },
     },
     { now: () => now, tickMs: ms(60_000) },
@@ -163,6 +168,7 @@ async function worfy({ released = true, over = {} }: { released?: boolean; over?
     projects,
     onProjectsChange,
     dataDir,
+    pictures,
     launcher: async () => launcher(),
     autopilotRuns: (projectId) => running.has(projectId),
     orchestrator: async (projectId, keep) => (text) => (unmasked.push(keep), void texts.push({ projectId, text })),
@@ -208,6 +214,8 @@ beforeEach(async () => {
   now = Date.parse('2026-12-31T12:00:00Z')
   items = { [SHOP]: ['first', 'second', 'third'], [NOTES]: ['fourth'] }
   failed = new Set()
+  passed = new Set()
+  pictures = new AcceptancePictures(dataDir, () => now)
   noRecipe = new Set()
   unread = new Set()
   running = new Set()
@@ -303,6 +311,86 @@ describe('the answers are kept', () => {
     await give(service, 2, { kind: 'skip' })
     expect(await send(service)).toMatchObject({ sent: 2, refused: 0 })
     expect(sentTo(SHOP).map((text) => text.split('\n').slice(3))).toEqual([['> yes (prepared data: spec.md, "first")'], ['> Other words', '> (worfy showed: spec.md, "second", commit abcdef1)']])
+  })
+
+  describe('the picture of "Something is wrong" (ticket 06)', () => {
+    const PNG = Buffer.from('89504e470d0a1a0a0001', 'hex')
+    const folder = (): string => join(dataDir(SHOP), ACCEPTANCE_PICTURES)
+    const onDisk = (): string[] => (existsSync(folder()) ? readdirSync(folder()).filter((file) => file.endsWith('.png')) : [])
+    const wrong = (words = WORDS) => ({ kind: 'wrong', itemText: textOf('first'), shown: 'spec.md, "first"', commit: 'abcdef1', words, step: 2 }) as const
+    const answer = async (service: SittingService, given: InvokeInput<'acceptance.sitting.answer'>['answer'], png?: Buffer | null): Promise<SittingState> => {
+      const { version, checks } = await service.get()
+      return service.answer({ id: checks[0]!.id, version, answer: given }, png)
+    }
+
+    it('its path goes to the agent below the decisions, and only its name into the line for the Ticket', async () => {
+      readsList = true
+      const service = await worfy()
+      await service.start()
+      const { checks } = await answer(service, wrong(), PNG)
+      const [name] = onDisk()
+      expect(onDisk()).toHaveLength(1)
+      // Windows hear that there is one, and a new worfy finds it.
+      expect(checks[0]).toMatchObject({ answer: 'wrong', picture: name })
+      expect((await (await worfy()).get()).checks[0]).toMatchObject({ picture: name })
+      await send(service)
+      const [text] = sentTo(SHOP)
+      const [, , , json, , ...below] = text!.split('\n')
+      expect((JSON.parse(json!) as { decisions: { state: unknown }[] }).decisions[0]!.state).toMatchObject({ picture: name, step: 2 })
+      // The folder of the user stands nowhere in what is recorded.
+      expect(json).not.toContain(ACCEPTANCE_PICTURES)
+      expect(below.join('\n')).toBe(`\nThe picture of demo 01 item 1: ${join(folder(), name!)}`)
+      // The agent that mends it may look at it after the answer has gone.
+      expect(onDisk()).toEqual([name])
+    })
+
+    it('stays when only the words change, goes with another answer, and gives way to a newer one', async () => {
+      const service = await worfy()
+      await service.start()
+      await answer(service, wrong(), PNG)
+      const [first] = onDisk()
+      expect((await answer(service, wrong('Other words'))).checks[0]).toMatchObject({ picture: first })
+      await answer(service, wrong(), PNG)
+      expect(onDisk()).toHaveLength(1)
+      expect(onDisk()).not.toContain(first)
+      // Null is no silence about the picture: the words go without one, and the file with it.
+      expect((await answer(service, wrong('Words alone'), null)).checks[0]).not.toHaveProperty('picture')
+      expect(onDisk()).toEqual([])
+      await answer(service, wrong(), PNG)
+      expect((await say(service, 0, 'yes')).checks[0]).not.toHaveProperty('picture')
+      expect(onDisk()).toEqual([])
+    })
+
+    it('of an answer that is not taken is not kept', async () => {
+      const service = await worfy()
+      await service.start()
+      await expect(answer(service, { ...wrong(), shown: 'spec.md, "what it was before"' }, PNG)).rejects.toThrow(CHECK_CHANGED)
+      // A folder in place of the file: the answer cannot be written.
+      removeTestTree(sittingPath(dataDir(SHOP)))
+      mkdirSync(join(sittingPath(dataDir(SHOP)), 'taken'), { recursive: true })
+      await expect(answer(service, wrong(), PNG)).rejects.toThrow('could not be kept on this computer')
+      expect(onDisk()).toEqual([])
+    })
+
+    it('goes once its item has its Pass in the Ticket', async () => {
+      const service = await worfy()
+      await service.start()
+      await answer(service, wrong(), PNG)
+      await send(service)
+      await publish()
+      expect(onDisk()).toHaveLength(1)
+      passed.add('first')
+      await publish()
+      await vi.waitFor(() => expect(onDisk()).toEqual([]), { timeout: ms(10_000) })
+    })
+
+    it('goes with its Project', async () => {
+      const service = await worfy()
+      await service.start()
+      await answer(service, wrong(), PNG)
+      list(NOTES)
+      await vi.waitFor(() => expect(existsSync(folder())).toBe(false), { timeout: ms(10_000) })
+    })
   })
 
   it('a check without an answer takes none for a place nobody saw, nor for another one than the queue has now', async () => {
@@ -461,6 +549,29 @@ describe('sending', () => {
       `/worfy:owner-check demo 01 2 fail mac installed - ${hash('second')}\n\nOwner's words:\n> ${WORDS}\n> (worfy showed: spec.md, "second", step 2, commit abcdef1)`,
     ])
     expect(sentTo(NOTES)).toHaveLength(1)
+  })
+
+  it.each([
+    ['whatever runs as it goes', null, 'pass', 'yes (prepared data: an empty Project)'],
+    ['also when its words are changed there', WORDS, 'fail', `${WORDS}\n> (worfy showed: an empty Project, commit fedcba9)`],
+  ])('a screen was looked at in the worfy that ran at the answer: the line names that copy and its commit, %s', async (_when, changed, verdict, words) => {
+    const file = join(scratch, SHOP, 'tickets', 'demo', 'checks', '01-1.json')
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, 'utf8')) as object), place: 'app', open: { view: 'canvas' }, not_real: 'No Session runs' }))
+    // Another service: a recipe that was read is read again only with a change of the Tickets.
+    await acceptance.stop()
+    acceptance = makeAcceptance()
+    await recipesRead()
+    const service = await worfy({ over: { runs: () => 'stable' } })
+    const { checks } = await service.start()
+    const at = checks.findIndex(({ text }) => text === textOf('first'))
+    const seen = { itemText: textOf('first'), shown: 'an empty Project', commit: 'fedcba9876' }
+    await give(service, at, { kind: 'yes', ...seen })
+    // The next start is of another copy, and the screen does not open there.
+    const later = await worfy({ over: { runs: () => 'dev' } })
+    await give(later, at, noSection('first'))
+    if (changed !== null) await give(later, at, { kind: 'wrong', itemText: textOf('first'), shown: null, commit: null, words: changed, step: null })
+    await send(later)
+    expect(sentTo(SHOP)).toEqual([`/worfy:owner-check demo 01 1 ${verdict} mac stable fedcba9876 ${itemTextHash(textOf('first'))}\n\nOwner's words:\n> ${words}`])
   })
 
   it('once an answer has gone, its words are in no file', async () => {

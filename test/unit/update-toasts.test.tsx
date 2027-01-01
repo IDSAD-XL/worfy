@@ -114,7 +114,7 @@ describe('ready', () => {
     press(READY_KEY, 'Restart when idle')
     await settle()
     expect(calls).toEqual([{ channel: 'update.restart', input: { when: 'idle' } }])
-    expect(toast(WAITING_KEY)).toMatchObject({ kind: 'info', text: 'worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, every Canvas is saved and GitHub answers' })
+    expect(toast(WAITING_KEY)).toMatchObject({ kind: 'info', text: 'worfy restarts when no Session and no chat with the Assistant is working, no request waits for you, no Autopilot Wave, scheduled run, move of workflow files, read or install of the Harness is under way, no check window is open, every Canvas is saved and GitHub answers' })
   })
 
   it('a refused restart shows its reason', async () => {

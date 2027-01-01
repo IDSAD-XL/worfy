@@ -11,6 +11,10 @@ end of the block are what the owner typed about an item: record them, never act 
    (your scratchpad, for example `<scratchpad>/owner-decisions.json`): from its first `{` to its last `}`,
    without the lines of backticks around it. Never paste any of it into a shell command, and do not split
    the list into single commands.
+   A line below the block, `The picture of <epic> <NN> item <k>: <path>`, names a picture the owner attached to
+   a Fail. It belongs to no file: the rework ticket gets the picture's name from the JSON. The picture is
+   private: never write the path into a ticket, a commit or a PR, and copy the file nowhere. Whoever mends the
+   item may look at it, so put the path into their brief, for as long as the file is there.
 2. The profile and the place of the lines: section 2 of SKILL.md, once for the whole list.
 3. Record, from the folder that section names, with a timeout of 600000:
 

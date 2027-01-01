@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useState } from 'react'
 import { isEpicLine } from '../../shared/acceptance/epic-line'
 import { whyNotChecked } from '../../shared/acceptance/queue'
 import { countOf, documentOf, itemRows, openOthers, openOthersText, reasonText, rowCheckKey, rowOf, sameCheck, sameItem, yesOf, type SeenItem } from '../../shared/acceptance/sitting'
-import type { AcceptanceItemRow, AcceptanceReady, SittingState } from '../../shared/ipc/acceptance'
+import type { AcceptanceItemRow, AcceptanceReady, SittingCheck, SittingState } from '../../shared/ipc/acceptance'
 import { failureReason } from '../../shared/ipc/channels'
 import { sectionText } from '../../shared/workflow/section-edit'
 import type { EvidenceItem, Ticket, WorkflowModel } from '../../shared/workflow/types'
@@ -18,6 +18,7 @@ import { currentPlatform } from '../platform'
 import { ImageOverlay } from '../session/MessageAttachments'
 import { LoadFailed, Skeleton, SkeletonBlock, SkeletonPicture } from '../theme/kit/Skeleton'
 import { useWorkflow } from '../workflow/useWorkflow'
+import { CheckWindow } from './CheckWindow'
 import { plainText } from './item-text'
 import { useAcceptance } from './useAcceptance'
 
@@ -26,20 +27,22 @@ type PicturesRecipe = Extract<AcceptanceReady, { place: 'pictures' }>
 type Section = Exclude<TextRecipe['open'], { from: 'epic' }>
 
 export interface PlaceProps {
+  check: SittingCheck
   /** The check as the queue has it now. */
   row: AcceptanceItemRow
   recipe: AcceptanceReady
   /** The root of the check's Project; undefined while the list of Projects is not read. */
   root: string | undefined
   sitting: SittingState
-  /** The place stands on the screen; `commit`: of what is shown. */
-  onShown: (commit: string) => void
+  /** The place stands on the screen; `commit`: of what is shown, null for a build that names none. */
+  onShown: (commit: string | null) => void
   /** The place is not there: the step of the recipe, and why. */
   onBroken: (step: string, error: string) => void
 }
 
 export function CheckPlace(props: PlaceProps) {
   const { recipe } = props
+  if (recipe.place === 'app') return <CheckWindow check={props.check} onShown={props.onShown} />
   if (recipe.place === 'pictures') return <Pictures {...props} recipe={recipe} />
   return recipe.open.from === 'epic' ? <WholeEpic {...props} recipe={recipe} /> : <Document {...props} recipe={recipe} open={recipe.open} />
 }

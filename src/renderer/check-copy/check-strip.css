@@ -1,0 +1,92 @@
+/* The strip of a Check copy (CheckStrip.tsx): across the bottom of the window, above every layer of worfy. The shell and the
+   Settings window end above it by --check-strip-height, which the strip writes on <html>; nobody else has it. Values come
+   from tokens.css only. The steps look as in the Acceptance view (acceptance/sitting.css). */
+.w-check-strip {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: var(--z-top);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 10px var(--space-4) var(--space-3);
+  border-top: 2px solid var(--accent);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-13);
+  line-height: 18px;
+}
+.w-check-strip__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.w-check-strip__mark {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--radius-chip);
+  background: var(--working-bg);
+  color: var(--working-text);
+  font-size: var(--text-12);
+  font-weight: 600;
+}
+.w-check-strip__title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-15);
+  line-height: 20px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The focus stands here as a check opens, moved by worfy. */
+.w-check-strip__title:focus {
+  outline: none;
+}
+.w-check-strip__head .w-acc-muted {
+  flex: none;
+  margin-right: auto;
+}
+/* The strip never takes the window from the screen it is about: long steps scroll in it. */
+.w-check-strip__body {
+  max-height: 30vh;
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+/* The steps side by side: the strip is wide and low. */
+.w-check-strip .w-sitting-look {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+.w-check-strip__words {
+  display: flex;
+  flex-direction: column;
+}
+.w-check-strip__with {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+.w-check-strip__answers {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.w-check-strip__state {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.w-check-strip__state[data-fault] {
+  color: var(--blocked-text);
+}

@@ -294,7 +294,12 @@ export interface OwnerCheckPlace {
 }
 
 /** A decision of a message with several: its words as the agent may read them, and the hash of the item's text. */
-export type ListedOwnerCheck = OwnerCheckDecision & { itemHash: string; state?: OwnerCheckPlace | undefined }
+export type ListedOwnerCheck = OwnerCheckDecision & {
+  itemHash: string
+  state?: OwnerCheckPlace | undefined
+  /** Where the picture of `state` lies: for the agent alone, so never in the JSON the Ticket is written from. */
+  pictureFile?: string | undefined
+}
 
 /** A message with several decisions is split past this many characters. */
 export const OWNER_CHECKS_TEXT_MAX = 40_000
@@ -304,6 +309,7 @@ export const OWNER_CHECKS_TEXT_MAX = 40_000
  * JSON in a code block, which the skill records with harness/skills/owner-check/record-list.cjs. Each decision has its own
  * verdict and words: they stay inside a JSON string, and the fence is longer than any run of backticks in it, so no word
  * ends the block or starts a line. `date` is the day of the click: the same message sent again asks for the same lines.
+ * Below the block stands the file of each picture (ticket 06).
  */
 function ownerChecksText(date: string, decisions: readonly ListedOwnerCheck[]): { text: string; json: string } {
   const json = JSON.stringify({
@@ -313,7 +319,8 @@ function ownerChecksText(date: string, decisions: readonly ListedOwnerCheck[]): 
     decisions: decisions.map(({ epic, num, item, verdict, platform, copy, sha, itemHash, words, state }) => ({ epic, num, item, verdict, platform, copy, sha, hash: itemHash, words, ...(state === undefined ? {} : { state }) })),
   })
   const fence = '`'.repeat(Math.max(3, ...[...json.matchAll(/`+/g)].map(([run]) => run.length + 1)))
-  return { text: `${OWNER_CHECK_LIST} ${decisions.length}\n\n${fence}json\n${json}\n${fence}`, json }
+  const pictures = decisions.flatMap(({ epic, num, item, pictureFile }) => (pictureFile === undefined ? [] : [`\nThe picture of ${epic} ${ticketNumber(num)} item ${item}: ${pictureFile}`]))
+  return { text: [`${OWNER_CHECK_LIST} ${decisions.length}\n\n${fence}json\n${json}\n${fence}`, ...pictures].join('\n'), json }
 }
 
 /**

@@ -71,8 +71,9 @@ describe('the registry', () => {
     expect(VIEWS.filter((view) => view.button !== undefined).map((view) => view.id)).toEqual(['canvas', 'session', 'pipeline', 'history', 'pull-requests', 'jira', 'acceptance', 'schedules'])
   })
 
-  it('is what a Check recipe may open: each view, and the Settings', () => {
-    expect([...RECIPE_VIEWS]).toEqual([...VIEWS.map((view) => view.id), 'settings'])
+  it('is what a Check recipe may open: each view but those of one Epic, which the made-up Project does not have, and the Settings', () => {
+    const ofAnEpic = ['story', 'changes', 'epic-overview']
+    expect([...RECIPE_VIEWS]).toEqual([...VIEWS.map((view) => view.id).filter((id) => !ofAnEpic.includes(id)), 'settings'])
   })
 })
 

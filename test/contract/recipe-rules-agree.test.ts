@@ -26,6 +26,11 @@ type Rules = Pick<
   | 'recipePictureOf'
   | 'recipeDataOf'
   | 'recipeIsStale'
+  | 'readRecipeSessions'
+  | 'readRecipeTalk'
+  | 'readRecipeScript'
+  | 'readRecipeData'
+  | 'recipeFileAllowed'
 > & { findSection: typeof findSection }
 
 const harness = createRequire(join(process.cwd(), 'package.json'))('./harness/lib/recipe.cjs') as Rules
@@ -39,6 +44,11 @@ interface Cases {
   data: [string, string | null][]
   sections: { name: string; file: string; heading: string; answer: { from: number; to: number } | 'no-section' | 'ambiguous' }[]
   stale: { name: string; item: string; hash: string; checked: boolean; stale: boolean }[]
+  sessions: { name: string; text: string; problems?: [string, string, string][] }[]
+  talks: { name: string; text: string; lines?: number; problem?: [string, string, string] }[]
+  scripts: { name: string; text: string; problem?: [string, string, string] }[]
+  file_names: [string, boolean][]
+  folders: { name: string; open: { view: string; session?: string }; files: Record<string, string>; sessions?: number; problems?: [string, string, string][] }[]
 }
 const cases = JSON.parse(readFileSync(join(process.cwd(), 'harness', 'bin', 'tests', 'fixtures', 'recipe', 'cases.json'), 'utf8')) as Cases
 
@@ -109,6 +119,34 @@ describe.each(COPIES)('the Check recipe rules of %s', (_copy, rules) => {
 
   it.each(cases.data)('resolve the data folder %j', (path, answer) => {
     expect(rules.recipeDataOf('demo', path)).toBe(answer)
+  })
+
+  it.each(cases.sessions.map((one) => [one.name, one] as const))('read the Sessions of the data: %s', (_name, { text, problems }) => {
+    const read = rules.readRecipeSessions(text)
+    if (problems === undefined) expect(read).toEqual({ ok: true, data: JSON.parse(text.replace('\ufeff', '')) as unknown })
+    else expect(read).toEqual({ ok: false, problems: problems.map(([kind, field, why]) => ({ kind, field, text: why })) })
+  })
+
+  it.each(cases.talks.map((one) => [one.name, one] as const))('read a talk of the data: %s', (_name, { text, lines, problem }) => {
+    const read = rules.readRecipeTalk(text)
+    if (problem === undefined) expect(read.ok && read.lines.length).toBe(lines)
+    else expect(read).toEqual({ ok: false, problems: [{ kind: problem[0], field: problem[1], text: problem[2] }] })
+  })
+
+  it.each(cases.scripts.map((one) => [one.name, one] as const))('read a script of the stand-in agent: %s', (_name, { text, problem }) => {
+    expect(rules.readRecipeScript(text)).toEqual(problem === undefined ? null : { kind: problem[0], field: problem[1], text: problem[2] })
+  })
+
+  it.each(cases.file_names)('judge the name %j of a file of the data', (name, answer) => {
+    expect(rules.recipeFileAllowed(name)).toBe(answer)
+  })
+
+  it.each(cases.folders.map((one) => [one.name, one] as const))('read the folder of the data: %s', (_name, { open, files, sessions, problems }) => {
+    const read = rules.readRecipeData(open, (name) => (Object.hasOwn(files, name) ? files[name]! : null))
+    if (problems === undefined) {
+      expect(read).toMatchObject({ ok: true })
+      expect(read.ok && read.data.sessions.map(({ title, kind, talk, lines }) => [title.length > 0, kind.length > 0, lines.length > 0 === (talk !== undefined)])).toEqual(Array.from({ length: sessions! }, () => [true, true, true]))
+    } else expect(read).toEqual({ ok: false, problems: problems.map(([kind, field, why]) => ({ kind, field, text: why })) })
   })
 
   it.each(cases.sections.map((one) => [one.name, one] as const))('find a section: %s', (_name, { file, heading, answer }) => {

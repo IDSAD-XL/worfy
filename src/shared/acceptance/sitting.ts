@@ -122,12 +122,16 @@ export const placeGone = (error: string): string => `${PLACE_GONE}${error}`
 export const problemOf = ({ answer, problem }: SittingCheck, row: AcceptanceItemRow | undefined): string | null =>
   row?.recipe?.state === 'ready' && (answer === 'broken' || problem?.startsWith(PLACE_GONE) === true) ? null : problem
 
-/** Inside an Epic: sections, then pictures, then the Epic as a whole, the line that the owner accepted it last. */
+const PLACES = { text: 0, pictures: 1, app: 2 } as const
+/** Inside an Epic: sections, then pictures, then screens of worfy, then the Epic as a whole, the line that the owner accepted it last. */
 function rank(row: AcceptanceItemRow): number {
-  if (isEpicLine(row.item.text)) return 3
-  if (isWholeEpic(row)) return 2
-  return row.recipe?.state === 'ready' && row.recipe.place === 'pictures' ? 1 : 0
+  if (isEpicLine(row.item.text)) return 4
+  if (isWholeEpic(row)) return 3
+  return row.recipe?.state === 'ready' ? PLACES[row.recipe.place] : 0
 }
+
+/** The check a window goes on to from the one at `at`: the first without an answer after it, round the end. */
+export const nextOpen = (checks: readonly SittingCheck[], at: number): SittingCheck | undefined => [...checks.slice(at + 1), ...checks.slice(0, at + 1)].find(({ answer }) => answer === null)
 
 /** The rows whose recipe is in `state`, by Project (in the order of `projectIds`), Epic, place, Ticket and item. */
 export function rowsWith<R extends AcceptanceRecipe['state']>(state: AcceptanceState | null, recipe: R, projectIds: readonly string[]): RowWith<R>[] {
@@ -165,6 +169,7 @@ export function documentOf(open: Extract<AcceptanceReady, { place: 'text' }>['op
 
 /** What worfy shows for the check, in one line without " · ", which parts the fields of an Evidence line. */
 export function shownText(recipe: AcceptanceReady): string {
+  if (recipe.place === 'app') return recipe.data === null ? 'an empty Project' : recipe.data.slice(recipe.data.lastIndexOf('/') + 1)
   if (recipe.place === 'pictures') return recipe.pictures.map(({ file }) => file.slice(file.lastIndexOf('/') + 1)).join(', ')
   const { open } = recipe
   return open.from === 'epic' ? 'the other checks of the Epic' : `${documentOf(open)}, "${open.section.replace(/^\s*#+\s*/u, '').trim()}"`
@@ -172,6 +177,7 @@ export function shownText(recipe: AcceptanceReady): string {
 
 /** The kind of place, as the list and the bar over a check say it. */
 export function placeText(recipe: AcceptanceReady): string {
+  if (recipe.place === 'app') return 'A screen of worfy'
   if (recipe.place === 'pictures') return recipe.pictures.length === 1 ? 'A picture' : `${recipe.pictures.length} pictures`
   return recipe.open.from === 'epic' ? 'The whole Epic' : 'Text to read'
 }
@@ -193,8 +199,6 @@ export function reasonText(reason: RecipeReason, platform: string | undefined, h
       return `Needs ${(platform === undefined ? undefined : SYSTEMS[platform]) ?? 'the system'} itself`
     case 'live':
       return 'Needs a real Session'
-    case 'app':
-      return 'A screen of worfy'
     case 'newer':
       return 'Needs a newer worfy'
   }

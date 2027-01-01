@@ -35,6 +35,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ASK_USER_QUESTION, MULTI_SELECT_SEPARATOR } from '../../shared/agent/questions'
 import type { SessionSettings } from '../../shared/agent/settings'
+import { ownPath } from '../check-copy-mode'
 import type { CommandInfoLike } from './commands'
 import { FakeReleases } from './fake-releases'
 import { configOf, folderOf, initCommands, isInit, parseScript, type Account, type ContextAnswer, type McpAdded, type McpAnswer, type Step } from './fake-script'
@@ -138,7 +139,7 @@ let registered = 0
  * ~/.claude/sessions/<pid>.json (src/main/claude-home/registry.ts reads it): the file's path.
  */
 function register(home: string, sessionId: string, cwd: string): string {
-  const dir = join(home, 'sessions')
+  const dir = ownPath(join(home, 'sessions'))
   mkdirSync(dir, { recursive: true })
   registered += 1
   const file = join(dir, `${process.pid}${String(registered).padStart(4, '0')}.json`)
@@ -469,7 +470,7 @@ class FakeQuery implements QueryHandle {
     if (!line.writes || answer?.behavior === 'deny') return
     const file = line.input.file_path
     if (typeof file !== 'string') return
-    mkdirSync(dirname(file), { recursive: true })
+    mkdirSync(dirname(ownPath(file)), { recursive: true })
     writeFileSync(file, typeof line.input.content === 'string' ? line.input.content : '')
   }
 
@@ -488,7 +489,7 @@ class FakeQuery implements QueryHandle {
               ? join(this.settingsHome, 'settings.json')
               : null
       if (file === null) continue
-      mkdirSync(join(file, '..'), { recursive: true })
+      mkdirSync(dirname(ownPath(file)), { recursive: true })
       writeFileSync(file, `${JSON.stringify({ fakeUpdatedPermissions: [update] }, null, 2)}\n`)
     }
   }

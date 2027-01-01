@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { SKILL_NAME, SKILLS_MAX } from '../../shared/schedules/acceptance'
 import { SCHEDULE_REASON_MAX } from '../../shared/schedules/schedule'
 import { privateFolder, reviewerSkill } from '../projects/review-offer'
+import { withoutHome } from '../storage/without-home'
 import type { ProfileFolder } from '../workflow/profile'
 
 /** The private skills of a Project: the folder a Session gets, null for none; the names in it; why they could not be read. */
@@ -23,13 +24,7 @@ export interface ProjectSkills {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-/** `text` with the home folder written `~`, in either spelling of its separators, also doubled as JSON writes them: a Linked machine reads the History too. */
-function withoutHome(text: string, home: string): string {
-  const names = home.split(/[\\/]+/).map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  return names.length < 2 || names.at(-1) === '' ? text : text.replace(new RegExp(`${names.join('[\\\\/]+')}(?![\\w.-])`, 'gi'), '~')
-}
-
-/** The private skills in the Profile folder `read` answers. Never rejects; a Project without a Profile or without the team reviewer has none. */
+/** The private skills in the Profile folder `read` answers; a reason without the home folder, as a Linked machine reads the History too. Never rejects; a Project without a Profile or without the team reviewer has none. */
 export async function projectSkills(read: () => Promise<ProfileFolder>, home = homedir()): Promise<ProjectSkills> {
   const none = (failed: string | null): ProjectSkills => ({ folder: null, names: [], failed: failed === null ? null : withoutHome(failed, home).slice(0, SCHEDULE_REASON_MAX) })
   try {

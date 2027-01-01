@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { posix, win32 } from 'node:path'
 import { z } from 'zod'
+import { isCheckCopy } from '../check-copy-mode'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -50,14 +51,17 @@ export interface UpdateEnabledInput {
   home?: string
 }
 
-/** This run is the packaged Stable copy. */
+/**
+ * This run is the packaged Stable copy. A Check copy (src/main/check-copy-mode.ts) starts the same program and is not: it
+ * would look for an Update of the copy the first worfy runs from, and write the days that one is used on.
+ */
 export function runsFromStableCopy({ packaged, execPath, env, platform = process.platform, home = homedir() }: UpdateEnabledInput): boolean {
-  return packaged && inside(platform, stableCopyPath(platform, env, home), execPath)
+  return !isCheckCopy(env) && packaged && inside(platform, stableCopyPath(platform, env, home), execPath)
 }
 
-/** Whether this run checks for an Update: WORFY_UPDATE=1, or the packaged Stable copy. */
+/** Whether this run checks for an Update: WORFY_UPDATE=1, or the packaged Stable copy; never a Check copy. */
 export function updateEnabled(input: UpdateEnabledInput): boolean {
-  return input.env.WORFY_UPDATE === '1' || runsFromStableCopy(input)
+  return !isCheckCopy(input.env) && (input.env.WORFY_UPDATE === '1' || runsFromStableCopy(input))
 }
 
 const metadataSchema = z.object({ commit: z.string() }).loose()

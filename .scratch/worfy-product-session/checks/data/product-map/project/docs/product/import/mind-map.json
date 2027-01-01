@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "nodes": [
+    { "id": "show", "kind": "idea", "text": "Show the bad rows before the import", "from": null, "advice": true },
+    { "id": "who", "kind": "question", "text": "Who fixes a bad row: the person who sends the file or the one who imports it?", "from": "show" },
+    { "id": "stop", "kind": "decision", "text": "Stop the import at the first bad row", "from": "show", "status": "rejected", "reason": "one bad row would hold 10,000 good ones" },
+    { "id": "list", "kind": "decision", "text": "Import the good rows and list the bad ones", "from": "show", "status": "accepted", "reason": "nothing waits", "replaces": "stop" },
+    { "id": "long-list", "kind": "objection", "text": "A list of 900 bad rows is read by nobody", "from": "list", "source": "README.md" },
+    { "id": "group", "kind": "idea", "text": "Group the bad rows by reason", "from": "long-list" },
+    { "id": "speed", "kind": "idea", "text": "Read the file in parts", "from": null },
+    { "id": "part", "kind": "question", "text": "How large is one part?", "from": "speed" },
+    { "id": "part-size", "kind": "decision", "text": "One part is 1 MB", "from": "part", "status": "accepted", "reason": "the window stays quick" },
+    { "id": "formats", "kind": "question", "text": "Which files come after CSV?", "from": null },
+    { "id": "xlsx", "kind": "idea", "text": "Spreadsheets with several sheets", "from": "formats" },
+    { "id": "json", "kind": "idea", "text": "JSON lines", "from": "formats" }
+  ]
+}
