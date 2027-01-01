@@ -14,9 +14,13 @@ class NeedsHands: DemoHands {
     field.typeText(words)
   }
   func replies(_ words: String) {
+    says(words)
+    reach(element("reply"))
+  }
+  /** The same without scrolling to it, for what the page says only for some seconds. */
+  func says(_ words: String) {
     let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", words), object: element("reply"))
     if XCTWaiter().wait(for: [said], timeout: 30) != .completed { XCTFail("It says \(element("reply").exists ? element("reply").label : "nothing") and not \(words)") }
-    reach(element("reply"))
   }
   /** What can be pressed on the page, without the way back, the one to the chat and the one to the next thing. */
   var answers: [String] {

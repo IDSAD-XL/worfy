@@ -179,7 +179,7 @@ final class OverviewTest: NeedsHands {
   func testAListWithoutItsAsksSaysThatItDoesNotKnow() throws {
     // Soon after this page has read the Ticket the list comes without the Asks, and later with them.
     openNeed("late", "A place for the parcels, ")
-    replies("Not in the list now")
+    says("Not in the list now")
     note("The list of Studio Mac does not have it now, and does not say whether it still waits.")
     XCTAssertEqual(answers, [])
     try shot("unsure")
