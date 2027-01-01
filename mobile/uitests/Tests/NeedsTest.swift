@@ -1,7 +1,7 @@
 import XCTest
 
 /** The page of one thing that waits, and its answer (src/demo/needs.ts). The made-up computer takes an answer once: a second one would be told that it is answered. */
-final class NeedsTest: DemoHands {
+final class NeedsTest: NeedsHands {
   private let always = "Always allow this command, for the rest of this Session"
 
   private let hidden = "Some of it is still hidden. Show all of it before you allow it."
@@ -18,22 +18,6 @@ final class NeedsTest: DemoHands {
     appears(element("need-code"))
   }
 
-  private func option(_ words: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'option' AND label BEGINSWITH %@", words)).firstMatch }
-  private func choose(_ words: String) {
-    reach(option(words))
-    option(words).tap()
-  }
-  private func write(_ words: String, into name: String) {
-    let field = app.textViews[name]
-    reach(field)
-    field.tap()
-    field.typeText(words)
-  }
-  private func replies(_ words: String) {
-    let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", words), object: element("reply"))
-    if XCTWaiter().wait(for: [said], timeout: 30) != .completed { XCTFail("It says \(element("reply").exists ? element("reply").label : "nothing") and not \(words)") }
-    reach(element("reply"))
-  }
   /** Down a page of many screens, which `reach` is too slow for; with the largest letters the long command has over forty. */
   private func hurry(to thing: XCUIElement) {
     for _ in 0..<60 where !(thing.exists && thing.isHittable) { app.swipeUp(velocity: .fast) }
@@ -44,10 +28,6 @@ final class NeedsTest: DemoHands {
     let seen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND isHittable == true"), object: app.buttons["Undo"])
     if XCTWaiter().wait(for: [seen], timeout: 20) != .completed { XCTFail("Undo is not in sight") }
     XCTAssertLessThan(app.buttons["Undo"].frame.maxY, app.frame.maxY)
-  }
-  /** What can be pressed on the page, without the way back and the one to the chat. */
-  private var answers: [String] {
-    app.scrollViews.firstMatch.buttons.allElementsBoundByIndex.map(\.label).filter { !$0.hasPrefix("Open the chat") }
   }
 
   func testAPermissionHasItsCommandWholeAndItsOwnButtons() throws {

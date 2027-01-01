@@ -43,12 +43,18 @@ export interface NeedRow extends ChatRow {
   ask: string | null
 }
 
+export const waitWords = (count: number): string => (count === 0 ? '' : count === 1 ? '1 waits for you' : `${count} wait for you`)
+/** What VoiceOver reads of a row; the number in its badge is left out when its words have it already. */
+export const rowLabel = ({ title, word, count, line }: ListRow, age: string): string => [title, word, word.startsWith(`${count} `) ? '' : waitWords(count), line, age].filter((part) => part !== '').join(', ')
+
 /** Whether both are drawn and pressed alike. `at` is not looked at: it stands there as an age, which changes later. */
 export const sameRow = (a: ListRow, b: ListRow): boolean => ([...Object.keys(a), ...Object.keys(b)] as (keyof ListRow)[]).every((key) => key === 'at' || a[key] === b[key])
 
 export const TONES = { Waits: 'waits', Stopped: 'stopped', Works: 'works', Quiet: 'quiet' } as const
 const chatTone = (chat: HomeChat): Tone => (chat.state === 'needs_permission' ? 'waits' : chat.state === 'error' ? 'stopped' : chatWorks(chat) ? 'works' : 'quiet')
-const askTone = (ask: HomeAsk): Tone => (ask.known && ask.verb === 'Resume' ? 'stopped' : 'waits')
+/** A Ticket whose answer is sent waits for the Orchestrator, not for the person. */
+export const isSent = (ask: HomeAsk): boolean => ask.known && ask.sent?.state === 'sent'
+export const askTone = (ask: HomeAsk): Tone => (isSent(ask) ? 'quiet' : ask.known && ask.verb === 'Resume' ? 'stopped' : 'waits')
 const later = (a: { at: number | null }, b: { at: number | null }): number => (b.at ?? 0) - (a.at ?? 0)
 const sentence = (parts: readonly string[]): string => parts.filter((part) => part !== '').join(', ')
 
@@ -62,6 +68,16 @@ export const awayWord = (computer: ComputerView): string => (seemsOn(computer) |
  * answers in a moment, and until then only the paleness says so.
  */
 export const isOld = (computer: ComputerView, { fresh }: ComputerHome): boolean => !seemsOn(computer) || (computer.state === 'on' && !fresh)
+
+/** Whether the list has all that waits in the Project: main read the Asks for it, and left none out of a long list. */
+export const saysAll = ({ asksRead, asksMore }: HomeProjectShown): boolean => asksRead && asksMore === 0
+
+/**
+ * Whether a thing still waits, by the list the phone has. A missing thing is `gone` only by the newest list, and one that says all:
+ * after a reconnect the first list may come before the Asks were read. `unsure`: else nobody knows.
+ */
+export type Stands = 'waits' | 'gone' | 'unsure'
+export const standsOf = (project: HomeProjectShown, listed: boolean, old: boolean): Stands => (listed ? 'waits' : !old && saysAll(project) ? 'gone' : 'unsure')
 
 /** Why the phone shows an old list, and of when it is; empty when it is the newest, or while the answer is on its way. */
 export function oldWords(computer: ComputerView, { fresh, at, problem }: ComputerHome, now?: number): string {

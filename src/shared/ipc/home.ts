@@ -99,6 +99,11 @@ export const homeProjectSchema = z.object({
   asks: z.array(askSchema).max(HOME_MAX.asks),
   /** How many more of them wait. */
   asksMore: count,
+  /**
+   * Whether main read them for this answer. When false they are those of an earlier one, or none, or not all: what waits may be
+   * missing then, so a phone must not take a missing thing for one that is over (worfy-mobile ticket 19).
+   */
+  asksRead: z.boolean(),
   counts: z.object({
     /** What waits at the computer: pull requests and Schedules to review; checks to accept. */
     review: count,

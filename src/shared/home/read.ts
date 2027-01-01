@@ -43,6 +43,8 @@ export const homeProjectShown = homeProjectSchema.extend({
   at: time,
   asks,
   asksMore: count,
+  // A worfy of before this field does not say it, so nobody knows.
+  asksRead: z.boolean().catch(false),
   counts: z.object({ review: count, accept: count, waits: count }).catch({ review: 0, accept: 0, waits: 0 }),
   run: run.nullable().catch(null),
   orchestrator: chat.nullable().catch(null),

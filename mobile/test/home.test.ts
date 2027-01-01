@@ -233,7 +233,7 @@ describe('what the phone keeps', () => {
 // ---------- The order of what comes
 
 const ID = '11111111-1111-4111-8111-111111111111'
-const project = (id: string, over: Partial<HomeProject> = {}): HomeProject => ({ id, name: id, path: '/home/user/shop', paused: false, at: 5, asks: [], asksMore: 0, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over })
+const project = (id: string, over: Partial<HomeProject> = {}): HomeProject => ({ id, name: id, path: '/home/user/shop', paused: false, at: 5, asks: [], asksMore: 0, asksRead: true, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [], ...over })
 const whole = (version: number, ...names: string[]) => ({ version, result: { ok: true, value: { projects: names.map((name) => project(name)) } } })
 const patch = (version: number, since: number, ...projects: (number | HomeProject)[]) => ({ version, since, patch: { projects } })
 

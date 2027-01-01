@@ -4,11 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { eventChannel, invokeChannel } from '../../src/shared/ipc/channels'
 import { homeShown } from '../../src/shared/home/read'
-import { agentAnswerQuestion, agentPermission, agentRequests } from '../../src/shared/ipc/agent'
-import { autopilotDiscard, autopilotForceStop, autopilotResume, autopilotStart, autopilotStop } from '../../src/shared/ipc/autopilot'
+import { agentAnswerQuestion, agentPermission, agentRequests, agentSend } from '../../src/shared/ipc/agent'
+import { asksAnswerSent, asksDismissRun } from '../../src/shared/ipc/asks'
+import { autopilotDiscard, autopilotForceStop, autopilotInclude, autopilotResume, autopilotStart, autopilotStop } from '../../src/shared/ipc/autopilot'
 import { claudeHomeClose, claudeHomeSessions } from '../../src/shared/ipc/claude-home'
 import { homePushed, homeWatch } from '../../src/shared/ipc/home'
 import { linkPing } from '../../src/shared/ipc/link'
+import { sessionsStart, sessionsViews } from '../../src/shared/ipc/sessions'
+import { workflowClose, workflowOpen } from '../../src/shared/ipc/workflow'
 import { ms } from '../../test/time-scale'
 import { createDemo, DEMO_CODE, SCENES } from '../src/demo/computer'
 import { keptHome, madeHome } from '../src/demo/home'
@@ -180,6 +183,25 @@ describe('the made-up computers', () => {
     const { result } = told[0] as { result: { ok: boolean; value: { projects: { asks: { id: string }[] }[] } } }
     expect(result.value.projects.flatMap(({ asks }) => asks.map(({ id }) => id))).toEqual(['o1', 'q1', 'a2', 'c1', 'q2', 'p1', 's1', 'g1'])
     expect(agentAnswerQuestion.output.parse(madeHome('taken', { push: () => undefined, lose: () => undefined }).get('agent.answerQuestion')!({ sessionId: 'live-mail', requestId: 'q1', answers: null }))).toEqual({ answered: false })
+  })
+
+  it('answer about Tickets and what stands still as worfy does, and take each off the list once it is done', async () => {
+    let last: string[] = []
+    const push = (_: string, payload: unknown): void => {
+      const { result } = homePushed.payload.parse(payload) as { result: { value: { projects: { asks: { id: string; sent: object | null }[] }[] } } }
+      last = result.value.projects.flatMap(({ asks }) => asks.map(({ id, sent }) => `${id}${sent === null ? '' : ' sent'}`))
+    }
+    const tickets = madeHome('tickets', { push, lose: () => undefined })
+    const input = { projectId: 'returns-shop', root: '/Users/user/work/returns-shop', epic: 'returns', num: 21, runId: 'r2', sessionId: 'live-photo', ticket: 19, nodeId: 'old' }
+    for (const channel of [workflowOpen, workflowClose, agentSend, asksAnswerSent]) expect(channel.output.safeParse(tickets.get(channel.name)!(input)).error?.message, channel.name).toBeUndefined()
+    await vi.waitFor(() => expect(last).toContain('ticket:returns/21:answer sent'), { timeout: ms(10_000) })
+    // Of what was pressed only that goes: Dismiss takes its own run off the list, and not the other.
+    madeHome('still', { push, lose: () => undefined }).get('asks.dismissRun')!(input)
+    await vi.waitFor(() => expect(last.filter((id) => id.startsWith('run:'))).toEqual(['run:r1:cut-off']), { timeout: ms(10_000) })
+    const still = madeHome('still', { push, lose: () => undefined })
+    for (const channel of [agentSend, asksDismissRun, autopilotInclude, sessionsViews, sessionsStart, autopilotResume]) expect(channel.output.safeParse(still.get(channel.name)!(input)).error?.message, channel.name).toBeUndefined()
+    await vi.waitFor(() => expect(last).toEqual(['schedule:night:paused', 'session:live-list:product']), { timeout: ms(10_000) })
+    for (const kind of ['tickets', 'still', 'folded'] as const) expect(homeShown.parse(keptHome(kind))).toMatchObject({ projects: keptHome(kind).projects.map(({ asks }) => ({ asks: asks.map(({ id, kind: what }) => ({ id, kind: what, known: true })) })) })
   })
 
   it('end a chat after its request was read once in the scene "closed", as worfy says it', async () => {

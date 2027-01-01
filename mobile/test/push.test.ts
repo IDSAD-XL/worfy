@@ -8,7 +8,7 @@ import type { ComputerView } from '../src/link/computers'
 import type { Transport } from '../src/link/transport'
 import { createPresses, pageOf } from '../src/push/push'
 
-const project = (id: string, asks: string[], asksMore = 0): HomeProjectShown => ({ id, name: id, path: `/home/user/${id}`, paused: false, at: 5, asks: asks.map((ask) => ({ id: ask }) as HomeAsk), asksMore, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [] })
+const project = (id: string, asks: string[], asksMore = 0): HomeProjectShown => ({ id, name: id, path: `/home/user/${id}`, paused: false, at: 5, asks: asks.map((ask) => ({ id: ask }) as HomeAsk), asksMore, asksRead: true, counts: { review: 0, accept: 0, waits: 0 }, run: null, orchestrator: null, live: [], finished: [], results: [], next: [] })
 const homes = (fresh: boolean, ...projects: HomeProjectShown[]): Homes => new Map([['studio', { projects, fresh, at: null, problem: '' } satisfies ComputerHome]])
 const place = { computer: 'studio', project: 'lantern', ask: 'a1' }
 
@@ -32,7 +32,7 @@ describe('the page of a push', () => {
     expect(pageOf(place, homes(true, project('lantern', ['a2'])), true)).toEqual(place)
   })
 
-  it('is the list of Projects for a Project that is gone, for no one thing, and where worfy left some out', () => {
+  it('is only Overview for a Project that is gone, for no one thing, and where worfy left some out', () => {
     expect(pageOf(place, homes(true, project('orchard', ['a1'])), true)).toBeNull()
     expect(pageOf({ ...place, ask: null }, homes(true, project('lantern', ['a1'])), false)).toBeNull()
     expect(pageOf({ ...place, ask: null }, new Map(), false)).toBeNull()
@@ -162,7 +162,7 @@ describe('a press', () => {
   beforeEach(() => void vi.useFakeTimers())
   afterEach(() => void vi.useRealTimers())
 
-  it('that opened the closed app shows the Projects, and the page of the thing once the list is there', async () => {
+  it('that opened the closed app shows Overview, and the page of the thing once the list is there', async () => {
     const phone = stand()
     await phone.press(sent)
     expect(phone.opened).toEqual([])
@@ -185,7 +185,7 @@ describe('a press', () => {
     expect(phone.opened).toEqual([null, null, { ...place, ask: 'a2' }])
   })
 
-  it.each<Record<string, string>>([{}, { computer: 'studio' }, { ...sent, project: '' }, { ...sent, ask: '' }])('on a push that names no thing shows the Projects: %j', async (given) => {
+  it.each<Record<string, string>>([{}, { computer: 'studio' }, { ...sent, project: '' }, { ...sent, ask: '' }])('on a push that names no thing shows Overview: %j', async (given) => {
     const phone = stand()
     phone.start()
     await phone.press(given)
@@ -273,7 +273,7 @@ describe('a press', () => {
     it.each<[string, Parameters<typeof project>[]]>([
       ['a Project that is gone', [['orchard', []]]],
       ['a list worfy left some out of', [['lantern', ['a2'], 3]]],
-    ])('stays on the Projects for %s, once the computer has given a sign', async (_what, now) => {
+    ])('stays on Overview for %s, once the computer has given a sign', async (_what, now) => {
       const phone = await phoneOf(...now)
       await phone.press()
       await phone.of('link.ping')[0]!.answer()

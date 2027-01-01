@@ -1,5 +1,5 @@
 // The pushes of this app for its screens: push.ts over the Swift module, or over a made-up phone in a UI test.
-import { type NavigationContainerRefWithCurrent, StackActions } from '@react-navigation/native'
+import type { NavigationContainerRefWithCurrent } from '@react-navigation/native'
 import { useCallback, useEffect, useState } from 'react'
 import { AppState } from 'react-native'
 import { linkPing } from '../../../src/shared/ipc/link'
@@ -9,7 +9,7 @@ import { home } from '../data/use-home'
 import { createDemoPush } from '../demo/push'
 import { isTyped } from '../kit/typed'
 import { transport } from '../link/use-computers'
-import { createPresses, type Permission, type PushWire } from './push'
+import { createPresses, mayOpen, type Permission, type PushWire, toOverview } from './push'
 
 const push: PushWire = nativeLink.demo === '' ? nativePush : createDemoPush(nativeLink.demo)
 const startPresses = createPresses({ push, home, alive: (computer) => transport.call(computer, linkPing, undefined), busy: isTyped })
@@ -41,13 +41,9 @@ export function usePresses(pages: NavigationContainerRefWithCurrent<Pages>, read
   useEffect(() => {
     if (!ready) return
     return startPresses((page) => {
-      // The first page is Home whatever is open, and it stays as it is: what was searched there too.
-      if (page === null) {
-        if (pages.canGoBack()) pages.dispatch(StackActions.popToTop())
-        return
-      }
-      // The person may have gone on meanwhile: nobody is taken away from a page.
-      if (pages.getCurrentRoute()?.name === 'Home') pages.navigate('Need', page)
+      if (page === null) for (const step of toOverview(pages.getRootState())) pages.dispatch(step)
+      // The person may have gone on meanwhile.
+      else if (mayOpen(pages.getCurrentRoute()?.name)) pages.navigate('Need', page)
     })
   }, [pages, ready])
 }

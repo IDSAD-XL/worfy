@@ -57,16 +57,20 @@ final class PushTest: Hands {
     XCTAssertTrue(notice.label.contains(try given("TITLE")), notice.label)
     try shot("push", screen: true)
     open(notice)
-    appears(app.navigationBars["Waits for you"], 60)
+    // Like any other page of a thing: which one of those that wait it is, and the way to the next one.
+    appears(app.navigationBars["1 of 2"], 60)
     try appears(app.staticTexts[given("BODY")])
     try shot("push-pressed")
+    app.navigationBars.buttons["Next"].tap()
+    appears(app.navigationBars["2 of 2"])
     stop()
   }
 
-  /** The page of another computer, over that of the computers. */
+  /** The page of another computer, over that of the computers, over the other tab. */
   private func openLink() {
     start()
-    appears(app.buttons["Computers"], 40)
+    openProjects()
+    appears(app.navigationBars["Projects"])
     press("Computers")
     press("Link another computer")
     appears(app.textFields["address"])
@@ -75,10 +79,11 @@ final class PushTest: Hands {
   func testAPushLeadsFromAnotherPageToTheThing() throws {
     openLink()
     try open(notice())
-    appears(app.navigationBars["Waits for you"], 60)
-    // It lies over the first page, and nothing of the way before is left.
-    app.navigationBars.buttons["Projects"].tap()
-    appears(app.buttons["Computers"])
+    appears(app.navigationBars["1 of 2"], 60)
+    // It lies over Overview, and nothing of the way before is left.
+    app.navigationBars.buttons["Back"].tap()
+    appears(app.navigationBars["Overview"])
+    XCTAssertTrue(element("tab-overview").isSelected)
     stop()
   }
 
@@ -86,18 +91,18 @@ final class PushTest: Hands {
     openLink()
     type("192.0.2.77:1", into: "address")
     try open(notice())
-    XCTAssertFalse(app.navigationBars["Waits for you"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.navigationBars["1 of 2"].waitForExistence(timeout: 5))
     XCTAssertEqual(app.textFields["address"].value as? String, "192.0.2.77:1")
     stop()
   }
 
-  func testAPushThatDidNotOpenLeadsToTheProjects() throws {
+  func testAPushThatDidNotOpenLeadsToOverview() throws {
     XCTAssertNotEqual(app.state, .runningForeground)
     let notice = try notice()
     try shot("push-general", screen: true)
     open(notice)
-    appears(app.buttons["Computers"], 60)
-    XCTAssertFalse(app.navigationBars["Waits for you"].exists)
+    appears(app.navigationBars["Overview"], 60)
+    XCTAssertTrue(element("tab-overview").isSelected)
     stop()
   }
 }
