@@ -1,7 +1,7 @@
 // A new chat in a Project: its first message, its model and effort, and Start. What is written here stays until the chat has it, also
 // when the page is left or the app is ended; what becomes of a Start that did not get through, src/data/new-session.ts says.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
-import { StyleSheet, View } from 'react-native'
+import { Keyboard, StyleSheet, View } from 'react-native'
 import { vendorLabel } from '../../../src/shared/vendors/vendor'
 import type { Pages } from '../App'
 import type { Step } from '../data/new-session'
@@ -37,6 +37,7 @@ export function NewSessionScreen({ navigation, route }: NativeStackScreenProps<P
   const vendor = plan.vendor ?? offer?.defaultVendor ?? ''
   const why = full ? oldWords(view, home) : wordsFor(view).long
   const start = async (): Promise<void> => {
+    Keyboard.dismiss()
     const title = nameOf(text)
     const at = await newChats.start(computer, id)
     // The person may have gone on meanwhile: then the chat is in the list of the Project.
@@ -95,8 +96,9 @@ export function NewSessionScreen({ navigation, route }: NativeStackScreenProps<P
                 model={plan.model}
                 effort={plan.effort}
                 disabled={!can || busy}
-                onModel={(of, model, models) => newChats.pickModel(computer, id, of, model, models)}
-                onEffort={(effort) => newChats.pickEffort(computer, id, effort)}
+                // The keyboard covers the other half of the choice.
+                onModel={(of, model, models) => (Keyboard.dismiss(), newChats.pickModel(computer, id, of, model, models))}
+                onEffort={(effort) => (Keyboard.dismiss(), newChats.pickEffort(computer, id, effort))}
               />
             )}
           </View>
