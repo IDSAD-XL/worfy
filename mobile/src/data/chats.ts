@@ -8,8 +8,8 @@
 //
 // After a new connection, and when a turn ends, the file is read on from where the phone had it, piece after piece. When more came
 // than READ.pieces hold, or the file is another one, the chat begins anew with its end, and what was heard above that goes with
-// the rest: a chat that begins later is right, one with a hole, or with a part of it twice, is not. The same is done when one turn
-// brings more events than the phone keeps.
+// the rest: a chat that begins later is right, one with a hole, or with a part of it twice, is not. So the chat says where it
+// begins also when the phone holds more events than it keeps: its beginning goes then, never its middle (followed-chat.ts).
 //
 // The computer sends what happened during a short drop as soon as it is over, and `agent.follow` is answered after that. So what
 // comes until then is kept (`waiting`) and heard with the answer: before the hole when it is of the old connection, else after it.
@@ -28,7 +28,7 @@ import { sessionsResume } from '../../../src/shared/ipc/sessions'
 import type { Computers, ComputerView } from '../link/computers'
 import type { Transport } from '../link/transport'
 import { type ChatLine, chatLines, type NowLine } from './chat-lines'
-import { type Draft, type Drafts, idOf, markOf } from './drafts'
+import { type Draft, type Drafts, markOf } from './drafts'
 import { CODEX, type Folders } from './folders'
 import { type HomeStore, projectOf } from './home'
 
@@ -641,14 +641,19 @@ export function createChats({
       else if (id === open.live) hear(open, event)
     }
   }
-  const timed = (event: AgentEvent): AgentEvent & { at: number } => ({ ...event, at: event.at ?? Date.now() })
+  function takes(open: Open, event: AgentEvent): void {
+    const held = open.chat.log.events.length
+    open.chat = chatHeard(open.chat, { ...event, at: event.at ?? Date.now() }, KEEP)
+    // More than the phone keeps: the oldest went.
+    if (open.chat.log.events.length < held) cutOff(open)
+  }
 
   function renamed(open: Open, id: string, event: Extract<AgentEvent, { type: 'renamed' }>): void {
     open.was.set(event.from, viewOf(open.place.computer)?.epoch ?? 0)
     open.was.delete(id)
     open.live = id
     const begins = event.newConversation === true
-    open.chat = chatHeard(open.chat, timed(event), KEEP)
+    takes(open, event)
     if (begins || open.place.session === null) another(open, id, !begins)
     changed(open)
     // The computer goes on telling of the Session under its new id. Its own list names it so later.
@@ -677,14 +682,7 @@ export function createChats({
         break
       default:
     }
-    const { log: { events, first }, file } = open.chat
-    open.chat = chatHeard(open.chat, timed(event), KEEP)
-    // In a very long turn the first events of it go before the file was read on: what stands above them would stand before a hole.
-    const gone = events.slice(0, open.chat.log.first - first).map(idOf)
-    if (gone.some((id) => id !== null && !file.some((each) => idOf(each) === id))) {
-      open.chat = { ...open.chat, file: [] }
-      cutOff(open)
-    }
+    takes(open, event)
     changed(open)
     // A message the phone missed may be written only now.
     if (event.type === 'result') readOn(open)

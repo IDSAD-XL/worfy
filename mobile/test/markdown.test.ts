@@ -134,7 +134,8 @@ it.each([
 ])('is drawn in pieces also when it is %s', (_what, whole) => {
   const all = piecesOf([{ text: whole.slice(0, 40) }, { text: whole.slice(40), bold: true }]).map(plainOf)
   expect(all.length).toBeGreaterThan(1)
-  for (const piece of all) expect([piece.length > 0 && piece.length <= 2_200, piece.isWellFormed()]).toEqual([true, true])
+  // No half of a letter stands alone at either end.
+  for (const piece of all) expect([piece.length > 0 && piece.length <= 2_200, /\p{Surrogate}/u.test(piece)]).toEqual([true, false])
   expect(all.join('').replaceAll('\n', '')).toBe(whole.replaceAll('\n', ''))
 })
 

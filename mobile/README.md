@@ -85,7 +85,7 @@ The pages and what each is opened with are `Pages` in `src/App.tsx`. A new one i
 - **It is read from its end:** the last 512 KB of the file at the computer, and "Load earlier" as much again. What is said meanwhile comes live. The two
   are joined by `src/shared/chat/followed-chat.ts`, where nothing goes missing and nothing stands twice. After a drop, and when a turn ends, the file is read on from where the phone had it,
   1 MB after the other. When more than 8 MB came meanwhile, or the file is another one, the chat begins anew with its end, and what was heard live above that goes too.
-  The same is done when one turn brings more than 5,000 events: the page says then that what was before is on the computer.
+  The phone keeps 5,000 events of a chat. With more, the beginning of the chat goes, never its middle, and the page says that what was before is on the computer.
 - **A page is drawn at most 20 times in a second, and never for more than a third of the time** (`changed` in `chats.ts`): the time counts until React has drawn. Of a text that
   still grows only its last part is read again (`growingBlocksOf`).
 - **`agent.follow` names every open chat,** so the computer sends the words of those alone. With no chat open it names none: then no event of any agent

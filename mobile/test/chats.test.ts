@@ -349,6 +349,47 @@ describe('a chat worfy runs', () => {
     expect(phone.chats.get(place()).above).toBe('cut')
   })
 
+  // 2,700 calls and their answers are more events than the phone keeps, 1,000 are not. `first`: what the agent goes on with.
+  it.each<[number, string, () => Parameters<ChatDesk['both']>[1][]]>([
+    [1_000, 'words', () => [says('Live 1.')]],
+    [2_700, 'words', () => [says('Live 1.')]],
+    [2_700, 'a call', () => [calls('live', 'Bash', { command: 'npm test' }), gives('live', 'ok'), says('Live 1.')]],
+  ])('after %i calls while the phone was away, one more drop and %s of the agent: nothing of it is missing in the middle', async (count, _first, goesOn) => {
+    desk.run(ONE).busy = true
+    desk.show([live(ONE, { state: 'busy' })])
+    desk.write(ONE, asks('Sort the list'), says('The first answer.'))
+    const phone = await linked({ short: 0 })
+    phone.chats.open(place())
+    await settled(phone)
+    const away = async (act: () => void): Promise<void> => {
+      goOffline()
+      await until(() => expect(phone.chats.get(place()).fresh).toBe(false))
+      act()
+      wire.offline = false
+      await settled(phone)
+    }
+    await away(() => desk.write(ONE, ...Array.from({ length: count }, (_, n) => [calls(`t${n}`, 'Bash', { command: 'npm test' }), gives(`t${n}`, 'ok')]).flat(), says('The night is over.')))
+    await away(() => desk.write(ONE, asks('And the names?'), says('The names are done.')))
+    const texts = (): string[] => phone.chats.get(place()).lines.flatMap((line) => (line.kind === 'steps' ? [] : [read(line)]))
+    const begins = count < 2_000 ? ['me: Sort the list', 'The first answer.'] : []
+    const all = [...begins, 'The night is over.', 'me: And the names?', 'The names are done.']
+    await until(() => expect(texts()).toEqual(all))
+    desk.both(ONE, ...goesOn())
+    await until(() => expect(texts()).toEqual([...all, 'Live 1.']))
+    desk.both(ONE, says('Live 2.'))
+    await until(() => expect(texts()).toEqual([...all, 'Live 1.', 'Live 2.']))
+    // The end of the turn reads the file on.
+    desk.write(ONE, says('Missed on the phone.'))
+    desk.tell(ONE, DONE)
+    await until(() => expect(texts()).toEqual([...all, 'Live 1.', 'Live 2.', 'Missed on the phone.']))
+    await away(() => desk.write(ONE, says('Written since.')))
+    desk.both(ONE, says('Live 3.'))
+    await until(() => expect(texts()).toEqual([...all, 'Live 1.', 'Live 2.', 'Missed on the phone.', 'Written since.', 'Live 3.']))
+    expect(phone.chats.get(place()).above).toBe(count < 2_000 ? 'nothing' : 'cut')
+    // Most of what the phone keeps is there.
+    expect(phone.chats.get(place()).lines.flatMap((line) => (line.kind === 'steps' ? line.steps : [])).length).toBeGreaterThan(Math.min(count, 1_900) - 1)
+  })
+
   it.each<[string, (phone: Phone, leave: () => void) => Promise<void>]>([
     ['while its page is open', async (phone) => {
       desk.show([live(ONE, { state: 'closed', sessionId: null })])

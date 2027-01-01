@@ -19,7 +19,7 @@ const result: AgentEvent = { type: 'result', subtype: 'success', isError: false,
 const note = 'Set model to Opus'
 const noticed: AgentEvent = { type: 'notice', kind: 'local_command', text: note }
 
-const hear = (chat: FollowedChat, events: readonly AgentEvent[]): FollowedChat => events.reduce((each, event, index) => chatHeard(each, { ...event, at: 1000 + index }, KEEP), chat)
+const hear = (chat: FollowedChat, events: readonly AgentEvent[], keep = KEEP): FollowedChat => events.reduce((each, event, index) => chatHeard(each, { ...event, at: 1000 + index }, keep), chat)
 
 function itemsOf(chat: FollowedChat): TranscriptItem[] {
   const { events, first } = chatEvents(chat)
@@ -71,14 +71,16 @@ const RARE = [1660, 5116, 5484, 27350, 38955, 44316, 52665, 95140]
  * One random conversation over a few connections: what is wrong with the chat after a step, or null. Its blocks come with
  * their deltas, messages are sent during a turn, Subagents end in the background, turns of Codex fail with an end the file
  * holds too, and the link may drop again before anything was read. By the seed the reads bring the whole file or its last
- * events, and the messages have words of their own or the same ones again.
+ * events, and the messages have words of their own or the same ones again. `events`: so many the client keeps.
  */
-function wrongIn(seed: number): { step: string; got: string[]; want: string[] } | null {
+function wrongIn(seed: number, events = KEEP.events): { step: string; got: string[]; want: string[] } | null {
   let state = seed * 7919
   const some = (most: number): number => Math.floor(((state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) / 0x80000000) * most)
   const alike = seed % 2 === 0
   const most = seed % 3 === 0 ? 7 : Infinity
   const codex = seed % 5 < 2
+  const keep = { ...KEEP, events }
+  const capped = events < KEEP.events
 
   // What the stream says, and what the file holds with the count of events after which it was written.
   const said: AgentEvent[] = []
@@ -144,11 +146,11 @@ function wrongIn(seed: number): { step: string; got: string[]; want: string[] } 
     // All of the file was read: the chat is the end of the conversation, with the states of its calls and Subagents.
     const now = told(hear(EMPTY_CHAT, said.slice(0, at)))
     const last = told(chat)
-    if (bad === null && whole && !unread && (last.length < Math.min(now.length, told({ ...EMPTY_CHAT, log: { ...EMPTY_CHAT.log, events: inFile(start, at) } }).length) || last.join('\n') !== now.slice(now.length - last.length).join('\n'))) bad = { step: `${trace} whole`, got: last, want: now }
+    if (bad === null && whole && !unread && ((!capped && last.length < Math.min(now.length, told({ ...EMPTY_CHAT, log: { ...EMPTY_CHAT.log, events: inFile(start, at) } }).length)) || (capped && last.length === 0 && now.length > 0) || last.join('\n') !== now.slice(now.length - last.length).join('\n'))) bad = { step: `${trace} whole`, got: last, want: now }
   }
   const hearSome = (count: number): void => {
     for (const event of said.slice(at, at + count)) {
-      chat = hear(chat, [event])
+      chat = hear(chat, [event], keep)
       at += 1
       check(`heard${at}`)
     }
@@ -166,24 +168,81 @@ function wrongIn(seed: number): { step: string; got: string[]; want: string[] } 
     start = inFile(from, to).some((event) => 'messageId' in event || 'toolUseId' in event || 'id' in event) ? from : start
     // What the stream told in the hole and the file holds later, no read brought: nothing says that it is missing. And two
     // messages with the same words are told apart only by a read that holds both.
-    unread ||= (alike && start > 0) || inFile(read, start).some((event) => event.type === 'notice' || event.type === 'subagent')
-    chat = chatRead(chat, inFile(start, to), 'end', KEEP)
+    unread ||= (alike && (start > 0 || capped)) || inFile(read, start).some((event) => event.type === 'notice' || event.type === 'subagent')
+    chat = chatRead(chat, inFile(start, to), 'end', keep)
+    if (capped) chat = chatFromFile(chat)
     check(`read${start}-${to}`)
     read = to
     if (some(5) === 0) continue
     hearSome(some(4))
-    chat = chatRead(chat, inFile(to, at), 'cursor', KEEP)
+    chat = chatRead(chat, inFile(to, at), 'cursor', keep)
     read = at
     check(`read${to}-${at}`, !alike && !waits.includes(at))
     hearSome(some(10))
   }
   hearSome(said.length)
-  chat = chatRead(chat, inFile(start, at), 'end', KEEP)
+  chat = chatRead(chat, inFile(start, at), 'end', keep)
   check(`read${start}-${at}`, true)
   chat = chatFollowed(chat)
   check('followed', true)
   if (bad !== null) (bad as { step: string }).step += ` | ${said.map((each) => (each.type === 'prompt' ? `>${each.text}` : each.type === 'text' ? each.text : each.type === 'tool_use' ? each.id : each.type === 'tool_result' ? `/${each.toolUseId}` : each.type === 'subagent' ? `${each.phase}:${each.taskId}` : each.type)).join(', ')}`
   return bad
+}
+
+/**
+ * A random client that keeps `events` of them, as the phone reads: on from its cursor, as far as the file was written by then, or
+ * anew with the end of it. Whenever nothing can be missing any more (all before the last follow was read, all after it heard),
+ * the chat is the end of the conversation without a hole. What is wrong, or null.
+ */
+function holeIn(seed: number, events: number): { step: string; got: string[]; want: string[] } | null {
+  let state = seed * 7919
+  const some = (most: number): number => Math.floor(((state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff) / 0x80000000) * most)
+  const keep = { ...KEEP, events }
+  const said: { live: AgentEvent; file: AgentEvent | null; row: string | null }[] = []
+  for (let n = 0; n < 60; n += 1) {
+    const kind = some(5)
+    if (kind === 0) said.push({ live: prompt(`say ${n}`), file: typed(`say ${n}`), row: `> say ${n}` })
+    else if (kind === 1) said.push({ live: { ...result, durationMs: n + 1 } as AgentEvent, file: null, row: null })
+    else if (kind === 2) said.push({ live: text(`m${n}`, `words ${n}`), file: text(`m${n}`, `words ${n}`), row: `words ${n}` })
+    else said.push({ live: call(`t${n}`), file: call(`t${n}`), row: `t${n}` }, { live: answer(`t${n}`), file: answer(`t${n}`), row: null })
+  }
+  const inFile = (from: number, to: number): AgentEvent[] => said.slice(from, to).flatMap((each) => (each.file === null ? [] : [each.file]))
+  let [at, read, followed, begins, trace] = [0, 0, 0, 0, '']
+  let chat = chatFollowed(EMPTY_CHAT)
+  while (at < said.length) {
+    const act = some(6)
+    if (act < 3) {
+      const to = Math.min(said.length, at + 1 + some(events))
+      chat = hear(chat, said.slice(at, to).map((each) => each.live), keep)
+      at = to
+      trace += ` heard${at}`
+    } else if (act === 3) {
+      at = followed = Math.min(said.length, at + some(events * 2))
+      chat = chatFollowed(chat)
+      trace += ` followed${at}`
+    } else if (act === 4) {
+      // Asked a while ago: the file was not written to its end by then.
+      const to = some(3) === 0 ? read + some(at - read + 1) : at
+      chat = chatRead(chat, inFile(read, to), 'cursor', keep)
+      trace += ` read${read}-${to}`
+      read = to
+    } else if (some(4) === 0) {
+      // With an event that has an id, or the whole file.
+      let from = Math.max(0, at - 1 - some(events * 2))
+      while (from > 0 && said.slice(from, at).every(({ file }) => file === null || file.type === 'notice')) from -= 1
+      chat = chatFromFile(chatRead(chat, inFile(from, at), 'end', keep))
+      trace += ` end${from}-${at}`
+      read = at
+      begins = from
+    }
+    if (read < followed) continue
+    const got = rows(chat).map((row) => row.split(' runs')[0]!)
+    const want = said.slice(0, at).flatMap(({ row }) => (row === null ? [] : [row]))
+    // Three quarters of what it keeps are there, but for what an end of the file that was read since did not hold.
+    const least = said.slice(Math.max(begins, at - Math.floor(events * 0.75)), at).filter(({ row }) => row !== null).length
+    if (got.length < least || got.join('\n') !== want.slice(want.length - got.length).join('\n')) return { step: trace, got, want }
+  }
+  return null
 }
 
 describe('a chat read from its file and heard live', () => {
@@ -417,6 +476,37 @@ describe('a chat read from its file and heard live', () => {
     }
   })
 
+  it('has no hole either when the client keeps fewer events than the conversation has: it begins later', () => {
+    for (const events of [5, 8, 12, 20])
+      for (let seed = 1; seed <= SEEDS; seed += 1) {
+        expect(wrongIn(seed, events), `seed ${seed}, keeps ${events}`).toBeNull()
+        expect(holeIn(seed, events), `seed ${seed}, keeps ${events}`).toBeNull()
+      }
+  })
+
+  it('leaves a read out that ends before the rest of the chat begins, and says nothing of what is between', () => {
+    const few = { ...KEEP, events: 5 }
+    const words = (from: number, to: number): AgentEvent[] => Array.from({ length: to - from }, (_, n) => text(`w${from + n}`, `word ${from + n}`))
+    const heard = hear(chatFollowed(chatRead(chatFollowed(EMPTY_CHAT), words(0, 2), 'end', few)), words(4, 12), few)
+    expect(rows(heard)).toEqual(['word 8', 'word 9', 'word 10', 'word 11'])
+    // The file was written as far as word 3 when it was asked for: words 4 to 7 would be missing between the two.
+    expect(rows(chatRead(heard, words(2, 4), 'cursor', few))).toEqual(['word 8', 'word 9', 'word 10', 'word 11'])
+    // With one event of the two in common nothing is missing between them.
+    expect(rows(chatRead(heard, words(6, 9), 'cursor', few))).toEqual(['word 6', 'word 7', 'word 8', 'word 9', 'word 10', 'word 11'])
+  })
+
+  it('takes a message that was missed right before the follow and is written later, also after the oldest events went', () => {
+    const few = { ...KEEP, events: 10 }
+    const words = Array.from({ length: 11 }, (_, n) => text(`w${n}`, `word ${n}`))
+    let chat = chatFollowed(chatRead(chatFollowed(EMPTY_CHAT), words.slice(0, 6), 'end', few))
+    // The file tells of what came after the follow already, and not of the message yet.
+    chat = chatRead(hear(chat, words.slice(6, 7), few), words.slice(6, 7), 'cursor', few)
+    chat = hear(chat, words.slice(7), few)
+    expect(rows(chat)).toEqual(['word 3', 'word 4', 'word 5', 'word 6', 'word 7', 'word 8', 'word 9', 'word 10'])
+    chat = chatRead(chat, [...words.slice(7, 8), typed('and the names'), ...words.slice(8)], 'cursor', few)
+    expect(rows(chat)).toEqual(['word 3', 'word 4', 'word 5', 'word 6', 'word 7', '> and the names', 'word 8', 'word 9', 'word 10'])
+  })
+
   it('takes a notice that was missed, and shows one that was heard once', () => {
     const written = [typed('look at it'), text('m1', 'One.'), noticed, text('m2', 'Two.')]
     const missed = chatFollowed(hear(chatFollowed(EMPTY_CHAT), [prompt('look at it'), text('m1', 'One.')]))
@@ -490,11 +580,11 @@ describe('what a chat holds besides its rows', () => {
 
   it('keeps the key of a row while the turns before it are read, and while the oldest events go', () => {
     const keyOf = (chat: FollowedChat): string | undefined => itemsOf(chat).find((item) => item.kind === 'text' && item.text === 'Done.')?.key
-    const chat = hear(chatFollowed(EMPTY_CHAT), live(8, 10))
+    const chat = hear(chatFollowed(EMPTY_CHAT), live(7, 10))
     const key = keyOf(chat)
     expect(key).toBeDefined()
     expect(keyOf(chatRead(chat, file(0, 10), 'end', KEEP))).toBe(key)
-    const few = { ...KEEP, events: 3 }
+    const few = { ...KEEP, events: 4 }
     const later = chatHeard(chatHeard(chat, { ...(live(10, 11)[0] as AgentEvent), at: 1 }, few), { ...(live(11, 12)[0] as AgentEvent), at: 2 }, few)
     expect(later.log.events).toHaveLength(3)
     expect(keyOf(later)).toBe(key)
