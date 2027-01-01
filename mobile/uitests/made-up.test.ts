@@ -1,5 +1,5 @@
-// The app in a Simulator with its made-up computers alone: the link, the Projects, a chat. The rest is in simulator.test.ts, which says
-// how to run both.
+// The app in a Simulator with its made-up computers alone: the link, the Projects, a chat, the answers. The rest is in
+// simulator.test.ts, which says how to run both.
 import { beforeAll, expect, it } from 'vitest'
 import { buildHands, hands } from './hands'
 
@@ -25,4 +25,10 @@ it('reads a chat of the made-up computers, writes to it, and holds its end', asy
   const { status, output } = await hands('ChatTest')
   expect(status, output).toBe(0)
   expect(output).toContain('Executed 14 tests, with 0 failures')
+})
+
+it('answers what waits at the made-up computers: a permission and a question, once, with Undo, and also when the app is left', async () => {
+  const { status, output } = await hands('NeedsTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 9 tests, with 0 failures')
 })

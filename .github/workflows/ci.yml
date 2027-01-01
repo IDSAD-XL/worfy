@@ -908,9 +908,10 @@ jobs:
     needs: changes
     if: fromJSON(needs.changes.outputs.expect)['mobile-ios']
     runs-on: xcode-27
-    # In one job the build took 27 min and the tests over 63 on a slow runner, past this limit (run 53076623821, 2027-01-01). Each
-    # part builds the app, and runs one of the two files of mobile/uitests: about 60 min there.
-    timeout-minutes: 90
+    # In one job the build took 27 min and the tests over 63 on a slow runner, past the 90 min there were (run 53076623821,
+    # 2027-01-01). Each part builds the app, and runs one of the two files of mobile/uitests: 60 to 70 min there, and more when the
+    # Simulator did not answer and a test runs again.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:

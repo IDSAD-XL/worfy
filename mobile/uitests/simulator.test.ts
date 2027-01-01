@@ -50,12 +50,6 @@ afterEach(async () => {
   bench = folder = undefined
 })
 
-it('answers what waits at the made-up computers: a permission and a question, once, with Undo, and also when the app is left', async () => {
-  const { status, output } = await hands('NeedsTest')
-  expect(status, output).toBe(0)
-  expect(output).toContain('Executed 9 tests, with 0 failures')
-})
-
 it('shows what waits on all made-up computers in one list, two presses from the first answer, and goes from one to the next', async () => {
   const { status, output } = await hands('OverviewTest')
   expect(status, output).toBe(0)
