@@ -39,12 +39,12 @@ import XCTest
   }
 
   func testSilenceEndsForEverybodyAndALateAnswerHarmsNothing() async {
-    let token = DeviceToken(within: .milliseconds(200))
+    let token = DeviceToken(within: .seconds(1))
     let started = Date()
     let silent = await words(ask(token, times: 2))
-    XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.19)
+    XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.99)
     XCTAssertEqual(Set(silent).count, 1)
-    XCTAssertTrue(silent[0].hasPrefix("iOS gave no device token within 0.2 seconds"), silent[0])
+    XCTAssertTrue(silent[0].hasPrefix("iOS gave no device token within 1 seconds"), silent[0])
     XCTAssertTrue(silent[0].contains("until notifications are allowed"), silent[0])
     token.told(.success(Data([1])))
     token.told(.failure(Refused()))
@@ -59,19 +59,18 @@ import XCTest
     XCTAssertEqual(again, [silent[0]])
   }
 
+  /** The second question is met with silence, so it has the whole limit of its own. A slow computer only makes the wait longer. */
   func testTheTimeOfOneQuestionDoesNotEndTheNext() async throws {
-    let token = DeviceToken(within: .milliseconds(300))
+    let token = DeviceToken(within: .seconds(1))
     let first = ask(token)
     await asked(1)
-    try await Task.sleep(for: .milliseconds(200))
+    try await Task.sleep(for: .milliseconds(500))
     token.told(.success(Data([1])))
     _ = await words(first)
-    let second = ask(token)
-    await asked(2)
-    try await Task.sleep(for: .milliseconds(200))
-    token.told(.success(Data([2])))
-    let got = await words(second)
-    XCTAssertEqual(got, ["02"])
+    let started = Date()
+    let silent = await words(ask(token))
+    XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(started), 0.99)
+    XCTAssertTrue(silent[0].hasPrefix("iOS gave no device token within 1 seconds"), silent[0])
   }
 
   func testTheLimitIsOneAPersonCanWaitFor() { XCTAssertEqual(DeviceToken.limit, .seconds(20)) }
