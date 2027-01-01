@@ -256,7 +256,7 @@ export function NeedScreen({ navigation, route }: Screen) {
 
 ## 11. Tab-ы и число
 
-Code: `mobile/src/App.tsx:62-76` · key lines: 64, 71
+Code: `mobile/src/App.tsx:64-78` · key lines: 66, 73
 
 ```tsx
 function TabsScreen() {
