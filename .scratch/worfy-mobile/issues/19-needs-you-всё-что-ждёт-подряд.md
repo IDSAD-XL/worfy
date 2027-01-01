@@ -19,14 +19,31 @@ tab Overview, пока с одним разделом Needs you; на стран
 
 - [ ] каждый из 13 видов Ask-а показан: test по списку `ASK_KINDS`, новый вид без экрана — красный;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/queue.test.ts` exit 0 · mac - · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/queue.test.ts` exit 0 · mac - · 3bb8c1fcce558bff586871bbe4b8e8495457937d
+  - evidence: screenshot pass · `../evidence/19-schedule-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: screenshot pass · `../evidence/19-unknown-kind-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: screenshot pass · `../evidence/19-resume-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
 - [ ] до ответа на первый пункт не больше двух нажатий;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d
+  - evidence: screenshot pass · `../evidence/19-overview-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: screenshot pass · `../evidence/19-ticket-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: screenshot pass · `../evidence/19-overview-large.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: screenshot pass · `../evidence/19-undo-dark.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
 - [ ] пункт исчез, пока открыт, — «Already answered» и следующий;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/uitests/vitest.config.ts mobile/uitests/simulator.test.ts -t "two presses"` exit 0 · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d
+  - evidence: screenshot pass · `../evidence/19-gone-dark.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: screenshot pass · `../evidence/19-not-in-the-list-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
 - [ ] ответ на Ticket и отметка о нём: второе не прошло — это сказано, первое не повторяется;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/asks.test.ts` exit 0 · mac - · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/asks.test.ts` exit 0 · mac - · 3bb8c1fcce558bff586871bbe4b8e8495457937d
+  - evidence: screenshot pass · `../evidence/19-not-marked-dark.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
 - [ ] два компьютера: порядок и имена верны.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/queue.test.ts` exit 0 · mac - · eafe0fe34cbe98fd2bf740d97f537c160b85af1e
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs --config mobile/vitest.config.ts mobile/test/queue.test.ts` exit 0 · mac - · 3bb8c1fcce558bff586871bbe4b8e8495457937d
+  - evidence: screenshot pass · `../evidence/19-overview-end-dark.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
+  - evidence: screenshot pass · `../evidence/19-only-on-the-computer-light.png` · mac dev · 3bb8c1fcce558bff586871bbe4b8e8495457937d · scrub: 2027-01-01
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
 
 ## Итог
