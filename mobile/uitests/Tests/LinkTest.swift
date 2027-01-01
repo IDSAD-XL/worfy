@@ -27,7 +27,8 @@ final class LinkTest: Hands {
         computer.tap()
         press("Forget this computer")
         press("Forget")
-        if app.buttons["OK"].waitForExistence(timeout: 5) { app.buttons["OK"].tap() }
+        let ok = app.buttons["OK"].firstMatch
+        if ok.waitForExistence(timeout: 5) { ok.tap() }
       }
     }
     appears(first)
