@@ -86,16 +86,21 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
 
 - [ ] Unit test: окружение копии — ровно перечень; токен, `CLAUDE_CONFIG_DIR` и `ANTHROPIC_BASE_URL` родителя в него не попали.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-env.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-env.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
 - [ ] Contract test: с признаком `updateEnabled` и `runsFromStableCopy` — «нет» даже по пути Stable copy и при `WORFY_UPDATE=1`.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-mode.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/unit/check-copy-mode.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
 - [ ] Contract test: каждая служба таблицы не стартовала; новая служба без строки в таблице делает test красным.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-services.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-services.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
 - [ ] e2e на упакованной сборке: рядом работает «настоящая» worfy; за всю проверку её папка данных, её Claude home и файл рядом со Stable copy не изменились.
 - [ ] e2e: копия открыла вид, ответ дошёл, папка удалена, процессов не осталось — на macOS и на Windows.
 - [ ] Contract test: `ready` не пришёл; окно закрыто; родитель убит; pid занят чужой программой.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-process.test.ts test/contract/check-copy-side.test.ts test/contract/check-copy-driver.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/check-copy-process.test.ts test/contract/check-copy-side.test.ts test/contract/check-copy-driver.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
 - [ ] Contract test: снимок удалён после Pass и через 30 дней; в Ticket-е нет пути.
   - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-pictures.test.ts test/contract/acceptance-sitting.test.ts test/contract/actions-owner-check.test.ts` exit 0 · mac - · b798377c5ea2cd76977adbdc4c57e8b398f48028
+  - evidence: test-run pass · `node scripts/vitest-electron.mjs test/contract/acceptance-pictures.test.ts test/contract/acceptance-sitting.test.ts test/contract/actions-owner-check.test.ts` exit 0 · mac - · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b
 - [ ] Каждый recipe `app` открыт агентом; `check-recipe` — exit 0; снимки обеих тем посмотрены.
 - [ ] (вручную) Сделай: в Stable worfy пройди один пункт об экране → Должно быть: открылось второе окно с полосой «Check copy», после ответа твоя worfy
       показывает его в подходе, в конце второе окно закрылось само; macOS ничего не спросила.
@@ -109,6 +114,10 @@ Source: [spec.md](../spec.md), «Как открывается место», `ap
   - evidence: screenshot pass · `../evidence/06-wrong-700-dark.png` · mac dev · b798377c5ea2cd76977adbdc4c57e8b398f48028 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/06-tab-700-dark.png` · mac dev · b798377c5ea2cd76977adbdc4c57e8b398f48028 · scrub: 2026-12-31
   - evidence: screenshot pass · `../evidence/06-settings-700-light.png` · mac dev · b798377c5ea2cd76977adbdc4c57e8b398f48028 · scrub: 2026-12-31
+  - evidence: screenshot pass · ../evidence/06-strip-1280-light.png · mac dev · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b · scrub: 2027-01-01
+  - evidence: screenshot pass · ../evidence/06-wrong-700-dark.png · mac dev · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b · scrub: 2027-01-01
+  - evidence: screenshot pass · ../evidence/06-tab-700-dark.png · mac dev · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b · scrub: 2027-01-01
+  - evidence: screenshot pass · ../evidence/06-settings-700-light.png · mac dev · 56e8436f33482b4a4bc581d4f8a27f39bc9ea30b · scrub: 2027-01-01
 
 ## Итог
 
