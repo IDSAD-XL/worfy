@@ -122,7 +122,7 @@ describe('the plan of the form', () => {
     // worfy-product-session ticket 12, pr-reply with worfy-pr-inbox ticket 04, pr-fix with worfy-pr-follow ticket 02, owner-check with worfy-acceptance ticket 04,
     // orchestrator-rules with worfy-polish ticket 160, variants with worfy-variants ticket 01: the old Harness never had them, so the
     // migration plan does not offer to remove them.
-    // Nor does it offer the skills copied from mattpocock-skills 1.3.1 with their licence and attribution
+    // Nor does it offer the skills copied from mattpocock-skills with their licence and attribution
     // (worfy-skills ticket 01): a user's own skill of the same name in ~/.claude/skills stays.
     const copied = ['code-review', 'codebase-design', 'diagnosing-bugs', 'domain-modeling', 'grill-with-docs', 'improve-codebase-architecture', 'prototype', 'research', 'tdd', 'to-spec', 'to-tickets', 'wayfinder', 'grill-me', 'grilling', 'handoff', 'teach', 'to-questionnaire', 'wait-what', 'writing-for-agents', 'THIRD_PARTY.md', 'LICENSE.mattpocock-skills']
     expect(readdirSync(join(REPO, 'harness', 'skills')).sort()).toEqual([...HARNESS_SKILLS, 'connect-project', 'gate-queue', 'human-review-setup', 'max-review', 'orchestrator-rules', 'owner-check', 'pr-fix', 'pr-reply', 'product-ideas', 'variants', ...copied].sort())

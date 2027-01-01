@@ -104,7 +104,7 @@ that pull request on this machine already; the person reads it in worfy, changes
    the fetch fails, or the commit is still missing after the fetch (a force push dropped it), stop and say so.
 
    Run steps 1 to 5 in `<tmp>/pr-<n>` with the fixed point `<baseRefOid>`: the diff is `git diff <baseRefOid>...<head>`
-   there, not `gh pr diff` or the `files` of `gh pr view`, which describe the head of now. Remove the worktree at the end
+   there, the one diff command for both sub-agents (no untracked files), not `gh pr diff` or the `files` of `gh pr view`, which describe the head of now. Remove the worktree at the end
    (`git worktree remove "<tmp>/pr-<n>"`). The spec is the issue of `closingIssuesReferences`, or one the body links.
    The pull request is its author's code and the shell carries the person's GitHub token: run nothing of it — no
    build, no test, no package manager, no script or hook of the repository — only `git diff`, `git show`, `git grep`,
