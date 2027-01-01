@@ -34,6 +34,7 @@ import { type ChatLine, chatLines, type NowLine } from './chat-lines'
 import { type Draft, type Drafts, markOf, NOT_SENT } from './drafts'
 import { CODEX, type Folders } from './folders'
 import { type HomeStore, NO_HOME, projectOf } from './home'
+import { LATE_MS } from './needs'
 import { askedRound, isAsked, pollCan } from './polls'
 
 /** Where a chat is: the computer, the Project there, its Node on the Canvas while worfy runs it, and the id of its history. */
@@ -84,6 +85,8 @@ const SEEK = 8
 /** So many chats stay in memory after their page was left. */
 const LEFT = 4
 const NOT_THERE = 'This chat is not on the computer any more'
+const NOT_IN_TIME = 'Not sent in time. What you filled in stays here.'
+const BEGUN_ANEW = 'Not sent: this chat was begun anew.'
 
 /** Item by item, as src/shared/home/read.ts: one event of a newer worfy must not take the chat from the phone. */
 const each = <T extends z.ZodType>(one: T) => z.array(z.unknown()).transform((all) => all.flatMap((item): z.output<T>[] => {
@@ -736,6 +739,81 @@ export function createChats({
     if (event.type === 'state' && event.state === 'closed') ended(open)
   }
 
+  // ---- Who needs it
+
+  /** `mine` is read and followed until what this returns is called: for a page, or for an answer that is not sent yet. */
+  function hold(mine: Open): () => void {
+    // The one that was open last is the last to go.
+    opens = [...opens.filter((one) => one !== mine), mine]
+    mine.users += 1
+    if (mine.users === 1) {
+      mine.over = null
+      // It was not heard while nobody looked.
+      mine.fresh = false
+      mine.live = null
+      mine.known = false
+      update()
+      changed(mine)
+    }
+    let over = false
+    return () => {
+      if (over) return
+      over = true
+      mine.users -= 1
+      if (mine.users > 0) return
+      stop(mine)
+      const left = opens.filter(({ users }) => users === 0)
+      for (const old of left.slice(0, Math.max(0, left.length - LEFT))) opens = opens.filter((one) => one !== old)
+      update()
+    }
+  }
+
+  const isLinked = ({ place: { computer } }: Open): boolean => {
+    const view = viewOf(computer)
+    return view !== undefined && linkOf(view) !== null
+  }
+  /** Read to its end, or known as closed. */
+  const isRead = (open: Open): boolean => open.fresh || (open.known && open.live === null)
+  /** Until `open` is read, or cannot be, or `isOver`, at `end` at the latest. */
+  const untilRead = (open: Open, end: number, isOver: () => boolean): Promise<void> =>
+    new Promise((resolve) => {
+      const stops: (() => void)[] = []
+      const over = (): void => {
+        for (const one of stops.splice(0)) one()
+        resolve()
+      }
+      const see = (): void => void ((isRead(open) || open.problem !== '' || !isLinked(open) || isOver()) && over())
+      const timer = setTimeout(over, Math.max(0, end - Date.now()))
+      listeners.add(see)
+      stops.push(() => clearTimeout(timer), () => listeners.delete(see), computers.subscribe(see))
+      see()
+    })
+  /**
+   * Reads the chat once more, and returns why it could not; else ''. A page that opens begins its reads anew: what was read until
+   * then may be half of it, so it is read again. After `/clear` there is nothing to read: what was said before is over.
+   */
+  async function readAgain(open: Open): Promise<string> {
+    const end = Date.now() + LATE_MS
+    const { session } = open.place
+    const isOver = (): boolean => session !== null && open.place.session !== session
+    for (;;) {
+      const { live, run } = open
+      const isSame = (): boolean => open.run === run && open.live === live
+      try {
+        if (live !== null) await Promise.all([asks(open, live, run), next(open, run)])
+        if (isSame() && isRead(open) && Date.now() <= end) return isLinked(open) ? '' : NOT_SENT
+      } catch (error) {
+        if (!isLinked(open)) return NOT_SENT
+        if (isSame()) return wordsOf(error)
+      }
+      await untilRead(open, end, isOver)
+      if (!isLinked(open)) return NOT_SENT
+      if (isOver()) return BEGUN_ANEW
+      if (Date.now() > end) return NOT_IN_TIME
+      if (!isRead(open)) return open.problem || NOT_IN_TIME
+    }
+  }
+
   return {
     get: (at: ChatPlace): ChatView => find(at)?.view ?? NO_CHAT,
     /** The requests that wait in the chat, whole. */
@@ -754,30 +832,7 @@ export function createChats({
           lines: chatLines(), view: NO_CHAT, stale: false,
         }
       }
-      const mine = open
-      // The one that was open last is the last to go.
-      opens = [...opens.filter((one) => one !== mine), mine]
-      mine.users += 1
-      if (mine.users === 1) {
-        mine.over = null
-        // It was not heard while nobody looked.
-        mine.fresh = false
-        mine.live = null
-        mine.known = false
-        update()
-        changed(mine)
-      }
-      let over = false
-      return () => {
-        if (over) return
-        over = true
-        mine.users -= 1
-        if (mine.users > 0) return
-        stop(mine)
-        const left = opens.filter(({ users }) => users === 0)
-        for (const old of left.slice(0, Math.max(0, left.length - LEFT))) opens = opens.filter((one) => one !== old)
-        update()
-      }
+      return hold(open)
     },
     /** «Load earlier». */
     async earlier(at: ChatPlace): Promise<void> {
@@ -794,47 +849,46 @@ export function createChats({
     },
     /**
      * Sends what is filled in of the round at `anchor`. The chat is read again first: a round that was answered or replaced
-     * meanwhile gets nothing, and so does one the computer does not name as waiting.
+     * meanwhile gets nothing, and so does one the computer does not name as waiting. The person may leave the page at once: the
+     * chat is held until the answer went.
      */
     async answer(at: ChatPlace, anchor: string): Promise<void> {
       const open = find(at)
-      const draft = open && drafts.get(open.place)
-      const { live, run } = open ?? { live: null, run: {} }
-      if (open === undefined || draft === undefined || live === null || draft.sent !== null || draft.polls[anchor] === undefined || draft.polls[anchor].checking) return
+      if (open === undefined || open.live === null) return
+      const draft = drafts.get(open.place)
+      if (draft.sent !== null || draft.polls[anchor] === undefined || draft.polls[anchor].checking) return
       drafts.fill(open.place, anchor, { checking: true, problem: '' })
-      let problem = ''
-      let round: Round | null = null
+      const leave = hold(open)
       try {
-        await Promise.all([asks(open, live, run), next(open, run)])
-        if (open.run !== run || open.live !== live) problem = NOT_SENT
-        else {
+        let problem = await readAgain(open)
+        let round: Round | null = null
+        const { computer } = open.place
+        const view = viewOf(computer)
+        if (problem === '' && view !== undefined) {
           look(open)
           const line = open.view.lines.find((one) => one.kind === 'poll' && one.anchor === anchor)
           // What else became of it, its card says.
           if (line?.kind === 'poll' && line.stands.is === 'open') {
-            const { computer } = open.place
-            const can = pollCan(line.round, { view: viewOf(computer)!, home: home.get().get(computer) ?? NO_HOME, asked: open.asking, chat: open.view, busy: drafts.get(open.place).sent !== null })
+            const can = pollCan(line.round, { view, home: home.get().get(computer) ?? NO_HOME, asked: open.asking, chat: open.view, busy: drafts.get(open.place).sent !== null })
             problem = can.send ? '' : can.why || NOT_SENT
             if (can.send) ({ round } = line)
           }
         }
-      } catch (error) {
-        const view = viewOf(open.place.computer)
-        problem = view === undefined || linkOf(view) === null ? NOT_SENT : wordsOf(error)
+        // Forgotten meanwhile.
+        const entry = drafts.get(open.place).polls[anchor]
+        if (entry === undefined) return
+        const answers = round === null ? [] : answersOf(round, entry)
+        const { live } = open
+        if (live === null || answers.every(({ given }) => given === null)) return drafts.fill(open.place, anchor, { checking: false, problem })
+        const text = answerText(answers)
+        const mark = markOf(eventsOf(open).events, open.queue.items, text)
+        const going = drafts.answer(open.place, live, anchor, text, mark.after === null && open.earlier !== 0 ? null : mark)
+        draw()
+        await going
+      } finally {
+        leave()
+        draw()
       }
-      // Forgotten meanwhile.
-      const entry = drafts.get(open.place).polls[anchor]
-      if (entry === undefined) return draw()
-      const answers = round === null ? [] : answersOf(round, entry)
-      if (answers.every(({ given }) => given === null)) {
-        drafts.fill(open.place, anchor, { checking: false, problem })
-        return draw()
-      }
-      const text = answerText(answers)
-      const mark = markOf(eventsOf(open).events, open.queue.items, text)
-      const going = drafts.answer(open.place, live, anchor, text, mark.after === null && open.earlier !== 0 ? null : mark)
-      draw()
-      await going
     },
     /** Continue of a closed chat: worfy starts its Session again. Answers where the chat is from now on. */
     async resume(at: ChatPlace): Promise<ChatPlace> {

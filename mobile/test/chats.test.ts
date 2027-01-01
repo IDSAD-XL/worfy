@@ -917,18 +917,78 @@ describe('a round of questions', () => {
   const entryOf = (phone: Phone, anchor: string, at = place()) => phone.drafts.get(at).polls[anchor]
   const waits = (words: string = WORDS): void => desk.show([live(ONE)], { [ONE]: words })
 
-  async function chat(how: Partial<Waits> = {}): Promise<{ phone: Phone; anchor: string }> {
+  async function chat(how: Partial<Waits> = {}): Promise<{ phone: Phone; anchor: string; leave: () => void }> {
     desk.run(ONE)
     waits()
     desk.write(ONE, asks('Ask me'), says(ROUND, 'round'))
     const phone = await linked(how)
-    phone.chats.open(place())
+    const leave = phone.chats.open(place())
     await settled(phone)
     await until(() => expect(phone.chats.get(place())).toMatchObject({ asked: WORDS, round: 'here' }))
     const { anchor } = pollIn(phone)
     phone.drafts.fill(place(), anchor, FILLED)
-    return { phone, anchor }
+    return { phone, anchor, leave }
   }
+
+  it('is answered though its page is left while the phone looks once more, and the chat is let go then', async () => {
+    const { phone, anchor, leave } = await chat()
+    const follows = desk.calls('agent.follow')
+    const going = phone.chats.answer(place(), anchor)
+    leave()
+    await going
+    expect(desk.sent).toEqual([ANSWER])
+    expect(entryOf(phone, anchor)).toMatchObject({ checking: false, problem: '' })
+    // Nobody looks at it any more: the computer is told so, once.
+    await until(() => expect(desk.calls('agent.follow')).toBe(follows + 1))
+  })
+
+  it('is answered though another chat is opened over it meanwhile, which begins its reads anew', async () => {
+    const { phone, anchor } = await chat()
+    desk.run(TWO)
+    desk.write(TWO, says('In two.'))
+    desk.show([live(ONE), live(TWO)], { [ONE]: WORDS })
+    const going = phone.chats.answer(place(), anchor)
+    phone.chats.open(place(TWO))
+    await going
+    expect(desk.sent).toEqual([ANSWER])
+  })
+
+  it('answered at the computer while its page was left gets nothing, and the chat is let go too', async () => {
+    const { phone, anchor, leave } = await chat()
+    const follows = desk.calls('agent.follow')
+    desk.write(ONE, asks(ANSWER.replace('yes, as you advise', 'no, not as you advise')))
+    const going = phone.chats.answer(place(), anchor)
+    leave()
+    await going
+    expect(desk.sent).toEqual([])
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: '' })
+    await until(() => expect(desk.calls('agent.follow')).toBe(follows + 1))
+  })
+
+  it('gets nothing after a look that took too long, and nothing in a chat that `/clear` began anew meanwhile', async () => {
+    const { phone, anchor } = await chat()
+    const now = Date.now
+    desk.late.set('agent.controls', () => void vi.spyOn(Date, 'now').mockImplementation(() => now() + 60_000))
+    await phone.chats.answer(place(), anchor).finally(() => vi.restoreAllMocks())
+    expect(desk.sent).toEqual([])
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: expect.stringContaining('Not sent in time') })
+    desk.late.set('agent.controls', () => (desk.late.clear(), desk.rename(desk.run(ONE), TWO, true)))
+    await phone.chats.answer(place(), anchor)
+    expect(desk.sent).toEqual([])
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: expect.stringContaining('begun anew') })
+  })
+
+  it('with the connection lost while the phone looks goes nowhere, and says so', async () => {
+    const { phone, anchor, leave } = await chat({ short: 0 })
+    desk.held.set('agent.controls', new Promise(() => undefined))
+    const going = phone.chats.answer(place(), anchor)
+    leave()
+    await until(() => expect(desk.calls('agent.controls')).toBeGreaterThan(1))
+    goOffline()
+    await going
+    expect(desk.sent).toEqual([])
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: NOT_SENT })
+  })
 
   it('is answered by one message, and the poll of the window reads the same answers in it', async () => {
     const { phone, anchor } = await chat()

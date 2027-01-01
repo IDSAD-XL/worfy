@@ -56,25 +56,28 @@ export function isAsked(asked: string, round: Pick<Round, 'questions'>): boolean
 
 ## 4. Перед отправкой чат читается ещё раз
 
-Code: `mobile/src/data/chats.ts:808-820` · key lines: 808, 814, 816, 818
+Code: `mobile/src/data/chats.ts:861-876` · key lines: 861, 863, 871, 872, 874
 
 ```ts
-        await Promise.all([asks(open, live, run), next(open, run)])
-        if (open.run !== run || open.live !== live) problem = NOT_SENT
-        else {
+      const leave = hold(open)
+      try {
+        let problem = await readAgain(open)
+        let round: Round | null = null
+        const { computer } = open.place
+        const view = viewOf(computer)
+        if (problem === '' && view !== undefined) {
           look(open)
           const line = open.view.lines.find((one) => one.kind === 'poll' && one.anchor === anchor)
           // What else became of it, its card says.
           if (line?.kind === 'poll' && line.stands.is === 'open') {
-            const { computer } = open.place
-            const can = pollCan(line.round, { view: viewOf(computer)!, home: home.get().get(computer) ?? NO_HOME, asked: open.asking, chat: open.view, busy: drafts.get(open.place).sent !== null })
+            const can = pollCan(line.round, { view, home: home.get().get(computer) ?? NO_HOME, asked: open.asking, chat: open.view, busy: drafts.get(open.place).sent !== null })
             problem = can.send ? '' : can.why || NOT_SENT
             if (can.send) ({ round } = line)
           }
         }
 ```
 
-- Что делает: дочитывает чат и отправляет ответ, только если раунд всё ещё открыт и на него можно отвечать. Иначе карточка сама говорит «Already answered», а заполненное остаётся на виду.
+- Что делает: держит чат открытым, даже если человек ушёл со страницы (`hold`), дочитывает его и отправляет ответ, только если раунд всё ещё открыт и на него можно отвечать. Иначе карточка сама говорит «Already answered», а заполненное остаётся на виду.
 - Почему здесь: Ticket требует «Already answered», когда на компьютере ответили раньше.
 - Без него: агент получил бы два ответа на один раунд.
 - Требование: [Готово, когда](../issues/26-poll-и-карточки-ответа-в-чате.md#готово-когда)
@@ -97,7 +100,7 @@ Code: `mobile/src/data/chats.ts:808-820` · key lines: 808, 814, 816, 818
    - Строки: `mobile/src/data/polls.ts:49-56`
 2. Человек заполнил раунд на телефоне, а на компьютере уже ответили. Что произойдёт по «Send answers»?
    - Ответ: телефон дочитает чат, увидит, что раунд не открыт, и ничего не отправит. Карточка покажет ответ с компьютера и отдельно то, что не ушло.
-   - Строки: `mobile/src/data/chats.ts:808-820`
+   - Строки: `mobile/src/data/chats.ts:861-876`
 3. Человек нажал вариант, а в поле остались его слова. Что станет ответом?
    - Ответ: вариант. Слова считаются, только пока ни одна кнопка не нажата.
    - Строки: `src/shared/polls/draft.ts:24-31`
