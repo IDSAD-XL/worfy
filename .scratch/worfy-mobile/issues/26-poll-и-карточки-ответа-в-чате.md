@@ -17,11 +17,16 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 ## Готово, когда
 
-- [ ] раунд из пяти вопросов: варианты, своё слово, Advice, черновик после ухода из чата;
-- [ ] текст ответа на poll окно worfy прочитало как ответ;
-- [ ] начало раунда дальше прочитанного куска: чат дочитывает его сам;
-- [ ] на poll ответили на компьютере, пока он открыт на телефоне, — «Already answered».
+- [x] раунд из пяти вопросов: варианты, своё слово, Advice, черновик после ухода из чата;
+  - evidence: test-run pass · `xcodebuild test-without-building -only-testing:HandsUITests/PollTest` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
+- [x] текст ответа на poll окно worfy прочитало как ответ;
+  - evidence: test-run pass · `npm test --prefix mobile` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
+- [x] начало раунда дальше прочитанного куска: чат дочитывает его сам;
+  - evidence: test-run pass · `xcodebuild test-without-building -only-testing:HandsUITests/PollTest` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
+- [x] на poll ответили на компьютере, пока он открыт на телефоне, — «Already answered».
+  - evidence: test-run pass · `xcodebuild test-without-building -only-testing:HandsUITests/PollTest` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+  - evidence: gate pass · `gate fast` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
 
 ## Итог
 
@@ -34,7 +39,9 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 - Simulator, `ChatTest`, `ProjectsTest`, `NeedsTest`, `OverviewTest`, `BackTest`: 43 теста зелёные;
 - сняты все состояния poll-а и карточка вопроса в чате: светлая тема, тёмная и крупный текст;
 - `--repeats 9` четырёх изменённых файлов `mobile/test/`: 125 тестов, exit 0;
-- мутации: без `stands.is === 'open'` краснеют 4 теста, без `isAsked` и с `SEEK = 0` ещё 4.
+- мутации: без `stands.is === 'open'` краснеют 4 теста, без `isAsked` и с `SEEK = 0` ещё 4;
+- gate fast: первый запуск красный на трёх чужих тестах (`assistant-session-claude`, `docs-folder-later`, `pr-review-agent`), рядом
+  работал Simulator. Отдельно они зелёные, второй полный запуск на том же commit-е зелёный.
 
 Решения:
 - Ответ уходит только в раунд, который компьютер показывает ждущим. Такой пункт появляется в конце хода агента, до этого карточку можно
