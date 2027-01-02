@@ -3,13 +3,16 @@
 //
 // What a UI test writes decides what becomes of it: «Refuse this» is refused, «Lose this» ends the connection before the answer and
 // never arrives. In the scene `talks` the agent of the first chat goes on speaking; in `long` the file of it has 1 MB; in `lines` a
-// message and a file in an answer have 5,000 lines each; in `leaves` the computer is gone a few seconds after a chat was read.
+// message and a file in an answer have 5,000 lines each; in `leaves` the computer is gone a few seconds after a chat was read. In
+// `polls` three chats wait with a round of questions: one of five, one that somebody at the computer answers in the moment in which the
+// phone does, and one whose round lies above what the phone reads at once.
 import type { z } from 'zod'
 import type { AgentEvent, QueueSnapshot } from '../../../src/shared/agent/events'
 import type { agentControls, agentFollow, agentSend } from '../../../src/shared/ipc/agent'
 import type { claudeHomeTranscript } from '../../../src/shared/ipc/claude-home'
 import type { HomeChat, HomeProject } from '../../../src/shared/ipc/home'
 import type { SessionNodeView } from '../../../src/shared/ipc/sessions'
+import { answerText, isAnswer } from '../../../src/shared/polls/answer'
 
 type Answer<C extends { output: z.ZodType }> = z.input<C['output']>
 
@@ -57,6 +60,30 @@ const asked = (question: string, answer: string) => (at: number): AgentEvent[] =
 const TABLE = '| Order | Now | With the filter |\n|---|--:|--:|\n| The newest first | 420 ms | 35 ms |\n| By the state of the return | 510 ms | 40 ms |\n| By the name of the buyer | 1 300 ms | 55 ms |'
 const CODE = "```ts\nexport const open = (all: readonly Return[]) => all.filter(({ state }) => state !== 'done').sort(newestFirst)\n\nconst newestFirst = (a: Return, b: Return) => b.at - a.at\n```"
 
+const q = (n: number, title: string, body: string, advice: string): string => `\u2753 **Q${n}** - **${title}**: ${body}\n\n\u27a1\ufe0f ${advice}`
+/** The rounds of questions, by the Node of their chat: home.ts says of the same ones that they wait. */
+export const ROUNDS = {
+  'returns-orchestrator': q(1, 'A return after 30 days', 'do we refuse it, or does the shop decide each time?', 'The shop decides: there are four in a month.'),
+  money: [
+    'I read how a refund is made. Five things are open.\n\n' + q(1, 'Where the money goes', 'the buyer paid in one of three ways.\n\n- (a) **Back to the card** \u2014 takes three days\n- (b) **To the balance of the shop** \u2014 at once, and it stays with us\n- (c) **The buyer chooses** \u2014 one more page', '(c): nobody likes to be asked twice, and the page is there already.'),
+    q(2, 'The mail', 'does the buyer get one when the money is on its way?', 'Yes, with the day it comes.'),
+    q(3, 'Who starts it', 'who presses the button?\n\n- (a) the shop\n- (b) the buyer', '(a) the shop, after it has seen the parcel.'),
+    q(4, 'Old orders', 'what happens with those that were paid before `v2`?', 'We leave them: a person looks at each.'),
+    q(5, 'The name of the page', 'what stands over it?', '\u201cYour money\u201d. \u201cRefund\u201d is a word of the bank.'),
+  ].join('\n\n---\n\n'),
+  raced: [q(1, 'The paper', 'which one does the label need?\n\n- (a) A6\n- (b) A5', '(a) A6, it fits every parcel.'), q(2, 'The printer at home', 'do we say that one is needed?', 'Yes, before the order is paid.')].join('\n\n---\n\n'),
+  far: q(1, 'The night', 'does the export run at night?', 'Yes, at three.'),
+}
+/** Of a round that somebody answers at the computer: two questions, and another answer than the first advice. */
+const RACED = answerText([
+  { n: 1, title: 'The paper', given: { kind: 'option', letter: 'b', label: 'A5' } },
+  { n: 2, title: 'The printer at home', given: { kind: 'yes' } },
+])
+const MONEY = (): AgentEvent[] => script(26, me('The refund gets a page of its own. Ask me what is open.'), step('Read', { file_path: 'src/refund/make.ts' }), step('Grep', { pattern: 'refund' }, 2), says(ROUNDS.money))
+const PAPER = (): AgentEvent[] => script(31, me('The label is printed at home. Ask me what you need.'), step('Read', { file_path: 'src/label/print.ts' }), says(ROUNDS.raced))
+/** More than one read of its file stands under the round. */
+const FAR = (): AgentEvent[] => script(600, me('The export gets a time of its own.'), says(ROUNDS.far), ...Array.from({ length: 80 }, (_, n) => says(`Report ${n + 1} of the night.\n\n${'The export wrote its rows and found nothing that is missing. '.repeat(160)}`)))
+
 const LIST = (): AgentEvent[] =>
   script(
     74,
@@ -85,8 +112,8 @@ const MAIL = (): AgentEvent[] =>
   script(
     60,
     me('Write the mail that says that the money is on its way.'),
-    step('Skill', { skill: 'grilling' }, 1),
-    says('Two texts are ready.\n\n\u2753 **Q1** - **Which one goes out**: the short one, or the one that names the day the money comes?\n\n\u27a1\ufe0f The one that names the day.'),
+    step('Skill', { skill: 'brainstorm' }, 1),
+    says('Two texts are ready, a short one and one that names the day the money comes.'),
   )
 const LABEL = (): AgentEvent[] => script(9, me('The label is printed at home, in A6.'), step('Read', { file_path: 'src/label/print.ts' }), says('The printer needs its own format. I install the package that knows it.'))
 const LEAD = (): AgentEvent[] =>
@@ -95,6 +122,7 @@ const LEAD = (): AgentEvent[] =>
     me('Start Wave 4.'),
     step('Bash', { command: 'epic-status returns' }, 2),
     says('Wave 4 has six Tickets. Two are in work:\n\n- **18**, the list of returns\n- **19**, a return is undone\n\nThe label waits for the printer, so it goes last.'),
+    says(ROUNDS['returns-orchestrator']),
     helper('The list of returns', null),
     helper('A return is undone', null),
   )
@@ -134,6 +162,8 @@ const LINES = (): AgentEvent[] => {
 
 const RESULT: AgentEvent = { type: 'result', subtype: 'success', isError: false, error: null, text: null, costUsd: 0, durationMs: 1, numTurns: 1, usage: { inputTokens: 1, outputTokens: 1, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, terminalReason: null, interrupted: false }
 
+const OF_A_ROUND: Readonly<Record<string, () => AgentEvent[]>> = { money: MONEY, raced: PAPER, far: FAR }
+
 interface Made {
   file: AgentEvent[]
   busy: boolean
@@ -157,9 +187,11 @@ export function madeChats(kind: string, { push, drop, lose, list }: Around): Rec
   const fileOf = (session: string): string => session.replace(/^live-/, '00000000-')
   function chatOf(session: string): Made {
     const name = fileOf(session)
+    // Nothing was said yet in one that was just begun (new-session.ts).
+    if (name.startsWith('00000000-new-') && !chats.has(name)) chats.set(name, { file: [], busy: false, queue: { items: [], paused: false } })
     const known = chats.get(name)
     if (known !== undefined) return known
-    const file = name.endsWith('-list') ? (kind === 'long' ? long(1_000_000) : kind === 'lines' ? LINES() : LIST()) : name.endsWith('-mail') ? MAIL() : name.endsWith('-label') ? LABEL() : name.endsWith('-orchestrator') ? LEAD() : OLD()
+    const file = name.endsWith('-list') ? (kind === 'long' ? long(1_000_000) : kind === 'lines' ? LINES() : LIST()) : name.endsWith('-mail') ? MAIL() : name.endsWith('-label') ? LABEL() : name.endsWith('-orchestrator') ? LEAD() : (OF_A_ROUND[name.replace('00000000-', '')] ?? OLD)()
     const made = { file, busy: (name.endsWith('-list') && kind !== 'long' && kind !== 'lines') || name.endsWith('-orchestrator'), queue: { items: [], paused: false } }
     chats.set(name, made)
     return made
@@ -193,6 +225,17 @@ export function madeChats(kind: string, { push, drop, lose, list }: Around): Rec
     talks ??= setInterval(() => both(session, { type: 'text', text: `Message ${(said += 1)} of the agent, while nobody asks for it.`, messageId: id('live'), parentToolUseId: null, synthetic: false }), 400)
   }
 
+  let looks = 0
+  /** What the person says reaches the agent; a round of questions waits no more then. */
+  function hears(session: string, said: string): void {
+    chatOf(session).file.push({ type: 'notice', kind: 'user', text: said, at: Date.now() })
+    tell(session, { type: 'prompt', text: said })
+    list('returns-shop', (project) => {
+      const asks = project.asks.filter(({ target }) => target.kind !== 'session' || target.sessionId !== session || target.requestId !== undefined)
+      return { ...project, asks, counts: { ...project.counts, waits: project.counts.waits - project.asks.length + asks.length } }
+    })
+  }
+
   return {
     'agent.follow': ({ sessions }): Answer<typeof agentFollow> => {
       const [first] = sessions as string[]
@@ -201,6 +244,8 @@ export function madeChats(kind: string, { push, drop, lose, list }: Around): Rec
     },
     'agent.controls': ({ sessionId }): Answer<typeof agentControls> => {
       const { busy, queue } = chatOf(String(sessionId))
+      // The phone looks once more before its answer goes: somebody was faster by then.
+      if (sessionId === 'live-raced' && (looks += 1) === 2) hears('live-raced', RACED)
       return { settings: { model: null, effort: null, permissionMode: 'default' }, queue, turn: busy }
     },
     'agent.send': ({ sessionId, text }): Answer<typeof agentSend> => {
@@ -216,9 +261,8 @@ export function madeChats(kind: string, { push, drop, lose, list }: Around): Rec
         return {}
       }
       setTimeout(() => {
-        chatOf(session).file.push({ type: 'notice', kind: 'user', text: said, at: Date.now() })
-        tell(session, { type: 'prompt', text: said })
-        answer(session, `You wrote: ${said}\n\nI look at it now, and say here what I find.`)
+        hears(session, said)
+        answer(session, isAnswer(said) ? 'Thank you. I write it down and go on.' : `You wrote: ${said}\n\nI look at it now, and say here what I find.`)
       }, 150)
       return {}
     },

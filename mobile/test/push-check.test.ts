@@ -13,22 +13,25 @@ const sender = 'ab'.repeat(32)
 
 /**
  * An iPhone behind xcrun. `tells`: what the file of the app holds each time it is copied; the last one stays. `locked`: from which
- * start on the phone lets no app start, 1 for the first.
+ * start on the phone lets no app start, 1 for the first. `slow`: so many copies find the file after the start that takes it away.
  */
-function madePhone({ tells = [{ key, device: 'cd'.repeat(32) }], locked = Infinity, onCopy = () => undefined }: { tells?: (object | null)[]; locked?: number; onCopy?: () => void } = {}) {
+function madePhone({ tells = [{ key, device: 'cd'.repeat(32) }], locked = Infinity, slow = 0, onCopy = () => undefined }: { tells?: (object | null)[]; locked?: number; slow?: number; onCopy?: () => void } = {}) {
   const phone = { starts: [] as boolean[], file: false, folder: '' }
   const said = [...tells]
+  let late = 0
   const run: Run = (args) => {
     if (args.includes('launch')) {
       const check = args.includes('--environment-variables')
       phone.starts.push(check)
       if (phone.starts.length >= locked) return { status: 1, stdout: '', stderr: 'the device is locked\n' }
-      phone.file = check
+      phone.file = check || slow > 0
+      late = check ? Infinity : slow
     } else {
       const to = args.at(-1)!
       phone.folder = dirname(to)
       const now = said.length > 1 ? said.shift() : said[0]
       onCopy()
+      if (late-- === 0) phone.file = false
       if (!phone.file || now === null || now === undefined) return { status: 1, stdout: '', stderr: 'no such file' }
       writeFileSync(to, JSON.stringify(now))
     }
@@ -71,6 +74,12 @@ describe('the key and the device token of the phone', () => {
     expect(phone).toMatchObject({ starts: [true, false], file: false })
     expect(existsSync(phone.folder)).toBe(false)
     expect(signals.eventNames()).toEqual([])
+  })
+
+  it('are taken from a phone so slow that the file goes only some looks after the start', async () => {
+    const { phone, run } = madePhone({ slow: 4 })
+    expect(await secrets(run)).toEqual({ key, device: 'cd'.repeat(32) })
+    expect(phone).toMatchObject({ starts: [true, false], file: false })
   })
 
   it('leave nothing behind when something breaks on the way', async () => {

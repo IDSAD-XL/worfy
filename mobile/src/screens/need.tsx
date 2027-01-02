@@ -7,17 +7,17 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import type { HomeAsk, HomeProjectShown } from '../../../src/shared/home/read'
+import type { HomeAsk } from '../../../src/shared/home/read'
 import { ageOf } from '../../../src/shared/home/words'
 import type { Pages } from '../App'
 import { isRunning, resumeShown, unsureWords } from '../data/asks'
-import { type ComputerHome, projectOf } from '../data/home'
+import { projectOf } from '../data/home'
 import { needIn } from '../data/need-words'
-import { type Answer, type AskPlace, askPlace, keyOf, type NeedPlace, type Way } from '../data/needs'
-import { chatsPage, isOld, type NeedRow, saysAll, type Stands, standsOf } from '../data/projects'
+import { type AskPlace, askPlace, keyOf, type Way } from '../data/needs'
+import { chatsPage, isOld, standsOf } from '../data/projects'
 import { roundOf, standing, whose } from '../data/queue'
 import { home as lists, useNow, useProject } from '../data/use-home'
-import { needs, usePicks, useReply, useRequest } from '../data/use-needs'
+import { needs, usePicks, useReply } from '../data/use-needs'
 import { useQueue, useTicket, ways } from '../data/use-queue'
 import { BarButton } from '../kit/bar-button'
 import { Button } from '../kit/button'
@@ -27,12 +27,9 @@ import { Problem } from '../kit/problem'
 import { Row } from '../kit/row'
 import { TONE_COLOR } from '../kit/sign'
 import { Words } from '../kit/words'
-import type { ComputerView } from '../link/computers'
 import { useLinks } from '../link/use-computers'
-import { wordsFor } from '../link/words'
-import { PermissionAnswers, PermissionShown } from './needs/cards/permission'
-import { QuestionAnswers, QuestionShown } from './needs/cards/question'
-import { AlreadyAnswered, ChatClosed, NotInTheList, ReplyShown, TicketSent } from './needs/cards/reply'
+import { AlreadyAnswered, NotInTheList, ReplyShown, TicketSent } from './needs/cards/reply'
+import { type Parts, ReadOnly, Request } from './needs/cards/request'
 import { ResumeAnswers, ResumeAsked } from './needs/cards/resume'
 import { TicketAnswers, TicketAsked } from './needs/cards/ticket'
 import { OldList, OnTheComputer, useGone } from './project'
@@ -99,7 +96,7 @@ function Thing({ navigation, route, onward }: Screen & { onward: ReactNode }) {
   const { node, session, title } = waits.kind === 'ticket' ? (chatsPage(project, null).orchestrator?.chat ?? row) : row
   const chat = node !== null && (
     <Card>
-      <Row testID="open-chat" leads title="Open the chat" note={`${project.name}, ${title}`} onPress={() => navigation.navigate('Chat', { computer, project: id, node, session, title })} />
+      <Row testID="open-chat" leads title="Open the chat" note={`${project.name}, ${title}`} onPress={() => navigation.navigate('Chat', { computer, project: id, node, session, title, ...(waits.kind === 'poll' ? { poll: true } : {}) })} />
     </Card>
   )
   const place = askPlace(computer, id, need.ask)
@@ -141,81 +138,8 @@ function Thing({ navigation, route, onward }: Screen & { onward: ReactNode }) {
   )
 }
 
-interface Parts {
-  view: ComputerView
-  home: ComputerHome
-  project: HomeProjectShown
-  row: NeedRow
-  /** Whether it still waits, by the list of the computer. */
-  stands: Stands
-  chat: ReactNode
-  onward: ReactNode
-}
-
 /** Of a thing that is no request, that is over and that nothing was pressed for here. */
 const GONE = 'Somebody did it on the computer, or it does not wait for you any more.'
-
-/** With Read only there is no button and no field, and these words say why. */
-const ReadOnly = ({ view }: { view: ComputerView }) =>
-  view.state === 'on' && view.access === 'read' ? (
-    <Words look="small" color="muted" testID="need-note-access">
-      {wordsFor(view).long}
-    </Words>
-  ) : null
-
-/** A permission or a question: what it asks, the way to its chat, and its answer at the end, where the thumb is. */
-function Request({ place, view, home, project, row, stands, chat, onward }: Parts & { place: NeedPlace }) {
-  const { computer, session, request: id } = place
-  const old = isOld(view, home)
-  // The computer sends only the first of many things that wait: what is not among them may wait all the same.
-  const cut = !saysAll(project) || project.counts.waits > project.asks.length
-  const { end, request, problem, again } = useRequest(view, place, stands === 'waits', old || cut)
-  /** The long texts of the request that are open: while one is not, nobody can allow it. */
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
-  const reply = useReply(place)
-  const picks = usePicks(place) ?? []
-  useEffect(() => () => needs.read({ computer, session, request: id }), [computer, session, id])
-  const failed = reply?.state === 'failed'
-  // With Read only there is no button and no field: the words of the page say why. By an old list nothing is pressed.
-  const asks = end === null && (reply === undefined || failed)
-  const may = asks && view.access === 'all'
-  const disabled = view.state !== 'on' || old
-  // Nothing stands between the field of a question and its Send.
-  const fields = may && request?.type === 'question_request'
-  const answer = (given: Answer, words: string): void => needs.answer(place, given, words)
-  const Ended = end === 'closed' ? ChatClosed : AlreadyAnswered
-  return (
-    <>
-      {request === undefined || request === null ? (
-        <Words testID="need-text">{row.line}</Words>
-      ) : request.type === 'permission_request' ? (
-        <PermissionShown request={request} opened={opened} onOpen={(text) => setOpened(new Set(opened).add(text))} />
-      ) : (
-        <QuestionShown request={request} picks={picks} disabled={disabled} onPick={may ? (next) => needs.pick(place, next) : null} onAnswer={answer} />
-      )}
-      {!fields && chat}
-      <OldList view={view} home={home} />
-      {reply !== undefined && !failed && <ReplyShown reply={reply} name={view.name} onUndo={() => needs.undo(place)} />}
-      {end !== null && (reply === undefined || failed) && <Ended words={reply?.words} />}
-      {!asks && onward}
-      {asks && (
-        <>
-          <Problem text={failed ? reply.problem : ''} testID="need-problem" />
-          {request === null && <OnTheComputer view={view} project={project} />}
-          {request === undefined && problem !== '' && (
-            <View>
-              <Problem text={`${view.name} does not say what it asks: ${problem}`} testID="need-unread" />
-              <Button title="Try again" look="plain" onPress={again} />
-            </View>
-          )}
-          {request !== undefined && request !== null && <ReadOnly view={view} />}
-          {request !== undefined && request !== null && may && (request.type === 'permission_request' ? <PermissionAnswers request={request} opened={opened} disabled={disabled} onAnswer={answer} /> : <QuestionAnswers request={request} picks={picks} disabled={disabled} onAnswer={answer} />)}
-        </>
-      )}
-      {fields && chat}
-    </>
-  )
-}
 
 /** What a thing that is no request can be asked now, and what became of its answer. */
 function useAsk(place: AskPlace, { view, home, stands }: Pick<Parts, 'view' | 'home' | 'stands'>) {

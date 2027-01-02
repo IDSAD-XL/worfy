@@ -56,10 +56,22 @@ it('shows what waits on all made-up computers in one list, two presses from the 
   expect(output).toContain('Executed 9 tests, with 0 failures')
 })
 
+it('answers a round of questions in its chat, and sends nothing to one that was answered at the computer', async () => {
+  const { status, output } = await hands('PollTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 4 tests, with 0 failures')
+})
+
 it('goes back from every page by a sign without words, which iOS draws once, and with the finger from the edge', async () => {
   const { status, output } = await hands('BackTest')
   expect(status, output).toBe(0)
   expect(output).toContain('Executed 2 tests, with 0 failures')
+})
+
+it('begins a chat on the chosen model, makes no second one when something fails, and interrupts one by its menu', async () => {
+  const { status, output } = await hands('NewSessionTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 6 tests, with 0 failures')
 })
 
 /** What `simctl` does to the app in the Simulator of these tests. */
@@ -147,7 +159,7 @@ it('writes to a chat of a real LinkService, once, and reads what the agent answe
   await phone('testTheAppIsLinkedAndFindsTheComputerAgain', { ADDRESS: `127.0.0.1:${bench.portOf(desk.machine)}`, CODE: code, NAME: 'desk', WORDS: 'Access is off' })
   desk.machine.service.settings.setLevel(desk.machine.service.linkedMachines()[0]!.id, 'all')
   await phone('testAChatIsWrittenTo', { PROJECT: 'returns-shop', CHAT: 'Words of the mails, ', BEFORE: 'Three of them.', SAY: 'Write the first one', ANSWER: 'The first one is written.' })
-  expect(desk.sent).toEqual(['Write the first one'])
+  expect({ sent: desk.sent, refused: desk.refused, calls: desk.calls('agent.send') }).toEqual({ sent: ['Write the first one'], refused: [], calls: 1 })
 })
 
 it('is linked with a real LinkService, outlives a new installation, and is gone from the list of the computer after Forget', async () => {

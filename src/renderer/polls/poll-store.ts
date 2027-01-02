@@ -14,18 +14,10 @@
 import { create } from 'zustand'
 import { z } from 'zod'
 import type { Layout } from '../../shared/layout/types'
-import { ownWords, type GivenAnswer, type PollAnswer } from '../../shared/polls/answer'
-import type { Round } from '../../shared/polls/round'
+import { unsentOf, without, type FilledIn } from '../../shared/polls/draft'
 import type { Polls, PollState } from './read-polls'
 
-/** «Yes» or «No» to the advice, or the place of an option among the question's. */
-export type PollPick = 'yes' | 'no' | number
-
-export interface PollDraft {
-  /** The button pressed for each question, by its number. */
-  picks: Readonly<Record<number, PollPick>>
-  /** The person's own words for each question. They count while no button is pressed, and stay in sight while one is. */
-  words: Readonly<Record<number, string>>
+export interface PollDraft extends FilledIn {
   /** A poll answered in the chat is open again. */
   reopened: boolean
   /** A folded poll shows the message as it was written. */
@@ -298,35 +290,8 @@ export function forgetPollsInMemory(): void {
   usePollDrafts.setState(readStorage(), true)
 }
 
-type Question = Round['questions'][number]
-
-/** What the draft answers to `question`; null: nothing yet. */
-export function givenTo({ n, options }: Question, { picks, words }: Pick<PollDraft, 'picks' | 'words'>): GivenAnswer | null {
-  const pick = picks[n]
-  if (pick === 'yes' || pick === 'no') return { kind: pick }
-  const option = pick === undefined ? undefined : options[pick]
-  if (option !== undefined) return { kind: 'option', letter: option.letter, label: option.label }
-  const text = words[n] ?? ''
-  return text.trim() === '' ? null : { kind: 'own', text }
-}
-
 /** Whether the poll shows its questions to answer; else it is folded to a line. */
 export const isOpen = (state: PollState, draft: Pick<PollDraft, 'sending' | 'reopened'>): boolean => draft.sending !== 'sent' && (state.kind === 'open' || (state.kind === 'chat' && state.last && draft.reopened))
-
-/** `record` without question `n`. */
-export const without = <T>(record: Readonly<Record<number, T>>, n: number): Record<number, T> =>
-  Object.fromEntries(Object.entries(record).filter(([each]) => Number(each) !== n))
-
-/** The draft as the answers of the whole round, the questions left out among them. */
-export const answersOf = ({ questions }: Pick<Round, 'questions'>, draft: Pick<PollDraft, 'picks' | 'words'>): PollAnswer[] =>
-  questions.map((question) => ({ n: question.n, title: question.title, given: givenTo(question, draft) }))
-
-/** An answer as the message holds it: its own words without the space around them. */
-const asSent = (given: GivenAnswer | null | undefined): string => JSON.stringify(given?.kind === 'own' ? { ...given, text: ownWords(given.text) } : given)
-
-/** What is filled in and is in no answer that went: `answers` are the ones the history has, null without. */
-export const unsentOf = (round: Pick<Round, 'questions'>, draft: PollDraft, answers: readonly PollAnswer[] | null): PollAnswer[] =>
-  answersOf(round, draft).filter(({ given }, at) => given !== null && asSent(given) !== asSent(answers?.[at]?.given))
 
 /** The history has the answers of these polls of `session`: what was filled in for them is not kept any more, but for what no answer says. */
 export function settlePolls(session: string, polls: Polls): void {
@@ -338,12 +303,6 @@ export function settlePolls(session: string, polls: Polls): void {
     return (draft.message === null ? unsentOf(round, draft, state.answers).length === 0 : state.said.includes(draft.message)) ? [key] : []
   })
   drop(settled)
-}
-
-/** «Yes» for every question that has advice and no answer yet: «Yes to all advice». */
-export function yesToAll({ questions }: Pick<Round, 'questions'>, draft: Pick<PollDraft, 'picks' | 'words'>): PollDraft['picks'] {
-  const empty = questions.filter((question) => question.advice !== '' && givenTo(question, draft) === null)
-  return { ...draft.picks, ...Object.fromEntries(empty.map(({ n }) => [n, 'yes' as const])) }
 }
 
 // A quit or a reload goes before the timer fires: the answers are written as the page goes.

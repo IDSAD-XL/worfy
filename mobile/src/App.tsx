@@ -6,6 +6,7 @@ import { useColorScheme } from 'react-native'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import type { Act } from './data/autopilot'
+import type { ChatPlace } from './data/chats'
 import { waitWords } from './data/projects'
 import { useChatLife } from './data/use-chat'
 import { type Place, useHomeLife } from './data/use-home'
@@ -19,19 +20,27 @@ import { computers, useLinkLife, useLinks } from './link/use-computers'
 import { usePresses } from './push/use-push'
 import { AutopilotScreen } from './screens/autopilot'
 import { ChatScreen } from './screens/chat'
+import { ChatMenuScreen } from './screens/chat-menu'
 import { ComputerScreen, ForgetScreen } from './screens/computer'
 import { ComputersScreen } from './screens/computers'
 import { HomeScreen, homeTitle } from './screens/home'
 import { LinkScreen } from './screens/link'
 import { NeedScreen } from './screens/need'
+import { NewSessionScreen } from './screens/new-session'
 import { OverviewScreen } from './screens/overview'
 import { ProjectScreen } from './screens/project'
 import { ProjectsScreen } from './screens/projects'
 
+/** From a page over the tabs to that of a Project, with the list of them under it. */
+interface ToProject {
+  screen: 'Project'
+  initial: false
+  params: Place & { name: string }
+}
 /** The pages and what each is opened with. */
 export type Pages = {
   /** The tabs, or the page of a phone without a computer. Every page but the first of a tab and that of a Project stands over them. */
-  Home: undefined
+  Home: { screen: 'ProjectsTab'; params: ToProject } | undefined
   Overview: undefined
   Projects: undefined
   Computers: undefined
@@ -41,15 +50,20 @@ export type Pages = {
   /** `name` and `title`: the title until the page has its own. */
   Project: Place & { name: string }
   Autopilot: Place & { act: Act }
-  /** `node`: of a chat worfy runs now. `session`: the id its history is read by. A chat has one of them at least, most often both. */
-  Chat: Place & { node: string | null; session: string | null; title: string }
+  NewSession: Place
+  ChatMenu: ChatPlace & { title: string }
+  /**
+   * `node`: of a chat worfy runs now. `session`: the id its history is read by. A chat has one of them at least, most often both.
+   * `poll`: the page opens at the round of questions that waits in it.
+   */
+  Chat: Place & { node: string | null; session: string | null; title: string; poll?: boolean }
   /** `ask`: the id of one thing that waits. */
   Need: Place & { ask: string }
 }
 const Stack = createNativeStackNavigator<Pages>()
 /** The way back is a sign without words: iOS 27 draws one with words a second time once the page is gone (uitests/Tests/BackTest.swift). */
 const BARS = { headerLargeTitleEnabled: true, headerBackButtonDisplayMode: 'minimal' } as const
-const Tab = createBottomTabNavigator<{ OverviewTab: undefined; ProjectsTab: undefined }>()
+const Tab = createBottomTabNavigator<{ OverviewTab: undefined; ProjectsTab: ToProject | undefined }>()
 
 /** The pages of a tab: its first one, and that of a Project, which keeps the tabs in sight. Both have the way to the computers. */
 const tabOf = (name: 'Overview' | 'Projects', first: ComponentType<NativeStackScreenProps<Pages, 'Overview'>> | ComponentType<NativeStackScreenProps<Pages, 'Projects'>>) => () => (
@@ -101,6 +115,8 @@ export function App() {
             <Stack.Screen name="Chat" component={ChatScreen} options={({ route }) => ({ title: route.params.title, headerLargeTitleEnabled: false, headerShadowVisible: false })} />
             <Stack.Screen name="Need" component={NeedScreen} options={{ title: '', headerLargeTitleEnabled: false }} />
             <Stack.Screen name="Autopilot" component={AutopilotScreen} options={sheetOptions(theme)} />
+            <Stack.Screen name="NewSession" component={NewSessionScreen} options={{ title: 'New Session', headerLargeTitleEnabled: false }} />
+            <Stack.Screen name="ChatMenu" component={ChatMenuScreen} options={sheetOptions(theme)} />
             <Stack.Screen name="Computers" component={ComputersScreen} />
             <Stack.Screen name="Link" component={LinkScreen} options={{ title: 'Link a computer' }} />
             <Stack.Screen name="Computer" component={ComputerScreen} options={({ route }) => ({ title: computers.get().computers.find(({ id }) => id === route.params.id)?.name ?? '' })} />

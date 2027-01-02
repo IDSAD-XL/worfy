@@ -79,24 +79,39 @@ final class ChatTest: DemoHands {
 
   func testAMessageGoesAndItsAnswerComes() throws {
     openChat("Words of the refund mail, ", scene: "1")
-    appears(element("poll-title"))
+    // The question that waits stands under the last line, with its answers.
+    let last = app.buttons["Decline, The agent goes on without an answer"]
+    appears(element("need-title"))
     XCTAssertFalse(send.isEnabled)
     write("The one that names the day")
     // The list went up with the keyboard.
-    isOverTheField(element("chat-need"))
+    isOverTheField(last)
     try shot("chat-written")
     send.tap()
     appears(own("The one that names the day"))
     holds(field, "")
     XCTAssertFalse(send.isEnabled)
     appears(text("I look at it now, and say here what I find."))
-    isOverTheField(element("chat-need"))
+    isOverTheField(last)
     try shot("chat-answer")
 
     // Several lines, and the end still stands over the field.
     write("One\nTwo\nThree\nFour\nFive\nSix")
-    isOverTheField(element("chat-need"))
+    isOverTheField(last)
     try shot("chat-lines")
+  }
+
+  func testAQuestionIsAnsweredInItsChat() throws {
+    openChat("Words of the refund mail, ", scene: "held")
+    let option = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'option' AND label BEGINSWITH 'The short one'")).firstMatch
+    reach(option)
+    option.tap()
+    // What was pressed can be taken back, and the card is the one of its own page.
+    reach(app.buttons["Undo"])
+    try shot("chat-question-held")
+    app.buttons["Undo"].tap()
+    appears(option)
+    XCTAssertTrue(app.buttons["Undo"].waitForNonExistence(timeout: 20))
   }
 
   /** As DemoTest does it for a field of one line. */
@@ -170,8 +185,11 @@ final class ChatTest: DemoHands {
     appears(field)
     XCTAssertEqual(field.label, "Message to the Orchestrator")
     try shot("chat-orchestrator")
+    // Its questions stand further up than its last lines: the row under them leads there.
     element("chat-need").tap()
-    appears(element("need-text"))
+    appears(element("poll"))
+    let seen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: element("poll"))
+    XCTAssertEqual(XCTWaiter().wait(for: [seen], timeout: 20), .completed)
   }
 
   /** Messages come by themselves, three in a second. */

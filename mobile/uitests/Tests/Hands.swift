@@ -20,7 +20,11 @@ class Hands: XCTestCase {
     let slow = XCTExpectedFailure.Options()
     slow.isStrict = false
     slow.issueMatcher = { $0.compactDescription.contains("Failed to terminate") }
+    // Also an expected failure ends a test that does not go on after one, and then the test counts as passed with nothing looked at
+    // (CI runs 53232043266 and 53256536909, 2027-01-02: the computer had heard nothing of a phone whose test had passed).
+    continueAfterFailure = true
     XCTExpectFailure("The Simulator was slow to say that the app has ended", options: slow) { app.terminate() }
+    continueAfterFailure = false
     XCTAssertTrue(app.wait(for: .notRunning, timeout: 20), "The app still runs")
   }
 
@@ -53,6 +57,16 @@ class Hands: XCTestCase {
 
   func appears(_ element: XCUIElement, _ seconds: TimeInterval = 20) {
     if !element.waitForExistence(timeout: seconds) { XCTFail("\(element) did not appear. \(page)") }
+  }
+
+  /**
+   * Taps `thing`, which leads to `next`. A slow Simulator loses a tap now and then while the page is still coming (CI run 53249266431,
+   * 2027-01-02): one that led nowhere, with the thing still there to be tapped, is done once more.
+   */
+  func tap(_ thing: XCUIElement, to next: XCUIElement) {
+    thing.tap()
+    if !next.waitForExistence(timeout: 20) && thing.exists && thing.isHittable { thing.tap() }
+    appears(next)
   }
 
   /** Taps a button once it can be tapped: the page of a slow machine hears the last letter after the test has typed it. */

@@ -25,12 +25,17 @@ import { claudeHomeTranscript } from '../../../src/shared/ipc/claude-home'
 import type { HomeChat } from '../../../src/shared/ipc/home'
 import { orchestratorOpen } from '../../../src/shared/ipc/orchestrator'
 import { sessionsResume } from '../../../src/shared/ipc/sessions'
+import { answerText } from '../../../src/shared/polls/answer'
+import { answersOf } from '../../../src/shared/polls/draft'
+import type { Round } from '../../../src/shared/polls/round'
 import type { Computers, ComputerView } from '../link/computers'
 import type { Transport } from '../link/transport'
 import { type ChatLine, chatLines, type NowLine } from './chat-lines'
-import { type Draft, type Drafts, markOf } from './drafts'
+import { type Draft, type Drafts, markOf, NOT_SENT } from './drafts'
 import { CODEX, type Folders } from './folders'
-import { type HomeStore, projectOf } from './home'
+import { type HomeStore, NO_HOME, projectOf } from './home'
+import { LATE_MS } from './needs'
+import { askedRound, isAsked, pollCan } from './polls'
 
 /** Where a chat is: the computer, the Project there, its Node on the Canvas while worfy runs it, and the id of its history. */
 export interface ChatPlace {
@@ -51,13 +56,19 @@ export interface ChatView {
   /** worfy runs it, so it can be written to; false: it is closed. null: not known yet. */
   runs: boolean | null
   now: NowLine | null
+  /** A turn runs. */
+  turn: boolean
+  /** The round of questions the computer says the chat waits with, in its words (polls.ts, askedRound); null: with none. */
+  asked: string | null
+  /** That round is not among the lines: it is looked for further up, or it was not found. */
+  round: 'here' | 'seeking' | 'missing'
   /** Why it could not be read, in words of the computer; else empty. */
   problem: string
   /** Its ids now: `/clear` gives it another history. */
   node: string | null
   session: string | null
 }
-export const NO_CHAT: ChatView = { lines: [], read: false, fresh: false, above: 'nothing', runs: null, now: null, problem: '', node: null, session: null }
+export const NO_CHAT: ChatView = { lines: [], read: false, fresh: false, above: 'nothing', runs: null, now: null, turn: false, asked: null, round: 'here', problem: '', node: null, session: null }
 
 /** What a phone keeps of a chat. */
 const KEEP: Keep = { events: 5_000, steps: 40, lists: 20, allSteps: 400, ended: false }
@@ -69,9 +80,13 @@ export const READ = { end: 512 * 1024, page: 512 * 1024, on: 1024 * 1024, pieces
 /** A page of tools alone holds no line to read: so many are read at once, at the most. */
 const PAGES = 3
 const LINES = 8
+/** So many pages are read by themselves for the beginning of a round of questions: 4 MB. */
+const SEEK = 8
 /** So many chats stay in memory after their page was left. */
 const LEFT = 4
 const NOT_THERE = 'This chat is not on the computer any more'
+const NOT_IN_TIME = 'Not sent in time. What you filled in stays here.'
+const BEGUN_ANEW = 'Not sent: this chat was begun anew.'
 
 /** Item by item, as src/shared/home/read.ts: one event of a newer worfy must not take the chat from the phone. */
 const each = <T extends z.ZodType>(one: T) => z.array(z.unknown()).transform((all) => all.flatMap((item): z.output<T>[] => {
@@ -111,6 +126,11 @@ interface Open {
   queue: { items: readonly QueuedMessage[]; paused: boolean }
   /** The message on its way that `view` has. */
   sent: Draft['sent']
+  /** The anchors of the rounds answered from this phone. */
+  mine: Set<string>
+  /** The round the computer says it waits with, and how many pages were read for it. */
+  asking: string | null
+  sought: number
   turn: boolean
   /** What the reads now are for: the connection with its access, and the id of the Session or of the history. */
   over: string | null
@@ -145,6 +165,11 @@ interface Early {
   event: AgentEvent
 }
 
+const unread = (place: ChatPlace): Open => ({
+  place, users: 0, root: null, live: null, known: false, was: new Map(), ahead: false, heard: null, chat: EMPTY_CHAT, older: [], earlier: null, cut: false, cursor: null, requests: [],
+  queue: { items: [], paused: false }, sent: null, mine: new Set(), asking: null, sought: 0, turn: false, over: null, run: {}, asked: null, reading: Promise.resolve(), read: false, fresh: false, paging: false, problem: '', folder: null, timer: undefined,
+  lines: chatLines(), view: NO_CHAT, stale: false,
+})
 const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 /** worfy runs no Session with the id it was asked for. */
 const isOver = (error: unknown): boolean => /No live Session /.test(wordsOf(error))
@@ -165,7 +190,7 @@ export function createChats({
   transport: Transport
   home: Pick<HomeStore, 'get' | 'subscribe'>
   folders: Folders
-  drafts: Pick<Drafts, 'get' | 'send' | 'look' | 'subscribe'>
+  drafts: Pick<Drafts, 'get' | 'send' | 'look' | 'subscribe' | 'fill' | 'answer' | 'settled'>
   /** The least time between two looks at the events, ms: an agent sends dozens a second. */
   pace?: number
   /** After a call that failed over a connection that holds, and before a file that was not there is looked for again. */
@@ -225,10 +250,22 @@ export function createChats({
     const { sent } = drafts.get(place)
     if (sent !== null && open.fresh && (sent.mark?.after !== null || whole)) drafts.look(place, events, queue.items)
     const asking = new Set(asked.flatMap(({ toolUseId }) => (toolUseId === null ? [] : [toolUseId])))
+    const from = drafts.get(place)
+    if (from.sent?.poll !== undefined) open.mine.add(from.sent.poll)
+    for (const [anchor, { message }] of Object.entries(from.polls)) if (message !== null) open.mine.add(anchor)
+    const linesWith = (now: Draft['sent']) => open.lines({ events, first, approved: chat.log.approved, subagents: chat.log.steps, turn: turn && live !== null, asking, queue, sent: now, mine: open.mine })
+    let read = linesWith(from.sent)
+    drafts.settled(place, read.lines)
     const now = drafts.get(place).sent
+    if (now !== from.sent) read = linesWith(now)
     open.sent = now
-    const { lines, now: doing } = open.lines({ events, first, approved: chat.log.approved, subagents: chat.log.steps, turn: turn && live !== null, asking, queue, sent: now && { text: now.text, at: now.at, state: now.state } })
+    const { lines, now: doing, polls } = read
+    const round = open.asking === null || !open.fresh || [...polls.values()].some((poll) => isAsked(open.asking!, poll.round)) ? 'here' : open.paging || (open.sought < SEEK && open.earlier !== null && open.earlier !== 0) ? 'seeking' : 'missing'
+    if (round === 'seeking' && !open.paging) void seekRound(open)
     open.view = {
+      turn: turn && live !== null,
+      asked: open.asking,
+      round,
       lines,
       read: open.read,
       fresh: open.fresh,
@@ -239,6 +276,18 @@ export function createChats({
       node: place.node,
       session: place.session,
     }
+  }
+
+  /** The round the computer says it waits with begins above what was read: one page more, and the next look asks again. */
+  async function seekRound(open: Open): Promise<void> {
+    const { asking } = open
+    open.sought += 1
+    // Not in the look that found it missing: the page looks itself.
+    await Promise.resolve()
+    if (open.users === 0 || open.asking !== asking) return
+    await page(open, 1)
+    // The same call again would fail the same way: «Load earlier» is there.
+    if (open.problem !== '') open.sought = SEEK
   }
 
   /** Of what the person writes, only the message on its way stands in the chat: a letter in the field changes nothing there. */
@@ -260,7 +309,13 @@ export function createChats({
   }
   function place(open: Open): void {
     const { computer, project: id } = open.place
-    open.root = projectOf(home.get(), computer, id)?.path ?? open.root
+    const project = projectOf(home.get(), computer, id)
+    open.root = project?.path ?? open.root
+    const asking = project === undefined ? null : askedRound(project, open.place)
+    if (asking !== open.asking) {
+      Object.assign(open, { asking, sought: 0 })
+      changed(open)
+    }
     const now = listed(open)
     if (now === null) return
     const { chat, live } = now
@@ -577,7 +632,7 @@ export function createChats({
     const end = await call({ back: { bytes: READ.end } })
     if (!isIt()) return true
     if (!end.found) return false
-    Object.assign(open, { older: [], cut: false, earlier: end.earlier ?? 0, cursor: end.cursor, read: true })
+    Object.assign(open, { older: [], cut: false, earlier: end.earlier ?? 0, cursor: end.cursor, read: true, sought: 0 })
     took(open, end.events, 'end')
     // The file is written a little after the events, so what came right before the phone heard the chat may be in it only now.
     const more = await call({ cursor: end.cursor, maxBytes: READ.on })
@@ -689,6 +744,83 @@ export function createChats({
     if (event.type === 'state' && event.state === 'closed') ended(open)
   }
 
+  // ---- Who needs it
+
+  /** `mine` is read and followed until what this returns is called: for a page, or for an answer that is not sent yet. */
+  function hold(mine: Open): () => void {
+    // The one that was open last is the last to go.
+    opens = [...opens.filter((one) => one !== mine), mine]
+    mine.users += 1
+    if (mine.users === 1) {
+      mine.over = null
+      // It was not heard while nobody looked.
+      mine.fresh = false
+      // No list has named the Session that was just started: what started it knows more.
+      if (!mine.ahead) Object.assign(mine, { live: null, known: false })
+      update()
+      changed(mine)
+    }
+    let over = false
+    return () => {
+      if (over) return
+      over = true
+      mine.users -= 1
+      if (mine.users > 0) return
+      stop(mine)
+      // The next page begins with what was there, and must not take it for the newest.
+      mine.view = { ...mine.view, fresh: false }
+      const left = opens.filter(({ users }) => users === 0)
+      for (const old of left.slice(0, Math.max(0, left.length - LEFT))) opens = opens.filter((one) => one !== old)
+      update()
+    }
+  }
+
+  const isLinked = ({ place: { computer } }: Open): boolean => {
+    const view = viewOf(computer)
+    return view !== undefined && linkOf(view) !== null
+  }
+  /** Read to its end, or known as closed. */
+  const isRead = (open: Open): boolean => open.fresh || (open.known && open.live === null)
+  /** Until `open` is read, or cannot be, or `isOver`, at `end` at the latest. */
+  const untilRead = (open: Open, end: number, isOver: () => boolean): Promise<void> =>
+    new Promise((resolve) => {
+      const stops: (() => void)[] = []
+      const over = (): void => {
+        for (const one of stops.splice(0)) one()
+        resolve()
+      }
+      const see = (): void => void ((isRead(open) || open.problem !== '' || !isLinked(open) || isOver()) && over())
+      const timer = setTimeout(over, Math.max(0, end - Date.now()))
+      listeners.add(see)
+      stops.push(() => clearTimeout(timer), () => listeners.delete(see), computers.subscribe(see))
+      see()
+    })
+  /**
+   * Reads the chat once more, and returns why it could not; else ''. A page that opens begins its reads anew: what was read until
+   * then may be half of it, so it is read again. After `/clear` there is nothing to read: what was said before is over.
+   */
+  async function readAgain(open: Open): Promise<string> {
+    const end = Date.now() + LATE_MS
+    const { session } = open.place
+    const isOver = (): boolean => session !== null && open.place.session !== session
+    for (;;) {
+      const { live, run } = open
+      const isSame = (): boolean => open.run === run && open.live === live
+      try {
+        if (live !== null) await Promise.all([asks(open, live, run), next(open, run)])
+        if (isSame() && isRead(open) && Date.now() <= end) return isLinked(open) ? '' : NOT_SENT
+      } catch (error) {
+        if (!isLinked(open)) return NOT_SENT
+        if (isSame()) return wordsOf(error)
+      }
+      await untilRead(open, end, isOver)
+      if (!isLinked(open)) return NOT_SENT
+      if (isOver()) return BEGUN_ANEW
+      if (Date.now() > end) return NOT_IN_TIME
+      if (!isRead(open)) return open.problem || NOT_IN_TIME
+    }
+  }
+
   return {
     get: (at: ChatPlace): ChatView => find(at)?.view ?? NO_CHAT,
     /** The requests that wait in the chat, whole. */
@@ -699,39 +831,20 @@ export function createChats({
     },
     /** A page of the chat is there: it is read and followed until the last one is gone. Returns what says so. */
     open(at: ChatPlace): () => void {
-      let open = find(at)
-      if (open === undefined) {
-        open = {
-          place: at, users: 0, root: null, live: null, known: false, was: new Map(), ahead: false, heard: null, chat: EMPTY_CHAT, older: [], earlier: null, cut: false, cursor: null, requests: [],
-          queue: { items: [], paused: false }, sent: null, turn: false, over: null, run: {}, asked: null, reading: Promise.resolve(), read: false, fresh: false, paging: false, problem: '', folder: null, timer: undefined,
-          lines: chatLines(), view: NO_CHAT, stale: false,
-        }
-      }
-      const mine = open
-      // The one that was open last is the last to go.
-      opens = [...opens.filter((one) => one !== mine), mine]
-      mine.users += 1
-      if (mine.users === 1) {
-        mine.over = null
-        // It was not heard while nobody looked.
-        mine.fresh = false
-        mine.live = null
-        mine.known = false
-        update()
-        changed(mine)
-      }
-      let over = false
-      return () => {
-        if (over) return
-        over = true
-        mine.users -= 1
-        if (mine.users > 0) return
-        stop(mine)
-        const left = opens.filter(({ users }) => users === 0)
-        for (const old of left.slice(0, Math.max(0, left.length - LEFT))) opens = opens.filter((one) => one !== old)
-        update()
-      }
+      return hold(find(at) ?? unread(at))
     },
+    /** The chat `at` was just made, and its Session is `live`: its page knows that before the list of the Project does. */
+    began(at: ChatPlace, live: string): void {
+      const open = find(at) ?? unread(at)
+      // Nothing was said in it, so there is nothing to read.
+      Object.assign(open, { live, known: true, ahead: true, read: true })
+      if (!opens.includes(open)) opens = [...opens, open]
+      if (open.users > 0) update()
+    },
+    /** The live Session of the chat, by the id of the `agent.*` channels; null while worfy runs none, or nobody knows. */
+    live: (at: ChatPlace): string | null => find(at)?.live ?? null,
+    /** The folder of its Project at the computer; null while no list named it. */
+    root: (at: ChatPlace): string | null => find(at)?.root ?? null,
     /** «Load earlier». */
     async earlier(at: ChatPlace): Promise<void> {
       const open = find(at)
@@ -744,6 +857,49 @@ export function createChats({
       const { events } = eventsOf(open)
       const mark = open.fresh ? markOf(events, open.queue.items, drafts.get(open.place).text) : null
       await drafts.send(open.place, open.live, mark?.after === null && open.earlier !== 0 ? null : mark)
+    },
+    /**
+     * Sends what is filled in of the round at `anchor`. The chat is read again first: a round that was answered or replaced
+     * meanwhile gets nothing, and so does one the computer does not name as waiting. The person may leave the page at once: the
+     * chat is held until the answer went.
+     */
+    async answer(at: ChatPlace, anchor: string): Promise<void> {
+      const open = find(at)
+      if (open === undefined || open.live === null) return
+      const draft = drafts.get(open.place)
+      if (draft.sent !== null || draft.polls[anchor] === undefined || draft.polls[anchor].checking) return
+      drafts.fill(open.place, anchor, { checking: true, problem: '' })
+      const leave = hold(open)
+      try {
+        let problem = await readAgain(open)
+        let round: Round | null = null
+        const { computer } = open.place
+        const view = viewOf(computer)
+        if (problem === '' && view !== undefined) {
+          look(open)
+          const line = open.view.lines.find((one) => one.kind === 'poll' && one.anchor === anchor)
+          // What else became of it, its card says.
+          if (line?.kind === 'poll' && line.stands.is === 'open') {
+            const can = pollCan(line.round, { view, home: home.get().get(computer) ?? NO_HOME, asked: open.asking, chat: open.view, busy: drafts.get(open.place).sent !== null })
+            problem = can.send ? '' : can.why || NOT_SENT
+            if (can.send) ({ round } = line)
+          }
+        }
+        // Forgotten meanwhile.
+        const entry = drafts.get(open.place).polls[anchor]
+        if (entry === undefined) return
+        const answers = round === null ? [] : answersOf(round, entry)
+        const { live } = open
+        if (live === null || answers.every(({ given }) => given === null)) return drafts.fill(open.place, anchor, { checking: false, problem })
+        const text = answerText(answers)
+        const mark = markOf(eventsOf(open).events, open.queue.items, text)
+        const going = drafts.answer(open.place, live, anchor, text, mark.after === null && open.earlier !== 0 ? null : mark)
+        draw()
+        await going
+      } finally {
+        leave()
+        draw()
+      }
     },
     /** Continue of a closed chat: worfy starts its Session again. Answers where the chat is from now on. */
     async resume(at: ChatPlace): Promise<ChatPlace> {

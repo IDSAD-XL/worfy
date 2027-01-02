@@ -1,5 +1,6 @@
 import { memo, useContext, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { answerText, type GivenAnswer, type PollAnswer } from '../../shared/polls/answer'
+import { answersOf, countOf, givenTo, givenWords, unsentOf, without, withWords, yesToAll, type PollPick } from '../../shared/polls/draft'
 import type { PollQuestion, Round } from '../../shared/polls/round'
 import { asSentence, roundInWords, withoutLetter } from '../../shared/polls/text'
 import { isNotMasked } from '../../shared/masking/unreadable'
@@ -15,7 +16,7 @@ import { Button } from '../theme/Button'
 import { hintProps } from '../theme/kit/hint'
 import { Radio, RadioGroup } from '../theme/kit/RadioGroup'
 import { pollPart } from './poll-find'
-import { answersOf, changePoll, EMPTY_DRAFT, followPoll, givenTo, isOpen, markSent, pollDraft, pollKey, settlePolls, unsentOf, usePollDrafts, useUnsaved, without, yesToAll, type PollDraft, type PollPick } from './poll-store'
+import { changePoll, EMPTY_DRAFT, followPoll, isOpen, markSent, pollDraft, pollKey, settlePolls, usePollDrafts, useUnsaved, type PollDraft } from './poll-store'
 import { PollsContext, type PollsHere } from './polls'
 import type { ShownPoll } from './read-polls'
 import './poll.css'
@@ -172,7 +173,7 @@ export const Poll = memo(function Poll({ anchor, shown, here, row, reveal, ...re
       changePoll(key, ({ picks }) => ({ picks: { ...picks, [n]: pick } }))
       tellAnswer(n)
     },
-    write: (n, text) => changePoll(key, ({ picks, words }) => ({ picks: without(picks, n), words: { ...words, [n]: text } })),
+    write: (n, text) => changePoll(key, (now) => withWords(now, n, text)),
     wrote: tellAnswer,
     clear: (n) => changePoll(key, ({ picks }) => ({ picks: without(picks, n) })),
   }
@@ -496,8 +497,6 @@ function Question({ question, draft, acts, hint, busy, row, text }: QuestionProp
   )
 }
 
-const countOf = (answers: readonly PollAnswer[]): string => `${answers.filter(({ given }) => given !== null).length} of ${answers.length}`
-
 /** What the round asks, in words, cut to the line; its tooltip has all of them. */
 function Words({ round }: { round: Round }) {
   const { shown } = useContext(MaskingContext)
@@ -507,12 +506,6 @@ function Words({ round }: { round: Round }) {
       {maskedText(words, shown)}
     </span>
   )
-}
-
-function givenWords(given: GivenAnswer): string {
-  if (given.kind === 'yes') return 'Yes, as advised'
-  if (given.kind === 'no') return 'No, not as advised'
-  return given.kind === 'option' ? given.label : given.text.trim()
 }
 
 /** The answer as its question shows it: the option the advice named, where there is one. */

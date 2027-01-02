@@ -27,6 +27,8 @@ const mobile = resolve(import.meta.dirname, '..')
 const ON_THE_PHONE = 'tmp/push-check.json'
 /** How often the script looks for that file, and the pause between two looks in ms: longer than iOS may take for the token (DeviceToken.swift). */
 export const [LOOKS, EVERY] = [24, 1500]
+/** How often it looks whether the file is gone: a slow phone, or Simulator, needs longer for the start alone. */
+const GONE_LOOKS = 10
 
 /** Starts the app anew; with `check` it writes its file, and without it takes the file away. */
 export function startCommand({ simulator, device }, bundleId, check) {
@@ -105,8 +107,10 @@ async function takeAway(run, target, bundleId, folder, seen, every) {
   for (let tries = 0; tries < 2; tries++) {
     try {
       start(run, target, bundleId, false)
-      await wait(every)
-      if (fileOf(run, target, bundleId, folder) === null) return ''
+      for (let looks = 0; looks < GONE_LOOKS; looks++) {
+        await wait(every)
+        if (fileOf(run, target, bundleId, folder) === null) return ''
+      }
       why = 'the app has started and did not remove it'
     } catch (error) {
       why = wordsOf(error)

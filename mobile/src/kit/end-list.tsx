@@ -1,10 +1,14 @@
 // A list that begins at its end and stays there while something is added, as a chat does. A person who scrolled up stays where
 // they are, whatever comes below or above. Only what is near the screen is there, so a long chat scrolls as a short one.
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
-import { type ReactElement, type Ref, useCallback, useImperativeHandle, useRef } from 'react'
-import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
-import { useKeyboardScroll } from './keyboard-page'
+import { type ComponentRef, type ReactElement, type Ref, useCallback, useContext, useEffect, useImperativeHandle, useRef } from 'react'
+import { Keyboard, type NativeScrollEvent, type NativeSyntheticEvent, type View } from 'react-native'
+import { FieldInSight } from './field'
+import { FootHeight, useKeyboardScroll } from './keyboard-page'
 import { size } from './theme'
+
+/** Between an edge and what was brought to it. */
+const EDGE = 12
 
 /** So near its end the list counts as being there. */
 const NEAR = 60
@@ -17,6 +21,8 @@ export interface EndListRef {
   toEnd: () => void
   /** What comes under this place from now on does not move the list, also when its end was in sight. */
   stay: () => void
+  /** Brings the row with this key to the top, and stays there. */
+  toRow: (key: string) => void
 }
 interface Props<T> {
   rows: readonly T[]
@@ -37,18 +43,66 @@ export function EndList<T extends { key: string }>({ rows, draw, kindOf, extra, 
   const at = useRef({ end: true, finger: false, length: 0, y: 0 })
   /** How many rows there are, and until when FlashList may move the list for the last ones that came. */
   const came = useRef({ count: 0, until: 0 })
+  /** The first row whose beginning is in sight, and how far under the edge of the list it stands. `first`: the first row of all then. */
+  const seen = useRef<{ first: string; key: string; place: number } | null>(null)
+  /** Until then the row of `seen` is held where it is: rows were put before it, and their heights are not known at once. */
+  const held = useRef(0)
 
   const toEnd = useCallback(() => {
     // Of the scroll view itself, which counts the keyboard in. The types of FlashList do not know those of React Native 0.88.
     const view = list.current?.getNativeScrollRef() as { scrollToEnd: (how: { animated: boolean }) => void } | null | undefined
     if (at.current.end && !at.current.finger) view?.scrollToEnd({ animated: false })
   }, [])
-  useImperativeHandle(ref, () => ({ toEnd: () => ((at.current.end = true), (at.current.finger = false), toEnd()), stay: () => void (at.current.end = false) }), [toEnd])
+  const now = useRef(rows)
+  useEffect(() => {
+    now.current = rows
+  })
+  /** The row the list goes to, until its rows have their real heights or a finger takes over. */
+  const jump = useRef<{ key: string; timers: ReturnType<typeof setTimeout>[] }>({ key: '', timers: [] })
+  const toRow = useCallback((key: string) => {
+    for (const timer of jump.current.timers) clearTimeout(timer)
+    Object.assign(at.current, { end: false, finger: false })
+    held.current = 0
+    const go = (): void => {
+      const index = now.current.findIndex((row) => row.key === key)
+      if (index < 0 || jump.current.key !== key) return
+      at.current.end = false
+      void list.current?.scrollToIndex({ index, viewOffset: -EDGE, animated: false })
+    }
+    jump.current = { key, timers: [MOVES, SETTLES].map((wait) => setTimeout(go, wait)) }
+    go()
+  }, [])
+  useEffect(() => () => jump.current.timers.forEach(clearTimeout), [])
+  useImperativeHandle(ref, () => ({ toEnd: () => ((at.current.end = true), (at.current.finger = false), (jump.current.key = ''), toEnd()), stay: () => void (at.current.end = false), toRow }), [toEnd, toRow])
 
-  /** The first row whose beginning is in sight, and how far under the edge of the list it stands. `first`: the first row of all then. */
-  const seen = useRef<{ first: string; key: string; place: number } | null>(null)
-  /** Until then the row of `seen` is held where it is: rows were put before it, and their heights are not known at once. */
-  const held = useRef(0)
+  const footHeight = useContext(FootHeight)
+  const waits = useRef<{ remove: () => void } | null>(null)
+  useEffect(() => () => waits.current?.remove(), [])
+  /** The list goes up by the height of the keyboard, whatever is typed into: a field in the middle would go out of sight. */
+  const showField = useCallback(
+    (field: ComponentRef<typeof View>): void => {
+      waits.current?.remove()
+      at.current.end = false
+      const show = (): void => {
+        waits.current?.remove()
+        waits.current = null
+        const keyboard = Keyboard.metrics()
+        const box = list.current?.getNativeScrollRef() as unknown as ComponentRef<typeof View> | null | undefined
+        if (keyboard == null || box == null) return
+        box.measureInWindow((_x, top) =>
+          field.measureInWindow((_fieldX, y, _width, height) => {
+            const end = keyboard.screenY - footHeight.current - EDGE
+            const by = y + height > end ? y + height - end : Math.min(0, y - top - EDGE)
+            if (by !== 0) list.current?.scrollToOffset({ offset: Math.max(0, at.current.y + by), animated: true })
+          }),
+        )
+      }
+      if (Keyboard.isVisible()) show()
+      else waits.current = Keyboard.addListener('keyboardDidShow', show)
+    },
+    [footHeight],
+  )
+
   const look = useCallback(() => {
     const view = list.current
     if (view === null || rows.length === 0) return
@@ -98,9 +152,11 @@ export function EndList<T extends { key: string }>({ rows, draw, kindOf, extra, 
   const onFinger = useCallback(() => {
     at.current.finger = true
     held.current = 0
+    jump.current.key = ''
   }, [])
 
   return (
+    <FieldInSight value={showField}>
     <FlashList
       ref={list}
       testID={testID}
@@ -121,5 +177,6 @@ export function EndList<T extends { key: string }>({ rows, draw, kindOf, extra, 
       onLayout={toEnd}
       contentContainerStyle={{ padding: size.page }}
     />
+    </FieldInSight>
   )
 }

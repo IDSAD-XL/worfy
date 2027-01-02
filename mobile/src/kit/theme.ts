@@ -26,6 +26,8 @@ const light = {
   track: '#e4e4e9',
   /** Under what the person wrote themselves. */
   selected: '#e1ecfb',
+  /** Under the answer an agent advises. */
+  advised: '#e1ecfb',
   /** Under code and a command. */
   code: '#f2f2f5',
   /** What was done, and its words. */
@@ -60,6 +62,7 @@ const dark: Theme = {
   onBadge: '#121110',
   track: '#35322e',
   selected: '#2a2825',
+  advised: '#2d3221',
   code: '#0b0a09',
   readyBg: '#23281a',
   readyText: '#c8f25a',

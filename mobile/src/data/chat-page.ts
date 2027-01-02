@@ -17,6 +17,15 @@ export interface ChatFoot {
   unknown: boolean
 }
 
+/**
+ * What a chat does that was opened from a round of questions: goes to it, or waits until it was read. `over`: the round was answered
+ * meanwhile or was not found, and the next one must not move the chat under a person who reads. `waits`: one stands open there.
+ */
+export function jumpOf({ fresh, round }: Pick<ChatView, 'fresh' | 'round'>, waits: boolean): 'go' | 'wait' | 'over' {
+  if (!fresh) return 'wait'
+  return waits ? 'go' : round === 'seeking' ? 'wait' : 'over'
+}
+
 /** `live`: what the list of the Project says, until the chat itself is known. `old`: that list is not the newest. */
 export function footOf(view: ComputerView, old: boolean, live: boolean, chat: Pick<ChatView, 'runs' | 'read'>, { text, sent, problem, told }: Draft): ChatFoot {
   const unknown = sent?.state === 'unknown'
