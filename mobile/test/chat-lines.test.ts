@@ -52,13 +52,64 @@ describe('the lines of a chat', () => {
     expect(ICONS_MAX).toBe(8)
   })
 
-  it('a round of questions that waits is one line between the words around it; an answered one is what was written', () => {
-    const skill = calls('s', 'Skill', { skill: 'grilling' })
-    const open = [me('Ask me'), skill, gives('s'), says(ROUND, 'round')]
-    expect(linesOf(open).slice(2)).toMatchObject([{ kind: 'text', text: expect.stringContaining('Two things first.') }, { kind: 'poll', questions: 2 }])
-    const answered = linesOf([...open, me('Answers to your questions (2 of 2):\n\nQ1. Which list comes first: yes, as you advise\nQ2. Names: yes, as you advise')])
-    expect(answered.some(({ kind }) => kind === 'poll')).toBe(false)
-    expect(answered).toContainEqual(expect.objectContaining({ kind: 'text', text: ROUND }))
+  const ANSWER = 'Answers to your questions (2 of 2):\n\nQ1. Which list comes first: yes, as you advise\nQ2. Names: yes, as you advise'
+  const YES = [
+    { n: 1, title: 'Which list comes first', given: { kind: 'yes' } },
+    { n: 2, title: 'Names', given: { kind: 'yes' } },
+  ]
+  const pollOf = (lines: readonly ChatLine[]): Extract<ChatLine, { kind: 'poll' }> => lines.find((line) => line.kind === 'poll')!
+
+  it('a round of questions is a poll between the words around it, and says what became of it', () => {
+    const open = [me('Ask me'), calls('s', 'Skill', { skill: 'grilling' }), gives('s'), says(ROUND, 'round')]
+    const lines = linesOf(open)
+    expect(lines.slice(2)).toMatchObject([
+      { kind: 'text', text: expect.stringContaining('Two things first.') },
+      { kind: 'poll', source: ROUND, stands: { is: 'open' }, round: { questions: [{ n: 1, title: 'Which list comes first' }, { n: 2, title: 'Names' }] } },
+    ])
+    const standsAfter = (...events: AgentEvent[]) => pollOf(linesOf([...open, ...events])).stands
+    expect(standsAfter(me(ANSWER))).toEqual({ is: 'answered', answers: YES, text: ANSWER, elsewhere: false })
+    expect(standsAfter(me('Do as you like'))).toEqual({ is: 'chat' })
+    const newer = linesOf([...open, says(ROUND.replaceAll('Names', 'Dates'), 'next')]).flatMap((line) => (line.kind === 'poll' ? [line.stands.is] : []))
+    expect(newer).toEqual(['replaced', 'open'])
+  })
+
+  it('a copy of a round that the agent read stays text', () => {
+    const lines = linesOf([calls('r', 'Read'), gives('r', ROUND), says(ROUND, 'copy')])
+    expect(lines.at(-1)).toMatchObject({ kind: 'text', text: ROUND })
+    // The same in the words of a tool alone: nothing there can be pressed.
+    expect(linesOf([calls('r', 'Read'), gives('r', ROUND)]).map(({ kind }) => kind)).toEqual(['steps'])
+  })
+
+  it('an answer of this phone still waits in the queue though something else was said', () => {
+    const queue = { items: [{ id: 'q1', text: ANSWER }], paused: false }
+    const events = [says(ROUND, 'round'), me('Wait')]
+    const { anchor } = pollOf(linesOf(events, { queue }))
+    expect(pollOf(linesOf(events, { queue })).stands).toEqual({ is: 'chat' })
+    expect(pollOf(linesOf(events, { queue, mine: new Set([anchor]) })).stands).toMatchObject({ is: 'queued', text: ANSWER })
+  })
+
+  it('an answer that waits in the queue is the answer of the open round', () => {
+    const queue = { items: [{ id: 'q1', text: ANSWER }], paused: false }
+    expect(pollOf(linesOf([says(ROUND, 'round')], { queue })).stands).toEqual({ is: 'queued', answers: YES, text: ANSWER })
+    expect(pollOf(linesOf([says(ROUND, 'round')], { queue: { items: [{ id: 'q1', text: 'Wait' }], paused: false } })).stands).toEqual({ is: 'open' })
+  })
+
+  it('a round that was open here and is answered by another says so, and one answered from here does not', () => {
+    const open = [says(ROUND, 'round')]
+    const read = chatLines()
+    const { anchor } = pollOf(read(parts(open)).lines)
+    expect(pollOf(read(parts([...open, me(ANSWER)])).lines).stands).toMatchObject({ is: 'answered', elsewhere: true })
+    const other = chatLines()
+    other(parts(open))
+    expect(pollOf(other(parts([...open, me(ANSWER)], { mine: new Set([anchor]) })).lines).stands).toMatchObject({ is: 'answered', elsewhere: false })
+  })
+
+  it('an answer on its way stands in the card of its round, and as a message when the round is not there', () => {
+    const open = [says(ROUND, 'round')]
+    const { anchor } = pollOf(linesOf(open))
+    const sent = { text: ANSWER, at: 5, state: 'unknown' as const, poll: anchor }
+    expect(linesOf(open, { sent }).map(({ kind }) => kind)).toEqual(['text', 'poll'])
+    expect(linesOf([says('Hm')], { sent }).at(-1)).toMatchObject({ kind: 'me', text: ANSWER, state: 'unknown' })
   })
 
   it('a question that was answered stands with its answer; one that waits now has a row of its own on the page', () => {
@@ -86,10 +137,9 @@ describe('the lines of a chat', () => {
       { key, kind: 'agent', name: 'Look', line: 'Reading a.ts', state: 'works' },
       { key, kind: 'agent', name: 'Look', line: '', state: 'done' },
       { key, kind: 'answered', at, answers: [{ question: 'Which?', answer: 'The last' }] },
-      { key, kind: 'poll', questions: 1 },
-      { key, kind: 'poll', questions: 2 },
+      pollOf(linesOf([says(ROUND, 'round')])),
     ]
-    expect(all.map(plainOf)).toEqual(['Sort it', '1 step: 1 read', 'Look: Reading a.ts', 'Look', 'Which? The last', '1 question', '2 questions'])
+    expect(all.map(plainOf)).toEqual(['Sort it', '1 step: 1 read', 'Look: Reading a.ts', 'Look', 'Which? The last', ROUND])
   })
 
   it('a Subagent: what it does now, and how it ended', () => {

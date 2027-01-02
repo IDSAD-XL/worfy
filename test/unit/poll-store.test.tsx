@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PollDraft } from '../../src/renderer/polls/poll-store'
 import type { PollState } from '../../src/renderer/polls/read-polls'
 import { answerText, type PollAnswer } from '../../src/shared/polls/answer'
+import { unsentOf } from '../../src/shared/polls/draft'
 import { parseRound, type Round } from '../../src/shared/polls/round'
 import type { Layout, LayoutNode } from '../../src/shared/layout/types'
 
@@ -181,7 +182,7 @@ describe('the entry of a poll', () => {
     drafts.settlePolls(SESSION, polls({ kind: 'replaced' }))
     drafts.settlePolls(SESSION, polls(answered(answers({ kind: 'yes' }, BALANCE))))
     drafts.forgetPollsInMemory()
-    expect(drafts.unsentOf(ROUND, drafts.pollDraft(KEY), answers({ kind: 'yes' }, BALANCE)).map(({ n }) => n)).toEqual([1])
+    expect(unsentOf(ROUND, drafts.pollDraft(KEY), answers({ kind: 'yes' }, BALANCE)).map(({ n }) => n)).toEqual([1])
     drafts.settlePolls('p1/n1/another', polls(answered(answers(OWN, BALANCE))))
     expect(Object.keys(stored())).toEqual([KEY])
     drafts.settlePolls(SESSION, polls(answered(answers(OWN, BALANCE))))

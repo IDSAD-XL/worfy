@@ -56,6 +56,12 @@ it('shows what waits on all made-up computers in one list, two presses from the 
   expect(output).toContain('Executed 9 tests, with 0 failures')
 })
 
+it('answers a round of questions in its chat, and sends nothing to one that was answered at the computer', async () => {
+  const { status, output } = await hands('PollTest')
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 4 tests, with 0 failures')
+})
+
 it('goes back from every page by a sign without words, which iOS draws once, and with the finger from the edge', async () => {
   const { status, output } = await hands('BackTest')
   expect(status, output).toBe(0)

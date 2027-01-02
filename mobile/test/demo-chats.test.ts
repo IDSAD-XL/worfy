@@ -7,10 +7,12 @@ import { agentControls, agentEvent, agentFollow, agentSend } from '../../src/sha
 import { claudeHomeTranscript } from '../../src/shared/ipc/claude-home'
 import type { HomeProject } from '../../src/shared/ipc/home'
 import { sessionsResume } from '../../src/shared/ipc/sessions'
+import { briefly } from '../../src/shared/polls/text'
 import { ms } from '../../test/time-scale'
 import { type ChatLine, chatLines } from '../src/data/chat-lines'
 import { READ } from '../src/data/chats'
-import { madeChats } from '../src/demo/chats'
+import { isAsked } from '../src/data/polls'
+import { madeChats, ROUNDS } from '../src/demo/chats'
 
 function computer(kind = 'usual') {
   const told: z.output<(typeof agentEvent)['payload']>[] = []
@@ -38,6 +40,22 @@ describe('the made-up chats', () => {
     const made = computer()
     const kinds = ['live-list', 'live-mail', 'live-returns-orchestrator'].flatMap((session) => linesOf(made, session)).map(({ kind }) => kind)
     expect([...new Set(kinds)].sort()).toEqual(['agent', 'answered', 'me', 'poll', 'steps', 'text'])
+  })
+
+  it.each(Object.entries(ROUNDS))('the round of %s waits, and the list names it in the words of worfy', (node, text) => {
+    const made = computer('polls')
+    const lines = node === 'far' ? chatLines()({ events: [{ type: 'text', text, messageId: 'm', parentToolUseId: null, synthetic: false }], first: 0, turn: false, asking: new Set(), queue: { items: [], paused: false }, sent: null }).lines : linesOf(made, `live-${node}`)
+    const poll = lines.find((line) => line.kind === 'poll')
+    expect(poll).toMatchObject({ stands: { is: 'open' } })
+    expect(poll?.kind === 'poll' && isAsked(briefly(text), poll.round)).toBe(true)
+  })
+
+  it('a round further up than the first read is there on the next one', () => {
+    const { call } = computer('polls')
+    const end = call(claudeHomeTranscript, { ...at('live-far'), back: { bytes: READ.end } })
+    expect(JSON.stringify(end.events)).not.toContain('The night')
+    const before = call(claudeHomeTranscript, { ...at('live-far'), back: { bytes: READ.page, before: { offset: end.earlier!, fileId: end.cursor.fileId } } })
+    expect(JSON.stringify(before.events)).toContain('The night')
   })
 
   it('a long one is read by the windows of its file, and nothing is missing between them', () => {

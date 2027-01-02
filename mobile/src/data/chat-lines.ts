@@ -11,8 +11,11 @@ import { foldTranscript, type SubagentRun, type ToolCall, type TranscriptItem } 
 import { groupSteps, type StepKind, stepsWord, stripName, type WorkStep, workTime } from '../../../src/shared/chat/steps'
 import { compactRows, partRuns, type TranscriptRow, type WorkRow, workStepOf } from '../../../src/shared/chat/work-rows'
 import type { SubagentSteps } from '../../../src/shared/chat/session-log'
-import { pollReader } from '../../../src/shared/polls/read-polls'
+import { parseAnswer } from '../../../src/shared/polls/answer'
+import { pollReader, type Polls, type ShownPoll } from '../../../src/shared/polls/read-polls'
+import type { Round } from '../../../src/shared/polls/round'
 import { toolSummary } from '../../../src/shared/transcript/find'
+import type { PollStands } from './polls'
 
 /** One step in the list a line of steps opens to. */
 export interface StepLine {
@@ -38,8 +41,8 @@ export type ChatLine = { key: string } & (
   | { kind: 'answered'; at: number | null; answers: { question: string; answer: string }[] }
   /** A Subagent. `line`: what it does now, or how it ended. */
   | { kind: 'agent'; name: string; line: string; state: 'works' | 'done' | 'failed' }
-  /** A round of questions that waits: it is answered at the computer. */
-  | { kind: 'poll'; questions: number }
+  /** A round of questions: the words before and after it are lines of their own. `anchor`: its message. `source`: all of that, as written. */
+  | { kind: 'poll'; at: number | null; anchor: string; round: Round; source: string; stands: PollStands }
   | { kind: 'note'; at: number | null; text: string; failed: boolean }
 )
 
@@ -48,6 +51,8 @@ export interface OnItsWay {
   text: string
   at: number
   state: 'sending' | 'unknown'
+  /** It answers the round of questions with this anchor. */
+  poll?: string
 }
 
 export interface ChatParts {
@@ -63,6 +68,8 @@ export interface ChatParts {
   asking: ReadonlySet<string>
   queue: { items: readonly QueuedMessage[]; paused: boolean }
   sent: OnItsWay | null
+  /** The anchors of the rounds this phone answered. */
+  mine?: ReadonlySet<string>
 }
 
 /** Of what the agent does now; null: nothing runs, or nobody knows. */
@@ -100,7 +107,7 @@ export function plainOf(line: ChatLine): string {
     case 'answered':
       return line.answers.map(({ question, answer }) => `${question} ${answer}`).join('\n')
     case 'poll':
-      return line.questions === 1 ? '1 question' : `${line.questions} questions`
+      return line.source
   }
 }
 
@@ -131,7 +138,7 @@ function agentLine(key: string, run: SubagentRun, now: string | undefined, name:
 }
 
 /** Reads the lines of one chat again and again; it keeps what it knows of the chat, so each chat has one of its own. */
-export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[]; now: NowLine | null } {
+export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[]; now: NowLine | null; polls: Polls } {
   const status = statusTracker()
   const polls = pollReader()
   let before = new Map<string, ChatLine>()
@@ -141,12 +148,26 @@ export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[];
    */
   let lineOf = new Map<string, string>()
   let last: readonly ChatLine[] = []
+  /** The anchors of the rounds that stood open here. */
+  const waited = new Set<string>()
 
-  return ({ events, first, approved, subagents, turn, asking, queue, sent }) => {
+  return ({ events, first, approved, subagents, turn, asking, queue, sent, mine: answered }) => {
     const statuses = agentStatusLines(status(events, first), subagents)
     const found = polls(events)
     const lines: ChatLine[] = []
 
+    const standsOf = (anchor: string, { round, state }: ShownPoll): PollStands => {
+      if (state.kind === 'answered') return { is: 'answered', answers: state.answers, text: state.said.at(-1)!, elsewhere: waited.has(anchor) && answered?.has(anchor) !== true }
+      const over = state.kind === 'open' ? null : ({ is: state.kind === 'chat' ? 'chat' : 'replaced' } as const)
+      if (over === null) waited.add(anchor)
+      // An answer from here may wait still, though something else was said before it.
+      else if (answered?.has(anchor) !== true) return over
+      for (const { text } of queue.items.toReversed()) {
+        const answers = parseAnswer(text, round.questions)
+        if (answers !== null) return { is: 'queued', answers, text }
+      }
+      return over ?? { is: 'open' }
+    }
     const calls = (row: Extract<TranscriptItem, { kind: 'tools' }>): void => {
       for (const call of row.calls) {
         if (asking.has(call.id)) continue
@@ -161,10 +182,10 @@ export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[];
           return void lines.push({ key, kind: 'me', at, text: row.text, files: row.attachments.map(({ name }) => name).join(', '), state: '' })
         case 'text': {
           const poll = row.anchor === undefined ? undefined : found.get(row.anchor)
-          if (poll?.state.kind !== 'open') return void lines.push({ key, kind: 'text', at, text: row.text, streaming: row.streaming })
-          const { questions, intro, tail } = poll.round
+          if (poll === undefined) return void lines.push({ key, kind: 'text', at, text: row.text, streaming: row.streaming })
+          const { intro, tail } = poll.round
           if (intro.trim() !== '') lines.push({ key: `${key}-intro`, kind: 'text', at, text: intro, streaming: false })
-          lines.push({ key, kind: 'poll', questions: questions.length })
+          lines.push({ key, kind: 'poll', at, anchor: row.anchor!, round: poll.round, source: row.text, stands: standsOf(row.anchor!, poll) })
           if (tail.trim() !== '') lines.push({ key: `${key}-tail`, kind: 'text', at, text: tail, streaming: false })
           return
         }
@@ -193,7 +214,8 @@ export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[];
     }
     for (const row of compactRows(foldTranscript(events, COMMAND, first, approved))) add(row)
     for (const { id, text } of personsQueued({ items: queue.items })) lines.push({ key: `queue-${id}`, kind: 'me', at: null, text, files: '', state: queue.paused ? 'held' : 'queued' })
-    if (sent !== null) lines.push({ key: 'sent', kind: 'me', at: sent.at, text: sent.text, files: '', state: sent.state })
+    // An answer to an open round stands in the card of the round.
+    if (sent !== null && (sent.poll === undefined || found.get(sent.poll)?.state.kind !== 'open')) lines.push({ key: 'sent', kind: 'me', at: sent.at, text: sent.text, files: '', state: sent.state })
 
     const taken = new Set(lines.map(({ key }) => key))
     const shared = lines.map((line) => {
@@ -205,7 +227,7 @@ export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[];
     before = new Map(shared.map((line) => [line.key, line]))
     lineOf = new Map(shared.flatMap((line) => (line.kind === 'steps' ? line.steps.map(({ key }): [string, string] => [key, line.key]) : [])))
     if (shared.length !== last.length || shared.some((line, at) => line !== last[at])) last = shared
-    return { lines: last, now: turn && statuses.main !== null ? { text: statuses.main.text, since: statuses.main.since } : null }
+    return { lines: last, now: turn && statuses.main !== null ? { text: statuses.main.text, since: statuses.main.since } : null, polls: found }
   }
 }
 
