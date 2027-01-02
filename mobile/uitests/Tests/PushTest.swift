@@ -21,7 +21,7 @@ final class PushTest: Hands {
       press("Allow notifications")
       let yes = ios.alerts.buttons["Allow"]
       XCTAssertTrue(yes.waitForExistence(timeout: 20))
-      yes.tap()
+      tap(yes, to: allowed)
     }
     appears(allowed)
     XCTAssertEqual(allowed.label, "On")

@@ -55,6 +55,16 @@ class Hands: XCTestCase {
     if !element.waitForExistence(timeout: seconds) { XCTFail("\(element) did not appear. \(page)") }
   }
 
+  /**
+   * Taps `thing`, which leads to `next`. A slow Simulator loses a tap now and then while the page is still coming (CI run 53249266431,
+   * 2027-01-02): one that led nowhere, with the thing still there to be tapped, is done once more.
+   */
+  func tap(_ thing: XCUIElement, to next: XCUIElement) {
+    thing.tap()
+    if !next.waitForExistence(timeout: 20) && thing.exists && thing.isHittable { thing.tap() }
+    appears(next)
+  }
+
   /** Taps a button once it can be tapped: the page of a slow machine hears the last letter after the test has typed it. */
   func press(_ title: String) {
     let button = app.buttons[title]

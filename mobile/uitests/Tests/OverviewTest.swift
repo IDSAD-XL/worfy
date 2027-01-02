@@ -28,9 +28,8 @@ final class OverviewTest: NeedsHands {
     appears(first)
     try shot("overview")
     // One.
-    first.tap()
     let door = option("The shelf at the door")
-    appears(door)
+    tap(first, to: door)
     title("1 of 6")
     // Whole: the list has only its first 300 letters.
     XCTAssertTrue(element("need-title").label.hasSuffix("Say which shelf, and whether the driver gets a key."))
