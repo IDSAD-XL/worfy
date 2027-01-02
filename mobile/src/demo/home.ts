@@ -10,8 +10,9 @@ import { type Home, type HomeChat, type homePushed, type HomeProject, type HomeR
 import type { sessionNodeViewSchema, sessionsStart, sessionsViews } from '../../../src/shared/ipc/sessions'
 import type { workflowClose, workflowOpen } from '../../../src/shared/ipc/workflow'
 import { briefly } from '../../../src/shared/polls/text'
-import { madeChats, ROUNDS } from './chats'
+import { type Around, madeChats, ROUNDS } from './chats'
 import { REQUESTS } from './needs'
+import { madeStarts, type Starts } from './new-session'
 import { OTHER_ASKS, OTHER_TICKETS, STILL_ASKS, STRANGE_ASK, TICKET_ASKS, TICKETS } from './tickets'
 
 /**
@@ -154,9 +155,9 @@ type Answer<C extends { output: z.ZodType }> = z.input<C['output']>
 
 /**
  * The answers of a computer of `kind`. `push`: what it tells the phone by itself. `lose`: the connection ends, and the computer is
- * not there any more. `drop`: it ends, and the phone finds the computer again.
+ * not there any more. `drop`: it ends, and the phone finds the computer again. `starts`: how it begins a chat.
  */
-export function madeHome(kind: MadeKind, { push, lose, drop = lose }: { push: (channel: string, payload: unknown) => void; lose: () => void; drop?: () => void }): Answers {
+export function madeHome(kind: MadeKind, { push, lose, drop = lose }: { push: (channel: string, payload: unknown) => void; lose: () => void; drop?: () => void }, starts?: Starts): Answers {
   let home: Home = { projects: made(kind) }
   let version = 1
   const list = (next: (project: HomeProject) => HomeProject): void => {
@@ -210,7 +211,7 @@ export function madeHome(kind: MadeKind, { push, lose, drop = lose }: { push: (c
   if (kind === 'lively') setInterval(() => list((one) => ({ ...one, live: one.live.map((each) => (each.state === 'busy' ? { ...each, now: `Reads file ${version}.` } : each)) })), 200)
   let histories = 0
   const node = (nodeId: string, sessionId: string): z.input<typeof sessionNodeViewSchema> => ({ projectId: 'returns-shop', nodeId, sessionId, sdkSessionId: null, state: 'closed', error: null, cwd: '/Users/user/work/returns-shop', model: null, version: 1 })
-  const chats = madeChats(kind, {
+  const around: Around = {
     push,
     drop,
     lose,
@@ -219,7 +220,9 @@ export function madeHome(kind: MadeKind, { push, lose, drop = lose }: { push: (c
       version += 1
       push('home.pushed', { version, result: { ok: true, value: home } } satisfies z.input<(typeof homePushed)['payload']>)
     },
-  })
+  }
+  const chats = madeChats(kind, around)
+  const fresh = madeStarts(starts, chats, around)
   const channels = {
     'workflow.open': ({ root }: Record<string, unknown>): Answer<typeof workflowOpen> => {
       if (kind === 'vanishes') setTimeout(() => list((one) => freed(one, ({ target }) => target.kind === 'ticket' && target.num === 21)), 2_500)
@@ -241,8 +244,10 @@ export function madeHome(kind: MadeKind, { push, lose, drop = lose }: { push: (c
       goes(({ kind: what, target }) => what === 'side-effects' && target.kind === 'ticket' && target.num === ticket)
       return state(projectId)
     },
-    'sessions.views': (): Answer<typeof sessionsViews> => ({ views: [node('photo', 'live-photo'), node('old', 'live-old')] }),
-    'sessions.start': (): Answer<typeof sessionsStart> => {
+    'sessions.views': (): Answer<typeof sessionsViews> => ({ views: [node('photo', 'live-photo'), node('old', 'live-old'), node('list', 'live-list')] }),
+    'sessions.start': ({ nodeId }: Record<string, unknown>): Answer<typeof sessionsStart> => {
+      const begun = fresh.again(nodeId)
+      if (begun !== undefined) return begun
       goes(({ kind: what }) => what === 'session-cut-off')
       return node('old', 'live-old')
     },
@@ -272,6 +277,7 @@ export function madeHome(kind: MadeKind, { push, lose, drop = lose }: { push: (c
         ? state(projectId, { status: 'stopped', message: 'Could not discard the Run: the disk is full', cutOff: { at: ago(9), after: 'crash' } })
         : told(projectId, null, state(projectId, { status: 'stopped', reason: 'discarded' })),
     ...chats,
+    ...fresh.channels,
     // A chat takes the message, and what waited for one is over.
     'agent.send': (input: Record<string, unknown>): unknown => {
       if (kind === 'dropped') return void lose()

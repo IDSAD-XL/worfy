@@ -13,6 +13,7 @@
 import { z } from 'zod'
 import { attachmentSchema, IMAGE_REF_PATTERN } from '../agent/attachments'
 import { endTasksSchema, sessionState } from '../agent/events'
+import { modelOptionSchema } from '../agent/settings'
 import type { LayoutNode } from '../layout/types'
 import { vendorIdSchema, type VendorId } from '../vendors/vendor'
 import { eventChannel, invokeChannel } from './channels'
@@ -173,6 +174,22 @@ export type SessionVendors = z.output<typeof sessionVendorsSchema>
 export const sessionsVendors = invokeChannel('sessions.vendors', z.object({ projectId }), sessionVendorsSchema, 'project', 'read')
 
 /**
+ * What a new Session of the Project can run on, before there is one (worfy-mobile ticket 20): the choices of
+ * `sessions.vendors`, each with the model picker's rows and the Vendor's effort levels, lowest first. No Vendor lists its
+ * models without a process of it, so they are those a live Session of the same account lists, or listed last since worfy
+ * started; `models` is empty while none did, and the Session then starts on the Vendor's default. No row has a `defaultEffort`:
+ * that is the level of one Session, not of a new one. Of an account it says nothing.
+ */
+export const sessionModelsSchema = z.object({
+  defaultVendor: z.string().min(1).max(64),
+  vendors: z.array(z.object({ vendor: z.string().min(1).max(64), refusal: z.string().nullable(), models: z.array(modelOptionSchema), efforts: z.array(z.string().min(1)) })),
+})
+export type SessionModels = z.output<typeof sessionModelsSchema>
+
+/** What a new Session can run on (above). It starts no process to list models; the sign-in is asked as `sessions.vendors` does, and not of a Vendor whose Session lives. */
+export const sessionsModels = invokeChannel('sessions.models', z.object({ projectId }), sessionModelsSchema, 'project', 'read')
+
+/**
  * Starts the Session behind an existing worfy Session Node that runs none, on the Node's Vendor: its
  * saved session, resumed under the rule of Resume, or a new one when the Node has none yet. A Node
  * that runs one answers its view and changes nothing.
@@ -256,6 +273,7 @@ declare module './channels' {
   interface IpcContract {
     'sessions.new': typeof sessionsNew
     'sessions.vendors': typeof sessionsVendors
+    'sessions.models': typeof sessionsModels
     'sessions.start': typeof sessionsStart
     'sessions.resume': typeof sessionsResume
     'sessions.fork': typeof sessionsFork

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react'
 import type { AgentEvent } from '../../../shared/agent/events'
-import type { ModelOption, SettingsChange } from '../../../shared/agent/settings'
+import { modelChange, type ModelOption, type SettingsChange } from '../../../shared/agent/settings'
 import { namedMode } from '../../../shared/chat/session-log'
 import { invoke } from '../../ipc'
 import { useReadOnly } from '../../projects/useProjects'
@@ -521,11 +521,6 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
   // While the list of models is empty (it has not arrived, or main could not get it) every level of the Vendor is on offer.
   const efforts = models.length === 0 ? effortOrder : (rows.find((row) => row.value === model)?.efforts ?? [])
   const effort = settings?.effort ?? null
-  /** A model change; an effort level the new model does not list goes back to the model's default with it. */
-  const modelChange = (next: string | null): SettingsChange => {
-    const target = models.find((row) => row.value === next)
-    return target !== undefined && effort !== null && !target.efforts.includes(effort) ? { model: next, effort: null } : { model: next }
-  }
 
   return (
     <span ref={ref} className="w-pickers" data-testid="pickers" data-modes-caption={captions.modes ? undefined : 'off'}>
@@ -541,7 +536,7 @@ export default function Pickers({ sessionId }: ComposerItemProps) {
         value={model ?? DEFAULT_VALUE}
         options={modelOptions}
         onOpen={refresh}
-        onChange={(next) => configure(modelChange(next === DEFAULT_VALUE ? null : next))}
+        onChange={(next) => configure(modelChange(models, effort, next === DEFAULT_VALUE ? null : next))}
       />
       {/* A thumb moved in one Session never goes to another: the picker starts anew with the Session. */}
       <EffortPicker key={sessionId ?? ''} effort={effort} efforts={efforts} order={effortOrder} disabled={disabled} title={effortTitle(effort, reported.vendor, codexDefaultEffort(models, modelPick, running))} configure={configure} />

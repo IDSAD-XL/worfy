@@ -9,6 +9,7 @@ import { PAIR_PATH, PROTOCOL } from '../link/sockets'
 import { ascii, bytesToHex, hexToBytes, type Keys, keysOf, same, scalarOf, secretOf, shareOf } from '../link/spake2'
 import type { Nearby, Opened, Wire, WireEvents } from '../link/wire'
 import { type Answers, keptHome, madeHome, type MadeKind } from './home'
+import type { Starts } from './new-session'
 
 interface Made {
   id: string
@@ -42,6 +43,8 @@ interface Scene {
   locked?: boolean
   /** The Projects of a computer; `usual` for the Studio Mac and `other` for the Attic PC when it is not named, `none`: its worfy knows no list. */
   home?: Record<string, MadeKind | 'none'>
+  /** How the computers begin a chat; else as they should. */
+  starts?: Starts
   /** How long an answer can be taken back, in ms; else as long as in the real app. */
   hold?: number
 }
@@ -51,6 +54,9 @@ export const SCENES: Record<string, Scene> = {
   '1': { linked: [STUDIO], nearby: [STUDIO] },
   new: { linked: [], nearby: [STUDIO, ATTIC] },
   alone: { linked: [] },
+  stumbles: { linked: [STUDIO], starts: 'stumbles' },
+  maybe: { linked: [STUDIO], starts: 'maybe' },
+  plain: { linked: [STUDIO], starts: 'plain' },
   two: { linked: [STUDIO, ATTIC], nearby: [STUDIO], access: { [STUDIO.id]: 'read' }, how: { [ATTIC.id]: 'gone' } },
   off: { linked: [STUDIO], nearby: [STUDIO], access: { [STUDIO.id]: 'off' } },
   read: { linked: [STUDIO], nearby: [STUDIO], access: { [STUDIO.id]: 'read' } },
@@ -130,6 +136,7 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
     return kind === 'none' ? [] : [[one.id, { ...keptHome(kind, lastSeen()), at: lastSeen() }] as const]
   })
   if (scene.fresh !== true && lists.length > 0) files.set('home.json', JSON.stringify(Object.fromEntries(lists)))
+  let { starts } = scene
   /** Computers that went away while the app was open. */
   const lost = new Set<string>()
   const phone = { id: '99999999-9999-4999-8999-999999999999', name: 'iPhone', fingerprint: '99'.repeat(32) }
@@ -173,8 +180,12 @@ export function createDemo(name = '1', scrypt: (password: string, salt: string, 
               lost.add(made.id)
               end(socket, 1006)
             },
-            drop: () => end(socket, 1006),
-          })
+            drop: () => {
+              // The second time it goes well.
+              if (starts === 'maybe') starts = undefined
+              end(socket, 1006)
+            },
+          }, starts)
     tell(socket, { t: 'msg', name: 'hello', payload: { id: made.id, name: made.name, protocol: PROTOCOL, build: '1.4.0+demo', port: 51234, stream: random(9), addresses: ['100.64.0.20:51234', made.address] } })
     tell(socket, { t: 'msg', name: 'projects-access', payload: { on: access !== 'off', level: access } })
     if (scene.how?.[made.id] === 'sleeps') {

@@ -2,10 +2,13 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import { computers, transport, wire } from '../link/use-computers'
+import type { SessionModels } from '../../../src/shared/ipc/sessions'
+import { type ChatMenu, type ChatMenuStore, createChatMenu } from './chat-menu'
 import { type ChatPlace, type ChatView, createChats } from './chats'
 import { createDrafts, type Draft } from './drafts'
+import { createNewChats, type NewChat, readOffer } from './new-session'
 import type { PollEntry } from './polls'
-import { folders, home } from './use-home'
+import { folders, home, type Place } from './use-home'
 import { measure } from './use-measure'
 
 const drafts = createDrafts({ computers, transport, wire })
@@ -47,6 +50,33 @@ export function useChat(at: ChatPlace): OpenChat {
     answer: useCallback((anchor) => void chats.answer(place, anchor), [place]),
     resume: useCallback(async () => setPlace(await chats.resume(place)), [place]),
   }
+}
+
+export const newChats = createNewChats({ drafts, transport, chats })
+/** The chat that the person is about to begin in a Project: its text, and how far it got. */
+export const useNewChat = ({ computer, project }: Place): NewChat => useSyncExternalStore(newChats.subscribe, () => newChats.get(computer, project))
+
+/** What a new chat of the Project can run on, read at each connection over which something `can` be pressed. undefined: not read yet. null: an older worfy does not say. */
+export function useOffer({ computer, project }: Place, can: boolean): { offer: SessionModels | null | undefined; problem: string } {
+  const [state, setState] = useState<{ offer: SessionModels | null | undefined; problem: string }>({ offer: undefined, problem: '' })
+  useEffect(() => {
+    if (!can) return
+    let over = false
+    readOffer(transport, computer, project).then(
+      (offer) => over || setState({ offer, problem: '' }),
+      (error: unknown) => over || setState((last) => ({ ...last, problem: error instanceof Error ? error.message : String(error) })),
+    )
+    return () => void (over = true)
+  }, [can, computer, project])
+  return state
+}
+
+/** What the menu of the chat `at` shows and does, while it is open. Its page lies under it and follows the chat. `can`: as of useOffer. */
+export function useChatMenu(at: ChatPlace, can: boolean): { menu: ChatMenuStore; now: ChatMenu } {
+  const [menu] = useState(() => createChatMenu({ transport, chats }, at))
+  useEffect(() => menu.follow(), [menu])
+  useEffect(() => void (can && menu.read()), [menu, can])
+  return { menu, now: useSyncExternalStore(menu.subscribe, menu.get) }
 }
 
 /** Follows the links and keeps the drafts. Called once, by App, after useHomeLife. */

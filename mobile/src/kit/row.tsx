@@ -11,19 +11,21 @@ export interface RowProps {
   onPress?: () => void
   /** A sign at the end that it opens a page, for a card where other rows do not. */
   leads?: boolean
+  /** It ends something. */
+  critical?: boolean
   testID?: string
 }
 
 /** The sign of a thing that opens a page. */
 export const Leads = () => <View style={[styles.leads, { borderColor: useTheme().muted }]} />
 
-export function Row({ title, note, dot, onPress, leads = false, testID }: RowProps) {
+export function Row({ title, note, dot, onPress, leads = false, critical = false, testID }: RowProps) {
   const theme = useTheme()
   const inside = (
     <>
       {dot !== undefined && <View style={[styles.dot, { backgroundColor: theme[dot] }]} />}
       <View style={styles.words}>
-        <Words look="strong" testID={testID === undefined ? undefined : `${testID}-title`}>
+        <Words look="strong" color={critical ? 'critical' : 'text'} testID={testID === undefined ? undefined : `${testID}-title`}>
           {title}
         </Words>
         {note !== undefined && (

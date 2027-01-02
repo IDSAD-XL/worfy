@@ -15,10 +15,12 @@ import { RemoteCalls } from '../../src/main/link/remote-calls'
 import { MaskingStore, maskingFile } from '../../src/main/masking/store'
 import { PushScheduler } from '../../src/main/push/scheduler'
 import { CodexSessionsOnCanvas } from '../../src/main/vendors/codex/sessions-on-canvas'
+import type { BackgroundTask } from '../../src/shared/agent/background-tasks'
 import type { AgentEvent, OpenRequestEvent, QueueSnapshot } from '../../src/shared/agent/events'
+import type { SessionSettings } from '../../src/shared/agent/settings'
 import { homePushed, homeWatch, type HomeChat, type HomeProject } from '../../src/shared/ipc/home'
-import { orchestratorOpen, type OrchestratorView } from '../../src/shared/ipc/orchestrator'
-import { type SessionNodeView, sessionsResume } from '../../src/shared/ipc/sessions'
+import { orchestratorOpen, type OrchestratorView, orchestratorView } from '../../src/shared/ipc/orchestrator'
+import { type SessionModels, type SessionNodeView, sessionsModels, sessionsNew, sessionsResume, sessionsStart, sessionsViews } from '../../src/shared/ipc/sessions'
 import { type BenchMachine, LinkBench } from '../../test/contract/link-bench'
 
 /** A thing in a file and on the wire: the record of Claude Code, and the event of the live Session. */
@@ -42,6 +44,20 @@ interface Live {
   requests: OpenRequestEvent[]
   queue: QueueSnapshot
   busy: boolean
+  settings: SessionSettings
+  tasks: BackgroundTask[]
+}
+const session = (id: string, sdk: string | null): Live => ({ id, sdk, requests: [], queue: { items: [], paused: false }, busy: false, settings: { model: null, effort: null, permissionMode: 'default' }, tasks: [] })
+export const MODELS: SessionModels = {
+  defaultVendor: 'claude',
+  vendors: [
+    {
+      vendor: 'claude',
+      refusal: null,
+      models: [{ value: null, displayName: 'Default', efforts: ['low', 'high'] }, { value: 'sonnet', displayName: 'Sonnet', efforts: ['low'] }],
+      efforts: ['low', 'high'],
+    },
+  ],
 }
 
 export async function chatDesk(dir: string, stops: (() => unknown)[]) {
@@ -72,7 +88,18 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
     },
     cwd: repo,
     openRequests: () => live.requests,
-    controls: () => ({ settings: { model: null, effort: null, permissionMode: 'default' }, queue: live.queue, quietSince: null, turn: live.busy }),
+    controls: () => ({ settings: live.settings, queue: live.queue, quietSince: null, turn: live.busy, backgroundTasks: live.tasks }),
+    models: async () => MODELS.vendors[0]!.models,
+    configure: (change: Partial<SessionSettings>) => (live.settings = { ...live.settings, ...change }),
+    backgroundTasks: () => live.tasks,
+    get interruptible() {
+      return live.busy
+    },
+    interrupt: async () => {
+      const was = live.busy
+      live.busy = false
+      return was
+    },
     inputMasking: () => ({ masker: maskers.get(live)!, id: live.id }),
     send: (text: string) => {
       onSend(text, live)
@@ -118,19 +145,35 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
       return { version, result: { ok: true as const, value: { projects: [project] } } }
     }),
     defineHandler(sessionsResume, ({ sessionId }): SessionNodeView => {
-      const live: Live = { id: `starting-${randomUUID()}`, sdk: sessionId, requests: [], queue: { items: [], paused: false }, busy: false }
       if (resumeRefusal !== '') throw new Error(resumeRefusal)
-      add(live)
-      return { projectId: 'returns-shop', nodeId: `node-${sessionId}`, vendor: 'claude', sessionId: live.id, sdkSessionId: sessionId, state: 'starting', error: null, cwd: repo, model: null, version: 1 }
+      return starts(`node-${sessionId}`, sessionId)
     }),
+    defineHandler(sessionsNew, () => starts(`node-new-${(counts.get('sessions.new') ?? 0).toString()}`, null)),
+    defineHandler(sessionsStart, ({ nodeId }) => {
+      const view = nodes.get(nodeId)
+      if (view === undefined) throw new Error(`${nodeId} is not a Session Node of worfy`)
+      return lives.has(view.sessionId) ? view : starts(nodeId, view.sdkSessionId)
+    }),
+    defineHandler(sessionsModels, () => MODELS),
+    defineHandler(sessionsViews, () => ({ views: [...nodes.values()] })),
+    defineHandler(orchestratorView, () => ({ view: null })),
     defineHandler(orchestratorOpen, (): OrchestratorView => {
       const { nodeId, sdkSessionId } = project.orchestrator!
-      const live: Live = { id: `starting-${randomUUID()}`, sdk: sdkSessionId, requests: [], queue: { items: [], paused: false }, busy: false }
+      const live = session(`starting-${randomUUID()}`, sdkSessionId)
       add(live)
       return { projectId: 'returns-shop', nodeId, sessionId: live.id, state: 'starting', error: null, model: null, costUsd: 0, statusBlock: null, version: 1 }
     }),
   ]
   let resumeRefusal = ''
+  /** The Nodes of the Sessions that were started here. */
+  const nodes = new Map<string, SessionNodeView>()
+  function starts(nodeId: string, sdk: string | null): SessionNodeView {
+    const live = session(`starting-${randomUUID()}`, sdk)
+    add(live)
+    const view: SessionNodeView = { projectId: 'returns-shop', nodeId, vendor: 'claude', sessionId: live.id, sdkSessionId: sdk, state: 'starting', error: null, cwd: repo, model: null, version: 1 }
+    nodes.set(nodeId, view)
+    return view
+  }
   /** `rounds`: the words of the round of questions each Session waits with, as worfy names it among the things that wait. */
   function show(chats: Partial<HomeChat>[], rounds: Readonly<Record<string, string>> = {}): void {
     version += 1
@@ -167,6 +210,8 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
   const held = new Map<string, Promise<void>>()
   /** What a channel answers in place of its handler. */
   const answers = new Map<string, unknown>()
+  /** Why a channel refuses, before its handler does a thing. */
+  const refusals = new Map<string, string>()
   /** What happens at the computer when a channel has its answer and it is not on its way yet. */
   const late = new Map<string, () => unknown>()
   const counted = (module: HandlerModule): HandlerModule =>
@@ -175,6 +220,8 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
       handle: async (...given: Parameters<typeof one.handle>) => {
         counts.set(one.channel.name, (counts.get(one.channel.name) ?? 0) + 1)
         await held.get(one.channel.name)
+        const refusal = refusals.get(one.channel.name)
+        if (refusal !== undefined) throw new Error(refusal)
         const answer = answers.has(one.channel.name) ? (answers.get(one.channel.name) as never) : await one.handle(...given)
         await late.get(one.channel.name)?.()
         return answer
@@ -208,8 +255,11 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
     counts,
     held,
     answers,
+    refusals,
     late,
     threads,
+    nodes,
+    lives,
     show,
     set onSend(act: (text: string, live: Live) => void) {
       onSend = act
@@ -219,7 +269,7 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
     },
     /** A Session that runs. */
     run(id: string, sdk: string | null = id): Live {
-      const live: Live = { id, sdk, requests: [], queue: { items: [], paused: false }, busy: false }
+      const live = session(id, sdk)
       add(live)
       return live
     },

@@ -165,6 +165,11 @@ interface Early {
   event: AgentEvent
 }
 
+const unread = (place: ChatPlace): Open => ({
+  place, users: 0, root: null, live: null, known: false, was: new Map(), ahead: false, heard: null, chat: EMPTY_CHAT, older: [], earlier: null, cut: false, cursor: null, requests: [],
+  queue: { items: [], paused: false }, sent: null, mine: new Set(), asking: null, sought: 0, turn: false, over: null, run: {}, asked: null, reading: Promise.resolve(), read: false, fresh: false, paging: false, problem: '', folder: null, timer: undefined,
+  lines: chatLines(), view: NO_CHAT, stale: false,
+})
 const wordsOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 /** worfy runs no Session with the id it was asked for. */
 const isOver = (error: unknown): boolean => /No live Session /.test(wordsOf(error))
@@ -750,8 +755,8 @@ export function createChats({
       mine.over = null
       // It was not heard while nobody looked.
       mine.fresh = false
-      mine.live = null
-      mine.known = false
+      // No list has named the Session that was just started: what started it knows more.
+      if (!mine.ahead) Object.assign(mine, { live: null, known: false })
       update()
       changed(mine)
     }
@@ -826,16 +831,20 @@ export function createChats({
     },
     /** A page of the chat is there: it is read and followed until the last one is gone. Returns what says so. */
     open(at: ChatPlace): () => void {
-      let open = find(at)
-      if (open === undefined) {
-        open = {
-          place: at, users: 0, root: null, live: null, known: false, was: new Map(), ahead: false, heard: null, chat: EMPTY_CHAT, older: [], earlier: null, cut: false, cursor: null, requests: [],
-          queue: { items: [], paused: false }, sent: null, mine: new Set(), asking: null, sought: 0, turn: false, over: null, run: {}, asked: null, reading: Promise.resolve(), read: false, fresh: false, paging: false, problem: '', folder: null, timer: undefined,
-          lines: chatLines(), view: NO_CHAT, stale: false,
-        }
-      }
-      return hold(open)
+      return hold(find(at) ?? unread(at))
     },
+    /** The chat `at` was just made, and its Session is `live`: its page knows that before the list of the Project does. */
+    began(at: ChatPlace, live: string): void {
+      const open = find(at) ?? unread(at)
+      // Nothing was said in it, so there is nothing to read.
+      Object.assign(open, { live, known: true, ahead: true, read: true })
+      if (!opens.includes(open)) opens = [...opens, open]
+      if (open.users > 0) update()
+    },
+    /** The live Session of the chat, by the id of the `agent.*` channels; null while worfy runs none, or nobody knows. */
+    live: (at: ChatPlace): string | null => find(at)?.live ?? null,
+    /** The folder of its Project at the computer; null while no list named it. */
+    root: (at: ChatPlace): string | null => find(at)?.root ?? null,
     /** «Load earlier». */
     async earlier(at: ChatPlace): Promise<void> {
       const open = find(at)

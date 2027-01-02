@@ -12,6 +12,7 @@ import { awayWord, type ChatPage, chatPage, isOld } from '../data/projects'
 import { type OpenChat, useChat } from '../data/use-chat'
 import { useNow, useProject } from '../data/use-home'
 import { useMeasure } from '../data/use-measure'
+import { MenuButton } from '../kit/bar-button'
 import { Button } from '../kit/button'
 import { Composer } from '../kit/composer'
 import { EndList, type EndListRef } from '../kit/end-list'
@@ -46,7 +47,10 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
 
   const old = view === undefined || isOld(view, home)
   // `/clear` gives it another history, Continue a Node.
-  const page = project === undefined ? null : chatPage(project, { node: chat.node ?? node, session: chat.session ?? session }, old)
+  const [nodeNow, sessionNow] = [chat.node ?? node, chat.session ?? session]
+  const listed = project === undefined ? null : chatPage(project, { node: nodeNow, session: sessionNow }, old)
+  // One that was just started runs before any list says so.
+  const page = listed !== null && !listed.live && chat.runs === true ? { ...listed, tone: 'works' as const, word: 'Starts' } : listed
   // Its agent may give it another name while the page is open.
   const name = page === null || page.title === '' ? title : page.title
   const orchestrator = page?.orchestrator === true
@@ -54,6 +58,7 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
     // The name stands on the page itself, whole; the title is for the list of pages behind the back button.
     navigation.setOptions({ title: name, headerTitle: NO_TITLE, headerStyle: { backgroundColor: orchestrator ? theme.orchTint : theme.bg }, headerTintColor: orchestrator ? theme.orchText : theme.accent })
   }, [navigation, name, orchestrator, theme])
+  useEffect(() => navigation.setOptions({ headerRight: () => <MenuButton label="Menu of the chat" onPress={() => navigation.navigate('ChatMenu', { computer, project: id, node: nodeNow, session: sessionNow, title: name })} /> }), [navigation, computer, id, nodeNow, sessionNow, name])
 
   const open = useCallback((key: string) => setOpened((all) => (all.has(key) ? new Set([...all].filter((one) => one !== key)) : new Set([...all, key]))), [])
   /** The rest of a text of thousands of lines: the person reads on where they are. */
