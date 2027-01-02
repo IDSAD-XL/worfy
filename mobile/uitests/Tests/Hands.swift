@@ -20,7 +20,11 @@ class Hands: XCTestCase {
     let slow = XCTExpectedFailure.Options()
     slow.isStrict = false
     slow.issueMatcher = { $0.compactDescription.contains("Failed to terminate") }
+    // Also an expected failure ends a test that does not go on after one, and then the test counts as passed with nothing looked at
+    // (CI runs 53232043266 and 53256536909, 2027-01-02: the computer had heard nothing of a phone whose test had passed).
+    continueAfterFailure = true
     XCTExpectFailure("The Simulator was slow to say that the app has ended", options: slow) { app.terminate() }
+    continueAfterFailure = false
     XCTAssertTrue(app.wait(for: .notRunning, timeout: 20), "The app still runs")
   }
 
