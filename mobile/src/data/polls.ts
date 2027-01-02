@@ -6,7 +6,7 @@
 // all of it: it names the round that is open among the things that wait, and only that one is answered from here.
 import type { HomeProjectShown } from '../../../src/shared/home/read'
 import { PLACEHOLDER } from '../../../src/shared/masking/placeholders'
-import type { PollAnswer } from '../../../src/shared/polls/answer'
+import { ownWords, type PollAnswer } from '../../../src/shared/polls/answer'
 import { answersOf, type FilledIn, unsentOf } from '../../../src/shared/polls/draft'
 import type { Round } from '../../../src/shared/polls/round'
 import { roundInWords, saysRound } from '../../../src/shared/polls/text'
@@ -88,6 +88,33 @@ export function pollCan(round: Pick<Round, 'questions'>, { view, home, asked, ch
 }
 const unaskedWords = (name: string): string => `${name} does not show these questions as waiting, so no answer goes from here. Answer them there, or write in the chat.`
 
+/** Whether `shown` is what Masking leaves of `text`: each placeholder stands for something in its place. */
+function isShownAs(text: string, shown: string): boolean {
+  const [start = '', ...rest] = shown.split(PLACEHOLDER)
+  const end = rest.pop()
+  if (end === undefined) return text === shown
+  if (!text.startsWith(start)) return false
+  let at = start.length
+  for (const part of rest) {
+    const next = text.indexOf(part, at + 1)
+    if (next === -1) return false
+    at = next + part.length
+  }
+  return text.endsWith(end) && text.length - end.length > at
+}
+/** What is filled in and is in no answer the chat shows. A value it hides is no other answer. */
+export const unsentHere = (round: Pick<Round, 'questions'>, entry: FilledIn, answers: readonly PollAnswer[] | null): PollAnswer[] =>
+  unsentOf(round, entry, answers).filter(({ n, given }) => {
+    const shown = answers?.find((one) => one.n === n)?.given
+    return !(given?.kind === 'own' && shown?.kind === 'own' && isShownAs(ownWords(given.text), shown.text))
+  })
+/** Whether the answer the chat shows is the one from here: the same message, or the same answers. `sent`: the one nobody knows of. */
+export function isOwn(round: Pick<Round, 'questions'>, entry: PollEntry, sent: { text: string } | null, { text, answers }: { text: string; answers: readonly PollAnswer[] }): boolean {
+  if (text === entry.message || text === sent?.text) return true
+  const mine = answersOf(round, entry)
+  return sent !== null && mine.every(({ given }, at) => (given === null) === ((answers[at]?.given ?? null) === null)) && unsentHere(round, entry, answers).length === 0
+}
+
 /** What a poll shows. */
 export interface PollCard {
   /** `questions`: it is open, and answered here. `answers`: what was answered, each on a line. */
@@ -95,34 +122,39 @@ export interface PollCard {
   title: string
   note: string
   answers: readonly PollAnswer[]
-  /** Filled in here, and in no answer that went. */
+  /** Filled in here, and in no answer the agent got. `unsentWords` stands over it. */
   unsent: readonly PollAnswer[]
+  unsentWords: string
   /** The answer went, and nothing shows it: the person may take it back to the questions. */
   back: boolean
 }
 
 /** `sent`: the message on its way is the answer to this poll. `back`: the answer went some time ago, and the computer still shows the round as open. */
-export function pollCard(stands: PollStands, round: Pick<Round, 'questions'>, entry: PollEntry, sent: { state: 'sending' | 'unknown' } | null, back: boolean): PollCard {
+export function pollCard(stands: PollStands, round: Pick<Round, 'questions'>, entry: PollEntry, sent: { state: 'sending' | 'unknown'; text: string } | null, back: boolean): PollCard {
   const mine = answersOf(round, entry)
-  const card = (title: string, note: string, over: Partial<PollCard> = {}): PollCard => ({ shows: 'answers', title, note, answers: [], unsent: [], back: false, ...over })
+  const card = (title: string, note: string, over: Partial<PollCard> = {}): PollCard => ({ shows: 'answers', title, note, answers: [], unsent: [], unsentWords: 'Filled in here and not sent', back: false, ...over })
   switch (stands.is) {
     case 'open':
       if (sent !== null) return sent.state === 'sending' ? card('Sending your answers', '', { answers: mine }) : card('Not known whether your answers arrived', 'The phone does not send them twice. The chat shows them when they did.', { answers: mine })
       if (entry.message !== null) return card('You answered', back ? 'The agent did not get it: it may have been taken out of the queue on the computer.' : '', { answers: mine, back })
       return card(round.questions.length === 1 ? '1 question waits for you' : `${round.questions.length} questions wait for you`, '', { shows: 'questions' })
     case 'queued': {
-      const own = stands.text === entry.message || sent !== null
-      return card(own ? 'You answered' : 'Already answered', 'It goes to the agent once this turn is over.', { answers: stands.answers, unsent: own ? [] : unsentOf(round, entry, stands.answers) })
+      const own = isOwn(round, entry, sent, stands)
+      return card(own ? 'You answered' : 'Already answered', 'It goes to the agent once this turn is over.', { answers: stands.answers, unsent: own ? [] : unsentHere(round, entry, stands.answers) })
     }
     case 'answered': {
-      const unsent = unsentOf(round, entry, stands.answers)
+      const unsent = unsentHere(round, entry, stands.answers)
       return card(stands.elsewhere || unsent.length > 0 ? 'Already answered' : 'Answered', '', { answers: stands.answers, unsent })
     }
     case 'chat':
     case 'replaced': {
       const why = stands.is === 'chat' ? 'Answered in the chat' : 'Newer questions stand below'
-      const unsent = entry.message === null && sent === null ? unsentOf(round, entry, null) : []
-      return unsent.length === 0 ? card(why, '') : card('Already answered', `${why}. Nothing was sent from here.`, { unsent })
+      // Nobody knows whether an answer on its way arrived: the foot of the chat says so.
+      const unsent = sent === null ? unsentOf(round, entry, null) : []
+      if (unsent.length === 0) return card(why, '')
+      // The computer took it, and it is neither in the queue nor in the chat: it was taken out there.
+      if (entry.message !== null) return card('Already answered', `${why}. The agent did not get your answers.`, { unsent, unsentWords: 'Filled in here' })
+      return card('Already answered', `${why}. Nothing was sent from here.`, { unsent })
     }
   }
 }

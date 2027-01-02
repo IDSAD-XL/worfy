@@ -6,7 +6,7 @@ import { StyleSheet, View } from 'react-native'
 import type { Round } from '../../../src/shared/polls/round'
 import type { Pages } from '../App'
 import type { ChatLine } from '../data/chat-lines'
-import { footOf } from '../data/chat-page'
+import { footOf, jumpOf } from '../data/chat-page'
 import { pollCan, type PollEntry } from '../data/polls'
 import { awayWord, type ChatPage, chatPage, isOld } from '../data/projects'
 import { type OpenChat, useChat } from '../data/use-chat'
@@ -75,11 +75,12 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<Pages, 
   const toPoll = useCallback(() => list.current?.toRow(pollKey), [pollKey])
   // Opened from a round that waits: straight to it, once it is there.
   const jump = useRef(route.params.poll === true)
+  const to = jumpOf(chat, pollKey !== '')
   useEffect(() => {
-    if (!jump.current || pollKey === '' || !fresh) return
+    if (!jump.current || to === 'wait') return
     jump.current = false
-    toPoll()
-  }, [pollKey, fresh, toPoll])
+    if (to === 'go') toPoll()
+  }, [to, toPoll])
   const reveal = useCallback(() => list.current?.toEnd(), [])
   if (view === undefined || project === undefined || page === null) return null
 

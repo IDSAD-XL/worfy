@@ -158,13 +158,15 @@ export function chatLines(): (parts: ChatParts) => { lines: readonly ChatLine[];
 
     const standsOf = (anchor: string, { round, state }: ShownPoll): PollStands => {
       if (state.kind === 'answered') return { is: 'answered', answers: state.answers, text: state.said.at(-1)!, elsewhere: waited.has(anchor) && answered?.has(anchor) !== true }
-      if (state.kind !== 'open') return { is: state.kind === 'chat' ? 'chat' : 'replaced' }
-      waited.add(anchor)
+      const over = state.kind === 'open' ? null : ({ is: state.kind === 'chat' ? 'chat' : 'replaced' } as const)
+      if (over === null) waited.add(anchor)
+      // An answer from here may wait still, though something else was said before it.
+      else if (answered?.has(anchor) !== true) return over
       for (const { text } of queue.items.toReversed()) {
         const answers = parseAnswer(text, round.questions)
         if (answers !== null) return { is: 'queued', answers, text }
       }
-      return { is: 'open' }
+      return over ?? { is: 'open' }
     }
     const calls = (row: Extract<TranscriptItem, { kind: 'tools' }>): void => {
       for (const call of row.calls) {

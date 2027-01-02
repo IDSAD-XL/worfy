@@ -1,6 +1,6 @@
 // What a person can do on the page of a chat, and what stands there when they cannot: src/data/chat-page.ts.
 import { describe, expect, it } from 'vitest'
-import { footOf } from '../src/data/chat-page'
+import { footOf, jumpOf } from '../src/data/chat-page'
 import { type Draft, MAYBE_SENT, NO_DRAFT, NOT_SENT } from '../src/data/drafts'
 import type { ComputerView } from '../src/link/computers'
 
@@ -10,6 +10,18 @@ const RUNS = { runs: true, read: true }
 const CLOSED = { runs: false, read: true }
 const TEXT: Draft = { ...NO_DRAFT, text: 'Sort it' }
 const sent = (state: 'sending' | 'unknown'): Draft => ({ ...NO_DRAFT, sent: { text: 'Sort it', at: 1, state, mark: null } })
+
+describe('a chat opened from a round of questions', () => {
+  it.each<[string, { fresh: boolean; round: 'here' | 'seeking' | 'missing' }, boolean, 'go' | 'wait' | 'over']>([
+    ['that waits goes to it', { fresh: true, round: 'here' }, true, 'go'],
+    ['waits while it is read', { fresh: false, round: 'here' }, true, 'wait'],
+    ['waits while the round is looked for further up', { fresh: true, round: 'seeking' }, false, 'wait'],
+    ['that was answered meanwhile stays where it is, also when the next round comes', { fresh: true, round: 'here' }, false, 'over'],
+    ['that was not found stays where it is', { fresh: true, round: 'missing' }, false, 'over'],
+  ])('%s', (_what, chat, waits, to) => {
+    expect(jumpOf(chat, waits)).toBe(to)
+  })
+})
 
 describe('a chat that worfy runs', () => {
   it('is written to, one message after the other', () => {

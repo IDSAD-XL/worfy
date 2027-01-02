@@ -78,10 +78,23 @@ describe('the card', () => {
   const filled: PollEntry = { ...NO_POLL, picks: { 1: 'yes' } }
   const answered = (elsewhere: boolean, ...all: PollAnswer['given'][]): PollStands => ({ is: 'answered', answers: given(...all), text: 'x', elsewhere })
 
-  it.each<[string, PollStands, PollEntry, { state: 'sending' | 'unknown' } | null, object]>([
+  const own = (text: string) => ({ kind: 'own', text }) as const
+  const written: PollEntry = { ...NO_POLL, words: { 1: 'with Ada and Bob \n' } }
+  const SENT = { state: 'unknown', text: 'x' } as const
+
+  it.each<[string, PollStands, PollEntry, { state: 'sending' | 'unknown'; text: string } | null, object]>([
+    ['one of the computer waits in the queue, and nobody knows whether ours arrived', { is: 'queued', answers: given(NO), text: 'y' }, filled, SENT, { title: 'Already answered', unsent: [given(YES)[0]] }],
+    ['the same with more answers than ours', { is: 'queued', answers: given(YES, NO), text: 'y' }, filled, SENT, { title: 'Already answered', unsent: [] }],
+    ['ours waits, and the phone did not know that it arrived', { is: 'queued', answers: given(NO), text: 'x' }, filled, SENT, { title: 'You answered', unsent: [] }],
+    ['the same with a hidden value', { is: 'queued', answers: given(own('with \u2039NAME_1\u203a and \u2039NAME_2\u203a')), text: 'y' }, written, SENT, { title: 'You answered', unsent: [] }],
+    ['answered with a value that is hidden there', answered(false, own('with \u2039NAME_1\u203a and \u2039NAME_2\u203a')), written, null, { title: 'Answered', unsent: [] }],
+    ['answered with other words around a hidden value', answered(true, own('without \u2039NAME_1\u203a and \u2039NAME_2\u203a')), written, null, { title: 'Already answered', unsent: [{ n: 1 }] }],
+    ['answered with more words after it', answered(true, own('with \u2039NAME_1\u203a and \u2039NAME_2\u203a today')), written, null, { title: 'Already answered', unsent: [{ n: 1 }] }],
+    ['taken out of the queue, and something else was written', { is: 'chat' }, { ...filled, message: 'x' }, null, { title: 'Already answered', note: 'Answered in the chat. The agent did not get your answers.', unsent: [given(YES)[0]], unsentWords: 'Filled in here' }],
+    ['taken out of the queue, and newer questions came', { is: 'replaced' }, { ...filled, message: 'x' }, null, { title: 'Already answered', note: 'Newer questions stand below. The agent did not get your answers.', unsent: [given(YES)[0]] }],
     ['open', { is: 'open' }, filled, null, { shows: 'questions', title: '2 questions wait for you' }],
-    ['its answer goes', { is: 'open' }, filled, { state: 'sending' }, { shows: 'answers', title: 'Sending your answers', answers: given(YES) }],
-    ['nobody knows whether it arrived', { is: 'open' }, filled, { state: 'unknown' }, { title: 'Not known whether your answers arrived', answers: given(YES) }],
+    ['its answer goes', { is: 'open' }, filled, { ...SENT, state: 'sending' }, { shows: 'answers', title: 'Sending your answers', answers: given(YES) }],
+    ['nobody knows whether it arrived', { is: 'open' }, filled, SENT, { title: 'Not known whether your answers arrived', answers: given(YES) }],
     ['it arrived, and the chat does not show it yet', { is: 'open' }, { ...filled, message: 'x' }, null, { title: 'You answered', answers: given(YES), back: false }],
     ['it waits in the queue', { is: 'queued', answers: given(YES), text: 'x' }, { ...filled, message: 'x' }, null, { title: 'You answered', unsent: [] }],
     ['one of the computer waits in the queue', { is: 'queued', answers: given(NO), text: 'y' }, filled, null, { title: 'Already answered', answers: given(NO), unsent: [given(YES)[0]] }],

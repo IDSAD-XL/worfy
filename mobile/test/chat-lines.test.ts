@@ -80,6 +80,14 @@ describe('the lines of a chat', () => {
     expect(linesOf([calls('r', 'Read'), gives('r', ROUND)]).map(({ kind }) => kind)).toEqual(['steps'])
   })
 
+  it('an answer of this phone still waits in the queue though something else was said', () => {
+    const queue = { items: [{ id: 'q1', text: ANSWER }], paused: false }
+    const events = [says(ROUND, 'round'), me('Wait')]
+    const { anchor } = pollOf(linesOf(events, { queue }))
+    expect(pollOf(linesOf(events, { queue })).stands).toEqual({ is: 'chat' })
+    expect(pollOf(linesOf(events, { queue, mine: new Set([anchor]) })).stands).toMatchObject({ is: 'queued', text: ANSWER })
+  })
+
   it('an answer that waits in the queue is the answer of the open round', () => {
     const queue = { items: [{ id: 'q1', text: ANSWER }], paused: false }
     expect(pollOf(linesOf([says(ROUND, 'round')], { queue })).stands).toEqual({ is: 'queued', answers: YES, text: ANSWER })

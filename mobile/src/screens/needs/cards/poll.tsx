@@ -64,7 +64,7 @@ export function Poll({ line, open, onOpen }: { line: PollLine; open: boolean; on
         <View>
           <View style={styles.part}>
             <Words look="state" color="blockedText">
-              Filled in here and not sent
+              {card.unsentWords}
             </Words>
           </View>
           <Answers answers={card.unsent} testID="poll-unsent" />

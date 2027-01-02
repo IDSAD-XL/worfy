@@ -10,13 +10,12 @@ import { z } from 'zod'
 import type { AgentEvent, QueuedMessage } from '../../../src/shared/agent/events'
 import { typed } from '../../../src/shared/chat/past-and-live'
 import { agentSend } from '../../../src/shared/ipc/agent'
-import { unsentOf } from '../../../src/shared/polls/draft'
 import { type Computers, NotConnected } from '../link/computers'
 import { jsonOf } from '../link/pairing'
 import { ContractError, MaybeDone, type Transport } from '../link/transport'
 import type { Wire } from '../link/wire'
 import type { ChatLine, OnItsWay } from './chat-lines'
-import { NO_POLL, type PollEntry } from './polls'
+import { isOwn, NO_POLL, type PollEntry, unsentHere } from './polls'
 
 const FILE = 'drafts.json'
 export const NOT_SENT = 'Not connected. Your text stays here'
@@ -232,7 +231,8 @@ export function createDrafts({ computers, transport, wire, wait = 1_000 }: { com
         // The call itself says what becomes of one that is still on its way.
         if (draft === undefined || (entry === undefined && sent === null) || sent?.state === 'sending') continue
         const { is, text, answers } = line.stands
-        const own = text === entry?.message || text === sent?.text || (entry !== undefined && unsentOf(line.round, entry, answers).length === 0)
+        // All of it is in the answer, whoever gave it: nothing is left to keep.
+        const own = isOwn(line.round, entry ?? NO_POLL, sent, line.stands) || (is === 'answered' && entry !== undefined && unsentHere(line.round, entry, answers).length === 0)
         if (is === 'queued' && (!own || sent === null)) continue
         if (is === 'answered' && !own && sent === null && entry?.message === null) continue
         const rest = Object.fromEntries(Object.entries(draft.polls).filter(([anchor]) => anchor !== line.anchor))

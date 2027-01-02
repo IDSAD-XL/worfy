@@ -942,6 +942,15 @@ describe('a round of questions', () => {
     await until(() => expect(desk.calls('agent.follow')).toBe(follows + 1))
   })
 
+  it('in a chat that was left is not fresh until the chat is read again: its page opens with what was there before', async () => {
+    const { phone, leave } = await chat()
+    expect(phone.chats.get(place())).toMatchObject({ read: true, fresh: true })
+    leave()
+    expect(phone.chats.get(place())).toMatchObject({ read: true, fresh: false })
+    phone.chats.open(place())
+    await until(() => expect(phone.chats.get(place()).fresh).toBe(true))
+  })
+
   it('is answered though another chat is opened over it meanwhile, which begins its reads anew', async () => {
     const { phone, anchor } = await chat()
     desk.run(TWO)
@@ -1000,7 +1009,8 @@ describe('a round of questions', () => {
     const inWindow = [...pollReader()([says(ROUND, 'round').event, { type: 'notice', kind: 'user', text: desk.sent[0]! }]).values()][0]!
     expect(inWindow.state).toMatchObject({ kind: 'answered', answers: answersOf(inWindow.round, FILLED) })
     await until(() => expect(pollIn(phone).stands).toMatchObject({ is: 'answered', elsewhere: false, answers: answersOf(inWindow.round, FILLED) }))
-    expect(field(phone)).toMatchObject({ sent: null, polls: {} })
+    expect(field(phone)).toMatchObject({ sent: null })
+    expect(field(phone).polls).toEqual({})
   })
 
   it('keeps what is filled in after its page was left and after the app was ended', async () => {
@@ -1089,7 +1099,8 @@ describe('a round of questions', () => {
     desk.both(ONE, says('Thanks.'))
     desk.tell(ONE, DONE)
     await until(() => expect(pollIn(phone).stands).toMatchObject({ is: 'answered' }))
-    expect(field(phone)).toMatchObject({ sent: null, polls: {} })
+    expect(field(phone)).toMatchObject({ sent: null })
+    expect(field(phone).polls).toEqual({})
     expect(desk.calls('agent.send')).toBe(1)
   })
 
@@ -1107,6 +1118,59 @@ describe('a round of questions', () => {
     desk.tell(ONE, { type: 'queue', items: [], paused: false })
     await until(() => expect(pollIn(phone).stands).toMatchObject({ is: 'answered', elsewhere: false }))
     expect(field(phone).polls).toEqual({})
+  })
+
+  it('whose answer had a hidden value and a lost reply is answered from here once the chat shows it', async () => {
+    const { phone, anchor } = await chat({ short: 0 })
+    const key = ['sk', 'ant', 'api03', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0'].join('-')
+    phone.drafts.fill(place(), anchor, { words: { 2: `with ${key}` } })
+    let let_go = (): void => undefined
+    desk.late.set('agent.send', () => new Promise<void>((resolve) => (let_go = resolve)))
+    desk.onSend = (text) => desk.write(ONE, asks(text))
+    const going = phone.chats.answer(place(), anchor)
+    await until(() => expect(desk.sent).toHaveLength(1))
+    goOffline()
+    await going
+    expect(field(phone).sent).toMatchObject({ poll: anchor, state: 'unknown' })
+    wire.offline = false
+    await settled(phone)
+    let_go()
+    await until(() => expect(pollIn(phone).stands).toMatchObject({ is: 'answered', elsewhere: false, text: expect.not.stringContaining(key) }))
+    await until(() => expect(field(phone).sent).toBeNull())
+    // Nothing is left that the card would call not sent.
+    expect(field(phone).polls).toEqual({})
+  })
+
+  it('whose answer was taken out of the queue for something else shows what was filled in', async () => {
+    const { phone, anchor } = await chat()
+    const one = desk.run(ONE)
+    desk.onSend = (text) => (one.queue = { items: [{ id: 'q', text }], paused: false })
+    await phone.chats.answer(place(), anchor)
+    desk.tell(ONE, { type: 'queue', ...one.queue })
+    await until(() => expect(pollIn(phone).stands.is).toBe('queued'))
+    one.queue = { items: [], paused: false }
+    desk.tell(ONE, { type: 'queue', items: [], paused: false })
+    desk.both(ONE, asks('Wait, something else'))
+    await until(() => expect(pollIn(phone).stands.is).toBe('chat'))
+    const line = pollIn(phone)
+    const card = pollCard(line.stands, line.round, entryOf(phone, anchor)!, null, false)
+    expect(card.note).toContain('The agent did not get your answers')
+    expect(card.unsent).toHaveLength(4)
+  })
+
+  it('whose own answer never arrived is answered elsewhere when one of the computer waits in the queue', async () => {
+    const { phone, anchor } = await chat({ short: 0 })
+    desk.held.set('agent.send', new Promise(() => undefined))
+    const going = phone.chats.answer(place(), anchor)
+    await until(() => expect(desk.calls('agent.send')).toBe(1))
+    goOffline()
+    await going
+    desk.run(ONE).queue = { items: [{ id: 'q', text: ANSWER.replace('yes, as you advise', 'no, not as you advise') }], paused: false }
+    wire.offline = false
+    await settled(phone)
+    await until(() => expect(pollIn(phone).stands.is).toBe('queued'))
+    const line = pollIn(phone)
+    expect(pollCard(line.stands, line.round, entryOf(phone, anchor)!, field(phone).sent, false)).toMatchObject({ title: 'Already answered', unsent: [{ title: 'Storage', given: { kind: 'yes' } }] })
   })
 
   it('that begins above what was read is found by the chat itself', async () => {

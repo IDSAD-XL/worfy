@@ -123,7 +123,7 @@ A round is a line of its chat with the kind `poll`; what is one, and what its an
 - **What can be pressed** says `pollCan` in `polls.ts`, and what became of an answer `pollCard`.
 - **The computer says which round is open.** The phone reads the end of a chat, so it cannot always tell a round from a copy of one that the agent read
   further up. `askedRound` is what the list of the computer names as waiting: no other round gets an answer.
-- **The answer** (`chats.answer`) first reads the chat again. A round that was answered or replaced meanwhile, or that is not named any more, gets nothing. Then
+- **The answer** (`chats.answer`) first reads the chat again, and holds it open until the answer went, also when its page is left. A round that was answered or replaced meanwhile, or that is not named any more, gets nothing. Then
   it goes once, as every message: see `unknown` above.
 - **A round above what was read** is looked for by itself, one page of 512 KB after another, eight at most. `view.round` is `seeking` then, and `missing` when it was not found.
 - **`Chat` with `poll: true`** opens at the round that waits (`toRow` of `src/kit/end-list.tsx`). A `Field` in that list keeps itself between the head of the page and the keyboard.

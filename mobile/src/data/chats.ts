@@ -762,6 +762,8 @@ export function createChats({
       mine.users -= 1
       if (mine.users > 0) return
       stop(mine)
+      // The next page begins with what was there, and must not take it for the newest.
+      mine.view = { ...mine.view, fresh: false }
       const left = opens.filter(({ users }) => users === 0)
       for (const old of left.slice(0, Math.max(0, left.length - LEFT))) opens = opens.filter((one) => one !== old)
       update()
