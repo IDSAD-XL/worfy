@@ -1,6 +1,6 @@
 // A list with a field under it. Both follow the keyboard on the UI thread, in the same frames as the keyboard itself:
 // React Native's own KeyboardAvoidingView starts only after JavaScript has heard of the keyboard, and the field came late.
-import { type PropsWithChildren, type ReactNode, type Ref, useCallback } from 'react'
+import { createContext, type PropsWithChildren, type ReactNode, type Ref, useCallback, useRef } from 'react'
 import { type ScrollViewProps, StyleSheet, View } from 'react-native'
 import { KeyboardChatScrollView, type KeyboardChatScrollViewRef, KeyboardGestureArea, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -20,15 +20,21 @@ export function useKeyboardScroll() {
   )
 }
 
+/** How much of the screen the field of the page takes over an open keyboard. */
+export const FootHeight = createContext<{ readonly current: number }>({ current: 0 })
+
 /** `foot` stands over the keyboard, or at the bottom of the page without one. */
 export function KeyboardPage({ foot, children }: PropsWithChildren<{ foot: ReactNode }>) {
   const { bottom } = useSafeAreaInsets()
   const theme = useTheme()
+  const height = useRef(0)
   return (
     <KeyboardGestureArea interpolator="ios" textInputNativeID={FIELD} style={styles.page}>
-      <View style={styles.page}>{children}</View>
+      <FootHeight value={height}>
+        <View style={styles.page}>{children}</View>
+      </FootHeight>
       <KeyboardStickyView offset={{ closed: 0, opened: bottom }} style={[styles.foot, { paddingBottom: bottom, backgroundColor: theme.bg, borderColor: theme.hair }]}>
-        {foot}
+        <View onLayout={({ nativeEvent }) => (height.current = nativeEvent.layout.height)}>{foot}</View>
       </KeyboardStickyView>
     </KeyboardGestureArea>
   )

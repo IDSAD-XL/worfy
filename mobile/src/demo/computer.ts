@@ -95,6 +95,8 @@ export const SCENES: Record<string, Scene> = {
   late: { linked: [STUDIO], home: { [STUDIO.id]: 'late' } },
   there: { linked: [STUDIO], home: { [STUDIO.id]: 'there' } },
   strange: { linked: [STUDIO], home: { [STUDIO.id]: 'strange' } },
+  polls: { linked: [STUDIO], home: { [STUDIO.id]: 'polls' } },
+  'polls-read': { linked: [STUDIO], access: { [STUDIO.id]: 'read' }, home: { [STUDIO.id]: 'polls' } },
   // The person said no to notifications: push.ts beside this file.
   muted: { linked: [STUDIO] },
   lively: { linked: [STUDIO], home: { [STUDIO.id]: 'lively' } },

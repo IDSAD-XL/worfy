@@ -5,7 +5,10 @@ import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// The reader of the polls as the window of worfy takes it.
+import { pollReader } from '../../src/renderer/polls/read-polls'
 import type { AgentEvent, OpenRequestEvent } from '../../src/shared/agent/events'
+import { answersOf } from '../../src/shared/polls/draft'
 import { removeTestTree } from '../../test/remove'
 import { ms } from '../../test/time-scale'
 import type { ChatLine } from '../src/data/chat-lines'
@@ -14,6 +17,7 @@ import { createDrafts, type Drafts, MAYBE_SENT, NOT_SENT } from '../src/data/dra
 import { createEarlier } from '../src/data/earlier'
 import { createFolders, type Folders } from '../src/data/folders'
 import { createHome } from '../src/data/home'
+import { pollCard } from '../src/data/polls'
 import { type Computers, createComputers } from '../src/link/computers'
 import { type Waits, WAITS } from '../src/link/connection'
 import { ContractError, createTransport, type Transport } from '../src/link/transport'
@@ -897,7 +901,311 @@ describe('a message', () => {
     const drafts = createDrafts({ computers: { get: () => ({ loaded: false }) as never, subscribe: () => () => undefined }, wire, transport: { call: () => Promise.reject(new ContractError('of another form')) } })
     drafts.type(place(), 'Sort the list')
     await drafts.send(place(), ONE, null)
-    expect(drafts.get(place())).toEqual({ text: '', sent: null, problem: '', told: '' })
+    expect(drafts.get(place())).toEqual({ text: '', sent: null, problem: '', told: '', polls: {} })
+  })
+})
+
+describe('a round of questions', () => {
+  const TITLES = ['Storage', 'Retries', 'Refund target', 'Old orders', 'Logo']
+  const question = (title: string, n: number, more = 'do we need it?'): string => `\u2753 **Q${n}** - **${title}**: ${more}\n\n\u27a1\ufe0f Yes, and soon.`
+  const roundOf = (titles: readonly string[]): string => titles.map((title, at) => question(title, at + 1, title === 'Refund target' ? '(a) to the card, (b) to the balance, or (c) the buyer chooses?' : undefined)).join('\n\n---\n\n')
+  const ROUND = roundOf(TITLES)
+  const WORDS = `5 questions: ${TITLES.join(', ')}`
+  const FILLED = { picks: { 1: 'yes', 3: 2, 5: 'no' }, words: { 2: 'not now,\nafter the release' } } as const
+  const ANSWER = 'Answers to your questions (4 of 5):\n\nQ1. Storage: yes, as you advise\nQ2. Retries: \u00abnot now,\n   after the release\u00bb\nQ3. Refund target: (c) the buyer chooses\nQ4. Old orders: no answer\nQ5. Logo: no, not as you advise'
+  const pollIn = (phone: Phone, at = place()) => phone.chats.get(at).lines.findLast((line) => line.kind === 'poll')!
+  const entryOf = (phone: Phone, anchor: string, at = place()) => phone.drafts.get(at).polls[anchor]
+  const waits = (words: string = WORDS): void => desk.show([live(ONE)], { [ONE]: words })
+
+  async function chat(how: Partial<Waits> = {}): Promise<{ phone: Phone; anchor: string; leave: () => void }> {
+    desk.run(ONE)
+    waits()
+    desk.write(ONE, asks('Ask me'), says(ROUND, 'round'))
+    const phone = await linked(how)
+    const leave = phone.chats.open(place())
+    await settled(phone)
+    await until(() => expect(phone.chats.get(place())).toMatchObject({ asked: WORDS, round: 'here' }))
+    const { anchor } = pollIn(phone)
+    phone.drafts.fill(place(), anchor, FILLED)
+    return { phone, anchor, leave }
+  }
+
+  it('is answered though its page is left while the phone looks once more, and the chat is let go then', async () => {
+    const { phone, anchor, leave } = await chat()
+    const follows = desk.calls('agent.follow')
+    const going = phone.chats.answer(place(), anchor)
+    leave()
+    await going
+    expect(desk.sent).toEqual([ANSWER])
+    expect(entryOf(phone, anchor)).toMatchObject({ checking: false, problem: '' })
+    // Nobody looks at it any more: the computer is told so, once.
+    await until(() => expect(desk.calls('agent.follow')).toBe(follows + 1))
+  })
+
+  it('in a chat that was left is not fresh until the chat is read again: its page opens with what was there before', async () => {
+    const { phone, leave } = await chat()
+    expect(phone.chats.get(place())).toMatchObject({ read: true, fresh: true })
+    leave()
+    expect(phone.chats.get(place())).toMatchObject({ read: true, fresh: false })
+    phone.chats.open(place())
+    await until(() => expect(phone.chats.get(place()).fresh).toBe(true))
+  })
+
+  it('is answered though another chat is opened over it meanwhile, which begins its reads anew', async () => {
+    const { phone, anchor } = await chat()
+    desk.run(TWO)
+    desk.write(TWO, says('In two.'))
+    desk.show([live(ONE), live(TWO)], { [ONE]: WORDS })
+    const going = phone.chats.answer(place(), anchor)
+    phone.chats.open(place(TWO))
+    await going
+    expect(desk.sent).toEqual([ANSWER])
+  })
+
+  it('answered at the computer while its page was left gets nothing, and the chat is let go too', async () => {
+    const { phone, anchor, leave } = await chat()
+    const follows = desk.calls('agent.follow')
+    desk.write(ONE, asks(ANSWER.replace('yes, as you advise', 'no, not as you advise')))
+    const going = phone.chats.answer(place(), anchor)
+    leave()
+    await going
+    expect(desk.sent).toEqual([])
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: '' })
+    await until(() => expect(desk.calls('agent.follow')).toBe(follows + 1))
+  })
+
+  it('gets nothing after a look that took too long, and nothing in a chat that `/clear` began anew meanwhile', async () => {
+    const { phone, anchor } = await chat()
+    const now = Date.now
+    desk.late.set('agent.controls', () => void vi.spyOn(Date, 'now').mockImplementation(() => now() + 60_000))
+    await phone.chats.answer(place(), anchor).finally(() => vi.restoreAllMocks())
+    expect(desk.sent).toEqual([])
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: expect.stringContaining('Not sent in time') })
+    desk.late.set('agent.controls', () => (desk.late.clear(), desk.rename(desk.run(ONE), TWO, true)))
+    await phone.chats.answer(place(), anchor)
+    expect(desk.sent).toEqual([])
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: expect.stringContaining('begun anew') })
+  })
+
+  it('with the connection lost while the phone looks goes nowhere, and says so', async () => {
+    const { phone, anchor, leave } = await chat({ short: 0 })
+    desk.held.set('agent.controls', new Promise(() => undefined))
+    const going = phone.chats.answer(place(), anchor)
+    leave()
+    await until(() => expect(desk.calls('agent.controls')).toBeGreaterThan(1))
+    goOffline()
+    await going
+    expect(desk.sent).toEqual([])
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: NOT_SENT })
+  })
+
+  it('is answered by one message, and the poll of the window reads the same answers in it', async () => {
+    const { phone, anchor } = await chat()
+    desk.onSend = (text) => desk.both(ONE, asks(text))
+    await phone.chats.answer(place(), anchor)
+    // A second press.
+    await phone.chats.answer(place(), anchor)
+    expect(desk.sent).toEqual([ANSWER])
+    const inWindow = [...pollReader()([says(ROUND, 'round').event, { type: 'notice', kind: 'user', text: desk.sent[0]! }]).values()][0]!
+    expect(inWindow.state).toMatchObject({ kind: 'answered', answers: answersOf(inWindow.round, FILLED) })
+    await until(() => expect(pollIn(phone).stands).toMatchObject({ is: 'answered', elsewhere: false, answers: answersOf(inWindow.round, FILLED) }))
+    expect(field(phone)).toMatchObject({ sent: null })
+    expect(field(phone).polls).toEqual({})
+  })
+
+  it('keeps what is filled in after its page was left and after the app was ended', async () => {
+    const { phone, anchor } = await chat()
+    await until(() => expect(wire.files.get('drafts.json') ?? '').toContain('after the release'))
+    phone.end()
+    wire = await nodeWire(wire)
+    const later = app(wire)
+    await until(() => expect(entryOf(later, anchor)).toMatchObject(FILLED))
+    later.drafts.fill(place(), anchor, { picks: {}, words: { 2: ' ' } })
+    await until(() => expect(wire.files.has('drafts.json')).toBe(false))
+  })
+
+  it('answered at the computer while the phone asked gets nothing from here, and what was filled in stays in sight', async () => {
+    const { phone, anchor } = await chat()
+    // The phone is told nothing: it finds out by reading again.
+    desk.write(ONE, asks(ANSWER.replace('yes, as you advise', 'no, not as you advise')))
+    await phone.chats.answer(place(), anchor)
+    expect(desk.sent).toEqual([])
+    const line = pollIn(phone)
+    expect(line.stands).toMatchObject({ is: 'answered', elsewhere: true })
+    const card = pollCard(line.stands, line.round, entryOf(phone, anchor)!, null, false)
+    expect(card).toMatchObject({ shows: 'answers', title: 'Already answered', unsent: [{ title: 'Storage', given: { kind: 'yes' } }] })
+  })
+
+  it.each<[string, () => unknown, string]>([
+    ['whose answer waits in the queue of the computer', () => (desk.run(ONE).queue = { items: [{ id: 'q', text: ANSWER.replace('yes, as', 'no, not as') }], paused: false }), 'Already answered'],
+    ['that a newer one replaced', () => desk.write(ONE, says(roundOf(['Another']), 'next')), 'Already answered'],
+    ['that got other words in the chat', () => desk.write(ONE, asks('Do as you like')), 'Already answered'],
+  ])('%s gets nothing', async (_what, act, title) => {
+    const { phone, anchor } = await chat()
+    act()
+    await phone.chats.answer(place(), anchor)
+    expect(desk.sent).toEqual([])
+    const line = phone.chats.get(place()).lines.find((one) => one.kind === 'poll' && one.anchor === anchor)!
+    expect(line.kind === 'poll' && pollCard(line.stands, line.round, entryOf(phone, anchor)!, null, false)).toMatchObject({ shows: 'answers', title })
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false })
+  })
+
+  it('gets nothing while the computer does not name it as waiting, and says why', async () => {
+    const { phone, anchor } = await chat()
+    desk.show([live(ONE)])
+    await until(() => expect(phone.chats.get(place()).asked).toBeNull())
+    await phone.chats.answer(place(), anchor)
+    expect(desk.sent).toEqual([])
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: expect.stringContaining('does not show these questions as waiting') })
+    waits(`1 question: Another`)
+    await until(() => expect(phone.chats.get(place()).asked).not.toBeNull())
+    await phone.chats.answer(place(), anchor)
+    expect(desk.sent).toEqual([])
+  })
+
+  it('whose answer worfy refused, or that had no connection, keeps what was filled in and says why', async () => {
+    const { phone, anchor } = await chat()
+    desk.onSend = () => {
+      throw new Error('The Session is over its limit')
+    }
+    await phone.chats.answer(place(), anchor)
+    expect(field(phone)).toMatchObject({ text: '', sent: null, polls: { [anchor]: { ...FILLED, message: null, problem: expect.stringContaining('The Session is over its limit') } } })
+    goOffline()
+    await until(() => expect(phone.computers.get().computers[0]!.state).not.toBe('on'))
+    await phone.chats.answer(place(), anchor)
+    expect(entryOf(phone, anchor)).toMatchObject({ ...FILLED, checking: false, problem: NOT_SENT })
+  })
+
+  it('whose answer was lost is not sent again: the chat shows it, or the person decides', async () => {
+    const { phone, anchor } = await chat({ short: 0 })
+    let let_go = (): void => undefined
+    desk.held.set('agent.send', new Promise((resolve) => (let_go = resolve)))
+    desk.onSend = (text) => desk.write(ONE, asks(text))
+    const going = phone.chats.answer(place(), anchor)
+    await until(() => expect(desk.calls('agent.send')).toBe(1))
+    goOffline()
+    await going
+    expect(field(phone)).toMatchObject({ sent: { poll: anchor, state: 'unknown' }, polls: { [anchor]: FILLED } })
+    await until(() => expect(wire.files.get('drafts.json')).toContain(anchor))
+    wire.offline = false
+    await settled(phone)
+    // Nothing goes while nobody knows, and the round stands open with its answer not known.
+    await phone.chats.answer(place(), anchor)
+    expect(pollIn(phone).stands).toEqual({ is: 'open' })
+    phone.drafts.settle(place(), 'back')
+    expect(field(phone)).toMatchObject({ text: '', sent: null, polls: { [anchor]: { ...FILLED, message: null } } })
+    let_go()
+    await until(() => expect(desk.sent).toEqual([ANSWER]))
+    desk.both(ONE, says('Thanks.'))
+    desk.tell(ONE, DONE)
+    await until(() => expect(pollIn(phone).stands).toMatchObject({ is: 'answered' }))
+    expect(field(phone)).toMatchObject({ sent: null })
+    expect(field(phone).polls).toEqual({})
+    expect(desk.calls('agent.send')).toBe(1)
+  })
+
+  it('whose answer waits in the queue is answered from here, also when a value in it was hidden', async () => {
+    const { phone, anchor } = await chat()
+    const key = ['sk', 'ant', 'api03', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0'].join('-')
+    phone.drafts.fill(place(), anchor, { words: { 2: `with ${key}` } })
+    const one = desk.run(ONE)
+    desk.onSend = (text) => (one.queue = { items: [{ id: 'q', text }], paused: false })
+    await phone.chats.answer(place(), anchor)
+    desk.tell(ONE, { type: 'queue', ...one.queue })
+    await until(() => expect(pollIn(phone).stands).toMatchObject({ is: 'queued', text: entryOf(phone, anchor)!.message }))
+    expect(entryOf(phone, anchor)!.message).not.toContain(key)
+    desk.both(ONE, asks(one.queue.items[0]!.text))
+    desk.tell(ONE, { type: 'queue', items: [], paused: false })
+    await until(() => expect(pollIn(phone).stands).toMatchObject({ is: 'answered', elsewhere: false }))
+    expect(field(phone).polls).toEqual({})
+  })
+
+  it('whose answer had a hidden value and a lost reply is answered from here once the chat shows it', async () => {
+    const { phone, anchor } = await chat({ short: 0 })
+    const key = ['sk', 'ant', 'api03', 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8s9T0'].join('-')
+    phone.drafts.fill(place(), anchor, { words: { 2: `with ${key}` } })
+    let let_go = (): void => undefined
+    desk.late.set('agent.send', () => new Promise<void>((resolve) => (let_go = resolve)))
+    desk.onSend = (text) => desk.write(ONE, asks(text))
+    const going = phone.chats.answer(place(), anchor)
+    await until(() => expect(desk.sent).toHaveLength(1))
+    goOffline()
+    await going
+    expect(field(phone).sent).toMatchObject({ poll: anchor, state: 'unknown' })
+    wire.offline = false
+    await settled(phone)
+    let_go()
+    await until(() => expect(pollIn(phone).stands).toMatchObject({ is: 'answered', elsewhere: false, text: expect.not.stringContaining(key) }))
+    await until(() => expect(field(phone).sent).toBeNull())
+    // Nothing is left that the card would call not sent.
+    expect(field(phone).polls).toEqual({})
+  })
+
+  it('whose answer was taken out of the queue for something else shows what was filled in', async () => {
+    const { phone, anchor } = await chat()
+    const one = desk.run(ONE)
+    desk.onSend = (text) => (one.queue = { items: [{ id: 'q', text }], paused: false })
+    await phone.chats.answer(place(), anchor)
+    desk.tell(ONE, { type: 'queue', ...one.queue })
+    await until(() => expect(pollIn(phone).stands.is).toBe('queued'))
+    one.queue = { items: [], paused: false }
+    desk.tell(ONE, { type: 'queue', items: [], paused: false })
+    desk.both(ONE, asks('Wait, something else'))
+    await until(() => expect(pollIn(phone).stands.is).toBe('chat'))
+    const line = pollIn(phone)
+    const card = pollCard(line.stands, line.round, entryOf(phone, anchor)!, null, false)
+    expect(card.note).toContain('The agent did not get your answers')
+    expect(card.unsent).toHaveLength(4)
+  })
+
+  it('whose own answer never arrived is answered elsewhere when one of the computer waits in the queue', async () => {
+    const { phone, anchor } = await chat({ short: 0 })
+    desk.held.set('agent.send', new Promise(() => undefined))
+    const going = phone.chats.answer(place(), anchor)
+    await until(() => expect(desk.calls('agent.send')).toBe(1))
+    goOffline()
+    await going
+    desk.run(ONE).queue = { items: [{ id: 'q', text: ANSWER.replace('yes, as you advise', 'no, not as you advise') }], paused: false }
+    wire.offline = false
+    await settled(phone)
+    await until(() => expect(pollIn(phone).stands.is).toBe('queued'))
+    const line = pollIn(phone)
+    expect(pollCard(line.stands, line.round, entryOf(phone, anchor)!, field(phone).sent, false)).toMatchObject({ title: 'Already answered', unsent: [{ title: 'Storage', given: { kind: 'yes' } }] })
+  })
+
+  it('that begins above what was read is found by the chat itself', async () => {
+    desk.run(ONE)
+    waits()
+    desk.write(ONE, asks('Ask me'), says(ROUND, 'round'), ...Array.from({ length: 80 }, (_, n) => says(`${n} ${LONG}`)))
+    const phone = await linked()
+    phone.chats.open(place())
+    await until(() => expect(phone.chats.get(place())).toMatchObject({ round: 'here', lines: expect.arrayContaining([expect.objectContaining({ kind: 'poll' })]) }))
+    const { anchor } = pollIn(phone)
+    phone.drafts.fill(place(), anchor, FILLED)
+    await phone.chats.answer(place(), anchor)
+    expect(desk.sent).toEqual([ANSWER])
+  })
+
+  it('that is nowhere near is not looked for without an end, and the page says so', async () => {
+    desk.run(ONE)
+    waits()
+    desk.write(ONE, asks('Ask me'), says(ROUND, 'round'), ...Array.from({ length: 300 }, (_, n) => says(`${n} ${LONG}`)))
+    const phone = await linked()
+    phone.chats.open(place())
+    await until(() => expect(phone.chats.get(place()).round).toBe('seeking'))
+    await until(() => expect(phone.chats.get(place())).toMatchObject({ round: 'missing', above: 'more' }))
+    const reads = desk.calls('claudeHome.transcript')
+    expect(reads).toBeLessThanOrEqual(12)
+    desk.both(ONE, says('And on.'))
+    await until(() => expect(shown(phone).at(-1)).toBe('And on.'))
+    expect(desk.calls('claudeHome.transcript')).toBe(reads)
+  })
+
+  it('goes with the computer that is forgotten', async () => {
+    const { phone, anchor } = await chat()
+    await until(() => expect(wire.files.get('drafts.json') ?? '').toContain('after the release'))
+    await phone.computers.forget(id)
+    await until(() => expect([wire.files.has('drafts.json'), entryOf(phone, anchor)]).toEqual([false, undefined]))
   })
 })
 

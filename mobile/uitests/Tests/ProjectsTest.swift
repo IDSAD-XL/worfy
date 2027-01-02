@@ -78,8 +78,10 @@ final class ProjectsTest: DemoHands {
     element("open-chat").tap()
     appears(app.navigationBars["Print the return label"])
     appears(element("chat-title"))
-    element("chat-need").tap()
+    // The same thing is answered there too.
+    appears(element("chat-request"))
     appears(element("need-code"))
+    try shot("chat-permission")
   }
 
   func testStopAsksASecondTime() throws {

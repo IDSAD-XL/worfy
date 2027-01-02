@@ -5,7 +5,8 @@ import { size } from './theme'
 
 type Part = ComponentRef<typeof View>
 
-const Reveal = createContext<(part: Part) => void>(() => {})
+/** How a page brings a part of itself into sight. One that is no `Page` gives its own way. */
+export const Reveal = createContext<(part: Part) => void>(() => {})
 
 /** A page that scrolls under the title bar and moves up for the keyboard. */
 export function Page({ children }: PropsWithChildren) {

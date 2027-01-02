@@ -189,16 +189,24 @@ worfy is open on it, and leaves when that is closed.
   everything for a Linked machine, and no line of a chat. Off, Remove here and "Forget this computer" delete it, the first two as
   soon as the iPhone hears of them. An iPhone that never connects again keeps it.
 - **A chat is read there from its end**, from Read only on, and goes on live: what was said with its lists, tables and code, the
-  steps of the agent as one line that opens, its subagents, and the row "Waits for you" while it asks something. "Load
-  earlier" reads what came before. A poll stands there as one line that says to open the chat at the computer. After a lost connection
+  steps of the agent as one line that opens, its subagents, and under its last line what it asks: a permission and a question with their
+  answers, anything else as a row "Waits for you". "Load
+  earlier" reads what came before. After a lost connection
   the chat is as here again: nothing is missing and nothing stands twice.
+- **A poll is answered in its chat**, with Full access: every question with its options, the advice at the one it names, a
+  field for your own words, "Yes to all advice" and one button that sends it all as one message, as in worfy. What is filled in stays
+  with its chat as an unsent text does, also when the app ends. Before the answer goes the iPhone reads the chat once more: a
+  poll that was answered here or replaced meanwhile says "Already answered" and gets nothing, and what was filled in stays in
+  sight. It sends only to the poll this computer names among what waits; a copy of a poll gets no answer. "Open the chat" of a
+  poll in Overview leads straight to it. When it begins further up, the chat reads on by itself, 4 MB at most, and says so when it
+  did not find it. With Read only the questions are there, and no button and no field.
 - **It writes to a chat**, with Full access: to a Session and to the Orchestrator. "Continue" starts a closed one again. A text
   that is not sent stays with its chat, also when the app ends. What this computer refuses comes back into the field with the
   reason. When the connection is lost before the answer, the iPhone sends nothing a second time by itself: it says "May have
   been sent: check the chat", and the message is settled when the chat shows it, or when you say "It arrived" or "Put it back".
   These texts lie in a file of their own that iOS encrypts; Remove here and "Forget this computer" delete them, access Off does not. No
-  line of a chat is written down on the iPhone.
-- **A permission and a question are answered on their own page**, with Full access, without opening the chat. A permission shows
+  line of a chat is written down on the iPhone; the answer to a poll names its questions while it is on its way.
+- **A permission and a question are answered on their own page or in the chat**, with Full access: the same card in both places. A permission shows
   the command and what else it asks for, as the card in worfy does, and under it the buttons of the request in its order. A very
   long text shows its beginning and opens the rest by a button; until all of it is open, it can only be refused, and the page
   says why. "Always allow" says for how long: "for the rest of this Session", or, for a folder a Product Session wants to write
@@ -208,7 +216,7 @@ worfy is open on it, and leaves when that is closed.
   says "Already answered", and when the chat has ended meanwhile, "This chat is closed". When the connection was lost in the
   middle, it says that nobody knows whether the answer arrived, sends nothing again by itself and asks this computer with each new
   connection whether the request still waits, also when the page is closed; if it does, it can be answered again. With Read only
-  the request is there, and no button. A poll is answered on the computer.
+  the request is there, and no button.
 - **It opens with what waits for you**, the tab Overview: the open Asks of all its computers in one list, the one that waits longest
   first. The tab shows their number, as worfy counts it. A tap opens one, "2 of 4" says how many still wait, and Next goes on to
   the following; the page never changes by itself. When nothing is left to answer but something waits on the computer, Overview says

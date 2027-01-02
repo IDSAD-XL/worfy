@@ -4,6 +4,7 @@ import { AppState } from 'react-native'
 import { computers, transport, wire } from '../link/use-computers'
 import { type ChatPlace, type ChatView, createChats } from './chats'
 import { createDrafts, type Draft } from './drafts'
+import type { PollEntry } from './polls'
 import { folders, home } from './use-home'
 import { measure } from './use-measure'
 
@@ -17,6 +18,9 @@ export interface OpenChat extends ChatView {
   /** What becomes of a message nobody knows the fate of. */
   settle: (how: 'back' | 'away') => void
   earlier: () => void
+  /** Something of the round of questions at `anchor` is filled in, and its answers go. */
+  fill: (anchor: string, next: Partial<PollEntry>) => void
+  answer: (anchor: string) => void
   /** Continue of a closed chat; throws what the computer said against it. */
   resume: () => Promise<void>
 }
@@ -39,6 +43,8 @@ export function useChat(at: ChatPlace): OpenChat {
     send: useCallback(() => void chats.send(place), [place]),
     settle: useCallback((how) => drafts.settle(place, how), [place]),
     earlier: useCallback(() => void chats.earlier(place), [place]),
+    fill: useCallback((anchor, next) => drafts.fill(place, anchor, next), [place]),
+    answer: useCallback((anchor) => void chats.answer(place, anchor), [place]),
     resume: useCallback(async () => setPlace(await chats.resume(place)), [place]),
   }
 }

@@ -131,10 +131,12 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
     }),
   ]
   let resumeRefusal = ''
-  function show(chats: Partial<HomeChat>[]): void {
+  /** `rounds`: the words of the round of questions each Session waits with, as worfy names it among the things that wait. */
+  function show(chats: Partial<HomeChat>[], rounds: Readonly<Record<string, string>> = {}): void {
     version += 1
     const all = chats.map((chat): HomeChat => ({ nodeId: 'node', sessionId: null, sdkSessionId: null, kind: 'session', title: 'A chat', state: 'idle', at: 5, now: null, tasks: 0, ...chat }))
-    project = { ...project, orchestrator: all.find(({ kind }) => kind === 'orchestrator') ?? null, live: all.filter(({ kind }) => kind !== 'orchestrator') }
+    const waits = Object.entries(rounds).map(([sessionId, text]): HomeProject['asks'][number] => ({ id: `session:${sessionId}:poll`, kind: 'session-question', verb: 'Answer', title: 'A chat', text, since: 5, target: { kind: 'session', sessionId }, answerHere: false, sent: null }))
+    project = { ...project, asks: waits, orchestrator: all.find(({ kind }) => kind === 'orchestrator') ?? null, live: all.filter(({ kind }) => kind !== 'orchestrator') }
     for (const phone of phones) emit(phone, homePushed, { version, result: { ok: true, value: { projects: [project] } } })
   }
 

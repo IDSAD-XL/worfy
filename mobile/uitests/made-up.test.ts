@@ -24,7 +24,7 @@ it('shows the Projects of the made-up computers, their chats, and what can be do
 it('reads a chat of the made-up computers, writes to it, and holds its end', async () => {
   const { status, output } = await hands('ChatTest')
   expect(status, output).toBe(0)
-  expect(output).toContain('Executed 14 tests, with 0 failures')
+  expect(output).toContain('Executed 15 tests, with 0 failures')
 })
 
 it('answers what waits at the made-up computers: a permission and a question, once, with Undo, and also when the app is left', async () => {
