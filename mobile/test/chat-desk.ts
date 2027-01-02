@@ -70,6 +70,8 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
   const settings = () => ({ level: 'secrets' as const, ownWords: [] })
   /** What reached the agent, and what became of a message: `refuse` throws, `hold` never answers, `lose` ends the connection first. */
   const sent: string[] = []
+  /** Why `onSend` refused, for a test in which it should not. */
+  const refused: string[] = []
   let onSend: (text: string, live: Live) => void = () => undefined
   const lives = new Map<string, Live>()
   /** One object for each, as the registry has it: whom a phone follows is compared by it. */
@@ -102,8 +104,14 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
     },
     inputMasking: () => ({ masker: maskers.get(live)!, id: live.id }),
     send: (text: string) => {
-      onSend(text, live)
+      // First: what `onSend` throws refuses the message, and does not unsay that it came.
       sent.push(text)
+      try {
+        onSend(text, live)
+      } catch (error) {
+        refused.push(String(error))
+        throw error
+      }
     },
   })
   const maskers = new Map<Live, SessionMasker>()
@@ -252,6 +260,7 @@ export async function chatDesk(dir: string, stops: (() => unknown)[]) {
     machine,
     repo,
     sent,
+    refused,
     counts,
     held,
     answers,

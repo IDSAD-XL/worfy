@@ -159,7 +159,7 @@ it('writes to a chat of a real LinkService, once, and reads what the agent answe
   await phone('testTheAppIsLinkedAndFindsTheComputerAgain', { ADDRESS: `127.0.0.1:${bench.portOf(desk.machine)}`, CODE: code, NAME: 'desk', WORDS: 'Access is off' })
   desk.machine.service.settings.setLevel(desk.machine.service.linkedMachines()[0]!.id, 'all')
   await phone('testAChatIsWrittenTo', { PROJECT: 'returns-shop', CHAT: 'Words of the mails, ', BEFORE: 'Three of them.', SAY: 'Write the first one', ANSWER: 'The first one is written.' })
-  expect(desk.sent).toEqual(['Write the first one'])
+  expect({ sent: desk.sent, refused: desk.refused, calls: desk.calls('agent.send') }).toEqual({ sent: ['Write the first one'], refused: [], calls: 1 })
 })
 
 it('is linked with a real LinkService, outlives a new installation, and is gone from the list of the computer after Forget', async () => {
