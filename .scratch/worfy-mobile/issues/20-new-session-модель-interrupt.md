@@ -29,6 +29,7 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
   - evidence: review pass · PR #3738 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
   - evidence: review pass · PR #3738 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
+  - evidence: test-run pass · `npm test --prefix mobile` exit 0 · mac dev · 10d3db6318a38def8d57a803ca448bd76dcc5f02
 
 ## Итог
 
