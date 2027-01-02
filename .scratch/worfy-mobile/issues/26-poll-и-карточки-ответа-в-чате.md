@@ -1,7 +1,8 @@
 # 26: Poll и карточки ответа в чате
 
 Type: task
-Status: open
+Status: done 2027-01-02T00:52Z
+PR: #3740
 Blocked by: 05, 06
 Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
@@ -19,14 +20,19 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 - [x] раунд из пяти вопросов: варианты, своё слово, Advice, черновик после ухода из чата;
   - evidence: test-run pass · `xcodebuild test-without-building -only-testing:HandsUITests/PollTest` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
+  - evidence: review pass · PR #3739 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 - [x] текст ответа на poll окно worfy прочитало как ответ;
   - evidence: test-run pass · `npm test --prefix mobile` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
+  - evidence: review pass · PR #3739 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 - [x] начало раунда дальше прочитанного куска: чат дочитывает его сам;
   - evidence: test-run pass · `xcodebuild test-without-building -only-testing:HandsUITests/PollTest` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
+  - evidence: review pass · PR #3739 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 - [x] на poll ответили на компьютере, пока он открыт на телефоне, — «Already answered».
   - evidence: test-run pass · `xcodebuild test-without-building -only-testing:HandsUITests/PollTest` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
+  - evidence: review pass · PR #3739 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
   - evidence: gate pass · `gate fast` exit 0 · mac - · c9669a1b87695ef2be3cb2dbf577974524bc8b46
+  - evidence: review pass · PR #3739 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 
 ## Итог
 

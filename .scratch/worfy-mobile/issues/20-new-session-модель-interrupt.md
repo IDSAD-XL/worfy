@@ -1,7 +1,8 @@
 # 20: New Session, модель, Interrupt
 
 Type: task
-Status: open
+Status: done 2027-01-02T00:52Z
+PR: #3740
 Blocked by: 05
 Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
@@ -19,11 +20,15 @@ Source: [spec.md](../spec.md); порядок — [tickets.md](../tickets.md)
 
 - [ ] отказ на любом из трёх вызовов (создать, модель, сообщение) не теряет текст и не создаёт второй Session при повторе;
   - evidence: test-run pass · `node scripts/vitest-electron.mjs mobile/test/new-session.test.ts --config mobile/vitest.config.ts --repeats 9` exit 0 · mac - · 713de2e5e56c9e43509d3d69484fd0bc87a1034f
+  - evidence: review pass · PR #3738 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 - [ ] Interrupt с фоновыми задачами говорит, сколько их, и шлёт `endTasks`;
   - evidence: test-run pass · `npm run uitest` NewSessionTest with large text, exit 0 · mac - · 713de2e5e56c9e43509d3d69484fd0bc87a1034f
+  - evidence: review pass · PR #3738 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 - [ ] worfy без `sessions.models`: строки Model нет, остальное работает.
   - evidence: test-run pass · `npm run uitest` NewSessionTest/testAnOlderWorfyAndReadOnly exit 0 · mac - · 713de2e5e56c9e43509d3d69484fd0bc87a1034f
+  - evidence: review pass · PR #3738 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 - [ ] Верно всё из раздела «Для каждого Ticket-а» в [tickets.md](../tickets.md).
+  - evidence: review pass · PR #3738 · - - · b5fcbbd27c8c5fb324f488d5b56839cee763f22a
 
 ## Итог
 
