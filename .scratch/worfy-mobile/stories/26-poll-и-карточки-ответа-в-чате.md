@@ -56,7 +56,7 @@ export function isAsked(asked: string, round: Pick<Round, 'questions'>): boolean
 
 ## 4. Перед отправкой чат читается ещё раз
 
-Code: `mobile/src/data/chats.ts:863-878` · key lines: 863, 865, 873, 874, 876
+Code: `mobile/src/data/chats.ts:872-887` · key lines: 872, 874, 882, 883, 885
 
 ```ts
       const leave = hold(open)
@@ -100,7 +100,7 @@ Code: `mobile/src/data/chats.ts:863-878` · key lines: 863, 865, 873, 874, 876
    - Строки: `mobile/src/data/polls.ts:49-56`
 2. Человек заполнил раунд на телефоне, а на компьютере уже ответили. Что произойдёт по «Send answers»?
    - Ответ: телефон дочитает чат, увидит, что раунд не открыт, и ничего не отправит. Карточка покажет ответ с компьютера и отдельно то, что не ушло.
-   - Строки: `mobile/src/data/chats.ts:863-878`
+   - Строки: `mobile/src/data/chats.ts:872-887`
 3. Человек нажал вариант, а в поле остались его слова. Что станет ответом?
    - Ответ: вариант. Слова считаются, только пока ни одна кнопка не нажата.
    - Строки: `src/shared/polls/draft.ts:24-31`
