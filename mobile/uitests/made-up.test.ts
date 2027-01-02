@@ -21,10 +21,19 @@ it('shows the Projects of the made-up computers, their chats, and what can be do
   expect(output).toContain('Executed 8 tests, with 0 failures')
 })
 
-it('reads a chat of the made-up computers, writes to it, and holds its end', async () => {
-  const { status, output } = await hands('ChatTest')
+/** The two slowest tests of ChatTest. A test of their own: on CI the whole class takes more than the twenty minutes a test has. */
+const LONG = ['ChatTest/testALongChatBeginsAtItsEnd', 'ChatTest/testATableBeginsAtItsLeftWhateverWasDoneToAnother']
+
+it('reads a chat of the made-up computers, and writes to it', async () => {
+  const { status, output } = await hands('ChatTest', {}, LONG)
   expect(status, output).toBe(0)
-  expect(output).toContain('Executed 15 tests, with 0 failures')
+  expect(output).toContain('Executed 13 tests, with 0 failures')
+})
+
+it('holds the end of a long chat of the made-up computers, and the left of a wide table', async () => {
+  const { status, output } = await hands(LONG)
+  expect(status, output).toBe(0)
+  expect(output).toContain('Executed 2 tests, with 0 failures')
 })
 
 it('answers what waits at the made-up computers: a permission and a question, once, with Undo, and also when the app is left', async () => {
